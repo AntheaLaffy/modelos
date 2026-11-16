@@ -1548,3 +1548,42 @@ owner. The first-use dry-run selects one original varied 128/128 case twice
 through native-placement. Role RAM remains 32768 MiB and host allowance
 8192 MiB; the current official preview reports a combined 43008 MiB job
 budget. The actual memory receipt, rather than an older aggregate, is recorded.
+
+
+The first physical RAM scope `c-native-prefix-ram-r1` is terminal 1. The first
+original varied 128/128 Request completes all 128 tokens exactly against its
+original reference. The real SAVE record names 63 consumed inputs and
+7225344 payload bytes in RAM. The explicit same-Instance placement passes
+Ready/Parking/Retained/Restoring/Ready. The second Request gets HTTP 200 but
+emits no tokens before timeout. Its generic harness error names placement;
+the retained state receipts show placement itself completed. No restore/cache
+hit is qualified. The runtime is `1b8af1e5` with an untracked examples directory
+recorded as WIP; peak RSS is 34467590144 bytes under the 36507222016-byte guest
+budget and separate 8589934592-byte host allowance. No timeout marker or
+remaining frontend requires intervention.
+
+QMP samples show a live owner loop. Source inspection finds the missing edge:
+`owner_loop::pass` polled only `Instance::in_flight`, which names compute Flight.
+A prefix restore belongs to admission before that Flight exists. Two new CPU
+regressions through the actual owner pass reproduce both the unconsumed
+restore ticket and cancellation that cannot drain. Earlier prefix cases called
+`poll_step` directly and therefore bypassed this wiring. The fix adds a
+separate `needs_poll` service predicate, including restoring admissions and
+pending cancellation. Compute occupancy, row scheduling, model math, physical
+copy planning and numerical comparisons are unchanged. The model still
+normalizes the Core prompt-end count to the remaining suffix rows.
+
+All 49 Instance and 46 owner-loop CPU cases now pass (95 scoped distinct cases,
+only two new). The red and corrected fixture logs stay; an intermediate test
+assertion confused the Core prompt-end field with normalized row count and was
+corrected in the fixture. The freestanding target passes in 2.54 s. These
+checks establish owner progress only, not a physical restore. The ring flushes
+at Request release, so a missing restore line in the timed-out run cannot by
+itself establish whether the device copy completed.
+
+The partial original inference is counted once despite whole-job failure:
+65 starts, 61 initial control HTTP 200 responses, 37 completion whole passes
+(raw 35), 421 exact original 0.6B, 128 separate functional 0.6B and 40 completed
+8B. Disk tier remains pending. The next scope repeats only the failed RAM
+restore/owner boundary with the same two original Requests and real placement,
+after one canonical build; no healthy B128/8B/Expert scope is repeated.

@@ -66,3 +66,9 @@ The actual-Image B128 CPU port remains distinct from a physical B128 run.
 unadmitted token demand. It grants no Request or allocation. The existing Image
 owner combines it with the Instance's still-owned Request ledger, reserves
 actual free backing, and advances the original quiesce/park/reactivate lifecycle.
+
+Owner-loop service eligibility is separate from compute-channel occupancy.
+`owner_loop::Instance::needs_poll` includes a restoring admission or pending
+cancellation before a compute Flight exists. The owner polls these exact
+receipts and can then submit their ordinary suffix work; `in_flight` keeps
+its original scheduling/occupancy meaning.

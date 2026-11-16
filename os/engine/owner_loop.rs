@@ -61,18 +61,18 @@ pub fn pass<S>(
     let count=candidates.len().min(MAX_INSTANCES);
     pass.overflow=candidates.len()>MAX_INSTANCES;
     let ids=core::array::from_fn::<_,MAX_INSTANCES,_>(|i|candidates.get(i).map_or(0,|c|c.id));
-    // First drain every existing Step. Refresh occupancy from the SAME
-    // Instances before choosing any next post, including their first Step.
+    // Service compute and admission/restore receipts before choosing the
+    // next post. Compute-channel occupancy remains a separate observation.
     for index in 0..count {
         let candidate=&mut candidates[index];
         let Some(instance)=lookup(storage,candidate.id)else {
             pass.lost_ids[pass.lost]=candidate.id;pass.lost+=1;continue;
         };
         let was_in_flight=instance.in_flight();
-        if was_in_flight {
+        if instance.needs_poll() {
             let emitted=poll(instance,&mut events[pass.events..],now)?;
             pass.polled+=emitted;pass.events+=emitted;
-            if !instance.in_flight() {
+            if was_in_flight && !instance.in_flight() {
                 let since=posted_at[index];
                 if since!=0 && emitted!=0 {
                     // `elapsed_ns` is post-to-fence, which the owner times.
@@ -221,6 +221,9 @@ impl Ready {
 /// `os/engine/registry` supplies the real one; a test supplies a plain one.
 pub trait Instance {
     fn in_flight(&self) -> bool;
+    /// Pending admission/restore/cancellation receipts also need service
+    /// before a compute Step exists. They grant no compute-channel occupancy.
+    fn needs_poll(&self)->bool{self.in_flight()}
     fn ready(&self) -> Result<Ready>;
     /// Whether the Instance's gather window has passed for this `ready` set.
     fn gather(&mut self, ready: Ready, now: u64) -> bool;

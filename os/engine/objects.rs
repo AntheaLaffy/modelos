@@ -1899,6 +1899,9 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
     fn in_flight(&self) -> bool {
         self.step_in_flight()
     }
+    fn needs_poll(&self)->bool{
+        self.flight.is_some()||self.requests.iter().flatten().any(|r|r.restoring.is_some()||r.state==RequestState::Cancelling)
+    }
     fn ready(&self) -> Result<crate::engine::owner_loop::Ready> {
         let ready = self.ready_work();
         Ok(crate::engine::owner_loop::Ready {

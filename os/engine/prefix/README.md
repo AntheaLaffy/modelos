@@ -22,3 +22,9 @@ kernel feature, plus `qwen_snapshot`/`flash_snapshot` via `models/Cargo.toml`.
 CPU fixtures emulate transfer/MMU completion and prove no guest cache hit.
 The existing boot `native-placement` scope checks actual transfer, park and
 served reuse; capacity, reference differences and times remain observations.
+
+A restoring admission needs owner service even when it has no compute Flight.
+The production owner uses `needs_poll` to consume its pending/terminal receipt;
+checking compute occupancy alone would leave the first cache hit waiting
+forever. The CPU regressions drive `owner_loop::pass`, including cancellation,
+rather than bypassing this boundary with a direct `poll_step` call.
