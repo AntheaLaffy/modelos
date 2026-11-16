@@ -66,3 +66,17 @@ host budget and main process-tree peak 34472587264 bytes;
 receipt, and it gives no 8B, Flash, fault/replay, access-counter or peer-I/O
 qualification. These results add one real guest start, control HTTP200,
 whole-job pass and exact model request to this lane, counted separately.
+
+
+The shared transformer Op composer is qualified by
+`one-qwen-forward-pair-r1-case4` and `one-qwen-forward-pair-r1-case5`, both on
+the sole `ed84c8ef` artifact. Each original 128/128 case matches all token IDs
+and the complete text, with zero mismatches; the second reference still has
+48 distinct tokens. The compiler uses the original kernel factories, matrix
+selection rules and reduction ordering. The same batch also includes the
+physical disk/GPU module relocation and direct Rust panic-writer call.
+These are changed-source functional checks, without isolated attribution to
+individual edits. Raw inputs, SSE, comparison, serial, symbols and memory
+receipts remain in those two job directories. This adds two guest starts,
+two control HTTP200s, two whole-job passes and two exact request executions;
+it does not add distinct cases, an 8B result, Flash, parking or performance.
