@@ -20,7 +20,13 @@ def main():
     gdb_script.write_text('set pagination off\nset confirm off\nset logging file /out/cpu-gdb.log\n'
         'set logging overwrite on\nset logging redirect on\nset logging enabled on\n'
         'set print thread-events off\nset breakpoint pending on\nset disable-randomization off\n'
-        'handle SIGSEGV nostop noprint pass\nhandle SIGBUS nostop noprint pass\nunset environment PYTHONHOME\n'
+        # SIGTRAP joins SIGSEGV/SIGBUS because libcuda raises it internally as a
+        # probe: gdb default stops on it, and 73124 stops in one run burned the
+        # whole deadline before Strata produced a layer. Passing it through
+        # leaves each signal's own handler to decide, which is what the guest
+        # run without gdb does.
+        'handle SIGSEGV nostop noprint pass\nhandle SIGBUS nostop noprint pass\n'
+        'handle SIGTRAP nostop noprint pass\nunset environment PYTHONHOME\n'
         'set environment LD_LIBRARY_PATH '+c['component']+':/usr/lib\n'
         'set environment LD_PRELOAD '+c['recorder']+'\n'
         'set environment MODELOS_STRATA_CAPTURE_WINDOW 1\n'
