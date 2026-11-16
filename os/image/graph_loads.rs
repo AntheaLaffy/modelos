@@ -191,7 +191,10 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
             let bank = self.directory.bank(index)?;
             return Ok(GraphLoad {
                 bank: GraphBank::Program(index),
-                destination_offset: 0,
+                // Every program bank is 2 MiB and the Image maps each one at
+                // its own alias VA, so a class arena holds them one after
+                // another from zero; all-at-zero would leave one bank.
+                destination_offset: index as u64 * bank.bytes,
                 bytes: bank.bytes,
                 source: Self::read(self.programs, bank.source, bank.bytes)?,
             });
