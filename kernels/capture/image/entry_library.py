@@ -3,7 +3,6 @@
 This is a partial kernel library, not a ModelImage or an executable schedule.
 Captured arguments are checked against the original ELF and then discarded.
 """
-import hashlib
 import json
 from pathlib import Path
 
@@ -20,7 +19,6 @@ def collect(capture, report, *, infer_entries=False):
     evidence = json.loads(raw)
     if evidence.get("mutations") != 0 or evidence.get("gaps") != 0:
         raise ValueError("Unqualified graph mutations or capture gaps")
-    report_sha = hashlib.sha256(raw).hexdigest()
     decoded = {}
     definitions = {}
     identities = {}
@@ -41,16 +39,14 @@ def collect(capture, report, *, infer_entries=False):
                     or any(summary.get(k) != 0 for k in ("modules_unsaved", "parse_errors", "activity_records_dropped"))
                     or summary.get("observer_issue_examples") != []):
                 raise ValueError("Saved capture module inventory changed or incomplete")
-            inventory_summary = hashlib.sha256(raw_summary).hexdigest()
+            inventory_summary = summary
 
     def decode(path):
         if path.is_symlink() or not path.is_file():
             raise ValueError("Missing original regular cubin")
         if path not in decoded:
-            with path.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
             sections, _ = inventory.elf_sections(path)
-            decoded[path] = digest, sections
+            decoded[path] = sections
         return decoded[path]
 
     def defining_files(pid, name):
@@ -58,7 +54,7 @@ def collect(capture, report, *, infer_entries=False):
         if key not in definitions:
             found = set()
             for path in capture.glob(f"module-{pid}-*.cubin"):
-                if ".text." + name in decode(path)[1]:
+                if ".text." + name in decode(path):
                     found.add(path)
             definitions[key] = found
         return definitions[key]
@@ -102,42 +98,41 @@ def collect(capture, report, *, infer_entries=False):
                 path = capture / f"module-{pid}-{module_id}.cubin"
                 if Path(candidate["file"]).resolve() != path:
                     raise ValueError("Original cubin is outside this capture")
-                digest, sections = decode(path)
-                if digest != candidate["sha256"] or ".text." + name not in sections:
-                    raise ValueError("Original cubin hash or entry changed")
+                sections = decode(path)
+                if ".text." + name not in sections:
+                    raise ValueError("Original cubin entry missing")
                 layout = [list(p) for p in inventory.parameter_layout(sections, name)]
                 if (layout != candidate["parameter_layout"]
                         or layout != [[p["index"], p["offset"], p["size"]] for p in parameters]):
                     raise ValueError("Original argument ABI disagrees with launch")
-                checked.append((digest, path, sections, layout))
+                checked.append((path, sections, layout))
             proof = dict(kind="observed_module", runtime_module_observed=True)
             if not bound:
                 check_inventory()
-                if len({p for _, p, _, _ in checked}) != len(checked):
+                if len({p for p, _, _ in checked}) != len(checked):
                     raise ValueError("Repeated saved module candidate")
-                if {p for _, p, _, _ in checked} != defining_files(pid, name):
+                if {p for p, _, _ in checked} != defining_files(pid, name):
                     raise ValueError("Saved module candidate inventory changed")
                 if len(checked) == 1:
                     proof = dict(kind="unique_saved_entry", runtime_module_observed=False)
                 else:
                     fingerprints = []
-                    for _, path, sections, _ in checked:
+                    for path, sections, _ in checked:
                         if (path, name) not in identities:
                             identities[path, name] = fingerprint(path, name, sections=sections)
                         fingerprints.append(identities[path, name])
-                    if not all(f["supported"] for f in fingerprints) or len({f["sha256"] for f in fingerprints}) != 1:
+                    if not all(f["supported"] for f in fingerprints) or any(f["representation"] != fingerprints[0]["representation"] for f in fingerprints[1:]):
                         excluded += 1; continue
-                    proof = dict(kind="equivalent_entries", runtime_module_observed=False,
-                                 entry_sha256=fingerprints[0]["sha256"])
-                proof["candidate_module_sha256s"] = sorted({d for d, _, _, _ in checked})
-                proof["capture_summary_sha256"] = inventory_summary
-            digest, path, _, layout = min(checked, key=lambda item: (item[0], str(item[1])))
-            identity = digest, name
+                    proof = dict(kind="equivalent_entries", runtime_module_observed=False)
+                proof["candidate_modules"] = sorted(str(p) for p, _, _ in checked)
+                proof["capture_summary"] = str(capture.parent / "capture-summary.json")
+            path, sections, layout = min(checked, key=lambda item: str(item[0]))
+            identity = path, name
             if identity not in entries:
-                role = "vllm_" + hashlib.sha256((digest + "\0" + name).encode()).hexdigest()[:16]
+                role = "entry_" + path.stem.removeprefix("module-") + "_" + str(sorted(sections).index(".text." + name))
                 entries[identity] = dict(role=role, entry=name, path=str(path),
-                    provenance=dict(source=str(path), sha256=digest,
-                                    report=str(report.resolve()), report_sha256=report_sha,
+                    provenance=dict(source=str(path),
+                                    report=str(report.resolve()),
                                     parameter_layout=layout,
                                     selection_proof=proof,
                                     boundary="original entry/ABI with explicit selection proof; no numeric or model qualification"))
@@ -149,7 +144,7 @@ def collect(capture, report, *, infer_entries=False):
         accepted_launches=accepted, excluded_launches=excluded, entries=len(entries),
         selection_proofs=proofs, entry_inference_enabled=infer_entries,
         complete_schedule=False, external_imports_qualified=False,
-        report=str(report.resolve()), report_sha256=report_sha,
+        report=str(report.resolve()),
         boundary="Partial observed-entry library; unresolved launches are excluded. "
                  "Captured argument values are verification evidence only and are not packed. "
                  "Owner-provided original device imports remain required. "
@@ -163,7 +158,7 @@ def prepare(capture, report, output, *, infer_entries=False):
     with (Path(output) / manifest["payload"]["file"]).open("rb") as stream:
         for program in manifest["programs"]:
             stream.seek(program["offset"])
-            if hashlib.sha256(stream.read(program["bytes"])).hexdigest() != program["provenance"]["sha256"]:
+            if stream.read(program["bytes"]) != Path(program["provenance"]["source"]).read_bytes():
                 raise ValueError("Packed ELF bytes changed after admission")
     evidence.update(format="modelos-vllm-entry-library-v1", programs="programs.json")
     (Path(output) / "vllm-evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")

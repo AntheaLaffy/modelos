@@ -18,3 +18,7 @@ its transient raw writer input is removed before publication.
 Metadata checks are in `tests/` and `kernels/capture/offload/test_*.py`.
 The explicit `rebuild.json` recipe drives full byte reconstruction without
 publishing another Image; its receipt grants no inference or performance result.
+
+Entry-library provenance records original paths/module IDs and launch ABI. It
+compares original bytes and decoded entry referents directly; no input, output
+or report digests are computed.

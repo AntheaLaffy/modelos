@@ -3,7 +3,6 @@
 Compare original bytes and actual symbol referents. Nothing rewrites a cubin.
 Defined symbol labels are not addresses; undefined import names remain material.
 """
-import hashlib
 import json
 import struct
 from pathlib import Path
@@ -115,7 +114,7 @@ def fingerprint(path, name, *, sections=None):
                     targets_supported = False
         normalized[section_name] = dict(kind=section["header"][1], flags=section["header"][2],
             bytes=section["bytes"], alignment=section["header"][8], attributes=info,
-            data_sha256=None if info is not None else hashlib.sha256(section["data"]).hexdigest(),
+            data=None if info is not None else section["data"].hex(),
             relocations=relocations)
     global_meta = []
     unknown = set()
@@ -136,11 +135,8 @@ def fingerprint(path, name, *, sections=None):
                 global_meta.append(dict(kind=kind, symbol=ref, tail=blob[4:].hex()))
     global_meta.sort(key=lambda x: json.dumps(x, sort_keys=True))
     representation = dict(machine=machine, flags=flags, sections=normalized, global_metadata=global_meta)
-    digest = hashlib.sha256(json.dumps(representation, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    # `representation` is the identity itself (normalized sections, attributes
-    # and global metadata), so a reader can compare two entries directly.
-    # `sha256` is only a short name for it.
-    return dict(sha256=digest, representation=representation, supported=not unknown and targets_supported
+    # Compare the original normalized bytes and referents directly.
+    return dict(representation=representation, supported=not unknown and targets_supported
                 and relocation_kinds.issubset({2, 0x38, 0x39, 0x4b}),
                 imports=sorted(imports), unknown_global_attributes=sorted(unknown),
                 relocation_kinds=sorted(relocation_kinds))
