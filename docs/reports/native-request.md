@@ -1401,3 +1401,42 @@ canonical `RUSTC_BOOTSTRAP=1` environment and failed before compilation; both
 logs remain. Build-driver syntax parsing passes. None of these checks starts
 a guest or qualifies physical expansion. The changed path next receives one
 canonical build and the same unqualified pressure/retained-capacity scope.
+
+
+The decoder-credit fix receives its first physical confirmation in
+`d-state-capacity-06b128-r2`, terminal 0 on the clean `2b5386d9` runtime. The
+original owner reserves and grows KV from 8192 to 16384, then 32768 tokens,
+through two drain/park/reactivation cycles. Charged reserved backings are
+1881145344 and 3760193536 bytes. Each becomes usable only after its original
+mapping, zero/copy and binding Steps. A later explicit park/reactivation of the
+same Instance retains 32768 tokens. The native release receipt records an
+actual successfully fenced/published 128-Request Step. This qualifies physical
+growth and GPU B128 for this 0.6B scope; it does not qualify arbitrary models,
+KV disk I/O, prefix reuse or a quality claim for batched arithmetic.
+
+Both original 128-client cohorts complete with HTTP 200: 256 Requests and
+32768 output tokens, with all 256 child receipts retained. Before explicit
+park there are 112 exact ID-and-text outputs; the other 16 Case5 outputs have
+47 mismatches and first divergence 81. After park there are 98 exact outputs;
+29 Case5 outputs have 121 mismatches/first divergence 2 and one has
+47 mismatches/first divergence 81. Both phases' 64 Case4 outputs are exact.
+Comparisons use the original B1 references, without a same-batch control, and
+never gate completion.
+
+Using `received_monotonic_ns` and POST timestamps in the same host clock, the
+first phase includes growth and completes 16384 tokens in 3.742690 s from its
+first POST (4377.6 tok/s); median first token is 1242.23 ms. After explicit
+park/reactivation, the retained-capacity cohort completes 16384 tokens in
+0.970097 s (16889.0 tok/s, 131.95 req/s); median first token is 96.87 ms and
+median per-token arrival gap 4.61 ms. These are one closed-cohort diagnostic
+records, not open-loop SLO goodput or kernel times. Relative `host_ns` values
+are used only for within-stream gaps, never subtracted from absolute POST
+clock values. Original memory budgets hold; peak tree RSS is 34530799616 bytes.
+
+Cumulative evidence is 64 guest starts, 60 initial control HTTP 200 responses,
+37 completion whole-job passes (35 historical raw whole fields), 420 exact
+original 0.6B executions, separately 128 completed functional 0.6B Requests and
+40 completed 8B Requests. The new run contributes 256 completed original
+Requests and 210 exact comparisons; lifecycle-management HTTP calls stay
+separate. There is no timeout or remaining own frontend to stop. D's required
+physical B128-capacity edge is now qualified; C's prefix load/store is next.
