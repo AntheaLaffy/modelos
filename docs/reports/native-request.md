@@ -1195,3 +1195,25 @@ Its original 8,589,934,592-byte AS limit stays in force; peak sampled RSS is
 29,904,896 bytes. These are host controls, not 128 guest model executions.
 The physical short-shape cohort remains unfinished and is retried on the
 same sole completed artifact; no healthy B16/model arithmetic run is repeated.
+
+
+`d-functional-06b128-r2` completes all 128 independent functional requests:
+128 POSTs, 128 HTTP 200 streams and 4096 output tokens. The actual runtime
+remains the clean `7add8516` archive; host code is `e9bbd2b1`. The deferred
+records show the same owner growing to 257 then 289 connections, with 128
+then 144 publication slots. The largest retained matching prepared/fenced
+GPU batch has 32 Requests; missing intermediate ring records do not establish
+a larger width. This qualifies the short-shape cohort, not a GPU B128 dispatch,
+original 128/128 B128 workload, numerical equality or a performance claim.
+The functional input has no qualified reference. Original budgets remain
+36,507,222,016 bytes overall and 8,589,934,592 bytes host; sampled peak tree
+RSS is 34,466,660,352 bytes, without a kernel memory-limit claim.
+
+Counters are 61 real guest starts, 57 control HTTP 200 responses, 34
+completion-qualified whole-job passes, 40 completed 8B Requests, 18 exact
+original 0.6B executions over two cases, and separately 128 completed
+functional 0.6B Requests. The 128 stream HTTP 200 responses are not 128
+control responses or 128 guest starts. Next is KV capacity and admission
+backpressure for the original 128/128 workload; the current private pool
+holds 8192 tokens while that full cohort reserves 32768. Healthy B16 and
+this completed short-shape cohort are not repeated merely for more logs.
