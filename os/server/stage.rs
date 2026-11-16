@@ -29,7 +29,13 @@ pub fn drain(
         // The kernel build frames text in `serve::drain` from the bound text
         // component; this closure is only reached when that yields nothing,
         // and `None` then means "no event", not "an event with no text".
-        crate::server::serve::drain(&mut net, connections, events, output, |_, _| None)
+        crate::server::serve::drain(&mut net, connections, events, output, |_, _| None, |instance,event| unsafe {
+            // Cancellation's owner acknowledgement already releases it;
+            // successful publication only moved Completing to Done.
+            if event.cancelled { Ok(()) } else {
+                crate::engine::owner::ack_for(instance,event.session,event.handle,now)
+            }
+        })
             .map(|written| written > 0)
             .unwrap_or(false)
     }
@@ -99,6 +105,8 @@ pub struct Connection {
     pub held: u64,
     /// Frozen management reply across partial transport writes.
     pub control_reply:Option<ControlReply>,
+    /// Terminal publication awaiting transport flush and the separate Request release.
+    pub retiring: Option<crate::Event>,
 }
 
 impl Connection {
@@ -125,6 +133,7 @@ impl Connection {
         text_id: 0,
         held: 0,
         control_reply:None,
+        retiring:None,
     };
     /// Clear everything but the fields that outlive a served request.
     pub fn restart(&mut self) {

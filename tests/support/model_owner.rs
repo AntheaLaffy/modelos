@@ -460,7 +460,23 @@ fn drive_instance<'a>(
         assert_eq!(instance.accounting().live,(handles.len()-i)as u64);
         // The owner's final publication acknowledgement precedes the
         // transport release in both paths; it is never acknowledged twice.
-        instance.acknowledge(41,handles[i],103).unwrap();
+        if automatic {
+            // Exercise the production serving release seam, not a second
+            // hand-written acknowledgement after the owner's publication.
+            struct Transport;
+            impl modelos_core::net::Transport for Transport {
+                fn accept(&mut self)->Option<u32>{None}
+                fn read(&mut self,_:u32,_:&mut[u8])->modelos_core::Result<usize>{Ok(0)}
+                fn write(&mut self,_:u32,bytes:&[u8])->modelos_core::Result<usize>{Ok(bytes.len())}
+                fn eof(&mut self,_:u32)->bool{false}
+            }
+            impl modelos_core::net::Flush for Transport {fn flush(&mut self)->modelos_core::Result<()>{Ok(())}}
+            use modelos_core::server::{serve,stage::{Connection,Phase as WirePhase}};
+            let mut connection=Connection::EMPTY;connection.used=true;connection.phase=WirePhase::Stream;
+            connection.session=41;connection.instance=9;connection.live=1;
+            serve::drain(&mut Transport,&mut[connection],&events,&mut[0u8;1024],|_,_|Some(0),
+                |id,event|{assert_eq!(id,9);instance.acknowledge(event.session,event.handle,103)}).unwrap();
+        } else {instance.acknowledge(41,handles[i],103).unwrap();}
     }
     assert_eq!(instance.accounting().live, 0);
     if automatic{

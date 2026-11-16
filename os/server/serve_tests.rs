@@ -8,6 +8,7 @@ struct Wired {
     streams: std::vec::Vec<std::vec::Vec<u8>>,
     accepted: std::vec::Vec<u32>,
     written: std::vec::Vec<u8>,
+    fail_flush: bool,
 }
 impl Transport for Wired {
     fn accept(&mut self) -> Option<u32> {
@@ -39,7 +40,7 @@ impl Transport for Wired {
 }
 impl Flush for Wired {
     fn flush(&mut self) -> Result<()> {
-        Ok(())
+        if self.fail_flush { Err(Error::State) } else { Ok(()) }
     }
 }
 fn wired(head: &[u8]) -> Wired {
@@ -47,6 +48,7 @@ fn wired(head: &[u8]) -> Wired {
         streams: std::vec![head.to_vec()],
         accepted: std::vec::Vec::new(),
         written: std::vec::Vec::new(),
+        fail_flush: false,
     }
 }
 
@@ -85,6 +87,7 @@ fn a_full_connection_table_keeps_the_socket_waiting() {
         streams: std::vec![b"a".to_vec(), b"b".to_vec()],
         accepted: std::vec::Vec::new(),
         written: std::vec::Vec::new(),
+        fail_flush: false,
     };
     assert_eq!(
         accept(&mut t, &mut connections, 1, 100),
@@ -124,11 +127,12 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
         streams: std::vec::Vec::new(),
         accepted: std::vec::Vec::new(),
         written: std::vec::Vec::new(),
+        fail_flush: false,
     };
     let written = drain(&mut t, &mut connections, &events, &mut output, |_, out| {
         out[..2].copy_from_slice(b"hi");
         Some(2)
-    })
+    }, |_, _| Ok(()))
     .unwrap();
     assert!(written > 0, "something left");
     assert!(t.written.starts_with(http::SSE_HEAD), "the head goes first");
@@ -150,7 +154,7 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
     let before = t.written.len();
     drain(&mut t, &mut connections, &events, &mut output, |_, _| {
         Some(0)
-    })
+    }, |_, _| Ok(()))
     .unwrap();
     assert_eq!(t.written.len(), before, "nothing more left");
 }
@@ -182,8 +186,9 @@ fn a_hook_that_yields_nothing_writes_no_event() {
         streams: std::vec::Vec::new(),
         accepted: std::vec::Vec::new(),
         written: std::vec::Vec::new(),
+        fail_flush: false,
     };
-    let written = drain(&mut t, &mut connections, &events, &mut output, |_, _| None).unwrap();
+    let written = drain(&mut t, &mut connections, &events, &mut output, |_, _| None, |_, _| Ok(())).unwrap();
     assert_eq!(written, http::SSE_HEAD.len(), "the head and no event");
     assert_eq!(&t.written, http::SSE_HEAD);
 }
@@ -364,4 +369,31 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     assert_eq!(connections[0].phase,Phase::Stream);
     assert_eq!(instance.accounting().live,1);
     assert_eq!(&input[end..end+next.len()],next);
+}
+
+
+#[test]
+fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
+    let event = Event { handle: Handle { slot: 4, generation: 8 }, request: 9,
+        session: 7, token: 3, sequence: 128, terminal: true, cancelled: false };
+    let mut connections = [Connection::EMPTY];
+    connections[0].used = true; connections[0].phase = Phase::Stream;
+    connections[0].instance = 2; connections[0].session = 7; connections[0].live = 1;
+    let mut t = wired(b""); t.fail_flush = true;
+    let mut output = [0u8; 1024]; let mut attempts = 0;
+    assert_eq!(drain(&mut t, &mut connections, &[Some(event)], &mut output,
+        |_, _| Some(0), |_, _| { attempts += 1; Ok(()) }), Err(Error::State));
+    assert_eq!(attempts, 0); assert_eq!(connections[0].live, 1);
+    assert_eq!(connections[0].retiring.unwrap().handle, event.handle);
+    let framed = t.written.clone(); t.fail_flush = false;
+    assert_eq!(drain(&mut t, &mut connections, &[], &mut output,
+        |_, _| None, |id, e| { assert_eq!(id, 2); assert_eq!(e.handle, event.handle);
+            attempts += 1; Err(Error::State) }), Err(Error::State));
+    assert_eq!(connections[0].live, 1); assert!(connections[0].retiring.is_some());
+    drain(&mut t, &mut connections, &[], &mut output, |_, _| None,
+        |id, e| { assert_eq!((id, e.session, e.handle), (2, 7, event.handle)); attempts += 1; Ok(()) }).unwrap();
+    assert_eq!(attempts, 2); assert_eq!(connections[0].live, 0);
+    assert!(connections[0].retiring.is_none()); assert_eq!(t.written, framed);
+    drain(&mut t, &mut connections, &[], &mut output, |_, _| None,
+        |_, _| panic!("terminal released twice")).unwrap();
 }

@@ -208,6 +208,8 @@ pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
 /// frame, which is what the protocol allows between the head and the first
 /// token.
 ///
+/// `release` performs the original terminal Request acknowledgement after a
+/// successful flush. A failure retains the handle in the same connection.
 /// Returns how many bytes left.
 pub fn drain(
     t: &mut (impl Transport + Flush),
@@ -215,6 +217,7 @@ pub fn drain(
     events: &[Option<Event>],
     output: &mut [u8],
     mut text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
+    mut release: impl FnMut(u64, &Event) -> Result<()>,
 ) -> Result<usize> {
     let mut written = 0;
     for index in 0..connections.len() {
@@ -267,14 +270,35 @@ pub fn drain(
                     None => continue,
                 }
             }
-            written += t.write(index as u32, &frame_at[..bytes])?;
+            let sent = t.write(index as u32, &frame_at[..bytes])?;
+            written += sent;
+            if sent != bytes { return Err(Error::State); }
+
             if event.terminal {
                 connection.ended = connection.ended.saturating_add(1);
                 connection.phase = Phase::Response;
+                connection.retiring = Some(*event);
             }
         }
     }
     t.flush()?;
+    // The owner already acknowledged the token publication. Only after the
+    // transport owns all encoded bytes may this separate acknowledgement
+    // release the terminal Request and its private KV/input reservation.
+    // Failed flush/release retains the exact handle for a later pass; it
+    // neither repeats the token nor invents a new Request reference.
+    for connection in connections.iter_mut().filter(|c| c.used) {
+        if let Some(event) = connection.retiring {
+            release(connection.instance, &event)?;
+            connection.retiring = None;
+            connection.live = connection.live.saturating_sub(1);
+            #[cfg(feature = "kernel")]
+            if connection.live == 0 && connection.text_id != 0 {
+                crate::server::text_binding::drop(connection.text_id);
+                connection.text_id = 0;
+            }
+        }
+    }
     Ok(written)
 }
 

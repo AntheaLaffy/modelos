@@ -31,7 +31,11 @@ publishes).
 
 Core's last successful Event contains the final token. Drain feeds that token
 to the retained decoder, then emits its final JSON and the normal DONE/zero
-chunk. Every SSE payload uses the one HTTP chunk encoder.
+chunk. Every SSE payload uses the one HTTP chunk encoder. The owner confirms
+publication first. After the terminal frame is accepted and transport flush
+succeeds, drain separately acknowledges the Request to release its input/KV
+reservation. A failed flush or release retains that exact handle in the same
+connection; it does not repeat the frame or let placement free live data.
 
 ## Depends on
 
