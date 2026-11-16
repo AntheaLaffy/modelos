@@ -70,7 +70,11 @@ def main(argv):
                         help="For boot only: alias of --mode native-image")
     parser.add_argument("--case", dest="case_id",
                         help="For native-request: exact reference case_id; for flash-cpu-layer: retained fixture manifest")
+    parser.add_argument("--reference",type=Path,
+                        help="For native-request only: unchanged original reference file; its model selects the admitted Image")
     args = parser.parse_args(argv)
+    if args.reference is not None and (args.suite!="boot" or args.mode!="native-request"):
+        parser.error("--reference requires test boot --mode native-request")
     if args.case_id is not None and (args.suite != "boot" or args.mode not in ("native-request", "flash-cpu-layer")):
         parser.error("--case requires test boot --mode native-request or flash-cpu-layer")
     if args.suite=="boot":
@@ -81,10 +85,10 @@ def main(argv):
         if args.dry_run:
             from eval.boot import inputs as boot_inputs
             import json
-            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id),indent=2));return 0
+            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference),indent=2));return 0
         from eval.job import submit
         return submit(args.output or Path("auto"), "boot", args.wait,
-                      build_dir=args.build, mode=args.mode, case_id=args.case_id)
+                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")

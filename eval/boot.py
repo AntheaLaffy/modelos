@@ -73,7 +73,9 @@ FAILURES = {
 
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
 
-def inputs(mode='control', case_id=None):
+def inputs(mode='control', case_id=None, reference=None):
+    if reference is not None and mode != 'native-request':
+        raise ValueError('--reference requires the native-request boot mode')
     if case_id is not None and mode not in ('native-request', 'flash-cpu-layer'):
         raise ValueError('--case requires the native-request or flash-cpu-layer boot mode')
     if mode == 'flash-cpu-layer' and case_id is None:
@@ -110,7 +112,7 @@ def inputs(mode='control', case_id=None):
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
-        result['native_request']=request_inputs(case_id)
+        result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()))
     if mode['name'] == 'flash-cpu-layer':
         from eval.flash_cpu_layer import inputs as cpu_inputs
         result['flash_cpu_layer'] = cpu_inputs(case_id, build)
@@ -159,7 +161,13 @@ def run(job, config, result, vm):
         # The mode is done when the answer is in and every line it
         # requires has been written. Nothing narrower stops it: the
         # pass condition below is this same list.
-        if observed is not None and all(marker in log for marker in config['requires']):break
+        target_ready=True
+        if config.get('native_request'):
+            from eval.native_request import ready as request_ready
+            target=request_ready(config['native_request'],log)
+            target_ready=target is not None
+            if target_ready:result['native_request_target']=target
+        if observed is not None and all(marker in log for marker in config['requires']) and target_ready:break
         time.sleep(.05)
     if config.get('flash_cpu_layer'):
         if not observed or observed['status'] != 200:
@@ -173,7 +181,10 @@ def run(job, config, result, vm):
             result['cpus']=vm.qmp('human-monitor-command',{'command-line':'info cpus'})
             raise RuntimeError('No model request before actual round-data readiness')
         from eval.native_request import run as request_check
-        result['native_request']=request_check(vm,job,config['native_request'],deadline)
+        target=result.get('native_request_target')
+        if target is None:raise RuntimeError('Requested original Image has no completed native binding before deadline')
+        selected=dict(config['native_request'],target=target,endpoint='/generate/'+str(target['instance']))
+        result['native_request']=request_check(vm,job,selected,deadline)
         log=(job/'guest/eval-boot.log').read_text(errors='replace')
     result['http']=observed
     result['rust_entry']='ROLE_BOOT rust entry' in log

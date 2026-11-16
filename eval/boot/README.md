@@ -78,3 +78,11 @@ CPU output float is compared bit for bit to Strata; unscheduled rows must stay
 untouched. Outputs, original object IDs, method disassembly and per-case
 results stay in the job. This is serial owner work in ring 0, with no AP
 handoff, router arithmetic, GPU combine, model request or performance claim.
+
+The native-request mode accepts `--reference` to select an unchanged original
+reference file. Its provenance model must match one actual build catalogue/text
+binding whose tokenizer was compared literally. The worker waits for that
+Image's completed binding, obtains the actual Instance ordinal from serial
+and sends the one POST there. It does not substitute the first model, change
+sampling/case bytes or generate a reference. Boot markers alone never count as
+model output; the same original strict ID/text comparison still owns the result.
