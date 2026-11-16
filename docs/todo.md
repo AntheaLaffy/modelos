@@ -10,6 +10,40 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## After the 21 UTC audit on 11-16 (22:58 UTC)
+Audit `detour-2026-11-16T21.md`. The coordinator checked each finding against the jobs, commits and tree (quote 320).
+
+1. **Flash registry: 20 GPU boots of field-by-field serial debugging, and no Flash Op yet.**
+   - **Verified:**
+     - `graph-image-r8` to `r27`;
+     - `2b1cb8ed` records that four boots read `mmu=1` as Invalid when it was Capacity;
+     - the QMP gdbserver path exists in `eval/observe_logits.py:61-71`.
+   - Since the coordinator's 21:40 order, `flash` runs the whole bind on the host (`ddb233aa`). Only `r28` and `r29` went to the GPU.
+   - **`flash`:**
+     - a refusal on the GPU is read in one boot, with the gdbserver path and a breakpoint at the refusal (stack and locals), and no longer with another printed field;
+     - errors print by name (cleanup item 10).
+2. **The merge into native came after the first Flash Op, while the graph path kept growing its own parts.**
+   - **Verified:**
+     - `graph_body.rs` is now 1,918 lines, and `boot_stages.rs` is 1,670;
+     - commits `f54912e3` and `bf9d698f` describe re-finding what native `resources.rs` already does.
+   - **Decided (order, the coordinator's):** cleanup item 1 is now, before the first Flash Op (see the cleanup list).
+3. **0.6B B128: after park and reactivation, 29 of the case-5 outputs diverge at token 2** (121 of 128 tokens differ).
+   - **Verified** in the 256 receipts of `d-state-capacity-06b128-r2`:
+     - case 4: all 128 exact;
+     - case 5: 82 exact, 17 diverging at token 81, and 29 at token 2.
+   - **`codex`, before the next physical C run that depends on park and reactivation:** read the top-2 logit gap at position 2 of the 0.6B case-5 B1 reference, or run case 5 at B1 on the same reactivated Instance.
+     - A near tie is recorded, and C goes on.
+     - A state error after the grown-KV park and reactivation is fixed first.
+   - The B128 step is level with vLLM's (row 4 of the table above). The gap is admission waves and whole-batch stalls, recorded for later; optimization waits (286).
+
+Operator's words (the audit's required section: kind 1: 0, plus 1 it could not verify; kind 2: 1; kind 3: 0; kind 4: 2):
+- **Kind 1, "我们不投 osdi" cited in todo: removed.** The decision on dates stands on quote 119 alone, and another Workspace's words do not ground this one's decisions.
+- **Kind 2, quotes 301, 303 and 323 (one omp and one Codex): kept, for the third time.** He asked it three times, after 244 and 258, and the later words govern. Flash's merge is ordered within `flash`'s queue.
+- **Kind 4, quote 243:** handled by item 1.
+- **Kind 4, the firmware-disk check rewritten to "must be a file": not established.**
+  - The coordinator's 16:56 order kept checks without which QEMU cannot start, and a missing firmware file is one of them.
+  - The `raise` count rose from 351 to 359 in new code, such as cohort launch failures. None of the new ones was shown to gate runs.
+
 ## Best against current (quote 179, restored 16:56 UTC on 11-16, updated 21:41)
 Standing direction: "One table records the best number each capability has ever reached against its current value, reviewed hourly, report-only." The table had stayed in `docs/tmp/capabilities.md` with C-era values since 11-15 (15 UTC audit, kind 4). The coordinator now keeps it here and updates it with each hourly report. The C-era column is the deleted C system's best (`docs/osdi/single-model-floor.md`, `docs/osdi/plan.md`). The Rust column is the current system's diagnostic job records. Each row is one of the ten numbers.
 
@@ -18,7 +52,7 @@ Standing direction: "One table records the best number each capability has ever 
 | 1 | Models per GPU at the same SLO | simulation only: 1.00x at 500 ms SLO; 0.6B 1.47x at 100 ms | not run | A (interleaving seen once, `nvme-overlap-*-r4`), D, E, traces |
 | 2 | Cold start to first token | 6.83 s (paper 7.00 s); SGLang 58.67 s, CRIU 28.54 s | 0.6B **4.16 s** (`timing-06b-r9`, one request, exact; tokenizer bind 0.283 s after `f52ee707`); was 47.4 to 47.8 s | — |
 | 3 | Activation to ready | 0.30 s; vLLM sleep 1.57 s | 0.69 s from RAM; 8B from disk 3.4 s with upload and code | — |
-| 4 | Qwen3-0.6B SLO goodput | level with vLLM at 192 req/s (q1: 1.0/1.0/0.972 against 0.939); B128 0.935x vLLM | B1: median 1.77 to 2.72 ms per token (SGLang step 1.274 ms). **128 clients of 128/128** (`d-admission-06b128-r1`, one run, closed): all 128 complete, 16,384 tokens in 1.978 s = **8,284 tok/s, 64.7 req/s** (vLLM B128 28,044 tok/s, 219.10 req/s; C system 204.76 req/s); served in waves by the 8,192-token KV pool, widest GPU batch 32; first token median 766.8 ms. **After KV growth to 32,768 tokens** (`d-state-capacity-06b128-r2`, second cohort, one run, closed): 128 requests in 0.970 s = **16,889 tok/s, 131.95 req/s** (0.60x vLLM's 28,044 tok/s, 219.10 req/s), fenced batch peak 128, first token median 96.87 ms, token gap median 4.61 ms; 210 of 256 exact against B1 references | open loop (the SLO goodput itself) |
+| 4 | Qwen3-0.6B SLO goodput | level with vLLM at 192 req/s (q1: 1.0/1.0/0.972 against 0.939); B128 0.935x vLLM | B1: median 1.77 to 2.72 ms per token (SGLang step 1.274 ms). **128 clients of 128/128** (`d-admission-06b128-r1`, one run, closed): all 128 complete, 16,384 tokens in 1.978 s = **8,284 tok/s, 64.7 req/s** (vLLM B128 28,044 tok/s, 219.10 req/s; C system 204.76 req/s); served in waves by the 8,192-token KV pool, widest GPU batch 32; first token median 766.8 ms. **After KV growth to 32,768 tokens** (`d-state-capacity-06b128-r2`, second cohort, one run, closed): 128 requests in 0.970 s = **16,889 tok/s, 131.95 req/s** (0.60x vLLM's 28,044 tok/s, 219.10 req/s), fenced batch peak 128, first token median 96.87 ms, token gap median 4.61 ms. vLLM's B128 step is 4.56 ms (128 / 28,044 tok/s), so the step is level. The gap is admission waves, whole-batch stalls of about 187 ms and staggered first tokens (21 UTC audit); 210 of 256 exact against B1 references | open loop (the SLO goodput itself) |
 | 5 | Qwen3-8B first token and time per token, B1 and B16 | B1 r12 withdrawn; SGLang 17.3 ms first token, 9.84 ms per token | B1: 17.8 ms first token; median 11.1 to 12.0 ms per token; first decode device interval 10.68 ms, prefill 15.25 ms (`activation-discovery-8b-r2`); **B16** (`d-native-8b-cohort-r4`, 16 clients, one run): all 16 complete, 2,048 tokens in 1.724 s from the first POST, **1,188 tok/s** (SGLang B16 1,317; vLLM 1,311), per-token median 11.8 ms (SGLang 11.06), first token median 174.8 ms; batched outputs against B1 references only (no same-batch control) | the Graph zero-fill stall (fix `38ebd483`, not yet seen in a run) |
 | 6 | Flash first token and throughput | 681.67 ms first token (0.27x Strata's 186.47); four clients 89.9 tok/s (0.65x Strata's 139 to 140) | the graph body completes on the GPU (`graph-image-r7`: 2,106 loads, 5.17 GiB in 1.20 s at 4.63 GB/s, body complete 9.34 s after QEMU start); no Flash compute yet | B: registry, then one request |
 | 7 | Models together beyond VRAM | Flash 46.9 to 64.3 tok/s against Strata plus vLLM 27.8 to 38.7 | not run | B, A |
@@ -38,7 +72,7 @@ Audit `detour-2026-11-16T15.md`. The coordinator checked each finding against th
    - **Decided:** after the `take` fix, measure the bind (`be43c9da`). If it is still far from the host's 0.18 s, the hand-written heap gives way to the `dlmalloc` crate over the same charged regions.
    - `clock()` reads the TSC, so text time per token becomes raw data.
 2. **The quote 179 table: restored above.**
-   - **Kept:** the paper dates. `docs/osdi/plan.md` names OSDI '27 dates, quote 119 says "不需要写目标日期", and whether ModelOS is submitted is unclear. "我们不投 osdi" was said in the eBPFOS session on 11-12; quote 273 asks "离投稿还差啥". So no date goes into todo or the reports.
+   - **Kept:** the paper dates. `docs/osdi/plan.md` names OSDI '27 dates, quote 119 says "不需要写目标日期". So no date goes into todo or the reports.
    - **Kept:** `plan.md`'s C-era "Measured" rows. The paper and its numbers stay as they are (300); the table above names which system each number came from.
    - **Decided (design order):** `codex` takes D (any shape, batching) right after its current Program item and before the prefix cache's load and store. D feeds numbers 1, 4, 5, 6 and 9.
 3. **Graph body: 17 GPU boots of serial-line debugging.**
@@ -332,13 +366,17 @@ Cleanup list from the 18 UTC review on 11-16 (`REVIEW/review-2026-11-16T18.md`),
 
 From that list, 5 steps landed whole and 2 mostly; 1, 2, 3, 4 and 10 did not land. The files of 1, 2 and 10 grew by about 1,150 lines this period, all on the Flash graph path. A to E remain partial.
 
-**Until the graph path posts its first Flash Op, the graph path adds no part of its own beside the native one** (the review's rule).
+**The graph path adds no part of its own beside the native one** (the review's rule; since the 21 UTC audit with no time limit, see item 1).
 
 1. **One Image format and one activation body** (`codex` for `os/image`; `flash` for the boot-stage part).
    - `graph_body.rs` (1,223 lines) and `graph_loads.rs` (214) merge into `body.rs` (593), which reads the parts the Image declares.
    - `flash_registry` (about 200 lines) reserves its windows through the native `resources.rs`, and the `static mut` `GRAPH_MAPPED` and `GRAPH_WINDOWS` go.
    - `ImageFormat` keeps one kind. At most about 1,640 lines go.
-   - Precondition: the graph path's first Flash Op is posted.
+   - **Now, before the first Flash Op** (reversed after the 21 UTC audit):
+     - the graph Image's program banks go through the native upload, code and `Resources` binding, and only the weight arena keeps its direct DMA;
+     - the first Flash Op is posted on the merged path;
+     - `flash` does it, since it has carried `graph_body.rs` all day, and settles `body.rs` and `resources.rs` edits with `codex` in the coordination file;
+     - if a native capacity limit refuses Flash's 269 entries, the limit grows; no second path is written.
 2. **Boot stages as owner-polled activation Steps** (`flash` with `codex`'s activation item, after 1).
    - `platform/boot_stages.rs` (1,468 lines) moves to `os/image` or `os/engine`, and `entry.rs:176-177` keeps one pass.
    - This removes platform → server (5), platform → engine (19) and platform → image (36).
