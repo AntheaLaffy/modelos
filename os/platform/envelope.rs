@@ -89,8 +89,7 @@ pub unsafe fn write_str(text: *const u8) {
 ///
 /// # Safety
 /// NUL-terminated, readable, and called on the owner core.
-#[no_mangle]
-pub unsafe extern "C" fn role_puts(text: *const core::ffi::c_char) {
+pub unsafe fn role_puts(text: *const core::ffi::c_char) {
     write_str(text.cast());
 }
 
@@ -98,8 +97,7 @@ pub unsafe extern "C" fn role_puts(text: *const core::ffi::c_char) {
 ///
 /// # Safety
 /// Called on the owner core.
-#[no_mangle]
-pub unsafe extern "C" fn role_hex(value: u64) {
+pub unsafe fn role_hex(value: u64) {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = [0u8; 17];
     for (at, slot) in text[..16].iter_mut().enumerate() {
@@ -117,8 +115,7 @@ pub unsafe extern "C" fn role_hex(value: u64) {
 /// # Safety
 /// Called on the owner core. Divides by `TSC_HZ`, so the core clock must be
 /// calibrated first (`calibrate_tsc`).
-#[no_mangle]
-pub unsafe extern "C" fn role_now_ns() -> u64 {
+pub unsafe fn role_now_ns() -> u64 {
     let hz = TSC_HZ.load(Ordering::Acquire);
     if hz == 0 {
         return 0;
@@ -164,7 +161,7 @@ static mut BOOT_RANGES: [crate::resources::Range; zero_page::E820_MAX] =
 /// # Safety
 /// One booting core, before any other reader; `physical` must point at a
 /// readable `boot_params` mapped through the direct map.
-pub unsafe extern "C" fn role_boot_params_store(physical: *mut core::ffi::c_void) {
+pub unsafe fn role_boot_params_store(physical: *mut core::ffi::c_void) {
     let page = physical.cast::<u8>();
     PAGE.store(page as u64, Ordering::Release);
     let count = core::ptr::read_volatile(page.add(zero_page::E820_ENTRIES)) as usize;
@@ -212,8 +209,7 @@ pub unsafe fn ram_overlaps(range: crate::resources::Range) -> bool {
 ///
 /// # Safety
 /// After `role_boot_params_store`.
-#[no_mangle]
-pub unsafe extern "C" fn role_ram_contains(start: u64, bytes: u64) -> i32 {
+pub unsafe fn role_ram_contains(start: u64, bytes: u64) -> i32 {
     ram_contains(start, bytes) as i32
 }
 
@@ -229,8 +225,7 @@ pub unsafe extern "C" fn role_ram_contains(start: u64, bytes: u64) -> i32 {
 /// # Safety
 /// After `role_boot_params_store`, and once: the pool refuses overlapping
 /// ranges, so a second call adds nothing that a first did not.
-#[no_mangle]
-pub unsafe extern "C" fn role_memory_init() {
+pub unsafe fn role_memory_init() {
     extern "C" {
         static _text: u8;
         static _end: u8;
@@ -288,8 +283,7 @@ pub(crate) unsafe fn physical(at: *const u8) -> u64 {
 /// The NIC's own halt: one line, then stop. The NIC crate calls this on a
 /// fault it cannot recover from; it is the envelope's, so the NIC has no
 /// serial code of its own.
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_panic() -> ! {
+pub unsafe fn mos_net_panic() -> ! {
     write_str(c"ROLE_NET_ERROR\n".as_ptr().cast());
     crate::platform::processor::halt()
 }

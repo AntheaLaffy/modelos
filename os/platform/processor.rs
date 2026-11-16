@@ -202,8 +202,7 @@ unsafe fn gate(number: usize, target: u64, ist: u8) {
 ///
 /// # Safety
 /// Once per core, on that core, in ring 0 with interrupts off.
-#[no_mangle]
-pub unsafe extern "C" fn role_core_init(slot: u32) {
+pub unsafe fn role_core_init(slot: u32) {
     let slot = slot as usize;
     if slot >= MAX_CPUS {
         return;
@@ -303,8 +302,7 @@ pub unsafe extern "C" fn role_core_init(slot: u32) {
 ///
 /// # Safety
 /// Once, on the boot core, after `role_core_init(0)`.
-#[no_mangle]
-pub unsafe extern "C" fn role_start_aps() {
+pub unsafe fn role_start_aps() {
     calibrate_tsc();
     let madt = match acpi_madt() {
         Some(madt) => madt,
