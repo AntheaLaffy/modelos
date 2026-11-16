@@ -773,6 +773,8 @@ impl Owner {
         const SLOTS: usize = 512;
         let mut bindings = [crate::image::KernelBinding {
             bank: 0,
+            offset: 0,
+            bytes: 0,
             symbol: &[],
         }; SLOTS];
         let count = match model.kernel_bindings(&mut bindings) {
@@ -832,23 +834,6 @@ impl Owner {
                 return;
             }
         };
-        // Each bank's own CUBIN bytes and its offset inside the arena.
-        let mut cubins = [(&[][..], 0u64); 32];
-        for index in 0..banks.min(32) {
-            match body.program_bank(index) {
-                Ok(bank) => cubins[index as usize] = (bank.bytes, bank.bytes.len() as u64),
-                Err(code) => {
-                    self.flash_registry_done = true;
-                    self.flash_registry = Some(Err(code as u32));
-                    self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
-                    envelope::role_hex(code as u64);
-                    puts(c" site=5; owners_retained\n");
-                    return;
-                }
-            }
-        }
-        let cubins = &cubins[..banks.min(32) as usize];
         // Two driver windows, one 4 GiB lease each, as a native Image leases.
         let windows = &mut *core::ptr::addr_of_mut!(GRAPH_WINDOWS);
         for window in windows.iter_mut() {
@@ -919,14 +904,23 @@ impl Owner {
             offsets[index] = index as u64 * bank_bytes;
         }
         // Template RAM: the entry array plus one constant bank per entry.
+        let input = body.input();
         let mut needed = 16usize * count.max(1) + 16;
         for binding in bindings {
-            let (cubin, _) = cubins
-                .get(binding.bank as usize)
-                .copied()
-                .ok_or(crate::Error::Invalid)
-                .unwrap_or((&[], 0));
-            if let Ok(cubin) = crate::gpu::Cubin::parse(cubin) {
+            let module = crate::image::FileRange {
+                offset: binding.offset,
+                bytes: binding.bytes,
+            };
+            let (Ok(start), Ok(len)) = (
+                usize::try_from(module.offset),
+                usize::try_from(module.bytes),
+            ) else {
+                continue;
+            };
+            let Some(blob) = input.get(start..start.saturating_add(len)) else {
+                continue;
+            };
+            if let Ok(cubin) = crate::gpu::Cubin::parse(blob) {
                 if let Ok(name) = core::str::from_utf8(binding.symbol) {
                     if let Ok(req) = crate::gpu::entry::requirements(cubin, name) {
                         needed += (req.constant0_bytes as usize + 255) & !255;
@@ -949,19 +943,24 @@ impl Owner {
             }
         };
         let templates = core::slice::from_raw_parts_mut(ram.pointer(), ram.physical().bytes as usize);
-        let mut blobs: [&'static [u8]; 32] = [cubins[0].0; 32];
-        for index in 0..banks.min(32) as usize {
-            blobs[index] = cubins[index].0;
+        let mut modules: [(u64, u64); 32] = [(0, 0); 32];
+        for (index, binding) in bindings.iter().enumerate().take(32) {
+            modules[index] = (binding.offset, binding.bytes);
         }
-        let blobs: &'static [&'static [u8]] =
-            core::slice::from_raw_parts(blobs.as_ptr(), banks.min(32) as usize);
+        let modules: &'static [(u64, u64)] =
+            core::slice::from_raw_parts(modules.as_ptr(), bindings.len().min(32));
         let bound: &'static [crate::image::KernelBinding<'static>] =
             core::slice::from_raw_parts(bindings.as_ptr(), count);
-        let offsets: &'static [u64] =
-            core::slice::from_raw_parts(offsets.as_ptr(), banks.min(32) as usize);
+        let mut bank_offsets: [u64; 32] = [0; 32];
+        for index in 0..banks.min(32) as usize {
+            bank_offsets[index] = index as u64 * bank_bytes;
+        }
+        let bank_offsets: &'static [u64] =
+            core::slice::from_raw_parts(bank_offsets.as_ptr(), banks.min(32) as usize);
         let registry = match crate::image::activation::graph_body::GraphRegistry::bind(
-            blobs,
-            offsets,
+            input,
+            modules,
+            bank_offsets,
             bound,
             mapped.mapping(),
             &driver,

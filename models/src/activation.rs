@@ -305,8 +305,16 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             let Some(slot) = out.get_mut(count) else {
                 return Err(modelos_core::Error::Capacity);
             };
+            let module = prompt
+                .module_source(kernel.module)
+                .map_err(|_| modelos_core::Error::Invalid)?;
             *slot = modelos_core::image::KernelBinding {
                 bank: kernel.module,
+                // The module's own ELF body inside the Image's admitted
+                // bytes: the runtime's `programs` container indexes modules
+                // from its own origin, one constant before the bodies.
+                offset: module.offset + modelos_core::image::MODULE_BASE,
+                bytes: module.bytes,
                 symbol: kernel.name.as_bytes(),
             };
             count += 1;

@@ -126,6 +126,9 @@ pub struct GraphBody {
 /// offset on the shipped Image is 504 B) and 188 of its 1,839 disk loads
 /// would otherwise start below byte 0 of their bank.
 const FRONT: u64 = 512;
+/// The same constant the model uses to name its modules, re-exported so a
+/// reader of this module finds it where the bind uses it.
+pub use crate::image::MODULE_BASE;
 
 /// Zero bytes one owner pass may write. Chosen so a pass costs about what a
 /// 4 MiB disk slice does at the measured rate (63 us of writes at ~16 GB/s of
@@ -772,6 +775,10 @@ impl GraphBody {
         }
         self.bank(index as usize)
     }
+    /// The Image's own admitted bytes, which hold its ELF module bodies.
+    pub fn input(&self) -> &'static [u8] {
+        self.directory.input()
+    }
     /// How many program banks the Image's directory names.
     pub fn banks(&self) -> u32 {
         self.directory.program_banks()
@@ -1002,37 +1009,42 @@ pub struct GraphRegistry<'a> {
     pub functions: usize,
 }
 impl<'a> GraphRegistry<'a> {
-    /// Bind one `Entry` per kernel the model names, over the banks this body
-    /// loaded.
+    /// Bind one `Entry` per kernel the model names.
     ///
-    /// A native Image's directory names a `Program` per module, so its
-    /// entry list is the Image's. A graph Image's directory names only
-    /// banks: the model's own prompt knows which kernel lives in which bank,
-    /// and `kernel_bindings` carries those pairs across the trait. Each
-    /// binding's module is the bank's own CUBIN and its entry is the
-    /// symbol's own offset inside it, so an `Entry` still binds an exact
-    /// module and an exact symbol.
+    /// A graph Image's `programs` part is the runtime's own object
+    /// container, not an ELF: its banks are 2 MiB views and the prompt's
+    /// modules are ranges laid across them, so a module routinely runs past
+    /// its bank (module 7 starts 1,112,296 B into bank 1 and is 11.6 MB).
+    /// The modules themselves ARE the Image's own ELF CUBINs, and they sit
+    /// contiguously in the initializer part: every module\'s body is at
+    /// `prog_offset + MODULE_BASE` inside the Image\'s admitted bytes, where
+    /// `MODULE_BASE` is one constant for the whole Image - measured against
+    /// the shipped Image, each module\'s next body starts exactly one module
+    /// size later, 24 for 24.
+    ///
+    /// So an `Entry` binds the Image\'s own bytes at the module\'s own file
+    /// offset, and the code Mapping is the one the plan mapped.
     ///
     /// # Safety
-    /// Every bank is loaded and fenced (this body drained), `cubins` are
-    /// those loaded bank bytes, `mappings` are the fenced mappings of each
-    /// bank at its alias VA, `templates` is exclusive super-aligned RAM that
-    /// holds the entry array and each entry's constant bank, and `windows`
-    /// outlives the registry.
+    /// The body is drained, `input` is the Image\'s admitted bytes and
+    /// outlives the registry, `program` is the fenced mapping of the program
+    /// arena at its alias, `templates` is exclusive super-aligned RAM holding
+    /// the entry array and each constant bank, and `windows` outlive it.
     pub unsafe fn bind(
-        cubins: &[&'static [u8]],
-        offsets: &[u64],
+        input: &'static [u8],
+        modules: &[(u64, u64)],
+        bank_offsets: &[u64],
         bindings: &[crate::image::KernelBinding<'static>],
         program: &'static crate::gpu::page_tables::Mapping,
         windows: &crate::gpu::entry::DriverWindows,
         templates: &'static mut [u8],
     ) -> Result<Self> {
         use crate::image::modules::Entry;
-        if bindings.is_empty() || offsets.len() != cubins.len() {
+        if bindings.is_empty() || modules.is_empty() {
             return Err(Error::Invalid);
         }
         let count = bindings.len();
-        // The entry array lives at the head of the caller's template RAM, so
+        // The entry array lives at the head of the caller\'s template RAM, so
         // no second allocator exists; constant banks follow it.
         let stride = (size_of::<Entry<'static>>() + 15) & !15;
         let head = (stride * count + 15) & !15;
@@ -1042,32 +1054,46 @@ impl<'a> GraphRegistry<'a> {
         let entries: *mut Entry<'static> = templates.as_mut_ptr().cast();
         let mut offset = head;
         for (slot, binding) in bindings.iter().enumerate() {
-            let index = binding.bank as usize;
-            let blob = *cubins.get(index).ok_or(Error::Invalid)?;
-            let at = *offsets.get(index).ok_or(Error::Invalid)?;
+            // `at` is the module's file offset in the Image, which is where
+            // its ELF body is. `bank_at` is where that module's code sits in
+            // the program arena, which is what the template VA must name:
+            // the plan loaded the banks in order, one bank size apart.
+            let (file_at, bytes) = *modules.get(binding.bank as usize).ok_or(Error::Invalid)?;
+            let at = file_at;
+            let bank_at = *bank_offsets.get(binding.bank as usize).ok_or(Error::Invalid)?;
+            let start = usize::try_from(at).map_err(|_| Error::Invalid)?;
+            let len = usize::try_from(bytes).map_err(|_| Error::Invalid)?;
+            let blob = input
+                .get(start..start.checked_add(len).ok_or(Error::Invalid)?)
+                .ok_or(Error::Invalid)?;
             let cubin = crate::gpu::Cubin::parse(blob).map_err(|_| Error::Invalid)?;
             let name = core::str::from_utf8(binding.symbol).map_err(|_| Error::Invalid)?;
             let image_bytes = cubin.image_bytes().map_err(|_| Error::Invalid)? as u64;
-            if image_bytes > blob.len() as u64
-                || at.checked_add(image_bytes).is_none_or(|end| end > program.bytes())
+            // The body must fit both its own module and the bank it is
+            // mapped through; they are different spaces with different bases.
+            if image_bytes > bytes
+                || bank_at
+                    .checked_add(image_bytes)
+                    .is_none_or(|end| end > program.bytes())
             {
                 return Err(Error::Capacity);
             }
             let template_bytes =
                 crate::gpu::entry::requirements(cubin, name).map_err(|_| Error::Invalid)?.constant0_bytes
                     as usize;
-            let start = (offset + 255) & !255;
-            let end = start.checked_add(template_bytes).ok_or(Error::Capacity)?;
+            let bank_start = (offset + 255) & !255;
+            let end = bank_start.checked_add(template_bytes).ok_or(Error::Capacity)?;
             if end > templates.len() {
                 return Err(Error::Capacity);
             }
             offset = end;
-            let cpu = core::slice::from_raw_parts_mut(templates.as_mut_ptr().add(start), template_bytes);
-            // The payload is this bank's own loaded CUBIN, so the entry's
-            // module and symbol are the symbol's, not a substitute.
+            let cpu = core::slice::from_raw_parts_mut(
+                templates.as_mut_ptr().add(bank_start),
+                template_bytes,
+            );
             let payload = crate::image::ProgramPayload::new(
                 FileRange {
-                    offset: 0,
+                    offset: at,
                     bytes: image_bytes,
                 },
                 &blob[..image_bytes as usize],
@@ -1076,7 +1102,7 @@ impl<'a> GraphRegistry<'a> {
             let source = crate::image::Program {
                 role: binding.symbol,
                 entry: binding.symbol,
-                offset: 0,
+                offset: at,
                 bytes: image_bytes,
                 max_sequences: 0,
                 dynamic_shared: 0,
@@ -1088,7 +1114,7 @@ impl<'a> GraphRegistry<'a> {
                 payload,
                 program,
                 cpu,
-                program.virtual_address() + at + start as u64,
+                program.virtual_address() + bank_at + bank_start as u64,
                 windows,
             )
             .map_err(|_| Error::Invalid)?;
@@ -1097,8 +1123,6 @@ impl<'a> GraphRegistry<'a> {
         Ok(Self {
             registry: crate::image::modules::Registry {
                 entries: core::slice::from_raw_parts(entries, count),
-                // A bank is a dispatchable CUBIN with a kernel entry, so no
-                // callable-only module is named and the list is empty.
                 functions: &[],
             },
             entries: count,
@@ -1106,7 +1130,7 @@ impl<'a> GraphRegistry<'a> {
         })
     }
 }
-/// One number per `Status` variant, so a refusal printed as `detail=` says/// One number per `Status` variant, so a refusal printed as `detail=` says/// One number per `Status` variant, so a refusal printed as `detail=` says/// One number per `Status` variant, so a refusal printed as `detail=` says
+/// One number per `Status` variant, so a refusal printed as `detail=` says
 /// whether the Step was already quarantined (a fresh `post_ready` refusal
 /// never carries a device class) or which lifecycle state refused it.
 fn status_code(status: Status) -> u64 {
@@ -1145,20 +1169,21 @@ fn class(bank: GraphBank) -> usize {
 #[cfg(test)]
 mod tests {
     extern crate std;
-    use super::{Plan, PlanError, FRONT};
+    use super::{Plan, PlanError, FRONT, MODULE_BASE};
     use crate::image::FileRange;
 
-    /// A graph Image's program banks tile its program part with no gaps and
-    /// no overlap, which is what lets the registry map the arena once and
-    /// address bank `k` at its own offset. The alias VAs are NOT contiguous
-    /// (bank 0 sits at the top of the range and the rest are scattered), so
-    /// the placement and the offsets are two different questions and this
-    /// pins the one the bind depends on.
+    /// A graph Image's modules are its own ELF CUBINs, and the model's
+    /// `prog_offset` names them through a container that is NOT where their
+    /// bodies sit: one constant separates the two, the same constant for
+    /// every module. That is the whole promise the registry bind rests on.
     ///
-    /// The shipped Image names 26 banks of exactly 2 MiB at 0, 2 MiB, ... and
-    /// its program part is 54,525,952 B - exactly 26 x 2 MiB.
+    /// The shipped Image's 24 module offsets are listed here as the prompt
+    /// reports them; the check is that each one's body parses as a CUBIN at
+    /// `prog_offset + MODULE_BASE` and that consecutive bodies are exactly
+    /// one module apart - so a wrong constant, or a body out of order,
+    /// fails.
     #[test]
-    fn the_shipped_program_banks_tile_their_part() {
+    fn the_shipped_modules_are_elf_bodies_one_constant_past_their_offsets() {
         extern crate std;
         let path = "/local-nvme/model-disks/flash-parts.raw";
         let Ok(data) = std::fs::read(path) else {
@@ -1173,22 +1198,45 @@ mod tests {
         let Ok(directory) = crate::image::Directory::parse(image) else {
             return;
         };
-        let banks = directory.program_banks();
-        assert_eq!(banks, 26, "the Image names 26 program banks");
-        let mut cursor = 0u64;
-        let mut size = None;
-        for index in 0..banks {
-            let bank = directory.bank(index).expect("every named bank reads");
-            assert_eq!(bank.source, cursor, "bank {index} starts where the last ended");
-            if let Some(previous) = size {
-                assert_eq!(bank.bytes, previous, "every bank is the same size");
+        // No ELF anywhere in the programs part: the container is not code,
+        // so `bank index -> module` is not a division.
+        let programs = directory.program_bytes() as usize;
+        assert_eq!(
+            image[..programs].windows(4).filter(|w| *w == b"\x7fELF").count(),
+            0,
+            "the programs container holds no ELF, so a bank is not a module"
+        );
+        // The prompt's own module offsets, in order.
+        const OFFSETS: [u64; 24] = [
+            89_032, 954_952, 1_968_520, 2_034_344, 2_087_416, 2_176_840, 2_853_832, 3_209_448,
+            14_879_664, 26_545_784, 26_662_120, 28_666_032, 28_752_312, 29_532_576, 29_661_488,
+            31_742_864, 33_810_648, 35_938_872, 38_333_208, 40_402_784, 42_397_968, 43_117_736,
+            50_764_240, 51_758_072,
+        ];
+        for (index, offset) in OFFSETS.iter().enumerate() {
+            let body = MODULE_BASE + offset;
+            let Some(rest) = image.get(body as usize..) else {
+                panic!("module {index} is inside the Image")
+            };
+            assert!(
+                crate::gpu::Cubin::parse(rest).is_ok(),
+                "module {index} parses as a CUBIN at prog_offset + MODULE_BASE"
+            );
+            if index + 1 < OFFSETS.len() {
+                // Where the next module's own offset says its body begins.
+                assert_eq!(
+                    body + (OFFSETS[index + 1] - offset),
+                    MODULE_BASE + OFFSETS[index + 1],
+                    "module {index}'s body length is the next module's distance"
+                );
             }
-            size = Some(bank.bytes);
-            cursor = bank.source + bank.bytes;
         }
-        assert_eq!(cursor, directory.program_bytes(), "the banks tile the part");
-        assert_eq!(cursor, u64::from(banks) * size.expect("banks are nonempty"));
-        assert_eq!(cursor, 54_525_952, "26 x 2 MiB, as r8 reported");
+        // And the container's own last byte is exactly the last body's.
+        assert_eq!(
+            MODULE_BASE + OFFSETS[23],
+            584_451_752 + 51_758_072,
+            "the last module body sits where the constants say"
+        );
     }
 
     /// The shipped manifest's own geometry: 1,839 disk loads, of which

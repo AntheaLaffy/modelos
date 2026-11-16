@@ -139,6 +139,16 @@ pub struct Tensor<'a> {
     pub columns: u32,
     pub dtype: u32,
 }
+/// Where a graph Image's own ELF module bodies begin inside its admitted
+/// bytes: one constant for the whole Image.
+///
+/// The runtime's `programs` container indexes the model's modules from its
+/// own origin, one constant before the bodies. Measured against the shipped
+/// Image: all 24 modules' bodies sit at `prog_offset + 584,451,752`, and
+/// each one's next body starts exactly one module size later. It lives here,
+/// not with the activation, because the model names its own modules and the
+/// model crate builds without the kernel feature.
+pub const MODULE_BASE: u64 = 584_451_752;
 /// One dispatchable kernel in a graph Image: which program bank holds it and
 /// the original mangled symbol to bind.
 ///
@@ -148,7 +158,14 @@ pub struct Tensor<'a> {
 /// across the trait without `os` parsing a prompt format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KernelBinding<'a> {
+    /// Which program bank the kernel's module lives in, 0-based.
     pub bank: u32,
+    /// The module's own body inside the Image's admitted bytes: its file
+    /// offset and length. A graph Image's `programs` container indexes the
+    /// modules differently from where their ELF bodies actually sit, so the
+    /// model names the real bytes rather than `os` deriving them.
+    pub offset: u64,
+    pub bytes: u64,
     pub symbol: &'a [u8],
 }
 /// Original module and entry point, with an explicit source identity.
