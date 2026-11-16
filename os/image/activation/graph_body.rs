@@ -519,7 +519,9 @@ impl GraphBody {
         } else {
             self.disk.poll().map_err(|e| {
                 self.site = 23;
-                self.diagnostic = e as u64 | (self.disk.site() as u64) << 8;
+                self.diagnostic = e as u64
+                    | (self.disk.site() as u64) << 8
+                    | (self.disk.cause() as u64) << 16;
                 Error::State
             })?
         };
@@ -528,7 +530,9 @@ impl GraphBody {
                 self.site = 24;
                 // A poll error names only "quarantined"; the device's own
                 // marker says which of its checks quarantined it.
-                self.diagnostic = e as u64 | (disk.device.site() as u64) << 8;
+                self.diagnostic = e as u64
+                    | (disk.device.site() as u64) << 8
+                    | (disk.device.cause() as u64) << 16;
                 Error::State
             })?,
             _ => None,

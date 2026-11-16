@@ -94,6 +94,9 @@ pub struct DiskDevice<Q> {
     /// Which check quarantined this device. A poll error carries no class, so
     /// the owner reads this to say what actually refused it.
     site: u8,
+    /// The class the queue itself returned when it quarantined this device,
+    /// kept next to `site` because `poll` reports only "uncertain".
+    cause: u8,
 }
 impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
@@ -109,6 +112,7 @@ impl<Q: BlockQueue> DiskDevice<Q> {
             max_bytes,
             quarantined: false,
             site: 0,
+            cause: 0,
         })
     }
     /// A transport accepted at least one command that has not completed.
@@ -116,6 +120,8 @@ impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn in_flight(&self) -> bool { self.flight != 0 }
     /// Which check quarantined this device, 0 while it is healthy.
     pub fn site(&self) -> u8 { self.site }
+    /// The queue's own error class at that check.
+    pub fn cause(&self) -> u8 { self.cause }
     /// Full admission check before a Step borrows the reservation. No I/O.
     fn validate_plan(&self, plan: &crate::memory::Move) -> Result<bool> {
         if self.quarantined { return Err(Error::Quarantined); }
@@ -140,6 +146,13 @@ impl<Q: BlockQueue> DiskDevice<Q> {
     fn uncertain_at(&mut self, site: u8) -> Error {
         self.quarantined = true;
         self.site = site;
+        Error::Quarantined
+    }
+    /// Quarantine at `site`, keeping the queue's own class.
+    fn uncertain_from(&mut self, site: u8, cause: Error) -> Error {
+        self.quarantined = true;
+        self.site = site;
+        self.cause = cause as u8;
         Error::Quarantined
     }
     fn finish(&mut self, result: Result<()>) -> Option<Completion> {
@@ -189,7 +202,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             if self.flight == 0 { break; }
             match self.queue.poll() {
                 Ok(None) => break,
-                Err(_) => return Err(self.uncertain_at(2)),
+                Err(e) => return Err(self.uncertain_from(2, e)),
                 Ok(Some(result)) => {
                     self.flight -= 1;
                     if let Err(error) = result { self.error.get_or_insert(error); }

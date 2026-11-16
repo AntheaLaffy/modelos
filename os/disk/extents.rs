@@ -95,23 +95,22 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         }
         // The request ends inside this extent; a command may not cross it.
         let end = (offset + bytes as u64).min(extent.bytes);
-        // The device reads whole sectors from a sector boundary. The
-        // mapping is not alignment-preserving, so the covering sector starts
-        // `shift` bytes before the requested one and ends on the next
-        // boundary at or after the request; both stay inside the extent, so a
-        // command never reads a neighbour's bytes. When the mapping is
-        // aligned (`shift == 0`) this is exactly the requested span sliced
-        // at the extent's end.
-        // The shift is the mapping's own misalignment: `physical` and the
-        // requested byte differ by `extent.physical - extent.logical`, and
-        // only the part that a sector boundary cannot express needs moving.
         let physical = extent.physical + offset;
+        // The mapping's own misalignment. Within one extent every address
+        // shifts by the same low bits, so this is what a sector boundary
+        // cannot express — not "this address modulo a sector", which is 0 at
+        // every address of an aligned extent and would move each command
+        // back onto its predecessor.
         let base = extent.physical.wrapping_sub(extent.logical);
-        let shift = (base & 511) as u32;
-        // A physical below its own shift cannot happen on a real mapping
-        // (measured: all 22 unaligned extents of the shipped catalogue have
-        // `physical >= shift`), but refuse rather than wrap.
-        let start = physical.checked_sub(u64::from(shift)).ok_or(Error::Invalid)?;
+        let want = (base & 511) as u32;
+        // The covering sectors begin before the request, but never before
+        // this extent: the bytes in front of it belong to a neighbour, whose
+        // mapping is that extent's business. In range (a sector is 512 B and
+        // an extent is much larger) this is the full `want`, and an extent's
+        // own start is sector-aligned, so the posted source is always.
+        let room = physical - extent.physical;
+        let shift = want.min(u32::try_from(room).unwrap_or(u32::MAX));
+        let start = physical - u64::from(shift);
         let stop = extent.physical + end;
         let stop = (stop + 511) & !511;
         let stop = stop.min(extent.physical + extent.bytes);
@@ -443,6 +442,12 @@ mod tests {
             physical: 1024 + 320,
             bytes: 4096,
         }];
+        // A request in the extent's first sector may not start before the
+        // extent, so it posts from the extent's own first byte.
+        let mut first = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
+        assert_eq!(first.post(BASE, 8192, 128), Ok(Posted::Accepted));
+        assert!(first.queue.posts[0].0 >= 1024 + 320,
+            "a command must not read before its extent: {:?}", first.queue.posts[0]);
         let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
         assert_eq!(q.post(BASE + 512, 4096, 512), Ok(Posted::Accepted));
         // The command starts at the sector boundary 320 bytes before the
