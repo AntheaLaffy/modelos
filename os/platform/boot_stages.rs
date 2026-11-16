@@ -35,6 +35,8 @@ static mut GRAPH_WINDOWS: [Option<crate::gpu::device::space::Reservation>; 2] =
 /// The one mapping the entries bind through: a graph Image's program banks
 /// share a single arena object, and its registry maps that once.
 static mut GRAPH_ARENA_MAPPING: Option<crate::gpu::device::space::Mapped> = None;
+/// The arena mapping's ticket while its MMU fence is in flight.
+static mut GRAPH_ARENA_PENDING: Option<crate::gpu::device::space::Pending> = None;
 
 const STAGES: [unsafe fn(&mut Owner); 15] = [
     Owner::disk,
@@ -140,6 +142,9 @@ pub struct Owner {
         u32,
     >>,
     flash_registry_done: bool,
+    /// Whether the mapping's in-flight fence has already been reported, so a
+    /// long fence prints one line rather than one per pass.
+    flash_registry_pending: bool,
     native_upload: Option<core::result::Result<
         crate::image::activation::upload::Upload<'static>,
         (crate::engine::objects::Error, Option<crate::image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
@@ -195,6 +200,7 @@ impl Owner {
             flash_body_done: false,
             flash_registry: None,
             flash_registry_done: false,
+            flash_registry_pending: false,
             native_upload: None,
             native_upload_started: false,
             native_upload_done: false,
@@ -734,6 +740,32 @@ impl Owner {
             puts(c"ROLE_FLASH_REGISTRY_ERROR code=1; owners_retained\n");
             return;
         };
+        // A posted mapping's MMU fence finishes on a later pass. `Busy` is
+        // that ticket still in flight, which a native Code step also treats as
+        // "come back", never as a failure. The parked ticket is resumed here,
+        // before anything else is recomputed, so no second lease is taken.
+        if (*core::ptr::addr_of!(GRAPH_ARENA_PENDING)).is_some() {
+            let pending = (*core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING)).take().unwrap();
+            match pending.finish(space) {
+                Ok(mapped) => {
+                    *core::ptr::addr_of_mut!(GRAPH_ARENA_MAPPING) = Some(mapped);
+                    puts(c"ROLE_FLASH_REGISTRY mmu_fenced\n");
+                }
+                Err((crate::resources::Error::Busy, pending)) => {
+                    *core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING) = Some(pending);
+                    return;
+                }
+                Err((code, _)) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(9));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=9 mmu=");
+                    envelope::role_hex(code as u64);
+                    puts(c"; owners_retained\n");
+                    return;
+                }
+            }
+        }
         let model = body.model();
         // The model's own list. A fixed array because the guest has no
         // allocator here; `Capacity` carries the number it needed, so an
@@ -820,13 +852,19 @@ impl Owner {
         // Two driver windows, one 4 GiB lease each, as a native Image leases.
         let windows = &mut *core::ptr::addr_of_mut!(GRAPH_WINDOWS);
         for window in windows.iter_mut() {
+            // A retry pass must not take a second lease for the same window.
+            if window.is_some() {
+                continue;
+            }
             match space.reserve(1 << 32, 1 << 32) {
                 Ok(r) => *window = Some(r),
-                Err(_) => {
+                Err(code) => {
                     self.flash_registry_done = true;
                     self.flash_registry = Some(Err(6));
                     self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=6; owners_retained\n");
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=6 reserve=");
+                    envelope::role_hex(code as u64);
+                    puts(c"; owners_retained\n");
                     return;
                 }
             }
@@ -835,45 +873,46 @@ impl Owner {
             local: windows[0].as_ref().map(|w| w.range().address).unwrap_or(0),
             shared: windows[1].as_ref().map(|w| w.range().address).unwrap_or(0),
         };
-        // The arena, at bank 0's alias, over the arena's own extent.
-        let range = crate::memory::Range {
-            address: first,
-            bytes: program.1,
-        };
-        let reservation = match space.reserve_at(range, 4096) {
-            Ok(r) => r,
-            Err(_) => {
-                self.flash_registry_done = true;
-                self.flash_registry = Some(Err(8));
-                self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_FLASH_REGISTRY_ERROR code=8; owners_retained\n");
-                return;
-            }
-        };
-        let mapped = match space.map(program.0, reservation) {
-            Ok(pending) => match pending.finish(space) {
-                Ok(m) => m,
-                Err(_) => {
+        // The arena, at bank 0's alias, over the arena's own extent. A
+        // mapping that already finished its fence is reused as it is.
+        if (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING)).is_none() {
+            let range = crate::memory::Range {
+                address: first,
+                bytes: program.1,
+            };
+            let reservation = match space.reserve_at(range, 4096) {
+                Ok(r) => r,
+                Err(code) => {
                     self.flash_registry_done = true;
-                    self.flash_registry = Some(Err(9));
+                    self.flash_registry = Some(Err(8));
                     self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=9; owners_retained\n");
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=8 reserve=");
+                    envelope::role_hex(code as u64);
+                    puts(c"; owners_retained\n");
                     return;
                 }
-            },
-            Err(_) => {
-                self.flash_registry_done = true;
-                self.flash_registry = Some(Err(10));
-                self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_FLASH_REGISTRY_ERROR code=10; owners_retained\n");
-                return;
+            };
+            match space.map(program.0, reservation) {
+                Ok(pending) => {
+                    *core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING) = Some(pending);
+                    // The fence runs; the next pass finishes it.
+                    return;
+                }
+                Err((code, _)) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(10));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=10 mmu=");
+                    envelope::role_hex(code as u64);
+                    puts(c"; owners_retained\n");
+                    return;
+                }
             }
-        };
-        // Stored before use so the entries' borrow outlives this frame.
-        *core::ptr::addr_of_mut!(GRAPH_ARENA_MAPPING) = Some(mapped);
+        }
+        // The arena's mapping, borrowed from the static so the entries'
+        // borrow outlives this frame.
         let mapped: &'static crate::gpu::device::space::Mapped =
-            (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING)).as_ref().ok_or(()).map_err(|_| ())
-                .unwrap();
+            (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING)).as_ref().unwrap();
         // Each bank's in-arena offset, in bank order.
         let mut offsets = [0u64; 32];
         for index in 0..banks.min(32) as usize {
