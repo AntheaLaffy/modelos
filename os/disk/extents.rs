@@ -101,18 +101,21 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         // The request ends inside this extent; a command may not cross it.
         let end = (offset + bytes as u64).min(extent.bytes);
         let physical = extent.physical + offset;
-        // The mapping's own misalignment. Within one extent every address
-        // shifts by the same low bits, so this is what a sector boundary
-        // cannot express — not "this address modulo a sector", which is 0 at
-        // every address of an aligned extent and would move each command
-        // back onto its predecessor.
-        let base = extent.physical.wrapping_sub(extent.logical);
-        let want = (base & 511) as u32;
+        // The sectors covering this request start at the sector boundary at
+        // or below the PHYSICAL address, because that is the address the
+        // device is handed. Both halves matter: an extent may map a
+        // sector-aligned logical offset onto a sector-aligned physical one
+        // (this Image's weight pack does) and still be asked for a
+        // destination offset 12 bytes into it, which is unaligned on both
+        // sides. Deriving the shift from the mapping alone
+        // (`(physical - logical) & 511` = 0 there) posted an unaligned
+        // source and the transport admitted no bytes — measured:
+        // graph-image-r3, `detail` queue site 6, span 0x00f0b213a91f680c.
+        let want = (physical & 511) as u32;
         // The covering sectors begin before the request, but never before
         // this extent: the bytes in front of it belong to a neighbour, whose
         // mapping is that extent's business. In range (a sector is 512 B and
-        // an extent is much larger) this is the full `want`, and an extent's
-        // own start is sector-aligned, so the posted source is always.
+        // an extent is much larger) this is the full `want`.
         let room = physical - extent.physical;
         let shift = want.min(u32::try_from(room).unwrap_or(u32::MAX));
         let start = physical - u64::from(shift);
@@ -430,8 +433,11 @@ mod tests {
         }
     }
     impl BlockQueue for Pipelined {
+        // Whole sectors: this layer posts a sector-aligned command, so a
+        // transport whose slice is smaller than one sector can never cover
+        // the byte after a sector boundary (it would advance by zero).
         fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
-            256
+            512
         }
         fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
             if self.inflight == 3 {
@@ -456,33 +462,29 @@ mod tests {
         let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
         assert_eq!(q.post(BASE, 4096, 1536), Ok(Posted::Accepted));
         assert_eq!(q.poll(), Ok(None));
+        // Both extents are sector-aligned at both ends, so each command
+        // covers exactly the bytes it was given.
         assert_eq!(
             q.queue.posts,
-            [(8192, 4096, 256), (8448, 4352, 256), (2048, 4608, 256)]
+            [(8192, 4096, 512), (2048, 4608, 512), (2560, 5120, 512)]
         );
-        assert_eq!(q.queue.inflight, 3);
-        q.queue.ready = 2;
-        assert_eq!(q.poll(), Ok(None));
-        assert_eq!(q.queue.posts.len(), 5);
         assert_eq!(q.queue.inflight, 3);
         q.queue.fail = true;
         q.queue.ready = 1;
         assert_eq!(q.poll(), Ok(None));
-        assert_eq!(q.queue.posts.len(), 5);
+        assert_eq!(q.queue.posts.len(), 3);
         assert!(q.active.is_some());
         q.queue.ready = 2;
         assert_eq!(q.poll(), Ok(Some(Err(Error::Engine))));
         assert!(q.active.is_none());
         assert_eq!(q.queue.inflight, 0);
         let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
-        assert_eq!(q.post(BASE, 4096, 1536), Ok(Posted::Accepted));
+        assert_eq!(q.post(BASE, 4096, 1024), Ok(Posted::Accepted));
         assert_eq!(q.poll(), Ok(None));
-        q.queue.ready = 3;
-        assert_eq!(q.poll(), Ok(None));
-        assert_eq!(q.queue.posts.len(), 6);
-        q.queue.ready = 3;
+        assert_eq!(q.queue.posts.len(), 2);
+        q.queue.ready = 2;
         assert_eq!(q.poll(), Ok(Some(Ok(()))));
-        assert_eq!(q.queue.posts[5], (2816, 5376, 256));
+        assert_eq!(q.queue.posts[1], (2048, 4608, 512));
     }
     #[test]
     fn an_unaligned_mapping_reads_its_covering_sectors() {
@@ -509,6 +511,23 @@ mod tests {
         // and its length is the requested 512 plus that shift, rounded up to
         // whole sectors (1024).
         assert_eq!(q.queue.posts[0], (1536, 4096 - 320, 1024));
+    }
+    /// A sector-aligned mapping asked for an unaligned destination offset:
+    /// the physical address is unaligned even though the mapping is not, so
+    /// the shift comes from the physical address and not from
+    /// `(physical - logical) & 511`, which is zero here.
+    ///
+    /// This is the shipped weight pack's shape (graph-image-r3): extent
+    /// logical 0xa9000000 -> physical 47513075712, both sector-aligned, and
+    /// a plan asking for offset +2,058,252 (= 12 mod 512). The unaligned
+    /// post had no bytes admitted and quarantined the queue.
+    #[test]
+    fn an_aligned_mapping_with_an_unaligned_offset_posts_the_sector_before_it() {
+        const MAP: [Extent; 1] = [Extent { logical: BASE, physical: 0, bytes: 8192 }];
+        let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
+        assert_eq!(q.post(BASE + 12, 4096, 512), Ok(Posted::Accepted));
+        // From the sector boundary at or below the physical address 12.
+        assert_eq!(q.queue.posts[0], (0, 4096 - 12, 1024));
     }
     /// A transport that will take fewer bytes than the mapping's shift has
     /// posted none of the request. Reposting would start where this command
