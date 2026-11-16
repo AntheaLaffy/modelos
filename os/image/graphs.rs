@@ -41,8 +41,11 @@ pub struct Fence { pub cpu: u64, pub value: u64, pub width: u32, reserved: u32 }
 #[derive(Clone, Copy)]
 pub struct Wait { pub producer: u32, pub consumer: u32, pub publication: u32, pub mode: u32, pub flag: u64, pub value: u32, reserved: u32 }
 /// A borrowed original pushbuffer; commands are not a private pointer table.
+#[derive(Clone, Copy)]
 pub struct Push<'a> { pub bytes: &'a [u8], pub tail: u64, pub value: u32 }
+#[derive(Clone, Copy)]
 pub struct Template<'a> { data: &'a [u8], wire: Wire }
+#[derive(Clone, Copy)]
 pub struct Graphs<'a> {
     data: &'a [u8], header: Header, end: u64, pushes: u64,
     publications: u32, counters: u32, waits: u32,

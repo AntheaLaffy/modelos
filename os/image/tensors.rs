@@ -45,6 +45,7 @@ struct Wire {
 pub enum Initialization { Zero, Payload(u64), Source(u64) }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InitSpan { pub offset: u64, pub bytes: u64, pub source: Initialization }
+#[derive(Clone, Copy)]
 pub struct Tensors<'a> {
     wire: Wire,
     data: &'a [u8],

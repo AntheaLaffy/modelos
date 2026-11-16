@@ -77,6 +77,7 @@ pub struct TextSource {
 }
 /// Checked metadata is independent of transport, allocation and GPU visibility.
 /// Instance publication still requires its initialization and Program fences.
+#[derive(Clone, Copy)]
 pub struct Directory<'a> {
     input: &'a [u8],
     root: Root,

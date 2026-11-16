@@ -724,6 +724,15 @@ impl Owner {
                             envelope::role_hex(code as u64);
                         }
                     }
+                    // Every program bank's alias VA, so the mapping the
+                    // registry binds at is named rather than guessed.
+                    let banks = body.banks();
+                    puts(c" program_banks=");
+                    envelope::role_hex(banks as u64);
+                    puts(c" bank_first=");
+                    envelope::role_hex(body.bank_alias(0).unwrap_or(0));
+                    puts(c" bank_last=");
+                    envelope::role_hex(body.bank_alias(banks.saturating_sub(1)).unwrap_or(0));
                     puts(c"; graph_upload_pending\n");
                 }
                 Ok(false) => {}

@@ -114,6 +114,9 @@ pub struct GraphBody {
     /// registry binds. A graph Image has no upload stage, so the banks in
     /// these arenas ARE the modules.
     model: &'static dyn crate::model::Model<'static>,
+    /// The Image's own directory: it names each bank's CUBIN, length and
+    /// alias VA, which is everything a registry binding needs from the Image.
+    directory: crate::image::Directory<'static>,
     instance: u64,
 }
 
@@ -176,6 +179,7 @@ impl GraphBody {
             first_move: None,
             last_move: 0,
             model: parts.model,
+            directory: parts.directory,
             instance: parts.instance,
         };
         match body.prepare(&parts.directory) {
@@ -750,6 +754,23 @@ impl GraphBody {
     /// modules, so this is what a registry maps.
     pub fn program_arena(&self) -> Result<(ObjectId, u64)> {
         self.arena(PROGRAM)
+    }
+    /// How many program banks the Image's directory names.
+    pub fn banks(&self) -> u32 {
+        self.directory.program_banks()
+    }
+    /// The alias VA the Image maps bank `index` at, which is where a
+    /// registry finds that bank's module.
+    pub fn bank_alias(&self, index: u32) -> Option<u64> {
+        let aliases = self.directory.program_aliases();
+        for n in 0..aliases {
+            if let Ok(alias) = self.directory.alias(n) {
+                if alias.bank == index {
+                    return Some(alias.va);
+                }
+            }
+        }
+        None
     }
     /// The bank at `index`, once every Step before it drained.
     pub fn bank(&self, index: usize) -> Result<LoadedBank> {
