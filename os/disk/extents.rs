@@ -529,6 +529,64 @@ mod tests {
         // From the sector boundary at or below the physical address 12.
         assert_eq!(q.queue.posts[0], (0, 4096 - 12, 1024));
     }
+    /// The shipped weight pack's own extent table, replayed through
+    /// `slice`. Every load the graph plan names is posted from here, so a
+    /// table the host can read is the whole of the mapping's input.
+    ///
+    /// The pack is 100 GiB of raw spans; if it or its catalogue part is not
+    /// present this is a no-op, because the fixture's value is that it uses
+    /// the real table, not a synthetic one.
+    #[test]
+    fn the_shipped_weight_table_posts_only_sector_aligned_sources() {
+        use std::{fs, vec::Vec};
+        // The catalogue part is the build's own output; the table is the
+        // `MOSCAT02` record inside it.
+        let part = std::path::Path::new("/local-nvme/model-disks/flash-parts.raw");
+        let Ok(bytes) = fs::read(part) else {
+            return;
+        };
+        let Some(at) = bytes
+            .windows(8)
+            .position(|w| w == b"MOSCAT02")
+        else {
+            return;
+        };
+        let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+        let u64_at = |o: usize| u64::from_le_bytes(bytes[o..o + 8].try_into().unwrap());
+        let count = u32_at(at + 40) as usize;
+        let table = u64_at(at + 48) as usize;
+        assert!(count > 0, "the catalogue names no extents");
+        let mut extents: Vec<Extent> = Vec::with_capacity(count);
+        for index in 0..count {
+            let base = at + table + index * 24;
+            extents.push(Extent {
+                logical: u64_at(base),
+                physical: u64_at(base + 8),
+                bytes: u64_at(base + 16),
+            });
+        }
+        let capacity = u64_at(at + 24);
+        let mut queue = ExtentQueue::new(Queue::new(), &extents, capacity).unwrap();
+        // Every extent at its first byte, its 12th, and its middle: the
+        // first and the 12th are where an unaligned logical start and an
+        // aligned mapping meet.
+        for extent in &extents {
+            for offset in [0, 12, extent.bytes / 2] {
+                let source = extent.logical + offset;
+                let (start, bytes, shift) = queue
+                    .slice(source, 4096)
+                    .unwrap_or_else(|_| panic!("no extent covers {source:#x}"));
+                assert_eq!(
+                    start % 512,
+                    0,
+                    "an unaligned post at extent {:#x} offset {offset}: {start}",
+                    extent.logical
+                );
+                assert!(bytes as u64 > u64::from(shift), "no progress at {source:#x}");
+                assert!(u64::from(shift) <= start, "posts before its extent");
+            }
+        }
+    }
     /// A transport that will take fewer bytes than the mapping's shift has
     /// posted none of the request. Reposting would start where this command
     /// did, forever; the queue must say so instead.

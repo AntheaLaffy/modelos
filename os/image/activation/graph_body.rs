@@ -640,18 +640,37 @@ impl GraphBody {
                 .ok_or(crate::memory::Error::Stale)?;
             // The plan's destination is the arena's own address plus the
             // Image's destination offset, and its transfer is the whole
-            // aligned span the plan asked for.
-            if o.location.tier != Tier::Ram
-                || target != read.destination
-                || plan.object().bytes != read.transfer
-                || read.destination + read.transfer > self.arenas[read.arena].bytes
-            {
+            // aligned span the plan asked for. Each condition reports which
+            // one refused, with the two numbers it compared.
+            if o.location.tier != Tier::Ram {
+                self.site = 31;
+                self.span = (o.location.tier as u64) << 8 | Tier::Ram as u64;
+                return Err(crate::memory::Error::Stale);
+            }
+            if target != read.destination {
+                self.site = 32;
+                self.span = target;
+                self.extent_bytes = read.destination;
+                return Err(crate::memory::Error::Stale);
+            }
+            if plan.object().bytes != read.transfer {
+                self.site = 33;
+                self.span = plan.object().bytes;
+                self.extent_bytes = read.transfer;
+                return Err(crate::memory::Error::Stale);
+            }
+            if read.destination + read.transfer > self.arenas[read.arena].bytes {
+                self.site = 34;
+                self.span = read.destination + read.transfer;
+                self.extent_bytes = self.arenas[read.arena].bytes;
                 return Err(crate::memory::Error::Stale);
             }
             Ok(())
         })
         .map_err(|e| {
-            self.site = 28;
+            if self.site == 0 {
+                self.site = 28;
+            }
             self.diagnostic = e as u64;
             Error::Stale
         })?;
