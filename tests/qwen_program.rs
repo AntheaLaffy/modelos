@@ -856,3 +856,90 @@ fn actual_image_automatic_prefill128_decode1() {
     std::thread::Builder::new().stack_size(16<<20)
         .spawn(||actual(Shape::Prefill{tokens:128},true,true)).unwrap().join().unwrap();
 }
+
+#[test]
+fn actual_image_serial_workspace_preserves_live_versions_in_bounded_memory() {
+    let (header,directory,_programs)=current("/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin");
+    let mut owner=Owner::new();
+    let weights=owner.map(0x100000000,header.weights().bytes);
+    let rotary=owner.map(0x1000000000,header.rotary().bytes);
+    let parts=[MappedPart{source:header.weights(),mapping:&weights},MappedPart{source:header.rotary(),mapping:&rotary}];
+    let model=qwen3::Model::bind(NativeBinding::new(header.bind(&directory).unwrap(),&parts).unwrap()).unwrap();
+    let layout=native::paged_workspace::Layout::for_model(&model).unwrap();
+    let state=qwen3::execution::activation::StateLayout::for_model(&model).unwrap();
+    // A bounded CPU allocator scenario, not the real guest's free-VRAM grant.
+    // The original full-Image per-layer temporary plan cannot admit this model
+    // beside its weights and private KV here; never shrink those Image facts.
+    let mut bounded=memory::ObjectMemory::<16,32>::new(147);
+    bounded.add_range(memory::Tier::Vram,memory::Range{address:2<<20,bytes:(32<<30)-(2<<20)}).unwrap();
+    // The preceding catalogue model is retained, as in the real failing job.
+    // Account only its original weight extent: other prior allocations would
+    // reduce free space further, never rescue a too-large temporary lifetime.
+    use std::io::Read;
+    let mut prior=std::fs::File::open("/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin").unwrap();
+    let mut page=[0u8;4096];prior.read_exact(&mut page).unwrap();
+    let prior_header=modelos_core::image::NativeHeader::parse(&page,prior.metadata().unwrap().len()).unwrap();
+    let charge=|bytes:u64|(bytes+(2<<20)-1)&!((2<<20)-1);
+    let prior_weights=bounded.allocate(memory::Kind::Tensor,memory::Tier::Vram,charge(prior_header.weights().bytes),2<<20).unwrap();
+    let w=bounded.allocate(memory::Kind::Tensor,memory::Tier::Vram,charge(header.weights().bytes),2<<20).unwrap();
+    let kv=bounded.allocate(memory::Kind::KvBlock,memory::Tier::Vram,charge(state.kv_bytes),2<<20).unwrap();
+    // Original full-Image plan from the retained pre-fix CPU receipt. It is
+    // an input to this failed-boundary regression, not a runtime size rule.
+    let before=bounded.stats(memory::Tier::Vram);
+    assert_eq!(bounded.allocate(memory::Kind::Tensor,memory::Tier::Vram,charge(11_995_620_352),2<<20),Err(memory::Error::NoSpace));
+    assert_eq!(bounded.stats(memory::Tier::Vram),before);
+    let scratch=bounded.allocate(memory::Kind::Tensor,memory::Tier::Vram,charge(layout.bytes),2<<20).unwrap();
+    assert_eq!(bounded.get(prior_weights).unwrap().bytes,charge(prior_header.weights().bytes));
+    assert_eq!(bounded.get(w).unwrap().bytes,charge(header.weights().bytes));
+    assert_eq!(bounded.get(kv).unwrap().bytes,charge(state.kv_bytes));
+    assert_eq!(bounded.get(scratch).unwrap().bytes,charge(layout.bytes));
+    let workspace=owner.map(0x9000000000,layout.bytes);
+    let cache=owner.map(0x9800000000,state.kv_bytes);
+    let metadata=owner.map_in(memory::Tier::Ram,0xa000000000,1<<20);
+    let tokens=owner.map_in(memory::Tier::Ram,0xb000000000,128);
+    let blocks=state.kv_tokens/state.page_tokens;
+    let cache_bytes=state.kv_bytes/u64::from(model.facts().layers);
+    for shape in [Shape::Decode{sequences:1},Shape::Prefill{tokens:128},Shape::Prefill{tokens:model.facts().rows}] {
+        let mut layers:Vec<std::mem::MaybeUninit<forward::Layer>>=
+            (0..model.facts().layers).map(|_|std::mem::MaybeUninit::uninit()).collect();
+        let (f,g)=unsafe{layout.forward(&model,layers.as_mut_ptr().cast(),shape,
+            workspace.virtual_address(),cache.virtual_address(),cache_bytes,blocks,
+            metadata.virtual_address(),(metadata.virtual_address()+0x80000,metadata.virtual_address()+0x80004),
+            metadata.virtual_address()+0x80010,tokens.virtual_address(),170)}.unwrap();
+        assert_eq!(f.layers.len(),model.facts().layers as usize);
+        let first=f.layers[0].workspace;
+        let mut version=forward::State{normalized:f.embedding.normalized,residual:f.embedding.raw_embedding};
+        let initial=version;
+        let mut alternate=None;
+        for (i,l) in f.layers.iter().enumerate(){
+            // All non-KV temporaries have one serial lifetime. Their old values
+            // have no consumer after that block's complete dependent kernel chain.
+            assert_eq!((l.workspace.qkv,l.workspace.query,l.workspace.key,l.workspace.attention,
+                l.workspace.projected,l.workspace.mlp_normalized,l.workspace.gate_up,l.workspace.activated,l.workspace.down),
+                (first.qkv,first.query,first.key,first.attention,first.projected,first.mlp_normalized,first.gate_up,first.activated,first.down));
+            assert_eq!(l.attention.buffers.cache,cache.virtual_address()+i as u64*cache_bytes);
+            let norm=if i+1==f.layers.len(){f.final_norm}else{f.layers[i+1].weights.input_norm};
+            let product=l.build(f.dimensions,version,f.positions_i64,f.cos_sin,norm,|_|Ok(())).unwrap();
+            match product {
+                forward::Product::Next(next)=>{
+                    assert_ne!(next.normalized,version.normalized);
+                    assert_ne!(next.residual,version.residual);
+                    assert_ne!(next.normalized,next.residual);
+                    assert_ne!(next.normalized,l.workspace.down);
+                    assert_ne!(next.residual,l.workspace.down);
+                    if i==0 {alternate=Some(next);}
+                    assert_eq!(next,if i&1==0{alternate.unwrap()}else{initial});
+                    version=next;
+                },
+                forward::Product::Final{normalized}=>{
+                    assert_eq!(i+1,f.layers.len());
+                    assert_eq!(normalized,g.selection.hidden);
+                },
+            }
+        }
+        let mut calls=0;
+        f.build(|_|{calls+=1;Ok(())}).unwrap();
+        assert!(calls>model.facts().layers*8);
+    }
+    println!("actual Image serial-lifetime CPU: {} layers, scratch{}B, KV{}B unchanged, two live state versions; bounded32GiB allocator and original kernel argument factories only, no device arithmetic/fence",model.facts().layers,layout.bytes,state.kv_bytes);
+}

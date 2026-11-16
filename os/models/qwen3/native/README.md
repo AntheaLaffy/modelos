@@ -6,8 +6,9 @@ Program compiler lowers them into the one GPU recorder. No kernel arithmetic,
 allocation, upload, state publication or device owner lives here.
 
 `workspace::WorkspaceLayout` and `paged_workspace::Layout` size caller-owned
-scratch from the checked Image. The paged layout retains separate original
-layer lifetimes and the library's existing split bounds. It constructs fresh
+scratch from the checked Image. The paged layout retains two distinct residual/normalized
+versions and one temporary lifetime ordered by the original dependent kernel
+chain. KV stays distinct per layer, with the library's existing split bounds. It constructs fresh
 single-Request prefill/continuation/decode operands; actual metadata still uses
 the one original serializer. Compute geometry comes from the actual device.
 
@@ -31,3 +32,13 @@ rule reads tile geometry from the same table as argument construction; the
 paged adapters select original entries by semantic Op and current row count.
 The Image still checks exact module/entry and argument resources. No numerical
 recipe, split bound or kernel binary changes in this table consolidation.
+
+`paged_workspace` reserves the complete Image row/batch envelope. Temporary
+QKV/attention/MLP tensors may be overwritten only after the previous block's
+consumers complete in the same linked Program. Normalized/residual inputs and
+outputs use separate alternating banks; their producing kernel cannot overwrite
+a version it is still reading. This is a lifetime/ownership plan, not a changed
+kernel, reduced envelope, new allocator, or device timing claim. The actual-image
+CPU fixture checks the two live versions, all separate KV layers, original
+argument factories and a bounded emulated allocation; real fences/math still
+require the failed-boundary GPU continuation.

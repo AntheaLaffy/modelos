@@ -149,7 +149,37 @@ impl<'a> Space<'a> {
             return Err(memory::Error::Invalid);
         }
         let bytes = bytes.checked_add(4095).ok_or(memory::Error::Invalid)? & !4095;
-        unsafe { objects::with_memory(|m| m.allocate(kind, tier, bytes, alignment)) }
+        unsafe {
+            objects::with_memory(|m| {
+                let result = m.allocate(kind, tier, bytes, alignment);
+                #[cfg(all(feature = "kernel", target_os = "none"))]
+                if let Err(error) = result {
+                    use crate::platform::envelope::{role_hex, write_str};
+                    let stats = m.stats(tier);
+                    write_str(c"ROLE_OBJECT_ALLOCATION_REFUSED".as_ptr().cast());
+                    for (label, value) in [
+                        (c" tier=", tier as u64),
+                        (c" kind=", kind as u64),
+                        (c" bytes=", bytes),
+                        (c" alignment=", alignment),
+                        (c" total=", stats.total_bytes),
+                        (c" free=", stats.free_bytes),
+                        (
+                            c" largest_aligned=",
+                            m.largest_free_aligned(tier, alignment).unwrap_or(0),
+                        ),
+                        (c" live_objects=", m.objects().count() as u64),
+                        (c" object_capacity=", objects::OBJECTS as u64),
+                        (c" code=", error as u64),
+                    ] {
+                        write_str(label.as_ptr().cast());
+                        role_hex(value);
+                    }
+                    write_str(c"; original_owners_retained\n".as_ptr().cast());
+                }
+                result
+            })
+        }
     }
     /// Post original PTE writes/invalidation for this fresh reservation. The
     /// pending value retains the same physical Object pin and VA ownership.

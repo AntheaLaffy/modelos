@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! Image-sized operands for the unchanged paged Qwen forward and output recipe.
+//! Image-sized serial temporary lifetimes and distinct residual versions for
+//! the unchanged paged Qwen forward and output recipe.
 //! All addresses belong to caller-retained scratch/KV/input mappings. No
 //! allocation, serialization, device work, state publication or owner loop.
 use super::{
     dimensions,
-    paged_attention::{Attention, Buffers, Shape},
     embedding_norm::EmbeddingRms,
-    paged_ops as forward,
     greedy::{Greedy, Selection},
-    Error, Result,
+    paged_attention::{Attention, Buffers, Shape},
+    paged_ops as forward, Error, Result,
 };
 use crate::models::qwen3::Model;
 
@@ -23,7 +23,6 @@ pub struct Layout {
     raw: u64,
     normalized: u64,
     layer_base: u64,
-    stride: u64,
     qkv: u64,
     query: u64,
     key: u64,
@@ -78,8 +77,6 @@ impl Layout {
         let gate_up = take(&mut at, r, m * 4)?;
         let activated = take(&mut at, r, m * 2)?;
         let down = take(&mut at, r, h * 2)?;
-        let next_normalized = take(&mut at, r, h * 2)?;
-        let next_residual = take(&mut at, r, h * 2)?;
         let lse = take(&mut at, r, u64::from(f.query_heads) * 4)?;
         let partial_output = take(
             &mut at,
@@ -91,11 +88,18 @@ impl Layout {
             b,
             u64::from(f.query_heads) * u64::from(super::paged_attention::MAX_SPLITS) * 4,
         )?;
-        let stride = take(&mut at, 0, 1)?;
+        let temporary_bytes = take(&mut at, 0, 1)?;
         at = 0;
+        // The linked Program completes each block's consumers before the
+        // following block may overwrite its temporary tensors. Retain two
+        // separate residual/normalized versions, because a residual kernel
+        // cannot overwrite the input version it is still reading. KV remains
+        // distinct for every layer and is not part of this temporary lifetime.
         let raw = take(&mut at, r, h * 2)?;
         let normalized = take(&mut at, r, h * 2)?;
-        let layer_base = take(&mut at, u64::from(f.layers), stride)?;
+        let next_residual = take(&mut at, r, h * 2)?;
+        let next_normalized = take(&mut at, r, h * 2)?;
+        let layer_base = take(&mut at, 1, temporary_bytes)?;
         let logits_bf16 = take(&mut at, b, v * 2)?;
         let logits_f32 = take(&mut at, b, v * 4)?;
         // Original ArgMax split upper bound ceil(ceil(vocab/512)/16).
@@ -110,7 +114,6 @@ impl Layout {
             raw,
             normalized,
             layer_base,
-            stride,
             qkv,
             query,
             key,
@@ -196,13 +199,23 @@ impl Layout {
         let wire = super::paged_metadata::Layout::for_shape(shape)?;
         for i in 0..self.layers {
             let w = model.layer(i).map_err(|_| Error::Invalid)?;
-            let base = scratch + self.layer_base + u64::from(i) * self.stride;
+            let base = scratch + self.layer_base;
             let destination = if i + 1 == self.layers {
                 forward::Destination::Final
             } else {
                 forward::Destination::Next(forward::State {
-                    normalized: base + self.next_normalized,
-                    residual: base + self.next_residual,
+                    normalized: scratch
+                        + if i & 1 == 0 {
+                            self.next_normalized
+                        } else {
+                            self.normalized
+                        },
+                    residual: scratch
+                        + if i & 1 == 0 {
+                            self.next_residual
+                        } else {
+                            self.raw
+                        },
                 })
             };
             layers.add(i as usize).write(forward::Layer {
