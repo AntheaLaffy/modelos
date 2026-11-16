@@ -124,43 +124,51 @@ Two small items from the audit:
 - Commit inside a turn. `flash`'s three one-hour turns from 06:30 ended at the limit with `nic.rs` uncommitted.
 - Write `cont.md` times in UTC. Some `flash` entries carry UTC+8 times labelled as UTC.
 
-Cleanup list from the 18 UTC review (`REVIEW/review-2026-11-15T18.md`), by owner. It replaces the 12 UTC list. From that list these are done:
-- one capture and Image tool, in `kernels/capture`;
-- `serve/` emptied;
-- one owner-loop file;
-- the five `_of` entries and the row and input C ABI;
-- one boot entry.
+Cleanup list from the 00 UTC review on 11-16 (`REVIEW/review-2026-11-16T00.md`), by owner. It replaces the 18 UTC list.
 
-The review finds the GPU activation path runs from `start_kernel` with real-guest evidence. That path is a second activation (`os/platform/native_image/`, 2,611 lines) beside `os/image/activation.rs` and `bind_image_activation`. It stops at `binding_pending`, so no Instance reaches the registry and A to E stay partial.
+From that list, these are done:
+- step 0: the activation hands its Instance to the engine, and two 0.6B cases are exact on the GPU;
+- one CPU command queue;
+- training moved out of `kernels/capture`;
+- the two aliases;
+- most of the internal C ABI;
+- the `serve/` paths in `tools/repo_inventory.py`.
 
-0. **Hand the activation that runs to the engine's Instance** (first, before anything below).
-   - `codex`: from the finished `native_image` resources, build `Native` and set `Gpu.native` through `bind_image_activation`. The registry then holds one Ready Instance. `dc427c89` started this.
-   - `flash`: `drain` in `server/stage.rs:24` carries text through `platform::text`.
-1. **One activation** (`codex`, after 0).
-   - Delete `os/image/activation.rs` and whatever duplicates `native_image` in `bind_image_activation` and `gpu-step`.
-   - Move `platform/native_image*` into `os/image`.
-   - Replace its `models::qwen3` calls with the model interface the Image carries, so the boot layer knows no model.
-2. **The entry is no owner loop** (`flash`, after 1). The roughly 640 lines of `entry.rs:151-788` become a list of boot owners that `owner_loop::pass_once` polls.
-3. **Device code out of `os/platform`.**
-   - `codex`: `platform/{disk,virtio,virtio_blk}.rs` into `os/disk`, leaving one NVMe entry; `platform/gpu*` into `os/gpu`.
-   - `flash`: `platform/text.rs` into `os/server`.
-4. **One CPU command queue** (`flash`, with `cpu`). `processor.rs`'s `Mailbox` and `engine/worker.rs` merge. The Expert runs as a `CpuKernels` directly, and the `extern "C"` in `cpu/command.rs` goes.
-5. **One Step representation** (after 0).
-   - `flash`: `gpu-step/step.rs` goes into `engine/step.rs` or `gpu/execution.rs`.
-   - `codex`: `models/{flash,qwen3}/program.rs` share one adapter.
-6. **The remaining C ABI** (`codex`, now). The 34 `pub extern "C" fn` become plain Rust, and the 23 with no caller are deleted. The aliases `checkpoint_copy` and `wait_chain` in `gpu/mod.rs:29,31` are deleted; they have no user.
-7. **Qwen adaptation out of the engine; model facts from the Image.**
-   - `codex`: `engine/model.rs` and `engine/model/` (1,687 lines) move into `models/qwen3`. The five Qwen3 facts of review 3.4 are read from the Image. The 11 `vllm_*.rs` files are named by function.
-   - `cpu`: the `strata_*` and `vllm_*` files in `kernels/capture` are named by function.
-   - `flash`: the tokenizer is chosen by the Image, not by name (`text/src/lib.rs:636`; `f9880a6d` started this).
-8. **Dependency direction; no `#[path]`** (after 1 and 2).
-   - `flash`: `owner_loop.rs` stops using `server`; the server calls the engine. The traits `net` uses move into `os/net`. The `#[path]` at `lib.rs:26`, `engine/mod.rs:12` and `owner.rs:11,144` go.
-   - `codex`: 8 `gpu` and `disk` files take their types from `os/resources`. `gpu/execution.rs`, `program/flag.rs` and `memory/prefix/snapshot.rs` stop using the engine. The four `#[path]` in `page_tables.rs:8-14` become plain modules. `os/resources` is recorded in `docs/engineering.md`.
-9. **Training out of `kernels/capture`**, into `models/` or `tools/` (`cpu`).
-10. **Hardware mechanisms** (new code, after 0).
-    - `codex`: GPU faults (`demand.rs`, `fault_buffer.rs`), access counters and the BAR join the owner loop.
-    - `flash`: `busy_ns` comes from the device counters; one Step checks preemption.
-- `tools/repo_inventory.py` names deleted `serve/*` paths in 10 places; `flash` fixes or deletes it.
+What is left:
+- A to E all remain partial: 8B, Flash, park and re-activation, and Step replay do not yet run from `start_kernel`.
+- The model directories now sit under `os/` (`706b982b`), a new layout problem.
+
+1. **One Qwen3 forward path** (`codex`). Keep native or paged and delete the other: about 2,290 lines (paged) or 1,026 lines (native).
+   - Kernels are chosen by Op and shape from a table.
+   - The 12 `vllm_*.rs` files are named by function.
+   - Precondition: the kept path gives the same output on the same two cases.
+2. **Model Rust back in `models/`, and `os/` knows models only through an interface** (`codex`, after 1).
+   - About 16,847 lines move.
+   - `models/` becomes its own crate that depends on the traits of `os`.
+   - The enum in `os/models/activation.rs` becomes a trait, so image and engine stop naming `Qwen3`.
+   - The Python package-name clash (18 imports of `models`) is solved in the same step.
+3. **Device code out of `os/platform`** (`codex`, now).
+   - `platform/{disk,virtio,virtio_blk}.rs` (1,758 lines) move into `os/disk`, and the second NVMe entry goes.
+   - `platform/gpu*` (1,009 lines) move into `os/gpu`.
+4. **The boot stages are polled by the owner loop** (`flash`, now). `engine/boot_stages.rs` (948 lines) becomes a list of boot owners that `owner_loop::pass_once` polls, and it stops calling the server.
+5. **One Step representation** (after 2).
+   - `flash`: `engine/gpu_step.rs` goes into `engine/step.rs`.
+   - `codex`: `flash/program.rs` and `qwen3/program.rs` share one adapter.
+6. **No C ABI inside the crate** (now).
+   - `flash`: the 13 `mos_net_*` in `net/stack.rs`, and those in `envelope` and `processor` that Rust calls, become Rust functions.
+   - `codex`: the one in `image/weights.rs`.
+   - `support.rs` and `host_stubs.rs` wait for the text component's link decision.
+7. **Code without callers** (now).
+   - `flash`: wire `engine/training.rs` (266 lines) to a Job or delete it; delete the fallback closure in `stage.rs:26-39` and the library `drain`.
+   - `codex`: wire `park_for` and `activate_for` to parking or delete them.
+8. **The five Qwen3 model facts from the Image** (review 3.4; `codex`, or `cpu` where `codex` is not in the same file; after 1).
+9. **Dependency direction** (after 2 and 4).
+   - `codex`: image stops calling engine, server and platform; the engine calls image for a Binding, and text initialization moves to the server. `gpu` and `disk` take their types from `os/resources`. The `#[path]` in `page_tables.rs:8-14` become plain modules. `os/resources` is recorded in `docs/engineering.md`.
+   - `flash`: rename `mos_strata_*` in `engine/cpu*`; `net/device.rs` stops using the server.
+10. **Hardware mechanisms** (new code, after 2).
+    - `codex`: GPU faults, access counters and placement join the owner loop.
+    - `flash`: `busy_ns` from the device counters; `runlist.rs:16` updated; one Step checks preemption.
+11. **Process** (all lanes, now): `git pull --rebase` as AGENTS.md says, so no merge commits.
 
 ## Code and documents in open-source form (07:50 UTC on 11-15, quote 310)
 The operator: "代吗文档都需要按照高价值开源项目整理". Code and documents are organized the way a high-value open-source project organizes them: a reader finds what the project is, its status, how to build and test it, and where each piece lives, from the root README in a few minutes; every directory says what it is; no link points at a moved or deleted file. The design, paper, story and benchmark settings stay as they are (quote 300); only how they are presented and found changes.
