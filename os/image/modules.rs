@@ -75,7 +75,12 @@ impl<'a> Entry<'a> {
             template,
             template_va,
             windows,
-        )?;
+        ).inspect_err(|e| {
+            use core::sync::atomic::Ordering::Relaxed;
+            crate::gpu::entry::ENTRY_SITE.store(7, Relaxed);
+            crate::gpu::entry::ENTRY_LEFT.store(*e as u64, Relaxed);
+            crate::gpu::entry::ENTRY_RIGHT.store(bytes.len() as u64, Relaxed);
+        })?;
         Ok(Self { source, kernel })
     }
     /// Exact source record from the selected Image.
