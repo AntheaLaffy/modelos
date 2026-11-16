@@ -1,5 +1,5 @@
 {
-  "source_commit": "b8f08b1a83d87230a440461ed5a6406960c42a99",
+  "source_commit": "48474951679ce194db1d9cb5d18223a5e98f0161",
   "directories": [
     {
       "path": ".cargo",
@@ -229,7 +229,7 @@
         "tools/index_results.py",
         "tools/repo_inventory.py"
       ],
-      "document_consumer_count": 2221,
+      "document_consumer_count": 2220,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -271,7 +271,7 @@
         "tools/host_client.py",
         "tools/repo_inventory.py"
       ],
-      "document_consumer_count": 1656,
+      "document_consumer_count": 1655,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -358,7 +358,7 @@
         "tools/build.py",
         "tools/training/optimizer.py"
       ],
-      "document_consumer_count": 1681,
+      "document_consumer_count": 1680,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -440,7 +440,7 @@
         "tools/build.py",
         "tools/repo_inventory.py"
       ],
-      "document_consumer_count": 580,
+      "document_consumer_count": 581,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -477,7 +477,7 @@
       "status": "active",
       "owner": "models",
       "frozen": false,
-      "tracked_files": 17,
+      "tracked_files": 13,
       "code_consumers": [
         "bench/scripts/sglang-06b.sh",
         "bench/scripts/sglang-8b.sh",
@@ -516,7 +516,7 @@
         "tests/test_vllm_programs.py",
         "tools/build.py"
       ],
-      "document_consumer_count": 1228,
+      "document_consumer_count": 1227,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -524,7 +524,7 @@
       "status": "active",
       "owner": "os",
       "frozen": false,
-      "tracked_files": 270,
+      "tracked_files": 273,
       "code_consumers": [
         "bench/scripts/strata-flash-capture.sh",
         "eval/counters.py",
@@ -640,7 +640,7 @@
         "tools/build.py",
         "tools/repo_inventory.py"
       ],
-      "document_consumer_count": 814,
+      "document_consumer_count": 810,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -676,7 +676,7 @@
         "tools/build.py",
         "tools/repo_inventory.py"
       ],
-      "document_consumer_count": 402,
+      "document_consumer_count": 401,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -888,7 +888,7 @@
         "tools/training/reference.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 585,
+      "document_consumer_count": 588,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -914,7 +914,7 @@
         "os/engine/objects.rs",
         "os/memory/state/mod.rs"
       ],
-      "document_consumer_count": 765,
+      "document_consumer_count": 768,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -952,7 +952,7 @@
         "tests/vllm_output.rs",
         "tests/vllm_prefill128.rs"
       ],
-      "document_consumer_count": 609,
+      "document_consumer_count": 608,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     }
   ]
