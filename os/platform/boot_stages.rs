@@ -1105,7 +1105,19 @@ impl Owner {
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
                 envelope::role_hex(code as u64);
-                puts(c" site=12 bind_site=");
+                puts(c" site=12 entry_site=");
+                envelope::role_hex(
+                    crate::gpu::entry::ENTRY_SITE.load(core::sync::atomic::Ordering::Relaxed),
+                );
+                puts(c" entry_left=");
+                envelope::role_hex(
+                    crate::gpu::entry::ENTRY_LEFT.load(core::sync::atomic::Ordering::Relaxed),
+                );
+                puts(c" entry_right=");
+                envelope::role_hex(
+                    crate::gpu::entry::ENTRY_RIGHT.load(core::sync::atomic::Ordering::Relaxed),
+                );
+                puts(c" bind_site=");
                 envelope::role_hex(
                     crate::image::activation::graph_body::BIND_SITE
                         .load(core::sync::atomic::Ordering::Relaxed),
