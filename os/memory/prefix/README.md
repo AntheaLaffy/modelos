@@ -33,3 +33,9 @@ checks lineage and final source stability without decoding model geometry.
 The same radix can extend stable caller-owned node arenas. Invalidation hides
 a READY key from new lookup while existing reader leases retain its Entry;
 removal still waits for the last reader.
+
+MoveOp's typed begin/finish methods call the same radix implementation. Begin
+blocks new readers and charges both backings. A real completed data/flush fence
+commits destination accounting; fenced rollback restores the source. Unknown
+physical ownership never calls finish. The Engine's migration leaf joins this
+metadata to the original Disk ObjectMove without a second index or byte copy.

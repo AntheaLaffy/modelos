@@ -642,6 +642,34 @@ pub struct MoveOp {
     pub active: u32,
     pub result: i32,
 }
+impl MoveOp {
+    /// Unpublished metadata in the caller's charged, stationary storage.
+    pub const fn new() -> Self {
+        Self { items: ptr::null(), count: 0, active: 0, result: 0 }
+    }
+    /// Borrow the original entries and hide them from new readers. This calls
+    /// the sole radix movement implementation and submits no physical work.
+    /// # Safety
+    /// Items, entries and backings are disjoint stationary owner storage and
+    /// remain retained through finish or recovery from uncertainty.
+    pub unsafe fn begin(&mut self, items: &[MoveItem]) -> super::Result<()> {
+        match mos_prefix_move_begin(self, items.as_ptr(), items.len() as u64) {
+            0 => Ok(()), BUSY => Err(super::Error::Busy), SPACE => Err(super::Error::NoSpace),
+            OVERFLOW => Err(super::Error::Capacity), STALE => Err(super::Error::Stale),
+            _ => Err(super::Error::Invalid),
+        }
+    }
+    /// Publish destination accounting only at the actual complete fence;
+    /// fenced cancellation/failure instead retains the original backing.
+    /// # Safety
+    /// Every accepted item has actually drained. Unknown ownership is never
+    /// passed here; both backings and this active metadata remain retained.
+    pub unsafe fn finish(&mut self, committed: bool) -> super::Result<()> {
+        let result = if committed { 0 } else { -125 };
+        if mos_prefix_move_finish(self, result) == result { Ok(()) }
+        else { Err(super::Error::Stale) }
+    }
+}
 /// # Safety
 /// The complete immutable batch and all actual source/target backings stay
 /// leased through the shared data+mapping fence. No physical I/O is submitted.

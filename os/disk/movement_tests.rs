@@ -3,14 +3,15 @@ use crate::{disk::CacheQueue,memory::{Kind,Range},step::Posted};
 extern crate std;
 use std::{boxed::Box,rc::Rc,cell::RefCell};
 const BASE:u64=2<<48;
-struct Io {ram:[u8;4096],disk:[u8;4096],pending:bool,ready:bool,flush:bool,
+struct Io {ram:std::vec::Vec<u8>,disk:std::vec::Vec<u8>,pending:bool,ready:bool,flush:bool,
     flushes:u32,writes:u32,fail:bool,unknown:bool,writable:bool}
 #[derive(Clone)]struct Queue(Rc<RefCell<Io>>);
-impl Queue {fn new()->Self {Self(Rc::new(RefCell::new(Io {ram:core::array::from_fn(|i|(i%251) as u8),
-    disk:[0;4096],pending:false,ready:false,flush:false,flushes:0,writes:0,
+impl Queue {fn new()->Self {Self::with_capacity(4096)}
+    fn with_capacity(bytes:usize)->Self {Self(Rc::new(RefCell::new(Io {ram:(0..bytes).map(|i|(i%251)as u8).collect(),
+    disk:std::vec![0;bytes],pending:false,ready:false,flush:false,flushes:0,writes:0,
     fail:false,unknown:false,writable:true})))}}
 impl BlockQueue for Queue {
-    fn validate(&self,s:u64,n:u64)->Result<()> {if n==0||s.checked_add(n).is_none_or(|e|e>4096){Err(Error::Invalid)}else{Ok(())}}
+    fn validate(&self,s:u64,n:u64)->Result<()> {if n==0||s.checked_add(n).is_none_or(|e|e>self.0.borrow().disk.len()as u64){Err(Error::Invalid)}else{Ok(())}}
     fn validate_write(&self,s:u64,n:u64)->Result<()> {
         if !self.0.borrow().writable || (s|n)&511!=0{return Err(Error::Invalid);}self.validate(s,n)
     }
@@ -178,4 +179,126 @@ fn an_unknown_flush_after_pin_handoff_retains_the_original_move_owners() {unsafe
     assert!(j.plan.is_some()&&j.step.is_some());assert_eq!(m.pin(id).unwrap_err(),memory::Error::Busy);
     assert_eq!(m.stats(Tier::Ram).free_bytes,2560);assert_eq!(m.stats(Tier::Disk).free_bytes,2560);
     core::mem::forget(j); // The test has no actual reset or final flush fence.
+}}
+
+// The same original BlockQueue fixture above drives the Engine's joined
+// radix/ObjectMove owner. Payload/flush completion remain CPU emulation.
+use crate::{engine::prefix::movement::Migration,memory::prefix::{self as radix,snapshot::Snapshot},
+    resources::{Completion,Ticket}};
+struct Cached {
+    memory:ObjectMemory<16,16>,queue:Queue,snapshot:Snapshot,owner:memory::ObjectId,
+    cache:Box<radix::Cache>,entry:Box<radix::Entry>,_nodes:Box<[radix::Node;2]>,_key:Box<[u32;3]>,
+}
+impl Cached {
+    unsafe fn new()->Self {
+        let mut memory=ObjectMemory::new(73);memory.add_range(Tier::Ram,Range{address:4096,bytes:32768}).unwrap();
+        memory.add_range(Tier::Disk,Range{address:BASE,bytes:32768}).unwrap();let queue=Queue::with_capacity(32768);
+        let space=memory::state::SchemaWorkspace{records:32,regions:32,bytes:32+core::mem::size_of::<memory::state::Region>()as u64,region_capacity:1,
+            map_capacity:0,map_bytes:0,payload_bytes:512};let frame=crate::gpu::frame_layout(space).unwrap();
+        let object=memory.allocate(Kind::KvBlock,Tier::Ram,frame.bytes,4096).unwrap();
+        let owner=memory.allocate(Kind::Program,Tier::Ram,512,512).unwrap();
+        let version=memory::state::Version{epoch:7,position:3,history:[8,9],valid:1,reserved:0};
+        let ticket=Ticket{step:9,op:0};let schema=[19;32];let mut prefix=[0;32];
+        let save=Snapshot::prepare_save(&mut memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();
+        queue.0.borrow_mut().ram[..32].copy_from_slice(&prefix);
+        let snapshot=save.finish(&mut memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
+        let mut cache=Box::new(core::mem::zeroed());let mut entry=Box::new(core::mem::zeroed());
+        let mut nodes:Box<[radix::Node;2]>=Box::new(core::mem::zeroed());let key=Box::new([7,8,9]);
+        let identity=radix::Identity{image:7,model_generation:1,storage_owner:1,storage_generation:1,
+            layout:3,tokenizer:7,adapter:0,scope:1};let mut capacity=[0;3];capacity[Tier::Ram as usize]=32768;capacity[Tier::Disk as usize]=32768;
+        assert_eq!(radix::mos_prefix_cache_init(&mut*cache,nodes.as_mut_ptr(),2,&identity,capacity.as_ptr()),0);
+        assert_eq!(radix::mos_prefix_save_begin(&mut*cache,&mut*entry,&identity,key.as_ptr(),3,12,3,512,
+            radix::Backing{handle:10,bytes:frame.bytes,tier:Tier::Ram as u32}),0);
+        assert_eq!(radix::mos_prefix_save_finish(&mut*entry,0),0);
+        Self{memory,queue,snapshot,owner,cache,entry,_nodes:nodes,_key:key}
+    }
+    fn operation(&self)->Pin<Box<Migration<CacheQueue<Queue>>>> {
+        Box::pin(Migration::new(CacheQueue::new(self.queue.clone(),BASE,32768).unwrap(),4<<20).unwrap())
+    }
+    unsafe fn acquire(&mut self)->(i32,radix::Lease) {
+        let mut lease=radix::Lease{entry:core::ptr::null_mut(),epoch:0};let identity=self.cache.identity;
+        let prompt=[7,8,9,10];
+        let found=radix::mos_prefix_acquire(&mut*self.cache,&identity,prompt.as_ptr(),4,&mut lease);(found,lease)
+    }
+    unsafe fn drain(&mut self,op:&mut Pin<Box<Migration<CacheQueue<Queue>>>>)->MoveStatus {
+        for _ in 0..128 {self.queue.0.borrow_mut().ready=true;let status=op.as_mut().poll(&mut self.memory).unwrap();
+            if status!=MoveStatus::Pending{return status}}
+        panic!("emulated transport did not drain")
+    }
+}
+#[test]
+fn cache_radix_and_snapshot_follow_the_same_frame_through_flush_and_different_ram_readback() {unsafe {
+    let mut c=Cached::new();let id=c.snapshot.object();let version=c.snapshot.version();
+    let original=c.memory.get(id).unwrap();let n=original.bytes as usize;
+    let expected=c.queue.0.borrow().ram[..n].to_vec();let ram_charge=c.cache.used[Tier::Ram as usize];
+    let mut source=Some(c.memory.pin(id).unwrap());let mut store=c.operation();
+    store.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,
+        Some(Range{address:BASE,bytes:32768}),4096,11,51).unwrap();
+    assert!(source.is_none());assert_eq!(c.acquire().0,0,"moving entries admit no new readers");
+    assert_eq!(c.cache.used[Tier::Disk as usize],original.bytes);assert_eq!(c.cache.used[Tier::Ram as usize],ram_charge);
+    store.as_mut().poll(&mut c.memory).unwrap();
+    while !c.queue.0.borrow().flush {c.queue.0.borrow_mut().ready=true;
+        assert_eq!(store.as_mut().poll(&mut c.memory).unwrap(),MoveStatus::Pending);}
+    assert_eq!(c.entry.backing.tier,Tier::Ram as u32);assert_eq!(c.memory.get(id).unwrap(),original);
+    assert_eq!(c.acquire().0,0);assert_eq!(store.status(),Some(MoveStatus::Pending));
+    assert_eq!(c.drain(&mut store),MoveStatus::Committed);assert!(store.is_drained());
+    assert_eq!(c.entry.backing.tier,Tier::Disk as u32);assert_eq!(c.cache.used[Tier::Ram as usize],ram_charge-original.bytes);
+    let(rc,mut lease)=c.acquire();assert_eq!(rc,1);assert_eq!(radix::mos_prefix_release(&mut lease),0);
+    let block=c.memory.allocate(Kind::Tensor,Tier::Ram,original.bytes,4096).unwrap();
+    assert_eq!(c.memory.get(block).unwrap().location.address,original.location.address);
+    c.queue.0.borrow_mut().ram[..n].fill(0);let mut load=c.operation();let mut no_cpu_pin=None;
+    load.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut no_cpu_pin,Tier::Ram,None,4096,12,52).unwrap();
+    assert_eq!(c.acquire().0,0);assert_eq!(c.drain(&mut load),MoveStatus::Committed);assert!(load.is_drained());
+    let restored=c.memory.get(id).unwrap();assert_ne!(restored.location.address,original.location.address);
+    assert_eq!(restored.id,original.id);assert_eq!(restored.version,original.version+2);
+    assert_eq!(c.snapshot.version(),version,"physical migration never changes the saved semantic Version");
+    let at=(restored.location.address-4096)as usize;
+    assert_eq!(&c.queue.0.borrow().ram[at..at+n],expected.as_slice());
+    assert_eq!(c.entry.backing.tier,Tier::Ram as u32);assert_eq!(c.cache.used[Tier::Disk as usize],0);
+    assert_eq!(c.cache.used[Tier::Ram as usize],ram_charge);assert_eq!(c.queue.0.borrow().flushes,1);
+    let prefix=c.queue.0.borrow().ram[at..at+32].to_vec();let ticket=Ticket{step:61,op:0};
+    let foreign=c.memory.get(block).unwrap().id;
+    let(error,snapshot)=c.snapshot.prepare_restore(&mut c.memory,foreign,&[19;32],&prefix,ticket).err().unwrap();
+    assert_eq!(error,radix::snapshot::Error::Stale,"a foreign logical owner cannot use relocated state");
+    let restore=snapshot.prepare_restore(&mut c.memory,c.owner,&[19;32],&prefix,ticket).ok().unwrap();
+    let snapshot=restore.finish(&mut c.memory,Completion{ticket,result:Ok(()),busy_ns:0},version).ok().unwrap();
+    assert_eq!(snapshot.version(),version);assert_eq!(snapshot.object(),id);
+}}
+#[test]
+fn cache_move_refusal_and_cancel_restore_both_ledgers_and_the_original_source() {unsafe {
+    let mut c=Cached::new();let id=c.snapshot.object();let original=c.memory.get(id).unwrap();let used=c.cache.used;
+    let mut source=Some(c.memory.pin(id).unwrap());let mut op=c.operation();let(rc,mut reader)=c.acquire();assert_eq!(rc,1);
+    assert_eq!(op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,
+        Some(Range{address:BASE,bytes:32768}),4096,11,71),Err(Error::State));
+    assert_eq!(c.memory.pinned(source.as_ref().unwrap()).unwrap(),original);assert_eq!(c.cache.used,used);
+    assert_eq!(radix::mos_prefix_release(&mut reader),0);
+    assert_eq!(op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,
+        Some(Range{address:BASE,bytes:512}),4096,11,71),Err(Error::Capacity));
+    assert_eq!(c.cache.used,used);assert_eq!(c.memory.pinned(source.as_ref().unwrap()).unwrap(),original);
+    c.queue.0.borrow_mut().writable=false;
+    assert_eq!(op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,
+        Some(Range{address:BASE,bytes:32768}),4096,11,71),Err(Error::Invalid));
+    assert_eq!(c.cache.used,used);assert_eq!(c.memory.pinned(source.as_ref().unwrap()).unwrap(),original);
+    c.queue.0.borrow_mut().writable=true;
+    op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,
+        Some(Range{address:BASE,bytes:32768}),4096,11,71).unwrap();
+    op.as_mut().poll(&mut c.memory).unwrap();op.as_mut().cancel().unwrap();
+    assert_eq!(c.acquire().0,0);assert_eq!(c.drain(&mut op),MoveStatus::Cancelled);assert!(op.is_drained());
+    assert_eq!(c.cache.used,used);assert_eq!(c.entry.backing.tier,Tier::Ram as u32);
+    assert_eq!(c.memory.get(id).unwrap(),original);assert_eq!(c.queue.0.borrow().flushes,1);
+    let(rc,mut lease)=c.acquire();assert_eq!(rc,1);assert_eq!(radix::mos_prefix_release(&mut lease),0);
+}}
+#[test]
+fn unknown_cache_flush_keeps_the_radix_hidden_and_both_original_extents_owned() {unsafe {
+    let mut c=Cached::new();let id=c.snapshot.object();let original=c.memory.get(id).unwrap();let used=c.cache.used;
+    let mut source=Some(c.memory.pin(id).unwrap());let mut op=c.operation();
+    op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,
+        Some(Range{address:BASE,bytes:32768}),4096,11,81).unwrap();
+    op.as_mut().poll(&mut c.memory).unwrap();
+    while !c.queue.0.borrow().flush {c.queue.0.borrow_mut().ready=true;op.as_mut().poll(&mut c.memory).unwrap();}
+    c.queue.0.borrow_mut().unknown=true;assert_eq!(op.as_mut().poll(&mut c.memory).unwrap(),MoveStatus::Quarantined);
+    assert!(!op.is_drained());assert!(source.is_none());assert_eq!(c.acquire().0,0);
+    assert_eq!(c.memory.pin(id).unwrap_err(),memory::Error::Busy);assert_eq!(c.memory.get(id).unwrap(),original);
+    assert_eq!(c.cache.used[Tier::Ram as usize],used[Tier::Ram as usize]);
+    assert_eq!(c.cache.used[Tier::Disk as usize],original.bytes);core::mem::forget(op);
 }}

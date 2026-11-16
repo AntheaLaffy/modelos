@@ -1639,3 +1639,22 @@ it verifies exact bytes after write/flush/readback and pressure reuse of the
 old RAM extent. This is not a new disk-cache hit, guest or physical NVMe
 qualification. Serving still uses the qualified RAM path; C disk/radix and
 boot namespace integration remain the next component.
+
+
+The next component joins the sole radix MoveOp and ObjectMove in a pinned
+Engine prefix migration leaf. Readers exclude relocation; moving entries admit
+no new hits. The physical Object and both tier charges remain owned until the
+same write/flush Step publishes. Fenced cancellation or admission refusal
+restores the old ledger, while unknown flush leaves the entry hidden and both
+extents retained. Readback into different RAM preserves the Snapshot's ObjectId,
+model Version and opaque schema; the original Snapshot accepts the same logical
+owner again and rejects a foreign one.
+
+Eleven movement CPU cases pass, including three new joined-ledger scenarios;
+the original eight overlap the previous handoff population. Initial test
+fixtures omitted the declared region bytes and queried a prefix without a
+remaining input; both were corrected to the actual existing contracts without
+changing production admission, payload math or references. Those raw failures
+stay. Payload and flush are emulated in the existing queue fixture. This leaf
+still needs actual writable boot cache admission, Store policy, MMU retirement
+and re-map wiring before it can supply a disk prefix hit.

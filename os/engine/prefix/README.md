@@ -16,6 +16,13 @@ Cancellation drains accepted work; invalidation hides a key while old readers
 keep their lease. Budget is charged before another Request is admitted.
 Unposted allocation refusal skips caching; uncertain accepted ownership stays
 retained. RAM transfer is wired; disk-tier serving is still unfinished.
+`movement::Migration` joins the existing radix MoveOp to ObjectMove. A frame
+stays hidden while both tier charges and actual extents are retained. Only the
+same data/flush Step publishes the new physical descriptor; cancellation
+restores the old ledger, and uncertainty retains both. Readback preserves the
+Snapshot's ObjectId and semantic Version. The owner must retire the old GPU
+mapping first and map the newly published RAM extent before model restore.
+The boot cache namespace and serving policy are not yet connected to this leaf.
 
 Run scoped `engine::objects` and `engine::prefix::tests` CPU cases with the
 kernel feature, plus `qwen_snapshot`/`flash_snapshot` via `models/Cargo.toml`.
