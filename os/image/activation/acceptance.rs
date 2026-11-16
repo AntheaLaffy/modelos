@@ -4,7 +4,7 @@
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
 use super::resources::Resources;
 use crate::{
-    models::activation::{Arguments, ExecutionLayout},
+    model::activation::{BindFailure,ExecutionLayout},
     model::runtime::Binding,
     gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
     memory::{Kind, ObjectId, Tier},
@@ -61,7 +61,6 @@ pub struct Acceptance {
     upstream: &'static [&'static Mapping],
     layout: StagingLayout,
     execution: ExecutionLayout,
-    arguments: Option<Arguments<'static>>,
     binding: Option<Binding<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
@@ -100,7 +99,6 @@ impl Acceptance {
             upstream,
             layout,
             execution,
-            arguments: None,
             binding: None,
             refused_channel: None,
             failed: None,
@@ -147,12 +145,12 @@ impl Acceptance {
         self.slots = cpu.add(slots).cast();
         self.refs = cpu.add(refs).cast();
         self.flights = cpu.add(flights).cast();
-        self.arguments = Some(self.execution.initialize(
-            resources.model(),
+        resources.model().initialize_arguments(
+            resources.registry()?,
             core::slice::from_raw_parts_mut(cpu.add(arguments), self.execution.frame().size()),
             resources.kv_range()?,
             resources.kv_stride(),
-        )?);
+        )?;
         for i in 0..MAPS {
             self.slots.add(i).write(Slot {
                 object: None,
@@ -316,12 +314,6 @@ impl Acceptance {
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes())
             .map_err(|_| Error::Invalid)?;
-        let rounds = self.arguments.take().ok_or(Error::State)?.rounds(
-            resources.model(), resources.registry()?, scratch,
-            resources.input_metadata()?, resources.kv_slots(), self.compute_units,
-        )?;
-        let readback = resources.take_output()?;
-        let inputs = resources.take_inputs()?;
         let Taken {
             id,
             rm_handle,
@@ -336,11 +328,12 @@ impl Acceptance {
             resources.registry()?,
             storage,
             maps,
-            readback,
-            inputs,
+            scratch,
+            resources.kv_slots(),
+            self.compute_units,
         ) {
             Ok(b) => b,
-            Err((e, channel)) => {
+            Err(BindFailure::Channel(e, channel)) => {
                 self.refused_channel = Some(Taken {
                     id,
                     rm_handle,
@@ -349,13 +342,7 @@ impl Acceptance {
                 });
                 return Err(e);
             }
-        };
-        let binding = match binding.with_automatic(rounds) {
-            Ok(b) => b,
-            Err((e, b)) => {
-                self.binding = Some(b);
-                return Err(e);
-            }
+            Err(BindFailure::Binding(e,b))=>{self.binding=Some(b);return Err(e)}
         };
         match crate::engine::owner::bind_image_activation(
             self.instance,

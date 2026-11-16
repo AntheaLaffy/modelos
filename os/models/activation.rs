@@ -22,137 +22,109 @@ use crate::{
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 
-/// Architecture semantics over the same admitted and mapped Image.
-/// This value owns no allocation and grants no device readiness.
-pub enum Model<'a> {
-    Qwen3(qwen3::Model<'a>),
+/// Qwen's checked tensor view for typed Program producers. The factory retains
+/// its private initialized serializers beside this view in Image-owned storage.
+pub struct Qwen<'a> {
+    model: qwen3::Model<'a>,
 }
-impl<'a> Model<'a> {
-    /// Admit the supported Native schema and its actual backend tag.
+struct Context<'a> {
+    qwen: Qwen<'a>,
+    inputs: UnsafeCell<Option<Inputs<'a>>>,
+    metadata: UnsafeCell<Option<Metadata<'a>>>,
+    output: UnsafeCell<Option<Output<'a>>>,
+    arguments: UnsafeCell<Option<Arguments<'a>>>,
+}
+impl<'a> Qwen<'a> {
     pub fn validate_native(directory: &NativeDirectory<'_>) -> Result<()> {
         if !matches!(directory.metadata().family, 0 | 1) {
             return Err(Error::Invalid);
         }
         qwen3::validate(directory).map_err(|_| Error::Invalid)
     }
-    /// Bind only the original Image tensor mappings, after their real fences.
     pub fn bind(binding: NativeBinding<'a>) -> Result<Self> {
         Self::validate_native(binding.directory())?;
-        qwen3::Model::bind(binding)
-            .map(Self::Qwen3)
-            .map_err(|_| Error::Invalid)
+        Ok(Self {
+            model: qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?,
+        })
+    }
+    /// Original immutable tensor view for typed Program producers.
+    pub fn model(&self) -> &qwen3::Model<'a> {
+        &self.model
     }
     pub fn facts(&self) -> Header {
-        match self {
-            Self::Qwen3(m) => m.facts(),
-        }
+        self.model.facts()
     }
-    /// Match original uploaded modules to this Image's semantic source records.
     pub fn validate_registry(&self, registry: Registry<'_>) -> crate::gpu::Result<()> {
-        match self {
-            Self::Qwen3(m) => m.validate_registry(registry),
-        }
+        self.model.validate_registry(registry)
     }
-    /// Request extents from the common Image owner; reserve no Request or KV.
     pub fn state_layout(&self) -> Result<StateLayout> {
-        match self {
-            Self::Qwen3(m) => {
-                let s = qwen::activation::StateLayout::for_model(m)?;
-                Ok(StateLayout {
-                    kv_tokens: s.kv_tokens,
-                    kv_stride: s.kv_stride,
-                    kv_bytes: s.kv_bytes,
-                    input_bytes: s.input_bytes,
-                    metadata_bytes: s.metadata_bytes,
-                    page_tokens: s.page_tokens,
-                })
-            }
-        }
+        qwen::activation::StateLayout::for_model(&self.model)
     }
     pub fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout> {
-        match self {
-            Self::Qwen3(m) => match m.facts().family {
-                0 => qwen::activation::ExecutionLayout::for_model(m, registry)
-                    .map(ExecutionLayout::Qwen3),
-                1 => qwen::paged_rounds::ExecutionLayout::for_model(m, registry)
-                    .map(ExecutionLayout::Qwen3Paged),
-                _ => Err(Error::Invalid),
-            },
+        match self.facts().family {
+            0 => qwen::activation::ExecutionLayout::for_model(&self.model, registry)
+                .map(ExecutionLayout::Qwen3),
+            1 => qwen::paged_rounds::ExecutionLayout::for_model(&self.model, registry)
+                .map(ExecutionLayout::Qwen3Paged),
+            _ => Err(Error::Invalid),
         }
     }
-    /// Bind private owned prompts/Version reservations to the same pool broker.
     /// # Safety
-    /// `words` is the actual exclusive coherent alias of `range` after its MMU
-    /// fence; the owner retains it and the source through all accepted readers.
+    /// Same exact coherent alias, exclusion and retention contract as the OS port.
     pub unsafe fn initialize_inputs(
         &self,
         range: MappedRange<'a>,
         words: &'a mut [u64],
         source: &'a mut dyn ReservationSource,
     ) -> Result<Inputs<'a>> {
-        match self {
-            Self::Qwen3(m) => {
-                let f = m.facts();
-                qwen::Inputs::after_mapping(range, words, f.sequence, f.batch as usize, source)
-                    .map(Inputs::Qwen3)
-            }
-        }
+        let f = self.facts();
+        qwen::Inputs::after_mapping(range, words, f.sequence, f.batch as usize, source)
+            .map(Inputs::Qwen3)
     }
-    /// Bind the original model serializer to the actual coherent input frame.
     /// # Safety
-    /// `cpu` aliases exactly `range`; all mappings have real MMU fences and
-    /// remain pinned/exclusive through every accepted Step and recovery.
+    /// Same exact coherent alias, exclusion and retention contract as the OS port.
     pub unsafe fn initialize_metadata(
         &self,
         range: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
         pool: &'a Mapping,
     ) -> Result<Metadata<'a>> {
-        match self {
-            Self::Qwen3(m) => match m.facts().family {
-                0 => qwen::NativeInputs::after_mapping(range, cpu, pool).map(Metadata::Qwen3),
-                1 => {
-                    if cpu.as_ptr() as usize % core::mem::align_of::<u64>() != 0
-                        || cpu.len() % 8 != 0
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    let words = core::slice::from_raw_parts_mut(
-                        cpu.as_ptr().cast::<u64>().cast_mut(),
-                        cpu.len() / 8,
-                    );
-                    let f = m.facts();
-                    qwen::PagedInputs::after_mapping_capacity(
-                        range,
-                        words,
-                        f.rows,
-                        f.batch,
-                        f.layers as usize,
-                        pool,
-                    )
-                    .map(Metadata::Qwen3Paged)
+        match self.facts().family {
+            0 => qwen::NativeInputs::after_mapping(range, cpu, pool).map(Metadata::Qwen3),
+            1 => {
+                if cpu.as_ptr() as usize % core::mem::align_of::<u64>() != 0 || cpu.len() % 8 != 0 {
+                    return Err(Error::Invalid);
                 }
-                _ => Err(Error::Invalid),
-            },
+                let words = core::slice::from_raw_parts_mut(
+                    cpu.as_ptr().cast::<u64>().cast_mut(),
+                    cpu.len() / 8,
+                );
+                let f = self.facts();
+                qwen::PagedInputs::after_mapping_capacity(
+                    range,
+                    words,
+                    f.rows,
+                    f.batch,
+                    f.layers as usize,
+                    pool,
+                )
+                .map(Metadata::Qwen3Paged)
+            }
+            _ => Err(Error::Invalid),
         }
     }
-    /// Bind real coherent output cells, without reading or publishing them.
     /// # Safety
-    /// `cpu` is the exact exclusive coherent range; retain its Object through
-    /// actual sampled-write completion and canonical Commit/readback.
+    /// Same exact coherent alias, exclusion and retention contract as the OS port.
     pub unsafe fn initialize_output(
         &self,
         range: MappedRange<'a>,
         cpu: &'a [UnsafeCell<i64>],
     ) -> Result<Output<'a>> {
-        match self {
-            Self::Qwen3(_) => qwen::Readback::after_mapping(range, cpu).map(Output::Qwen3),
-        }
+        qwen::Readback::after_mapping(range, cpu).map(Output::Qwen3)
     }
-    /// Deliver the same actual channel, compiler inputs and complete Step proof.
     /// # Safety
-    /// All code/weights/state/private command aliases are initialized, fenced
-    /// and retained under Binding::after_activation's original contract.
+    /// Original complete activation, mapping/command aliases and backing are
+    /// retained through drainage as required by Binding::after_activation.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn bind_execution(
         &'a self,
@@ -166,25 +138,25 @@ impl<'a> Model<'a> {
         output: Output<'a>,
         inputs: Inputs<'a>,
     ) -> core::result::Result<Binding<'a>, (Error, Channel<'a>)> {
-        match (self, output, inputs) {
-            (Self::Qwen3(m), Output::Qwen3(o), Inputs::Qwen3(i)) => {
-                qwen::Binding::after_activation(
-                    activation, channel, queue_id, flights, m, registry, storage, mappings, o, i,
-                )
-            }
-        }
+        let Output::Qwen3(o) = output;
+        let Inputs::Qwen3(i) = inputs;
+        qwen::Binding::after_activation(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            &self.model,
+            registry,
+            storage,
+            mappings,
+            o,
+            i,
+        )
     }
 }
-/// State extent requests only. Image applies its device granule rounding.
-#[derive(Clone, Copy)]
-pub struct StateLayout {
-    pub kv_tokens: u32,
-    pub kv_stride: u64,
-    pub kv_bytes: u64,
-    pub input_bytes: usize,
-    pub metadata_bytes: u64,
-    pub page_tokens: u32,
-}
+/// Same original model state recipe; it carries no model selection tag.
+pub use qwen::activation::StateLayout;
+
 /// Private architecture-owned prompt/Version views in the Image's charged arena.
 pub enum Inputs<'a> {
     Qwen3(qwen::Inputs<'a>),
@@ -229,16 +201,16 @@ impl ExecutionLayout {
     /// ExecutionLayout::initialize. This is neither an allocator nor a fence.
     pub unsafe fn initialize<'a>(
         &self,
-        model: &Model<'_>,
+        model: &Qwen<'_>,
         frame: &'a mut [u8],
         kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<Arguments<'a>> {
         match (self, model) {
-            (Self::Qwen3(p), Model::Qwen3(m)) => {
+            (Self::Qwen3(p), Qwen { model: m, .. }) => {
                 p.initialize(m, frame, kv, stride).map(Arguments::Qwen3)
             }
-            (Self::Qwen3Paged(p), Model::Qwen3(m)) => p
+            (Self::Qwen3Paged(p), Qwen { model: m, .. }) => p
                 .initialize(m, frame, kv, stride)
                 .map(Arguments::Qwen3Paged),
         }
@@ -256,7 +228,7 @@ impl<'a> Arguments<'a> {
     /// CPU records stay live/exclusive through round drainage and recovery.
     pub unsafe fn rounds(
         self,
-        model: &'a Model<'a>,
+        model: &'a Qwen<'a>,
         registry: Registry<'a>,
         scratch: MappedRange<'a>,
         metadata: &'a Metadata<'a>,
@@ -264,7 +236,7 @@ impl<'a> Arguments<'a> {
         compute_units: u32,
     ) -> Result<Automatic<'a>> {
         match (self, model, metadata) {
-            (Self::Qwen3(a), Model::Qwen3(m), Metadata::Qwen3(i)) => {
+            (Self::Qwen3(a), Qwen { model: m, .. }, Metadata::Qwen3(i)) => {
                 let slot = a.runtime;
                 a.rounds(m, registry, scratch, i, kv_slots, compute_units)
                     .map(|r| Automatic {
@@ -272,7 +244,7 @@ impl<'a> Arguments<'a> {
                         slot,
                     })
             }
-            (Self::Qwen3Paged(a), Model::Qwen3(m), Metadata::Qwen3Paged(i)) => {
+            (Self::Qwen3Paged(a), Qwen { model: m, .. }, Metadata::Qwen3Paged(i)) => {
                 let slot = a.runtime;
                 a.rounds(m, scratch, i, compute_units).map(|r| Automatic {
                     kind: AutomaticKind::Paged(r),
@@ -326,5 +298,169 @@ impl<'a> Binding<'a> {
             None => Ok(retained),
             Some(e) => Err((e, retained)),
         }
+    }
+}
+
+/// Executable-supplied factory. No OS architecture registry or name lookup.
+pub struct Models;
+pub static FACTORY: Models = Models;
+impl crate::model::activation::Factory for Models {
+    fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout> {
+        Qwen::validate_native(directory)?;
+        Ok(Layout::new::<Context<'static>>())
+    }
+    unsafe fn bind_native<'a>(
+        &self,
+        binding: NativeBinding<'a>,
+        storage: &'a mut [u8],
+    ) -> Result<&'a dyn crate::model::activation::Model<'a>> {
+        let layout =
+            <Self as crate::model::activation::Factory>::native_layout(self, binding.directory())?;
+        if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
+            return Err(Error::Invalid);
+        }
+        let context = storage.as_mut_ptr().cast::<Context<'a>>();
+        context.write(Context {
+            qwen: Qwen::bind(binding)?,
+            inputs: UnsafeCell::new(None),
+            metadata: UnsafeCell::new(None),
+            output: UnsafeCell::new(None),
+            arguments: UnsafeCell::new(None),
+        });
+        Ok(&*context)
+    }
+}
+impl<'a> crate::model::activation::Model<'a> for Context<'a> {
+    fn facts(&self) -> Header {
+        self.qwen.facts()
+    }
+    fn validate_registry(&self, registry: Registry<'_>) -> crate::gpu::Result<()> {
+        self.qwen.validate_registry(registry)
+    }
+    fn state_layout(&self) -> Result<crate::model::activation::StateLayout> {
+        let s = self.qwen.state_layout()?;
+        Ok(crate::model::activation::StateLayout {
+            kv_tokens: s.kv_tokens,
+            kv_stride: s.kv_stride,
+            kv_bytes: s.kv_bytes,
+            input_bytes: s.input_bytes,
+            metadata_bytes: s.metadata_bytes,
+            page_tokens: s.page_tokens,
+        })
+    }
+    fn execution_layout(
+        &self,
+        registry: Registry<'_>,
+    ) -> Result<crate::model::activation::ExecutionLayout> {
+        let p = self.qwen.execution_layout(registry)?;
+        Ok(crate::model::activation::ExecutionLayout {
+            staging: p.staging(),
+            frame: p.frame(),
+            workspace_bytes: p.workspace_bytes(),
+        })
+    }
+    unsafe fn initialize_inputs(
+        &self,
+        range: MappedRange<'a>,
+        words: &'a mut [u64],
+        source: &'a mut dyn ReservationSource,
+    ) -> Result<()> {
+        if (*self.inputs.get()).is_some() {
+            return Err(Error::State);
+        }
+        *self.inputs.get() = Some(self.qwen.initialize_inputs(range, words, source)?);
+        Ok(())
+    }
+    unsafe fn initialize_metadata(
+        &self,
+        range: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<u8>],
+        pool: &'a Mapping,
+    ) -> Result<()> {
+        if (*self.metadata.get()).is_some() {
+            return Err(Error::State);
+        }
+        *self.metadata.get() = Some(self.qwen.initialize_metadata(range, cpu, pool)?);
+        Ok(())
+    }
+    unsafe fn initialize_output(
+        &self,
+        range: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<i64>],
+    ) -> Result<()> {
+        if (*self.output.get()).is_some() {
+            return Err(Error::State);
+        }
+        *self.output.get() = Some(self.qwen.initialize_output(range, cpu)?);
+        Ok(())
+    }
+    unsafe fn initialize_arguments(
+        &self,
+        registry: Registry<'a>,
+        frame: &'a mut [u8],
+        kv: MappedRange<'a>,
+        stride: u64,
+    ) -> Result<()> {
+        if (*self.arguments.get()).is_some() {
+            return Err(Error::State);
+        }
+        *self.arguments.get() = Some(
+            self.qwen
+                .execution_layout(registry)?
+                .initialize(&self.qwen, frame, kv, stride)?,
+        );
+        Ok(())
+    }
+    unsafe fn bind_execution(
+        &'a self,
+        activation: &dyn ActivationStep,
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        scratch: MappedRange<'a>,
+        kv_slots: u32,
+        compute_units: u32,
+    ) -> core::result::Result<
+        crate::model::runtime::Binding<'a>,
+        crate::model::activation::BindFailure<'a>,
+    > {
+        use crate::model::activation::BindFailure;
+        let rounds = (|| {
+            let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;
+            (&mut *self.arguments.get())
+                .take()
+                .ok_or(Error::State)?
+                .rounds(
+                    &self.qwen,
+                    registry,
+                    scratch,
+                    metadata,
+                    kv_slots,
+                    compute_units,
+                )
+        })();
+        let rounds = match rounds {
+            Ok(r) => r,
+            Err(e) => return Err(BindFailure::Channel(e, channel)),
+        };
+        let pair = match (
+            (&mut *self.inputs.get()).take(),
+            (&mut *self.output.get()).take(),
+        ) {
+            (Some(i), Some(o)) => (i, o),
+            _ => return Err(BindFailure::Channel(Error::State, channel)),
+        };
+        let binding = self
+            .qwen
+            .bind_execution(
+                activation, channel, queue_id, flights, registry, storage, mappings, pair.1, pair.0,
+            )
+            .map_err(|(e, c)| BindFailure::Channel(e, c))?;
+        binding
+            .with_automatic(rounds)
+            .map_err(|(e, b)| BindFailure::Binding(e, b))
     }
 }

@@ -1,15 +1,15 @@
 # Role archive boundary
 
-`runtime.rs` re-exports the sole `modelos-core` crate. `Cargo.toml` describes its
-freestanding static archive; mechanisms, allocator state, entry and model
-composition remain in `os/` and `models/`. `idle.patch` belongs to the Linux
-entry/idle boundary, not another runtime implementation.
+`runtime.rs` is the executable composition root. Its sole `start_kernel` symbol
+passes the model factory into the OS entry. Mechanisms, allocator state and the
+owner loop live in the OS; model semantics live in the model implementation.
+There is no second object registry or execution loop here. `idle.patch` belongs
+to the Linux entry/idle boundary.
 
-The public build interface is `./modelos build --runtime-only`, preceded by
-`--dry-run`, with all output under /workspaces/core/mtp-build. The build receipt
-records the actual source and retained diff. It proves archive construction;
-it does not prove a Linux link, boot, physical devices or serving.
+The public build is `./modelos build`, preceded by `--dry-run`, with every output
+under `/workspaces/core/mtp-build`. `--runtime-only` constructs the archive and
+does not qualify a Linux link or boot. The receipt records actual source/diff.
 
-The bounded UMONITOR/UMWAIT implementation and its tests live in `os/platform`.
-GPU/native model tests live in `tests/` and compile the sole OS crate. Deleted C
-fixtures and the former role build script are not compatibility paths.
+Dependencies are the OS and model implementations. GPU/model integration tests
+live in `tests/`; real serving uses the unified boot job. A freestanding compile
+or archive does not prove physical device execution or model arithmetic.

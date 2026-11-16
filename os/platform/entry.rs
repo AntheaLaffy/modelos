@@ -100,8 +100,7 @@ mod kernel_entry {
     ///
     /// # Safety
     /// Called once, on the booting core, before any other Rust code runs.
-    #[no_mangle]
-    pub unsafe extern "C" fn start_kernel(physical_boot_params: u64) -> ! {
+    pub unsafe fn start_kernel(physical_boot_params: u64, models: &'static dyn crate::model::activation::Factory) -> ! {
         core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
         let zero_page = (zero_page::DIRECT + physical_boot_params) as *const u8;
         // The zero page's C layout lives with the envelope, which also reads it
@@ -138,7 +137,7 @@ mod kernel_entry {
         puts(c"\n");
         processor::role_start_aps();
         puts(c"ROLE_READY cores started\n");
-        owner_loop()
+        owner_loop(models)
     }
 
     /// The owner loop `head.S` boots into. It replaces the C `role_service`.
@@ -148,7 +147,7 @@ mod kernel_entry {
     /// so the loop starts from what Rust can do alone: bring memory up, then
     /// run the owner's pass until it has nothing left to poll. Each stage is
     /// reported through `platform::boot`, under the names the C log used.
-    unsafe fn owner_loop() -> ! {
+    unsafe fn owner_loop(models: &'static dyn crate::model::activation::Factory) -> ! {
         envelope::role_memory_init();
         // The catalogue/Scope must not move after `parts` borrows it, so the
         // System lives in this frame and `Owner` only ever names it. The
@@ -156,7 +155,7 @@ mod kernel_entry {
         let mut system = core::pin::pin!(core::mem::MaybeUninit::<
             crate::platform::system::System<crate::disk::nvme_device::Disk>,
         >::uninit());
-        let mut owner = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr());
+        let mut owner = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr(),models);
         // The serving stage is the driver's, not the boot owner's: a boot
         // stage names its own owner and nothing above it. The two passes run
         // back to back on this one core, so a boot that has settled still

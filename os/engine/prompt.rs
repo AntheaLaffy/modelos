@@ -16,10 +16,6 @@
 use crate::engine::step::{Device, Node, Op, Step, Ticket};
 use crate::Result;
 
-/// The layer kinds and one layer's identity are the Flash model's own facts;
-/// the planner names them from there rather than keeping a second copy.
-pub use crate::models::flash::{Layer, Stage};
-
 /// Place a chunk's layers into one Step. `layers` is the Image's depth and
 /// `interval` its attention interval, both from the geometry the Image
 /// carries; nothing here assumes a particular model.

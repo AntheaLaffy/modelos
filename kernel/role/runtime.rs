@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! Static archive boundary for the sole OS crate. No second object table,
-//! owner loop, model adapter or device implementation is compiled here.
+//! Executable composition root: the sole OS owner receives the model factory.
+//! No execution loop, device implementation or object registry lives here.
 #![no_std]
-pub use modelos_core::*;
+/// The one entry called by the original boot assembly.
+/// # Safety
+/// Called once on the boot core with the original physical boot parameters.
+#[no_mangle]
+pub unsafe extern "C" fn start_kernel(params: u64) -> ! {
+    modelos_core::platform::entry::start_kernel(params, &modelos_core::models::activation::FACTORY)
+}

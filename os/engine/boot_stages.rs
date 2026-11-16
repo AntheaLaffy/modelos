@@ -59,6 +59,7 @@ fn positions(flags: [bool; 13]) -> u32 {
 }
 
 pub struct Owner {
+    models: &'static dyn crate::model::activation::Factory,
     boot: crate::platform::boot::Boot,
     disk_startup: Option<core::result::Result<crate::disk::nvme_device::Startup, i32>>,
     disk_done: bool,
@@ -126,8 +127,9 @@ pub struct Owner {
 
 impl Owner {
     /// The one boot: the disk, then each native stage in order.
-    pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>) -> Self {
+    pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>, models: &'static dyn crate::model::activation::Factory) -> Self {
         Self {
+            models,
             boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
             disk_startup: Some(crate::disk::nvme_device::Disk::begin(envelope::role_now_ns())),
             disk_done: false,
@@ -446,7 +448,7 @@ impl Owner {
             Some((index,source))=>{
                 puts(c"ROLE_NATIVE_CATALOGUE source_index=");envelope::role_hex(index as u64);
                 puts(c"; same_activation_owner\n");
-                self.native_image=Some(crate::image::activation::Activation::open(source,first_step,envelope::role_now_ns()));
+                self.native_image=Some(crate::image::activation::Activation::open(source,first_step,envelope::role_now_ns(),self.models));
             },
             None=>{
                 self.native_catalogue_done=true;
@@ -693,6 +695,7 @@ impl Owner {
                     tensors,
                     space,
                     envelope::role_now_ns(),
+                    self.models,
                 ));
             }
     }

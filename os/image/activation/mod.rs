@@ -54,6 +54,7 @@ struct State {
 #[must_use = "Retain selected Image and every accepted DMA owner through recovery"]
 pub struct Activation {
     metadata: RamBuffer,
+    factory: &'static dyn crate::model::activation::Factory,
     state: *mut State,
     extent: *mut SourceExtent,
     read: *mut Read,
@@ -89,6 +90,7 @@ impl Activation {
         source: ModelSource,
         first_step: u64,
         now: u64,
+        factory: &'static dyn crate::model::activation::Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let extent_at =
             align(size_of::<State>(), align_of::<SourceExtent>()).map_err(|e| (e, None))?;
@@ -123,6 +125,7 @@ impl Activation {
         });
         let mut owner = Self {
             metadata,
+            factory,
             state,
             extent: base.add(extent_at).cast(),
             read: base.add(read_at).cast(),
@@ -333,7 +336,7 @@ impl Activation {
                     .unwrap()
                     .bind(bytes)
                     .map_err(|_| Error::Invalid)?;
-                crate::models::activation::Model::validate_native(&directory)?;
+                self.factory.native_layout(&directory)?;
                 state.directory = Some(directory);
                 state.phase = Phase::Done;
                 Ok(true)

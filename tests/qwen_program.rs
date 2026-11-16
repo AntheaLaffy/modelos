@@ -76,6 +76,7 @@ impl Scratch {
     }
 }
 fn actual(shape: Shape, sample: bool, automatic: bool) {
+    let bridge=automatic;
     let (rows, sequences, count) = match shape {
         Shape::Decode { sequences } => (sequences, sequences, 1),
         Shape::Prefill { tokens } | Shape::ChunkedPrefill { tokens } => (tokens, 1, tokens),
@@ -101,8 +102,18 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
             mapping: &rotary,
         },
     ];
-    let selected=modelos_core::models::activation::Model::bind(NativeBinding::new(d,&parts).unwrap()).unwrap();
-    let modelos_core::models::activation::Model::Qwen3(model)=&selected;
+    let selected=modelos_core::models::activation::Qwen::bind(NativeBinding::new(d,&parts).unwrap()).unwrap();
+    use modelos_core::model::activation::Factory;
+    let context_layout=modelos_core::models::activation::FACTORY.native_layout(&d).unwrap();
+    assert!(context_layout.align()<=std::mem::align_of::<u64>());
+    let mut context_words=vec![0xa5a5_a5a5_a5a5_a5a5u64;context_layout.size().div_ceil(8)];
+    let context_bytes=unsafe{std::slice::from_raw_parts_mut(context_words.as_mut_ptr().cast::<u8>(),context_layout.size())};
+    assert!(unsafe{modelos_core::models::activation::FACTORY.bind_native(
+        NativeBinding::new(d,&parts).unwrap(),&mut context_bytes[..context_layout.size()-1])}.is_err());
+    assert!(context_bytes.iter().all(|b|*b==0xa5));
+    let os_model=unsafe{modelos_core::models::activation::FACTORY.bind_native(
+        NativeBinding::new(d,&parts).unwrap(),context_bytes)}.unwrap();
+    let model=selected.model();
     let facts = model.facts();
     let dimensions = native::dimensions(&model).unwrap();
     let payload = ProgramPayload::new(header.programs(), &data).unwrap();
@@ -596,14 +607,18 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     let mut kv_source =
         unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
             .unwrap();
-    let inputs = unsafe {
+    let inputs=if bridge {
+        unsafe{modelos_core::model::activation::Model::initialize_inputs(os_model,
+            MappedRange::new(&prompt_map,0,prompt_bytes as u64).unwrap(),&mut prompt_cells,&mut kv_source)}.unwrap();None
+    }else{Some(unsafe {
         selected.initialize_inputs(
             MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
             &mut prompt_cells,
             &mut kv_source,
         )
     }
-    .unwrap();
+    .unwrap())};
+
     let paged_layout =
         modelos_core::models::qwen3::execution::PagedInputLayout::capacity(
             facts.rows, facts.batch, facts.layers as usize).unwrap();
@@ -658,28 +673,18 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     // retained by the Binding. Both must refuse BEFORE writing the input frame.
     retained.push(&layer_map);
     let activation = model_owner::activation();
-    let readback = unsafe {
+    let readback=if bridge {
+        unsafe{modelos_core::model::activation::Model::initialize_metadata(os_model,MappedRange::new(&paged_map,0,paged_layout.bytes as u64).unwrap(),std::slice::from_raw_parts(paged_words.as_ptr().cast::<UnsafeCell<u8>>(),paged_layout.bytes),&kv_map)}.unwrap();
+        unsafe{modelos_core::model::activation::Model::initialize_output(os_model,
+            MappedRange::new(&token_map,0,u64::from(facts.batch)*8).unwrap(),&token_cells)}.unwrap();None
+    }else{Some(unsafe {
         selected.initialize_output(
             MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
             &token_cells,
         )
     }
-    .unwrap();
-    let binding = unsafe {
-        selected.bind_execution(
-            &activation,
-            channel_for_owner(),
-            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
-            &mut flights_for_owner,
-            registry,
-            storage(&frame, &mut stage, &mut push, &signal, local),
-            &retained,
-            readback,
-            inputs,
-        )
-    }
-    .ok()
-    .unwrap();
+    .unwrap())};
+
     let image = modelos_core::Image::native(&model.envelope().unwrap(), header.weights().bytes)
         .unwrap()
         .named(model.name().unwrap())
@@ -691,14 +696,51 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
         recipe.workspace_bytes(),recipe.frame().size(),recipe.staging().descriptors,
         recipe.staging().push_words,state.kv_bytes,state.page_tokens,cache_blocks); }
     let mut manual_runtime=std::mem::MaybeUninit::uninit();
-    let binding=if automatic {
+    let binding=if bridge {
+        unsafe{modelos_core::model::activation::Model::initialize_arguments(os_model,registry,
+            std::slice::from_raw_parts_mut(argument_words.as_mut_ptr().cast(),recipe.frame().size()),
+            MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),cache_bytes/2)}.unwrap();
+        unsafe {modelos_core::model::activation::Model::bind_execution(os_model,
+                &activation,channel_for_owner(),37,&mut flights_for_owner,registry,
+                storage(&frame,&mut stage,&mut push,&signal,local),&retained,
+                MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),state.kv_tokens+1,170)
+            }.ok().unwrap()
+    }else if automatic {
         let arguments=unsafe{recipe.initialize(&selected,
             std::slice::from_raw_parts_mut(argument_words.as_mut_ptr().cast(),recipe.frame().size()),
             MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),cache_bytes/2)}.unwrap();
         let rounds=unsafe{arguments.rounds(&selected,registry,
             MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),&metadata,state.kv_tokens+1,170)}.unwrap();
-        binding.with_automatic(rounds).ok().unwrap()
-    }else{manual_runtime.write(qwen3::execution::RuntimeSlot::new(binding)).binding().unwrap()};
+        (unsafe {
+        selected.bind_execution(
+            &activation,
+            channel_for_owner(),
+            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
+            &mut flights_for_owner,
+            registry,
+            storage(&frame, &mut stage, &mut push, &signal, local),
+            &retained,
+            readback.unwrap(),
+            inputs.unwrap(),
+        )
+    }
+    .ok()
+    .unwrap()).with_automatic(rounds).ok().unwrap()
+    }else{manual_runtime.write(qwen3::execution::RuntimeSlot::new(unsafe {
+        selected.bind_execution(
+            &activation,
+            channel_for_owner(),
+            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
+            &mut flights_for_owner,
+            registry,
+            storage(&frame, &mut stage, &mut push, &signal, local),
+            &retained,
+            readback.unwrap(),
+            inputs.unwrap(),
+        )
+    }
+    .ok()
+    .unwrap())).binding().unwrap()};
     let round = modelos_core::models::qwen3::execution::Round {
         phase: if matches!(shape, Shape::Decode { .. }) {
             modelos_core::Phase::Decode

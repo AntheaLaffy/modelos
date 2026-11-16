@@ -21,7 +21,7 @@ use crate::{
         state::kv::{KvPool, PoolSource},
         Kind, ObjectId, Tier,
     },
-    models::activation::{Inputs, Metadata, Model, Output},
+    model::activation::Model,
     gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
     platform::{
         objects::{self, RamBuffer},
@@ -76,9 +76,6 @@ pub struct Resources<'c> {
     readback_arena: Option<RamBuffer>,
     pool: *mut Option<Pool>,
     source: *mut Option<Source>,
-    input_metadata: *mut Option<Metadata<'static>>,
-    inputs: Option<Inputs<'static>>,
-    readback: Option<Output<'static>>,
     kv_tokens: u32,
     kv_page_tokens: u32,
     kv_stride: u64,
@@ -92,7 +89,7 @@ pub struct Resources<'c> {
     functions: *mut Function<'static>,
     flights: *mut Flight,
     copies: *mut DmaCopy,
-    model: &'static Model<'static>,
+    model: &'static dyn Model<'static>,
     uploaded: &'static Uploaded<'static, 'static>,
     upstream: &'static [&'static Mapping],
     tensors: [&'static Mapping; 2],
@@ -181,9 +178,6 @@ impl<'c> Resources<'c> {
             readback_arena: None,
             pool: ptr::null_mut(),
             source: ptr::null_mut(),
-            input_metadata: ptr::null_mut(),
-            inputs: None,
-            readback: None,
             kv_tokens,
             kv_page_tokens: state.page_tokens,
             kv_stride,
@@ -266,12 +260,6 @@ impl<'c> Resources<'c> {
             size_of::<Option<Source>>(),
             align_of::<Option<Source>>(),
         )?;
-        let (native, end) = region(
-            end,
-            1,
-            size_of::<Option<Metadata>>(),
-            align_of::<Option<Metadata>>(),
-        )?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
@@ -294,8 +282,6 @@ impl<'c> Resources<'c> {
         self.pool.write(None);
         self.source = base.add(source).cast();
         self.source.write(None);
-        self.input_metadata = base.add(native).cast();
-        self.input_metadata.write(None);
         for i in 0..MAPS {
             self.slots.add(i).write(Slot {
                 id: None,
@@ -554,7 +540,7 @@ impl<'c> Resources<'c> {
         self.source.write(Some(source));
         let broker: &'static mut Source = (&mut *self.source).as_mut().unwrap();
         let arena = self.input_arena.as_ref().unwrap();
-        self.inputs = Some(self.model.initialize_inputs(
+        self.model.initialize_inputs(
             MappedRange::new(self.mapping(5)?, 0, self.input_bytes as u64)
                 .map_err(|_| Error::Invalid)?,
             core::slice::from_raw_parts_mut(
@@ -562,25 +548,25 @@ impl<'c> Resources<'c> {
                 self.input_bytes.div_ceil(8),
             ),
             broker,
-        )?);
+        )?;
         let native = self.native_arena.as_ref().unwrap();
-        self.input_metadata.write(Some(self.model.initialize_metadata(
+        self.model.initialize_metadata(
             MappedRange::new(self.mapping(6)?, 0, self.native_bytes).map_err(|_| Error::Invalid)?,
             core::slice::from_raw_parts(
                 native.pointer().cast::<UnsafeCell<u8>>(),
                 self.native_bytes as usize,
             ),
             self.mapping(4)?,
-        )?));
+        )?;
         let readback = self.readback_arena.as_ref().unwrap();
-        self.readback = Some(self.model.initialize_output(
+        self.model.initialize_output(
             MappedRange::new(self.mapping(7)?, 0, u64::from(self.model.facts().batch) * 8)
                 .map_err(|_| Error::Invalid)?,
             core::slice::from_raw_parts(
                 readback.pointer().cast::<UnsafeCell<i64>>(),
                 self.model.facts().batch as usize,
             ),
-        )?);
+        )?;
         self.done = true;
         Ok(true)
     }
@@ -748,7 +734,7 @@ impl<'c> Resources<'c> {
         }
     }
     /// Exact original model; this reference creates no Instance or admission.
-    pub fn model(&self) -> &'static Model<'static> {
+    pub fn model(&self) -> &'static dyn Model<'static> {
         self.model
     }
     /// Original immutable Mapping references for final Binding validation.
@@ -757,27 +743,6 @@ impl<'c> Resources<'c> {
             return Err(Error::State);
         }
         unsafe { Ok(core::slice::from_raw_parts(self.refs, self.own() + MAPS)) }
-    }
-    /// Move the same private prompt/Version owner once into final Binding.
-    pub fn take_inputs(&mut self) -> Result<Inputs<'static>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
-        self.inputs.take().ok_or(Error::State)
-    }
-    /// Move the real coherent output cells once into final Binding.
-    pub fn take_output(&mut self) -> Result<Output<'static>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
-        self.readback.take().ok_or(Error::State)
-    }
-    /// Original mutable native metadata publisher, retained in charged storage.
-    pub fn input_metadata(&self) -> Result<&'static Metadata<'static>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
-        unsafe { (&*self.input_metadata).as_ref().ok_or(Error::State) }
     }
     /// Physical rows including native slot-zero, within the Image's own limit.
     pub fn kv_slots(&self) -> u32 {

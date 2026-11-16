@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+//! Architecture-independent activation ports over the Image owner's charged
+//! storage. A factory is supplied by the executable's composition root; the OS
+//! neither selects an architecture by name nor allocates model-private views.
+use super::runtime::Binding;
+use crate::{
+    gpu::{
+        channel::Channel,
+        checkpoint::MappedRange,
+        execution::Flight,
+        page_tables::Mapping,
+        program::{StagingLayout, Storage},
+    },
+    image::{modules::Registry, Header, NativeBinding, NativeDirectory},
+    memory::state::kv::ReservationSource,
+    ActivationStep, Error, Result,
+};
+use core::{alloc::Layout, cell::UnsafeCell};
+
+/// Required state extents. The Image owner applies its real device granules.
+#[derive(Clone, Copy)]
+pub struct StateLayout {
+    pub kv_tokens: u32,
+    pub kv_stride: u64,
+    pub kv_bytes: u64,
+    pub input_bytes: usize,
+    pub metadata_bytes: u64,
+    pub page_tokens: u32,
+}
+/// Opaque model arguments and device resource requirements, without an ABI tag.
+#[derive(Clone, Copy)]
+pub struct ExecutionLayout {
+    pub staging: StagingLayout,
+    pub frame: Layout,
+    pub workspace_bytes: u64,
+}
+impl ExecutionLayout {
+    pub fn staging(&self) -> StagingLayout {
+        self.staging
+    }
+    pub fn frame(&self) -> Layout {
+        self.frame
+    }
+    pub fn workspace_bytes(&self) -> u64 {
+        self.workspace_bytes
+    }
+}
+/// A refusal retains the same actual Channel or already constructed Binding.
+/// Neither variant grants completion, retirement or permission to free backing.
+pub enum BindFailure<'a> {
+    Channel(Error, Channel<'a>),
+    Binding(Error, Binding<'a>),
+}
+
+/// Models implement this port using their original checked Image schema.
+pub trait Factory {
+    /// Validate the actual directory and report exact private context storage.
+    fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout>;
+    /// Construct the model in the same stable charged Image metadata frame.
+    /// # Safety
+    /// `storage` is exclusive, aligned to native_layout, and remains pinned with
+    /// the original Image bytes/mappings through all returned users and recovery.
+    unsafe fn bind_native<'a>(
+        &self,
+        binding: NativeBinding<'a>,
+        storage: &'a mut [u8],
+    ) -> Result<&'a dyn Model<'a>>;
+}
+
+/// The model owns typed serializers and argument views. Resource owners retain
+/// their backing and expose only these layout/initialization/binding operations.
+/// All unsafe calls are serialized by one activation owner, before accepted
+/// readers, and each initialization is performed exactly once.
+pub trait Model<'a> {
+    fn facts(&self) -> Header;
+    fn validate_registry(&self, registry: Registry<'_>) -> crate::gpu::Result<()>;
+    fn state_layout(&self) -> Result<StateLayout>;
+    fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout>;
+    /// # Safety
+    /// `words` is the exact exclusive coherent alias of the fenced `range`;
+    /// retain it and the original reservation source through every reader.
+    unsafe fn initialize_inputs(
+        &self,
+        range: MappedRange<'a>,
+        words: &'a mut [u64],
+        source: &'a mut dyn ReservationSource,
+    ) -> Result<()>;
+    /// # Safety
+    /// `cpu` aliases the fenced `range`; retain it and `pool` through drainage.
+    unsafe fn initialize_metadata(
+        &self,
+        range: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<u8>],
+        pool: &'a Mapping,
+    ) -> Result<()>;
+    /// # Safety
+    /// These are the real coherent sampled-output cells. Retain through Commit.
+    unsafe fn initialize_output(
+        &self,
+        range: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<i64>],
+    ) -> Result<()>;
+    /// # Safety
+    /// `frame` is the exact exclusive charged argument layout; KV is initialized
+    /// and fenced. This context and all aliases stay pinned through recovery.
+    unsafe fn initialize_arguments(
+        &self,
+        registry: Registry<'a>,
+        frame: &'a mut [u8],
+        kv: MappedRange<'a>,
+        stride: u64,
+    ) -> Result<()>;
+    /// Transfer the same compiler/Channel into the OS runtime interface.
+    /// # Safety
+    /// Original code, state and command aliases are initialized/fenced and kept
+    /// through all accepted work. No other activation writer may access them.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn bind_execution(
+        &'a self,
+        activation: &dyn ActivationStep,
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        scratch: MappedRange<'a>,
+        kv_slots: u32,
+        compute_units: u32,
+    ) -> core::result::Result<Binding<'a>, BindFailure<'a>>;
+}

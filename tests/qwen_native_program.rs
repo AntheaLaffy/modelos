@@ -65,7 +65,7 @@ fn staging<'a>(
         initialize_context: true,
     }
 }
-fn actual(counts: &[u32], sample: bool, automatic: bool) {
+fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
     let (h, d, data) =
         current("/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin");
     let directory = h.bind(&d).unwrap();
@@ -82,10 +82,20 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
             mapping: &rotary,
         },
     ];
-    let selected = modelos_core::models::activation::Model::bind(
+    let selected = modelos_core::models::activation::Qwen::bind(
         NativeBinding::new(directory, &parts).unwrap(),
     ).unwrap();
-    let modelos_core::models::activation::Model::Qwen3(model) = &selected;
+    use modelos_core::model::activation::Factory;
+    let context_layout=modelos_core::models::activation::FACTORY.native_layout(&directory).unwrap();
+    assert!(context_layout.align()<=std::mem::align_of::<u64>());
+    let mut context_words=vec![0xa5a5_a5a5_a5a5_a5a5u64;context_layout.size().div_ceil(8)];
+    let context_bytes=unsafe{std::slice::from_raw_parts_mut(context_words.as_mut_ptr().cast::<u8>(),context_layout.size())};
+    assert!(unsafe{modelos_core::models::activation::FACTORY.bind_native(
+        NativeBinding::new(directory,&parts).unwrap(),&mut context_bytes[..context_layout.size()-1])}.is_err());
+    assert!(context_bytes.iter().all(|b|*b==0xa5));
+    let os_model=unsafe{modelos_core::models::activation::FACTORY.bind_native(
+        NativeBinding::new(directory,&parts).unwrap(),context_bytes)}.unwrap();
+    let model=selected.model();
     let facts = model.facts();
     let payload = ProgramPayload::new(h.programs(), &data).unwrap();
     payload.validate(&directory).unwrap();
@@ -534,14 +544,18 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     let mut kv_source =
         unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
             .unwrap();
-    let inputs = unsafe {
+    let inputs=if bridge {
+        unsafe{modelos_core::model::activation::Model::initialize_inputs(os_model,
+            MappedRange::new(&prompt_map,0,prompt_bytes as u64).unwrap(),&mut prompt_cells,&mut kv_source)}.unwrap();None
+    }else{Some(unsafe {
         selected.initialize_inputs(
             MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
             &mut prompt_cells,
             &mut kv_source,
         )
     }
-    .unwrap();
+    .unwrap())};
+
     let decode_rows = if phase == 1 {
         work.len() as u32
     } else {
@@ -575,28 +589,18 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     let modelos_core::models::activation::Metadata::Qwen3(native_inputs) = &metadata else { panic!("native Image selected paged metadata") };
     retained.push(&input_map);
     let activation = model_owner::activation();
-    let readback = unsafe {
+    let readback=if bridge {
+        unsafe{modelos_core::model::activation::Model::initialize_metadata(os_model,MappedRange::new(&input_map,0,input_layout.bytes).unwrap(),&input_cells,&kv_map)}.unwrap();
+        unsafe{modelos_core::model::activation::Model::initialize_output(os_model,
+            MappedRange::new(&token_map,0,u64::from(facts.batch)*8).unwrap(),&token_cells)}.unwrap();None
+    }else{Some(unsafe {
         selected.initialize_output(
             MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
             &token_cells,
         )
     }
-    .unwrap();
-    let binding = unsafe {
-        selected.bind_execution(
-            &activation,
-            channel_for_owner(),
-            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
-            &mut flights_for_owner,
-            registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
-            &retained,
-            readback,
-            inputs,
-        )
-    }
-    .ok()
-    .unwrap();
+    .unwrap())};
+
     let image = modelos_core::Image::native(&model.envelope().unwrap(), h.weights().bytes)
         .unwrap()
         .named(model.name().unwrap())
@@ -617,24 +621,63 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     assert!(unsafe { recipe.initialize(&selected, argument_bytes,
         MappedRange::new(&kv_map,0,tensor_bytes).unwrap(), tensor_bytes) }.is_err());
     assert!(argument_bytes.iter().all(|b| *b == 0xa5));
-    let arguments = unsafe { recipe.initialize(&selected, argument_bytes,
-        MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(), tensor_bytes) }.unwrap();
-    let modelos_core::models::activation::Arguments::Qwen3(qwen_arguments) = &arguments else { panic!("native Image selected paged arguments") };
-    assert_eq!(qwen_arguments.layers.len(), layers.len());
-    for (actual, expected) in qwen_arguments.layers.iter().zip(&layers) {
-        assert_eq!((actual.k, actual.v, actual.down_weight),
-            (expected.k, expected.v, expected.down_weight));
-    }
-    let generated_forward = qwen_arguments.forward;
+    let arguments=if bridge {
+        unsafe{modelos_core::model::activation::Model::initialize_arguments(os_model,registry,
+            argument_bytes,MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),tensor_bytes)}.unwrap();None
+    }else{Some(unsafe{recipe.initialize(&selected,argument_bytes,
+        MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),tensor_bytes)}.unwrap())};
+    let generated_forward=arguments.as_ref().map(|arguments| {
+        let modelos_core::models::activation::Arguments::Qwen3(qwen_arguments)=arguments
+            else{panic!("native Image selected paged arguments")};
+        assert_eq!(qwen_arguments.layers.len(),layers.len());
+        for(actual,expected)in qwen_arguments.layers.iter().zip(&layers){
+            assert_eq!((actual.k,actual.v,actual.down_weight),(expected.k,expected.v,expected.down_weight));
+        }
+        qwen_arguments.forward
+    });
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
     let mut manual_runtime=std::mem::MaybeUninit::uninit();
-    let binding = if automatic {
-        let rounds = unsafe { arguments.rounds(
+    let binding = if bridge {
+            unsafe {modelos_core::model::activation::Model::bind_execution(os_model,
+                &activation,channel_for_owner(),37,&mut flights_for_owner,registry,
+                staging(&frame,&mut stage,&mut push,&signal,local),&retained,
+                MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),kv_slots as u32,simulated_compute_units)
+            }.ok().unwrap()
+    }else if automatic {
+        let rounds = unsafe { arguments.unwrap().rounds(
             &selected, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
             &metadata, kv_slots as u32, simulated_compute_units) }.unwrap();
-        binding.with_automatic(rounds).ok().unwrap()
-    } else { manual_runtime.write(qwen3::execution::RuntimeSlot::new(binding)).binding().unwrap() };
+        (unsafe {
+        selected.bind_execution(
+            &activation,
+            channel_for_owner(),
+            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
+            &mut flights_for_owner,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            &retained,
+            readback.unwrap(),
+            inputs.unwrap(),
+        )
+    }
+    .ok()
+    .unwrap()).with_automatic(rounds).ok().unwrap()
+    } else { manual_runtime.write(qwen3::execution::RuntimeSlot::new(unsafe {
+        selected.bind_execution(
+            &activation,
+            channel_for_owner(),
+            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
+            &mut flights_for_owner,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            &retained,
+            readback.unwrap(),
+            inputs.unwrap(),
+        )
+    }
+    .ok()
+    .unwrap())).binding().unwrap() };
     let round = modelos_core::models::qwen3::execution::Round {
         phase: if phase == 1 {
             modelos_core::Phase::Decode
@@ -651,10 +694,12 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     };
     if automatic {
         model_owner::drive_automatic(binding,image,round,&signal,&token_cells);
+        if let Some(generated_forward)=generated_forward {
         let f=unsafe{(&*generated_forward.get()).as_ref().unwrap()};
         assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,simulated_compute_units));
         assert_eq!(f.down_splits, qwen3::native::workspace::DOWN_SPLITS);
         assert_eq!(f.layers.len(),facts.layers as usize);
+        }
         // The actual serializer consumed generated token17 at position128,
         // while the prior canonical Commit had consumed only the known prompt.
         let layout=qwen3::native::metadata::Layout::for_work(&[Work{position:128,count:1,token:17,..work[0]}],1).unwrap();
@@ -731,7 +776,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
 fn run(counts: Vec<u32>, sample: bool) {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(move || actual(&counts, sample, false))
+        .spawn(move || actual(&counts, sample, false,false))
         .unwrap()
         .join()
         .unwrap();
@@ -761,5 +806,11 @@ fn actual_native_continuation4097() {
 #[test]
 fn actual_native_single_prefill128() {
     std::thread::Builder::new().stack_size(16 << 20)
-        .spawn(||actual(&[128],true,true)).unwrap().join().unwrap();
+        .spawn(||actual(&[128],true,true,false)).unwrap().join().unwrap();
+}
+
+#[test]
+fn actual_image_factory_context_prefill128_decode1(){
+    std::thread::Builder::new().stack_size(16<<20)
+        .spawn(||actual(&[128],true,true,true)).unwrap().join().unwrap();
 }

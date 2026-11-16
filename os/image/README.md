@@ -27,10 +27,10 @@ Run the scoped `native_image`, `flash_program` and kernel-feature checks through
 request (see [receipt](../../docs/reports/native-request.md)). Source relocation
 has no new guest or broader-model qualification.
 
-The selected Native schema binds through `models::activation::Model`. The
+The selected Native schema binds through `model::activation::Model`. The
 Image stages retain all allocation, Mapping, upload and Step/channel ownership;
 model ports supply state extents, opaque CPU argument layout, serializer and
-compiler. The final `models::runtime::Binding` goes to the original Instance,
+compiler. The final `model::runtime::Binding` goes to the original Instance,
 returning the same resources on refusal. This removes architecture names from
 the boot/activation owner without creating a second loader or owner loop.
 

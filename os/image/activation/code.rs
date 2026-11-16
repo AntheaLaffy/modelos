@@ -11,7 +11,7 @@ use crate::{
     },
     image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},
     memory::{self, Kind, ObjectId, Tier},
-    models::activation::Model,
+    model::activation::{Factory,Model},
     gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
     platform::{
         objects::RamBuffer,
@@ -54,7 +54,8 @@ pub struct Code<'c> {
     metadata: Option<RamBuffer>,
     source: Option<RamBuffer>,
     command: Option<RamBuffer>,
-    model: *mut Model<'static>,
+    model: Option<&'static dyn Model<'static>>,
+    factory: &'static dyn Factory,
     directory: NativeDirectory<'static>,
     slots: *mut Slot,
     refs: *mut &'static gpu::page_tables::Mapping,
@@ -92,6 +93,7 @@ impl<'c> Code<'c> {
         tensors: &mut Upload<'c>,
         space: &mut Space<'_>,
         now: u64,
+        factory: &'static dyn Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let parts = tensors.tensor_parts().map_err(|e| (e, None))?;
         let directory = body.directory().map_err(|e| (e, None))?;
@@ -113,7 +115,8 @@ impl<'c> Code<'c> {
             metadata: None,
             source: None,
             command: None,
-            model: ptr::null_mut(),
+            model: None,
+            factory,
             directory,
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
@@ -154,7 +157,8 @@ impl<'c> Code<'c> {
         space: &mut Space<'_>,
     ) -> Result<()> {
         let count = self.layout.modules.checked_add(2).ok_or(Error::Capacity)?;
-        let (model, end) = region(0, 1, size_of::<Model>(), align_of::<Model>())?;
+        let model_layout=self.factory.native_layout(&directory)?;
+        let (model,end)=region(0,1,model_layout.size(),model_layout.align())?;
         let (parts, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
         let (slots, end) = region(end, count, size_of::<Slot>(), align_of::<Slot>())?;
         let (refs, end) = region(
@@ -177,14 +181,13 @@ impl<'c> Code<'c> {
         )?;
         let (flights, end) = region(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
         let align = align_of::<Slot>()
-            .max(align_of::<Model>())
+            .max(model_layout.align())
             .max(align_of::<Prepared>())
             .max(align_of::<Uploaded>())
             .max(align_of::<Flight>());
         self.metadata =
             Some(RamBuffer::allocate(4, end as u64, align as u64).map_err(|_| Error::Capacity)?);
         let base = self.metadata.as_ref().unwrap().pointer();
-        self.model = base.add(model).cast();
         self.slots = base.add(slots).cast();
         self.refs = base.add(refs).cast();
         self.prepared = base.add(prepared).cast();
@@ -200,9 +203,10 @@ impl<'c> Code<'c> {
             });
         }
         let parts = core::slice::from_raw_parts(bound_parts, 2);
-        self.model.write(
-            Model::bind(NativeBinding::new(directory, parts).map_err(|_| Error::Invalid)?)?,
-        );
+        self.model=Some(self.factory.bind_native(
+            NativeBinding::new(directory,parts).map_err(|_|Error::Invalid)?,
+            core::slice::from_raw_parts_mut(base.add(model),model_layout.size()),
+        )?);
         self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
@@ -463,11 +467,11 @@ impl<'c> Code<'c> {
     }
     /// Exact source model over tensor mappings qualified by their prior CE Step.
     /// The immutable Model lives in the original retained charged metadata frame.
-    pub fn model(&self) -> Result<&'static Model<'static>> {
+    pub fn model(&self) -> Result<&'static dyn Model<'static>> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        unsafe { Ok(&*self.model) }
+        self.model.ok_or(Error::State)
     }
     /// Only the original Prepared::finish can issue this upload capability.
     pub fn uploaded(&self) -> Result<&'static Uploaded<'static, 'static>> {

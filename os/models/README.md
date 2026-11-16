@@ -1,53 +1,22 @@
 # Runtime model adapters
 
-## What it is
+The model builders consume admitted Image facts and original mapped tensor/code
+views. `activation::FACTORY` implements the OS factory and constructs a checked
+Qwen context in Image's exact charged storage. The former architecture-selection
+enum is gone. Typed native/paged argument ABIs remain private to their model;
+one shared transformer Op composer drives their original kernel lowerings.
 
-`activation::Model` selects an architecture from an admitted Image and binds
-its original code, tensor and state schema. It supplies state extents and CPU
-argument/storage requirements to Image; it neither allocates nor uploads them.
-The resulting `os::model::runtime::Binding` reaches the same registered Instance, returns
-the original resources on refusal, and uses the existing Engine Step/GpuDevice.
+The public interface is the factory plus `qwen3` and `flash` Program builders.
+The executable passes the factory into the OS entry. Models implement
+`os::model::activation::Model` and `os::model::runtime::Runtime`; Image owns
+state allocation/fences, and the original Instance owns scheduling and Commit.
+No model creates a device transport, allocator or another execution loop.
 
-Qwen's native and paged numerical backends retain their original builders and
-serializers. The paged automatic port currently handles one Request's prefill,
-continuation and decode. Other cohorts require native composition; no missing
-port becomes metadata-only Ready. Flash's stage and CPU layer builders are
-here too; its complete GPU forward/activation remains unfinished.
+Dependencies are the OS Image, Memory and GPU/Program contracts. Flash's stage
+and CPU layer builders are present; full Flash execution binding is unfinished.
+Paged automatic execution currently covers one Request, not the whole envelope.
 
-## Public interface
-
-`activation::Model` and `os::model::runtime::Binding` beside `qwen3::` and `flash::`.
-Each family's `mod.rs` is its public surface; `os::model::runtime` dispatches to them.
-
-## Depends on
-
-Dependencies are Image, Memory reservations, resources and the common GPU
-Program/Mapping interfaces. Immutable checkpoint/capture input and Python
-export tools remain under the repository's root `models/` package.
-
-
-## The Program compiler
-
-The Qwen3 Program compiler binds dispatchable entries and callable-only device
-functions separately from the actual Native Image, through the sole CUBIN
-loader, retaining their actual mappings. `compile_greedy` links a complete
-original forward plus token selection; `compile_forward` links an intermediate
-prompt chunk and returns hidden state. The resulting `Compiled` retains the
-Image, original Work batch, code dependencies and private staging, and builds
-one GPU Op in the existing Engine Step. It does not post, advance KV, publish a
-Commit or create another owner loop.
-
-`compile_native` consumes the original 0.6B inference Forward and owner-selected
-last rows. Its kernel roles bind to the complete selected Image records. The
-GPU Program recorder links compute runs and CAB5 copies into one pushbuffer:
-intermediate producers use distinct signals and device acquires, and the final
-QMD alone publishes the ticket's release.
-
-## Test
-
-Use `CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test
---manifest-path os/Cargo.toml --test qwen_program
-actual_image_automatic_prefill128_decode1 -- --exact` (one shell line).
-The native regression is `qwen_native_program actual_native_single_prefill128`.
-These CPU consumers execute actual module admission, argument/metadata, owner
-and Commit code with emulated device math/fences; physical serving is separate.
+Run `qwen_native_program`, `qwen_program` and the affected Program suites from
+the canonical Cargo target. CPU fixtures emulate device math/fences. Retained
+GPU receipts qualify only their recorded artifacts; the new factory/context
+port needs its own complete build and first-use confirmation.
