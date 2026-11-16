@@ -666,6 +666,8 @@ impl Owner {
                     self.boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_FLASH_BODY_ERROR code=");
                     envelope::role_hex(code as u64);
+                    puts(c" site=");
+                    envelope::role_hex(body.site() as u64);
                     puts(c"; owners_retained\n");
                 }
             },
