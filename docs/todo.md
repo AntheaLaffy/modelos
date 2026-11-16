@@ -10,9 +10,39 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## After the 03 UTC audit on 11-16 (05:10 UTC)
+Audit `detour-2026-11-16T03.md`, checked against the tree, the jobs and the operator's words (quote 320).
+
+1. **Design work that leads to the key numbers comes first; renames and README passes ride along with real changes.** The ten numbers wait for the design to be implemented (quotes 275 and 276). "Implemented" means code that runs, and documents follow the code (310).
+   - In the six hours to 03:40, 45 of 120 commits changed only `.md` files or inventories, and about 20 more were renames or moves.
+   - `flash`'s first item is now B's GPU side: one Flash request end to end on the GPU, with the CPU Experts on the worker cores that already pass. Its cleanup items 5, 9 and 10 come after.
+   - `codex`: after 8B, wire `park` and `activate` (`os/engine/objects.rs`) to the owner, so a model is activated from its Image disk and parked again (piece A's "done when").
+   - Jobs record a host time for every SSE event and for the guest's start (`eval/native_request.py`, `eval/boot.py`). This is raw data, not a timing claim (`flash`).
+2. **The per-layer "value by value against Strata" gate for Flash is dropped** (quotes 157, 57, 58). It was the coordinator's rule.
+   - The CPU Experts are Strata's and ggml's own object files, so a per-layer check finds only wrong inputs, which end-to-end tokens also show.
+   - Its reference captures failed twice (`flash-cpu-layer-reference-r1`, `r2`).
+   - Flash goes end to end first, and its output tokens are compared with Strata's, with the mismatch rate reported. A layer is captured only when the output diverges.
+3. **The per-round serial lines leave the production path** (`flash`; `models/src/qwen3/execution/mod.rs:463,729`).
+   - Every decode round prints about 225 bytes to COM1, two port exits per byte. The audit estimates 0.9 to 2.3 ms per token (inferred, not measured).
+   - The lines go to a memory ring that is written out when a request ends or fails, so jobs keep their evidence.
+4. **SHA removed** (quote 140): `eval/boot.py:96-103`, `eval/native_request.py:7,34` and the digest assertions in `tests/test_entry_identity.py` (`flash`). `codex` stops recording a reference SHA. AGENTS.md now carries quote 140.
+5. **A comparison is a number, never a gate** (quote 157; design: "it blocks nothing").
+   - A native request job passes when the request completes. The mismatches, the first divergence and the reference's own spread are recorded beside it (`eval/native_request.py:86-88`, `flash`).
+   - 8B's 54 matches with the first divergence at token 53, beside vLLM's self-divergence at 46, is such a record.
+6. **Jobs keep no source copy** (`flash`). New jobs record the commit and the raw diff, as boot jobs already do (`b7adc096`). The 1,707 existing `jobs/*/source` copies are raw job records and stay.
+7. **One index for three lanes.** Merge commits stopped after 02:00. AGENTS.md now says to commit only your own paths (`git commit --only` or a private index).
+
+Operator's words (the audit's required section: 0 / 1 / 3 / 1):
+- **Kind 2, a question made into a rule (quote 323, one omp and one Codex): kept.** He asked the same question three times (301, 303, 323), which the coordinator reads as his direction.
+- **Kind 3: all three handled.**
+  - "The design stays exactly as it is" read 300 more strictly than 190 and 191, where only the story is reserved and "具体的系统设计细节没关系". AGENTS.md now quotes 300, 190, 191 and 37: the story, the paper and the design's thesis and claims stay as they are, and design details are Claude's to decide.
+  - The design document's three verified departures are fixed by targeted edits: "fusion" removed from the Program producers (204), the stale `experiments/` and fix-first sentences replaced (293, 304, 305, 288, 321), and the old Order marked superseded.
+  - The exact-match gate and the Flash per-layer gate are dropped (items 2 and 5).
+- **Kind 4: SHA** (item 4).
+
 ## cpu lane, 17:15 UTC on 11-15 to 02:00 UTC on 11-16 (stopped, quote 323)
 - **Stopped.** The operator: "是不是一个 codex 一个 omp" (quote 323, the third time after 301 and 303). `cpu` got `STOP` at 02:00 UTC; its running turn finishes and commits. Each Workspace runs one omp lane and one Codex lane again.
-- **Its remaining item passes to `flash`**, which owns B: every routed layer of Flash on the CPU side, checked in the no-GPU guest against the Strata reference, using `cpu`'s `CpuKernels`, the CpuPool dispatch to every worker core and the recorded-router selection.
+- **Its remaining item passed to `flash`**, which owns B. Since the 03 UTC audit, Flash runs end to end first on the GPU, using `cpu`'s `CpuKernels` and the CpuPool dispatch; the per-layer Strata check is dropped.
 - **Done:** the text component's runtime services are listed (`66292997`, `4174bb14`), and its first heap extent is sized to the measured peak (`527a9966`, `f8803226`).
 - **Done:** Flash's CPU side of one whole MoE layer. Job `flash-cpu-layer-guest-r1`: 53,760 values with zero differences on the original final-layer CPU pairs, through the serial owner queue (`3a564d46`). Boundary: no worker-core dispatch, no router arithmetic, no GPU combine, no performance.
 - **Next, in order** (`ws/cpu/coordinator.md`):
