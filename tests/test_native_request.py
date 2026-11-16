@@ -18,6 +18,20 @@ class NativeRequest(unittest.TestCase):
             rows.append(row)
         self.assertNotEqual(rows[0]['image_key'],rows[1]['image_key'])
         with self.assertRaises(ValueError):inputs(reference=path,catalog=())
+    def test_reactivated_probe_selects_the_unchanged_original_case_independently_of_the_cohort(self):
+        from eval.boot import inputs as boot_inputs
+        reference=ROOT/'bench/corpora/qwen3-0.6b-smoke-reference.json'
+        original=json.loads(reference.read_text())['cases']
+        first,probe=original
+        selected=boot_inputs('native-placement',case_id=[first['case_id'],probe['case_id']],
+            reference=reference,requests=128,reactivated_case=probe['case_id'],observe_logits_step=2)
+        self.assertEqual(selected['native_request']['request_count'],128)
+        after=selected['reactivated_probe'];self.assertEqual(after['request_count'],1)
+        self.assertEqual(after['case'],probe);self.assertEqual(after['reference'],str(reference))
+        self.assertEqual(after['image_key'],selected['native_request']['image_key'])
+        self.assertEqual(after['model'],selected['native_request']['model'])
+        self.assertEqual(len(after['case']['input_ids']),128)
+
     def test_ready_uses_the_requested_image_and_actual_instance(self):
         config={'image_key':3}
         a='ROLE_NATIVE_ROUNDS work_data_ready instance=0000000000000001 image=0000000000000001 workspace_bytes=01 compute_units=aa; model_execution_pending'

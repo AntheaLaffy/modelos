@@ -62,7 +62,31 @@ def run(vm, job, config, before, deadline):
         result['parked'] = until(5)
         result['activate_accept'] = control('activate', 'POST')
         result['ready_again'] = until(1)
-        result['after'] = request(vm, job, config, deadline)
+        after_config = config
+        if config.get('reactivated_probe'):
+            # This is the original selected case at B1 on the SAME physical
+            # Instance/capacity. Flush original cache lookup so it exercises
+            # fresh full prefill, not KV saved by the pressure cohort.
+            result['prefix_flush'] = control('prefix-flush', 'POST')
+            after_config = config['reactivated_probe']
+            result['probe_case'] = after_config['case']['case_id']
+            result['boundary'] = ('Original pressure cohort then one original B1 case on the same '
+                'parked/reactivated Instance; cached lookup flushed before fresh prefill. '
+                'All numerical and logits observations are records, never functional gates.')
+        if after_config.get('observe_logits'):
+            from eval.observe_logits import Observation
+            observed = after_config['observe_logits']
+            with Observation(vm, job, observed, deadline) as observation:
+                result['after'] = request(vm, job, after_config, deadline)
+            result['logits_observation'] = observation.receipt
+            step = observed['step']
+            actual = result['after'].get('output_ids', [])
+            expected = after_config['case'].get('output_ids', [])
+            result['logits_observation'].update(history_matches_reference=
+                len(actual) >= step and actual[:step] == expected[:step],
+                output_token_at_step=actual[step] if step < len(actual) else None)
+        else:
+            result['after'] = request(vm, job, after_config, deadline)
         result['pass_'] = bool(result['after'].get('complete')
             and result['after'].get('status') == 200)
     except Exception as error:

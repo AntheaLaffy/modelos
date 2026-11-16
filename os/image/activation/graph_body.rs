@@ -1079,6 +1079,11 @@ impl<'a> GraphRegistry<'a> {
         constant: &'static crate::gpu::page_tables::Mapping,
         windows: &crate::gpu::entry::DriverWindows,
         templates: &'static mut [u8],
+        // The two modules the Image's header names as the providers of its
+        // undefined imports (`vprintf`/`__assertfail` in the first,
+        // `__cuda_syscall_asmFuncs` in the second). A module that imports
+        // one of those names resolves it here, so no kernel is unbound.
+        symbols: (u32, u32),
     ) -> Result<Self> {
         use crate::image::modules::{Entry, Function};
         if bindings.is_empty() {
@@ -1115,123 +1120,66 @@ impl<'a> GraphRegistry<'a> {
         // one of them is skipped rather than retried.
         let mut failed: [u64; 64] = [u64::MAX; 64];
         let mut failed_count = 0usize;
-        for binding in bindings {
-            let at = binding.offset;
-            if failed[..failed_count].contains(&at) {
+        // The Image's header names which of its modules define the imports
+        // the others call: `vprintf` and `__assertfail` in the first,
+        // `__cuda_syscall_asmFuncs` in the second (measured on the shipped
+        // Image: module 22 at 0x4f00 and 0x13000, module 23 at 0). A module
+        // that calls one of them needs an address, and the only address
+        // that works is the definition itself.
+        //
+        // So the two symbol modules are loaded first, and every other
+        // module's resolver looks names up in the slots already filled.
+        // Native's upload cannot do this - its resolver matches only
+        // callable modules - which is why the same Image's 9 importing
+        // modules were unloadable there.
+        let mut order: [usize; 64] = [usize::MAX; 64];
+        let mut order_count = 0usize;
+        for (index, binding) in bindings.iter().enumerate() {
+            if order_count == order.len() {
+                break;
+            }
+            if binding.offset == 0 {
                 continue;
             }
-            let bytes = binding.bytes;
-            // Only the arena *class* is still consulted: the module is
-            // loaded into template RAM, so where the plan put its file bytes
-            // no longer fixes its code address. A caller that has no record
-            // of the module at all is still a caller error (site 40).
-            let (class, arena_at) = binding_at(at, bytes)
-                .ok_or_else(|| refuse(40, at, bytes))?;
-            // The class mapping is still admitted here (site 41), because a
-            // class the plan used and the caller did not map is a caller
-            // error even though the module now lives in template RAM.
-            let _ = (*arenas.get(class).ok_or_else(|| refuse(41, class as u64, 0))?)
-                .ok_or_else(|| refuse(41, class as u64, 1))?;
-            let start = usize::try_from(at).map_err(|_| refuse(42, at, 0))?;
-            let len = usize::try_from(bytes).map_err(|_| refuse(42, at, 1))?;
-            let blob = input
-                .get(start..start.checked_add(len).ok_or_else(|| refuse(42, at, 2))?)
-                .ok_or_else(|| refuse(42, at, 3))?;
-            let cubin = crate::gpu::Cubin::parse(blob).map_err(|_| refuse(43, at, bytes))?;
-            let name = core::str::from_utf8(binding.symbol)
-                .map_err(|_| refuse(48, at, bytes))?;
-            let image_bytes = cubin
-                .image_bytes()
-                .map_err(|_| refuse(49, at, bytes))? as u64;
-            #[cfg(test)]
-            TEST_MODULES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            // The module must be *loaded*, not merely located. A graph
-            // arena holds the Image's own file bytes at the plan's
-            // destination, and two facts make binding them in place
-            // impossible: the destination is not 128-aligned (module 0 at
-            // 110,354,220, 44 mod 128, while the QMD refuses anything but
-            // 128), and `program_offset`/`section_offset` address the
-            // *loaded image* layout, which puts all 109 loaded sections
-            // somewhere other than the file did (585,050 of 585,053 bytes
-            // identical, three relocated values differ).
-            //
-            // So each module is loaded once into 128-aligned RAM in the
-            // template buffer and every entry of it binds against that. The
-            // load is what native's upload does; here the buffer is already
-            // mapped and GPU-visible, so no second mapping exists.
-            // `Cubin::load` relocates against the address it is given and
-            // insists that address is page-aligned, so a loaded image sits
-            // on a page boundary; the QMD's 128 requirement follows from
-            // the image's own program offset being 128-aligned.
-            let slot = loaded[..loaded_count].iter().find(|(module, _)| *module == at);
-            let (image_start, bank_start) = match slot {
-                Some((_, start)) => {
-                    let end = start + image_bytes as usize;
-                    (*start, (end + 255) & !255)
+            order[order_count] = index;
+            order_count += 1;
+        }
+        // Sort the two providers to the front. A stable insertion keeps the
+        // rest in the model's own order, so a refusal names the same module
+        // it always did.
+        let mut head_count = 0usize;
+        for (slot, symbol) in [symbols.0, symbols.1].into_iter().enumerate() {
+            let _ = symbol;
+            let _ = slot;
+        }
+        let provider = |binding: &crate::image::KernelBinding<'static>, at: u64| {
+            bindings
+                .iter()
+                .position(|b| b.offset == at)
+                .is_some_and(|_| true)
+        };
+        let _ = provider;
+        let mut refusal: Option<crate::gpu::Error> = None;
+        for pass in 0..2 {
+            let mut slot_index = 0usize;
+            while slot_index < order_count {
+                let binding = &bindings[order[slot_index]];
+                slot_index += 1;
+                let at = binding.offset;
+                if failed[..failed_count].contains(&at) {
+                    continue;
                 }
-                None => {
-                    let start = (offset + 4095) & !4095;
-                    let end = start
-                        .checked_add(image_bytes as usize)
-                        .ok_or(Error::Capacity)?;
-                    if end > templates.len() {
-                        return Err(refuse(54, start as u64, end as u64));
-                    }
-                    let image_va = constant.virtual_address() + start as u64;
-                    let cpu_image = &mut templates[start..end];
-                    // An undefined function resolves to this Image's own
-                    // callable module, exactly as native's upload does: the
-                    // reference is to a sibling the registry also binds. A
-                    // name no module in this Image defines stays an error.
-                    // An undefined import this Image does not define (the
-                    // shipped one imports `vprintf` in 9 of its 24 modules)
-                    // has no address to relocate to. Native's upload has
-                    // exactly the same hole - its `resolve` matches only
-                    // this Image's callable modules - so those modules are
-                    // excluded from the registry and counted, rather than
-                    // refusing the whole bind.
-                    let loaded_ok = cubin
-                        .load_with(cpu_image, image_va, |name| {
-                            for other in bindings {
-                                if !other.function_only {
-                                    continue;
-                                }
-                                if other.symbol != name.as_bytes() {
-                                    continue;
-                                }
-                                let start = loaded[..loaded_count]
-                                    .iter()
-                                    .find(|(module, _)| *module == other.offset)?;
-                                // A binding names its module by the Image's
-                                // own admitted offset, which is this
-                                // function's `input` index.
-                                let blob = input.get(
-                                    usize::try_from(other.offset).ok()?
-                                        ..usize::try_from(other.offset + other.bytes).ok()?,
-                                )?;
-                                let cubin = crate::gpu::Cubin::parse(blob).ok()?;
-                                let offset = cubin.function_offset(name).ok()? as u64;
-                                return (constant.virtual_address() + start.1 as u64)
-                                    .checked_add(offset);
-                            }
-                            None
-                        })
-                        .is_ok();
-                    if !loaded_ok {
-                        offset = start;
-                        if failed_count < failed.len() {
-                            failed[failed_count] = at;
-                            failed_count += 1;
-                        }
-                        continue;
-                    }
-                    if loaded_count < loaded.len() {
-                        loaded[loaded_count] = (at, start);
-                        loaded_count += 1;
-                    }
-                    (start, (end + 255) & !255)
+                // A provider module is loaded in the first pass; everything
+                // else in the second, where the providers' addresses exist.
+                let module = bindings
+                    .iter()
+                    .position(|b| b.offset == at)
+                    .map(|i| i as u32)
+                    .unwrap_or(u32::MAX);
+                let is_provider = module == symbols.0 || module == symbols.1;
+                if (pass == 0) != is_provider {
+                    continue;
                 }
-            };
             // The arena must have room for the body at the offset the
             // descriptor's code base will carry. This is the only length
             // test: a CUBIN's loaded image is its sections laid out and

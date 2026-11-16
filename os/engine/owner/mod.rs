@@ -559,13 +559,14 @@ pub unsafe fn prefix_stats_of(instance: u64) -> Option<PrefixStats> {
 
 /// Existing Instance lifecycle commands, serialized by the serving owner.
 #[derive(Clone,Copy)]
-pub enum Management{State,Park,Activate}
+pub enum Management{State,Park,Activate,FlushPrefix}
 /// Issue or inspect a placement operation. Success reports its CURRENT state;
 /// accepting a command never reports an outstanding MMU/disk copy as complete.
 pub fn manage(id:u64,action:Management)->Result<registry::Info>{unsafe{
     let instance=registry::get(id)?;
     match action{
         Management::State=>(),
+        Management::FlushPrefix=>instance.flush_prefix()?,
         Management::Park=>match instance.state(){
             InstanceState::Ready=>{
                 if instance.accounting().live!=0||instance.step_in_flight(){return Err(Error::State)}

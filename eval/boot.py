@@ -97,10 +97,10 @@ FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
     'ROLE_FLASH_REGISTRY_ERROR')
 FAILURES['native-placement'] = FAILURES['native-request']
 
-def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None):
+def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None):
     if observe_owner and mode not in ('native-request','native-placement'):
         raise ValueError('Owner observation requires a native request or placement')
-    if observe_logits_step is not None and (mode!='native-request' or observe_logits_step<0):
+    if observe_logits_step is not None and (mode not in ('native-request','native-placement') or observe_logits_step<0):
         raise ValueError('Logits observation names a nonnegative output in the native-request mode')
     if request_file is not None and mode not in ('native-request','native-placement'):
         raise ValueError('--request-file requires a native request boot mode')
@@ -138,6 +138,8 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
         result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()), requests, request_file)
+        if reactivated_case is not None:
+            result['reactivated_probe']=request_inputs(reactivated_case,reference,build.get('native_text_catalog',()),1)
         if observe_logits_step is not None:
             result['observe_logits']=dict(step=observe_logits_step,
                 kernel=str(kernel.parents[3]/'vmlinux'),
@@ -215,7 +217,7 @@ def run(job, config, result, vm):
         if target is None:raise RuntimeError('Requested original Image has no completed native binding before deadline')
         selected=dict(config['native_request'],target=target,endpoint='/generate/'+str(target['instance']),
                       observe_owner=config.get('observe_owner',False))
-        if config.get('observe_logits') and selected.get('request_count',1) == 1:
+        if config.get('observe_logits') and not config.get('reactivated_probe') and selected.get('request_count',1) == 1:
             from eval.observe_logits import Observation
             with Observation(vm,job,config['observe_logits'],deadline) as observation:
                 result['native_request']=request_check(vm,job,selected,deadline)
@@ -228,10 +230,17 @@ def run(job, config, result, vm):
                 output_token_at_step=actual[step] if step<len(actual) else None)
         else:
             if config.get('observe_logits'):
-                result['logits_observation']=dict(skipped='A cohort has no single client-to-Program-row correspondence; no breakpoint was installed')
+                result['logits_observation']=dict(skipped=('Observation belongs to the reactivated B1 only' if config.get('reactivated_probe') else 'A cohort has no single client-to-Program-row correspondence; no breakpoint was installed'))
             result['native_request']=request_check(vm,job,selected,deadline)
         if config.get('native_placement'):
             from eval.native_placement import run as placement_check
+            if config.get('reactivated_probe'):
+                selected['reactivated_probe']=dict(config['reactivated_probe'],
+                    target=target,endpoint=selected['endpoint'],observe_owner=selected['observe_owner'])
+                if config.get('observe_logits'):
+                    step=config['observe_logits']['step']
+                    selected['reactivated_probe']['observe_logits']=dict(config['observe_logits'],
+                        candidates=selected['reactivated_probe']['case'].get('output_ids',[])[step:step+1])
             result['native_placement']=placement_check(vm,job,selected,result['native_request'],deadline)
 
         log=(job/'guest/eval-boot.log').read_text(errors='replace')

@@ -100,8 +100,12 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
         let instance = get(id).unwrap();
         // Registered, not ready: no activation Step has fenced yet.
         assert_eq!(instance.state(), InstanceState::Activating);
-        instance.quiesce().unwrap();
-        instance.retire().unwrap();
+        let _=instance;
+        assert_eq!(super::super::manage(id,super::super::Management::FlushPrefix).err(),Some(Error::State));
+        // A management refusal did not activate or otherwise change this owner.
+        assert_eq!(get(id).unwrap().state(),InstanceState::Activating);
+        get(id).unwrap().quiesce().unwrap();
+        get(id).unwrap().retire().unwrap();
         destroy(id).expect("a retired typed Instance is destroyable");
     }
 }

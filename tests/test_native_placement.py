@@ -64,3 +64,37 @@ class Placement(unittest.TestCase):
             self.assertEqual(connection.calls[:5],[('GET','/modelos/control/state/3')]*5)
             self.assertEqual(sum(method=='POST'for method,_ in connection.calls),2)
             self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'first cohort')
+
+
+    def test_reactivated_original_case_is_one_fresh_b1_and_numeric_differences_do_not_gate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            job=Path(temp);(job/'native-request.sse').write_bytes(b'pressure cohort')
+            connection=Connection([1,7,5,6,1,1])
+            probe=dict(case=dict(case_id='original-case5'),request_count=1,target=dict(instance=3))
+            config=dict(target=dict(instance=3),reactivated_probe=probe)
+            def after(vm,where,selected,deadline):
+                self.assertIs(selected,probe);self.assertEqual(connection.calls[-1],('POST','/modelos/control/prefix-flush/3'))
+                self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'pressure cohort')
+                return dict(complete=True,status=200,pass_=False,comparison=dict(token_mismatches=121))
+            with patch.object(native_placement.http.client,'HTTPConnection',return_value=connection),patch.object(native_placement,'request',side_effect=after) as request,patch.object(native_placement.time,'sleep'):
+                result=native_placement.run(SimpleNamespace(host='guest'),job,config,dict(complete=True,status=200),time.monotonic()+10)
+            request.assert_called_once();self.assertTrue(result['pass_'])
+            self.assertEqual(result['probe_case'],'original-case5');self.assertEqual(result['after']['comparison']['token_mismatches'],121)
+            self.assertEqual(result['prefix_flush']['instance'],3)
+
+    def test_reactivated_observation_failure_is_recorded_beside_the_original_stream(self):
+        from eval import observe_logits
+        class Observation:
+            def __init__(self,*args):self.receipt=dict(observed=False,error='missing optional debugger')
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+        with tempfile.TemporaryDirectory() as temp:
+            job=Path(temp);connection=Connection([1,7,5,6,1,1])
+            probe=dict(case=dict(case_id='original-case5',output_ids=[1,2,3]),request_count=1,observe_logits=dict(step=2))
+            config=dict(target=dict(instance=3),reactivated_probe=probe)
+            after=dict(complete=True,status=200,output_ids=[1,2,4],pass_=False)
+            with patch.object(native_placement.http.client,'HTTPConnection',return_value=connection),patch.object(native_placement,'request',return_value=after),patch.object(observe_logits,'Observation',Observation),patch.object(native_placement.time,'sleep'):
+                result=native_placement.run(SimpleNamespace(host='guest'),job,config,dict(complete=True,status=200),time.monotonic()+10)
+            self.assertTrue(result['pass_']);observation=result['logits_observation']
+            self.assertFalse(observation['observed']);self.assertTrue(observation['history_matches_reference'])
+            self.assertEqual(observation['output_token_at_step'],4)

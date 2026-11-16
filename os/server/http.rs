@@ -23,6 +23,8 @@ pub enum Route {
     Park(u64),
     Activate(u64),
     Instance(u64),
+    /// Hide cached prefixes from new Requests; existing readers retain ownership.
+    PrefixFlush(u64),
     /// `GET /modelos_stats`.
     Stats,
     /// `POST /modelos_profile/reset`, `POST /modelos_profile/kernels`.
@@ -136,10 +138,10 @@ pub fn route(line: &[u8]) -> Route {
         let end = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
         return ordinal(&rest[..end]).map_or(Route::Unknown, Route::Generate);
     }
-    for(prefix,kind)in[(b"POST /modelos/control/park/".as_slice(),0),(b"POST /modelos/control/activate/".as_slice(),1),(b"GET /modelos/control/state/".as_slice(),2)]{
+    for(prefix,kind)in[(b"POST /modelos/control/park/".as_slice(),0),(b"POST /modelos/control/activate/".as_slice(),1),(b"GET /modelos/control/state/".as_slice(),2),(b"POST /modelos/control/prefix-flush/".as_slice(),3)]{
         if let Some(rest)=after(line,prefix){
             let end=rest.iter().position(|b|*b==b' ').unwrap_or(rest.len());
-            return match ordinal(&rest[..end]).filter(|id|*id!=0){Some(id)=>match kind{0=>Route::Park(id),1=>Route::Activate(id),_=>Route::Instance(id)},None=>Route::Unknown}
+            return match ordinal(&rest[..end]).filter(|id|*id!=0){Some(id)=>match kind{0=>Route::Park(id),1=>Route::Activate(id),2=>Route::Instance(id),_=>Route::PrefixFlush(id)},None=>Route::Unknown}
         }
     }
     if after(line, b"GET /modelos/control/").is_some()

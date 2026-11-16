@@ -367,6 +367,7 @@ pub fn control_reply(
             http::Route::Park(id)=>Some((id,crate::engine::owner::Management::Park)),
             http::Route::Activate(id)=>Some((id,crate::engine::owner::Management::Activate)),
             http::Route::Instance(id)=>Some((id,crate::engine::owner::Management::State)),
+            http::Route::PrefixFlush(id)=>Some((id,crate::engine::owner::Management::FlushPrefix)),
             _=>None,
         };
         if !stats&&management.is_none(){continue;}

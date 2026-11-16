@@ -135,4 +135,6 @@ fn lifecycle_routes_name_an_existing_nonzero_instance(){
     assert_eq!(http::route(b"POST /modelos/control/activate/17 HTTP/1.1"),http::Route::Activate(17));
     assert_eq!(http::route(b"GET /modelos/control/state/17 HTTP/1.1"),http::Route::Instance(17));
     assert_eq!(http::route(b"POST /modelos/control/park/0 HTTP/1.1"),http::Route::Unknown);
+    assert_eq!(http::route(b"POST /modelos/control/prefix-flush/17 HTTP/1.1"),http::Route::PrefixFlush(17));
+    assert_eq!(http::route(b"POST /modelos/control/prefix-flush/0 HTTP/1.1"),http::Route::Unknown);
 }
