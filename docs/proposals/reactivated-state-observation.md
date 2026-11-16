@@ -41,6 +41,16 @@ and passes it through worker preparation to the existing boot inputs. The
 regression runs this whole host path and replaces only the memory supervisor
 and final VM queue. Its initial TypeError is retained in
 `redispatch-placement-host-r1/submission-before-fix.log`.
+After the fix, all 20 Python request/placement cases pass in 0.048 s;
+including the unchanged Rust subsets gives 32 distinct scoped host cases.
+
+The old RAM receipts were also read directly. `c-native-prefix-ram-r1`
+completed its first 128-token request and all placement transitions; its
+second HTTP 200 stream timed out before completion. `c-native-prefix-ram-r2`
+completed both original 128-token streams with zero ID/text mismatches
+across the same Instance's park/reactivation. That second job already
+establishes the initial-capacity RAM-hit path, not disk reuse or the
+grown-capacity observation. Its physical run is not repeated here.
 
 ## Next evidence
 
