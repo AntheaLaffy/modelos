@@ -60,8 +60,10 @@ fn staging<'a>(
     }
 }
 fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
-    let (h, d, data) =
-        current("/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin");
+    actual_image("/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin", counts, sample, automatic, bridge);
+}
+fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
+    let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
     let mut owner = Owner::new();
     let weights = owner.map(0x100000000, h.weights().bytes);
@@ -478,7 +480,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Complete);
     assert!(device.into_channel().is_ok());
-    println!("actual0.6B {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
+    println!("actual native model key={} {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",facts.key,kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
     drop(submissions);
     drop(compiled);
     if sample {
@@ -809,4 +811,13 @@ fn actual_native_single_prefill128() {
 fn actual_image_factory_context_prefill128_decode1(){
     std::thread::Builder::new().stack_size(16<<20)
         .spawn(||actual(&[128],true,true,true)).unwrap().join().unwrap();
+}
+
+/// The same original factory, compiler and owner fixture on the sole 8B Image.
+/// This is command/metadata and simulated-release coverage, not GPU arithmetic.
+#[test]
+fn actual_image_8b_factory_context_prefill128_decode1(){
+    std::thread::Builder::new().stack_size(16<<20)
+        .spawn(||actual_image("/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[128],true,true,true))
+        .unwrap().join().unwrap();
 }

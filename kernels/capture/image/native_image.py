@@ -301,6 +301,26 @@ def verify_program_payload(stream, rows, total_bytes):
         stream.seek(position)
 
 
+def execution_policy(manifest):
+    """Runtime kernel policy, separate from retained reference provenance.
+
+    Older Images use their original numerical record for both. A changed
+    Program implementation names its own compiled limits explicitly.
+    """
+    return manifest.get("execution", manifest["numerical"])
+
+
+def transport_header(manifest):
+    """The common version-2 transport header before directory publication."""
+    image = manifest["layout"]
+    return HEADER.pack(b"MOSNAT01", 2, PAGE,
+        *[image[k] for k in ("bytes", "weights_offset", "weights_bytes",
+          "rope_offset", "rope_bytes", "programs_offset", "programs_bytes")],
+        bytes(32), bytes(32), bytes(32), len(image["tensors"]),
+        len(image["programs"]), 2 if image.get("family") else 1,
+        execution_policy(manifest)["max_kv_splits"], bytes(32))
+
+
 def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None, *, runtime_metadata=False, catalog=None):
     weights_dir, programs_dir, output = map(Path, (weights_dir, programs_dir, output))
     weights = read_json((weights_dir / "weights.json").read_bytes())
@@ -343,33 +363,7 @@ def prepare(weights_dir, programs_dir, output, rotary=None, numerical=None, *, r
             stream.write(bytes(image["bytes"] - stream.tell()))
             verify_program_payload(stream, image["programs"], image["bytes"])
             stream.seek(0)
-            stream.write(
-                HEADER.pack(
-                    b"MOSNAT01",
-                    2,
-                    PAGE,
-                    *[
-                        image[k]
-                        for k in (
-                            "bytes",
-                            "weights_offset",
-                            "weights_bytes",
-                            "rope_offset",
-                            "rope_bytes",
-                            "programs_offset",
-                            "programs_bytes",
-                        )
-                    ],
-                    bytes(32),
-                    bytes(32),
-                    bytes(32),
-                    len(image["tensors"]),
-                    len(image["programs"]),
-                    2 if family is not None else 1,  # original FA2 or legacy Triton
-                    numerical["max_kv_splits"],
-                    bytes(32),
-                )
-            )
+            stream.write(transport_header(dict(layout=image, numerical=numerical)))
         manifest = dict(
             format="modelos-native-image-v1",
             producer_commit=producer_commit(),

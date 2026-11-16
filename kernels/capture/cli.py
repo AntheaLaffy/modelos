@@ -58,6 +58,11 @@ def parser():
     native.add_argument('--numerical', type=Path, required=True)
     native.add_argument('--catalog', type=Path, required=True)
     native.add_argument('--output', type=Path, required=True)
+    rebind = commands.add_parser('rebind', help='Replace one Image Program bank in place, preserving learned tensors')
+    rebind.add_argument('image', type=Path)
+    rebind.add_argument('--programs', type=Path, required=True)
+    rebind.add_argument('--attention-maximum', type=int, required=True)
+    rebind.add_argument('--dry-run', action='store_true')
     publish = commands.add_parser('publish', help='Publish a self-describing directory from original banks')
     publish.add_argument('source', type=Path)
     publish.add_argument('--catalog', type=Path, required=True)
@@ -169,6 +174,10 @@ def main(argv=None):
                 result = prepare(arguments.weights, arguments.programs, arguments.output,
                     rotary=arguments.rotary, numerical=arguments.numerical,
                     runtime_metadata=True, catalog=arguments.catalog)
+            elif arguments.command == 'rebind':
+                from kernels.capture.image.rebind import replace
+                result = replace(arguments.image, arguments.programs, arguments.attention_maximum,
+                    dry_run=arguments.dry_run)
             elif arguments.command == 'publish':
                 from kernels.capture.image.native_descriptor import publish_v3
                 result = publish_v3(arguments.source, arguments.output, arguments.catalog)

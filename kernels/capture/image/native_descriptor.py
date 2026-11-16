@@ -32,7 +32,7 @@ def _u32(value):
 
 def encode(manifest):
     """Serialize semantic input data; does not compile or alter any module."""
-    from kernels.capture.image.native_image import serving_capacity
+    from kernels.capture.image.native_image import serving_capacity, execution_policy
     layout = manifest['layout']
     config = manifest['configuration']
     capacity = serving_capacity(manifest)
@@ -111,7 +111,7 @@ def encode(manifest):
         epsilon_bits=struct.unpack('<I', struct.pack('<f', config.get('rms_norm_eps', 1e-6)))[0],
         sequence=capacity['sequence'], output=capacity['output'], batch=capacity['batch'],
         rows=capacity['rows'], kv_slots=capacity['kv_slots'], attention_backend=2 if family else 1,
-        attention_maximum=manifest['numerical']['max_kv_splits'], name=name,
+        attention_maximum=execution_policy(manifest)['max_kv_splits'], name=name,
         tensor_count=len(tensors), program_count=len(programs), tensors=tensor_at,
         programs=program_at, strings=strings_at)
     for field in FIELDS:
@@ -138,7 +138,7 @@ def publication(manifest, original_header):
     The caller publishes a new immutable model input. Never overwrite an old
     model input or use a build-time generated descriptor as runtime identity.
     """
-    from kernels.capture.image.native_image import HEADER as IMAGE_HEADER, PAGE, align
+    from kernels.capture.image.native_image import HEADER as IMAGE_HEADER, PAGE, align, execution_policy
     old = list(IMAGE_HEADER.unpack(original_header))
     layout = manifest['layout']
     if (old[:3] != [b'MOSNAT01', 2, PAGE] or old[3] != layout['bytes'] or
@@ -150,7 +150,7 @@ def publication(manifest, original_header):
             raise ValueError('Descriptor publication changes an input bank')
     if any(old[i] != bytes(32) for i in (10, 11, 12, 17)):
         raise ValueError('Unsupported reserved model header fields')
-    if old[15:17] != [2 if layout.get('family') else 1, manifest['numerical']['max_kv_splits']]:
+    if old[15:17] != [2 if layout.get('family') else 1, execution_policy(manifest)['max_kv_splits']]:
         raise ValueError('Descriptor numerical policy differs from model header')
     descriptor = encode(manifest)
     at = align(layout['programs_offset'] + layout['programs_bytes'])
@@ -191,7 +191,7 @@ def read_published(manifest, stream):
     than silently replacing its identity with a build-only catalogue overlay.
     Runtime activation performs its independent C parsing and ABI admission.
     """
-    from kernels.capture.image.native_image import HEADER as IMAGE_HEADER, PAGE, align
+    from kernels.capture.image.native_image import HEADER as IMAGE_HEADER, PAGE, align, execution_policy
     position = stream.tell()
     try:
         stream.seek(0)

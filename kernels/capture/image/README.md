@@ -28,3 +28,10 @@ shows the source instantiations for a model Program bank. Elementwise kernels
 use the requested Image dimensions; attention reuses the base only when its
 compiled Q/KV/head geometry matches, otherwise it instantiates the same
 upstream source. This does not publish an Image or qualify inference.
+
+`python -m kernels.capture rebind IMAGE --programs BANK --attention-maximum N
+--dry-run` preflights a native Program replacement. Without `--dry-run` it
+rewrites only the same Image's rotary, Program and directory tail under both
+writer leases. Learned tensor geometry and byte offsets stay fixed; no second
+Image body or backup is made. Runtime execution policy is explicit beside the
+retained numerical reference record, which is never relabelled or changed.

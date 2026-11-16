@@ -341,3 +341,21 @@ fields), eight exact 0.6B executions over two cases and three completed
 nonexact 8B requests. RSS watchdog peak is 34,546,155,520 bytes at the
 unchanged 36,507,222,016-byte main and 8,589,934,592-byte host budgets;
 `kernel_memory_limit` is false. No new CPU test is counted from this receipt.
+
+
+The first shared-native-path preparation is `qwen-native-8b-program-r1`.
+The existing offline compiler instantiates unchanged upstream elementwise and
+attention templates at the 8B Image dimensions, producing 30 original entries
+and a 168,041,248-byte Program bank. The source receipt records peer test WIP;
+this is not a clean-tree or kernel-build claim. Peak process-tree RSS is
+969,879,552 bytes under the existing 12,884,901,888-byte reservation/watchdog
+and 8,589,934,592-byte host address-space bound. It starts no guest or GPU.
+
+The kept native forward path already serves both 0.6B cases. Its 8B binding
+will preserve learned tensor bytes and original benchmark/reference settings,
+while explicitly naming its own compiled kernel policy beside the untouched
+reference numerical metadata. A read-only plan checks the original sole Image
+and every learned tensor interval before replacing only that same Image's
+rotary/Program/directory tail. Two selected metadata cases pass, and the
+original 0.6B factory/owner CPU fixture still passes. None of these establish
+8B inference on the kept path; the old paged path remains until it runs.

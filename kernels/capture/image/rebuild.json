@@ -21,7 +21,10 @@
     "/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin": {
       "checkpoint": "/workspaces/models/qwen3-8b-hf/model.safetensors.index.json",
       "programs": {
-        "program_manifest": "/workspaces/modelos/assets/qwen3-8b-vllm032-programs-r1/programs.json"
+        "directories": [
+          "/workspaces/core/mtp-build/capture/qwen-native-8b/programs-compiler"
+        ],
+        "compile_upstream": false
       }
     }
   },
