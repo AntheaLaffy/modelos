@@ -190,23 +190,29 @@ impl<'image> Model<'image> {
                     .iter()
                     .filter(|e| e.source().role == call.role.name().as_bytes());
                 let entry = found.next().ok_or(gpu::Error::Missing)?;
-                // Older native records omit this optional resource hint (0).
-                // The original factory and actual ELF/hardware resource checks
-                // still admit shared storage; no new Image bytes are invented.
+                // A model-shaped original kernel declares its launch resource
+                // requirement in the Image. The legacy factory's byte count
+                // only describes its earlier instantiation, not a cap on this
+                // kernel. Older records omit the hint (0) and retain that
+                // original recipe. ELF, argument and hardware checks stay in
+                // the same encoder; no model-size dispatch or new math.
                 if found.next().is_some()
                     || entry.resources().parameter_bytes as usize != call.parameters.len()
-                    || (entry.source().dynamic_shared != 0
-                        && call.shared > entry.source().dynamic_shared)
                 {
                     return Err(gpu::Error::Arguments);
                 }
+                let shared = if entry.source().dynamic_shared != 0 {
+                    entry.source().dynamic_shared
+                } else {
+                    call.shared
+                };
                 sequence.kernel(
                     &entry.resources(),
                     entry.template(),
                     call.parameters,
                     call.grid,
                     call.block,
-                    call.shared,
+                    shared,
                 )
             }
             native::model::Op::Copy {

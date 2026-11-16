@@ -376,3 +376,30 @@ header. They pass in 0.032 seconds. The original r1 raw failure remains.
 No GPU job directory was created, and all guest/inference totals stay at
 35 starts, 31 boot-control HTTP200s, 16 completion whole-job passes, eight
 exact 0.6B executions and three completed nonexact 8B requests.
+
+
+`native-shared-8b-r2` finishes that same sole Image in place. The original
+five-shard checkpoint is streamed through the original tensor packer: all
+291 learned objects, 16,381,470,720 tensor bytes and 276,480 padding bytes
+match (16,381,747,200 total). Both selected model directories re-encode.
+The new 8B Image is 16,570,793,984 bytes; its reference numerical record and
+serving catalogue remain unchanged. This is input equality, not inference.
+
+The same 8B factory CPU case compiles its 401-kernel prefill and completes
+its simulated native release and canonical Commit, then fails while compiling
+decode. Debugger evidence confirms retirement succeeds and the failure
+precedes the next device post. Its original newly compiled attention entry
+declares 13,312 dynamic shared bytes; the earlier factory's 21,504-byte recipe
+was being treated as an upper-bound violation. Native compilation now reads
+the selected Image's declared requirement when present, retaining the older
+recipe for records that omit it. Argument ABI and actual ELF/hardware
+validation remain in the same encoder. No model-size branch or device math
+is introduced.
+
+Both original 0.6B and newly bound 8B factory/owner CPU cases now pass in
+7.91 seconds, including simulated prefill, Commit, decode, transport release
+and drained placement. These are two CPU cases, not physical arithmetic or
+8B park qualification. r2 ran no kernel build or guest, so the real totals
+remain 35 starts, 31 boot-control HTTP200s, 16 completion whole-job passes,
+eight exact 0.6B executions and three completed nonexact 8B requests. The
+next continuation needs only the still-pending canonical build and GPU cases.

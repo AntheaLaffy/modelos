@@ -43,3 +43,8 @@ pushbuffer, `modelos_core::engine` for the Step it builds into.
 `cargo test --manifest-path models/Cargo.toml --test qwen_program`; the named
 regressions are `actual_image_automatic_prefill128_decode1` and
 `actual_native_single_prefill128`.
+
+Native model-shaped kernels take dynamic shared-memory bytes from the selected
+Image's original compiler record. Legacy records with no resource hint retain
+the existing factory recipe. Argument ABI and actual ELF/hardware admission
+remain in the same encoder; model size does not select a second forward path.
