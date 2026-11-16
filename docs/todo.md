@@ -10,6 +10,61 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Dispatch after quote 329 (23:34 UTC on 11-16)
+The operator: "所有 lane 停掉, 该删的你去删掉, 然后重新派". The coordinator stopped `flash` and `codex` at 23:26 UTC, by STOP files and exact pids. No GPU job was running. The AUDIT and REVIEW loops keep running: they are the scheduled checks of quotes 178 and 286 and write no code.
+
+### What was deleted, and what was checked and kept
+- **Committed as it stood (`ac384ef1`):** the stopped lanes' uncommitted edits. Its `graph_body.rs` part did not compile, and was deleted with `GraphRegistry` below.
+- **Deleted (`49d8f678`):**
+  - `docs/tmp`: 98 superseded documents (quotes 293, 304; Git history keeps them). Its 670 JSON and log records are raw data, so they moved unchanged to `results/archive/docs-tmp-2026-11-16`.
+  - The RTL8126 note, still linked from `docs/bare-metal.md`, moved to `docs/hardware/rtl8126`.
+  - `docs/maintenance/legacy-layout.md` and `legacy-index.md`.
+  - The untracked `os/examples/probe.rs`.
+- **Deleted (`c4e83bbc`): the graph path's own registry.**
+  - The `flash_registry` boot stage (430 lines in `os/platform/boot_stages.rs`) and its seven `static mut` slots.
+  - `GraphRegistry` and its host bind fixture in `graph_body.rs`.
+  - 992 lines in all. The `x86_64-unknown-none` role check passes.
+- **Checked and kept:**
+  - `engine/training.rs`: the design makes a Job the training unit.
+  - `eval/strata_baseline.py` and `eval/strata/bench.py`: a job adapter and the in-guest runner it starts, not two baselines.
+  - `eval/strata/cpu_capture.py` and `kernels/capture/offload/cpu_layers_*.py`: an orchestrator and the observer it runs, not two captures.
+  - `docs/kernel-trim`: design §5 keeps the trimmed Linux substrate.
+  - `results/` and every job: raw data.
+  - The graph body (`graph_body.rs` without the registry, `graph_loads.rs`, the `flash_body` stage): the weight arena's direct DMA, which works on the GPU (`graph-image-r7`, 5.17 GiB in 1.2 s). It merges into `body.rs` (flash item 1).
+
+### flash (omp), in this order
+1. **Flash on the native activation path, now** (cleanup item 1).
+   - The Flash Image's program banks go through the native upload, code and `Resources` binding.
+   - The native upload resolver learns the Image's two provider modules for imported names. The stopped lane measured them: `vprintf` and `__assertfail` in module 22, `__cuda_syscall_asmFuncs` in module 23. 9 of the 24 modules import them, and native's resolver today matches only callable modules.
+   - The graph body's weight-arena DMA becomes parts the Image declares, read by the one `body.rs`.
+   - Then `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage are deleted.
+   - No graph-only part is added. If a native capacity limit refuses Flash's entries, the limit grows.
+   - Edits in `os/image` are settled with `codex` in the coordination file.
+2. **The first Flash Op, then one Flash request end to end.** Compare its tokens with Strata as numbers only: mismatch rate, first divergence, Strata's own spread.
+3. **Your items of the 18 UTC cleanup list:**
+   - 2: boot stages as owner-polled activation Steps, after 1;
+   - 3: a server Job entry for `Training`;
+   - 7, 8, 9;
+   - 10: `platform` and `nic`;
+   - 14: `busy_ns` from the device for retirement and disk.
+
+### codex (Codex), in this order
+1. **Your committed work in progress** (`ac384ef1`: `eval/native_placement.py`, the native-request and placement host tests, the server and owner edits): finish it or replace it by forward commits. Read `c-native-prefix-ram-r1`'s receipt.
+2. **The case-5 divergence after park** (21 UTC audit item 3). Do this before a physical C run relies on park and reactivation.
+   - Read the top-2 logit gap at position 2 of the 0.6B case-5 B1 reference, or run case 5 at B1 on the same reactivated Instance.
+   - A near tie is recorded; a state error is fixed first.
+3. **C, the prefix cache:**
+   - RAM hits first;
+   - then the disk tier on the local NVMe, near the disk's line (quote 327);
+   - then the agent traces of number 8.
+4. **D's open loop:** the SLO goodput of number 4. The B128 step is level with vLLM's; the gap is admission waves and whole-batch stalls, recorded and not tuned yet (286).
+5. **Your items of the 18 UTC cleanup list:** 10 (`pci/virtio.rs`, `memory/placement`, `disk/nvme_device.rs`, `memory/state/commit.rs`, `gpu/checkpoint.rs`); 14 (after B's GPU run).
+
+### Both lanes
+- Reproduce on the host in seconds, then confirm once on the GPU (quote 243). Read a GPU refusal in one boot with the gdbserver path. Errors print by name.
+- No uncommitted change at the end of a turn. Commit only your own paths (`git commit --only`).
+- No branches, stash or revert (319, 321). No SHA work (140). Raw data is never deleted. A comparison is a number, never a gate (157).
+
 ## After the 21 UTC audit on 11-16 (22:56 UTC)
 Audit `detour-2026-11-16T21.md`. The coordinator checked each finding against the jobs, commits and tree (quote 320).
 
@@ -427,7 +482,7 @@ The form, with owners:
    - developers: engineering, repo layout, conformance, kernels;
    - research: design, `osdi/`, related work, `research/`;
    - project records: user-instruction, todo, `audit/`, `history/`;
-   - `docs/tmp`: superseded documents, kept for reference.
+   - `docs/tmp`: deleted on 11-16 (quote 329); its raw records are in `results/archive/docs-tmp-2026-11-16`.
 3. **`docs/repo-layout.md` (`flash`).** The current tree, one row per directory, with its owner and its one public interface (quote 282). The root README table is a short form of it.
 4. **`CONTRIBUTING.md` (`flash`).** It covers:
    - one tree on main, with no worktrees, clones, branches or stash (quote 290);
