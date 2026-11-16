@@ -1278,3 +1278,29 @@ the 32 GiB GPU; removing the single-sequence clamp alone is not such a policy.
 Growth needs owner-controlled mapping retirement and publication. The GPU
 mapping layer therefore hands Unmap Ops to its caller's Step before that
 capacity change, as required by cleanup item 6.
+
+
+The budgeted-capacity prerequisite removes retirement Steps and Image
+allocation slots from GPU Space. The existing Image retirement owner now
+holds the original Mapping/VA capabilities and its caller-built Step, routes
+the exact MMU completion, then returns the VA and backing in the same order.
+`Space::with_unmap_device` lends the original Memory/PageTables/MMU Device
+for one owner pass. `Unmap::op` lets a caller choose the Step dependency,
+device and operation index; the device no longer requires operation zero.
+The original pin remains held until the actual MMU fence. `Status` is one
+shared resource value, re-exported by the engine and read by model traits.
+
+Snapshot preparation now receives the caller-computed backend `FrameLayout`.
+Memory retains its opaque layout, schema, Version and original lease, without
+calling a GPU encoder. GPU frame sizing reports typed Invalid/Bounds errors;
+Version validation, exact ticket matching and delayed release stay unchanged.
+This is no prefix-serving or disk load/store qualification.
+
+Fifteen scoped CPU cases pass: three actual-table/MMIO MMU cases, seven
+owner Step cases and five original-schema snapshot cases. The MMU fixture
+places Unmap after a predecessor at operation index one and retains the pin
+before its emulated MMU release. Snapshot cases preserve original schema and
+Version failures; the fifth checks typed frame validation/overflow errors.
+The freestanding role target passes in 2.32 seconds. These add no guest,
+model inference, physical KV capacity or new park-cycle qualification. The
+canonical full link follows once, with actual source/working changes recorded.

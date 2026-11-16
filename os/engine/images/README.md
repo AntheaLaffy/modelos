@@ -24,3 +24,8 @@ are never eviction candidates. No second cache or allocator owns these bytes.
 
 Physical RAM retention and the pressure branch each need their own guest
 receipt; a normal park/reload does not qualify pressure-driven eviction.
+
+The Image retirement owner retains each allocation's caller-built Unmap Step,
+including its exact completion and VA capability. GPU Space only borrows the
+unmap Device. A park acknowledgement still needs the final real retirement
+Step; moving that owner does not manufacture a completed activation.

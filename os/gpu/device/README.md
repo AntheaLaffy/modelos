@@ -28,7 +28,7 @@ and refuses ticket completion until actual reset.
 
 ## Depends on
 
-Depends on `dev/gpu/bootstrap`, original System Scope/CRC/CPU aliases, canonical
+Depends on `gpu/bootstrap`, original System Scope and CPU aliases, canonical
 PCI/MMIO/ObjectMemory, RTC and Engine Step. Run touched boot_memory CPU checks
 and kernel-feature check in the canonical target. Physical bootstrap/PCI/DMA
 and first served model still require actual guest evidence. Actual PCI absence
@@ -45,3 +45,9 @@ no peer-DMA qualification follows. Native channel handoff is now wired through
 passed in the actual `native-channels-r1` GPU guest. Fresh model mappings and
 tensor copies are a separate changed-source first-use boundary. Its README describes the exact
 ownership seam and touched CPU checks.
+
+`space::Mapped::into_unmap` hands the original Unmap transaction and VA
+reservation to the caller after old users drain. `Space::with_unmap_device`
+borrows the original Memory, PageTables and hardware MMU for that caller's
+Step. The Image owner builds and progresses retirement Steps; this GPU
+mechanism owns neither an engine graph nor an Image allocation table.

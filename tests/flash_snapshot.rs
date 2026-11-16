@@ -21,9 +21,14 @@ fn schema()->Vec<u64> {
     let raw=unsafe{core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(),count)};f.read_exact(raw).unwrap();data
 }
 fn raw(s:&[u64])->&[u8] {unsafe{core::slice::from_raw_parts(s.as_ptr().cast(),s.len()*8)}}
+// Model decoding and backend command sizing belong to this caller. Memory
+// retains the resulting opaque layout rather than importing a GPU encoder.
+fn frame(schema:&[u64],position:u64)->modelos_core::memory::state::abi::FrameLayout{
+    modelos_core::gpu::frame_layout(schema_workspace(raw(schema),schema.len()as u64*8,position).unwrap()).unwrap()
+}
 fn setup()->(ObjectMemory<8,8>,ObjectId,ObjectId,Version,Vec<u64>,Vec<u8>,Ticket) {
     let schema=schema();let version=Version{epoch:5,position:0,history:[-1,-1],valid:1,..Version::default()};
-    let bytes=Snapshot::required_bytes(schema_workspace(raw(&schema),schema.len() as u64*8,version.position).unwrap(),version).unwrap();
+    let bytes=frame(&schema,version.position).bytes;
     let mut memory=ObjectMemory::new(95);memory.add_range(Tier::Ram,Range{address:0x100000,bytes:1<<30}).unwrap();
     let object=memory.allocate(Kind::Program,Tier::Ram,bytes,4096).unwrap();
     let owner=ObjectId{namespace:31,slot:7,generation:2};let prefix=vec![0;schema.len()*8];
@@ -33,7 +38,7 @@ fn completion(ticket:Ticket)->Completion {Completion{ticket,result:Ok(()),busy_n
 #[test]
 fn model_schema_and_exact_step_completion_preserve_save_and_restore() {unsafe {
     let(mut m,id,owner,v,schema,mut prefix,ticket)=setup();
-    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),schema_workspace(raw(&schema),schema.len() as u64*8,v.position).unwrap(),&mut prefix,ticket).unwrap();
+    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),frame(&schema,v.position),&mut prefix,ticket).unwrap();
     assert_eq!(m.free(id),Err(MemoryError::Busy));assert_eq!(prefix,raw(&schema));
     let(error,save)=save.finish(&mut m,completion(Ticket{step:8,..ticket}),v,v).err().unwrap();assert_eq!(error,Error::Stale);
     let(error,save)=save.discard(&mut m).err().unwrap();assert_eq!(error,Error::InFlight);
@@ -48,7 +53,7 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {unsafe {
 #[test]
 fn frozen_commit_mismatch_is_terminal_and_keeps_the_lease_until_drained_discard() {unsafe {
     let(mut m,id,owner,v,schema,mut prefix,ticket)=setup();
-    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),schema_workspace(raw(&schema),schema.len() as u64*8,v.position).unwrap(),&mut prefix,ticket).unwrap();
+    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),frame(&schema,v.position),&mut prefix,ticket).unwrap();
     let(error,save)=save.finish(&mut m,completion(ticket),v,Version{epoch:6,..v}).err().unwrap();assert_eq!(error,Error::Stale);
     assert_eq!(m.free(id),Err(MemoryError::Busy));
     let(error,save)=save.finish(&mut m,completion(ticket),v,v).err().unwrap();assert_eq!(error,Error::Stale);
@@ -58,7 +63,7 @@ fn frozen_commit_mismatch_is_terminal_and_keeps_the_lease_until_drained_discard(
 #[test]
 fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {unsafe {
     let(mut m,id,owner,v,schema,mut prefix,ticket)=setup();
-    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),schema_workspace(raw(&schema),schema.len() as u64*8,v.position).unwrap(),&mut prefix,ticket).unwrap();
+    let save=Snapshot::prepare_save(&mut m,id,owner,v,raw(&schema),frame(&schema,v.position),&mut prefix,ticket).unwrap();
     let snapshot=save.finish(&mut m,completion(ticket),v,v).ok().unwrap();prefix[8]^=1;
     let(error,snapshot)=snapshot.prepare_restore(&mut m,owner,raw(&schema),&prefix,ticket).err().unwrap();assert_eq!(error,Error::Stale);
     prefix[8]^=1;m.add_range(Tier::Disk,Range{address:0x40000000,bytes:1<<30}).unwrap();
@@ -73,8 +78,18 @@ fn invalid_commit_lineage_is_refused_before_frame_publication_or_pin() {unsafe {
     for version in [Version{epoch:0,..valid},Version{valid:0,..valid},
         Version{history:[0,0],..valid},Version{position:1,history:[-1,-1],..valid},
         Version{position:2,history:[-1,5],..valid},Version{reserved:1,..valid}] {
-        assert!(Snapshot::prepare_save(&mut memory,id,owner,version,raw(&schema),schema_workspace(raw(&schema),schema.len() as u64*8,version.position).unwrap(),&mut prefix,ticket).is_err());
+        assert!(Snapshot::prepare_save(&mut memory,id,owner,version,raw(&schema),frame(&schema,version.position),&mut prefix,ticket).is_err());
         assert!(prefix.iter().all(|&b|b==0));
     }
     memory.free(id).unwrap();
 }}
+
+
+#[test]
+fn caller_frame_sizing_reports_typed_backend_errors(){
+    use modelos_core::gpu::{frame_layout,Error as GpuError};
+    let schema=schema();
+    let space=schema_workspace(raw(&schema),schema.len()as u64*8,0).unwrap();
+    assert_eq!(frame_layout(modelos_core::memory::state::SchemaWorkspace{records:space.records|1,..space}),Err(GpuError::Invalid));
+    assert_eq!(frame_layout(modelos_core::memory::state::SchemaWorkspace{payload_bytes:u64::MAX&!3,..space}),Err(GpuError::Bounds));
+}

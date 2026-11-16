@@ -21,3 +21,8 @@ back in RAM with its mapping and data fences complete before restoration.
 Opaque provider/mapped C-vtables and their duplicate polling phases are deleted.
 Typed Step metadata is present; serving integration, charged radix ownership
 ports and actual GPU/Disk first use of this new path remain pending.
+
+The caller computes the backend frame layout from the model schema and passes
+that exact `FrameLayout` to `Snapshot::prepare_save`. Memory retains its opaque
+offsets, byte charge, schema and Version; it never calls a GPU frame encoder.
+Version, backing-tier and lease checks remain in this same preparation path.

@@ -20,3 +20,6 @@ Run the existing `qwen_native_program`, `flash_program` and `flash_binding` CPU 
 canonical Cargo target. Their real model adapters cover retained context,
 refusals, owned prompts, compile/post/cancel/Commit with emulated devices.
 Real inference requires the unified `modelos test boot` request.
+
+`DrainedStep` reads lifecycle status from `resources::Status`. This shared
+value carries no engine loop or scheduling policy.

@@ -17,3 +17,7 @@ no Engine or Memory implementation import here. Compile via `os/Cargo.toml`
 and the canonical Cargo target. Existing Memory Move, Engine Step, prefix,
 GPU and disk tests exercise the same type definitions and ownership paths.
 CPU checks do not establish physical mapping, DMA or model arithmetic.
+
+`Status` is the one shared Step-lifecycle value, consumed by model interfaces
+without importing the scheduler for that type. The engine re-exports it for
+its existing callers and remains the owner of Step construction/progression.
