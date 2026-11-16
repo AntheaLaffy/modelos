@@ -22,3 +22,9 @@ publishing another Image; its receipt grants no inference or performance result.
 Entry-library provenance records original paths/module IDs and launch ABI. It
 compares original bytes and decoded entry referents directly; no input, output
 or report digests are computed.
+
+`python -m kernels.capture.image.native_compile MODEL BASE OUTPUT --dry-run`
+shows the source instantiations for a model Program bank. Elementwise kernels
+use the requested Image dimensions; attention reuses the base only when its
+compiled Q/KV/head geometry matches, otherwise it instantiates the same
+upstream source. This does not publish an Image or qualify inference.

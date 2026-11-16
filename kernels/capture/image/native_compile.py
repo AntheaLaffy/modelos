@@ -162,10 +162,13 @@ def prepare(model, base_image, output):
     config=json.loads(model.read_text())['configuration']
     image=json.loads((base_image/'image.json').read_text())
     work=output.with_name(output.name+'-compiler');work.mkdir(parents=True,exist_ok=True)
-    # Only the elementwise kernels are rebuilt. The base Image's upstream
-    # Triton attention Programs are the ones its own throughput was measured
-    # with; recompiling them would change a kernel this build does not replace.
+    # Template constants belong to the Image, not to the model used to supply
+    # shared library entries. Reuse attention bytes only at the same compiled
+    # Q/KV/head geometry. Instantiate the unchanged upstream source otherwise.
     new=upstream(work,config)
+    attention_shape = ('num_attention_heads', 'num_key_value_heads', 'head_dim')
+    if any(config[k] != image['configuration'][k] for k in attention_shape):
+        new += attention(work,config)
     replace={r['role']:r for r in new};entries=[];modules={}
     # A base Image that fused QK norm, rope and KV store has one program where
     # this build has three; the three upstream launches supersede it. The base
@@ -198,4 +201,14 @@ def prepare(model, base_image, output):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('model',type=Path);parser.add_argument('base_image',type=Path);parser.add_argument('output',type=Path)
-    a=parser.parse_args();prepare(a.model,a.base_image,a.output)
+    parser.add_argument('--dry-run',action='store_true')
+    a=parser.parse_args()
+    if a.dry_run:
+        config=json.loads(a.model.read_text())['configuration']
+        base=json.loads((a.base_image/'image.json').read_text())['configuration']
+        shape=('num_attention_heads','num_key_value_heads','head_dim')
+        print(json.dumps(dict(model=str(a.model),base_image=str(a.base_image),output=str(a.output),
+            compile_upstream_elements=True,compile_upstream_attention=any(config[k]!=base[k] for k in shape),
+            configuration=config,boundary='offline original Program instantiation only; no Image publication, GPU or kernel build'),indent=2))
+    else:
+        prepare(a.model,a.base_image,a.output)
