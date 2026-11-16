@@ -25,10 +25,13 @@ GPU Program and the engine Step contract. Complete prompt/window assembly and
 physical Flash activation/serving remain unfinished. The CPU layer consumes
 original fenced IDs/weights and current placement, derives its format from
 the Image, and emits existing owner Step nodes or runs on the serial owner's
-CPU queue. Three original final-layer windows pass all 21 CPU pairs / 53,760
-output values bit for bit in a no-GPU guest; the original single-Expert
-receipt remains separate. These are no router-arithmetic, AP, GPU-combine or
-full Flash-model results; see `docs/reports/cpu-experts.md`.
+CPU queue. `Layer::run_workers` uses the same owner port over per-AP rings.
+Three original final-layer windows pass all 21 CPU pairs / 53,760 output
+values bit for bit against both the serial guest and Strata in a no-GPU
+guest. All seven AP workers execute original Expert work and acknowledge
+stop before storage may be reused. The original single-Expert receipt
+remains separate. Router arithmetic, GPU combine, every-layer execution and
+full Flash serving remain unqualified; see `docs/reports/cpu-experts.md`.
 
 Run `flash_program`, `flash_binding` and the relevant original-operator Cargo
 targets via `os/Cargo.toml`, with the canonical Cargo output directory. Image

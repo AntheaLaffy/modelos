@@ -35,9 +35,13 @@ or diagnostic-only callable entry.
 `os/models/flash/cpu_layer.rs` derives formats from the admitted Image, validates
 routing and current placement, and emits CPU nodes for the existing owner
 Step. Its typed `Layer::run` is the serial owner form over the same queue.
-The three-window original final-layer cohort passes all 53,760 CPU output
-floats in the actual no-GPU guest; see the numerical report for the exact
-artifact, original inputs and limits. It remains no AP or full-model result.
+The same three-window original final-layer cohort passes all 53,760 CPU
+output floats on all seven actual AP workers, bitwise against both the
+serial guest and Strata. `Layer::run_workers` drains each exact ticket through
+`CpuPool`; private scratch/output and the published table remain pinned
+until every Assignment acknowledges stop. This proves AP execution, with no
+overlap or performance claim. See the numerical report for the artifacts and
+limits; every-layer and full-model execution remain unqualified.
 
 ## Public interface
 

@@ -186,3 +186,45 @@ RAM; this is not the Expert workspace peak or a tokenizer heap measurement.
 This lane's cumulative real-guest counts are now four starts, four control
 HTTP passes, one historical single-Expert pass and one three-window CPU-layer
 cohort pass. Flash's external single-Expert receipt remains separate.
+
+
+## Flash Expert work on every AP, 2026-11-16
+
+`flash-cpu-workers-guest-r2` passes in the no-GPU guest. The actual sole
+build is `438bc54c`, including the peer WIP recorded in its build receipt;
+the framework is `c60851d9`. All seven online APs execute original Expert
+work through `Assignment` / `ProductionKernels`, with the owner posting
+original token-row ranges through `CpuPool` over the per-AP SPSC queues.
+The first window's completion counts are 2/2/2/2/2/2/1; the six-token window
+assigns one pair to each AP. The one-token window has only one CPU pair.
+Each completion records the actual matching core slot. All assignments
+acknowledge stop, and each original pair has exactly one writer. Private
+unscheduled rows remain untouched. The owner waits for each ticket before
+advancing; no parallel overlap or timing improvement is claimed.
+
+Across the same 8/1/6-token final-layer windows, all 21 CPU pairs / 53,760
+floats are bitwise equal to both `flash-cpu-layer-guest-r1` and the original
+Strata references, with zero differences. All calls run in ring 0. RAM
+Objects retain 26,080,192 / 2,808,704 / 13,870,336 bytes through stop and
+teardown; these extents are not peak memory. GDB and the worker exit zero;
+one real guest starts and returns HTTP 200. This is a further execution
+form of the same cohort, not another independent model reference.
+
+`46e80ff0` supplies typed dispatch and row scheduling; `0fe98766` checks the
+same interfaces with seven host threads. Flash's `524924e7` owns the actual
+AP-loop hook in `processor.rs`; CPU changed neither that file nor worker.rs.
+`9de0672e` / `f0b306f6` provide the existing boot mode's AP caller and call
+receipts. The first AP guest stops before arithmetic because `2370b4f7`
+incorrectly treats the fence's Invalid return encoding, zero, as success.
+Forward fix `c60851d9` requires the actual all-ack success encoding 255 and
+records each returned wake status. Both attempts and raw evidence remain.
+There is no injected executable, arbitrary callback, new arithmetic or
+second kernel. The supported manifest is
+`/workspaces/.agent-state/lanes/ws/cpu/flash-cpu-workers-guest-inputs.json`.
+
+Cumulative own real-guest counts are six starts and six control HTTP passes:
+one historical single-Expert pass, one serial final-layer cohort, one AP
+cohort and the retained earlier failures. External Flash receipts remain
+separate. This completes AP dispatch for the retained final-layer CPU half;
+recorded-router coverage of every layer, router arithmetic, GPU combine and
+a full Flash request remain separate work.
