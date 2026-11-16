@@ -246,16 +246,37 @@ pub unsafe extern "C" fn mos_text_step(
 // HTTP uses the production JSON library; framing never enters the GPU engine.
 static PROFILE: Mutex<[u64; 4]> = Mutex::new([0; 4]);
 static PROFILE_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// TSC ticks per second, as the boot calibrated it. Zero until the platform
+/// hands it over through `mos_text_clock_rate`; a profile taken before then would add
+/// ticks to a field that claims nanoseconds, so `clock` divides by it and
+/// returns 0 while it is unknown.
+static CLOCK_HZ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn clock() -> u64 {
     if !PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
         return 0;
     }
-    0
+    let hz = CLOCK_HZ.load(std::sync::atomic::Ordering::Relaxed);
+    if hz == 0 {
+        return 0;
+    }
+    // Safety: `rdtsc` reads a counter and has no memory effect.
+    let ticks = unsafe { core::arch::x86_64::_rdtsc() };
+    // Both quotients before any addition, as the boot's own ns figure does:
+    // `hz` is ~3e9, so `ticks * 1e9` would overflow a u64 after 6 s.
+    (ticks / hz) * 1_000_000_000 + (ticks % hz) * 1_000_000_000 / hz
 }
 fn account(component: usize, begin: u64) {
     if begin != 0 {
         PROFILE.lock().unwrap()[component] += clock().saturating_sub(begin);
     }
+}
+/// `mos_text_clock_rate`: the calibrated TSC rate, so a profile's four
+/// fields are nanoseconds rather than raw ticks. The platform owns the PIT
+/// calibration and this role owns no platform access, so the rate is pushed
+/// once at boot; until then `clock` reports 0 and no field accrues.
+#[no_mangle]
+pub extern "C" fn mos_text_clock_rate(hz: u64) {
+    CLOCK_HZ.store(hz, std::sync::atomic::Ordering::Relaxed);
 }
 /// # Safety
 /// `output` must be writable and aligned for four u64 values.

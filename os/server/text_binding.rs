@@ -18,6 +18,9 @@ use crate::{Error, Result};
 extern "C" {
     /// Bind one Image's tokenizer part to `binding`, with `slots` decoder
     /// slots.
+    /// The calibrated TSC rate, so the text role's own profile counts
+    /// nanoseconds. Called once, before the first parse.
+    fn mos_text_clock_rate(hz: u64);
     fn mos_text_init(
         json: *const u8,
         bytes: usize,
@@ -78,6 +81,11 @@ pub fn init(part: &[u8], slots: usize, binding: usize, name: &[u8]) -> Result<()
     // The coordinator measured the same bytes parsing in 0.18 s on one host
     // core; the guest is ~250x that, so every boot reports its own parse
     // time, its heap traffic and the heap it grew.
+    // Nanoseconds need the boot's own calibration, which only this side has.
+    let hz = crate::platform::envelope::ticks_per_second();
+    if hz != 0 {
+        unsafe { mos_text_clock_rate(hz) };
+    }
     let started = unsafe { crate::platform::envelope::role_now_ns() };
     let before = heap::counts();
     let status = unsafe {

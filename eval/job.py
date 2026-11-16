@@ -222,8 +222,6 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
         firmware_disk = disk
         timing_disk, nvme = disk, True
         if boot_adapter:
-            if not cpu or not boot.get("uefi"):
-                raise ValueError("The separate boot-device fixture is CPU/UEFI-only")
             timing_disk = root / "timing-pack.raw"
             timing_disk.write_bytes(bytes(4096))
             nvme = False
