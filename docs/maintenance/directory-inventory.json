@@ -1,5 +1,5 @@
 {
-  "source_commit": "e802135d41f25cf43c7b89a913b0f5bb890243b1",
+  "source_commit": "8ee2ade15a24073ede403fde9b2d6fc360f9e830",
   "directories": [
     {
       "path": ".cargo",
@@ -30,7 +30,7 @@
       "frozen": false,
       "tracked_files": 2,
       "code_consumers": [
-        "models/qwen3/native/flashinfer_plan.rs"
+        "os/models/qwen3/native/flashinfer_plan.rs"
       ],
       "literal_code_consumers": [],
       "document_consumer_count": 0,
@@ -79,6 +79,8 @@
         "bench/scripts/sllm-load.py",
         "eval/boot.py",
         "eval/compare.py",
+        "eval/flash_cpu_layer.py",
+        "eval/flash_cpu_layer_gdb.py",
         "eval/guest.py",
         "eval/job.py",
         "eval/lifecycle.py",
@@ -141,6 +143,9 @@
         "os/gpu/runlist.rs",
         "os/image/bank_binding.rs",
         "os/pci.rs",
+        "tests/flash_cpu_inputs.py",
+        "tests/flash_cpu_layer.py",
+        "tests/flash_cpu_layer.rs",
         "tests/gpu_native/lora_base.py",
         "tests/gpu_native/lora_forward.py",
         "tests/gpu_native/optimizer.py",
@@ -220,7 +225,7 @@
       "status": "active",
       "owner": "eval",
       "frozen": false,
-      "tracked_files": 81,
+      "tracked_files": 83,
       "code_consumers": [
         "bench/bench.py",
         "bench/scripts/trtllm-06b.sh",
@@ -288,12 +293,13 @@
         "kernels/capture/offload/link_programs.py",
         "kernels/capture/program.py",
         "kernels/capture/recording/provenance.py",
-        "models/qwen3/program/activation.rs",
         "os/gpu/rm.rs",
         "os/gpu/runlist.rs",
+        "os/image/modules/upload.rs",
         "os/memory/mod.rs",
         "os/server/text/build.sh",
         "tests/cpu.py",
+        "tests/flash_cpu_layer.py",
         "tests/flash_program.rs",
         "tests/test_boot_catalogue.py",
         "tests/test_flash_prompt.py",
@@ -318,7 +324,7 @@
         "kernels/capture/offload/link_programs.py",
         "kernels/capture/program.py",
         "kernels/capture/recording/provenance.py",
-        "models/qwen3/program/activation.rs",
+        "os/image/modules/upload.rs",
         "os/memory/mod.rs",
         "os/server/text/build.sh",
         "tests/cpu.py",
@@ -329,7 +335,7 @@
         "tools/build.py",
         "tools/training/optimizer.py"
       ],
-      "document_consumer_count": 1680,
+      "document_consumer_count": 1681,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -337,12 +343,14 @@
       "status": "active",
       "owner": "kernels",
       "frozen": false,
-      "tracked_files": 117,
+      "tracked_files": 118,
       "code_consumers": [
         "bench/bench.py",
         "bench/scripts/strata-flash-capture.sh",
         "bench/scripts/vllm-8b-capture.sh",
         "eval/cold.py",
+        "eval/flash_cpu_layer.py",
+        "eval/flash_cpu_layer_gdb.py",
         "eval/guest.py",
         "eval/job.py",
         "eval/lifecycle.py",
@@ -356,6 +364,8 @@
         "os/build.rs",
         "os/gpu/rm.rs",
         "os/gpu/runlist.rs",
+        "tests/flash_cpu_inputs.py",
+        "tests/flash_cpu_layer.py",
         "tests/gpu_native/fixtures.py",
         "tests/test_capture_cache.py",
         "tests/test_capture_layout.py",
@@ -397,22 +407,16 @@
       "status": "active",
       "owner": "models",
       "frozen": false,
-      "tracked_files": 75,
+      "tracked_files": 17,
       "code_consumers": [
         "eval/job.py",
         "eval/workers/prepare-resident.py",
         "os/gpu/rm.rs",
         "os/gpu/runlist.rs",
-        "os/lib.rs",
-        "os/memory/placement/tests/host.rs",
-        "tests/gpu_native/fixtures.py",
-        "tests/qwen3.rs",
-        "tests/support/checkpoint.py",
-        "tests/test_boot_memory.py",
         "tests/test_framework.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 287,
+      "document_consumer_count": 276,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -420,12 +424,15 @@
       "status": "active",
       "owner": "os",
       "frozen": false,
-      "tracked_files": 202,
+      "tracked_files": 266,
       "code_consumers": [
         "eval/workers/prepare-resident.py",
         "kernels/capture/environment/environment.py",
         "kernels/capture/mmq.py",
+        "tests/flash_cpu_layer.py",
+        "tests/gpu_native/fixtures.py",
         "tests/owner.py",
+        "tests/qwen3.rs",
         "tests/rust_runtime.py",
         "tests/support/checkpoint.py",
         "tests/test_boot_catalogue.py",
@@ -439,7 +446,7 @@
         "tools/test_runtime.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 401,
+      "document_consumer_count": 402,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -453,6 +460,7 @@
         "kernels/capture/environment/environment.py",
         "os/gpu/rm.rs",
         "os/gpu/runlist.rs",
+        "tests/flash_cpu_layer.py",
         "tests/owner.py",
         "tests/rust_runtime.py",
         "tests/test_boot_catalogue.py",
@@ -462,7 +470,7 @@
         "tools/test_runtime.py"
       ],
       "literal_code_consumers": [],
-      "document_consumer_count": 395,
+      "document_consumer_count": 397,
       "reference_method": "literal directory + all matching bare filenames; ambiguous names are conservative candidates"
     },
     {
@@ -498,6 +506,8 @@
         "eval/build.py",
         "eval/cold.py",
         "eval/compare.py",
+        "eval/flash_cpu_layer.py",
+        "eval/flash_cpu_layer_gdb.py",
         "eval/gates.py",
         "eval/guest.py",
         "eval/job.py",
@@ -568,9 +578,6 @@
         "kernels/capture/rotary.py",
         "kernels/capture/verify.py",
         "modelos",
-        "models/qwen3/execution/mod.rs",
-        "models/qwen3/native/model.rs",
-        "models/qwen3/native/workspace.rs",
         "models/qwen3/producer.py",
         "models/qwen3/test_producer.py",
         "os/gpu/access.rs",
@@ -580,6 +587,9 @@
         "os/gpu/program.rs",
         "os/gpu/rm.rs",
         "os/gpu/runlist.rs",
+        "os/models/qwen3/execution/mod.rs",
+        "os/models/qwen3/native/model.rs",
+        "os/models/qwen3/native/workspace.rs",
         "os/net/device.rs",
         "os/net/stack.rs",
         "os/net/stack_tests.rs",
@@ -593,6 +603,9 @@
         "os/server/http.rs",
         "os/server/http_tests.rs",
         "tests/cpu.py",
+        "tests/flash_cpu_inputs.py",
+        "tests/flash_cpu_layer.py",
+        "tests/flash_cpu_layer.rs",
         "tests/gpu_bootstrap.rs",
         "tests/gpu_gsp.rs",
         "tests/gpu_native_handoff.rs",
@@ -677,7 +690,7 @@
       "status": "active",
       "owner": "tests",
       "frozen": false,
-      "tracked_files": 122,
+      "tracked_files": 125,
       "code_consumers": [
         "eval/job.py",
         "eval/training.py",
