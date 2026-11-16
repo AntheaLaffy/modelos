@@ -1,5 +1,5 @@
 {
-  "source_commit": "48474951679ce194db1d9cb5d18223a5e98f0161",
+  "source_commit": "df8b9f269ac0b0b41354e78acefefeff8e19b802",
   "directories": [
     {
       "path": ".cargo",
@@ -524,7 +524,7 @@
       "status": "active",
       "owner": "os",
       "frozen": false,
-      "tracked_files": 273,
+      "tracked_files": 275,
       "code_consumers": [
         "bench/scripts/strata-flash-capture.sh",
         "eval/counters.py",
@@ -538,6 +538,7 @@
         "kernels/capture/environment/environment.py",
         "kernels/capture/image/native_image.py",
         "kernels/capture/mmq.py",
+        "tests/boot_memory.rs",
         "tests/flash_cpu_layer.py",
         "tests/gpu_bootstrap.rs",
         "tests/gpu_gsp.rs",
@@ -597,6 +598,7 @@
         "eval/workers/prepare.sh",
         "kernels/capture/environment/environment.py",
         "kernels/capture/image/native_image.py",
+        "tests/boot_memory.rs",
         "tests/flash_cpu_layer.py",
         "tests/gpu_bootstrap.rs",
         "tests/gpu_gsp.rs",
@@ -808,6 +810,7 @@
         "os/platform/virtio_blk.rs",
         "os/server/http.rs",
         "os/server/http_tests.rs",
+        "tests/boot_memory.rs",
         "tests/cpu.py",
         "tests/flash_cpu_inputs.py",
         "tests/flash_cpu_layer.py",
@@ -896,7 +899,7 @@
       "status": "active",
       "owner": "tests",
       "frozen": false,
-      "tracked_files": 125,
+      "tracked_files": 126,
       "code_consumers": [
         "eval/job.py",
         "eval/training.py",

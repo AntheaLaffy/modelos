@@ -19,10 +19,10 @@ jobs cannot be enumerated from Git, so compatibility paths remain.
 | `kernels` | active | `kernels` | `eval/guest.py`, `eval/job.py`, `eval/native.py`; 45 candidates | — |
 | `kernels/capture/recording` | active | `kernels/capture/recording` | `eval/job.py`, `kernels/capture/offload/capture_frames.py`, `kernels/capture/offload/capture_program.py`; 9 candidates | hold |
 | `models` | active | `models` | `bench/scripts/sglang-06b.sh`, `bench/scripts/sglang-8b.sh`, `bench/scripts/sllm-guest-load.py`; 19 candidates | — |
-| `os` | active | `os` | `bench/scripts/strata-flash-capture.sh`, `eval/counters.py`, `eval/job.py`; 59 candidates | — |
+| `os` | active | `os` | `bench/scripts/strata-flash-capture.sh`, `eval/counters.py`, `eval/job.py`; 60 candidates | — |
 | `os/server/text` | active | `os/server/text` | `kernels/capture/environment/environment.py`, `os/platform/host_stubs.rs`, `os/platform/support.rs`; 16 candidates | hold |
 | `references` | active | `references` | no external literal path found; 3 candidates | — |
-| `results` | active | `results` | no external literal path found; 185 candidates | — |
+| `results` | active | `results` | no external literal path found; 186 candidates | — |
 | `tests` | active | `tests` | `eval/job.py`, `os/engine/objects.rs`, `os/memory/state/mod.rs`; 10 candidates | — |
 | `tools` | active | `tools` | `eval/job.py`, `eval/strata/oracle.py`, `eval/workers/prepare-offload.sh`; 15 candidates | — |
 
