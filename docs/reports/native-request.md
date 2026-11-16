@@ -1010,3 +1010,13 @@ physical job adds one start and one control HTTP 200, but no completed model
 request or whole-job pass: cumulative counts are 57 starts, 53 control HTTP
 200, 32 completion-qualified whole-job passes, 18 exact 0.6B executions over
 two cases, and 11 completed historical B1 8B requests (one exact, ten different).
+
+The objects subset contains 45 cases (including the two mixed cases); adding
+two row-budget and five actual-Image cases gives 52 scoped CPU cases. The
+actual freestanding role target passes in 0.74 s after marking the failure-only
+flush's serialized unsafe boundary. Nine host request cases pass, including
+retention of a one-token prefix and arrival times after a timeout; functional
+completion stays false. These are CPU/compiler results, with no new guest.
+The unchanged Image directories declare batch/row bounds of 128/8192 for
+0.6B and 16/2048 for 8B; 128 rows in the earlier manual test was a selected
+shape, not the 8B Image's total row bound.
