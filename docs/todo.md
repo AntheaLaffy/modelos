@@ -10,6 +10,49 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Best against current (quote 179, restored 16:56 UTC on 11-16)
+Standing direction: "One table records the best number each capability has ever reached against its current value, reviewed hourly, report-only." The table had stayed in `docs/tmp/capabilities.md` with C-era values since 11-15 (15 UTC audit, kind 4). The coordinator now keeps it here and updates it with each hourly report. The C-era column is the deleted C system's best (`docs/osdi/single-model-floor.md`, `docs/osdi/plan.md`). The Rust column is the current system's diagnostic job records. Each row is one of the ten numbers.
+
+| # | Number | Best ever (C system) | Now (Rust, diagnostic) | Missing piece |
+|---|---|---|---|---|
+| 1 | Models per GPU at the same SLO | simulation only: 1.00x at 500 ms SLO; 0.6B 1.47x at 100 ms | not run | A (interleaving seen once, `nvme-overlap-*-r4`), D, E, traces |
+| 2 | Cold start to first token | 6.83 s (paper 7.00 s); SGLang 58.67 s, CRIU 28.54 s | 0.6B 47.4 to 47.8 s, of which 44.9 s is tokenizer init | the guest heap and tokenizer |
+| 3 | Activation to ready | 0.30 s; vLLM sleep 1.57 s | 0.69 s from RAM; 8B from disk 3.4 s with upload and code | — |
+| 4 | Qwen3-0.6B SLO goodput | level with vLLM at 192 req/s (q1: 1.0/1.0/0.972 against 0.939); B128 0.935x vLLM | B1 only: median 1.77 to 2.72 ms per token, against SGLang's 1.274 ms step | D, open loop |
+| 5 | Qwen3-8B first token and time per token, B1 and B16 | B1 r12 withdrawn; SGLang 17.3 ms first token, 9.84 ms per token | B1: 17.8 ms first token; median 11.1 to 12.0 ms per token; B16 not run | D for B16; the Graph zero-fill stall |
+| 6 | Flash first token and throughput | 681.67 ms first token (0.27x Strata's 186.47); four clients 89.9 tok/s (0.65x Strata's 139 to 140) | no GPU run | B |
+| 7 | Models together beyond VRAM | Flash 46.9 to 64.3 tok/s against Strata plus vLLM 27.8 to 38.7 | not run | B, A |
+| 8 | Agent traces with prefix cache and disk offload | no recorded number | prefix cache load and store not wired | C |
+| 9 | What the OS-only policies add | no recorded number | not run | E |
+| 10 | Memory left for the model | no recorded number | not measured | the measurement |
+
+## After the 15 UTC audit on 11-16 (16:56 UTC)
+Audit `detour-2026-11-16T15.md`. The coordinator checked each finding against the tree, the jobs and the operator's words (quote 320).
+
+1. **The tokenizer's 44.9 s and the guest heap** (`flash`, current first item). Verified:
+   - `text_binding::init` takes 44.9 s in the guest; the same file takes 0.18 s on one host core;
+   - the C system ran the tokenizer as a wasm2c module with its own allocator (`c-reference-2026-11-14/os/server/text/kernel-runtime.c`);
+   - `clock()` in `os/server/text/src/lib.rs:249-254` always returns 0, so the per-token text time has never been recorded.
+   
+   Since the audit's HEAD, `heap.rs` has bins, and the rewrite crashed `activation-discovery-8b-r1` (`Heap::take` bound, codex 16:35).
+   - **Decided:** after the `take` fix, measure the bind (`be43c9da`). If it is still far from the host's 0.18 s, the hand-written heap gives way to the `dlmalloc` crate over the same charged regions.
+   - `clock()` reads the TSC, so text time per token becomes raw data.
+2. **The quote 179 table: restored above.**
+   - **Kept:** the paper dates. `docs/osdi/plan.md` names OSDI '27 dates, quote 119 says "不需要写目标日期", and whether ModelOS is submitted is unclear. "我们不投 osdi" was said in the eBPFOS session on 11-12; quote 273 asks "离投稿还差啥". So no date goes into todo or the reports.
+   - **Kept:** `plan.md`'s C-era "Measured" rows. The paper and its numbers stay as they are (300); the table above names which system each number came from.
+   - **Decided (design order):** `codex` takes D (any shape, batching) right after its current Program item and before the prefix cache's load and store. D feeds numbers 1, 4, 5, 6 and 9.
+3. **Graph body: 17 GPU boots of serial-line debugging.**
+   - **Verified:** `flash-graph-body-r5` to `r21` all failed, and `graph_body.rs` has 859 lines with no test.
+   - `flash`: a CPU fixture with a file as the disk runs the Image's header, extent and arena plan on the host and reproduces the current refusal there first. After that, a GPU run of the graph path goes at least to the first Flash Op posted (workspace rule "Batch, then confirm once", quote 243).
+4. **Harness checks** (`flash`, `eval/`).
+   - **Verified:** `eval/guest.py:339` "Firmware disk must be a local disk-tier artifact" stopped `timing-06b-r2` and `nvme-overlap-06b-r2`, and `bb0dc8c3` widened it. `eval/native.py` has 132 `raise` and `eval/*.py` 351.
+   - Delete that rule. Keep only checks without which QEMU cannot start, or which protect against OOM, a full disk or eviction. The rest go (157, 162).
+
+Operator's words (the audit's required section: 0 / 2 / 0 / 3):
+- **Kind 2, quote 325:** the standing line now cites 327 for the rule and 325 as the question.
+- **Kind 2, quote 323 (one omp and one Codex): kept.** He asked it three times (301, 303, 323), after 244 and 258, and the later words govern. D is ordered in `codex`'s queue instead of adding a lane.
+- **Kind 4:** handled by items 2, 3 and 4.
+
 ## After the move to the local NVMe (15:42 UTC on 11-16)
 - **Disk: met in the guest.** Every model, the Flash pack, the system image and the cache disks are on `/local-nvme`, one copy each.
   - The guest reads the 0.6B Image at 8.70 to 8.76 GB/s and the 8B Image (16.57 GB) at 8.90 to 8.94 GB/s, in 1.86 s. That is 94 to 96% of the host's 9.3 GB/s (`timing-06b-r5`, `nvme-overlap-*-r3`, guest `ROLE_NATIVE_BODY disk_io_complete`).
@@ -68,7 +111,7 @@ The operator: "我们所有模型都必须是本地 nvme? ofload 也是 nvme off
   - At 0.13 GB/s the 8B Image takes about 127 s, and the 8B prefix about 4.6 s.
 - **Done by the coordinator:** `/local-nvme` in the Workspace is a directory on g485's NVMe outside Longhorn. Its host path is `/var/lib/coder-local-nvme/coder-43928b23-…` and it persists across pod restarts. The template carries the same mount (spark-manage). It reads 9.29 GB/s and writes 9.84 GB/s with 16 streams.
 
-**Standing (325, 327):** every model Image, the offload source and the KV/prefix cache's disk tier live on the local NVMe, one copy each. Loads and cache transfers run near the disk's line.
+**Standing (stated in 327, asked in 325):** every model Image, the offload source and the KV/prefix cache's disk tier live on the local NVMe, one copy each. Loads and cache transfers run near the disk's line.
 
 1. **Placement** (`flash`: `paths.toml`, `eval/`, now).
    - Add `local_nvme = "/local-nvme"`.
