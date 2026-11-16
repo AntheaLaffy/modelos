@@ -513,6 +513,8 @@ mod directory;
 /// The sole retained runtime activation over original devices and Steps.
 #[cfg(feature="kernel")]
 pub mod activation;
+/// Pure source selection and logical staging composition for activation.
+pub mod loading;
 mod graph_loads;
 pub use graph_loads::{GraphLoads, GraphBank, GraphLoad, GraphSource};
 

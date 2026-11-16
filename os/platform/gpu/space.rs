@@ -154,9 +154,12 @@ impl<'a> Space<'a> {
     /// Post original PTE writes/invalidation for this fresh reservation. The
     /// pending value retains the same physical Object pin and VA ownership.
     /// # Safety
-    /// Actual work using the affected VA has fenced. In first activation no
-    /// model work has started; after that the owner must provide a new real
-    /// work fence. Allocation and nonempty pointers are never that proof.
+    /// No accepted work may use this affected VA until its MMU fence. A fresh
+    /// exclusive reservation has no users and excludes inherited/live ranges.
+    /// Reused affected ranges require their prior real work fence; another
+    /// Image's old bootstrap fence is not a proof for them. Unrelated mappings
+    /// remain retained and unchanged. Allocation/nonempty pointers alone are
+    /// never a proof that an already used range has drained.
     pub unsafe fn map(
         &mut self,
         id: ObjectId,

@@ -33,3 +33,8 @@ model ports supply state extents, opaque CPU argument layout, serializer and
 compiler. The final `models::runtime::Binding` goes to the original Instance,
 returning the same resources on refusal. This removes architecture names from
 the boot/activation owner without creating a second loader or owner loop.
+
+`loading::NativeSources` selects supported source formats from the admitted
+catalogue without interpreting model names or geometry. `StagingRanges` composes
+opaque part extents for the original reader/upload owners. Both are pure views;
+actual runtime ownership, DMA and publication remain in activation.

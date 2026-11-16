@@ -382,9 +382,10 @@ impl Activation {
                 let envelope = directory.envelope().map_err(|_| Error::Invalid)?;
                 let name = directory.name().map_err(|_| Error::Invalid)?;
                 let weights = state.header.ok_or(Error::State)?.weights().bytes;
-                // The System's kind1 payload belongs to its selected default
-                // Image. It has already crossed its actual disk fence/CRC;
-                // bind the existing text component to this SAME Image key.
+                // The canonical builder compares each selected Native codec
+                // literally against the shared System kind1 payload. After its
+                // real disk fence/CRC, bind that admitted codec to THIS Image
+                // key. Equal vocabularies or names are not that proof.
                 let binding = usize::try_from(directory.metadata().key)
                     .map_err(|_| Error::Invalid)?;
                 crate::server::text_binding::reserve_heap(tokenizer.len())?;
@@ -453,3 +454,6 @@ pub mod resources;
 
 /// Fenced coherent command storage and same-Instance native binding.
 pub mod acceptance;
+
+/// Catalogue continuation and original completed-stage retention.
+pub mod catalogue;

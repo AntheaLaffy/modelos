@@ -30,6 +30,25 @@ Code uses the Image-owned original module upload and registry. Model selection
 comes from the checked Image ABI/backend and tensor contract. The native
 resource ports admit the original native causal backend and paged Qwen inputs,
 including model-requested page granularity, scratch and live round arguments.
-The paged automatic port currently covers one Request. Boot selection of
-additional model sources and full Graph/Flash execution remain subsequent work;
-no unsupported source becomes metadata-only Ready.
+The paged automatic port currently covers one Request. Catalogue continuation retains each completed source. Full Graph/Flash
+execution remains subsequent work; no unsupported source becomes metadata-only
+Ready.
+
+The same stage pipeline now walks supported Native sources in catalogue order.
+`catalogue::Retained` charges one table for their original completed owners;
+source readers, payloads, mappings and compiler inputs remain pinned when the
+next source starts. Unsupported Graph execution stays unbound. Fresh exclusive
+VA leases have no accepted users in their affected range; existing mappings
+are not replaced using an old bootstrap fence.
+
+`image::loading::StagingRanges` splits opaque weights by the hardware leaf span
+so a large model needs no single contiguous RAM staging Object. Body reads each
+piece through its existing Move/Step. Upload validates full coverage and copies
+all pieces to one complete GPU tensor extent in its existing whole CE Step.
+Parsed Programs keep their whole CPU view. All pieces currently remain retained;
+this is bounded per Object, not a constant total-RAM streaming claim.
+
+The `boot_memory` source/staging case checks actual Native headers, fragmented
+RAM admission and exact logical coverage. Its canonical-system case (with
+MODELOS_SYSTEM_IMAGE) checks both current Native sources and repeated cursor
+exhaustion. The actual owner/device path still needs a new guest receipt.

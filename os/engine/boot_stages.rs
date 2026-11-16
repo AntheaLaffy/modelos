@@ -85,6 +85,10 @@ pub struct Owner {
         crate::platform::gpu::channels::Channels<'static>,
         (crate::gpu::Error, Option<crate::platform::gpu::channels::Channels<'static>>),
     >>,
+    native_sources: crate::image::loading::NativeSources,
+    retained_activations: Option<crate::image::activation::catalogue::Retained>,
+    refused_activation: Option<crate::image::activation::catalogue::Completed>,
+    native_catalogue_done: bool,
     native_image: Option<core::result::Result<
         crate::image::activation::Activation,
         (crate::engine::objects::Error, Option<crate::image::activation::Activation>),
@@ -140,6 +144,10 @@ impl Owner {
             restore_done: false,
             gpu_space: None,
             native_channels: None,
+            native_sources: crate::image::loading::NativeSources::new(),
+            retained_activations: None,
+            refused_activation: None,
+            native_catalogue_done: false,
             native_image: None,
             native_image_done: false,
             native_tokenizer: None,
@@ -314,21 +322,16 @@ impl Owner {
                         let free_step = initialized.next_step_id();
                         self.native_tokenizer = initialized.tokenizer().ok();
                         self.restore = Some(crate::platform::gpu::Restore::new(initialized));
-                        match (&*self.system_ptr).catalogue().and_then(|c| c.model(0)) {
-                            Ok(source) => {
-                                self.native_image =
-                                    Some(crate::image::activation::Activation::open(
-                                        source,
-                                        free_step.checked_add(1).unwrap_or(0),
-                                        envelope::role_now_ns(),
-                                    ));
-                            }
-                            Err(code) => {
-                                self.native_image_done = true;
-                                puts(c"ROLE_NATIVE_IMAGE source_error code=");
-                                envelope::role_hex(code as u64);
-                                puts(c"; owners_retained\n");
-                            }
+                        let start=(||{
+                            let catalogue=(&*self.system_ptr).catalogue().map_err(|_|crate::Error::Invalid)?;
+                            self.retained_activations=Some(crate::image::activation::catalogue::Retained::new(&catalogue)?);
+                            self.start_next_image(free_step.checked_add(1).ok_or(crate::Error::Capacity)?)
+                        })();
+                        if let Err(code)=start {
+                            self.native_image_done=true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_IMAGE source_error code=");envelope::role_hex(code as u64);
+                            puts(c"; owners_retained\n");
                         }
                     }
                     Ok(false) => {}
@@ -375,27 +378,9 @@ impl Owner {
                                         // open would claim the function
                                         // twice.
                                         puts(c"; model_image_pending\n");
-                                        if self.native_image.is_none() {
-                                            let selected = (&*self.system_ptr)
-                                                .catalogue()
-                                                .and_then(|c| c.model(0));
-                                            match (selected, gpu.next_activation_step_id()) {
-                                                (Ok(source), Ok(id)) => {
-                                                    self.native_image = Some(
-                                                        crate::image::activation::Activation::open(
-                                                            source,
-                                                            id,
-                                                            envelope::role_now_ns(),
-                                                        ),
-                                                    )
-                                                }
-                                                _ => {
-                                                    self.native_image_done = true;
-                                                    self.boot.fail(envelope::role_now_ns());
-                                                    puts(c"ROLE_NATIVE_IMAGE source_error; owners_retained\n");
-                                                }
-                                            }
-                                        }
+                                        // The source cursor was started by the sealed
+                                        // payload stage. Never open a second reader
+                                        // for that source as a GPU fallback.
                                     }
                                     Err((code, _)) => {
                                         self.boot.fail(envelope::role_now_ns());
@@ -458,6 +443,60 @@ impl Owner {
                 None => {}
             }
     }
+    }
+
+    /// Start the next catalogue source with the same reader/stage pipeline.
+    /// A fresh VA lease has no accepted users; earlier mappings and actual
+    /// compiler/channel owners remain retained independently.
+    unsafe fn start_next_image(&mut self,first_step:u64)->crate::Result<()> {
+        let catalogue=(&*self.system_ptr).catalogue().map_err(|_|crate::Error::Invalid)?;
+        match self.native_sources.next(&catalogue)? {
+            Some((index,source))=>{
+                puts(c"ROLE_NATIVE_CATALOGUE source_index=");envelope::role_hex(index as u64);
+                puts(c"; same_activation_owner\n");
+                self.native_image=Some(crate::image::activation::Activation::open(source,first_step,envelope::role_now_ns()));
+            },
+            None=>{
+                self.native_catalogue_done=true;
+                puts(c"ROLE_NATIVE_CATALOGUE exhausted loaded=");
+                envelope::role_hex(self.retained_activations.as_ref().map_or(0,|r|r.len()) as u64);
+                puts(c"; unsupported_formats_unbound\n");
+            },
+        }
+        Ok(())
+    }
+    /// Preserve every completed owner before progressing another Image. Static
+    /// views target each owner's charged immovable frame, not these handles.
+    unsafe fn continue_images(&mut self)->crate::Result<()> {
+        if self.retained_activations.is_none()
+            || !matches!(self.native_image,Some(Ok(_))) || !matches!(self.native_body,Some(Ok(_)))
+            || !matches!(self.native_upload,Some(Ok(_))) || !matches!(self.native_code,Some(Ok(_)))
+            || !matches!(self.native_resources,Some(Ok(_))) || !matches!(self.native_acceptance,Some(Ok(_))) {
+            return Err(crate::Error::State);
+        }
+        let first_step=self.native_resources.as_ref().and_then(|r|r.as_ref().ok())
+            .ok_or(crate::Error::State)?.completed_step()?.id().checked_add(1).ok_or(crate::Error::Capacity)?;
+        let held=crate::image::activation::catalogue::Completed::new(
+            self.native_image.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+            self.native_body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+            self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+            self.native_code.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+            self.native_resources.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+            self.native_acceptance.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+        );
+        match self.retained_activations.as_mut().ok_or(crate::Error::State)?.push(held){
+            Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
+        }
+        // The cursor, not a model/default ordinal, decides whether to continue.
+        self.start_next_image(first_step)?;
+        if !self.native_catalogue_done {
+            self.native_image_done=false;self.native_body_done=false;
+            self.native_upload_started=false;self.native_upload_done=false;
+            self.native_code_started=false;self.native_code_done=false;
+            self.native_resources_started=false;self.native_resources_done=false;
+            self.native_acceptance_started=false;self.native_acceptance_done=false;
+        }
+        Ok(())
     }
 
     /// Read the selected Native Image and bind its tokenizer.
@@ -528,24 +567,15 @@ impl Owner {
                         self.native_body_done = true;
                         puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
                         envelope::role_hex(
-                            body.part(crate::image::NativePart::Weights)
-                                .unwrap()
-                                .source
-                                .bytes,
+                            body.source(crate::image::NativePart::Weights).bytes,
                         );
                         puts(c" rotary_bytes=");
                         envelope::role_hex(
-                            body.part(crate::image::NativePart::Rotary)
-                                .unwrap()
-                                .source
-                                .bytes,
+                            body.source(crate::image::NativePart::Rotary).bytes,
                         );
                         puts(c" programs_bytes=");
                         envelope::role_hex(
-                            body.part(crate::image::NativePart::Programs)
-                                .unwrap()
-                                .source
-                                .bytes,
+                            body.source(crate::image::NativePart::Programs).bytes,
                         );
                         puts(c"; gpu_upload_pending\n");
                     }
@@ -846,6 +876,7 @@ impl Owner {
 
     /// Poll acceptance to its fence, or its error.
     unsafe fn native_acceptance(&mut self) {
+        let mut accepted=false;
         if !self.native_acceptance_done {
             if let (Some(acceptance), Some(Ok(resources)), Some(Ok(space))) =
                 (self.native_acceptance.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut()) {
@@ -862,11 +893,13 @@ impl Owner {
                             puts(c"; context_and_model_execution_pending\n");
                             puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
                             envelope::role_hex(a.instance());
+                            puts(c" image=");envelope::role_hex(a.image_key());
                             puts(c" workspace_bytes=");
                             envelope::role_hex(a.workspace_bytes());
                             puts(c" compute_units=");
                             envelope::role_hex(a.compute_units() as u64);
                             puts(c"; model_execution_pending\n");
+                            accepted=true;
                         }
                         Ok(false) => {}
                         Err(e) => {
@@ -888,6 +921,14 @@ impl Owner {
                         puts(c"; owners_retained\n");
                     }
                 }
+            }
+        }
+        if accepted {
+            if let Err(code)=self.continue_images(){
+                self.native_catalogue_done=true;
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");envelope::role_hex(code as u64);
+                puts(c"; owners_retained\n");
             }
         }
     }

@@ -4,7 +4,7 @@
 use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
-    image::{FileRange, NativePart, ProgramPayload},
+    image::{loading::StagingRanges, FileRange, NativePart, ProgramPayload},
     memory::{Move, ObjectId, Tier},
     platform::objects::{self, RamBuffer},
     Error, Result,
@@ -92,11 +92,17 @@ impl Body {
     }
     unsafe fn prepare(&mut self) -> Result<()> {
         let loads = [
-            (NativePart::Weights,self.parts.header.weights()),
-            (NativePart::Rotary,self.parts.header.rotary()),
-            (NativePart::Programs,self.parts.header.programs()),
+            (NativePart::Weights, self.parts.header.weights()),
+            (NativePart::Rotary, self.parts.header.rotary()),
+            (NativePart::Programs, self.parts.header.programs()),
         ];
-        self.count = loads.len();
+        // Only weights are opaque bytes. A chunk is bounded by the original
+        // large-page leaf span, so a model never needs one enormous contiguous
+        // RAM Object. Modules/rotary retain their existing complete CPU views.
+        self.count = loads.iter().try_fold(0usize, |n, (kind, source)| {
+            n.checked_add(StagingRanges::new(*kind, *source)?.len()?)
+                .ok_or(Error::Capacity)
+        })?;
         if self.next == 0 || self.next.checked_add(self.count as u64).is_none() {
             return Err(Error::Capacity);
         }
@@ -110,51 +116,61 @@ impl Body {
                 .map_err(|_| Error::Capacity)?,
         );
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
-        for (index, (kind,source)) in loads.into_iter().enumerate() {
-            self.reads.add(index).write(Read {
-                kind,
-                source,
-                buffer: None,
-                plan: MaybeUninit::uninit(),
-                leading: 0,
-                logical: 0,
-                transfer: 0,
-                step: 0,
-            });
-            self.prepared += 1;
-            let read = &mut *self.reads.add(index);
-            if source.bytes == 0 {
-                return Err(Error::Invalid);
+        let mut index = 0;
+        for (kind, whole) in loads {
+            let ranges = StagingRanges::new(kind, whole)?;
+            for piece in 0..ranges.len()? {
+                let source = ranges.get(piece)?;
+                self.reads.add(index).write(Read {
+                    kind,
+                    source,
+                    buffer: None,
+                    plan: MaybeUninit::uninit(),
+                    leading: 0,
+                    logical: 0,
+                    transfer: 0,
+                    step: 0,
+                });
+                self.prepared += 1;
+                let read = &mut *self.reads.add(index);
+                if source.bytes == 0 {
+                    return Err(Error::Invalid);
+                }
+                let first = source.offset & !511;
+                read.leading = (source.offset - first) as usize;
+                read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
+                read.transfer = source
+                    .bytes
+                    .checked_add(read.leading as u64)
+                    .and_then(|n| n.checked_add(511))
+                    .map(|n| n & !511)
+                    .filter(|n| *n <= isize::MAX as u64)
+                    .ok_or(Error::Capacity)?;
+                // Page-aligned full backing is also usable by the SAME MMU later.
+                // Only transfer bytes are initialized, and only logical bytes read.
+                // Align whole staging extents to the original hardware's large
+                // leaf so subsequent model maps do not need hundreds of 4K tables.
+                let alignment = 2u64 << 20;
+                let backing = read
+                    .transfer
+                    .checked_add(alignment - 1)
+                    .map(|n| n & !(alignment - 1))
+                    .ok_or(Error::Capacity)?;
+                read.buffer =
+                    Some(RamBuffer::allocate(4, backing, alignment).map_err(|_| Error::Capacity)?);
+                let target = read.buffer.as_ref().unwrap();
+                let plan = objects::with_memory(|m| {
+                    m.copy_range(self.parts.source, target.lease()?, first, 0, read.transfer)
+                })
+                .map_err(|_| Error::Invalid)?;
+                read.plan.write(plan);
+                read.step = self.next;
+                self.next += 1;
+                index += 1;
             }
-            let first = source.offset & !511;
-            read.leading = (source.offset - first) as usize;
-            read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-            read.transfer = source.bytes
-                .checked_add(read.leading as u64)
-                .and_then(|n| n.checked_add(511))
-                .map(|n| n & !511)
-                .filter(|n| *n <= isize::MAX as u64)
-                .ok_or(Error::Capacity)?;
-            // Page-aligned full backing is also usable by the SAME MMU later.
-            // Only transfer bytes are initialized, and only logical bytes read.
-            // Align whole staging extents to the original hardware's large
-            // leaf so subsequent model maps do not need hundreds of 4K tables.
-            let alignment = 2u64 << 20;
-            let backing = read
-                .transfer
-                .checked_add(alignment - 1)
-                .map(|n| n & !(alignment - 1))
-                .ok_or(Error::Capacity)?;
-            read.buffer =
-                Some(RamBuffer::allocate(4, backing, alignment).map_err(|_| Error::Capacity)?);
-            let target = read.buffer.as_ref().unwrap();
-            let plan = objects::with_memory(|m| {
-                m.copy_range(self.parts.source, target.lease()?, first, 0, read.transfer)
-            })
-            .map_err(|_| Error::Invalid)?;
-            read.plan.write(plan);
-            read.step = self.next;
-            self.next += 1;
+        }
+        if index != self.count {
+            return Err(Error::State);
         }
         Ok(())
     }
@@ -273,10 +289,45 @@ impl Body {
     /// Initialized logical data only after ALL actual part Steps and original
     /// module-source bounds/ELF parsing. This is not upload or model readiness.
     pub fn part(&self, kind: NativePart) -> Result<LoadedPart> {
+        let p = self.part_at(kind, 0)?;
+        if p.source != self.source(kind) {
+            return Err(Error::Invalid);
+        }
+        Ok(p)
+    }
+    /// Original complete logical Image extent, independent of staging pieces.
+    pub fn source(&self, kind: NativePart) -> FileRange {
+        match kind {
+            NativePart::Weights => self.parts.header.weights(),
+            NativePart::Rotary => self.parts.header.rotary(),
+            NativePart::Programs => self.parts.header.programs(),
+        }
+    }
+    /// Number of fully fenced staging pieces for this exact logical part.
+    pub fn part_count(&self, kind: NativePart) -> Result<usize> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        self.raw_part(kind)
+        Ok((0..self.prepared)
+            .filter(|&i| unsafe { (*self.reads.add(i)).kind == kind })
+            .count())
+    }
+    /// Same immutable charged source, never a fabricated contiguous CPU view.
+    pub fn part_at(&self, kind: NativePart, index: usize) -> Result<LoadedPart> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        let i = (0..self.prepared)
+            .filter(|&i| unsafe { (*self.reads.add(i)).kind == kind })
+            .nth(index)
+            .ok_or(Error::Invalid)?;
+        let r = unsafe { &*self.reads.add(i) };
+        Ok(LoadedPart {
+            source: r.source,
+            owner: r.buffer.as_ref().ok_or(Error::State)?,
+            leading: r.leading,
+            logical: r.logical,
+        })
     }
     /// Original modules, not recompiled or replaced device code.
     pub fn program_payload(&self) -> Result<ProgramPayload<'static>> {

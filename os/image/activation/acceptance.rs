@@ -69,6 +69,7 @@ pub struct Acceptance {
     failed: Option<Error>,
     mmu_error: Option<crate::memory::Error>,
     instance: u64,
+    image_key: u64,
     done: bool,
     started: u64,
 }
@@ -107,6 +108,7 @@ impl Acceptance {
             failed: None,
             mmu_error: None,
             instance: resources.instance(),
+            image_key: resources.model().facts().key,
             done: false,
             started: now,
         };
@@ -372,6 +374,10 @@ impl Acceptance {
             }
         }
     }
+    /// True only after the original Instance accepted this real binding.
+    pub fn is_complete(&self)->bool{self.done && self.failed.is_none()}
+    /// The actual Image identity bound to this same registered Instance.
+    pub fn image_key(&self)->u64{self.image_key}
     /// Exact charged command extent, not an executed model Program.
     pub fn layout(&self) -> StagingLayout {
         self.layout

@@ -88,7 +88,7 @@ impl<'c> Code<'c> {
     /// Consume the exact tensor-initialized owner's channel only after its whole
     /// Step, using the same retained Image bytes and tensor Mapping identities.
     /// # Safety
-    /// First activation in this private Space; no model work or concurrent CPU
+    /// Fresh private code/argument extents; no accepted model work or concurrent CPU
     /// writer. Retain Body, tensor owner, Space and this owner through all users.
     pub unsafe fn new(
         body: &Body,
