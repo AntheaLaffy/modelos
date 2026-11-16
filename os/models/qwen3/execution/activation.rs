@@ -23,16 +23,21 @@ pub struct StateLayout {
     pub kv_bytes: u64,
     pub input_bytes: usize,
     pub metadata_bytes: u64,
+    pub page_tokens: u32,
 }
 impl StateLayout {
-    /// The original native causal ABI; paged Images need their own input port.
+    /// Original native sentinel or interleaved paged BF16 cache, selected by
+    /// the admitted Image backend. Both use the same reservation source.
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let f = model.facts();
-        if f.family != 0 { return Err(Error::Invalid); }
-        let kv_tokens = f.sequence.min(f.kv_slots.saturating_sub(1));
+        if !matches!(f.family,0|1) { return Err(Error::Invalid); }
+        let page_tokens = if f.family==0 {1} else {super::qwen3::native::vllm_metadata::PAGE_TOKENS};
+        let requested = if f.family==0 {f.sequence.min(f.kv_slots.saturating_sub(1))}
+            else {f.kv_slots.saturating_sub(1)};
+        let kv_tokens = requested/page_tokens*page_tokens;
         if kv_tokens == 0 { return Err(Error::Capacity); }
-        let kv_stride = (u64::from(kv_tokens) + 1)
-            .checked_mul(u64::from(f.kv_heads))
+        let physical_tokens = u64::from(kv_tokens) + u64::from(f.family==0);
+        let kv_stride = physical_tokens.checked_mul(u64::from(f.kv_heads))
             .and_then(|n| n.checked_mul(u64::from(f.head_dim)))
             .and_then(|n| n.checked_mul(2))
             .and_then(|n| n.checked_add(255))
@@ -43,10 +48,13 @@ impl StateLayout {
         let input_bytes = InputsLayout::new(f.sequence, f.batch as usize)?.bytes;
         // Active index total is bounded by the same physical token pool,
         // rather than a fabricated batch*context reservation.
-        let metadata_bytes = crate::models::qwen3::native::metadata::Layout::capacity(
-            f.rows, f.batch, kv_tokens,
-        ).map_err(|_| Error::Capacity)?;
-        Ok(Self { kv_tokens, kv_stride, kv_bytes, input_bytes, metadata_bytes })
+        let metadata_bytes = if f.family==0 {
+            crate::models::qwen3::native::metadata::Layout::capacity(f.rows,f.batch,kv_tokens)
+                .map_err(|_| Error::Capacity)?
+        } else {
+            super::VllmInputLayout::capacity(f.rows,f.batch,f.layers as usize)?.bytes as u64
+        };
+        Ok(Self { kv_tokens, kv_stride, kv_bytes, input_bytes, metadata_bytes, page_tokens })
     }
 }
 

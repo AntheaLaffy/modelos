@@ -83,6 +83,7 @@ pub struct Resources<'c> {
     inputs: Option<Inputs<'static>>,
     readback: Option<Output<'static>>,
     kv_tokens: u32,
+    kv_page_tokens: u32,
     kv_stride: u64,
     kv_bytes: u64,
     input_bytes: usize,
@@ -187,6 +188,7 @@ impl<'c> Resources<'c> {
             inputs: None,
             readback: None,
             kv_tokens,
+            kv_page_tokens: state.page_tokens,
             kv_stride,
             kv_bytes,
             input_bytes,
@@ -382,7 +384,7 @@ impl<'c> Resources<'c> {
                 .write(-1);
         }
         let pool = objects::with_memory(|m| {
-            Pool::allocate(m, Tier::Vram, self.kv_bytes, ZERO_BYTES, self.kv_tokens, 1)
+            Pool::allocate(m, Tier::Vram, self.kv_bytes, ZERO_BYTES, self.kv_tokens, self.kv_page_tokens)
         })
         .map_err(|e| {
             self.mmu_error = Some(e);

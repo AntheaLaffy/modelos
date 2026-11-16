@@ -27,6 +27,8 @@ mod native_inputs;
 pub use native_inputs::NativeInputs;
 mod native_rounds;
 pub use native_rounds::NativeRounds;
+pub mod paged_rounds;
+pub use paged_rounds::PagedRounds;
 mod vllm_inputs;
 pub use vllm_inputs::{VllmInputLayout, VllmInputs};
 
@@ -131,6 +133,13 @@ pub struct Binding<'a> {
     device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
 }
+#[derive(Clone, Copy)]
+enum Automatic<'a> { Native(NativeRounds<'a>), Paged(PagedRounds<'a>) }
+impl<'a> Automatic<'a> {
+    unsafe fn prepare(&self, c:&Compiler<'a>, phase:Phase, work:&'a[Work])->Result<Round<'a>> {
+        match self { Self::Native(n)=>n.prepare(c,phase,work), Self::Paged(p)=>p.prepare(c,phase,work) }
+    }
+}
 struct Compiler<'a> {
     model: &'a qwen3::Model<'a>,
     registry: Registry<'a>,
@@ -138,7 +147,7 @@ struct Compiler<'a> {
     mappings: &'a [&'a Mapping],
     readback: Readback<'a>,
     queued: Option<Round<'a>>,
-    automatic: Option<NativeRounds<'a>>,
+    automatic: Option<Automatic<'a>>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {

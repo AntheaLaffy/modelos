@@ -572,7 +572,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
         )
     }
     .unwrap();
-    let modelos_core::models::activation::Metadata::Qwen3(native_inputs) = &metadata;
+    let modelos_core::models::activation::Metadata::Qwen3(native_inputs) = &metadata else { panic!("native Image selected paged metadata") };
     retained.push(&input_map);
     let activation = model_owner::activation();
     let readback = unsafe {
@@ -619,7 +619,7 @@ fn actual(counts: &[u32], sample: bool, automatic: bool) {
     assert!(argument_bytes.iter().all(|b| *b == 0xa5));
     let arguments = unsafe { recipe.initialize(&selected, argument_bytes,
         MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(), tensor_bytes) }.unwrap();
-    let modelos_core::models::activation::Arguments::Qwen3(qwen_arguments) = &arguments;
+    let modelos_core::models::activation::Arguments::Qwen3(qwen_arguments) = &arguments else { panic!("native Image selected paged arguments") };
     assert_eq!(qwen_arguments.layers.len(), layers.len());
     for (actual, expected) in qwen_arguments.layers.iter().zip(&layers) {
         assert_eq!((actual.k, actual.v, actual.down_weight),

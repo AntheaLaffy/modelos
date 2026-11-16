@@ -40,5 +40,10 @@ Its private tail holds immutable scale-one and reset-zero operands. Explicit
 fixed-shape bindings keep their original no-write constructor contract.
 Run qwen_program's actual_image_prefill128 and actual_image_decode1 cases.
 They inspect actual serialized IDs/positions/page slots and preserve unchanged
-rejected frames; device math, aliases and fences remain CPU-emulated. Automatic
-paged Forward/activation and actual 8B serving are still pending.
+rejected frames; device math, aliases and fences remain CPU-emulated. `paged_rounds::ExecutionLayout` now supplies the paged argument frame and
+scratch requirements to the same Image activation. Its live argument provider
+chooses the original single-Request prefill/continuation/decode shape from Work,
+and the same compiler/serializer/Step publishes its canonical Commit. The
+`actual_image_automatic_prefill128_decode1` CPU case exercises both publications
+without queued captured rounds. Multi-Request automatic composition and actual
+8B serving remain pending.

@@ -148,6 +148,7 @@ impl<'a> VllmInputs<'a> {
         })
     }
     pub(super) fn range(&self) -> MappedRange<'a> { self.range }
+    pub(super) fn automatic(&self) -> bool { self.shape.is_none() }
     pub(super) fn scales(&self) -> (u64, u64) {
         let base = self.range.address() + self.layout.constants as u64;
         (base, base + 16)

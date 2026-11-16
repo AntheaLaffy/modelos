@@ -48,3 +48,6 @@ pub fn dimensions(image: &super::Model<'_>) -> Result<vllm_linear::Dimensions> {
 pub mod metadata;
 /// Owner-bound inference scratch and current-round argument construction.
 pub mod workspace;
+
+/// Image-sized caller-owned scratch for the original paged forward.
+pub mod paged_workspace;

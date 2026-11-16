@@ -34,13 +34,16 @@ pub struct Plan {
     pub partial_lse_bytes: u64,
 }
 
+/// Existing compiled/planner split upper bound; not an execution setting.
+pub const MAX_SPLITS: u32 = 128;
+
 // The producer's CPU num_splits_heuristic, with its 2 CTA/SM accounting.
 // This is the original engine's planner, not an experimental parameter sweep.
 fn split_count(batch_heads: u32, sms: u32, n_blocks: u32) -> u32 {
     if batch_heads as f32 >= 0.8f32 * sms as f32 {
         return 1;
     }
-    let limit = 128.min(sms).min(n_blocks);
+    let limit = MAX_SPLITS.min(sms).min(n_blocks);
     let eligible = |s| s == 1 || n_blocks.div_ceil(s) != n_blocks.div_ceil(s - 1);
     let efficiency = |s: u32| {
         let ctas = batch_heads * s;

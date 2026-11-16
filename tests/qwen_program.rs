@@ -75,7 +75,7 @@ impl Scratch {
         self.base + at
     }
 }
-fn actual(shape: Shape, sample: bool) {
+fn actual(shape: Shape, sample: bool, automatic: bool) {
     let (rows, sequences, count) = match shape {
         Shape::Decode { sequences } => (sequences, sequences, 1),
         Shape::Prefill { tokens } | Shape::ChunkedPrefill { tokens } => (tokens, 1, tokens),
@@ -101,7 +101,8 @@ fn actual(shape: Shape, sample: bool) {
             mapping: &rotary,
         },
     ];
-    let model = qwen3::Model::bind(NativeBinding::new(d, &parts).unwrap()).unwrap();
+    let selected=modelos_core::models::activation::Model::bind(NativeBinding::new(d,&parts).unwrap()).unwrap();
+    let modelos_core::models::activation::Model::Qwen3(model)=&selected;
     let facts = model.facts();
     let dimensions = native::dimensions(&model).unwrap();
     let payload = ProgramPayload::new(header.programs(), &data).unwrap();
@@ -176,13 +177,17 @@ fn actual(shape: Shape, sample: bool) {
         used: 0,
         bytes: work_map.bytes(),
     };
-    let cache_bytes = 512u64 * 16 * 8 * 128 * 2 * 2;
+    let state=selected.state_layout().unwrap();
+    assert_eq!(state.page_tokens,16);
+    assert_eq!(state.kv_tokens,(facts.kv_slots-1)/16*16);
+    let cache_blocks=if automatic {state.kv_tokens/16}else{512};
+    let cache_bytes=u64::from(cache_blocks)*16*u64::from(dimensions.kv)*4;
     let mut kv_pool = memory::state::kv::KvPool::<1024>::allocate(
         &mut owner.memory,
         memory::Tier::Vram,
         cache_bytes * u64::from(model.facts().layers),
         2 << 20,
-        512 * 16,
+        cache_blocks * 16,
         16,
     )
     .unwrap();
@@ -232,7 +237,7 @@ fn actual(shape: Shape, sample: bool) {
                 workspace.query
             },
             cache: kv_scratch.take(cache_bytes),
-            cache_blocks: 512,
+            cache_blocks,
             output: if grouped {
                 scratch.take(attention_plan.query_output_bytes)
             } else {
@@ -592,11 +597,9 @@ fn actual(shape: Shape, sample: bool) {
         unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
             .unwrap();
     let inputs = unsafe {
-        modelos_core::models::qwen3::execution::Inputs::after_mapping(
+        selected.initialize_inputs(
             MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
             &mut prompt_cells,
-            facts.sequence,
-            facts.batch as usize,
             &mut kv_source,
         )
     }
@@ -618,17 +621,13 @@ fn actual(shape: Shape, sample: bool) {
             (start..start + demand).collect()
         })
         .collect();
-    let paged_inputs = unsafe {
-        modelos_core::models::qwen3::execution::VllmInputs::after_mapping_capacity(
-            MappedRange::new(&paged_map, 0, paged_layout.bytes as u64).unwrap(),
-            &mut paged_words,
-            facts.rows,
-            facts.batch,
-            facts.layers as usize,
-            &kv_map,
-        )
-    }
-    .unwrap();
+    let metadata=unsafe{selected.initialize_metadata(
+        MappedRange::new(&paged_map,0,paged_layout.bytes as u64).unwrap(),
+        std::slice::from_raw_parts(paged_words.as_mut_ptr().cast::<UnsafeCell<u8>>(),paged_layout.bytes),
+        &kv_map,
+    )}.unwrap();
+    let modelos_core::models::activation::Metadata::Qwen3Paged(paged_inputs)=&metadata
+        else{panic!("paged Image selected native metadata")};
     retained.push(&paged_map);
     let reject = matches!(shape, Shape::Decode { .. } | Shape::ChunkedPrefill { .. });
     let layer_map = owner.map_in(memory::Tier::Ram, 0xe000000000, paged_layout.bytes as u64);
@@ -660,19 +659,18 @@ fn actual(shape: Shape, sample: bool) {
     retained.push(&layer_map);
     let activation = model_owner::activation();
     let readback = unsafe {
-        modelos_core::models::qwen3::execution::Readback::after_mapping(
+        selected.initialize_output(
             MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
             &token_cells,
         )
     }
     .unwrap();
     let binding = unsafe {
-        modelos_core::models::qwen3::execution::Binding::after_activation(
+        selected.bind_execution(
             &activation,
             channel_for_owner(),
             37, // Synthetic fixture ID; production supplies the OS/runlist ID.
             &mut flights_for_owner,
-            &model,
             registry,
             storage(&frame, &mut stage, &mut push, &signal, local),
             &retained,
@@ -686,6 +684,17 @@ fn actual(shape: Shape, sample: bool) {
         .unwrap()
         .named(model.name().unwrap())
         .unwrap();
+    let recipe=selected.execution_layout(registry).unwrap();
+    assert!(recipe.frame().align()<=core::mem::align_of::<u64>());
+    let mut argument_words=vec![0u64;recipe.frame().size().div_ceil(8)];
+    let binding=if automatic {
+        let arguments=unsafe{recipe.initialize(&selected,
+            std::slice::from_raw_parts_mut(argument_words.as_mut_ptr().cast(),recipe.frame().size()),
+            MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),cache_bytes/2)}.unwrap();
+        let rounds=unsafe{arguments.rounds(&selected,registry,
+            MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),&metadata,state.kv_tokens+1,170)}.unwrap();
+        binding.with_automatic(rounds).ok().unwrap()
+    }else{binding};
     let round = modelos_core::models::qwen3::execution::Round {
         phase: if matches!(shape, Shape::Decode { .. }) {
             modelos_core::Phase::Decode
@@ -716,6 +725,9 @@ fn actual(shape: Shape, sample: bool) {
     } else {
         Vec::new()
     };
+    if automatic {
+        model_owner::drive_automatic(binding,image,round,&signal,&token_cells);
+    }else {
     model_owner::drive_with_rejected(
         binding,
         image,
@@ -725,6 +737,7 @@ fn actual(shape: Shape, sample: bool) {
         &token_cells,
         &rejected,
     );
+    }
     drop(rejected);
     drop(layer_inputs);
     drop(missing_inputs);
@@ -735,7 +748,7 @@ fn actual(shape: Shape, sample: bool) {
     owner.retire(layer_map);
     owner.retire(missing_map);
     println!("actual8B owner input {shape:?}: wire{}B/fullframe{}B, original paged serializer + charged CPU layers, rejected{}; CPU only",paged_layout.wire.bytes,paged_layout.bytes,if reject{2}else{0});
-    drop(paged_inputs);
+    drop(metadata);
     drop(kv_source);
     assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
     owner.unmap(kv_map);
@@ -743,17 +756,19 @@ fn actual(shape: Shape, sample: bool) {
     let bytes = unsafe {
         std::slice::from_raw_parts(paged_words.as_ptr().cast::<u8>(), paged_layout.bytes)
     };
-    let wire = qwen3::native::vllm_metadata::Layout::for_shape(shape).unwrap();
+    let observed_shape=if automatic{Shape::Decode{sequences:1}}else{shape};
+    let wire = qwen3::native::vllm_metadata::Layout::for_shape(observed_shape).unwrap();
     let dword =
         |at: u32| u32::from_le_bytes(bytes[at as usize..at as usize + 4].try_into().unwrap());
     let wide =
         |at: u32| u64::from_le_bytes(bytes[at as usize..at as usize + 8].try_into().unwrap());
+    let observed_work=if automatic{vec![Work{position:128,count:1,token:17,..work[0]}]}else{work.clone()};
     let mut row = 0;
-    for w in &work {
+    for w in &observed_work {
         for p in w.position..w.position + w.count {
             assert_eq!(
                 dword(wire.ids + row * 4),
-                if matches!(shape, Shape::Decode { .. }) {
+                if matches!(observed_shape, Shape::Decode { .. }) {
                     w.token
                 } else {
                     (p + 7) % facts.vocab
@@ -787,7 +802,7 @@ fn actual(shape: Shape, sample: bool) {
     drop(functions);
     drop(uploaded);
     drop(code_refs);
-    drop(model);
+    drop(selected);
     for m in code {
         owner.retire(m);
     }
@@ -800,7 +815,7 @@ fn actual(shape: Shape, sample: bool) {
 fn run(shape: Shape, sample: bool) {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(move || actual(shape, sample))
+        .spawn(move || actual(shape, sample, false))
         .unwrap()
         .join()
         .unwrap();
@@ -830,4 +845,10 @@ fn actual_image_packed16x128() {
 #[test]
 fn actual_image_continuation257_forward_only() {
     run(Shape::ChunkedPrefill { tokens: 257 }, false);
+}
+
+#[test]
+fn actual_image_automatic_prefill128_decode1() {
+    std::thread::Builder::new().stack_size(16<<20)
+        .spawn(||actual(Shape::Prefill{tokens:128},true,true)).unwrap().join().unwrap();
 }

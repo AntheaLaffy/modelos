@@ -28,6 +28,8 @@ attention/linear recipes; a missing reply has no guessed hardware fallback.
 
 Code uses the Image-owned original module upload and registry. Model selection
 comes from the checked Image ABI/backend and tensor contract. The native
-resource port currently admits the original native causal backend; the paged
-8B input port and full Graph/Flash execution remain subsequent work, not
-metadata-only successful activations.
+resource ports admit the original native causal backend and paged Qwen inputs,
+including model-requested page granularity, scratch and live round arguments.
+The paged automatic port currently covers one Request. Boot selection of
+additional model sources and full Graph/Flash execution remain subsequent work;
+no unsupported source becomes metadata-only Ready.

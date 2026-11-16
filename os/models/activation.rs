@@ -38,12 +38,15 @@ impl<'a> Model<'a> {
         match self { Self::Qwen3(m) => {
             let s = qwen::activation::StateLayout::for_model(m)?;
             Ok(StateLayout { kv_tokens: s.kv_tokens, kv_stride: s.kv_stride,
-                kv_bytes: s.kv_bytes, input_bytes: s.input_bytes, metadata_bytes: s.metadata_bytes })
+                kv_bytes: s.kv_bytes, input_bytes: s.input_bytes, metadata_bytes: s.metadata_bytes, page_tokens: s.page_tokens })
         } }
     }
     pub fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout> {
-        match self { Self::Qwen3(m) => qwen::activation::ExecutionLayout::for_model(m, registry)
-            .map(ExecutionLayout::Qwen3) }
+        match self { Self::Qwen3(m) => match m.facts().family {
+            0=>qwen::activation::ExecutionLayout::for_model(m,registry).map(ExecutionLayout::Qwen3),
+            1=>qwen::paged_rounds::ExecutionLayout::for_model(m,registry).map(ExecutionLayout::Qwen3Paged),
+            _=>Err(Error::Invalid),
+        } }
     }
     /// Bind private owned prompts/Version reservations to the same pool broker.
     /// # Safety
@@ -67,8 +70,19 @@ impl<'a> Model<'a> {
         &self, range: MappedRange<'a>, cpu: &'a [UnsafeCell<u8>], pool: &'a Mapping,
     ) -> Result<Metadata<'a>> {
         match self { Self::Qwen3(m) => {
-            if m.facts().family != 0 { return Err(Error::Invalid); }
-            qwen::NativeInputs::after_mapping(range, cpu, pool).map(Metadata::Qwen3)
+            match m.facts().family {
+                0=>qwen::NativeInputs::after_mapping(range,cpu,pool).map(Metadata::Qwen3),
+                1=>{
+                    if cpu.as_ptr() as usize%core::mem::align_of::<u64>()!=0 || cpu.len()%8!=0 {
+                        return Err(Error::Invalid);
+                    }
+                    let words=core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u64>().cast_mut(),cpu.len()/8);
+                    let f=m.facts();
+                    qwen::VllmInputs::after_mapping_capacity(range,words,f.rows,f.batch,f.layers as usize,pool)
+                        .map(Metadata::Qwen3Paged)
+                },
+                _=>Err(Error::Invalid),
+            }
         } }
     }
     /// Bind real coherent output cells, without reading or publishing them.
@@ -101,21 +115,23 @@ impl<'a> Model<'a> {
 #[derive(Clone, Copy)]
 pub struct StateLayout {
     pub kv_tokens: u32, pub kv_stride: u64, pub kv_bytes: u64,
-    pub input_bytes: usize, pub metadata_bytes: u64,
+    pub input_bytes: usize, pub metadata_bytes: u64, pub page_tokens: u32,
 }
 /// Private architecture-owned prompt/Version views in the Image's charged arena.
 pub enum Inputs<'a> { Qwen3(qwen::Inputs<'a>) }
 /// Model serializer views over the same original coherent input storage.
-pub enum Metadata<'a> { Qwen3(qwen::NativeInputs<'a>) }
+pub enum Metadata<'a> { Qwen3(qwen::NativeInputs<'a>), Qwen3Paged(qwen::VllmInputs<'a>) }
 /// Original sampled-output cells, retained until whole-Step Commit/readback.
 pub enum Output<'a> { Qwen3(qwen::Readback<'a>) }
 /// Model argument ABI, device scratch and descriptor/push capacity requirements.
 #[derive(Clone, Copy)]
-pub enum ExecutionLayout { Qwen3(qwen::activation::ExecutionLayout) }
+pub enum ExecutionLayout {
+    Qwen3(qwen::activation::ExecutionLayout), Qwen3Paged(qwen::paged_rounds::ExecutionLayout),
+}
 impl ExecutionLayout {
-    pub fn staging(&self) -> StagingLayout { match self { Self::Qwen3(p) => p.staging } }
-    pub fn frame(&self) -> Layout { match self { Self::Qwen3(p) => p.frame } }
-    pub fn workspace_bytes(&self) -> u64 { match self { Self::Qwen3(p) => p.workspace_bytes } }
+    pub fn staging(&self) -> StagingLayout { match self { Self::Qwen3(p) => p.staging,Self::Qwen3Paged(p)=>p.staging } }
+    pub fn frame(&self) -> Layout { match self { Self::Qwen3(p) => p.frame,Self::Qwen3Paged(p)=>p.frame } }
+    pub fn workspace_bytes(&self) -> u64 { match self { Self::Qwen3(p) => p.workspace_bytes,Self::Qwen3Paged(p)=>p.workspace_bytes } }
     /// Initialize only model arguments in the owner's original charged frame.
     /// # Safety
     /// Same exact pinned CPU alias/MMU/exclusion contract as the model's
@@ -124,11 +140,13 @@ impl ExecutionLayout {
         &self, model: &Model<'_>, frame: &'a mut [u8], kv: MappedRange<'a>, stride: u64,
     ) -> Result<Arguments<'a>> {
         match (self, model) { (Self::Qwen3(p), Model::Qwen3(m)) =>
-            p.initialize(m, frame, kv, stride).map(Arguments::Qwen3) }
+            p.initialize(m, frame, kv, stride).map(Arguments::Qwen3),
+            (Self::Qwen3Paged(p),Model::Qwen3(m))=>p.initialize(m,frame,kv,stride).map(Arguments::Qwen3Paged),
+        }
     }
 }
 /// Pinned live argument views, changed only by the existing idle model owner.
-pub enum Arguments<'a> { Qwen3(qwen::activation::Arguments<'a>) }
+pub enum Arguments<'a> { Qwen3(qwen::activation::Arguments<'a>), Qwen3Paged(qwen::paged_rounds::Arguments<'a>) }
 impl<'a> Arguments<'a> {
     /// Attach real mapped scratch and the original metadata serializer.
     /// # Safety
@@ -141,11 +159,14 @@ impl<'a> Arguments<'a> {
         match (self, model, metadata) {
             (Self::Qwen3(a), Model::Qwen3(m), Metadata::Qwen3(i)) =>
                 a.rounds(m, registry, scratch, i, kv_slots, compute_units).map(Automatic::Qwen3),
+            (Self::Qwen3Paged(a),Model::Qwen3(m),Metadata::Qwen3Paged(i))=>
+                a.rounds(m,scratch,i,compute_units).map(Automatic::Qwen3Paged),
+            _=>Err(Error::Invalid),
         }
     }
 }
 /// An automatic round-data provider, not another owner or callback loop.
-pub enum Automatic<'a> { Qwen3(qwen::NativeRounds<'a>) }
+pub enum Automatic<'a> { Qwen3(qwen::NativeRounds<'a>), Qwen3Paged(qwen::PagedRounds<'a>) }
 impl<'a> Binding<'a> {
     /// Attach architecture arguments before the same Instance becomes Ready.
     /// Failure retains the exact original binding and all device resources.
@@ -153,6 +174,8 @@ impl<'a> Binding<'a> {
         match (self, arguments) {
             (Self::Qwen3(b), Automatic::Qwen3(a)) => b.with_native_rounds(a)
                 .map(Self::Qwen3).map_err(|(e, b)| (e, Self::Qwen3(b))),
+            (Self::Qwen3(b),Automatic::Qwen3Paged(a))=>b.with_paged_rounds(a)
+                .map(Self::Qwen3).map_err(|(e,b)|(e,Self::Qwen3(b))),
         }
     }
 }

@@ -151,7 +151,7 @@ impl<'a> Binding<'a> {
         if let Err(e) = result {
             return Err((e, self));
         }
-        self.compiler.automatic = Some(rounds);
+        self.compiler.automatic = Some(Automatic::Native(rounds));
         Ok(self)
     }
 }
