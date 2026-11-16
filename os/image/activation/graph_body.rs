@@ -647,10 +647,15 @@ impl GraphBody {
                 self.span = (o.location.tier as u64) << 8 | Tier::Ram as u64;
                 return Err(crate::memory::Error::Stale);
             }
-            if target != read.destination {
+            // The plan's destination is the sector before the payload, so
+            // it lies `leading` bytes ahead of `read.destination` in the
+            // arena. Requiring equality here would refuse every unaligned
+            // load, which is 1,100 of the shipped Image's 1,839 (measured:
+            // graph-image-r5, span=500 extent_bytes=512, a leading of 12).
+            if target != read.destination - read.leading as u64 {
                 self.site = 32;
                 self.span = target;
-                self.extent_bytes = read.destination;
+                self.extent_bytes = read.destination - read.leading as u64;
                 return Err(crate::memory::Error::Stale);
             }
             if plan.object().bytes != read.transfer {
@@ -659,9 +664,12 @@ impl GraphBody {
                 self.extent_bytes = read.transfer;
                 return Err(crate::memory::Error::Stale);
             }
-            if read.destination + read.transfer > self.arenas[read.arena].bytes {
+            // The arena must hold the PLAN's span, which starts `leading`
+            // before the payload, not the payload's own span.
+            let plan_end = read.destination - read.leading as u64 + read.transfer;
+            if plan_end > self.arenas[read.arena].bytes {
                 self.site = 34;
-                self.span = read.destination + read.transfer;
+                self.span = plan_end;
                 self.extent_bytes = self.arenas[read.arena].bytes;
                 return Err(crate::memory::Error::Stale);
             }
