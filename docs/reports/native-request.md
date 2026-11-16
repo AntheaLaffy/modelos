@@ -457,3 +457,18 @@ operands after the paged type deletion. Host DWARF inspection reaches both
 original prefill/decode retirements and the same retained Mapping/Object;
 four decoder tests pass. This is one host inspection of an existing fixture,
 not another physical logits observation or another GPU inference count.
+
+
+The first post-deletion confirmation, `one-qwen-function-r1`, builds
+`04b88de2` with its recorded Graph-activation working diff. Both Qwen
+Instances reach bound/work-data-ready. The third, Graph Image reaches a
+new metadata completion branch while the old boot caller still unwraps a
+native directory; the guest logs `ROLE_PANIC` before any model round. The
+0.6B request times out, and the second 8B job is not started. This is a
+Graph handoff failure, not a measured Qwen numerical failure.
+
+The run adds one start and one boot-control HTTP200. Totals are 38 starts,
+34 boot-control HTTP200s, 18 completion whole-job passes, eight exact 0.6B
+executions and five completed 8B requests. The complete source diff, serial
+log, registers and failed request stay in the original job. No new inference
+or post-deletion numerical qualification follows from Ready metadata.
