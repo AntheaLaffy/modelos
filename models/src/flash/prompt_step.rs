@@ -36,12 +36,13 @@ pub struct Stage {
 ///
 /// The placement is the engine's: `engine::prompt::stages` is what the
 /// prompt pass turns into nodes, so a model planner reading the same list
-/// cannot disagree with it about a pass's stages. The kinds are
-/// `engine::prompt::Stage::kind`; the Flash names for them are `Layer`.
+/// cannot disagree with it about a pass's stages. This maps it into the
+/// model's own names, so a builder can match on `Layer` rather than on a
+/// bare number.
 pub fn stages(
     geometry: &super::weights::Geometry,
     prefix: u64,
-    out: &mut [modelos_core::engine::prompt::Stage],
+    out: &mut [Stage],
 ) -> Result<usize, i32> {
     let (stages, count) = modelos_core::engine::prompt::stages(
         geometry.layers,
@@ -52,8 +53,22 @@ pub fn stages(
     if out.len() < count {
         return Err(-28);
     }
-    out[..count].copy_from_slice(&stages[..count]);
+    for (slot, stage) in out.iter_mut().zip(&stages[..count]) {
+        *slot = Stage { layer: stage.layer, kind: layer(stage.kind)?, program: stage.program };
+    }
     Ok(count)
+}
+
+/// The engine's kind number as the mechanism it names.
+pub fn layer(kind: u8) -> Result<Layer, i32> {
+    Ok(match kind {
+        0 => Layer::Embed,
+        1 => Layer::Ple,
+        2 => Layer::Gdn,
+        3 => Layer::Qsa,
+        4 => Layer::Expert,
+        _ => return Err(-22),
+    })
 }
 
 /// The buffer `stages` needs for a geometry: one Embed and one Expert per

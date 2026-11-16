@@ -4,6 +4,7 @@ pub mod decision;
 mod prompt;
 pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule};
 /// The layer kinds a prompt pass places, and one layer's identity.
+pub mod forward;
 pub mod prompt_step;
 pub use prompt_step::{Layer, Stage};
 
