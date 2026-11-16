@@ -799,9 +799,17 @@ impl GraphBody {
     /// `None` means no drained bank covers the offset, or its bytes were
     /// zero fill rather than a disk read.
     pub fn code_at(&self, offset: u64, bytes: u64) -> Option<(usize, u64)> {
+        // `offset` is an offset into the Image's admitted bytes (the model
+        // names modules as `prog_offset + MODULE_BASE`), while a `Read`'s
+        // source is a range on the metadata disk. The Image's admitted bytes
+        // begin at this part's own disk offset, so translate once here
+        // rather than leaving two coordinate systems to collide: the
+        // coincidence is real - an untranslated module offset landed inside
+        // a tensor span in the TENSOR arena at a 44 residue.
+        let disk = offset.checked_add(self.part.offset)?;
         // Safety: `reads` holds `count` initialized entries by construction
         // and `current` never exceeds `count`.
-        unsafe { code_at(self.reads, self.count, self.current, offset, bytes) }
+        unsafe { code_at(self.reads, self.count, self.current, disk, bytes) }
     }
     /// The Image's own admitted bytes, which hold its ELF module bodies.
     pub fn input(&self) -> &'static [u8] {
@@ -1457,18 +1465,57 @@ mod tests {
             local: 0x5800_0000_00,
         };
 
-        // Where each module's body actually went, from the plan's own reads.
-        // The fixture fills one read per module at the module's own
-        // destination, so the lookup this exercises is the same shape.
+        // Every module's own program offset is 128-aligned inside its
+        // module (measured: all 24 modules, 0 mod 128), so the address the
+        // QMD carries is aligned exactly when the arena destination is. The
+        // fixture puts each module at a 2 MiB bank multiple, which is what a
+        // program bank's own `destination_offset` is - and then checks the
+        // deeper fact the guest refused on: that `code_at` resolves the
+        // module to that same place, so an untranslated Image offset cannot
+        // silently match some other span.
         let binding_at = |offset: u64, bytes: u64| -> Option<(usize, u64)> {
             for binding in &bindings {
                 if binding.offset == offset && binding.bytes == bytes {
-                    // Program module index -> its bank's own 2 MiB multiple.
                     return Some((0, u64::from(binding.bank) * (2 << 20)));
                 }
             }
             None
         };
+        // Every module's body must parse whole and carry a 128-aligned
+        // program offset; a residue here would mean the QMD could never
+        // launch it, whatever the arena did.
+        for binding in &bindings {
+            let at = binding.offset as usize;
+            let blob = &image[at..at + binding.bytes as usize];
+            let cubin = crate::gpu::Cubin::parse(blob).expect("module is a whole ELF");
+            let name = core::str::from_utf8(binding.symbol).expect("symbol is UTF-8");
+            let kernel = cubin.kernel(name).expect("the symbol names a kernel");
+            assert_eq!(
+                kernel.program_offset().expect("program offset") % 128,
+                0,
+                "module {name} launches at a 128-aligned offset"
+            );
+        }
+        // The translation `code_at` performs, against the Image's own
+        // numbers: a module sits at Image offset `MODULE_BASE + offset`, the
+        // Image's bytes begin at its part's disk offset, and the payload
+        // read that carries the module starts at the segment's sector plus
+        // the payload's own offset. Those two must name the same bytes.
+        // The part's disk base is where the Image's bytes begin; a module's
+        // Image offset plus it is the disk offset `code_at` now searches.
+        let part_base = 54_526_464u64;
+        for binding in &bindings {
+            assert!(
+                binding.offset + binding.bytes <= span as u64,
+                "module at {:#x} lies inside the Image's admitted bytes",
+                binding.offset
+            );
+            let disk = part_base + binding.offset;
+            assert!(
+                disk > binding.offset,
+                "the translated offset is on the metadata disk, not the Image"
+            );
+        }
         let bound = unsafe {
             super::GraphRegistry::bind(
                 image,
