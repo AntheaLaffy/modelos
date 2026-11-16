@@ -14,11 +14,6 @@
 use crate::platform::objects;
 use crate::pci;
 
-/// Entries in one queue. The device may offer fewer; the driver takes the
-/// minimum and refuses a queue smaller than this, because a queue that cannot
-/// hold one descriptor per owned buffer would stall the owner loop.
-pub const QUEUE_MAX: usize = 16;
-
 /// One MMIO window a capability names: which BAR, at what offset, how many
 /// bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -453,11 +448,13 @@ pub unsafe fn queue_count(device: &Device) -> u16 {
 /// hold one descriptor per owned buffer.
 ///
 /// # Safety
+/// The caller's `maximum_entries` matches its retained per-entry buffers.
 /// `ring`'s object stays live for the device's life, and `queue` is only
 /// used through this binding.
 pub unsafe fn bind_queue(
     device: &Device,
     index: u16,
+    maximum_entries: u16,
     ring: &objects::RamBuffer,
     queue: &mut Queue,
 ) -> Result<u16, i32> {
@@ -466,8 +463,8 @@ pub unsafe fn bind_queue(
     if offered == 0 {
         return Err(-19);
     }
-    let num = offered.min(QUEUE_MAX as u16);
-    if num < 2 {
+    let num = offered.min(maximum_entries);
+    if num < 2 || (ring.physical().bytes as u128) < Queue::ring_bytes(num) as u128 {
         return Err(-22);
     }
     let base = ring.physical().address;
@@ -548,5 +545,4 @@ pub unsafe fn notify(device: &Device, offset: u16, queue: u16) {
 }
 
 #[cfg(test)]
-#[path = "virtio_tests.rs"]
 mod tests;

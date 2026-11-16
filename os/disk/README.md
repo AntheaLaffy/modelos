@@ -63,3 +63,7 @@ without aliases or a second controller. These adapters depend on PCI and the
 shared RAM/MMIO ports. NVMe still uses the same Controller/NvmeBlockQueue.
 Test the disk lib subset and virtio fixtures via `os/Cargo.toml` and the canonical
 Cargo target; physical boot and DMA use the unified `modelos test boot`.
+
+The model-disk virtio block adapter borrows the shared `pci::virtio` transport;
+its sixteen-entry controller budget stays local to the block adapter. Feature,
+ring and notification mechanism is not duplicated under Disk.

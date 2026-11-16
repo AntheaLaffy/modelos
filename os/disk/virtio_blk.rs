@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The model disks: one virtio-blk `BlockQueue` over the shared split-ring
-//! transport in `disk::virtio`.
+//! transport in `pci::virtio`.
 //!
 //! The system Image is an NVMe disk; the model disks are virtio-blk, because
 //! that is what the guest attaches and what the frozen benchmark attachments
@@ -12,13 +12,16 @@
 //! status byte is what a completion means: zero is success, and the spec makes
 //! every other value a device-side failure for that request alone.
 
-use crate::disk::virtio;
+use crate::pci::virtio;
 use crate::{
     disk::BlockQueue,
     memory::{Location, Tier},
     step::Posted,
     Error, Result,
 };
+
+// Existing per-controller descriptor budget; not a transport-wide limit.
+const QUEUE_MAX: usize = 16;
 
 /// The request header: type, reserved, and the 64-bit 512-byte sector.
 pub const HEADER_BYTES: usize = 16;
@@ -69,7 +72,7 @@ pub struct VirtioBlockQueue {
     /// only, and says so before any DMA.
     writable: bool,
     /// The request each chain head carries, indexed by descriptor head.
-    live: [Option<InFlight>; virtio::QUEUE_MAX],
+    live: [Option<InFlight>; QUEUE_MAX],
     /// The used-ring index this queue has consumed to, free running.
     seen: u16,
     /// Set when a device failure left an owner uncertain, so nothing later
@@ -92,7 +95,7 @@ impl VirtioBlockQueue {
         block: u32,
         writable: bool,
     ) -> Result<Self> {
-        if staging.cpu.is_null() || slots == 0 || slots > virtio::QUEUE_MAX / CHAIN {
+        if staging.cpu.is_null() || slots == 0 || slots > QUEUE_MAX / CHAIN {
             return Err(Error::Invalid);
         }
         if block == 0 || !block.is_power_of_two() || block > 4096 {
@@ -109,7 +112,7 @@ impl VirtioBlockQueue {
             bytes,
             block,
             writable,
-            live: [None; virtio::QUEUE_MAX],
+            live: [None; QUEUE_MAX],
             seen: 0,
             held: false,
         })
@@ -205,7 +208,7 @@ impl VirtioBlockQueue {
     /// # Safety
     /// The device has returned that chain, so its status is written.
     unsafe fn status_of(&self, head: u16) -> u8 {
-        let slot = (head as usize / CHAIN).min(virtio::QUEUE_MAX - 1);
+        let slot = (head as usize / CHAIN).min(QUEUE_MAX - 1);
         core::ptr::read_volatile(self.staging.cpu.add(slot * SLOT_BYTES + STATUS_AT))
     }
 }
@@ -447,7 +450,7 @@ impl ModelDisk {
             return Err(-19);
         }
         // One queue's rings, and one slot per request's header and status.
-        let ring_bytes = virtio::Queue::ring_bytes(virtio::QUEUE_MAX as u16) as u64;
+        let ring_bytes = virtio::Queue::ring_bytes(QUEUE_MAX as u16) as u64;
         let ring =
             crate::platform::objects::RamBuffer::allocate(4, ring_bytes, 4096).map_err(|_| {
                 report_stage(index, "ring_object", -12);
@@ -460,7 +463,7 @@ impl ModelDisk {
                 -12
             })?;
         let mut queue = virtio::Queue::empty();
-        virtio::bind_queue(&device, 0, &ring, &mut queue).map_err(|code| {
+        virtio::bind_queue(&device, 0, QUEUE_MAX as u16, &ring, &mut queue).map_err(|code| {
             report_stage(index, "queue", code);
             code
         })?;

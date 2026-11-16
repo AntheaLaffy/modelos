@@ -300,7 +300,5 @@ mod write_tests;
 /// The System NVMe device's sole PCI/startup/ImageSource adapter.
 #[cfg(feature = "kernel")]
 pub mod nvme_device;
-/// One retained split-ring transport for virtio block devices.
-pub mod virtio;
 /// The catalogue model disks' sole BlockQueue reader.
 pub mod virtio_blk;

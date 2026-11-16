@@ -10,6 +10,9 @@
 //! Nothing here allocates or caches: each call is one or more configuration
 //! cycles, and the callers hold the results they need.
 
+/// Shared polled split-ring transport; each device owns its queue capacity.
+pub mod virtio;
+
 use crate::resources::{Error, Result};
 /// One admitted exact-width type-1 write. No device access occurs at admission.
 /// Offset 256 and above require ECAM, which this platform does not implement.

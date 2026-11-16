@@ -18,7 +18,7 @@ impl Wire {
     fn queue(&mut self, num: u16) -> Queue {
         let mut queue = Queue::empty();
         let base = self.storage.as_mut_ptr();
-        // Safety: the allocation is 32 KiB, past any ring of QUEUE_MAX.
+        // Safety: the allocation is 32 KiB, past all tested device ring sizes.
         unsafe { queue.bind(num, base, 0x8000_0000) };
         queue
     }
@@ -41,7 +41,7 @@ fn the_used_ring_starts_on_the_page_past_the_available_ring() {
 
 #[test]
 fn ring_bytes_covers_the_layout_bind_computes() {
-    for num in [2u16, 4, 8, 16] {
+    for num in [2u16, 4, 8, 16, 256] {
         let mut wire = Wire::new();
         let queue = wire.queue(num);
         let base = wire.storage.as_ptr() as usize;
