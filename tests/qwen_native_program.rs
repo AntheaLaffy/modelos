@@ -583,9 +583,14 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         leading
     };
     let input_layout = qwen3::native::metadata::Layout::for_work(&work, decode_rows).unwrap();
-    let input_map = owner.map_in(memory::Tier::Ram, 0xd000000000, input_layout.bytes);
-    let metadata_map = owner.map(0xe000000000, input_layout.bytes);
-    let input_cells: Vec<_> = (0..input_layout.bytes)
+    // Automatic successor shapes use the same Image/pool upper footprint as
+    // activation, not just the first manual Work's serialized byte count.
+    let input_bytes=if automatic {
+        qwen3::native::metadata::Layout::capacity(facts.rows,facts.batch,(kv_slots-1)as u32).unwrap()
+    }else{input_layout.bytes};
+    let input_map = owner.map_in(memory::Tier::Ram, 0xd000000000, input_bytes);
+    let metadata_map = owner.map(0xe000000000, input_bytes);
+    let input_cells: Vec<_> = (0..input_bytes)
         .map(|_| UnsafeCell::new(0xa5u8))
         .collect();
     // Expected logical IDs follow the SAME broker's admission order, including
@@ -602,19 +607,19 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         .collect();
     let alias = owner.alias(&input_map, 0xf000000000);
     assert!(unsafe { selected.initialize_metadata(
-        MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(), &input_cells,
-        MappedRange::new(&alias, 0, input_layout.bytes).unwrap(), &kv_map,
+        MappedRange::new(&input_map, 0, input_bytes).unwrap(), &input_cells,
+        MappedRange::new(&alias, 0, input_bytes).unwrap(), &kv_map,
     ) }.is_err(), "different VA of the same physical source cannot become a copy target");
     owner.unmap(alias);
     assert!(unsafe { selected.initialize_metadata(
-        MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(), &input_cells,
-        MappedRange::new(&metadata_map, 0, input_layout.bytes - 1).unwrap(), &kv_map,
+        MappedRange::new(&input_map, 0, input_bytes).unwrap(), &input_cells,
+        MappedRange::new(&metadata_map, 0, input_bytes - 1).unwrap(), &kv_map,
     ) }.is_err());
     let metadata = unsafe {
         selected.initialize_metadata(
-            MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(),
+            MappedRange::new(&input_map, 0, input_bytes).unwrap(),
             &input_cells,
-            MappedRange::new(&metadata_map, 0, input_layout.bytes).unwrap(),
+            MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
             &kv_map,
         )
     }
@@ -624,8 +629,8 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     retained.push(&metadata_map);
     let activation = model_owner::activation();
     let readback=if bridge {
-        unsafe{modelos_core::model::activation::Model::initialize_metadata(os_model,MappedRange::new(&input_map,0,input_layout.bytes).unwrap(),&input_cells,
-            MappedRange::new(&metadata_map,0,input_layout.bytes).unwrap(),&kv_map)}.unwrap();
+        unsafe{modelos_core::model::activation::Model::initialize_metadata(os_model,MappedRange::new(&input_map,0,input_bytes).unwrap(),&input_cells,
+            MappedRange::new(&metadata_map,0,input_bytes).unwrap(),&kv_map)}.unwrap();
         unsafe{modelos_core::model::activation::Model::initialize_output(os_model,
             MappedRange::new(&token_map,0,u64::from(facts.batch)*8).unwrap(),&token_cells)}.unwrap();None
     }else{Some(unsafe {
@@ -885,5 +890,14 @@ fn actual_image_8b_batch16_prefill_rows128() {
 fn actual_image_8b_automatic_late_prefill_with_decode() {
     std::thread::Builder::new().stack_size(16<<20)
         .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[8;16],true,true,true))
+        .unwrap().join().unwrap();
+}
+
+/// A caller-sized owner event arena handles the actual 0.6B Image's B128.
+/// Activation visibility, kernel math and release signals remain emulated.
+#[test]
+fn actual_image_06b_automatic_batch128_late_prefill_with_decode() {
+    std::thread::Builder::new().stack_size(16<<20)
+        .spawn(||actual_image("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin", &[2;128],true,true,true))
         .unwrap().join().unwrap();
 }

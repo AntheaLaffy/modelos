@@ -542,13 +542,20 @@ fn a_prompt_inside_its_window_waits() {
 }
 
 #[test]
+fn ready_counts_above_sixteen_reach_the_instance_budget() {
+    let mut fake=Fake::new(Ready{prefill:128,decode:79});
+    assert_eq!(post(&mut fake,0),Ok(1));
+    assert_eq!(fake.budget,[(u32::MAX,128,79)]);
+}
+
+#[test]
 fn a_ready_step_is_bounded_then_submitted() {
     let mut fake = Fake::new(Ready {
         prefill: 1,
         decode: 2,
     });
     assert_eq!(post(&mut fake, 0), Ok(1));
-    assert_eq!(fake.budget, [(u32::MAX, OWNER_BATCH, OWNER_BATCH)]);
+    assert_eq!(fake.budget, [(u32::MAX, 1, 2)]);
     assert_eq!(fake.submitted.len(), 1);
 }
 
@@ -558,7 +565,7 @@ fn a_refused_frame_returns_its_error_without_a_guessed_shape_retry() {
         .answering(std::vec![Err(Error::Invalid),Ok(true)]);
     assert_eq!(post(&mut fake,0),Err(Error::Invalid));
     assert_eq!(fake.submitted.len(),1);
-    assert_eq!(fake.budget,[(u32::MAX,OWNER_BATCH,OWNER_BATCH)]);
+    assert_eq!(fake.budget,[(u32::MAX,1,2)]);
     assert_eq!(fake.submissions,[Ok(true)],"the second result was never requested");
 }
 
@@ -905,4 +912,14 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     assert!(pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
         &mut events,&Runlists::empty(),&mut [0;MAX_INSTANCES],2).is_err());
     assert!(events.iter().all(Option::is_none));
+}
+
+#[test]
+fn event_ordering_preserves_every_publication_above_thirty_two() {
+    let mut slots=std::vec![None;260];
+    for i in 0..129 {slots[i*2]=Some(Event{handle:Handle{slot:i as u32,generation:1},
+        request:129-i as u32,session:1,token:i as u32,sequence:1,terminal:true,cancelled:false});}
+    assert_eq!(order_events(&mut slots),129);
+    for(i,event)in slots[..129].iter().enumerate(){assert_eq!(event.unwrap().request,i as u32+1);}
+    assert!(slots[129..].iter().all(Option::is_none));
 }

@@ -55,3 +55,9 @@ the retained reference; CPU cases or activation receipts cannot replace it.
 Placement keeps its ticket in that Instance until the actual disk/GPU/MMU
 Steps finish. The old model cannot admit work after detachment. Weight charges
 change only when backing retirement or re-activation has completed.
+
+The owner requests the ready Request counts and the Instance clamps them to
+its Image, rather than applying a fixed batch of 16. `owner_loop::pass` accepts
+caller-sized publication storage; event packing and ordering retain its full
+length. The current boot profile still supplies 32 event slots and 32 sockets,
+so the actual-Image B128 CPU owner port is separate from guest B128 support.

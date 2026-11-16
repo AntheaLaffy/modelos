@@ -514,13 +514,13 @@ fn drive_late_cohort<'a>(
     };
     for w in &work[..work.len()-1] { handles.push(admit(instance,w)); }
     let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
-    let mut events=[None;owner_loop::EVENTS];
+    let mut events=vec![None;work.len()];
     let mut posted=[0;owner_loop::MAX_INSTANCES];
     let mut tick=|instance: &mut modelos_core::Instance<ModelGpu<'a>>,now| {
         owner_loop::pass(&mut candidates,instance,
             |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
             &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,now)
-            .map(|pass|(pass,events))
+            .map(|pass|(pass,events.to_vec()))
     };
     let (first,_) = tick(instance,1).unwrap();
     assert_eq!((first.posted,first.events),(1,0));
@@ -529,10 +529,12 @@ fn drive_late_cohort<'a>(
     let mut sequences=vec![0u32;work.len()];
     let mut terminal=vec![false;work.len()];
     let mut mixed=false;
+    let mut widest=0;
     for now in 2..100 {
         for token in tokens { unsafe {std::ptr::write_volatile(token.get(),17);} }
         unsafe {std::ptr::write_volatile(signal.get(),91);}
         let (pass,events)=tick(instance,now).expect("automatic successor accepts late prefill alongside decode");
+        widest=widest.max(pass.events);
         let mut this_terminals=Vec::new();
         for event in events[..pass.events].iter().flatten() {
             let i=handles.iter().position(|h|*h==event.handle).unwrap();
@@ -548,6 +550,7 @@ fn drive_late_cohort<'a>(
     }
     assert!(terminal.iter().all(|done|*done),"every admitted request finishes");
     assert!(mixed,"late prefill is not serialized behind older decodes");
+    assert_eq!(widest,work.len(),"one automatic Step publishes the whole declared cohort");
     assert_eq!(instance.accounting().live,0);
     assert!(!instance.step_in_flight());
     instance.quiesce().unwrap();instance.retire().unwrap();

@@ -21,8 +21,9 @@ use crate::{Error, Result};
 /// silently.
 pub const MAX_INSTANCES: usize = 64;
 
-/// The Event storage one loop uses, sized to the owner's row batch.
-pub const EVENTS: usize = 2 * OWNER_BATCH as usize;
+/// The boot driver's initial publication storage. `pass` accepts caller-sized
+/// slices; this initial profile is not an Image's dispatch capacity.
+pub const EVENTS: usize = 32;
 
 /// The runlist a device channel belongs to, if the owner gave it one. A
 /// channel outside the set is unranked.
@@ -49,7 +50,7 @@ pub fn pass<S>(
     candidates: &mut [Candidate],
     storage: &mut S,
     mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut (dyn Instance + 'b)>,
-    events: &mut [Option<Event>; EVENTS],
+    events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
     posted_at: &mut [u64; MAX_INSTANCES],
     now: u64,
@@ -248,9 +249,6 @@ pub trait Instance {
     }
 }
 
-/// The Step bounds the owner asks for: no token ceiling, the owner's row batch.
-pub const OWNER_BATCH: u32 = 16;
-
 /// Post one Step for this Instance, if it has work and none is in flight.
 ///
 /// Returns how many Steps were posted, which is 0 or 1: an Instance has at
@@ -264,7 +262,8 @@ pub fn post<I: Instance + ?Sized>(instance: &mut I, now: u64) -> Result<usize> {
     if !instance.gather(ready, now) || ready.idle() {
         return Ok(0);
     }
-    instance.budget(u32::MAX, OWNER_BATCH, OWNER_BATCH)?;
+    // Ready Requests set demand; the Instance clamps it to its Image envelope.
+    instance.budget(u32::MAX, ready.prefill.max(1), ready.decode.max(1))?;
     instance.submit().map(usize::from)
 }
 
@@ -517,18 +516,16 @@ mod tests;
 /// sequence, so a peer reads a request's tokens in the order the model made
 /// them and sees its terminal event last.
 pub fn order(events: &mut [Event]) -> usize {
-    let count = events.len();
-    for at in 1..count {
-        let mut cursor = at;
-        while cursor > 0
-            && (events[cursor - 1].request, events[cursor - 1].sequence)
-                > (events[cursor].request, events[cursor].sequence)
-        {
-            events.swap(cursor - 1, cursor);
-            cursor -= 1;
+    order_by(events, |e| (e.request,e.sequence));
+    events.len()
+}
+fn order_by<T>(events:&mut[T],key:impl Fn(&T)->(u32,u32)) {
+    for at in 1..events.len() {
+        let mut cursor=at;
+        while cursor>0 && key(&events[cursor-1])>key(&events[cursor]) {
+            events.swap(cursor-1,cursor);cursor-=1;
         }
     }
-    count
 }
 
 /// Order the events a pass collected and pack them to the front, so a caller
@@ -545,30 +542,10 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
             written += 1;
         }
     }
-    if written > EVENTS {
-        written = EVENTS;
-    }
-    // Packing left the first `written` slots occupied, so `order` can work on
-    // them where they are.
-    let mut packed = [Event {
-        handle: crate::Handle {
-            slot: 0,
-            generation: 0,
-        },
-        request: 0,
-        session: 0,
-        token: 0,
-        sequence: 0,
-        terminal: false,
-        cancelled: false,
-    }; EVENTS];
-    for at in 0..written {
-        packed[at] = slots[at].expect("packed above");
-    }
-    order(&mut packed[..written]);
-    for at in 0..written {
-        slots[at] = Some(packed[at]);
-    }
+    slots[written..].fill(None);
+    order_by(&mut slots[..written],|e| {
+        let e=e.as_ref().expect("packed above");(e.request,e.sequence)
+    });
     written
 }
 

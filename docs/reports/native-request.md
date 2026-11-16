@@ -1060,3 +1060,32 @@ the original sent prompts; exact server-consumed JSON is not retained there.
 They cannot isolate a batching arithmetic effect. The 13 completed streams
 and fenced shapes are real protocol/device observations, while input-faithful
 cohort execution awaits the serving correction's physical use.
+
+
+`d-native-cohort-function-r3` stops at the role compiler preflight, before any
+canonical build, guest or model job. The shared Graph edit at that instant
+has duplicate `bank` definitions, a typed error mismatch and a stale `loads`
+field. The source subsequently removes those lines; no Graph source is changed
+by this lane for that compiler result. All guest/model counts remain unchanged
+at 58 starts, 54 control HTTP 200, 32 whole-job completions and 24 completed 8B
+Requests. The failed preflight remains raw evidence, not a failed GPU run.
+
+D's generic owner port now passes ready Request demand to the Instance's Image
+bounds, replacing the fixed batch of 16. A CPU regression observes 128/79
+reaching the budget instead of 16/16. Publication packing no longer clips at
+32 or copies through a fixed stack array: the same stable ordering works in
+the caller's full slice. A regression retains and orders all 129 publications
+in a sparse 260-slot arena. Forty-six owner cases pass.
+
+The actual 0.6B Image's automatic-owner fixture admits 127 two-token prompts,
+posts its real Program, then admits the 128th Request while the first Step is
+in flight. It records one subsequent 128-event publication, canonical sequence
+and terminal acknowledgement for every Request, and a drained Instance. Its
+metadata buffer uses the original Image/private-pool capacity calculation,
+covering changing successor shapes. The actual 8B 16-request late-admission
+fixture also passes on this port. Kernel execution, release and MMU visibility
+remain emulated; no numerical or guest B128 claim follows. The boot profile
+still provides 32 sockets and 32 publication slots. Expanding that retained
+runtime storage from Image demand remains part of D; these CPU checks do not
+silently claim it has been done. No Image, math, reference or original request
+settings are changed.
