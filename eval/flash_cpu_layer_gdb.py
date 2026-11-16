@@ -32,6 +32,9 @@ def check(directory):
         return int(gdb.parse_and_eval(expression))
 
     def method(name, args, returns='unsigned long'):
+        if name != 'assignment_stopped':
+            print('CPU_CALL', name, [hex(arg) for arg in args], flush=True)
+            (root / 'progress.json').write_text(json.dumps(dict(method=name, args=args)) + '\n')
         return call(config['calls'][name]['address'], args, returns)
 
     def field(name, key):
