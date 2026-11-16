@@ -983,6 +983,8 @@ impl Owner {
         // Template RAM: the entry array plus one constant bank per entry.
         let input = body.input();
         let mut needed = 16usize * count.max(1) + 16;
+        let mut images: [u64; 64] = [u64::MAX; 64];
+        let mut images_len = 0usize;
         for binding in bindings {
             let module = crate::image::FileRange {
                 offset: binding.offset,
@@ -1000,6 +1002,24 @@ impl Owner {
             if let Ok(cubin) = crate::gpu::Cubin::parse(blob) {
                 if let Ok(name) = core::str::from_utf8(binding.symbol) {
                     if let Ok(req) = crate::gpu::entry::requirements(cubin, name) {
+                        // Each module is *loaded* into this buffer (the
+                        // bind relocates it there), so the buffer holds one
+                        // page-aligned image per module plus one constant
+                        // bank per entry.
+                        if !images[..images_len].contains(&binding.offset) {
+                            if let Ok(bytes) = cubin.image_bytes() {
+                                needed += (bytes + 4095) & !4095;
+                                if images_len < images.len() {
+                                    images[images_len] = binding.offset;
+                                    images_len += 1;
+                                } else {
+                                    // Beyond the array: still count the
+                                    // bytes, and let the bind's own bounds
+                                    // check decide.
+                                    needed += (bytes + 4095) & !4095;
+                                }
+                            }
+                        }
                         needed += (req.constant0_bytes as usize + 255) & !255;
                     }
                 }
