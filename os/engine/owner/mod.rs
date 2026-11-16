@@ -81,6 +81,9 @@ impl Engine for ModelGpu<'_> {
             .as_ref()
             .map_or(-1, |native| native.queue_id() as i32)
     }
+    fn device_busy_ns(&self) -> u64 {
+        self.device_busy_ns
+    }
     fn start_prefix_publish(&mut self, _w: Work, _scope: u64) -> Result<PrefixPublish> {
         // A private-KV Input publishes no shared prefix: the C answered
         // `Skipped` for exactly this case, and a typed engine is that case.

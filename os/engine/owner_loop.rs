@@ -73,15 +73,15 @@ pub fn pass<S>(
             if !instance.in_flight() {
                 let since=posted_at[index];
                 if since!=0 && emitted!=0 {
-                    // `busy_ns` stays zero until the device reports one, and
-                    // nothing does yet. `gpu/waits.rs::apply` is the only
-                    // writer of the paired start/end timestamp records, and it
-                    // has no production caller - its own tests are the only
-                    // ones; `dma::timestamp_pushbuffer` builds the packet but
-                    // nothing posts it; and nothing reads the records back.
-                    // Zero says "unknown", not "idle".
+                    // `elapsed_ns` is post-to-fence, which the owner times.
+                    // `busy_ns` is what the device itself reported for the
+                    // Op that fenced: a GPU publishes it in a timestamp
+                    // release, and a device with no clock reports 0. Zero
+                    // says "unknown", not "idle" - a policy must not read it
+                    // as an idle device and route away on it.
+                    let busy_ns=instance.device_busy_ns();
                     instance.observe(&Observation{tokens:emitted as u32,
-                        elapsed_ns:now.saturating_sub(since),busy_ns:0});
+                        elapsed_ns:now.saturating_sub(since),busy_ns});
                 }
                 posted_at[index]=0;
             }
@@ -236,6 +236,15 @@ pub trait Instance {
     /// The tier this Instance would route to, if it routes by measured cost.
     fn route(&self) -> Option<usize> {
         None
+    }
+    /// Nanoseconds the device reported it was busy with the Step that just
+    /// fenced, or 0 when it reports none.
+    ///
+    /// Default: 0, for an Instance whose device has no clock. The owner reads
+    /// this at the fence, into `Observation::busy_ns`; a policy must read 0 as
+    /// "unknown", never as "the device was idle".
+    fn device_busy_ns(&self) -> u64 {
+        0
     }
 }
 

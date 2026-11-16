@@ -125,6 +125,7 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         self.active.take().map(|r| Completion {
             ticket: r.ticket,
             result,
+            busy_ns: 0,
         })
     }
 }

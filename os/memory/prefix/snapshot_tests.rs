@@ -27,7 +27,7 @@ fn setup()->(ObjectMemory<8,8>,ObjectId,ObjectId,Version,Vec<u64>,Vec<u8>,Ticket
     let owner=ObjectId{namespace:31,slot:7,generation:2};let prefix=vec![0;schema.len()*8];
     (memory,object,owner,version,schema,prefix,Ticket{step:7,op:0})
 }
-fn completion(ticket:Ticket)->Completion {Completion{ticket,result:Ok(())}}
+fn completion(ticket:Ticket)->Completion {Completion{ticket,result:Ok(()),busy_ns:0}}
 #[test]
 fn real_schema_and_exact_step_completion_gate_save_and_restore() {unsafe {
     let(mut m,id,owner,v,schema,mut prefix,ticket)=setup();

@@ -403,6 +403,11 @@ pub trait Engine {
     fn channel(&self) -> i32 {
         -1
     }
+    /// Nanoseconds the device reported it was busy with the last Op it fenced.
+    /// 0 means it reported none, which is not the same as idle.
+    fn device_busy_ns(&self) -> u64 {
+        0
+    }
     /// Poll a posted Step; `Ok(false)` while it runs. The default has no posted
     /// Step, so it fails.
     fn poll_batch(&mut self, _output: &mut [u32]) -> Result<bool> {
@@ -1837,6 +1842,9 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
     }
     fn route(&self) -> Option<usize> {
         crate::engine::objects::Instance::route(self)
+    }
+    fn device_busy_ns(&self) -> u64 {
+        self.engine.device_busy_ns()
     }
 }
 

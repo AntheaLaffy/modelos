@@ -843,6 +843,7 @@ impl<H: Hardware> Device for Executor<'_, H> {
             Ok(true) => Ok(Some(Completion {
                 ticket: self.ticket.unwrap(),
                 result: Ok(()),
+                busy_ns: 0,
             })),
             Ok(false) => Ok(None),
             Err(e) => {

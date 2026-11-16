@@ -666,6 +666,7 @@ fn retained_instance_waits_for_its_disk_dma_activation_step() {
         Completion {
             ticket: Ticket { step: 55, op: 0 },
             result: Ok(()),
+            busy_ns: 0,
         },
     )
     .unwrap();

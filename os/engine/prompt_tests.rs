@@ -36,6 +36,7 @@ impl Device for Counting {
         Ok(Some(Completion {
             ticket: Ticket { step: 1, op: 0 },
             result: Ok(()),
+            busy_ns: 0,
         }))
     }
 }
@@ -162,6 +163,7 @@ fn a_failed_completion_is_reported_not_swallowed() {
             Ok(Some(Completion {
                 ticket: Ticket { step: 1, op: 0 },
                 result: Err(Error::Engine),
+                busy_ns: 0,
             }))
         }
     }
@@ -190,7 +192,7 @@ fn the_step_reaches_a_complete_status_after_its_one_post() {
     // A node advances only when the owner routes its own completion.
     for op in 0..4u16 {
         poll(&mut device).unwrap();
-        step.complete(0, Completion { ticket: Ticket { step: 1, op }, result: Ok(()) })
+        step.complete(0, Completion { ticket: Ticket { step: 1, op }, result: Ok(()), busy_ns: 0 })
             .unwrap();
     }
     assert_eq!(step.status(), Status::Complete);

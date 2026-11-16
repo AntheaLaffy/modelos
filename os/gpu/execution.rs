@@ -149,7 +149,7 @@ impl Device for GpuDevice<'_,'_> {
             let Some(ticket)=flight.step else {continue};
             match self.channel.poll(flight.native) {
                 Ok(false)=>{},
-                Ok(true)=>{*flight=Flight::FREE;return Ok(Some(Completion{ticket,result:Ok(())}));},
+                Ok(true)=>{*flight=Flight::FREE;return Ok(Some(Completion{ticket,result:Ok(()),busy_ns:0}));},
                 Err(_)=>{self.quarantined=true;return Err(Error::Quarantined);},
             }
         }

@@ -312,6 +312,11 @@ impl<const N: usize> Worker<'_, N> {
                 return false;
             }
         }
+        // This core's own clock for its own Op: the kernel runs here, so the
+        // time between these two reads is the time the device (this core) was
+        // busy, not the owner's queue wait. A core with no calibrated clock
+        // reads 0 at both ends and reports 0, which is "unknown".
+        let started = unsafe { crate::platform::envelope::role_now_ns() };
         let completion = Completion {
             ticket: d.ticket,
             result: match d.work {
@@ -336,6 +341,7 @@ impl<const N: usize> Worker<'_, N> {
                     destination,
                 } => kernels.move_object(object, destination),
             },
+            busy_ns: unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started),
         };
         unsafe {
             (*slot.completion.get()).write(completion);
@@ -486,6 +492,40 @@ mod tests {
         assert_eq!(kernels.calls, 1);
         // The ring is empty again, so the next call posts into it as well.
         assert!(queue.split().is_ok());
+    }
+
+    #[test]
+    fn a_cpu_op_reports_the_time_this_core_spent_in_it() {
+        // The worker times its own Op with the boot's calibrated clock, so a
+        // CPU completion carries a real figure and not the owner's queue wait.
+        // Calibrate here: a host test boots nothing, so `TSC_HZ` is otherwise
+        // zero and every reading would be the "uncalibrated" 0.
+        crate::platform::envelope::set_ticks_per_second(1_000_000_000);
+        let mut queue = CpuQueue::<1>::new();
+        // A kernel that spins, so the two readings differ. One nanosecond per
+        // tick above, so the loop below is well over one ns.
+        struct Spin;
+        impl CpuKernels for Spin {
+            fn run(&mut self, _: u64, _: u64, _: Rows) -> Result<()> {
+                let until = crate::platform::envelope::tsc() + 1_000;
+                while crate::platform::envelope::tsc() < until {
+                    core::hint::spin_loop();
+                }
+                Ok(())
+            }
+        }
+        let op = Op::Cpu {
+            kernel: 1,
+            args: 0,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
+        };
+        let completion = queue
+            .run_once(&mut Spin, Ticket { step: 1, op: 0 }, &op, &[])
+            .expect("a one-slot post completes in this call");
+        assert!(completion.busy_ns > 0, "the Op took at least one tick");
+        crate::platform::envelope::set_ticks_per_second(0);
     }
 
     #[test]

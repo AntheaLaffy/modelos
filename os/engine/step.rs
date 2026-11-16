@@ -224,6 +224,10 @@ pub struct Completion {
     pub ticket: Ticket,
     /// Even a failed completion fences this Op and releases device ownership.
     pub result: Result<()>,
+    /// Nanoseconds the device reports it was busy with this Op, or 0 when it
+    /// reports none. Zero means "unknown", never "idle": a device that has no
+    /// clock leaves it 0, and so does one that published no timestamp.
+    pub busy_ns: u64,
 }
 /// All calls return promptly. Busy must accept nothing. A post/poll error can
 /// leave ownership uncertain: the owner quarantines the affected Step(s).
@@ -534,6 +538,10 @@ pub struct Gpu<'a> {
     pub(crate) format: u32,
     pub(crate) mixed: bool,
     pub(crate) gather_ns: u64,
+    /// Nanoseconds the device reported it was busy with the last Step that
+    /// fenced. 0 means it reported none; the owner reads it into
+    /// `policy::Observation::busy_ns` at the fence.
+    pub(crate) device_busy_ns: u64,
     pub(crate) bounds: Option<crate::Envelope>,
     pub(crate) identity: Option<crate::Identity>,
     pub(crate) name: [u8; 256],
@@ -554,6 +562,7 @@ impl<'a> Gpu<'a> {
             format: 0,
             mixed: false,
             gather_ns: 0,
+            device_busy_ns: 0,
             bounds: None,
             identity: None,
             name: [0; 256],
@@ -704,7 +713,10 @@ impl<'a> Gpu<'a> {
         task.post_ready(&mut [native.device_mut()])?;
         if !task.is_drained() {
             match native.device_mut().poll() {
-                Ok(Some(completion)) => task.complete(0, completion)?,
+                Ok(Some(completion)) => {
+                    self.device_busy_ns = completion.busy_ns;
+                    task.complete(0, completion)?;
+                }
                 Ok(None) => return Ok(false),
                 Err(_) => {
                     task.quarantine();

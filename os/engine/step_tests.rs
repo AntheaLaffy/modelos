@@ -22,6 +22,7 @@ impl Device for Queue {
         Ok(self.ticket.take().map(|ticket| Completion {
             ticket,
             result: Ok(()),
+            busy_ns: 0,
         }))
     }
 }

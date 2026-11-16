@@ -24,6 +24,12 @@ struct Fake {
     sequences: [u32; 4],
     trace: Option<(u64,std::rc::Rc<std::cell::RefCell<std::vec::Vec<u64>>>)>,
     submit_error: Option<Error>,
+    /// What the device reported for the Step that just fenced, as a real
+    /// Instance's `Gpu` holds it.
+    device_busy_ns: u64,
+    /// The busy time the owner last observed, so a test can read what the
+    /// loop handed the policy rather than guessing it.
+    observed_busy_ns: u64,
 }
 
 impl Fake {
@@ -37,6 +43,8 @@ impl Fake {
             sequences: [0; 4],
             trace: None,
             submit_error: None,
+            device_busy_ns: 0,
+            observed_busy_ns: 0,
         }
     }
 }
@@ -92,7 +100,11 @@ impl Instance for Fake {
         Ok(Some(count))
     }
     fn observe(&mut self, seen: &Observation) {
+        self.observed_busy_ns = seen.busy_ns;
         self.costs.observe(seen, SELECT_GPU);
+    }
+    fn device_busy_ns(&self) -> u64 {
+        self.device_busy_ns
     }
     fn route(&self) -> Option<usize> {
         crate::engine::policy::route_cheapest(Some(&self.costs))
@@ -277,6 +289,43 @@ fn a_completed_step_feeds_its_latency_into_the_cost_table() {
     assert_eq!(fakes[&1].route(), Some(SELECT_GPU), "a measured Step routes");
     assert_eq!(second.posted,1,"this fake still has a ready next Step");
     assert_eq!(posted_at[0],1_500,"a next Step records its own post time");
+}
+
+#[test]
+fn the_device_busy_time_the_step_reported_reaches_the_policy() {
+    // The owner times post-to-fence as `elapsed_ns`; `busy_ns` is what the
+    // device itself reported. A device that reports nothing must hand the
+    // policy 0 - "unknown" - and never its own elapsed time in that field.
+    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, {
+        let mut fake = Fake::new(false, 1);
+        fake.device_busy_ns = 300;
+        fake
+    })]);
+    let mut candidates = [instance(1, 0, 1)];
+    let mut events = [None; EVENTS];
+    let mut posted_at = [0u64; MAX_INSTANCES];
+    pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
+        &Runlists::empty(), &mut posted_at, 1_000).unwrap();
+    pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
+        &Runlists::empty(), &mut posted_at, 1_500).unwrap();
+    assert_eq!(fakes[&1].observed_busy_ns, 300, "the device's own figure");
+    assert_eq!(fakes[&1].costs.latency_ns[SELECT_GPU], 500,
+        "elapsed stays the owner's separate measurement");
+}
+
+#[test]
+fn a_device_that_reports_no_clock_leaves_busy_time_unknown() {
+    // Zero means "the device reported none", not "the device was idle": the
+    // policy must not read the owner's elapsed time into it.
+    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(false, 1))]);
+    let mut candidates = [instance(1, 0, 1)];
+    let mut events = [None; EVENTS];
+    let mut posted_at = [0u64; MAX_INSTANCES];
+    pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
+        &Runlists::empty(), &mut posted_at, 1_000).unwrap();
+    pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
+        &Runlists::empty(), &mut posted_at, 1_500).unwrap();
+    assert_eq!(fakes[&1].observed_busy_ns, 0);
 }
 
 #[test]
