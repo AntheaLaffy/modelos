@@ -5,6 +5,7 @@
 //! Selection uses the checked Image ABI and tensor contract, never its name,
 //! disk ordinal, a captured address or a compiled model configuration.
 use super::{
+    flash,
     qwen3::execution::Binding,
     qwen3::{self, execution as qwen},
 };
@@ -297,6 +298,16 @@ impl<'a> Binding<'a> {
     }
 }
 
+/// Flash's checked model in the same charged metadata frame.
+///
+/// It holds the parsed graph Image, which owns the checked prompt, Live,
+/// Experts and catalogue views. The `Model` port's device-facing parts
+/// (state, inputs, execution layout) are not implemented yet, so this
+/// context answers facts and refuses the rest.
+pub struct FlashContext<'a> {
+    pub model: flash::Model<'a>,
+}
+
 /// Executable-supplied factory. No OS architecture registry or name lookup.
 pub struct Models;
 /// The one factory supplied by the executable composition root.
@@ -305,6 +316,13 @@ impl modelos_core::model::activation::Factory for Models {
     fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout> {
         Qwen::validate_native(directory)?;
         Ok(Layout::new::<Context<'static>>())
+    }
+    /// A graph Image is Flash's. `flash::Model::parse` is the schema check;
+    /// it refuses any directory whose parts disagree, so a Qwen Image that
+    /// reached here would be refused rather than misread.
+    fn graph_layout(&self, directory: &modelos_core::image::Directory<'_>) -> Result<Layout> {
+        flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
+        Ok(Layout::new::<FlashContext<'static>>())
     }
     unsafe fn bind_native<'a>(
         &self,

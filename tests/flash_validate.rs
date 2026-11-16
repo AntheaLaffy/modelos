@@ -64,3 +64,59 @@ fn bytes_that_are_not_a_graph_image_are_refused() {
     zeroed[..8].copy_from_slice(b"MOSFLS01");
     assert!(flash::Model::validate(&zeroed).is_err());
 }
+#[test]
+fn the_factory_selects_a_flash_image_and_refuses_other_bytes() {
+    use modelos_core::image::Directory;
+    use modelos_core::model::activation::Factory as _;
+    use modelos_models::activation::FACTORY;
+    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let Some(input) = physical_parts(path) else {
+        eprintln!("no Flash model disk at {}; the factory arm was not exercised", path.display());
+        return;
+    };
+    let directory = Directory::parse(&input).expect("the admitted bytes parse as a graph directory");
+    FACTORY
+        .graph_layout(&directory)
+        .expect("the factory selects a Flash graph Image");
+    // Bytes that are not a graph Image are refused by the same arm.
+    let mut damaged = input.clone();
+    let end = damaged.len();
+    damaged[end - 1] ^= 0xff;
+    let damaged_directory = Directory::parse(&damaged);
+    assert!(
+        damaged_directory.is_err() || FACTORY.graph_layout(&damaged_directory.unwrap()).is_err(),
+        "a damaged graph Image is refused"
+    );
+}
+
+#[test]
+fn a_native_only_factory_refuses_a_graph_image() {
+    // Qwen's factory has no graph arm, so the default refusal is what a
+    // native Image's factory answers even when the directory is a valid graph.
+    use modelos_core::image::Directory;
+    use modelos_core::model::activation::Factory as _;
+    let path = Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let Some(input) = physical_parts(path) else {
+        eprintln!("no Flash model disk at {}", path.display());
+        return;
+    };
+    let directory = Directory::parse(&input).unwrap();
+    // The default arm is exercised through a factory that does not override it.
+    struct NativeOnly;
+    impl modelos_core::model::activation::Factory for NativeOnly {
+        fn native_layout(
+            &self,
+            _: &modelos_core::image::NativeDirectory<'_>,
+        ) -> modelos_core::Result<core::alloc::Layout> {
+            Err(modelos_core::Error::Invalid)
+        }
+        unsafe fn bind_native<'a>(
+            &self,
+            _: modelos_core::image::NativeBinding<'a>,
+            _: &'a mut [u8],
+        ) -> modelos_core::Result<&'a dyn modelos_core::model::activation::Model<'a>> {
+            Err(modelos_core::Error::Invalid)
+        }
+    }
+    assert!(NativeOnly.graph_layout(&directory).is_err());
+}

@@ -309,6 +309,10 @@ impl<'a> Directory<'a> {
     pub fn program_aliases(&self) -> u32 { self.root.map_count }
     pub fn program_bytes(&self) -> u64 { self.root.program_bytes }
     pub fn initializer_bytes(&self)->u64 {self.input.len() as u64}
+    /// The admitted bytes this directory was parsed from. A graph model's own
+    /// `parse` takes them, so a factory validates the Image the OS admitted
+    /// rather than a second copy of it.
+    pub fn input(&self) -> &'a [u8] { self.input }
     pub fn controls(&self) -> &Tensors<'a> { &self.controls }
     pub fn part(&self, part: Part) -> Result<Option<&'a [u8]>, i32> {
         let span = match part {

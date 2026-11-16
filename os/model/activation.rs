@@ -67,6 +67,27 @@ pub trait Factory {
         binding: NativeBinding<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn Model<'a>>;
+    /// Whether this factory selects the model a graph Image declares, and the
+    /// private storage its context needs. The default refuses: a factory that
+    /// serves only native Images (Qwen's does) answers no here.
+    ///
+    /// `directory` is the parsed graph Image; a graph Image's own parts are
+    /// the schema, so the factory validates them rather than a name.
+    fn graph_layout(&self, _directory: &crate::image::Directory<'_>) -> Result<Layout> {
+        Err(Error::Invalid)
+    }
+    /// Construct the graph model in the same charged metadata frame.
+    ///
+    /// # Safety
+    /// `storage` is exclusive, aligned to `graph_layout`, and remains pinned
+    /// with the Image bytes and mappings through every returned user.
+    unsafe fn bind_graph<'a>(
+        &self,
+        _directory: &crate::image::Directory<'a>,
+        _storage: &'a mut [u8],
+    ) -> Result<&'a dyn Model<'a>> {
+        Err(Error::Invalid)
+    }
 }
 
 /// The model owns typed serializers and argument views. Resource owners retain
