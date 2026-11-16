@@ -943,12 +943,6 @@ impl Owner {
             }
         };
         let templates = core::slice::from_raw_parts_mut(ram.pointer(), ram.physical().bytes as usize);
-        let mut modules: [(u64, u64); 32] = [(0, 0); 32];
-        for (index, binding) in bindings.iter().enumerate().take(32) {
-            modules[index] = (binding.offset, binding.bytes);
-        }
-        let modules: &'static [(u64, u64)] =
-            core::slice::from_raw_parts(modules.as_ptr(), bindings.len().min(32));
         let bound: &'static [crate::image::KernelBinding<'static>] =
             core::slice::from_raw_parts(bindings.as_ptr(), count);
         let mut bank_offsets: [u64; 32] = [0; 32];
@@ -959,7 +953,6 @@ impl Owner {
             core::slice::from_raw_parts(bank_offsets.as_ptr(), banks.min(32) as usize);
         let registry = match crate::image::activation::graph_body::GraphRegistry::bind(
             input,
-            modules,
             bank_offsets,
             bound,
             mapped.mapping(),

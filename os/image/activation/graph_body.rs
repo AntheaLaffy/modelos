@@ -1032,7 +1032,6 @@ impl<'a> GraphRegistry<'a> {
     /// the entry array and each constant bank, and `windows` outlive it.
     pub unsafe fn bind(
         input: &'static [u8],
-        modules: &[(u64, u64)],
         bank_offsets: &[u64],
         bindings: &[crate::image::KernelBinding<'static>],
         program: &'static crate::gpu::page_tables::Mapping,
@@ -1040,7 +1039,7 @@ impl<'a> GraphRegistry<'a> {
         templates: &'static mut [u8],
     ) -> Result<Self> {
         use crate::image::modules::Entry;
-        if bindings.is_empty() || modules.is_empty() {
+        if bindings.is_empty() || bank_offsets.is_empty() {
             return Err(Error::Invalid);
         }
         let count = bindings.len();
@@ -1058,8 +1057,11 @@ impl<'a> GraphRegistry<'a> {
             // its ELF body is. `bank_at` is where that module's code sits in
             // the program arena, which is what the template VA must name:
             // the plan loaded the banks in order, one bank size apart.
-            let (file_at, bytes) = *modules.get(binding.bank as usize).ok_or(Error::Invalid)?;
-            let at = file_at;
+            // The binding carries the module's own file offset and length:
+            // the model computed them from its prompt, which is the only
+            // place that knows the container's indexing.
+            let at = binding.offset;
+            let bytes = binding.bytes;
             let bank_at = *bank_offsets.get(binding.bank as usize).ok_or(Error::Invalid)?;
             let start = usize::try_from(at).map_err(|_| Error::Invalid)?;
             let len = usize::try_from(bytes).map_err(|_| Error::Invalid)?;
