@@ -236,7 +236,8 @@ def run(vm, job, config, deadline):
     def client(index):
         directory = job/'native-requests'/('request-%04d' % index)
         directory.mkdir(parents=True)
-        selected = dict(config, case=cases[index], observe_owner=False)
+        selected = dict(config, case=cases[index], cases=[cases[index]], request_count=1,
+                        cohort_index=index, cohort_size=count, observe_owner=False)
         return _request(vm, directory, selected, deadline,
                         serial_job=job, barrier=barrier, progress=progress)
     try:

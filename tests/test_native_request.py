@@ -153,6 +153,9 @@ class RequestCohort(unittest.TestCase):
                 directory=job/'native-requests'/('request-%04d'%index)
                 self.assertEqual(json.loads((directory/'native-request-body.json').read_text())['input_ids'],cohort[index]['input_ids'])
                 self.assertTrue((directory/'native-request.json').exists())
+                saved_input=json.loads((directory/'native-request-inputs.json').read_text())
+                self.assertEqual(saved_input['request_count'],1)
+                self.assertEqual((saved_input['cohort_index'],saved_input['cohort_size']),(index,count))
                 self.assertEqual(row['case_id'],cohort[index]['case_id'])
                 self.assertIn('original guest',row['serial_tail'])
             return result,state
