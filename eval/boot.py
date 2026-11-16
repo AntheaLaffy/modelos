@@ -49,7 +49,7 @@ MODES = {
 # The same boot and resource table; this one continues with an original model
 # request instead of ending at control-plane readiness.
 MODES['native-request'] = dict(MODES['gpu-bootstrap'], native_request=True,
-    boundary='Actual0.6B original128/128 HTTP request and exact reference IDs/text; no performance or8B/Flash claim',
+    boundary='One original case HTTP model request; completion is functional evidence, reference IDs/text are report-only; no performance claim',
     requires=MODES['gpu-bootstrap']['requires']+('ROLE_NATIVE_TEXT ready binding=', 'ROLE_NATIVE_ROUNDS work_data_ready'))
 
 # Same guest, reader and request client, with a real placement round trip.
