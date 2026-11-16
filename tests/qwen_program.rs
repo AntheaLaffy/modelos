@@ -687,6 +687,9 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     let recipe=selected.execution_layout(registry).unwrap();
     assert!(recipe.frame().align()<=core::mem::align_of::<u64>());
     let mut argument_words=vec![0u64;recipe.frame().size().div_ceil(8)];
+    if automatic { println!("paged Image requirements CPU: scratch{}B/argument{}B/descriptor{}B/push{}words/KV{}B/page{}tokens/{}cacheblocks; no GPU execution",
+        recipe.workspace_bytes(),recipe.frame().size(),recipe.staging().descriptors,
+        recipe.staging().push_words,state.kv_bytes,state.page_tokens,cache_blocks); }
     let binding=if automatic {
         let arguments=unsafe{recipe.initialize(&selected,
             std::slice::from_raw_parts_mut(argument_words.as_mut_ptr().cast(),recipe.frame().size()),
@@ -747,7 +750,7 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
         .all(|&value| value == 0xa5a5a5a5a5a5a5a5));
     owner.retire(layer_map);
     owner.retire(missing_map);
-    println!("actual8B owner input {shape:?}: wire{}B/fullframe{}B, original paged serializer + charged CPU layers, rejected{}; CPU only",paged_layout.wire.bytes,paged_layout.bytes,if reject{2}else{0});
+    println!("actual8B owner input {shape:?}: capacity_wire{}B/fullframe{}B, original paged serializer + charged CPU layers, rejected{}; CPU only",paged_layout.wire.bytes,paged_layout.bytes,if reject{2}else{0});
     drop(metadata);
     drop(kv_source);
     assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
