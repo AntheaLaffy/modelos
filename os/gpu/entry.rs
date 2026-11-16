@@ -21,6 +21,38 @@ pub struct Prepared {
     pub parameter_bytes: u32,
     pub constants: [ConstantBank; 8],
 }
+/// The same descriptor over a module bound **in place**, where every
+/// address is the module's own file offset rather than its loaded-image
+/// layout. Both are the same numbers for a module that was uploaded; they
+/// differ wherever a section's alignment moved it (`Cubin::file_offset`).
+fn describe_in_place(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
+    let constant0_bytes = k.constant(0)?.size.max(k.parameter_base as usize + k.parameter_bytes as usize);
+    let mut constants = [ConstantBank::default(); 8];
+    constants[0] = ConstantBank {
+        address: constant_va,
+        bytes: u32::try_from(constant0_bytes).map_err(|_| Error::Bounds)?,
+    };
+    for (i, b) in constants.iter_mut().enumerate().skip(1) {
+        match k.constant(i) {
+            Ok(section) => {
+                *b = ConstantBank {
+                    address: program_va
+                        .checked_add(c.file_offset(section)? as u64)
+                        .ok_or(Error::Bounds)?,
+                    bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
+                }
+            }
+            Err(Error::Missing) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let mut prepared = describe(c, k, program_va, constant_va)?;
+    prepared.program = program_va
+        .checked_add(k.program_file_offset()? as u64)
+        .ok_or(Error::Bounds)?;
+    prepared.constants = constants;
+    Ok(prepared)
+}
 fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
     let constant0_bytes = k.constant(0)?.size.max(k.parameter_base as usize + k.parameter_bytes as usize);
     let mut constants = [ConstantBank::default(); 8];
@@ -162,6 +194,20 @@ pub fn requirements(c: Cubin<'_>, name: &str) -> Result<Prepared> {
 /// Build an immutable zero-parameter entry template in unpublished staging.
 pub fn template(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
     bank: &mut [u8], windows: &DriverWindows) -> Result<Prepared> {
+    assemble(c, name, program_va, constant_va, bank, windows, describe)
+}
+/// The same template over a module bound where it lies, with no upload.
+///
+/// A graph Image's arena holds the module's own file bytes, so every
+/// address the descriptor carries is a file offset; an uploaded module's
+/// addresses are its laid-out image's. `template` is the uploaded case.
+pub fn template_in_place(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
+    bank: &mut [u8], windows: &DriverWindows) -> Result<Prepared> {
+    assemble(c, name, program_va, constant_va, bank, windows, describe_in_place)
+}
+fn assemble(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
+    bank: &mut [u8], windows: &DriverWindows,
+    describe: fn(Cubin<'_>, Kernel<'_>, u64, u64) -> Result<Prepared>) -> Result<Prepared> {
     program_range(c, program_va)?;
     let k = c.kernel(name)?;
     let prepared = describe(c, k, program_va, constant_va).inspect_err(|_| {

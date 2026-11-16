@@ -60,6 +60,43 @@ impl<'a> KernelBinding<'a> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Self> {
+        Self::at_offset_described(
+            module, name, code, offset, template, template_va, windows,
+            entry::template,
+        )
+    }
+    /// As for `at_offset`, over a module bound where it lies: the arena
+    /// holds the module's own file bytes, so the descriptor carries file
+    /// offsets rather than a loaded image's layout.
+    ///
+    /// # Safety
+    /// As for `at_offset`.
+    pub unsafe fn at_offset_in_place(
+        module: &'a [u8],
+        name: &'a str,
+        code: &'a Mapping,
+        offset: u64,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+    ) -> Result<Self> {
+        Self::at_offset_described(
+            module, name, code, offset, template, template_va, windows,
+            entry::template_in_place,
+        )
+    }
+    pub(crate) unsafe fn at_offset_described(
+        module: &'a [u8],
+        name: &'a str,
+        code: &'a Mapping,
+        offset: u64,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+        describe: fn(
+            crate::gpu::Cubin<'_>, &str, u64, u64, &mut [u8], &DriverWindows,
+        ) -> Result<entry::Prepared>,
+    ) -> Result<Self> {
         let cubin = Cubin::parse(module)?;
         let end = offset
             .checked_add(cubin.image_bytes()? as u64)
@@ -71,7 +108,7 @@ impl<'a> KernelBinding<'a> {
             .virtual_address()
             .checked_add(offset)
             .ok_or(Error::Bounds)?;
-        let resources = entry::template(cubin, name, base, template_va, template, windows)?;
+        let resources = describe(cubin, name, base, template_va, template, windows)?;
         let template = &template[..resources.constant0_bytes];
         Ok(Self {
             _module: module,

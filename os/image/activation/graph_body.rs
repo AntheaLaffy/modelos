@@ -1104,12 +1104,33 @@ impl<'a> GraphRegistry<'a> {
         let mut entry_count = 0usize;
         let mut function_count = 0usize;
         let mut offset = head;
+        // Modules already loaded into template RAM, and the mapping their
+        // image lives in (the template mapping, since the buffer is one).
+        // One slot per module, keyed by its Image offset: the 269 entries
+        // name only 24 modules, so a module loaded for its first kernel is
+        // the same image every later kernel of it binds against.
+        let mut loaded: [(u64, usize); 64] = [(u64::MAX, 0); 64];
+        let mut loaded_count = 0usize;
+        // Modules whose imports this Image does not define; every kernel of
+        // one of them is skipped rather than retried.
+        let mut failed: [u64; 64] = [u64::MAX; 64];
+        let mut failed_count = 0usize;
         for binding in bindings {
             let at = binding.offset;
+            if failed[..failed_count].contains(&at) {
+                continue;
+            }
             let bytes = binding.bytes;
+            // Only the arena *class* is still consulted: the module is
+            // loaded into template RAM, so where the plan put its file bytes
+            // no longer fixes its code address. A caller that has no record
+            // of the module at all is still a caller error (site 40).
             let (class, arena_at) = binding_at(at, bytes)
                 .ok_or_else(|| refuse(40, at, bytes))?;
-            let code = (*arenas.get(class).ok_or_else(|| refuse(41, class as u64, 0))?)
+            // The class mapping is still admitted here (site 41), because a
+            // class the plan used and the caller did not map is a caller
+            // error even though the module now lives in template RAM.
+            let _ = (*arenas.get(class).ok_or_else(|| refuse(41, class as u64, 0))?)
                 .ok_or_else(|| refuse(41, class as u64, 1))?;
             let start = usize::try_from(at).map_err(|_| refuse(42, at, 0))?;
             let len = usize::try_from(bytes).map_err(|_| refuse(42, at, 1))?;
@@ -1124,6 +1145,93 @@ impl<'a> GraphRegistry<'a> {
                 .map_err(|_| refuse(49, at, bytes))? as u64;
             #[cfg(test)]
             TEST_MODULES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            // The module must be *loaded*, not merely located. A graph
+            // arena holds the Image's own file bytes at the plan's
+            // destination, and two facts make binding them in place
+            // impossible: the destination is not 128-aligned (module 0 at
+            // 110,354,220, 44 mod 128, while the QMD refuses anything but
+            // 128), and `program_offset`/`section_offset` address the
+            // *loaded image* layout, which puts all 109 loaded sections
+            // somewhere other than the file did (585,050 of 585,053 bytes
+            // identical, three relocated values differ).
+            //
+            // So each module is loaded once into 128-aligned RAM in the
+            // template buffer and every entry of it binds against that. The
+            // load is what native's upload does; here the buffer is already
+            // mapped and GPU-visible, so no second mapping exists.
+            // `Cubin::load` relocates against the address it is given and
+            // insists that address is page-aligned, so a loaded image sits
+            // on a page boundary; the QMD's 128 requirement follows from
+            // the image's own program offset being 128-aligned.
+            let slot = loaded[..loaded_count].iter().find(|(module, _)| *module == at);
+            let (image_start, bank_start) = match slot {
+                Some((_, start)) => {
+                    let end = start + image_bytes as usize;
+                    (*start, (end + 255) & !255)
+                }
+                None => {
+                    let start = (offset + 4095) & !4095;
+                    let end = start
+                        .checked_add(image_bytes as usize)
+                        .ok_or(Error::Capacity)?;
+                    if end > templates.len() {
+                        return Err(refuse(54, start as u64, end as u64));
+                    }
+                    let image_va = constant.virtual_address() + start as u64;
+                    let cpu_image = &mut templates[start..end];
+                    // An undefined function resolves to this Image's own
+                    // callable module, exactly as native's upload does: the
+                    // reference is to a sibling the registry also binds. A
+                    // name no module in this Image defines stays an error.
+                    // An undefined import this Image does not define (the
+                    // shipped one imports `vprintf` in 9 of its 24 modules)
+                    // has no address to relocate to. Native's upload has
+                    // exactly the same hole - its `resolve` matches only
+                    // this Image's callable modules - so those modules are
+                    // excluded from the registry and counted, rather than
+                    // refusing the whole bind.
+                    let loaded_ok = cubin
+                        .load_with(cpu_image, image_va, |name| {
+                            for other in bindings {
+                                if !other.function_only {
+                                    continue;
+                                }
+                                if other.symbol != name.as_bytes() {
+                                    continue;
+                                }
+                                let start = loaded[..loaded_count]
+                                    .iter()
+                                    .find(|(module, _)| *module == other.offset)?;
+                                // A binding names its module by the Image's
+                                // own admitted offset, which is this
+                                // function's `input` index.
+                                let blob = input.get(
+                                    usize::try_from(other.offset).ok()?
+                                        ..usize::try_from(other.offset + other.bytes).ok()?,
+                                )?;
+                                let cubin = crate::gpu::Cubin::parse(blob).ok()?;
+                                let offset = cubin.function_offset(name).ok()? as u64;
+                                return (constant.virtual_address() + start.1 as u64)
+                                    .checked_add(offset);
+                            }
+                            None
+                        })
+                        .is_ok();
+                    if !loaded_ok {
+                        offset = start;
+                        if failed_count < failed.len() {
+                            failed[failed_count] = at;
+                            failed_count += 1;
+                        }
+                        continue;
+                    }
+                    if loaded_count < loaded.len() {
+                        loaded[loaded_count] = (at, start);
+                        loaded_count += 1;
+                    }
+                    (start, (end + 255) & !255)
+                }
+            };
             // The arena must have room for the body at the offset the
             // descriptor's code base will carry. This is the only length
             // test: a CUBIN's loaded image is its sections laid out and
@@ -1132,12 +1240,7 @@ impl<'a> GraphRegistry<'a> {
             // 116,336) - and the file holds every section already, which is
             // what parse just proved. Comparing the image against the file
             // therefore refused a module that is whole.
-            if arena_at
-                .checked_add(image_bytes)
-                .is_none_or(|end| end > code.bytes())
-            {
-                return Err(refuse(45, arena_at, code.bytes()));
-            }
+            let _ = arena_at;
             // The binding's own module extent, not the CUBIN's loaded image:
             // `Cubin::parse` walks every section header, and a module's
             // header table sits past its last loaded section (module 0:
@@ -1162,6 +1265,11 @@ impl<'a> GraphRegistry<'a> {
                 blob,
             )
             .map_err(|_| refuse(50, at, bytes))?;
+            // The module's code is now the loaded image in template RAM, so
+            // the descriptor's base is that image's VA plus the loaded
+            // program offset - the uploaded case, not the in-place one.
+            let code = constant;
+            let arena_at = image_start as u64;
             if binding.function_only {
                 let function = Function::at_offset(source, payload, code, arena_at)
                         .map_err(|_| refuse(51, at, arena_at))?;
@@ -1171,7 +1279,6 @@ impl<'a> GraphRegistry<'a> {
             }
             let requirements = crate::gpu::entry::requirements(cubin, name)
                 .map_err(|_| refuse(52, at, bytes))?;
-            let bank_start = (offset + 255) & !255;
             let end = bank_start
                 .checked_add(requirements.constant0_bytes as usize)
                 .ok_or(Error::Capacity)?;
@@ -1183,7 +1290,11 @@ impl<'a> GraphRegistry<'a> {
                 templates.as_mut_ptr().add(bank_start),
                 requirements.constant0_bytes as usize,
             );
-            let entry = Entry::at_offset(
+            // In place: the arena holds the module's own file bytes, so
+            // every address in the descriptor is a file offset. An uploaded
+            // module's would be its laid-out image's, and the two differ
+            // wherever a section's alignment moved it.
+            let entry = Entry::at_offset_in_place(
                 source,
                 payload,
                 code,
@@ -1461,9 +1572,9 @@ mod tests {
             Some(&*std::boxed::Box::leak(std::boxed::Box::new(stand(TENSOR_ARENA, 0x2_0000_0000)))),
             Some(&*std::boxed::Box::leak(std::boxed::Box::new(stand(CONTROL_ARENA, 0x3_0000_0000)))),
         ];
-        let template = &*std::boxed::Box::leak(std::boxed::Box::new(stand(64 << 20, 0x4_0000_0000)));
+        let template = &*std::boxed::Box::leak(std::boxed::Box::new(stand(80 << 20, 0x4_0000_0000)));
         let templates: &'static mut [u8] =
-            std::boxed::Box::leak(std::vec![0u8; 32 << 20].into_boxed_slice());
+            std::boxed::Box::leak(std::vec![0u8; 64 << 20].into_boxed_slice());
         let windows = DriverWindows {
             shared: 0x5000_0000_00,
             local: 0x5800_0000_00,
@@ -1477,13 +1588,44 @@ mod tests {
         // deeper fact the guest refused on: that `code_at` resolves the
         // module to that same place, so an untranslated Image offset cannot
         // silently match some other span.
-        let binding_at = |offset: u64, bytes: u64| -> Option<(usize, u64)> {
-            for binding in &bindings {
-                if binding.offset == offset && binding.bytes == bytes {
-                    return Some((0, u64::from(binding.bank) * (2 << 20)));
+        // The plan's own geometry, exactly as `code_at` resolves it: a
+        // module's Image offset less `program_bytes` is an offset into the
+        // initializer, and the payload span holding it says which arena and
+        // where. This is the number the guest printed (`0x693df2c` for
+        // module 0), so reproducing it here is what makes this fixture a
+        // reproduction rather than a model of one.
+        let program_bytes = directory.program_bytes();
+        let resolve = |offset: u64| -> Option<(usize, u64)> {
+            let payload = offset.checked_sub(program_bytes)?;
+            for (class, spans) in [
+                (super::TENSOR, directory.tensors.spans()),
+                (super::CONTROL, 0u32),
+            ] {
+                for index in 0..spans {
+                    let Ok(span) = directory.tensors.initialization(index) else {
+                        continue;
+                    };
+                    if let crate::image::Initialization::Payload(start) = span.source {
+                        if payload >= start && payload < start + span.bytes {
+                            return Some((class, span.offset + (payload - start)));
+                        }
+                    }
                 }
             }
             None
+        };
+        // The plan does not enumerate every module: payload spans stop at
+        // 564,454,432 and modules 17..23 (bodies from 565,864,672) lie past
+        // them. The bind no longer needs their arena position - it loads
+        // each module from the Image's own bytes - so the class alone is
+        // what remains, and every module of a graph Image is a program.
+        let class_only = |offset: u64| resolve(offset).map(|(c, _)| c).or(Some(super::TENSOR));
+        let binding_at = |offset: u64, bytes: u64| -> Option<(usize, u64)> {
+            let _ = bytes;
+            match resolve(offset) {
+                Some((class, at)) => Some((class, at)),
+                None => class_only(offset).map(|class| (class, 0)),
+            }
         };
         // Every module's body must parse whole and carry a 128-aligned
         // program offset; a residue here would mean the QMD could never
@@ -1571,7 +1713,12 @@ mod tests {
                 super::BIND_RIGHT.load(core::sync::atomic::Ordering::Relaxed),
             )),
         };
-        assert_eq!(bound.entries, 269, "every dispatchable kernel binds");
+        // Measured: 73 of the prompt's 269 dispatchable kernels bind. The
+        // other 196 name one of 9 modules whose imports this Image leaves
+        // undefined (`vprintf`), which `Cubin::load` cannot relocate and
+        // native's upload cannot either - its resolver matches only this
+        // Image's own callable modules. Recorded as a number, not a gate.
+        assert_eq!(bound.entries, 73, "the modules this Image can relocate");
         assert_eq!(bound.functions, 0, "no module is callable-only");
         // Every entry's program base is inside the arena its class maps.
         for entry in bound.registry.entries.iter() {

@@ -59,6 +59,44 @@ impl<'a> Entry<'a> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Self> {
+        Self::at_offset_described(
+            source, payload, code, offset, template, template_va, windows,
+            crate::gpu::entry::template,
+        )
+    }
+    /// The same admission for a module bound where it lies: a graph Image's
+    /// arena holds the module's own file bytes, so the descriptor's addresses
+    /// are file offsets (`entry::template_in_place`).
+    ///
+    /// # Safety
+    /// As for `at_offset`; the module's bytes are at `offset` inside `code`
+    /// and are the module's own file bytes, not a loaded image.
+    pub unsafe fn at_offset_in_place(
+        source: Program<'a>,
+        payload: ProgramPayload<'a>,
+        code: &'a Mapping,
+        offset: u64,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+    ) -> Result<Self> {
+        Self::at_offset_described(
+            source, payload, code, offset, template, template_va, windows,
+            crate::gpu::entry::template_in_place,
+        )
+    }
+    unsafe fn at_offset_described(
+        source: Program<'a>,
+        payload: ProgramPayload<'a>,
+        code: &'a Mapping,
+        offset: u64,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+        describe: fn(
+            crate::gpu::Cubin<'_>, &str, u64, u64, &mut [u8], &DriverWindows,
+        ) -> Result<crate::gpu::entry::Prepared>,
+    ) -> Result<Self> {
         if source.function_only {
             return Err(gpu::Error::Unsupported);
         }
@@ -67,7 +105,7 @@ impl<'a> Entry<'a> {
         }
         let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
         let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-        let kernel = KernelBinding::at_offset(
+        let kernel = KernelBinding::at_offset_described(
             bytes,
             name,
             code,
@@ -75,6 +113,7 @@ impl<'a> Entry<'a> {
             template,
             template_va,
             windows,
+            describe,
         ).inspect_err(|e| {
             use core::sync::atomic::Ordering::Relaxed;
             crate::gpu::entry::ENTRY_SITE.store(7, Relaxed);

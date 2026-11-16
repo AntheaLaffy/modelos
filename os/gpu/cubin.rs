@@ -235,6 +235,21 @@ impl<'a> Cubin<'a> {
     pub fn section_offset(self, index: usize) -> Result<usize> {
         SectionLayout::default().offset(self, index)
     }
+    /// Where this section's bytes actually are in the module blob.
+    ///
+    /// `section_offset` is the *loaded image* layout: it re-aligns every
+    /// loaded section from zero, so a section lands somewhere other than
+    /// where the file put it (measured on the shipped Image's first module:
+    /// all 109 loaded sections move, while 585,050 of 585,053 bytes of
+    /// their content are identical - only the three relocated values
+    /// differ). A module bound **in place**, as a graph Image's arena holds
+    /// it, carries no loaded image at all, so every address in its
+    /// descriptor must be a file offset.
+    pub fn file_offset(self, section: Section<'_>) -> Result<usize> {
+        (section.data()?.as_ptr() as usize)
+            .checked_sub(self.blob.as_ptr() as usize)
+            .ok_or(Error::Invalid)
+    }
     fn symbol(self, table: Section<'a>, index: usize) -> Result<(&'a str, usize, u64)> {
         if table.kind != 2 || table.entry_size != 24 {
             return Err(Error::Invalid);
@@ -434,7 +449,7 @@ impl<'a> Cubin<'a> {
     ) -> Result<()> {
         let n = self.image_bytes()?;
         if out.len() < n || gpu_base & 4095 != 0 || gpu_base.checked_add(n as u64).is_none() {
-            return Err(Error::Bounds);
+                        return Err(Error::Bounds);
         }
         out[..n].fill(0);
         let mut layout = SectionLayout::default();
@@ -463,19 +478,19 @@ impl<'a> Cubin<'a> {
             }
             let table = self.section(r.link)?;
             let target_at = targets.offset(self, target.index)?;
-            for rel in r.data()?.chunks_exact(width) {
+                        for rel in r.data()?.chunks_exact(width) {
                 let offset = usizeat(rel, 0)?;
                 let info = u64at(rel, 8)?;
                 let kind = info as u32;
                 let (name, section, value) = self.symbol(table, (info >> 32) as usize)?;
                 let symbol = if section == 0 {
-                    resolve(name).ok_or(Error::Unsupported)?
+                                        resolve(name).ok_or(Error::Unsupported)?
                 } else if section == 0xfff1 {
                     value
                 } else {
                     let s = self.section(section)?;
                     if section == 0 || value > s.size as u64 {
-                        return Err(Error::Unsupported);
+                                                return Err(Error::Unsupported);
                     }
                     gpu_base
                         .checked_add(symbols.offset(self, section)? as u64)
@@ -490,7 +505,7 @@ impl<'a> Cubin<'a> {
                     let addend = if r.kind == 4 { u64at(rel, 16)? } else { 0 };
                     let a = symbol.wrapping_add(addend);
                     if a & 0xff != 0 || a >= 1 << 48 || offset + 16 > target.size {
-                        return Err(Error::Unsupported);
+                                                return Err(Error::Unsupported);
                     }
                     let at = target_at + offset;
                     let mut w = u128::from_le_bytes(out[at..at + 16].try_into().map_err(|_| Error::Bounds)?);
@@ -501,7 +516,9 @@ impl<'a> Cubin<'a> {
                 let (delta, size) = match kind {
                     2 => (0, 8),
                     0x38 | 0x39 => (4, 4),
-                    _ => return Err(Error::Unsupported),
+                    _ => {
+                                                return Err(Error::Unsupported);
+                    }
                 };
                 if offset.checked_add(delta + size).ok_or(Error::Bounds)? > target.size {
                     return Err(Error::Bounds);
@@ -570,6 +587,14 @@ impl<'a> Kernel<'a> {
     pub fn program_offset(self) -> Result<usize> {
         self.cubin
             .section_offset(self.text.index)?
+            .checked_add(self.entry_offset)
+            .ok_or(Error::Bounds)
+    }
+    /// The same program address over the module's bytes in place, for a
+    /// module a caller binds without an upload. See `Cubin::file_offset`.
+    pub fn program_file_offset(self) -> Result<usize> {
+        self.cubin
+            .file_offset(self.text)?
             .checked_add(self.entry_offset)
             .ok_or(Error::Bounds)
     }
