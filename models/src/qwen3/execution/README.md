@@ -44,3 +44,11 @@ The actual-Image CPU owner fixture also covers 128 unequal short prompts and
 capacity calculation, validates one full-cohort publication and final release,
 and emulates math/MMU/fence values. Physical request-file checks separately
 record actual completed shapes; no qualified reference is invented for them.
+
+The `actual_image_06b_http128_waits_for_the_original_kv_pool` CPU fixture
+uses the Image's initial physical token capacity rather than allocating its
+whole cohort demand. It submits the Image's full HTTP cohort, retains refused
+wires and lets real owner/compiler/Memory releases admit later waves. For
+128-token prompts and 128-token budgets it completes 128 Requests / 16384
+output events, with emulated device math, release words and MMU. This proves
+backpressure and reservation reuse, not physical KV expansion or GPU B128.

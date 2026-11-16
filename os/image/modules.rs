@@ -36,6 +36,29 @@ impl<'a> Entry<'a> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Self> {
+        unsafe {
+            Self::at_offset(source, payload, code, 0, template, template_va, windows)
+        }
+    }
+    /// The same admission for a module that begins at `offset` inside `code`.
+    ///
+    /// A graph Image maps one class of banks in one object, so a module is at
+    /// an offset inside that mapping and the descriptor's code base must
+    /// include it. A native Image maps one module per object and passes 0.
+    ///
+    /// # Safety
+    /// As for `after_module_upload`; the module additionally begins at
+    /// `offset` inside the mapped object.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn at_offset(
+        source: Program<'a>,
+        payload: ProgramPayload<'a>,
+        code: &'a Mapping,
+        offset: u64,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+    ) -> Result<Self> {
         if source.function_only {
             return Err(gpu::Error::Unsupported);
         }
@@ -44,8 +67,15 @@ impl<'a> Entry<'a> {
         }
         let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
         let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-        let kernel =
-            KernelBinding::after_module_upload(bytes, name, code, template, template_va, windows)?;
+        let kernel = KernelBinding::at_offset(
+            bytes,
+            name,
+            code,
+            offset,
+            template,
+            template_va,
+            windows,
+        )?;
         Ok(Self { source, kernel })
     }
     /// Exact source record from the selected Image.
@@ -81,6 +111,19 @@ impl<'a> Function<'a> {
         source: Program<'a>,
         payload: ProgramPayload<'a>,
         code: &'a Mapping,
+    ) -> Result<Self> {
+        unsafe { Self::at_offset(source, payload, code, 0) }
+    }
+    /// The same admission for a module that begins at `offset` inside `code`.
+    ///
+    /// # Safety
+    /// As for `after_module_upload`; the module additionally begins at
+    /// `offset` inside the mapped object.
+    pub unsafe fn at_offset(
+        source: Program<'a>,
+        payload: ProgramPayload<'a>,
+        code: &'a Mapping,
+        offset: u64,
     ) -> Result<Self> {
         if !source.function_only {
             return Err(gpu::Error::Unsupported);

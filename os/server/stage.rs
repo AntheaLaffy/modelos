@@ -456,7 +456,9 @@ pub fn serve(
     moved != 0
 }
 
-/// Admit every `/generate` whose whole body has arrived.
+/// Admit every complete `/generate`, including retained encoded waiters.
+/// A capacity refusal keeps its disjoint input span until the same owner can
+/// reserve backing. Retrying admission sends no HTTP bytes and opens no text ID.
 ///
 /// Split from the transport so the lib build tests the same admission the
 /// kernel runs. A route other than `/generate` completes without a body being
@@ -464,7 +466,7 @@ pub fn serve(
 /// where it is rather than losing its body.
 pub fn admit_ready(
     connections: &mut [Connection],
-    input: &[u8],
+    input: &mut [u8],
     requests: &mut [crate::server::body::Request<'static>],
     words: &mut [u32],
     handles: &mut [crate::Handle],
@@ -509,7 +511,7 @@ pub fn admit_ready(
             session,
             now,
             &mut connections[index],
-            &input[range],
+            &mut input[range],
             requests,
             words,
             handles,

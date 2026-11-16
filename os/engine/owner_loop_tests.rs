@@ -396,7 +396,7 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     let mut words = [0u32; crate::server::http::BODY_BYTES / 4];
     let mut handles = [Handle { slot: 0, generation: 0 }; 2];
     let (admitted, refused) = crate::server::serve::admit_body(
-        (19, &mut instance), 5, 10, &mut connections[0], &input, &mut requests, &mut words, &mut handles,
+        (19, &mut instance), 5, 10, &mut connections[0], &mut input, &mut requests, &mut words, &mut handles,
     )
     .unwrap();
     assert_eq!((admitted, refused), (1, 0), "the body's one Request was admitted");

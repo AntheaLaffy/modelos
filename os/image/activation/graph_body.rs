@@ -752,6 +752,14 @@ impl GraphBody {
             arena.bytes,
         ))
     }
+    /// One class arena's **actual** extent, which is the RAM object's own
+    /// length. `Space::map` refuses when the reservation's range and the
+    /// object disagree, and an object may hold more than the plan asked for,
+    /// so a caller maps this number rather than the plan's high water mark.
+    pub fn arena_bytes(&self, class: usize) -> Option<u64> {
+        let arena = self.arenas.get(class)?;
+        Some(arena.buffer.as_ref()?.physical().bytes)
+    }
     /// The program class's arena object and extent, which every program
     /// bank lives in at its plan destination. A graph Image's banks ARE its
     /// modules, so this is what a registry maps.
@@ -1060,6 +1068,11 @@ impl<'a> GraphRegistry<'a> {
         if bindings.is_empty() {
             return Err(Error::Invalid);
         }
+        // Every refusal below names its own comparison, so a boot that says
+        // `code=` says which one failed rather than a bare class. 40 no body
+        // range, 41 no mapping for that class, 42 payload outside the Image,
+        // 43 not a CUBIN, 44 the CUBIN does not fit its bank, 45 no room at
+        // the offset the descriptor will carry, 46 template RAM too small.
         let count = bindings.len();
         // The entry and function arrays live at the head of the caller's
         // template RAM, so no second allocator exists; constant banks follow.
@@ -1067,7 +1080,7 @@ impl<'a> GraphRegistry<'a> {
         let function_stride = (size_of::<Function<'static>>() + 15) & !15;
         let head = (entry_stride * count + function_stride * count + 15) & !15;
         if templates.len() < head {
-            return Err(Error::Capacity);
+            return Err(refuse(46, head as u64, templates.len() as u64));
         }
         let entries: *mut Entry<'static> = templates.as_mut_ptr().cast();
         let functions: *mut Function<'static> =
@@ -1078,24 +1091,28 @@ impl<'a> GraphRegistry<'a> {
         for binding in bindings {
             let at = binding.offset;
             let bytes = binding.bytes;
-            let (class, arena_at) = binding_at(at, bytes).ok_or(Error::Invalid)?;
-            let code = (*arenas.get(class).ok_or(Error::Invalid)?).ok_or(Error::State)?;
-            let start = usize::try_from(at).map_err(|_| Error::Invalid)?;
-            let len = usize::try_from(bytes).map_err(|_| Error::Invalid)?;
+            let (class, arena_at) = binding_at(at, bytes)
+                .ok_or_else(|| refuse(40, at, bytes))?;
+            let code = (*arenas.get(class).ok_or_else(|| refuse(41, class as u64, 0))?)
+                .ok_or_else(|| refuse(41, class as u64, 1))?;
+            let start = usize::try_from(at).map_err(|_| refuse(42, at, 0))?;
+            let len = usize::try_from(bytes).map_err(|_| refuse(42, at, 1))?;
             let blob = input
-                .get(start..start.checked_add(len).ok_or(Error::Invalid)?)
-                .ok_or(Error::Invalid)?;
-            let cubin = crate::gpu::Cubin::parse(blob).map_err(|_| Error::Invalid)?;
+                .get(start..start.checked_add(len).ok_or_else(|| refuse(42, at, 2))?)
+                .ok_or_else(|| refuse(42, at, 3))?;
+            let cubin = crate::gpu::Cubin::parse(blob).map_err(|_| refuse(43, at, bytes))?;
             let name = core::str::from_utf8(binding.symbol).map_err(|_| Error::Invalid)?;
             let image_bytes = cubin.image_bytes().map_err(|_| Error::Invalid)? as u64;
             // The body must fit its own module, and the arena must have room
-            // for it at the base the descriptor will carry.
-            if image_bytes > bytes
-                || arena_at
-                    .checked_add(image_bytes)
-                    .is_none_or(|end| end > code.bytes())
+            // for it at the offset the descriptor's code base will carry.
+            if image_bytes > bytes {
+                return Err(refuse(44, image_bytes, bytes));
+            }
+            if arena_at
+                .checked_add(image_bytes)
+                .is_none_or(|end| end > code.bytes())
             {
-                return Err(Error::Capacity);
+                return Err(refuse(45, arena_at, code.bytes()));
             }
             let source = crate::image::Program {
                 role: binding.symbol,
@@ -1116,8 +1133,7 @@ impl<'a> GraphRegistry<'a> {
             )
             .map_err(|_| Error::Invalid)?;
             if binding.function_only {
-                let function =
-                    Function::after_module_upload(source, payload, code)
+                let function = Function::at_offset(source, payload, code, arena_at)
                         .map_err(|_| Error::Invalid)?;
                 functions.add(function_count).write(function);
                 function_count += 1;
@@ -1130,17 +1146,18 @@ impl<'a> GraphRegistry<'a> {
                 .checked_add(requirements.constant0_bytes as usize)
                 .ok_or(Error::Capacity)?;
             if end > templates.len() {
-                return Err(Error::Capacity);
+                return Err(refuse(46, end as u64, templates.len() as u64));
             }
             offset = end;
             let cpu = core::slice::from_raw_parts_mut(
                 templates.as_mut_ptr().add(bank_start),
                 requirements.constant0_bytes as usize,
             );
-            let entry = Entry::after_module_upload(
+            let entry = Entry::at_offset(
                 source,
                 payload,
                 code,
+                arena_at,
                 cpu,
                 constant.virtual_address() + bank_start as u64,
                 windows,
@@ -1187,6 +1204,20 @@ fn post_or_refuse(
         Error::State
     })
 }
+/// A bind refusal that carries the two numbers the comparison used, so a boot
+/// line names the check rather than a class.
+fn refuse(site: u64, left: u64, right: u64) -> Error {
+    use core::sync::atomic::{AtomicU64, Ordering};
+    BIND_SITE.store(site, Ordering::Relaxed);
+    BIND_LEFT.store(left, Ordering::Relaxed);
+    BIND_RIGHT.store(right, Ordering::Relaxed);
+    Error::Invalid
+}
+/// The last bind refusal's own numbers: which comparison, and its operands.
+pub static BIND_SITE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static BIND_LEFT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static BIND_RIGHT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
 /// Where a file range ended up, from the plan's own drained reads: the class
 /// arena index and the offset inside that arena.
 ///

@@ -79,23 +79,53 @@ pub fn read(
 /// the header and may include pipelined bytes; neither changes Content-Length.
 /// The same boundary gates the stage and selects the decoder's exact slice.
 pub fn body_range(connection:&Connection)->Option<core::ops::Range<usize>> {
-    if !connection.used || connection.phase!=Phase::Body || connection.length==0 {return None;}
-    let end=connection.length.checked_add(connection.body)?;
+    if !connection.used || !matches!(connection.phase,Phase::Body|Phase::Adopt) || connection.length==0 {return None;}
+    let bytes=if connection.phase==Phase::Adopt{connection.wire}else{connection.body};
+    let end=connection.length.checked_add(bytes)?;
     (end<=connection.have).then_some(connection.length..end)
+}
+
+/// Encode at most once into this connection's already charged input span.
+/// A waiting adopter restores that wire into shared scratch without repeating
+/// JSON/tokenizer work or adopting another text slot.
+fn retain_wire(
+    connection:&mut Connection,input:&mut[u8],words:&mut[u32],
+    encode:impl FnOnce(&[u8],&mut[u32])->Result<(usize,u32)>,
+)->Result<usize>{
+    if connection.phase==Phase::Body {
+        let range=body_range(connection).ok_or(Error::State)?;
+        let capacity=input.len().checked_sub(range.start).ok_or(Error::Invalid)?/4;
+        let capacity=capacity.min(words.len());
+        let(count,id)=encode(input.get(range).ok_or(Error::Invalid)?,&mut words[..capacity])?;
+        connection.text_id=id;
+        let bytes=count.checked_mul(4).filter(|_|count<=capacity).ok_or(Error::Capacity)?;
+        let end=connection.length.checked_add(bytes).ok_or(Error::Capacity)?;
+        for(at,word)in words[..count].iter().enumerate(){
+            input[connection.length+at*4..connection.length+at*4+4].copy_from_slice(&word.to_le_bytes());
+        }
+        connection.wire=bytes;
+        connection.have=connection.have.max(end);
+        connection.phase=Phase::Adopt;
+    }
+    if connection.phase!=Phase::Adopt{return Err(Error::State);}
+    let range=body_range(connection).ok_or(Error::State)?;
+    body::align(input.get(range).ok_or(Error::Invalid)?,words)
 }
 
 /// Decode and admit a connection whose whole body has arrived.
 ///
 /// Returns `(admitted, refused)` and leaves the connection in `Stream` when
 /// anything was admitted. `owner` pairs the resolved registry identity with
-/// the Instance receiving this admission. An empty body and a body the Instance
-/// refuses both restart the connection rather than losing it.
+/// the Instance receiving this admission. Capacity refusal with no admission
+/// retains the encoded wire and decoder slot in `Adopt`; the same POST resumes
+/// when backing or an owner slot is released. An empty body restarts. The
+/// existing multi-row primitive still reports its admitted prefix explicitly.
 pub fn admit_body<E>(
     owner: (u64, &mut Instance<E>),
     session: u64,
     now: u64,
     connection: &mut Connection,
-    input: &[u8],
+    input: &mut [u8],
     scratch: &mut [Request<'static>],
     scratch_words: &mut [u32],
     handles: &mut [Handle],
@@ -104,42 +134,28 @@ where
     E: Engine,
 {
     let (identity, instance) = owner;
-    if connection.phase != Phase::Body {
-        return Err(Error::State);
-    }
-    // The head's own bytes precede the body in the input buffer. `body` is
-    // a whole number of words but its offset is not, and `body::words` reads
-    // the buffer as words, so the body is re-based into the aligned scratch
-    // the caller already has rather than copied into a new allocation.
-    let range=body_range(connection).ok_or(Error::State)?;
-    let slice=input.get(range).ok_or(Error::Invalid)?;
-    // The decoded Requests borrow the body for this call only, so the
-    // caller's storage keeps its own lifetime: only the batch bound and the
-    // handles leave here.
-    #[cfg(feature = "kernel")]
-    let mut text_id = 0;
-    let admission = (|| -> Result<(usize, bool, usize)> {
+    if !matches!(connection.phase,Phase::Body|Phase::Adopt){return Err(Error::State);}
+    connection.instance=identity;
+    let admission = (|| -> Result<(usize, Option<(usize,Error)>, usize)> {
         let mut storage: [Request<'_>; 128] = [Request {
-            id: 0,
-            tokens: 0,
-            budget: 0,
-            prompt: &[],
+            id: 0,tokens: 0,budget: 0,prompt: &[],
         }; 128];
-        let batch = scratch.len().min(storage.len());
-        // The body starts after a variable-length head, so it is not
-        // word-aligned; `align` copies it into the caller's words.
-        #[cfg(feature = "kernel")]
-        let count_words = if slice.iter().copied().find(|b|!b.is_ascii_whitespace()) == Some(b'{') {
-            // Prepare/adopt the original text component's wire BEFORE Core
-            // validates and owns the prompt. No second JSON/tokenizer codec.
-            let binding = usize::try_from(instance.image().identity().layout).map_err(|_|Error::Invalid)?;
-            text_id = crate::server::text_binding::open(slice,scratch_words,binding)?;
-            let bytes = 16usize.checked_add(scratch_words[2] as usize).ok_or(Error::Capacity)?;
-            if bytes%4!=0 || bytes/4>scratch_words.len() {return Err(Error::Invalid);}
-            bytes/4
-        } else {body::align(slice,scratch_words)?};
-        #[cfg(not(feature = "kernel"))]
-        let count_words = body::align(slice, scratch_words)?;
+        let batch=scratch.len().min(storage.len());
+        let count_words=retain_wire(connection,input,scratch_words,|slice,words|{
+            #[cfg(feature="kernel")]
+            if slice.iter().copied().find(|b|!b.is_ascii_whitespace())==Some(b'{'){
+                // Do not parse JSON again while the text Model has no ID credit.
+                if crate::server::text_binding::available()==0{return Err(Error::Capacity);}
+                let binding=usize::try_from(instance.image().identity().layout).map_err(|_|Error::Invalid)?;
+                let id=crate::server::text_binding::open(slice,words,binding)?;
+                let bytes=16usize.checked_add(words[2]as usize).ok_or(Error::Capacity)?;
+                if bytes%4!=0 || bytes/4>words.len(){
+                    crate::server::text_binding::drop(id);return Err(Error::Invalid);
+                }
+                return Ok((bytes/4,id));
+            }
+            Ok((body::align(slice,words)?,0))
+        })?;
         let decoded = body::decode_words(
             &scratch_words[..count_words],
             unsafe {core::slice::from_raw_parts(scratch_words.as_ptr().cast::<u8>(),count_words*4)},
@@ -148,27 +164,30 @@ where
         )?;
         let (admitted, refused) =
             super::admit::admit(instance, session, now, decoded.requests, handles)?;
-        Ok((admitted, refused.is_some(), decoded.requests.len()))
+        Ok((admitted, refused, decoded.requests.len()))
     })();
-    #[cfg(feature = "kernel")]
-    if admission.is_err() && text_id!=0 {crate::server::text_binding::drop(text_id);}
-    let (admitted,refused,count)=admission?;
-    connection.count = count as u32;
-    connection.live = admitted as u32;
-    if admitted == 0 {
-        #[cfg(feature = "kernel")]
-        if text_id!=0 {crate::server::text_binding::drop(text_id);}
-        connection.restart();
-        return Ok((0, usize::from(refused)));
+    #[cfg(feature="kernel")]
+    if admission.is_err() && connection.phase!=Phase::Adopt && connection.text_id!=0 {
+        crate::server::text_binding::drop(connection.text_id);connection.text_id=0;
     }
-    // The original decoder ID was adopted with the very wire Core admitted.
-    #[cfg(feature = "kernel")]
-    { connection.text_id = text_id; }
+    let(admitted,refused,count)=admission?;
+    connection.count=count as u32;
+    connection.live=admitted as u32;
+    if admitted==0 {
+        if count==0 {
+            #[cfg(feature="kernel")]
+            if connection.text_id!=0 {crate::server::text_binding::drop(connection.text_id);}
+            connection.restart();
+        }
+        // All original head/body/wire/session state remains owned. No new
+        // bytes arrive in Adopt and no POST or text adoption is repeated.
+        return Ok((0,usize::from(refused.is_some())));
+    }
     // This is the resolved registry identity, not the Image key or the
     // route ordinal (which may be zero). Terminal release uses the same owner.
     connection.instance = identity;
     connection.phase = Phase::Stream;
-    Ok((admitted, usize::from(refused)))
+    Ok((admitted, usize::from(refused.is_some())))
 }
 
 /// Accept every connection the transport has, each with a fresh session.

@@ -35,18 +35,43 @@ impl<'a> KernelBinding<'a> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Self> {
+        unsafe {
+            Self::at_offset(module, name, code, 0, template, template_va, windows)
+        }
+    }
+    /// The same admission for a module that sits at `offset` inside `code`.
+    ///
+    /// A native Image maps a staging object that holds exactly one module, so
+    /// the code base is the mapping's own VA. A graph Image reads a whole
+    /// class of banks into one object and maps it once, so a module is at some
+    /// offset inside that mapping - and that offset is part of the address the
+    /// descriptor must carry.
+    ///
+    /// # Safety
+    /// As for `after_module_upload`; the module additionally begins at
+    /// `offset` inside the mapped object.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn at_offset(
+        module: &'a [u8],
+        name: &'a str,
+        code: &'a Mapping,
+        offset: u64,
+        template: &'a mut [u8],
+        template_va: u64,
+        windows: &DriverWindows,
+    ) -> Result<Self> {
         let cubin = Cubin::parse(module)?;
-        if cubin.image_bytes()? as u64 > code.bytes() {
+        let end = offset
+            .checked_add(cubin.image_bytes()? as u64)
+            .ok_or(Error::Bounds)?;
+        if end > code.bytes() {
             return Err(Error::Bounds);
         }
-        let resources = entry::template(
-            cubin,
-            name,
-            code.virtual_address(),
-            template_va,
-            template,
-            windows,
-        )?;
+        let base = code
+            .virtual_address()
+            .checked_add(offset)
+            .ok_or(Error::Bounds)?;
+        let resources = entry::template(cubin, name, base, template_va, template, windows)?;
         let template = &template[..resources.constant0_bytes];
         Ok(Self {
             _module: module,

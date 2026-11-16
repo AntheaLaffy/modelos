@@ -878,10 +878,18 @@ impl Owner {
             if (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING))[arena_index].is_some() {
                 continue;
             }
-            let Ok((object, bytes)) = body.arena(arena_index) else {
+            // The reservation must match the OBJECT's bytes exactly: `map`
+            // refuses when the lease's range and the object disagree, and a
+            // RAM object may hold more than was asked for. So the arena's own
+            // extent comes from the buffer it owns, not from the plan's high
+            // water mark.
+            let Ok((object, planned)) = body.arena(arena_index) else {
                 continue;
             };
-            if bytes == 0 {
+            let Some(bytes) = body.arena_bytes(arena_index) else {
+                continue;
+            };
+            if bytes == 0 || planned == 0 {
                 continue;
             }
             let reservation = if arena_index == 0 {
@@ -1057,7 +1065,22 @@ impl Owner {
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
                 envelope::role_hex(code as u64);
-                puts(c" site=12; owners_retained\n");
+                puts(c" site=12 bind_site=");
+                envelope::role_hex(
+                    crate::image::activation::graph_body::BIND_SITE
+                        .load(core::sync::atomic::Ordering::Relaxed),
+                );
+                puts(c" left=");
+                envelope::role_hex(
+                    crate::image::activation::graph_body::BIND_LEFT
+                        .load(core::sync::atomic::Ordering::Relaxed),
+                );
+                puts(c" right=");
+                envelope::role_hex(
+                    crate::image::activation::graph_body::BIND_RIGHT
+                        .load(core::sync::atomic::Ordering::Relaxed),
+                );
+                puts(c"; owners_retained\n");
                 return;
             }
         };

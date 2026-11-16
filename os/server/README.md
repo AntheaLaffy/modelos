@@ -67,3 +67,15 @@ and the control port. Growth reserves all tables and grows the same NIC stack
 before committing new logical sizes, retaining sessions, partial bodies and
 terminal releases. Accepted socket indices select the same input and response.
 CPU transport tests cover fragmented unequal bodies, accept order and growth.
+
+A full Instance or private KV pool leaves a complete POST in `Adopt`. The
+already charged per-socket input span retains its encoded wire and original
+text decoder slot. Later owner passes restore that wire into shared scratch
+and retry admission, without resending the POST, reparsing JSON or tokenizing
+again. The same transport index, session and resolved Instance remain owned.
+Only successful admission enters `Stream`; terminal transport release returns
+the Request's actual KV reservation. The existing multi-row primitive still
+reports an admitted prefix; the independent HTTP-client cohorts use one row
+per POST. Server CPU cases cover refusal, release and later adoption, while
+the actual-Image fixture runs 128 original-length reservations over a smaller
+private pool with emulated math/MMU. Physical receipts qualify guest behaviour.

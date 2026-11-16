@@ -254,7 +254,7 @@ fn a_body_after_its_head_decodes_and_admits() {
         5,
         10,
         &mut conn,
-        &input,
+        &mut input,
         &mut requests,
         &mut words,
         &mut handles,
@@ -356,7 +356,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,2);
     let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};2];
     let mut words=[0u32;128];let mut handles=[Handle{slot:0,generation:0};2];
-    assert_eq!(admit_body((19,&mut instance),41,3,&mut connections[0],&input,
+    assert_eq!(admit_body((19,&mut instance),41,3,&mut connections[0],&mut input,
         &mut requests,&mut words,&mut handles),Err(Error::State));
     assert_eq!(instance.accounting().live,0);
     t.streams[0].extend_from_slice(&body[12..]);t.streams[0].extend_from_slice(next);
@@ -365,7 +365,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     assert_eq!(body_range(&connections[0]),Some(head.len()..end));
     assert_ne!(connections[0].have,connections[0].body,
         "header and pipelined bytes are not body bytes");
-    assert_eq!(admit_body((19,&mut instance),41,4,&mut connections[0],&input,
+    assert_eq!(admit_body((19,&mut instance),41,4,&mut connections[0],&mut input,
         &mut requests,&mut words,&mut handles),Ok((1,0)));
     assert_eq!(connections[0].phase,Phase::Stream);
     assert_eq!(instance.accounting().live,1);
@@ -440,4 +440,49 @@ fn accept_uses_the_transports_socket_index_and_reuses_a_drained_slot() {
     assert_eq!(connections[2].session,102);
     assert_eq!(connections[2].phase,Phase::Head);
     assert!(!connections[2].served);
+}
+
+
+#[test]
+fn a_full_instance_retains_the_original_body_until_a_slot_is_released() {
+    use crate::engine::objects::Admission;
+    let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,1);
+    let mut occupied=std::vec::Vec::new();
+    for request in 1..=8 {
+        occupied.push(instance.admit(Admission{session:1,sharing_scope:0,request,output:1,
+            first_deadline:100,token_interval:1},&[1]).unwrap());
+    }
+    let wire=[body::MAGIC,body::VERSION,16,1,7,1,3,42];
+    let mut input=[0u8;512];input[0]=b'H';
+    for(at,word)in wire.iter().enumerate(){input[1+at*4..1+at*4+4].copy_from_slice(&word.to_le_bytes());}
+    let original=input;
+    let mut conn=Connection::EMPTY;conn.used=true;conn.phase=Phase::Body;conn.session=41;
+    conn.length=1;conn.have=33;conn.body=32;conn.arrival=9;
+    let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};1];
+    let mut words=[0u32;128];let mut handles=[Handle{slot:0,generation:0};1];
+    assert_eq!(admit_body((19,&mut instance),41,10,&mut conn,&mut input,&mut requests,&mut words,&mut handles),Ok((0,1)));
+    assert_eq!(body_range(&conn),Some(1..33),"a refused POST still owns its original body");
+    assert_eq!(conn.session,41);assert_eq!(conn.arrival,9);assert_eq!(instance.accounting().live,8);
+    instance.withdraw_admission(1,occupied[0]).unwrap();
+    words.fill(0xdeadbeef);
+    assert_eq!(admit_body((19,&mut instance),41,11,&mut conn,&mut input,&mut requests,&mut words,&mut handles),Ok((1,0)));
+    assert_eq!(conn.phase,Phase::Stream);assert_eq!(conn.instance,19);
+    assert_eq!(instance.accounting().live,8);assert_eq!(input,original);
+}
+
+
+#[test]
+fn a_waiting_adopter_reuses_its_exact_wire_and_text_slot(){
+    let wire=[body::MAGIC,body::VERSION,16,1,7,1,3,42];
+    let mut input=[0u8;512];input[0]=b'H';input[1..3].copy_from_slice(b"{}");
+    let mut conn=Connection::EMPTY;conn.used=true;conn.phase=Phase::Body;
+    conn.length=1;conn.body=2;conn.have=3;conn.session=41;
+    let mut words=[0u32;128];let mut encodes=0;
+    assert_eq!(retain_wire(&mut conn,&mut input,&mut words,|json,out|{
+        encodes+=1;assert_eq!(json,b"{}");out[..wire.len()].copy_from_slice(&wire);Ok((wire.len(),43))
+    }),Ok(wire.len()));
+    assert_eq!(conn.phase,Phase::Adopt);assert_eq!(conn.text_id,43);
+    words.fill(0xdeadbeef);
+    assert_eq!(retain_wire(&mut conn,&mut input,&mut words,|_,_|panic!("already prepared/adopted")),Ok(wire.len()));
+    assert_eq!(&words[..wire.len()],&wire);assert_eq!(conn.text_id,43);assert_eq!(encodes,1);
 }
