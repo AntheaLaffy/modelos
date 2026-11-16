@@ -49,6 +49,8 @@ struct State {
     /// The part's extent on its disk, for a graph Image: its directory is
     /// located relative to the part, not to the disk.
     part: Option<crate::image::FileRange>,
+    /// The catalogue's placement of this source, kept for the body's plan.
+    segment: Option<ModelSource>,
     phase: Phase,
     next: u64,
     instance: Option<u64>,
@@ -86,6 +88,8 @@ pub struct Parts {
 pub struct GraphParts {
     pub disk: Source,
     pub source: &'static Lease,
+    /// The catalogue's own placement, which the body's plan re-checks.
+    pub segment: ModelSource,
     pub directory: crate::image::Directory<'static>,
     pub next_step: u64,
     pub instance: u64,
@@ -136,6 +140,7 @@ impl Activation {
             directory: None,
             graph: None,
             part: None,
+            segment: None,
             phase: Phase::Header,
             next: first_step,
             instance: None,
@@ -235,6 +240,7 @@ impl Activation {
         if graph {
             (*self.state).part = Some(FileRange { offset: part_base, bytes });
         }
+        (*self.state).segment = Some(source);
         self.start_read(FileRange {
             offset: part_base,
             bytes: if graph { bytes } else { 4096 },
@@ -510,7 +516,14 @@ impl Activation {
         state.phase = Phase::Taken;
         let next_step = state.next;
         let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().unwrap() };
-        Ok(GraphParts { disk, source, directory, next_step, instance })
+        Ok(GraphParts {
+            disk,
+            source,
+            segment: state.segment.ok_or(Error::State)?,
+            directory,
+            next_step,
+            instance,
+        })
     }
     pub fn take_parts(&mut self, tokenizer: &[u8]) -> Result<Parts> {
         self.directory()?;
@@ -587,6 +600,9 @@ impl Activation {
 
 /// Original logical parts loaded through this SAME retained reader and Step.
 pub mod body;
+
+/// A graph Image's own banks, through that SAME reader and Step.
+pub mod graph_body;
 
 /// Real mapped tensor upload on the original GPU transport.
 pub mod upload;

@@ -25,12 +25,13 @@ fn puts(text: &core::ffi::CStr) {
 /// The boot, as one ordered list: each entry is one stage's whole
 /// lifetime, and the order is the C boot log's. `poll` walks it, and a
 /// stage that has finished does nothing, so the list stays one pass.
-const STAGES: [unsafe fn(&mut Owner); 13] = [
+const STAGES: [unsafe fn(&mut Owner); 14] = [
     Owner::disk,
     Owner::payloads,
     Owner::gpu_restore,
     Owner::native_image,
     Owner::native_body,
+    Owner::flash_body,
     Owner::native_upload_start,
     Owner::native_upload,
     Owner::native_code_start,
@@ -103,6 +104,15 @@ pub struct Owner {
         (crate::engine::objects::Error, crate::image::activation::body::Body),
     >>,
     native_body_done: bool,
+    /// A graph Image's own banks, read through the same reader and Step.
+    flash_body: Option<core::result::Result<
+        crate::image::activation::graph_body::GraphBody,
+        (
+            crate::engine::objects::Error,
+            crate::image::activation::graph_body::GraphBody,
+        ),
+    >>,
+    flash_body_done: bool,
     native_upload: Option<core::result::Result<
         crate::image::activation::upload::Upload<'static>,
         (crate::engine::objects::Error, Option<crate::image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
@@ -152,7 +162,9 @@ impl Owner {
             native_image_done: false,
             native_tokenizer: None,
             native_body: None,
+            flash_body: None,
             native_body_done: false,
+            flash_body_done: false,
             native_upload: None,
             native_upload_started: false,
             native_upload_done: false,
@@ -200,6 +212,7 @@ impl Owner {
             self.restore_done,
             self.native_image_done,
             self.native_body_done,
+            self.flash_body_done,
             self.native_upload_started,
             self.native_upload_done,
             self.native_code_started,
@@ -528,8 +541,13 @@ impl Owner {
                                 Ok(parts) => {
                                     puts(c"ROLE_FLASH_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);
-                                    puts(c"; graph_body_pending\n");
-                                    let _ = parts;
+                                    puts(c"; banks_pending\n");
+                                    self.flash_body = Some(
+                                        crate::image::activation::graph_body::GraphBody::new(
+                                            parts,
+                                            envelope::role_now_ns(),
+                                        ),
+                                    );
                                 }
                                 Err(code) => {
                                     self.boot.fail(envelope::role_now_ns());
@@ -595,6 +613,41 @@ impl Owner {
                 None => {}
             }
     }
+    }
+
+    /// A graph Image's own banks, through the same reader and Step.
+    unsafe fn flash_body(&mut self) {
+        if self.flash_body_done {
+            return;
+        }
+        match self.flash_body.as_mut() {
+            Some(Ok(body)) => match body.poll(envelope::role_now_ns()) {
+                Ok(true) => {
+                    self.flash_body_done = true;
+                    puts(c"ROLE_FLASH_BODY disk_steps_complete loads=");
+                    envelope::role_hex(body.load_count() as u64);
+                    puts(c" bytes=");
+                    envelope::role_hex(body.bytes_read());
+                    puts(c"; graph_upload_pending\n");
+                }
+                Ok(false) => {}
+                Err(code) => {
+                    self.flash_body_done = true;
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_BODY_ERROR code=");
+                    envelope::role_hex(code as u64);
+                    puts(c"; owners_retained\n");
+                }
+            },
+            Some(Err((code, _))) => {
+                self.flash_body_done = true;
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_BODY_ERROR prepare_code=");
+                envelope::role_hex(*code as u64);
+                puts(c"; owners_retained\n");
+            }
+            None => {}
+        }
     }
 
     /// Adopt the body's wire and report what it holds.
@@ -984,11 +1037,11 @@ mod progress_tests {
         // stage flag must reach its own bit. A stage added without one
         // would spin a boot that is still moving.
         assert_eq!(positions(&[false; 13]), 0);
-        let mut flags = [false; 13];
+        let mut flags = [false; 14];
         flags[0] = true;
         assert_eq!(positions(&flags), 1, "the disk stage's own bit");
-        flags[12] = true;
-        assert_eq!(positions(&flags), 1 | (1 << 12), "and acceptance's");
+        flags[13] = true;
+        assert_eq!(positions(&flags), 1 | (1 << 13), "and acceptance's");
         assert_ne!(positions(&flags), 1);
         // One bit per stage and one stage per bit: a stage added to the
         // list without a flag (or the reverse) would make the driver's
