@@ -122,16 +122,6 @@ impl<'a> Model<'a> {
     pub fn name(&self)->Result<&'a [u8]> {self.binding.directory().name()}
     pub(crate) fn mappings(&self)->impl Iterator<Item=&'a modelos_core::gpu::page_tables::Mapping>+'_ {self.binding.mappings()}
 
-    /// Construct the selected original paged-attention metadata from this
-    /// Image's facts. Matching Program/layout admission still belongs to the
-    /// owner; this borrows input metadata and submits no work.
-    pub fn paged_metadata<'b>(&self,shape:super::native::paged_attention::Shape,
-        cache_blocks:u32,sequences:&'b[super::native::paged_metadata::Sequence<'b>],
-        prefill_tokens:&'b[u32])->super::native::paged_metadata::Metadata<'b,'b>{
-        let facts=self.facts();super::native::paged_metadata::Metadata{
-            vocabulary:facts.vocab,context:facts.sequence,shape,cache_blocks,sequences,prefill_tokens}
-    }
-
     pub fn embedding(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"model.embed_tokens.weight") }
     pub fn head(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"lm_head.weight") }
     pub fn final_norm(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"model.norm.weight") }

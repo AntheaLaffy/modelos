@@ -1,22 +1,19 @@
 # Runtime model adapters
 
-The model builders consume admitted Image facts and original mapped tensor/code
-views. `activation::FACTORY` implements the OS factory and constructs a checked
-Qwen context in Image's exact charged storage. The former architecture-selection
-enum is gone. Typed native/paged argument ABIs remain private to their model;
-one shared transformer Op composer drives their original kernel lowerings.
+`activation::FACTORY` constructs the selected model in Image-owned charged
+storage. Qwen3 has one native forward and parameter path for both 0.6B and
+8B; Flash owns its own recurrence, state schema and Expert composition.
 
-The public interface is the factory plus `qwen3` and `flash` Program builders.
-The executable passes the factory into the OS entry. Models implement
-`os::model::activation::Model` and `os::model::runtime::Runtime`; Image owns
-state allocation/fences, and the original Instance owns scheduling and Commit.
-No model creates a device transport, allocator or another execution loop.
+The public interface is that factory and the model Program builders. The
+executable passes the factory to the OS entry. Models implement the OS model
+activation/runtime traits; Image owns resource allocation and fences, and
+the original Instance owns scheduling, admission and Commit.
 
-Dependencies are the OS Image, Memory and GPU/Program contracts. Flash's stage
-and CPU layer builders are present; full Flash execution binding is unfinished.
-Paged automatic execution currently covers one Request, not the whole envelope.
+Dependencies are the OS Image, Memory and GPU/Program contracts. Models add
+no allocator, device transport or execution loop. Full Flash serving and
+shared-prefix/tier behavior retain their separately recorded boundaries.
 
-Run `qwen_native_program`, `qwen_program` and the affected Program suites from
-the canonical Cargo target. CPU fixtures emulate device math/fences. Retained
-GPU receipts qualify only their recorded artifacts; the new factory/context
-port needs its own complete build and first-use confirmation.
+Run `qwen_native_program` and affected Flash/Program targets via
+`models/Cargo.toml`, with the canonical Cargo target. CPU fixtures emulate
+device math/fences. Real guest records qualify only their actual artifacts;
+see `docs/reports/native-request.md` for the two model sizes.

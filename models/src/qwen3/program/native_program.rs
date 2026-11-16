@@ -25,7 +25,7 @@ impl<'image> Model<'image> {
     /// code, staging, Image and the exact original Work. No CE/compute boundary
     /// returns to the CPU, posts a second Op, or produces an intermediate Commit.
     /// All input metadata contents and full kernel operands must be prepared and
-    /// owned before the unsafe Submission admission, exactly as for compile_greedy.
+    /// owned before the unsafe Submission admission, through the same original Program lifetime.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_native<'a>(
         &'a self,

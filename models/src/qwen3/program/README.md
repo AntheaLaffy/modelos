@@ -23,7 +23,7 @@ Dependencies are Image/Model, the one Cubin loader, CAB5 encoder, Mapping and
 Step/GpuDevice. The unsafe preparation boundary requires actual coherent CPU
 aliases, initialized mappings and exclusion of unrelated writers through drain.
 
-Run qwen_native_program, qwen_program and qwen_module_activation via
+Run qwen_native_program and qwen_module_activation via
 models/Cargo.toml with CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo. Original
 Image/module ABI is real CPU work; aliases, MMU, device copies/math and release
 are simulated. Physical upload/boot/model activation are not thereby qualified.

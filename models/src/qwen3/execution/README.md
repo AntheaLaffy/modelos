@@ -1,24 +1,17 @@
 # Qwen3 execution adapter
 
-`Binding::after_activation` admits original code/tensors, fenced mappings,
-charged commands, coherent readback, private prompts/KV and the real Channel.
-The OS Image owner delivers its runtime borrow to the same registered Instance.
-Refusals retain the original Channel or constructed Binding.
+`Binding::after_activation` admits the selected Image's original code/tensors,
+fenced mappings, charged commands, coherent output, private prompts/KV and
+the real Channel. Its runtime is retained in the same Image-owned frame.
 
-The public port implements OS `model::runtime::Runtime`. `RuntimeSlot` retains
-that binding or loaded compiler/device in the original charged argument frame.
-`NativeRounds` and `PagedRounds` serialize live immutable Work using owned
-prompts, Version and actual KV assignments. Both lower the common Qwen Op
-composer with their original parameter ABIs. Explicit producers use the same
-compiler; a foreign argument schema is refused before payload access.
+`RuntimeSlot` implements the OS model runtime port. `NativeRounds` serializes
+live immutable Work, consumed-input Version and actual KV assignments for
+both 0.6B and 8B. One forward/compiler serves explicit and automatic rounds.
+The existing Step/GpuDevice posts; whole-Step drainage precedes canonical
+Commit and readback. Cancellation drains without publishing state.
 
-Dependencies are admitted Image facts and the OS GPU/Program, Memory and Step
-interfaces. Only the existing Step/GpuDevice posts; readback is checked before
-canonical whole-batch Commit of consumed inputs. Cancellation drains writers
-without advancing Version. No allocator, transport or second loop lives here.
-
-Run `qwen_native_program` and `qwen_program` via `models/Cargo.toml` and the
-canonical Cargo target. CPU fixtures emulate device math/fences. The retained
-shared-composer pair is exact for the two original 0.6B cases; the later 8B
-case completes but fails strict comparison. Those receipts precede the new
-factory/crate port, whose real guest first use remains pending.
+Dependencies are the OS Image, GPU/Program, Memory and Step interfaces. No
+allocator, transport or second execution loop lives here. Run the two Image
+factory cases in `qwen_native_program` through `models/Cargo.toml` and the
+canonical Cargo target; these CPU fixtures emulate arithmetic/releases.
+Actual guest evidence and comparison numbers are in `docs/reports/native-request.md`.

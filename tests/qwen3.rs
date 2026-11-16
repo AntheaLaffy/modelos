@@ -13,10 +13,3 @@
 #[path="qwen3/model.rs"] mod model;
 #[path="qwen3/tensor.rs"] mod tensor;
 #[path="qwen3/tensor_gemm.rs"] mod tensor_gemm;
-#[path="qwen3/vllm_attention.rs"] mod paged_attention;
-#[path="qwen3/vllm_chunked.rs"] mod vllm_chunked;
-#[path="qwen3/vllm_copy.rs"] mod group_copy;
-#[path="qwen3/vllm_metadata.rs"] mod paged_metadata;
-#[path="qwen3/vllm_qk_rope.rs"] mod qk_rope;
-#[path="qwen3/vllm_residual.rs"] mod residual_norm;
-#[path="qwen3/vllm_stage.rs"] mod paged_attention_stage;

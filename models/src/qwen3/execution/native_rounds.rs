@@ -122,7 +122,7 @@ impl<'a> NativeRounds<'a> {
         Ok(Round {
             phase,
             work,
-            plan: Plan::Native {
+            plan: Plan {
                 forward,
                 last_rows: core::slice::from_raw_parts(self.last, work.len()),
                 sample,
@@ -151,7 +151,7 @@ impl<'a> Binding<'a> {
         if let Err(e) = result {
             return Err((e, self));
         }
-        self.compiler.automatic = Some(Automatic::Native(rounds));
+        self.compiler.automatic = Some(rounds);
         Ok(self)
     }
 }

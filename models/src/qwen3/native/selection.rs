@@ -4,7 +4,6 @@
 //! module/entry before a Program can be posted. No model-size dispatch lives here.
 use super::{
     gemm::WmmaVariant,
-    linear::{Entry, Stage},
     model::Role,
     tensor_gemm::Variant,
     Error, Result,
@@ -103,56 +102,5 @@ pub fn native(role: Role) -> Result<Matmul> {
         .iter()
         .copied()
         .find(|entry| entry.role == role)
-        .ok_or(Error::Unsupported)
-}
-struct PagedRule {
-    rows: [u32; 2],
-    ops: &'static [Stage],
-    entry: Entry,
-}
-const ALL: &[Stage] = &[
-    Stage::Qkv,
-    Stage::Output,
-    Stage::GateUp,
-    Stage::Down,
-    Stage::Head,
-];
-const BODY: &[Stage] = &[Stage::Qkv, Stage::Output, Stage::GateUp, Stage::Down];
-// Order is significant: exact entry contracts precede predicated M tails.
-// These are the existing admitted binary recipes, not measured performance rules.
-const PAGED_MATMUL: [PagedRule; 5] = [
-    PagedRule {
-        rows: [1, 1],
-        ops: &[Stage::Output, Stage::Head],
-        entry: Entry::Gemv64,
-    },
-    PagedRule {
-        rows: [1, 1],
-        ops: &[Stage::Qkv, Stage::GateUp, Stage::Down],
-        entry: Entry::Gemv128,
-    },
-    PagedRule {
-        rows: [16, 16],
-        ops: ALL,
-        entry: Entry::Wmma16,
-    },
-    PagedRule {
-        rows: [2048, 2048],
-        ops: &[Stage::Qkv],
-        entry: Entry::TensorQkv,
-    },
-    PagedRule {
-        rows: [2, 2048],
-        ops: BODY,
-        entry: Entry::TensorOther,
-    },
-];
-/// Select an original paged entry by semantic Op and its actual row count.
-/// N/K come from the Image; the chosen factory separately checks their ABI.
-pub fn paged(rows: u32, op: Stage) -> Result<Entry> {
-    PAGED_MATMUL
-        .iter()
-        .find(|rule| rows >= rule.rows[0] && rows <= rule.rows[1] && rule.ops.contains(&op))
-        .map(|rule| rule.entry)
         .ok_or(Error::Unsupported)
 }

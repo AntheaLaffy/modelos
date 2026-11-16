@@ -64,10 +64,7 @@ pub fn drive_with_rejected<'a>(
     tokens: &[UnsafeCell<i64>],
     rejected: &[Round<'a>],
 ) {
-    let sampled = match round.plan {
-        modelos_models::qwen3::execution::Plan::Native { sample, .. } => sample,
-        modelos_models::qwen3::execution::Plan::Paged { greedy, .. } => greedy.is_some(),
-    };
+    let sampled = round.plan.sample;
     if sampled
         && round.phase == modelos_core::Phase::Prefill
         && round.work.iter().all(|w| w.position == 0)
@@ -104,10 +101,7 @@ pub fn drive_with_rejected<'a>(
     assert!(gpu.current_program().is_none());
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
-    let hidden = match round.plan {
-        modelos_models::qwen3::execution::Plan::Native { sample, .. } => !sample,
-        modelos_models::qwen3::execution::Plan::Paged { greedy, .. } => greedy.is_none(),
-    };
+    let hidden = !round.plan.sample;
     let mut scheduled = round.work.to_vec();
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
     assert_eq!(
@@ -168,30 +162,7 @@ pub fn drive_with_rejected<'a>(
     assert_eq!(unsafe { gpu.queue_round(wrong_phase.borrowed()) }, Err(Error::Invalid));
     if !hidden {
         let mut no_sample = round;
-        no_sample.plan = match round.plan {
-            modelos_models::qwen3::execution::Plan::Native {
-                forward,
-                last_rows,
-                inputs,
-                ..
-            } => modelos_models::qwen3::execution::Plan::Native {
-                forward,
-                last_rows,
-                sample: false,
-                inputs,
-            },
-            modelos_models::qwen3::execution::Plan::Paged {
-                forward,
-                packed,
-                inputs,
-                ..
-            } => modelos_models::qwen3::execution::Plan::Paged {
-                forward,
-                greedy: None,
-                packed,
-                inputs,
-            },
-        };
+        no_sample.plan.sample = false;
         assert_eq!(unsafe { gpu.queue_round(no_sample.borrowed()) }, Err(Error::Invalid));
     }
     let mut out = vec![u32::MAX; round.work.len()];

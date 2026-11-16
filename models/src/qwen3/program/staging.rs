@@ -24,16 +24,6 @@ impl Model<'_> {
             .ok_or(Error::Bounds)?;
         self.staging_bound(registry, kernels, f.batch as usize + 1)
     }
-    /// Existing B1 paged forward: at most eleven calls per layer including
-    /// split attention combine, plus embedding/head/cast/argmax. Counter reset
-    /// uses the original copy entry in the same Program, never a host post.
-    pub fn paged_staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
-        self.validate_registry(registry)?;
-        if self.facts().family != 1 { return Err(Error::Unsupported); }
-        let kernels=(self.facts().layers as usize).checked_mul(11)
-            .and_then(|n|n.checked_add(5)).ok_or(Error::Bounds)?;
-        self.staging_bound(registry,kernels,1)
-    }
     fn staging_bound(&self,registry:Registry<'_>,kernels:usize,copies:usize)->Result<StagingLayout>{
         let bank = registry
             .entries

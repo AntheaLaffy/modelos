@@ -582,7 +582,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         )
     }
     .unwrap();
-    let modelos_models::activation::Metadata::Qwen3(native_inputs) = &metadata else { panic!("native Image selected paged metadata") };
+    let modelos_models::activation::Metadata::Qwen3(native_inputs) = &metadata;
     retained.push(&input_map);
     let activation = model_owner::activation();
     let readback=if bridge {
@@ -623,8 +623,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     }else{Some(unsafe{recipe.initialize(&selected,argument_bytes,
         MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),tensor_bytes)}.unwrap())};
     let generated_forward=arguments.as_ref().map(|arguments| {
-        let modelos_models::activation::Arguments::Qwen3(qwen_arguments)=arguments
-            else{panic!("native Image selected paged arguments")};
+        let modelos_models::activation::Arguments::Qwen3(qwen_arguments)=arguments;
         assert_eq!(qwen_arguments.layers.len(),layers.len());
         for(actual,expected)in qwen_arguments.layers.iter().zip(&layers){
             assert_eq!((actual.k,actual.v,actual.down_weight),(expected.k,expected.v,expected.down_weight));
@@ -681,7 +680,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             modelos_core::Phase::Prefill
         },
         work: &work,
-        plan: modelos_models::qwen3::execution::Plan::Native {
+        plan: modelos_models::qwen3::execution::Plan {
             forward: &f,
             last_rows: &last,
             sample,

@@ -431,3 +431,14 @@ five completed 8B requests (one exact, four nonexact). RSS watchdog peaks are
 Both model sizes now execute the native path. The next cleanup removes the
 old paged composer, activation variants and their producers rather than
 retaining an uncalled second implementation. Raw old jobs and references stay.
+
+
+After those actual 8B executions, the retired paged Rust forward, argument
+serializer, workspace/round providers and kernel factories are removed. Qwen
+activation has no Qwen3Paged variant, and execution Plan is one native
+argument record. The unused paged compiler API and its obsolete execution
+tests disappear with the implementation; raw captures and job receipts stay.
+The shared registry validation and native GEMV/forward remain. Both actual
+Image factory/owner CPU cases pass after deletion, together with the actual
+Image mapping case and 58 retained native argument cases: 61 CPU cases.
+This deletion has no new guest count or numerical claim.

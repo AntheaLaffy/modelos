@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Image-selected model activation ports. Native Images currently carry the
-//! Qwen tensor schema with native or paged program backends; Graph/Flash has a
+//! Qwen tensor schema with one native Program implementation; Graph/Flash has a
 //! distinct schema and must supply a complete binding before it can join here.
 //! Selection uses the checked Image ABI and tensor contract, never its name,
 //! disk ordinal, a captured address or a compiled model configuration.
@@ -33,7 +33,7 @@ struct Context<'a> {
 }
 impl<'a> Qwen<'a> {
     pub fn validate_native(directory: &NativeDirectory<'_>) -> Result<()> {
-        if !matches!(directory.metadata().family, 0 | 1) {
+        if directory.metadata().family != 0 {
             return Err(Error::Invalid);
         }
         qwen3::validate(directory).map_err(|_| Error::Invalid)
@@ -58,13 +58,7 @@ impl<'a> Qwen<'a> {
         qwen::activation::StateLayout::for_model(&self.model)
     }
     pub fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout> {
-        match self.facts().family {
-            0 => qwen::activation::ExecutionLayout::for_model(&self.model, registry)
-                .map(ExecutionLayout::Qwen3),
-            1 => qwen::paged_rounds::ExecutionLayout::for_model(&self.model, registry)
-                .map(ExecutionLayout::Qwen3Paged),
-            _ => Err(Error::Invalid),
-        }
+        qwen::activation::ExecutionLayout::for_model(&self.model, registry).map(ExecutionLayout::Qwen3)
     }
     /// # Safety
     /// Same exact coherent alias, exclusion and retention contract as the OS port.
@@ -86,29 +80,7 @@ impl<'a> Qwen<'a> {
         cpu: &'a [UnsafeCell<u8>],
         pool: &'a Mapping,
     ) -> Result<Metadata<'a>> {
-        match self.facts().family {
-            0 => qwen::NativeInputs::after_mapping(range, cpu, pool).map(Metadata::Qwen3),
-            1 => {
-                if cpu.as_ptr() as usize % core::mem::align_of::<u64>() != 0 || cpu.len() % 8 != 0 {
-                    return Err(Error::Invalid);
-                }
-                let words = core::slice::from_raw_parts_mut(
-                    cpu.as_ptr().cast::<u64>().cast_mut(),
-                    cpu.len() / 8,
-                );
-                let f = self.facts();
-                qwen::PagedInputs::after_mapping_capacity(
-                    range,
-                    words,
-                    f.rows,
-                    f.batch,
-                    f.layers as usize,
-                    pool,
-                )
-                .map(Metadata::Qwen3Paged)
-            }
-            _ => Err(Error::Invalid),
-        }
+        qwen::NativeInputs::after_mapping(range, cpu, pool).map(Metadata::Qwen3)
     }
     /// # Safety
     /// Same exact coherent alias, exclusion and retention contract as the OS port.
@@ -161,7 +133,6 @@ pub enum Inputs<'a> {
 /// Model serializer views over the same original coherent input storage.
 pub enum Metadata<'a> {
     Qwen3(qwen::NativeInputs<'a>),
-    Qwen3Paged(qwen::PagedInputs<'a>),
 }
 /// Original sampled-output cells, retained until whole-Step Commit/readback.
 pub enum Output<'a> {
@@ -171,7 +142,6 @@ pub enum Output<'a> {
 #[derive(Clone, Copy)]
 pub enum ExecutionLayout {
     Qwen3(qwen::activation::ExecutionLayout),
-    Qwen3Paged(qwen::paged_rounds::ExecutionLayout),
     /// A Flash graph round's own wire counts, read from the Image's
     /// templates. No QMD or push is built here; the counts are what the
     /// templates already declare.
@@ -185,21 +155,18 @@ impl ExecutionLayout {
     pub fn staging(&self) -> StagingLayout {
         match self {
             Self::Qwen3(p) => p.staging,
-            Self::Qwen3Paged(p) => p.staging,
             Self::Flash { staging, .. } => *staging,
         }
     }
     pub fn frame(&self) -> Layout {
         match self {
             Self::Qwen3(p) => p.frame,
-            Self::Qwen3Paged(p) => p.frame,
             Self::Flash { frame, .. } => *frame,
         }
     }
     pub fn workspace_bytes(&self) -> u64 {
         match self {
             Self::Qwen3(p) => p.workspace_bytes,
-            Self::Qwen3Paged(p) => p.workspace_bytes,
             Self::Flash { workspace_bytes, .. } => *workspace_bytes,
         }
     }
@@ -219,16 +186,12 @@ impl ExecutionLayout {
             (Self::Qwen3(p), Qwen { model: m, .. }) => {
                 p.initialize(m, frame, kv, stride).map(Arguments::Qwen3)
             }
-            (Self::Qwen3Paged(p), Qwen { model: m, .. }) => p
-                .initialize(m, frame, kv, stride)
-                .map(Arguments::Qwen3Paged),
         }
     }
 }
 /// Pinned live argument views, changed only by the existing idle model owner.
 pub enum Arguments<'a> {
     Qwen3(qwen::activation::Arguments<'a>),
-    Qwen3Paged(qwen::paged_rounds::Arguments<'a>),
 }
 impl<'a> Arguments<'a> {
     /// Attach real mapped scratch and the original metadata serializer.
@@ -249,29 +212,17 @@ impl<'a> Arguments<'a> {
                 let slot = a.runtime;
                 a.rounds(m, registry, scratch, i, kv_slots, compute_units)
                     .map(|r| Automatic {
-                        kind: AutomaticKind::Native(r),
+                        rounds: r,
                         slot,
                     })
             }
-            (Self::Qwen3Paged(a), Qwen { model: m, .. }, Metadata::Qwen3Paged(i)) => {
-                let slot = a.runtime;
-                a.rounds(m, scratch, i, compute_units).map(|r| Automatic {
-                    kind: AutomaticKind::Paged(r),
-                    slot,
-                })
-            }
-            _ => Err(Error::Invalid),
         }
     }
 }
 /// One model's initialized live-data provider plus its exact retained runtime slot.
 pub struct Automatic<'a> {
-    kind: AutomaticKind<'a>,
+    rounds: qwen::NativeRounds<'a>,
     slot: *mut Option<qwen::RuntimeSlot<'a>>,
-}
-enum AutomaticKind<'a> {
-    Native(qwen::NativeRounds<'a>),
-    Paged(qwen::PagedRounds<'a>),
 }
 impl<'a> Binding<'a> {
     /// Attach live data and transfer the original binding into the charged slot.
@@ -284,10 +235,7 @@ impl<'a> Binding<'a> {
         modelos_core::model::runtime::Binding<'a>,
         (Error, modelos_core::model::runtime::Binding<'a>),
     > {
-        let result = match arguments.kind {
-            AutomaticKind::Native(a) => self.with_native_rounds(a),
-            AutomaticKind::Paged(a) => self.with_paged_rounds(a),
-        };
+        let result = self.with_native_rounds(arguments.rounds);
         let (binding, error) = match result {
             Ok(b) => (b, None),
             Err((e, b)) => (b, Some(e)),

@@ -10,7 +10,7 @@ use modelos_core::{gpu::{
     },image::modules::Registry,ActivationState,ActivationStep,Error,Image,Phase,Result,Work};
 use crate::{qwen3::{
         self,
-        native::{model, paged_ops, greedy},
+        native::model,
         program::{Compiled, Product},
     }};
 use core::cell::UnsafeCell;
@@ -25,32 +25,18 @@ mod native_inputs;
 pub use native_inputs::NativeInputs;
 mod native_rounds;
 pub use native_rounds::NativeRounds;
-pub mod paged_rounds;
-pub use paged_rounds::PagedRounds;
-mod paged_inputs;
-pub use paged_inputs::{PagedInputLayout, PagedInputs};
-
 /// Original architecture data for ONE current round. The owner prepares actual
 /// operands and KV reservations; native token/causal payload is written from
-/// owned prompts on submit. Other variants require their fenced metadata.
+/// owned prompts on submit from the same fenced metadata.
 /// The compiler rechecks exact normalized Work.
 /// These descriptors are not cached Steps, precompiled shapes or callbacks.
 #[derive(Clone, Copy)]
-pub enum Plan<'a> {
-    Native {
-        forward: &'a model::Forward<'a>,
-        last_rows: &'a [u32],
-        sample: bool,
-        /// Actual coherent input buffer and Memory-reserved KV tokens.
-        inputs: &'a NativeInputs<'a>,
-    },
-    Paged {
-        forward: &'a paged_ops::Forward<'a>,
-        greedy: Option<&'a greedy::Greedy>,
-        packed: Option<u32>,
-        /// Charged frame for the existing paged serializer and frozen layer views.
-        inputs: &'a PagedInputs<'a>,
-    },
+pub struct Plan<'a> {
+    pub forward: &'a model::Forward<'a>,
+    pub last_rows: &'a [u32],
+    pub sample: bool,
+    /// Actual coherent input buffer and Memory-reserved KV tokens.
+    pub inputs: &'a NativeInputs<'a>,
 }
 #[derive(Clone, Copy)]
 /// Immutable arguments for one normalized model round, not scheduler prompts.
@@ -131,13 +117,6 @@ pub struct Binding<'a> {
     device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
 }
-#[derive(Clone, Copy)]
-enum Automatic<'a> { Native(NativeRounds<'a>), Paged(PagedRounds<'a>) }
-impl<'a> Automatic<'a> {
-    unsafe fn prepare(&self, c:&Compiler<'a>, phase:Phase, work:&'a[Work])->Result<Round<'a>> {
-        match self { Self::Native(n)=>n.prepare(c,phase,work), Self::Paged(p)=>p.prepare(c,phase,work) }
-    }
-}
 struct Compiler<'a> {
     model: &'a qwen3::Model<'a>,
     registry: Registry<'a>,
@@ -145,7 +124,7 @@ struct Compiler<'a> {
     mappings: &'a [&'a Mapping],
     readback: Readback<'a>,
     queued: Option<Round<'a>>,
-    automatic: Option<Automatic<'a>>,
+    automatic: Option<NativeRounds<'a>>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
@@ -426,7 +405,7 @@ impl<'a> Native<'a> {
     /// # Safety
     /// All model operands, KV reservations and existing KV state are real,
     /// initialized and fenced. NativeInputs prepares native token/causal bytes
-    /// on submit; PagedInputs uses the existing paged serializer for its payload.
+    /// on submit through the same serializer for either model size.
     /// No writer/move may invalidate any target through accepted round drainage.
     /// This queues data only; original builders remain the Program emitters.
     pub(crate) unsafe fn queue(&mut self, round: Round<'a>) -> Result<()> {
@@ -437,10 +416,7 @@ impl<'a> Native<'a> {
         if round.work.is_empty() {
             return Err(Error::Invalid);
         }
-        let sampled = match round.plan {
-            Plan::Native { sample, .. } => sample,
-            Plan::Paged { greedy, .. } => greedy.is_some(),
-        };
+        let sampled = round.plan.sample;
         let mut prefill = false;
         for work in round.work {
             self.compiler.inputs.validate_work(*work)?;
@@ -519,29 +495,10 @@ impl<'a> Native<'a> {
         if phase != round.phase || round.work != batch {
             return Err(Error::Invalid);
         }
-        let plan_phase = match &round.plan {
-            Plan::Native { forward, .. } => {
-                if forward.config.phase == 0 {
-                    Phase::Prefill
-                } else {
-                    Phase::Decode
-                }
-            }
-            Plan::Paged { forward, .. } => {
-                if matches!(
-                    forward
-                        .layers
-                        .first()
-                        .ok_or(Error::Invalid)?
-                        .attention
-                        .shape,
-                    qwen3::native::paged_attention::Shape::Decode { .. }
-                ) {
-                    Phase::Decode
-                } else {
-                    Phase::Prefill
-                }
-            }
+        let plan_phase = if round.plan.forward.config.phase == 0 {
+            Phase::Prefill
+        } else {
+            Phase::Decode
         };
         if phase != plan_phase {
             return Err(Error::Invalid);
@@ -551,93 +508,17 @@ impl<'a> Native<'a> {
             segment: phase as u32,
             bindings: serial,
         };
-        let pool = match round.plan {
-            Plan::Native { inputs, .. } => inputs.pool(),
-            Plan::Paged { inputs, .. } => inputs.pool(),
-        };
-        let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, pool) }?;
-        let bound_native = match round.plan {
-            Plan::Native {
-                forward, inputs, ..
-            } => Some(inputs.prepare(&self.compiler, forward, batch, assignments)?),
-            _ => None,
-        };
-        let bound_vllm = match round.plan {
-            Plan::Paged {
-                forward, inputs, ..
-            } => Some(inputs.prepare(&self.compiler, forward, batch, assignments)?),
-            _ => None,
-        };
+        let plan = round.plan;
+        let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, plan.inputs.pool()) }?;
+        let config = plan.inputs.prepare(&self.compiler, plan.forward, batch, assignments)?;
         let storage = self.compiler.storage.take().ok_or(Error::State)?;
         let c = &self.compiler;
-        let compiled = match round.plan {
-            Plan::Native {
-                forward,
-                last_rows,
-                sample,
-                inputs: _,
-            } => {
-                let bound = model::Forward {
-                    config: bound_native.unwrap(),
-                    layers: forward.layers,
-                };
-                let forward = &bound;
-                if sample {
-                    c.model.compile_native(
-                        forward, last_rows, c.registry, storage, key, batch, c.mappings,
-                    )
-                } else {
-                    c.model.compile_native_forward(
-                        forward, last_rows, c.registry, storage, key, batch, c.mappings,
-                    )
-                }
-            }
-            Plan::Paged {
-                forward: _,
-                greedy: Some(greedy),
-                packed: None,
-                inputs: _,
-            } => c.model.compile_greedy(
-                &greedy::Step {
-                    forward: bound_vllm.as_ref().unwrap(),
-                    output: greedy,
-                },
-                c.registry,
-                storage,
-                key,
-                batch,
-            ),
-            Plan::Paged {
-                forward: _,
-                greedy: Some(greedy),
-                packed: Some(tokens_per_sequence),
-                inputs: _,
-            } => c.model.compile_greedy(
-                &greedy::PackedStep {
-                    forward: bound_vllm.as_ref().unwrap(),
-                    output: greedy,
-                    tokens_per_sequence,
-                },
-                c.registry,
-                storage,
-                key,
-                batch,
-            ),
-            Plan::Paged {
-                forward: _,
-                greedy: None,
-                packed: None,
-                inputs: _,
-            } => c.model.compile_forward(
-                bound_vllm.as_ref().unwrap(),
-                c.registry,
-                storage,
-                key,
-                batch,
-            ),
-            _ => return Err(Error::Invalid),
-        }
-        .map_err(|_| Error::Invalid)?;
+        let forward = model::Forward { config, layers: plan.forward.layers };
+        let compiled = if plan.sample {
+            c.model.compile_native(&forward, plan.last_rows, c.registry, storage, key, batch, c.mappings)
+        } else {
+            c.model.compile_native_forward(&forward, plan.last_rows, c.registry, storage, key, batch, c.mappings)
+        }.map_err(|_| Error::Invalid)?;
         if let Product::Tokens(address) = compiled.product() {
             // Device result must be this retained coherent output, before post.
             let first = address

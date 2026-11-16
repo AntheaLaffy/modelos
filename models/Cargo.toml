@@ -20,38 +20,6 @@ name = "qwen3"
 path = "../tests/qwen3.rs"
 
 [[test]]
-name = "gpu_vllm"
-path = "../tests/gpu_vllm.rs"
-
-[[test]]
-name = "vllm_linear_profile"
-path = "../tests/vllm_linear_profile.rs"
-
-[[test]]
-name = "vllm_linears"
-path = "../tests/vllm_linears.rs"
-
-[[test]]
-name = "vllm_prefill128"
-path = "../tests/vllm_prefill128.rs"
-
-[[test]]
-name = "vllm_embedding"
-path = "../tests/vllm_embedding.rs"
-
-[[test]]
-name = "vllm_forward"
-path = "../tests/vllm_forward.rs"
-
-[[test]]
-name = "vllm_output"
-path = "../tests/vllm_output.rs"
-
-[[test]]
-name = "qwen_program"
-path = "../tests/qwen_program.rs"
-
-[[test]]
 name = "qwen_native_program"
 path = "../tests/qwen_native_program.rs"
 

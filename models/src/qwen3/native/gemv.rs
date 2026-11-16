@@ -7,8 +7,7 @@ use crate::qwen3::native::{Error, Result};
 pub struct Gemv {
     pub columns: u32,
     pub inner: u32,
-    /// Match the selected original entry: build() accepts8or16lanes and
-    /// 64threads/CTA; build_128() accepts32lanes and128threads/CTA.
+    /// Match the selected original 64-thread entry: eight or sixteen lanes.
     pub lanes: u32,
     pub reserved: u32,
     pub input: u64,
@@ -30,17 +29,6 @@ impl Gemv {
             return Err(Error::Invalid);
         }
         self.build_geometry(64 / self.lanes)
-    }
-
-    /// Captured vLLM cuBLAS `gemvx` Li7 entry: 128 threads, 32 lanes,
-    /// four output rows per CTA. Requires that original production binary;
-    /// the ordinary 64-thread entry is not interchangeable with this one.
-    /// This constructs arguments only, without selecting or dispatching code.
-    pub fn build_128(&self) -> Result<GemvLaunch> {
-        if self.lanes != 32 {
-            return Err(Error::Invalid);
-        }
-        self.build_geometry(4)
     }
 
     fn build_geometry(&self, rows: u32) -> Result<GemvLaunch> {

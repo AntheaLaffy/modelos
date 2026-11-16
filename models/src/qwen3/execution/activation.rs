@@ -30,28 +30,19 @@ pub struct StateLayout {
     pub page_tokens: u32,
 }
 impl StateLayout {
-    /// Original native sentinel or interleaved paged BF16 cache, selected by
-    /// the admitted Image backend. Both use the same reservation source.
+    /// One contiguous BF16 state layout, sized from the selected Image.
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let f = model.facts();
-        if !matches!(f.family, 0 | 1) {
+        if f.family != 0 {
             return Err(Error::Invalid);
         }
-        let page_tokens = if f.family == 0 {
-            1
-        } else {
-            super::qwen3::native::paged_metadata::PAGE_TOKENS
-        };
-        let requested = if f.family == 0 {
-            f.sequence.min(f.kv_slots.saturating_sub(1))
-        } else {
-            f.kv_slots.saturating_sub(1)
-        };
+        let page_tokens = 1;
+        let requested = f.sequence.min(f.kv_slots.saturating_sub(1));
         let kv_tokens = requested / page_tokens * page_tokens;
         if kv_tokens == 0 {
             return Err(Error::Capacity);
         }
-        let physical_tokens = u64::from(kv_tokens) + u64::from(f.family == 0);
+        let physical_tokens = u64::from(kv_tokens) + 1;
         let kv_stride = physical_tokens
             .checked_mul(u64::from(f.kv_heads))
             .and_then(|n| n.checked_mul(u64::from(f.head_dim)))
@@ -66,12 +57,8 @@ impl StateLayout {
         let input_bytes = InputsLayout::new(f.sequence, f.batch as usize)?.bytes;
         // Active index total is bounded by the same physical token pool,
         // rather than a fabricated batch*context reservation.
-        let metadata_bytes = if f.family == 0 {
-            crate::qwen3::native::metadata::Layout::capacity(f.rows, f.batch, kv_tokens)
-                .map_err(|_| Error::Capacity)?
-        } else {
-            super::PagedInputLayout::capacity(f.rows, f.batch, f.layers as usize)?.bytes as u64
-        };
+        let metadata_bytes = crate::qwen3::native::metadata::Layout::capacity(f.rows, f.batch, kv_tokens)
+            .map_err(|_| Error::Capacity)?;
         Ok(Self {
             kv_tokens,
             kv_stride,
