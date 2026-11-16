@@ -298,3 +298,14 @@ two exact request executions. Totals are 34 starts, 30 boot-control HTTP200s,
 0.6B executions over two cases, and two completed nonexact 8B requests. The
 RSS watchdog peak is 34,477,690,880 bytes at the same main/host budgets;
 `kernel_memory_limit` remains false. There is no profile or performance result.
+
+
+`8b-logits-step11-r1` stopped during Rust compilation on clean `51dc76ac`,
+before creating a GPU job or guest. The kernel-only round-log branch retained
+`step.id()` after the whole-Step port changed its argument to `DrainedStep`,
+whose method is `step_id()`. Only that stale logging call is corrected; the
+concrete-Step KV call remains valid and unchanged. The actual freestanding
+role check, with the same DWARF/release flags, passes in 2.91 seconds. This is
+compilation only, with no new CPU cases, guest, output or top-two observation.
+The raw failed build log and runtime receipt remain in the lane directory;
+all guest/inference counts remain those of the preceding successful cycle.

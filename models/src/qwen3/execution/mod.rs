@@ -754,7 +754,7 @@ impl<'a> Native<'a> {
             let mut line = [0u8; 96];
             let mut at = 0;
             at = put(&mut line, at, b"ROLE_NATIVE_ROUND fenced serial=");
-            at = put_hex(&mut line, at, step.id());
+            at = put_hex(&mut line, at, step.step_id());
             at = put(&mut line, at, b" published=");
             at = put_hex(&mut line, at, u64::from(result.is_ok() && publish));
             at = put(&mut line, at, b"; original_commit_and_readback\n");
