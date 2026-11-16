@@ -73,9 +73,12 @@ pub fn pass<S>(
             if !instance.in_flight() {
                 let since=posted_at[index];
                 if since!=0 && emitted!=0 {
-                    // `busy_ns` stays zero until the device reports one:
-                    // `gpu/waits.rs:235,265` stamp a Step's start and end on
-                    // the device, and nothing on the host reads them back.
+                    // `busy_ns` stays zero until the device reports one, and
+                    // nothing does yet. `gpu/waits.rs::apply` is the only
+                    // writer of the paired start/end timestamp records, and it
+                    // has no production caller - its own tests are the only
+                    // ones; `dma::timestamp_pushbuffer` builds the packet but
+                    // nothing posts it; and nothing reads the records back.
                     // Zero says "unknown", not "idle".
                     instance.observe(&Observation{tokens:emitted as u32,
                         elapsed_ns:now.saturating_sub(since),busy_ns:0});
