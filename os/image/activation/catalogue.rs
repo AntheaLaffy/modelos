@@ -132,6 +132,14 @@ impl Completed {
         unsafe{
             use crate::platform::envelope::{write_str,role_hex};
             write_str(label.as_ptr().cast());write_str(c" instance=".as_ptr().cast());role_hex(self.instance);
+            if let Some(error)=self.failed{write_str(c" code=".as_ptr().cast());role_hex(error as u64);}
+            write_str(c" next_step=".as_ptr().cast());role_hex(self.next);
+            let phase=if self.operation.is_some_and(|r|r.resident){
+                if self.acceptance.is_some(){c"acceptance"}else if self.resources.is_some(){c"resources"}else if self.code.is_some(){c"code"}else if self.upload.is_some(){c"upload"}else{c"body"}
+            }else{
+                if self.acceptance.is_some(){c"commands"}else if self.resources.is_some(){c"state"}else if self.code.is_some(){c"code"}else if self.upload.is_some(){c"tensors"}else if self.body.is_some(){c"source"}else{c"reader"}
+            };
+            write_str(c" phase=".as_ptr().cast());write_str(phase.as_ptr().cast());
             for(tier,name)in[(crate::memory::Tier::Vram,c" vram_free="),(crate::memory::Tier::Ram,c" ram_free=")]{
                 let free=crate::platform::objects::with_memory(|m|m.stats(tier).free_bytes);
                 write_str(name.as_ptr().cast());role_hex(free);

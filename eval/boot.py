@@ -249,8 +249,8 @@ def run(job, config, result, vm):
         result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
         if not result['image_unchanged']:
             raise RuntimeError('The Image was replaced while the guest ran; this is not a receipt for the Image the job named')
-        if config.get('native_request') and result.get('native_request', {}).get('complete'):
-            raise RuntimeError('Original native request completed but its strict reference IDs/text comparison failed; see native-request.json')
+        if config.get('native_placement'):
+            raise RuntimeError('Native Image park/reactivation did not complete; see native-placement.json')
         raise RuntimeError('Required real boot/HTTP/GPU-resource evidence absent at the declared deadline')
 
     return result
