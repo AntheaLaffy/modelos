@@ -13,6 +13,13 @@ def main():
     p.add_argument('spec',type=Path)
     a=p.parse_args();c=json.loads(a.spec.read_text())
     sys.path[:0]=[c['source'],str(Path(c['source'])/'tools')]
+    # serve.server reads these at import, so they must be set before it. This
+    # engine page-locks and fills 23.38 GiB of expert cache before it reports
+    # READY: a clean run does ~295 s at 81 MB/s, and a debugger's stops add
+    # to that, which is why the stock 900 s budget killed two attempts while
+    # Strata was still filling. The knob is the engine's own, documented at
+    # serve/server.py's ENGINE_READY_S.
+    os.environ.setdefault('STRATA_ENGINE_READY_S','3300')
     from serve.server import StrataEngine
     root=Path('/out')
     helper=Path(c['checkout'])/'kernels/capture/offload/cpu_layers_gdb.py'
@@ -20,14 +27,11 @@ def main():
     gdb_script.write_text('set pagination off\nset confirm off\nset logging file /out/cpu-gdb.log\n'
         'set logging overwrite on\nset logging redirect on\nset logging enabled on\n'
         'set print thread-events off\nset breakpoint pending on\nset disable-randomization off\n'
-        # libcuda probes with SIGTRAP when a debugger is attached: one run
-        # stopped 73124 times at two alternating addresses, wrote 8.9 MB of log
-        # over 9p, and soft-locked the guest inside ptrace_check_attach three
-        # times, so Strata never reached READY in 900 s. `pass` is wrong too:
-        # the program installs no handler, so passing it terminates the
-        # process at startup. Swallow the probe: no stop, no print, no delivery.
-        'handle SIGSEGV nostop noprint pass\nhandle SIGBUS nostop noprint pass\n'
-        'handle SIGTRAP nostop noprint nopass\nunset environment PYTHONHOME\n'
+        # SIGTRAP is deliberately not handled here: cpu_layers_gdb.py forwards
+        # program traps itself by stopping and re-sending, and the recorder's
+        # write-watch needs them. `pass` kills the process (no handler in the
+        # program), `nopass` starves libcuda (5 log lines against 52 stopped).
+        'handle SIGSEGV nostop noprint pass\nhandle SIGBUS nostop noprint pass\nunset environment PYTHONHOME\n'
         'set environment LD_LIBRARY_PATH '+c['component']+':/usr/lib\n'
         'set environment LD_PRELOAD '+c['recorder']+'\n'
         'set environment MODELOS_STRATA_CAPTURE_WINDOW 1\n'

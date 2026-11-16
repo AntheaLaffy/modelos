@@ -76,7 +76,11 @@ def execute(job,config):
         with paths['gpu_lock'].open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             with launch(payload,root,profile='offload',timing_disk=Path(config['disk']),lock_held=True) as vm:
-                end=time.monotonic()+1200
+                # Longer than the engine's own READY budget (the driver sets
+                # STRATA_ENGINE_READY_S), because this engine fills 23.38 GiB
+                # of expert cache before READY and a debugger's stops slow
+                # that fill. A shorter outer timer hides which one expired.
+                end=time.monotonic()+3600
                 while not (root/'COMPLETE').exists():
                     if (root/'cpu-layers/error.json').exists():
                         raise RuntimeError((root/'cpu-layers/error.json').read_text())
