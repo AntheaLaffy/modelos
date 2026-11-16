@@ -119,9 +119,15 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         let room = physical - extent.physical;
         let shift = want.min(u32::try_from(room).unwrap_or(u32::MAX));
         let start = physical - u64::from(shift);
-        let stop = extent.physical + end;
-        let stop = (stop + 511) & !511;
-        let stop = stop.min(extent.physical + extent.bytes);
+        // The command's end is a sector boundary, and it may pass the
+        // extent's own end: two of the shipped pack's 4,410 extents end
+        // mid-sector (measured: 60,767,424 B and 235,852 B, i.e. 192 and 332
+        // mod 512), and neither is the disk's last byte, so the rest of that
+        // sector is on the medium. Truncating to the extent's end instead
+        // produced a command whose length was not a whole number of sectors,
+        // which the transport refused with no bytes admitted (measured:
+        // graph-image-r6, queue site 6, span 0x06eb8213780046c0).
+        let stop = (extent.physical + end + 511) & !511;
         Ok((start, (stop.max(physical + 1) - start) as u32, shift))
     }
     fn post_slice(&mut self) -> Result<Posted> {
@@ -567,11 +573,11 @@ mod tests {
         }
         let capacity = u64_at(at + 24);
         let mut queue = ExtentQueue::new(Queue::new(), &extents, capacity).unwrap();
-        // Every extent at its first byte, its 12th, and its middle: the
-        // first and the 12th are where an unaligned logical start and an
-        // aligned mapping meet.
+        // Every extent at its first byte, its 12th, its middle, and its
+        // last: two of the shipped extents end mid-sector, so a read that
+        // reaches the end is where a command's length stops being whole.
         for extent in &extents {
-            for offset in [0, 12, extent.bytes / 2] {
+            for offset in [0, 12, extent.bytes / 2, extent.bytes - 1] {
                 let source = extent.logical + offset;
                 let (start, bytes, shift) = queue
                     .slice(source, 4096)
@@ -584,6 +590,11 @@ mod tests {
                 );
                 assert!(bytes as u64 > u64::from(shift), "no progress at {source:#x}");
                 assert!(u64::from(shift) <= start, "posts before its extent");
+                assert_eq!(
+                    bytes % 512,
+                    0,
+                    "a command of {bytes} bytes at {source:#x} is not whole sectors"
+                );
             }
         }
     }
