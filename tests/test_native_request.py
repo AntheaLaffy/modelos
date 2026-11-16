@@ -32,6 +32,40 @@ class NativeRequest(unittest.TestCase):
         self.assertEqual(after['model'],selected['native_request']['model'])
         self.assertEqual(len(after['case']['input_ids']),128)
 
+    def test_reactivated_case_survives_real_cli_submission_and_worker_preparation(self):
+        import tempfile
+        from unittest.mock import patch
+        from eval import job
+        from tools.test_runtime import main
+        reference=ROOT/'bench/corpora/qwen3-0.6b-smoke-reference.json'
+        first,probe=json.loads(reference.read_text())['cases']
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp);directory=base/'probe'
+            # Run the real submission serialization and preparation. Only the
+            # memory supervisor and final VM queue are replaced on the host.
+            def prepare(command):
+                self.assertEqual(command[-2],'supervise')
+                return job.prepare(Path(command[-1]))
+            with patch.object(job,'BASE',base),patch.object(job,'STOP',base/'absent'), \
+                    patch.object(job,'require_disk_headroom'), \
+                    patch.object(job,'record',return_value=dict(repo_commit='host-record')), \
+                    patch('eval.memory.worker_limit'), \
+                    patch.object(job.subprocess,'call',side_effect=prepare), \
+                    patch.object(job,'enqueue',return_value=0) as enqueue, \
+                    patch.dict(job.os.environ):
+                code=main(['boot','--mode','native-placement','--reference',str(reference),
+                    '--case',first['case_id'],'--requests','128',
+                    '--reactivated-case',probe['case_id'],'--observe-logits-step','2',
+                    '--output',str(directory),'--wait'])
+            self.assertEqual(code,0)
+            submitted=json.loads((directory/'submission.json').read_text())
+            self.assertEqual(submitted['reactivated_case'],probe['case_id'])
+            found=enqueue.call_args.args[1]
+            self.assertEqual(found['native_request']['request_count'],128)
+            self.assertEqual(found['reactivated_probe']['request_count'],1)
+            self.assertEqual(found['reactivated_probe']['case'],probe)
+            self.assertEqual(found['observe_logits']['step'],2)
+
     def test_ready_uses_the_requested_image_and_actual_instance(self):
         config={'image_key':3}
         a='ROLE_NATIVE_ROUNDS work_data_ready instance=0000000000000001 image=0000000000000001 workspace_bytes=01 compute_units=aa; model_execution_pending'

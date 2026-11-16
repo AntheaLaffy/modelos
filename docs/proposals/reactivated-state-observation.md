@@ -34,6 +34,14 @@ Logs for the Rust subsets and a host summary are retained in the lane's
 and simulated control replies, not model inference or numerical state.
 The grown-KV case-5 question remains open until the physical observation.
 
+The subsequent real CLI/submission/preparation regression found an unfinished
+edge in the WIP: `submit` rejected `reactivated_case` before a job could be
+queued. The job controller now serializes that selection in `submission.json`
+and passes it through worker preparation to the existing boot inputs. The
+regression runs this whole host path and replaces only the memory supervisor
+and final VM queue. Its initial TypeError is retained in
+`redispatch-placement-host-r1/submission-before-fix.log`.
+
 ## Next evidence
 
 One canonical build and one existing placement guest will run the original
