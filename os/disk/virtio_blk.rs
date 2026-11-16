@@ -445,17 +445,9 @@ unsafe fn report_stage(index: u16, stage: &str, code: i32) {
     write_str(c"\n".as_ptr().cast());
 }
 
-/// Virtio's PCI vendor, which every virtio function reports.
-pub const VENDOR: u16 = 0x1af4;
-/// The modern virtio-blk device id.
-pub const DEVICE: u16 = 0x1042;
-/// The transitional device id, which is what QEMU's default machine type
-/// reports (`qmp` `info pci`: `1af4:1001`, "SCSI controller"). A transitional
-/// function still exposes the modern capability windows, which is the whole
-/// of what this driver uses, so both ids are the same device here.
-pub const DEVICE_TRANSITIONAL: u16 = 0x1001;
-/// The block device's PCI class: mass storage, SCSI/other.
-pub const CLASS: u16 = 0x0100;
+#[path = "discovery.rs"]
+mod discovery;
+pub use discovery::{CLASS, DEVICE, DEVICE_TRANSITIONAL, VENDOR};
 
 /// `VIRTIO_F_VERSION_1`: bit 0 of the features' high word, the only feature
 /// this driver requires. A modern PCI function refuses to run without it.
@@ -493,10 +485,7 @@ impl ModelDisk {
     /// pool is live and the function's BARs stay mapped for its life.
     pub unsafe fn bring_up(index: u16) -> core::result::Result<Self, i32> {
         let slots = QUEUE_MAX / CHAIN;
-        let bdf = virtio_block_functions()
-            .get(index as usize)
-            .copied()
-            .ok_or(-19)?;
+        let bdf = virtio_block_function(index as usize).ok_or(-19)?;
         // Memory and bus-master decode off while the BARs are sized and
         // mapped, then on: the device must not touch its rings yet.
         crate::pci::command(bdf, 0, 7);
@@ -595,88 +584,16 @@ impl ModelDisk {
 
 }
 
-/// Every virtio-blk function, in PCI enumeration order, which is the order
-/// the guest attaches the model disks in.
+/// Find one model disk in PCI enumeration order and stop at its actual BDF.
+/// Later buses cannot change that ordinal. Do not walk unrelated devices on
+/// the serving owner's path or build a second device inventory.
 ///
 /// # Safety
-/// The boot core owns PCI configuration space for this walk.
-pub unsafe fn virtio_block_functions() -> heapless_functions::List {
-    heapless_functions::List::walk()
+/// The owner exclusively holds PCI configuration space for this walk.
+pub unsafe fn virtio_block_function(index: usize) -> Option<u32> {
+    discovery::find(index, |bdf, offset| crate::pci::config_read(bdf, offset))
 }
 
-/// A fixed list of at most `MAX` functions: a boot's model disks are a few,
-/// and a walk that had to allocate could not run before the pool is live.
-pub mod heapless_functions {
-    use super::{CLASS, DEVICE, DEVICE_TRANSITIONAL, VENDOR};
-    /// The most model disks one boot reads.
-    pub const MAX: usize = 8;
-
-    /// The functions found, in enumeration order.
-    #[derive(Clone, Copy)]
-    pub struct List {
-        /// The bus/device/function of each function found, in order.
-        pub functions: [u32; MAX],
-        /// How many entries of `functions` are set.
-        pub len: usize,
-    }
-
-    impl List {
-        /// Walk the bus, keeping every function whose class and device id are
-        /// virtio-blk's.
-        ///
-        /// # Safety
-        /// PCI configuration space is the boot core's.
-        pub unsafe fn walk() -> Self {
-            let mut list = Self {
-                functions: [0; MAX],
-                len: 0,
-            };
-            let mut bus = 0u32;
-            while bus < 256 {
-                for slot in 0..32u32 {
-                    let base = (bus << 8) | (slot << 3);
-                    let first = crate::pci::config_read(base, 0);
-                    if first as u16 == 0xffff {
-                        continue;
-                    }
-                    let functions =
-                        if crate::pci::config_read(base, 12) & 0x0080_0000 != 0 {
-                            8
-                        } else {
-                            1
-                        };
-                    for function in 0..functions {
-                        let bdf = base | function;
-                        let found = if function == 0 {
-                            first
-                        } else {
-                            crate::pci::config_read(bdf, 0)
-                        };
-                        if found as u16 == 0xffff || found as u16 != VENDOR {
-                            continue;
-                        }
-                        let id = (found >> 16) as u16;
-                        if id != DEVICE && id != DEVICE_TRANSITIONAL {
-                            continue;
-                        }
-                        let class = (crate::pci::config_read(bdf, 0x08) >> 16) as u16;
-                        if class != CLASS || list.len == MAX {
-                            continue;
-                        }
-                        list.functions[list.len] = bdf;
-                        list.len += 1;
-                    }
-                }
-                bus += 1;
-            }
-            list
-        }
-        /// The function at `index`, if the walk found that many.
-        pub fn get(&self, index: usize) -> Option<&u32> {
-            self.functions.get(index).filter(|_| index < self.len)
-        }
-    }
-}
 
 #[cfg(test)]
 #[path = "virtio_blk_tests.rs"]

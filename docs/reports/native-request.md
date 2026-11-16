@@ -866,3 +866,47 @@ is11.113ms and its256ms maximum is at the explicit step11 debugger stop,where
 QMP sees identical retire RIP/stack. Intervals28..36 are11.018..11.149ms.
 The old265ms gap at32..34 is not reproduced; its old cause remains unproven.
 These are diagnostic times,not a frozen performance comparison.
+
+
+`program-timestamp-function-r1` completes both original varied requests on the
+clean `6b611ea2` artifact. The 0.6B output IDs and text are exact (128/128);
+8B remains 14/128, shared prefix 11, with 114 mismatches and the same first
+66051/74300 difference. The retained vLLM self-comparison is 117/128.
+Comparisons remain observations and do not decide functional completion.
+Cumulative counts are 54 guest starts, 50 control HTTP 200 responses and
+31 completion whole-job passes, separately from 18 exact 0.6B executions
+(two distinct cases) and ten completed 8B requests (one exact, nine nonexact).
+The two RSS peaks are 34,478,288,896 and 34,478,792,704 bytes, within the
+unchanged 36,507,222,016-byte watchdog; `kernel_memory_limit` remains false.
+
+Both guests physically write and fence the new CAB5 timestamp reports. The
+retained prefill intervals are 2,240,480 ns and 15,250,336 ns. The owner reads
+them only after the original final SYS release. Initial descriptor/operand
+copies are outside this interval; mid-Program dependencies are included.
+This is device elapsed time, not SM-active cycles. Serial teardown preserves
+only the first fenced report in each job, so no decode distribution is inferred.
+The whole 128-token requests nevertheless complete with the timed encoding.
+Body windows record 8.535 GB/s for 0.6B and 8.790 GB/s for 8B, beside the
+host's 9.3 and drive's rated 14.5 GB/s. The 0.6B job again serves all 129 SSE
+events (terminal included) while the second Body is pending.
+
+With no GDB or breakpoint, the 8B request has a 275,876,227 ns arrival gap
+between events 5 and 6. Its median interval is 11,118,302.5 ns. The 0.6B
+median is 1,779,350.5 ns, with a maximum of 7,983,941 ns at interval 63.
+Read-only QMP samples in the 8B gap locate two samples in the third disk's
+full PCI enumeration, then eight in `memset` called by `GraphBody::prepare`
+(at that artifact's line 382). The caller return address resolves against
+the same held canonical ELF. Serial bytes 7998 through 8815 identify Graph
+Instance 3 and its third disk. This directly identifies background activation
+blocking the owner in this request; the old interval-31 jobs lacked stacks,
+so their exact causes remain unproven. These are diagnostic records, not a
+frozen performance comparison or a claim that the stall is already fixed.
+
+The disk fix stops PCI discovery when the selected ordinal is found, preserving
+multifunction, class and enumeration order. It deletes the fixed eight-function
+list and avoids scanning later unrelated buses on the admitted-device path;
+a genuinely missing ordinal still needs a complete walk. Graph's bulk zero
+initialization remains separately owned work and must preserve initializer
+ordering before dependent reads. Raw requests, serial, memory, owner samples,
+actual symbol resolutions and both terminal receipts remain in the jobs and
+lane's `program-timestamp-function-r1` evidence directory.

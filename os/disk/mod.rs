@@ -20,8 +20,6 @@ mod nvme_block;
 pub use nvme_block::{DmaAddress,DmaTransfer,NvmeBlockQueue};
 mod peer;
 pub use peer::{PeerDma,Visibility};
-mod staging;
-pub use staging::{RamWrite,ReadStaging};
 
 /// Byte addresses in the disk/RAM tiers, not files or sectors. A transport
 /// handles its alignment/bounce rules without writing outside the object.

@@ -34,4 +34,8 @@ compute/mid-Program dependencies, not SM-active cycles; it excludes the initial
 metadata uploads. The field layout follows NVIDIA UVM's
 [semaphore timestamp contract](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/kernel-open/nvidia-uvm/uvm_hal.h)
 and its Hopper CE encoder, with16-byte alignment and time in the second u64.
-The real guest timestamp qualification is pending; CPU fixtures emulate stores.
+The real `program-timestamp-06b-r1` and `program-timestamp-8b-r1` guests
+complete the original requests and retain prefill intervals of 2,240,480 ns
+and 15,250,336 ns. Teardown truncates the deferred serial records after the
+first fence; these qualify the physical report layout, not decode statistics.
+CPU fixtures separately exercise missing/regressing reports and exact fences.

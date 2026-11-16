@@ -212,22 +212,6 @@ fn both_virtio_block_ids_are_this_one_device() {
 }
 
 #[test]
-fn the_function_list_reports_only_the_entries_its_walk_found() {
-    let mut list = heapless_functions::List {
-        functions: [0x100, 0x108, 0x200, 0, 0, 0, 0, 0],
-        len: 2,
-    };
-    assert_eq!(list.get(0), Some(&0x100));
-    assert_eq!(list.get(1), Some(&0x108));
-    // Every slot past the walk's count is a zero the caller must not use as a
-    // function, so the list answers nothing there.
-    assert_eq!(list.get(2), None);
-    assert_eq!(list.get(heapless_functions::MAX), None);
-    list.len = heapless_functions::MAX;
-    assert_eq!(list.get(heapless_functions::MAX), None);
-}
-
-#[test]
 fn a_ring_that_wraps_still_names_each_completion() {
     // A real body read posts far more requests than a ring holds, so the
     // used index wraps many times. The queue must keep the request it is

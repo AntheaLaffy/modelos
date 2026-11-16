@@ -28,13 +28,12 @@ ownership. Namespace data comes from Identify and an explicit selected NSID;
 write permission is never inferred from unused sectors.
 
 `NvmeBlockQueue` binds this queue into the same DiskDevice and ObjectMove path.
-It supports aligned read, write and ordered queued flush. `ReadStaging` encloses
-byte-granular Image reads in checked LBAs using one explicitly charged pinned
-RAM Object. It copies only the requested bytes after the actual DMA fence;
-failed or unknown DMA never copies or reuses scratch. Writes and flush pass to
-the original queue without read/modify/write. Peer bus addresses must come
-from a proved BAR mapping, never from a GPU physical offset. The deleted C
-role queue and opaque global cache wrappers are not compatibility paths.
+It supports aligned read, write and ordered queued flush. Image readers issue
+sector-enclosing reads directly into their retained destination RAM and keep
+logical byte ranges separate from sector padding. The unused depth-one scratch
+adapter has been removed. Writes stay within the admitted cache extent and do
+not read-modify-write neighbouring sectors. Peer bus addresses come from a
+proved BAR mapping, never from a GPU physical offset.
 
 `nvme_controller.rs` owns bounded asynchronous disable/drain, Identify for the
 explicit NSID, and admin Create CQ/SQ completion. It checks CAP queue/page
@@ -81,3 +80,11 @@ Cargo target; physical boot and DMA use the unified `modelos test boot`.
 The model-disk virtio block adapter borrows the shared `pci::virtio` transport;
 its per-queue descriptor budget stays local to the block adapter. Feature,
 ring and notification mechanism is not duplicated under Disk.
+
+Model-disk admission finds the selected PCI ordinal and stops at that actual
+function. It keeps enumeration order and multifunction/class checks, without
+scanning later unrelated buses or retaining a fixed eight-function table.
+A missing ordinal still requires a complete walk and is reported as missing.
+`discovery.rs` contains this same configuration-read walk and its two CPU
+cases. Run them directly with `rustc --test` into the canonical build; they
+need no privileged PCI access. Full transport tests run through Cargo.
