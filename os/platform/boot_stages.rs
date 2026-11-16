@@ -32,6 +32,9 @@ static mut GRAPH_MAPPED: [Option<crate::gpu::device::space::Mapped>; 32] =
     [const { None }; 32];
 static mut GRAPH_WINDOWS: [Option<crate::gpu::device::space::Reservation>; 2] =
     [const { None }; 2];
+/// The one mapping the entries bind through: a graph Image's program banks
+/// share a single arena object, and its registry maps that once.
+static mut GRAPH_ARENA_MAPPING: Option<crate::gpu::device::space::Mapped> = None;
 
 const STAGES: [unsafe fn(&mut Owner); 15] = [
     Owner::disk,
@@ -732,12 +735,14 @@ impl Owner {
             return;
         };
         let model = body.model();
-        // The model's own list; 256 is above every Image's kernel count and
-        // is a fixed array because the guest has no allocator here.
+        // The model's own list. A fixed array because the guest has no
+        // allocator here; `Capacity` carries the number it needed, so an
+        // Image with more kernels names the size instead of failing blind.
+        const SLOTS: usize = 512;
         let mut bindings = [crate::image::KernelBinding {
             bank: 0,
             symbol: &[],
-        }; 256];
+        }; SLOTS];
         let count = match model.kernel_bindings(&mut bindings) {
             Ok(count) => count,
             Err(code) => {
@@ -746,12 +751,19 @@ impl Owner {
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
                 envelope::role_hex(code as u64);
-                puts(c" site=1; owners_retained\n");
+                puts(c" site=1 slots=");
+                envelope::role_hex(SLOTS as u64);
+                puts(c"; owners_retained\n");
                 return;
             }
         };
         let bindings = &bindings[..count];
-        // Bank geometry: the arena's extent and each bank's alias VA.
+        // Bank geometry: the arena holds every program bank one after
+        // another from zero, so bank `k` sits at `k * bytes` inside it. The
+        // Image's alias table names where each bank must APPEAR; those VAs
+        // are scattered, and a Mapping covers a whole object with no offset,
+        // so the arena is mapped once at bank 0's own alias and every entry
+        // binds its bank at its offset inside that one mapping.
         let banks = body.banks();
         let first = body.bank_alias(0).unwrap_or(0);
         let last = body.bank_alias(banks.saturating_sub(1)).unwrap_or(0);
@@ -767,7 +779,9 @@ impl Owner {
                 return;
             }
         };
-        if first == 0 || last <= first || bank_bytes == 0 {
+        // The Image's alias table descends, so the two ends are compared for
+        // presence, not for order.
+        if first == 0 || last == 0 || first == last || bank_bytes == 0 {
             self.flash_registry_done = true;
             self.flash_registry = Some(Err(3));
             self.boot.fail(envelope::role_now_ns());
@@ -786,8 +800,7 @@ impl Owner {
                 return;
             }
         };
-        // The bank's CUBIN bytes, and one `Program` per binding pointing at
-        // the symbol inside it. The payload is the bank CUBIN itself.
+        // Each bank's own CUBIN bytes and its offset inside the arena.
         let mut cubins = [(&[][..], 0u64); 32];
         for index in 0..banks.min(32) {
             match body.program_bank(index) {
@@ -804,8 +817,7 @@ impl Owner {
             }
         }
         let cubins = &cubins[..banks.min(32) as usize];
-        // One mapping per bank, at the Image's own alias VA.
-        let mapped = &mut *core::ptr::addr_of_mut!(GRAPH_MAPPED);
+        // Two driver windows, one 4 GiB lease each, as a native Image leases.
         let windows = &mut *core::ptr::addr_of_mut!(GRAPH_WINDOWS);
         for window in windows.iter_mut() {
             match space.reserve(1 << 32, 1 << 32) {
@@ -823,62 +835,50 @@ impl Owner {
             local: windows[0].as_ref().map(|w| w.range().address).unwrap_or(0),
             shared: windows[1].as_ref().map(|w| w.range().address).unwrap_or(0),
         };
-        for index in 0..banks.min(32) {
-            let address = match body.bank_alias(index) {
-                Some(a) => a,
-                None => {
-                    self.flash_registry_done = true;
-                    self.flash_registry = Some(Err(7));
-                    self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=7; owners_retained\n");
-                    return;
-                }
-            };
-            let bytes = cubins[index as usize].1;
-            let range = crate::memory::Range {
-                address,
-                bytes,
-            };
-            let reservation = match space.reserve_at(range, 4096) {
-                Ok(r) => r,
-                Err(_) => {
-                    self.flash_registry_done = true;
-                    self.flash_registry = Some(Err(8));
-                    self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=8; owners_retained\n");
-                    return;
-                }
-            };
-            match space.map(program.0, reservation) {
-                Ok(pending) => match pending.finish(space) {
-                    Ok(m) => mapped[index as usize] = Some(m),
-                    Err(_) => {
-                        self.flash_registry_done = true;
-                        self.flash_registry = Some(Err(9));
-                        self.boot.fail(envelope::role_now_ns());
-                        puts(c"ROLE_FLASH_REGISTRY_ERROR code=9; owners_retained\n");
-                        return;
-                    }
-                },
-                Err(_) => {
-                    self.flash_registry_done = true;
-                    self.flash_registry = Some(Err(10));
-                    self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=10; owners_retained\n");
-                    return;
-                }
+        // The arena, at bank 0's alias, over the arena's own extent.
+        let range = crate::memory::Range {
+            address: first,
+            bytes: program.1,
+        };
+        let reservation = match space.reserve_at(range, 4096) {
+            Ok(r) => r,
+            Err(_) => {
+                self.flash_registry_done = true;
+                self.flash_registry = Some(Err(8));
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_REGISTRY_ERROR code=8; owners_retained\n");
+                return;
             }
-        }
-        let mut codes: [Option<&crate::gpu::page_tables::Mapping>; 32] = [None; 32];
-        for index in 0..banks.min(32) {
-            codes[index as usize] = Some(mapped[index as usize].as_ref().unwrap().mapping());
-        }
-        let mut codes_ref: [&crate::gpu::page_tables::Mapping; 32] = [codes[0].unwrap(); 32];
+        };
+        let mapped = match space.map(program.0, reservation) {
+            Ok(pending) => match pending.finish(space) {
+                Ok(m) => m,
+                Err(_) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(9));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=9; owners_retained\n");
+                    return;
+                }
+            },
+            Err(_) => {
+                self.flash_registry_done = true;
+                self.flash_registry = Some(Err(10));
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_REGISTRY_ERROR code=10; owners_retained\n");
+                return;
+            }
+        };
+        // Stored before use so the entries' borrow outlives this frame.
+        *core::ptr::addr_of_mut!(GRAPH_ARENA_MAPPING) = Some(mapped);
+        let mapped: &'static crate::gpu::device::space::Mapped =
+            (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING)).as_ref().ok_or(()).map_err(|_| ())
+                .unwrap();
+        // Each bank's in-arena offset, in bank order.
+        let mut offsets = [0u64; 32];
         for index in 0..banks.min(32) as usize {
-            codes_ref[index] = codes[index].unwrap();
+            offsets[index] = index as u64 * bank_bytes;
         }
-        let codes: &'static [&'static crate::gpu::page_tables::Mapping] =
-            core::slice::from_raw_parts(codes_ref.as_ptr(), banks.min(32) as usize);
         // Template RAM: the entry array plus one constant bank per entry.
         let mut needed = 16usize * count.max(1) + 16;
         for binding in bindings {
@@ -918,10 +918,13 @@ impl Owner {
             core::slice::from_raw_parts(blobs.as_ptr(), banks.min(32) as usize);
         let bound: &'static [crate::image::KernelBinding<'static>] =
             core::slice::from_raw_parts(bindings.as_ptr(), count);
+        let offsets: &'static [u64] =
+            core::slice::from_raw_parts(offsets.as_ptr(), banks.min(32) as usize);
         let registry = match crate::image::activation::graph_body::GraphRegistry::bind(
             blobs,
+            offsets,
             bound,
-            codes,
+            mapped.mapping(),
             &driver,
             templates,
         ) {
@@ -952,6 +955,8 @@ impl Owner {
         envelope::role_hex(first);
         puts(c" bank_last=");
         envelope::role_hex(last);
+        puts(c" arena_bytes=");
+        envelope::role_hex(program.1);
         puts(c"; activation_pending\n");
         self.flash_registry_done = true;
         self.flash_registry = Some(Ok((registry, ram, windows, count, banks as usize)));

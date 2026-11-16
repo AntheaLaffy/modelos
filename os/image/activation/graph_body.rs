@@ -1021,13 +1021,14 @@ impl<'a> GraphRegistry<'a> {
     /// outlives the registry.
     pub unsafe fn bind(
         cubins: &[&'static [u8]],
+        offsets: &[u64],
         bindings: &[crate::image::KernelBinding<'static>],
-        mappings: &'static [&'static crate::gpu::page_tables::Mapping],
+        program: &'static crate::gpu::page_tables::Mapping,
         windows: &crate::gpu::entry::DriverWindows,
         templates: &'static mut [u8],
     ) -> Result<Self> {
         use crate::image::modules::Entry;
-        if bindings.is_empty() || mappings.len() < cubins.len() {
+        if bindings.is_empty() || offsets.len() != cubins.len() {
             return Err(Error::Invalid);
         }
         let count = bindings.len();
@@ -1041,12 +1042,15 @@ impl<'a> GraphRegistry<'a> {
         let entries: *mut Entry<'static> = templates.as_mut_ptr().cast();
         let mut offset = head;
         for (slot, binding) in bindings.iter().enumerate() {
-            let blob = *cubins.get(binding.bank as usize).ok_or(Error::Invalid)?;
-            let code = *mappings.get(binding.bank as usize).ok_or(Error::Invalid)?;
+            let index = binding.bank as usize;
+            let blob = *cubins.get(index).ok_or(Error::Invalid)?;
+            let at = *offsets.get(index).ok_or(Error::Invalid)?;
             let cubin = crate::gpu::Cubin::parse(blob).map_err(|_| Error::Invalid)?;
             let name = core::str::from_utf8(binding.symbol).map_err(|_| Error::Invalid)?;
             let image_bytes = cubin.image_bytes().map_err(|_| Error::Invalid)? as u64;
-            if image_bytes > blob.len() as u64 || image_bytes > code.bytes() {
+            if image_bytes > blob.len() as u64
+                || at.checked_add(image_bytes).is_none_or(|end| end > program.bytes())
+            {
                 return Err(Error::Capacity);
             }
             let template_bytes =
@@ -1079,17 +1083,16 @@ impl<'a> GraphRegistry<'a> {
                 function_only: false,
                 origin: None,
             };
-            entries.add(slot).write(
-                Entry::after_module_upload(
-                    source,
-                    payload,
-                    code,
-                    cpu,
-                    code.virtual_address() + start as u64,
-                    windows,
-                )
-                .map_err(|_| Error::Invalid)?,
-            );
+            let entry = Entry::after_module_upload(
+                source,
+                payload,
+                program,
+                cpu,
+                program.virtual_address() + at + start as u64,
+                windows,
+            )
+            .map_err(|_| Error::Invalid)?;
+            entries.add(slot).write(entry);
         }
         Ok(Self {
             registry: crate::image::modules::Registry {
@@ -1144,6 +1147,49 @@ mod tests {
     extern crate std;
     use super::{Plan, PlanError, FRONT};
     use crate::image::FileRange;
+
+    /// A graph Image's program banks tile its program part with no gaps and
+    /// no overlap, which is what lets the registry map the arena once and
+    /// address bank `k` at its own offset. The alias VAs are NOT contiguous
+    /// (bank 0 sits at the top of the range and the rest are scattered), so
+    /// the placement and the offsets are two different questions and this
+    /// pins the one the bind depends on.
+    ///
+    /// The shipped Image names 26 banks of exactly 2 MiB at 0, 2 MiB, ... and
+    /// its program part is 54,525,952 B - exactly 26 x 2 MiB.
+    #[test]
+    fn the_shipped_program_banks_tile_their_part() {
+        extern crate std;
+        let path = "/local-nvme/model-disks/flash-parts.raw";
+        let Ok(data) = std::fs::read(path) else {
+            return;
+        };
+        // Part 8 of the manifest: the graph Image, at 54,526,464 B.
+        let at = 54_526_464usize;
+        let span = 642_781_184usize;
+        let Some(image) = data.get(at..at + span) else {
+            return;
+        };
+        let Ok(directory) = crate::image::Directory::parse(image) else {
+            return;
+        };
+        let banks = directory.program_banks();
+        assert_eq!(banks, 26, "the Image names 26 program banks");
+        let mut cursor = 0u64;
+        let mut size = None;
+        for index in 0..banks {
+            let bank = directory.bank(index).expect("every named bank reads");
+            assert_eq!(bank.source, cursor, "bank {index} starts where the last ended");
+            if let Some(previous) = size {
+                assert_eq!(bank.bytes, previous, "every bank is the same size");
+            }
+            size = Some(bank.bytes);
+            cursor = bank.source + bank.bytes;
+        }
+        assert_eq!(cursor, directory.program_bytes(), "the banks tile the part");
+        assert_eq!(cursor, u64::from(banks) * size.expect("banks are nonempty"));
+        assert_eq!(cursor, 54_525_952, "26 x 2 MiB, as r8 reported");
+    }
 
     /// The shipped manifest's own geometry: 1,839 disk loads, of which
     /// 1,100 start at an unaligned offset, 188 start inside the first
