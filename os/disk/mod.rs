@@ -130,6 +130,15 @@ impl<Q: BlockQueue> DiskDevice<Q> {
     /// Which check quarantined the queue BELOW this device's own checks: a
     /// device reports "the queue refused", and the queue knows why.
     pub fn queue_site(&self) -> u8 { self.queue.site() }
+    /// `(remaining, in flight)` of the transfer this device holds, for a
+    /// deadline that must say whether the device is moving or stuck.
+    /// `(0,0)` means no transfer is active.
+    pub fn progress(&self) -> (u64, usize) {
+        match self.active.as_ref() {
+            Some(transfer) => (transfer.remaining, self.flight),
+            None => (0, 0),
+        }
+    }
     /// Full admission check before a Step borrows the reservation. No I/O.
     fn validate_plan(&self, plan: &crate::memory::Move) -> Result<bool> {
         if self.quarantined { return Err(Error::Quarantined); }

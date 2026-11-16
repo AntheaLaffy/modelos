@@ -434,6 +434,12 @@ impl Activation {
     /// Which check of the disk below this activation quarantined it, as
     /// `(device site, its class, the queue's site)`. A poll error names only
     /// "quarantined"; the device and then the queue know why.
+    pub fn progress(&self) -> (u64, usize) {
+        match unsafe { (*self.state).disk.as_ref() } {
+            Some(disk) => disk.progress(),
+            None => (0, 0),
+        }
+    }
     pub fn refusal(&self) -> (u8, u8, u8) {
         match unsafe { (*self.state).disk.as_ref() } {
             Some(disk) => (disk.site(), disk.cause(), disk.queue_site()),
