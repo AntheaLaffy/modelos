@@ -16,8 +16,13 @@ CPU work, submission, drainage and canonical publication.
 
 Dependencies are Image views, Memory's schema/Object/Mapping ports, the common
 GPU Program and the engine Step contract. Complete prompt/window assembly and
-physical Flash activation/serving remain unfinished. The CPU backend has its
-own retained single-Expert numerical receipt; it is no full Flash-model result.
+physical Flash activation/serving remain unfinished. The CPU layer consumes
+original fenced IDs/weights and current placement, derives its format from
+the Image, and emits existing owner Step nodes or runs on the serial owner's
+CPU queue. Three original final-layer windows pass all 21 CPU pairs / 53,760
+output values bit for bit in a no-GPU guest; the original single-Expert
+receipt remains separate. These are no router-arithmetic, AP, GPU-combine or
+full Flash-model results; see `docs/reports/cpu-experts.md`.
 
 Run `flash_program`, `flash_binding` and the relevant original-operator Cargo
 targets via `os/Cargo.toml`, with the canonical Cargo output directory. Image

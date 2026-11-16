@@ -13,6 +13,14 @@ on token rows; `GateUp` and `Down` operate on projection row ranges, with
 Strata or ggml production function. Results are unweighted Expert outputs;
 the routing combine belongs to the caller.
 
+`with_routed_tokens` / `set_routed_tokens` retain the original Expert group
+size when queue Ops split token rows. For an IQ4_NL singleton group this
+selects the unchanged ggml dot, matching Strata's default dispatch; a group
+of several routed tokens keeps its multi-token entry. The build links the
+FP16 table initialized by the original ggml host library as immutable data.
+No table-conversion arithmetic or runtime constructor is added. Callers
+without group metadata retain the explicit entry they selected before.
+
 The owner retains the Expert table, mappings and exclusive buffers through
 completion. Role-core initialization enables vector state once. The backend
 performs no allocation or task/FPU transition. It has no raw command decoder
@@ -31,3 +39,10 @@ The historical no-GPU Expert receipts are recorded in
 [the numerical report](../../../docs/reports/cpu-experts.md). The completed
 debugger-only runtime entry and helper were removed. A host pass does not
 qualify AP dispatch, a real guest, GPU arithmetic or a full model request.
+
+`models/flash/cpu_layer.rs` derives formats from the admitted Image, validates
+routing and current placement, and emits CPU nodes for the existing owner
+Step. Its typed `Layer::run` is the serial owner form over the same queue.
+The three-window original final-layer cohort passes all 53,760 CPU output
+floats in the actual no-GPU guest; see the numerical report for the exact
+artifact, original inputs and limits. It remains no AP or full-model result.

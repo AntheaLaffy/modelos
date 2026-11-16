@@ -123,3 +123,66 @@ production object or table interface changed, so the healthy numerical
 control was not repeated. No new full build, guest or GPU run was started.
 Runtime CPU Op production, backend construction and AP provisioning remain
 absent; the original guest numerical receipts keep their historical scope.
+
+
+## Flash final-layer CPU routing, 2026-11-16 00:09 UTC
+
+`flash-cpu-layer-guest-r1/done.json` records one new no-GPU guest, HTTP 200
+and exact original final-layer CPU output through the typed Rust
+`Layer::new` / `Layer::run` and `ProductionKernels` / `CpuQueue::run_once`.
+The actual sole Image was built at `b7adc096`, including the recorded
+`os/lib.rs` / `os/models.rs` peer WIP; the framework commit was `92420d9d`.
+The Image stayed unchanged through teardown. QEMU exited normally.
+
+| Original after-window | Tokens | CPU pairs | Compared floats | Bit differences |
+| --- | ---: | ---: | ---: | ---: |
+| `180439` | 8 | 13 | 33,280 | 0 |
+| `244256` | 1 | 1 | 2,560 | 0 |
+| `371152` | 6 | 7 | 17,920 | 0 |
+
+These are all CPU pairs of original layer 47 in the three retained windows:
+21 pairs and 53,760 output floats. All three calls ran in ring 0 and left
+unscheduled output rows unchanged. Original IDs and weights retain their
+router coordinates; placement comes from the complement of the original
+GPU grouping. Expert blobs come from the existing source catalogue and
+single model disk, with their physical/logical extents recorded in
+`flash-cpu-layer-inputs-r1`. No fresh model/source capture was required.
+
+The first host cohort found 13,174 bit differences, maximum absolute error
+1.1920928955078125e-7, confined to singleton Expert groups. Strata dispatches
+IQ4_NL down to ggml for these groups; our explicit bridge always selected the
+multi-token kernel. `85da128f` preserves original group cardinality and calls
+the unchanged singleton dot. Its ggml FP16 table dependency initially stopped
+host-r2 and a peer kernel link; `afb01b9a` supplies immutable data captured by
+the original ggml initializer, with no conversion implementation in Rust.
+All failures and raw logs remain. Host-r3, then the Image-derived whole-Step
+host-r4 and typed-owner host-r5, compare this same cohort exactly; they are
+successive checks of one cohort, not additional independent model results.
+
+`09ee68bd` derives CPU format/strides/top-k from the admitted Flash Image and
+emits existing owner Step nodes. `a0a0716c` / `7ff66af9` provide the typed serial
+owner form and validate full-window storage before posting. `b7adc096` /
+`92420d9d` add its continuation to the existing boot framework. The debugger
+allocates original RAM Objects, calls the actual checked Rust constructors
+and model method using retained same-target compiler layouts and actual ELF
+disassembly, and reads output bytes. It injects no code and restores no
+removed raw callback. Object slots 23/24/25 retain 19,639,936 / 2,690,176 /
+11,106,816 bytes through teardown. The boot uses the workspace checkout
+without a copied framework tree, under both shared build leases.
+
+The supported recipe is `./modelos test boot --mode flash-cpu-layer --case
+/workspaces/.agent-state/lanes/ws/cpu/flash-cpu-layer-guest-inputs.json`, with
+`--dry-run` first and `--output` naming a new job. The manifest names the
+retained cohort and compiler layout log. Raw guest output, per-case receipts,
+RAM Object identities, call disassembly and serial log are under
+`/workspaces/modelos/jobs/flash-cpu-layer-guest-r1/`.
+
+This qualifies the serial owner's CPU half of one original MoE layer across
+three routing windows. It does not execute router arithmetic, AP dispatch,
+GPU Expert/combine work or a complete Flash model request. No performance
+number follows. The supervisor used its RSS watchdog (kernel cgroup limit
+unavailable), with peak tree RSS 34,507,583,488 bytes including QEMU's 32 GiB
+RAM; this is not the Expert workspace peak or a tokenizer heap measurement.
+This lane's cumulative real-guest counts are now four starts, four control
+HTTP passes, one historical single-Expert pass and one three-window CPU-layer
+cohort pass. Flash's external single-Expert receipt remains separate.
