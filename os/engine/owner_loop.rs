@@ -681,7 +681,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             id: info.id,
             state: info.state as u8,
             channel:
-                <crate::engine::gpu_step::Gpu as crate::engine::objects::Engine>::channel(
+                <crate::step::Gpu as crate::engine::objects::Engine>::channel(
                     &instance.engine,
                 ),
             in_flight: u32::from(instance.step_in_flight()),

@@ -19,7 +19,6 @@ pub use worker::{CpuDevice, CpuPool, CpuQueue, CpuKernels, Worker};
 pub use worker::enable_role_fpu;
 
 /// The Step engine a registered Instance drives.
-pub(crate) mod gpu_step;
 pub mod owner;
 
 pub use owner::ModelGpu;

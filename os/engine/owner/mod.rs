@@ -8,9 +8,8 @@ fn checked(status: i32) -> Result<()> {
         Err(Error::Engine)
     }
 }
-use crate::engine::gpu_step;
 /// The step engine a registered Instance drives.
-pub use gpu_step::Gpu as ModelGpu;
+pub use crate::step::Gpu as ModelGpu;
 pub(crate) type RoleGpu = ModelGpu<'static>;
 type Gpu = RoleGpu;
 impl Engine for ModelGpu<'_> {

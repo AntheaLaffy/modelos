@@ -25,7 +25,7 @@ state codes `admit` and the boot report.
 ## Depends on
 
 `engine::objects` (the `Engine`, `Handle` and `Instance` traits it
-implements), `engine::gpu_step` (the Step engine it wraps), `image` and
+implements), `engine::step::Gpu` (the Step engine it wraps), `image` and
 `memory` (the Image and the pool the Steps run in). It decides no policy and
 owns no socket.
 
