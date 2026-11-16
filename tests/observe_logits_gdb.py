@@ -31,7 +31,7 @@ def observe(directory):
     root = Path(directory)
     config = json.loads((root/'inputs.json').read_text())
     sys.path.insert(0,config['repository'])
-    from tests.support.gpu_observation import DIRECT, translate, top_values
+    from tests.support.gpu_observation import DIRECT, translate, top_values, program_values
     captured = {}
     inferior = gdb.selected_inferior()
     gdb.execute('set language c')
@@ -66,6 +66,7 @@ def observe(directory):
                 batch=current['batch'];work=batch['data_ptr'].dereference()
                 captured.update(step_id=int(current['key']['bindings']),
                     work={name:int(work[name]) for name in ('request','position','count','token')})
+                captured.update(program_values(current,read))
                 Finished(gdb.newest_frame(),native)
                 self.enabled=False
             return False
@@ -82,6 +83,9 @@ def observe(directory):
         located=locate(native)
         receipt.update(native_address=captured['native'],retirement_result=captured['result'],
             step_id=captured['step_id'],work=captured['work'],**located,bar0_physical=config['bar0'])
+        receipt.update({field:captured[field] for field in
+            ('encoding_reused','program','metadata_publication','program_observation_error','metadata_observation_error')
+            if field in captured})
         held=located['mapping']; count=located['vocabulary']
         f32=located['logits_address'];bf16=located['head_address']
         if count<=0 or any(at<held['va'] or n>held['bytes']-(at-held['va'])

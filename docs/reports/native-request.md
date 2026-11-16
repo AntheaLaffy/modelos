@@ -798,3 +798,15 @@ covered. The legacy wrapper-only geometry test is removed. Forty current Qwen
 parameter cases pass0.09s; the count drops by one because that API is gone.
 The retained schedule is actually present; this is not a missing-record skip.
 No GPU request is rerun for this deletion alone.
+
+
+The existing optional native logits observer also reads prepared Program
+fields through the actual artifact's DWARF at the original retire entry.
+It records encoding reuse, root/copy counts and the current CE metadata
+publication's source/destination/length and retained dependency. It still
+reads original GPU head/cast operands after retirement; no kernel function
+is injected or runtime diagnostic entry added. Six host decoder/error cases
+pass; missing debug fields remain observations rather than request gates.
+The next changed8B path can include the already requested step11 observation
+without a separate healthy inference run. Timings of that debugger run are
+explicitly diagnostic. No new physical observation is claimed yet.

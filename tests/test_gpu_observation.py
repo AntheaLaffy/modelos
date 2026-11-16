@@ -6,7 +6,7 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock
 from eval.observe_logits import gpu_bar0,Observation as GuestObservation
-from tests.support.gpu_observation import top_values,translate
+from tests.support.gpu_observation import top_values,translate,program_values
 
 
 class Observation(unittest.TestCase):
@@ -20,6 +20,26 @@ class Observation(unittest.TestCase):
         result=top_values(struct.pack('<3f',2,3,3.125),2,[1,2])
         self.assertEqual(result['gap'],.125)
         self.assertEqual(result['first_maximal'],2)
+
+    def test_current_program_uses_its_typed_copy_slot_and_retained_dependencies(self):
+        current=dict(reused=True,encoding=dict(root=0x1000,kernels=438,roots=1,copies=3,
+            input=dict(Some={'__0':dict(at=23)})),storage=dict(push_words=dict(data_ptr=0x2000)))
+        words=[0]*23
+        words[1]=0xcab5;words[3:7]=[1,0x3000,2,0x4000]
+        words[8]=5304;words[12:15]=[3,0x5000,7]
+        def read(address,count):
+            self.assertEqual((address,count),(0x2000+23*4,92))
+            return struct.pack('<23I',*words)
+        result=program_values(current,read)
+        self.assertTrue(result['encoding_reused'])
+        self.assertEqual(result['program']['roots'],1)
+        self.assertEqual(result['metadata_publication'],dict(command_cpu=0x2000+92,
+            engine_class=0xcab5,source=0x100003000,destination=0x200004000,
+            bytes=5304,release=0x300005000,value=7))
+
+    def test_missing_program_debug_fields_do_not_raise(self):
+        result=program_values({},Mock(side_effect=AssertionError('no memory read')))
+        self.assertIn('program_observation_error',result)
 
     def test_original_large_and_small_leaf_mapping_decode(self):
         va=0x1000000000

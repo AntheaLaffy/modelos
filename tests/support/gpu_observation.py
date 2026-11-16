@@ -19,6 +19,33 @@ def top_values(data, sampled, candidates=()):
             for i in candidates if 0 <= i < len(values)], nan_count=sum(math.isnan(v) for v in values))
 
 
+
+def program_values(current, read):
+    """Inspect this artifact's typed current Program and its original CE slot.
+
+    Called at the original retire entry after Step drainage. No method, kernel
+    call or data write is performed; unavailable fields are observation data.
+    """
+    result = {}
+    try:
+        encoding = current['encoding']
+        result.update(encoding_reused=bool(current['reused']),
+            program={field:int(encoding[field]) for field in ('root','kernels','roots','copies')})
+    except Exception as error:
+        return dict(program_observation_error=repr(error))
+    try:
+        slot = encoding['input']['Some']['__0']
+        address = int(current['storage']['push_words']['data_ptr']) + int(slot['at'])*4
+        words = struct.unpack('<23I', read(address, 23*4))
+        result['metadata_publication'] = dict(
+            command_cpu=address,engine_class=words[1],
+            source=words[3]<<32 | words[4],destination=words[5]<<32 | words[6],
+            bytes=words[8],release=words[12]<<32 | words[13],value=words[14])
+    except Exception as error:
+        result['metadata_observation_error'] = repr(error)
+    return result
+
+
 def translate(va, mapping, read_word):
     """Decode the stopped owner's actual Mapping/root, including its 4K tail.
 
