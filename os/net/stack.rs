@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Allocation-free, single-owner adapter over upstream smoltcp 0.12.
+//! Single-owner adapter over upstream smoltcp 0.12. Owned buffers use the
+//! role's existing ObjectMemory-backed allocator, also used by text.
 //!
 //! The device under it is `crate::nic`; this module owns the sockets and
 //! the TCP state, and asks the driver for frames.
 use core::{
-    mem::{align_of, size_of, MaybeUninit},
+    mem::MaybeUninit,
     ptr::{addr_of, addr_of_mut},
 };
+use alloc::vec::Vec;
 use smoltcp::{
     iface::{Config, Interface, SocketHandle, SocketSet, SocketStorage},
     phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken},
@@ -141,38 +143,20 @@ pub struct NetConfig {
     pub(crate) slots: u32,
     pub(crate) random_seed: u64,
 }
-// Owner-provided storage, in this order: socket entries, handles, phases,
-// receive buffers, transmit buffers. Nothing is sized at compile time.
-const ALIGN: usize = 64;
-fn align(at: usize, to: usize) -> usize {
-    (at + to - 1) & !(to - 1)
-}
-struct Layout {
-    handles: usize,
-    phase: usize,
-    rx: usize,
-    tx: usize,
-    bytes: usize,
-}
-fn layout(slots: usize) -> Option<Layout> {
-    let sockets = slots.checked_mul(size_of::<SocketStorage<'static>>())?;
-    let handles = align(sockets, align_of::<Option<SocketHandle>>());
-    let phase = handles.checked_add(slots.checked_mul(size_of::<Option<SocketHandle>>())?)?;
-    let rx = align(phase.checked_add(slots)?, ALIGN);
-    let tx = rx.checked_add(slots.checked_mul(RX)?)?;
-    let bytes = tx.checked_add(slots.checked_mul(TX)?)?;
-    Some(Layout { handles, phase, rx, tx, bytes })
+fn filled<T>(count:usize, make:impl FnMut()->T)->Option<Vec<T>> {
+    let mut storage=Vec::new();
+    storage.try_reserve_exact(count).ok()?;
+    storage.resize_with(count,make);
+    Some(storage)
 }
 struct Stack {
     nic: Nic,
     iface: Interface,
     sockets: SocketSet<'static>,
-    handles: &'static mut [Option<SocketHandle>],
+    handles: Vec<Option<SocketHandle>>,
     listener: Option<usize>,
     // 0=listening, 1=owned, 2=closing. Only closed, released slots are rearmed.
-    phase: &'static mut [u8],
-    rx: *mut u8,
-    tx: *mut u8,
+    phase: Vec<u8>,
     port: u16,
     now: u64,
     // Slots by phase (0, 1, 2) and TCP state (smoltcp order) at the latest
@@ -206,37 +190,18 @@ unsafe fn stack() -> &'static mut Stack {
 fn instant(ns: u64) -> Instant {
     Instant::from_micros((ns / 1000).min(i64::MAX as u64) as i64)
 }
-/// Storage bytes for `slots` connections; 0 if the count overflows.
-pub fn storage_bytes(slots: u32) -> u64 {
-    layout(slots as usize).map_or(0, |l| l.bytes as u64)
-}
-pub unsafe fn init(c: *const NetConfig, storage: *mut u8, bytes: u64, now: u64) -> i32 {
-    if *addr_of!(READY) {
-        return -16;
-    }
-    if c.is_null() {
-        return INVALID;
-    }
-    let c = &*c;
-    if c.prefix_len > 32 || c.port == 0 || c.mac[0] & 1 != 0 {
-        return INVALID;
-    }
-    // One slot at least, for the listener; storage must hold the whole layout.
-    let slots = c.slots as usize;
-    let Some(l) = layout(slots) else { return INVALID; };
-    if slots == 0 || storage.is_null() || storage as usize % ALIGN != 0 || (bytes as usize) < l.bytes {
-        return INVALID;
-    }
-    let entries = storage.cast::<SocketStorage<'static>>();
-    for i in 0..slots {
-        entries.add(i).write(SocketStorage::EMPTY);
-    }
-    let handles = storage.add(l.handles).cast::<Option<SocketHandle>>();
-    for i in 0..slots {
-        handles.add(i).write(None);
-    }
-    let phase = storage.add(l.phase);
-    phase.write_bytes(0, slots);
+/// Current socket capacity, zero before the one stack is initialized.
+pub unsafe fn capacity()->usize {if *addr_of!(READY){stack().handles.len()}else{0}}
+/// Initialize the sole interface and owned socket tables.
+pub unsafe fn init(c: *const NetConfig, now: u64) -> i32 {
+    if *addr_of!(READY) {return -16;}
+    if c.is_null() {return INVALID;}
+    let c=&*c;
+    if c.prefix_len>32 || c.port==0 || c.mac[0]&1!=0 || c.slots==0 {return INVALID;}
+    let slots=c.slots as usize;
+    let Some(entries)=filled(slots,||SocketStorage::EMPTY) else{return -12;};
+    let Some(handles)=filled(slots,||None) else{return -12;};
+    let Some(phase)=filled(slots,||0u8) else{return -12;};
     let mut nic = Nic { frame: [0; FRAME], blocked_port: None, deferred_syns: 0, snapshot_due: false };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(c.mac)));
     config.random_seed = c.random_seed;
@@ -254,16 +219,14 @@ pub unsafe fn init(c: *const NetConfig, storage: *mut u8, bytes: u64, now: u64) 
             return INVALID;
         }
     }
-    let sockets = SocketSet::new(core::slice::from_raw_parts_mut(entries, slots));
+    let sockets = SocketSet::new(entries);
     addr_of_mut!(STACK).write(MaybeUninit::new(Stack {
         nic,
         iface,
         sockets,
-        handles: core::slice::from_raw_parts_mut(handles, slots),
+        handles,
         listener: None,
-        phase: core::slice::from_raw_parts_mut(phase, slots),
-        rx: storage.add(l.rx),
-        tx: storage.add(l.tx),
+        phase,
         port: c.port,
         now,
         full_states: [0; 3 * STATES],
@@ -272,6 +235,28 @@ pub unsafe fn init(c: *const NetConfig, storage: *mut u8, bytes: u64, now: u64) 
     }));
     ensure_listener(stack());
     addr_of_mut!(READY).write(true);
+    0
+}
+/// Enlarge the existing stack without resetting its interface or TCP states.
+/// Owned RX/TX buffers move with each Socket; unread and unacknowledged bytes
+/// retain their original allocations. Only handle-table entries are rebound.
+pub unsafe fn grow(slots:u32)->i32 {
+    if !*addr_of!(READY) {return 0;}
+    let s=stack();let slots=slots as usize;let old=s.handles.len();
+    if slots<=old {return 0;}
+    let Some(entries)=filled(slots,||SocketStorage::EMPTY) else{return -12;};
+    if s.handles.try_reserve_exact(slots-old).is_err() || s.phase.try_reserve_exact(slots-old).is_err(){return -12;}
+    let mut replacement=SocketSet::new(entries);
+    for i in 0..old {
+        if let Some(handle)=s.handles[i] {
+            let smoltcp::socket::Socket::Tcp(socket)=s.sockets.remove(handle);
+            s.handles[i]=Some(replacement.add(socket));
+        }
+    }
+    s.sockets=replacement;
+    s.handles.resize(slots,None);s.phase.resize(slots,0);
+    s.empty+=slots-old;
+    ensure_listener(s);
     0
 }
 // Keep only one actual listening TCP state, replenished after each SYN.
@@ -292,9 +277,9 @@ unsafe fn ensure_listener(s: &mut Stack) {
         return;
     };
     s.nic.blocked_port = None;
-    // Unique fixed buffers: a previous socket is removed before reusing i.
-    let rx = core::slice::from_raw_parts_mut(s.rx.add(i * RX), RX);
-    let tx = core::slice::from_raw_parts_mut(s.tx.add(i * TX), TX);
+    // Each TCP state owns its buffers, so table growth cannot invalidate them.
+    let Some(rx)=filled(RX,||0u8) else{s.nic.blocked_port=Some(s.port);return;};
+    let Some(tx)=filled(TX,||0u8) else{s.nic.blocked_port=Some(s.port);return;};
     let mut socket = tcp::Socket::new(tcp::SocketBuffer::new(rx), tcp::SocketBuffer::new(tx));
     socket.set_congestion_control(tcp::CongestionControl::Reno);
     socket.set_nagle_enabled(false);

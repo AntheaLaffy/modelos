@@ -8,7 +8,7 @@ path = "lib.rs"
 [dependencies]
 # The one external crate in the runtime: the TCP stack the NIC adapter drives.
 # `platform::net` owns the sockets; nothing else in `os/` uses it.
-smoltcp = { version = "=0.12.0", default-features = false, features = ["medium-ethernet", "proto-ipv4", "socket-tcp", "socket-tcp-reno"] }
+smoltcp = { version = "=0.12.0", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-tcp", "socket-tcp-reno"] }
 [features]
 role-block = []
 kernel = []

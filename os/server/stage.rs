@@ -7,6 +7,7 @@
 //! `server::serve` is tested through its own transport. One implementation,
 //! so a boot and a test run the same code.
 use crate::server::http::Route;
+use alloc::{vec,vec::Vec};
 
 /// Write what the pass produced, on the one transport.
 ///
@@ -233,16 +234,16 @@ pub fn frames(budget: u32) -> u32 {
 
 /// The buffers the serving stage keeps between passes.
 ///
-/// The driver retains one pinned input Object, with a disjoint span per socket.
+/// The role's original allocator retains a disjoint input span per socket.
 /// Serving and
 /// the engine each keep their own: the server's are the wire's, and
 /// `owner_loop::Live` holds what a pass advances.
-pub struct Live<'a> {
+pub struct Live {
     pub engine: crate::engine::owner_loop::Live,
     /// The connections this stage serves, and the buffers one read admits
-    /// from. Sized once: the owner has no allocator.
-    connections: [Connection; CONNECTIONS],
-    input: &'a mut [u8],
+    /// from. Growth retains existing sessions and partial input.
+    connections: Vec<Connection>,
+    input: Vec<u8>,
     requests: [crate::server::body::Request<'static>; crate::server::body::MAX_REQUESTS],
     /// The body's words, aligned: a body follows a variable-length head, so
     /// it cannot be read as words in place.
@@ -254,15 +255,14 @@ pub struct Live<'a> {
     last_engine_error: Option<crate::Error>,
 }
 
-impl<'a> Live<'a> {
-    /// Bind owner-retained input storage, partitioned by socket index. The
-    /// boot supplies INPUT_STORAGE_BYTES of initialized pinned RAM; CPU tests
-    /// supply their own bytes. Retained HTTP bytes live in this borrowed arena.
-    pub fn new(input: &'a mut [u8]) -> Self {
+impl Live {
+    /// Bootstrap the sole serving tables. In the role, all allocations use
+    /// the existing allocator backed by original ObjectMemory/pinned regions.
+    pub fn new() -> Self {
         Self {
             engine: crate::engine::owner_loop::Live::new(),
-            connections: [Connection::EMPTY; CONNECTIONS],
-            input,
+            connections: vec![Connection::EMPTY; MIN_CONNECTIONS],
+            input: vec![0; INPUT_BYTES*MIN_CONNECTIONS],
             requests: [crate::server::body::Request {
                 id: 0,
                 tokens: 0,
@@ -279,6 +279,24 @@ impl<'a> Live<'a> {
             last_engine_error: None,
         }
     }
+    /// Reserve all three tables before changing logical sizes. The callback
+    /// grows the same NIC stack after reservations succeed; failure leaves
+    /// every existing connection, input span and publication available.
+    pub fn grow(&mut self, required:Capacity, grow_net:impl FnOnce(usize)->crate::Result<()>) -> crate::Result<bool> {
+        let connections=required.connections.max(self.connections.len());
+        let events=required.events.max(self.engine.events.len());
+        if connections==self.connections.len() && events==self.engine.events.len(){return Ok(false);}
+        let bytes=connections.checked_mul(INPUT_BYTES).ok_or(crate::Error::Capacity)?;
+        self.connections.try_reserve_exact(connections-self.connections.len()).map_err(|_|crate::Error::Capacity)?;
+        self.input.try_reserve_exact(bytes-self.input.len()).map_err(|_|crate::Error::Capacity)?;
+        self.engine.events.try_reserve_exact(events-self.engine.events.len()).map_err(|_|crate::Error::Capacity)?;
+        grow_net(connections)?;
+        self.connections.resize(connections,Connection::EMPTY);
+        self.input.resize(bytes,0);
+        self.engine.events.resize(events,None);
+        Ok(true)
+    }
+
 }
 
 /// One turn of the running loop: accept and admit, let the engine post and
@@ -292,9 +310,22 @@ impl<'a> Live<'a> {
 /// # Safety
 /// Called from the booting core only, after the registry is populated.
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
+    #[cfg(all(feature="kernel",not(test)))]
+    if let Ok(required)=required_capacity() {
+        if live.grow(required,|slots|crate::net::grow(slots)).unwrap_or(false) {
+            #[cfg(target_os="none")]
+            {
+                use crate::log::{put,put_hex,ring};
+                let mut line=[0u8;160];let mut at=put(&mut line,0,b"ROLE_SERVICE_CAPACITY connections=");
+                at=put_hex(&mut line,at,live.connections.len() as u64);
+                at=put(&mut line,at,b" events=");at=put_hex(&mut line,at,live.engine.events.len() as u64);
+                at=put(&mut line,at,b"; original_allocator_and_tcp_state\n");ring::record(&line[..at]);
+            }
+        }
+    }
     let served = serve(
         &mut live.connections,
-        live.input,
+        &mut live.input,
         &mut live.requests,
         &mut live.words,
         &mut live.handles,
@@ -320,19 +351,44 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
             }
             // pass clears this buffer before polling; it contains only this
             // pass's fenced publications, even when a later post refused.
-            &live.engine.events
+            &live.engine.events[..]
         },
     };
     let drained = drain(&mut live.connections, events, &mut live.output, now);
     matches!(pass, Ok(done) if done.active()) || served || drained
 }
 
-/// Connections the stage keeps open.
-pub const CONNECTIONS: usize = MIN_CONNECTIONS;
-/// The bytes one read may hold: a head plus the largest body it names.
+/// Each connection retains the original parser's full head/body capacity.
 pub const INPUT_BYTES: usize = crate::server::http::HEAD_BYTES + crate::server::http::BODY_BYTES;
-/// One original HTTP capacity per socket, charged once by the boot driver.
-pub const INPUT_STORAGE_BYTES: usize = INPUT_BYTES * CONNECTIONS;
+/// Serving storage demand from registered Images, independent of model names.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Capacity {pub connections:usize,pub events:usize}
+impl Capacity {
+    /// Images contribute their Request batch and publication widths. One
+    /// waiting cohort and the control port share the same connection table.
+    pub fn from_images(images:impl IntoIterator<Item=(usize,usize)>)->crate::Result<Self> {
+        let(mut requests,mut events)=(0usize,0usize);
+        for(batch,publications)in images {
+            requests=requests.checked_add(batch).ok_or(crate::Error::Capacity)?;
+            events=events.checked_add(publications).ok_or(crate::Error::Capacity)?;
+        }
+        let connections=requests.checked_mul(2).and_then(|n|n.checked_add(1)).ok_or(crate::Error::Capacity)?;
+        Ok(Self{connections:connections.max(MIN_CONNECTIONS),events:events.max(crate::engine::owner_loop::EVENTS)})
+    }
+}
+/// Registry-owned Image facts; called only by the serialized serving owner.
+#[cfg(all(feature="kernel",not(test)))]
+unsafe fn required_capacity()->crate::Result<Capacity> {
+    let(mut requests,mut events,mut after)=(0usize,0usize,0u64);
+    while let Some(info)=crate::engine::owner::registry::next(after)? {
+        after=info.id;
+        if let Ok(instance)=crate::engine::owner::registry::get(info.id) {
+            requests=requests.checked_add(instance.image().bounds().max_batch).ok_or(crate::Error::Capacity)?;
+            events=events.checked_add(instance.event_capacity()).ok_or(crate::Error::Capacity)?;
+        }
+    }
+    Capacity::from_images([(requests,events)])
+}
 /// The disjoint input span retained by one connection. Tests can supply
 /// smaller buffers; a parser uses that span's actual capacity.
 pub fn input_range(bytes:usize,slots:usize,index:usize)->Option<core::ops::Range<usize>> {

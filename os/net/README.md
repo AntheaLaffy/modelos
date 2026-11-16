@@ -25,3 +25,11 @@ policy.
 
 `./modelos test unit`; `net/stack_tests.rs` runs the stack over a client NIC
 the test supplies, with no device.
+
+The single smoltcp interface grows its socket table from the serving owner's
+Image demand. Its owned TCP buffers use the existing role allocator backed by
+original ObjectMemory/pinned RAM regions. Growth moves Socket owners into the
+larger table and updates handles without resetting the interface, connections,
+sequence state, unread input or queued output. New listeners use the same port.
+The real upstream-client CPU fixture checks pending input/output through growth.
+The former fixed-layout NIC RAM arena and size helper are removed.

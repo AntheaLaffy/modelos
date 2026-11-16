@@ -2,7 +2,7 @@
 //! Exercise the real TCP adapter against an upstream client over a frame link.
 extern crate std;
 use super::*;
-use std::{boxed::Box, collections::VecDeque, sync::Mutex, vec, vec::Vec};
+use std::{collections::VecDeque, sync::Mutex, vec, vec::Vec};
 static SERVER_RX: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
 static CLIENT_RX: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
 static mut SERVER_TX: [u8; FRAME] = [0; FRAME];
@@ -55,17 +55,14 @@ const SLOTS: usize = 5;
 fn full_listener_defers_syn_without_resetting_existing_connections() {
     let mut now=0;
     let config=NetConfig{mac:[2,0,0,0,0,15],ipv4:[10,0,2,15],gateway:[0;4],prefix_len:24,reserved:0,port:8000,slots:SLOTS as u32,random_seed:1};
-    let bytes=storage_bytes(SLOTS as u32);assert!(bytes>0);
-    let storage=unsafe {std::alloc::alloc(std::alloc::Layout::from_size_align(bytes as usize,ALIGN).unwrap())};
-    assert_eq!(unsafe {init(&config,storage,bytes,now)},0);
+    assert_eq!(unsafe {init(&config,now)},0);
     let mut nic=ClientNic;
     let mut iface=Interface::new(Config::new(EthernetAddress([2,0,0,0,0,2]).into()),&mut nic,instant(now));
     iface.update_ip_addrs(|ips|ips.push(IpCidr::new(Ipv4Address::new(10,0,2,2).into(),24)).unwrap());
-    let storage=Box::leak((0..SLOTS+2).map(|_|SocketStorage::EMPTY).collect::<Vec<_>>().into_boxed_slice());
-    let mut sockets=SocketSet::new(&mut storage[..]);let mut handles=Vec::new();let mut accepted=Vec::new();
+    let mut sockets=SocketSet::new(Vec::new());let mut handles=Vec::new();let mut accepted=Vec::new();
     let connect=|sockets:&mut SocketSet<'_>,iface:&mut Interface,i:usize| {
-        let rx=Box::leak(vec![0;RX].into_boxed_slice());let tx=Box::leak(vec![0;TX].into_boxed_slice());
-        let mut socket=tcp::Socket::new(tcp::SocketBuffer::new(&mut rx[..]),tcp::SocketBuffer::new(&mut tx[..]));
+        let rx=vec![0;RX];let tx=vec![0;TX];
+        let mut socket=tcp::Socket::new(tcp::SocketBuffer::new(rx),tcp::SocketBuffer::new(tx));
         socket.connect(iface.context(),(Ipv4Address::new(10,0,2,15),8000),10000+i as u16).unwrap();
         sockets.add(socket)
     };
@@ -115,4 +112,28 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     assert!(unsafe {accept()}>=0);
     assert_eq!(sockets.get::<tcp::Socket>(handles[4]).state(),tcp::State::Established);
     assert_eq!(sockets.get::<tcp::Socket>(handles[3]).state(),tcp::State::Established);
+    // Socket 4 still has its original unread hello. Queue a response before
+    // growing, then use both original endpoints afterwards.
+    assert_eq!(unsafe{write(accepted[4],b"queued".as_ptr(),6)},6);
+    assert_eq!(unsafe{grow(17)},0);
+    assert_eq!(unsafe{capacity()},17);
+    read(accepted[4]);
+    for _ in 0..5 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    let mut received=[0u8;16];
+    assert_eq!(sockets.get_mut::<tcp::Socket>(handles[4]).recv_slice(&mut received),Ok(6));
+    assert_eq!(&received[..6],b"queued");
+    sockets.get_mut::<tcp::Socket>(handles[4]).send_slice(b"hello").unwrap();
+    for _ in 0..5 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    read(accepted[4]);
+    assert_eq!(unsafe{grow(7)},0);assert_eq!(unsafe{capacity()},17,"growth never shrinks a live table");
+    for i in SLOTS+2..SLOTS+14 {
+        let h=connect(&mut sockets,&mut iface,i);
+        for _ in 0..20 {pump(&mut iface,&mut nic,&mut sockets,&mut now);if sockets.get::<tcp::Socket>(h).state()==tcp::State::Established{break;}}
+        assert_eq!(sockets.get::<tcp::Socket>(h).state(),tcp::State::Established);
+        for _ in 0..3 {pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+        assert!(unsafe{accept()}>=0,"expanded storage accepts new sockets beyond the old count");
+    }
+    assert_eq!(sockets.get::<tcp::Socket>(handles[4]).state(),tcp::State::Established);
+
+
 }

@@ -41,3 +41,10 @@ Bank projection reports `state::BankError::Invalid` for malformed rows/extents
 and `Missing` for an uncovered canonical span. A late error preserves every
 Region, including mirrors. Image binding translates these named classes at
 its own boundary without introducing a device dependency into Memory.
+
+The existing role GlobalAlloc (bound in `server::text_binding`) is also the
+backing for Rust IO Vec storage and smoltcp's owned TCP buffers. It obtains
+regions through original ObjectMemory and retains their RamBuffer pins; there
+is one heap, with its original initial-region policy. TCP/HTTP growth adds no
+second allocator or untracked physical pool. The retained-byte census includes IO tables. Per-parse allocation deltas still
+bound the original parse interval; neither figure is a model math measurement.

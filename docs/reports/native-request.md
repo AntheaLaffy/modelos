@@ -1111,3 +1111,33 @@ completed 8B Requests: cumulative counts are 59 / 55 / 33 / 40 respectively.
 The 18 exact 0.6B executions over two cases are unchanged. This qualifies the
 changed HTTP/owner B16 path; the healthy cohort need not be repeated while
 D proceeds to Image-sized runtime storage and 0.6B shapes.
+
+
+Runtime serving storage now grows from registered Image demand. Connection
+capacity is one active and one waiting cohort plus the control port, over the
+sum of Image batch widths; publication capacity covers their event widths.
+The bootstrap floor remains available before models register. A CPU case
+combines widths 128 and 16 into 289 connections and 144 event slots, retaining
+a partial body, session, pending terminal release and prior publication.
+A refused transport growth leaves logical sizes and those states intact.
+
+The same smoltcp interface grows its socket table by moving existing Socket
+owners and updating handles. Owned RX/TX buffers retain their allocations,
+unread bytes and queued output. The upstream-client fixture exercises queued
+response delivery, unread data, later data on the same established socket,
+and twelve new connections beyond the old capacity. It retains the original
+full-listener/backpressure checks too. The fixed-layout NIC RAM arena is
+deleted; all these Vec buffers use the already existing GlobalAlloc backed
+by original ObjectMemory/pinned RAM regions. Boot reserves that same heap's
+original initial region before the first IO allocation. No second allocator,
+interface, transport or model-data copy is introduced. Heap retained-byte
+census now includes IO storage; the per-parse allocation delta keeps its
+original interval.
+
+Validation is 53 server cases, 46 owner cases and one real TCP-client fixture
+on the CPU; the freestanding role target passes in 4.11 s with Rust alloc in
+the standard-library build. These are 100 scoped CPU cases and a compiler
+check, with no added guest or B128 GPU qualification. The next canonical build
+replaces the sole system image. The already completed healthy B16 cohort is
+not repeated for this storage change. D's remaining physical shape coverage
+and actual KV/admission capacity remain separate from these storage checks.

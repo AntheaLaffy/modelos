@@ -59,10 +59,11 @@ Request/output work. A generate for a Retained model starts its activation
 while preserving the original buffered body. Replies remain frozen through
 partial transport writes.
 
-The boot retains one pinned RAM Object for HTTP input. Each socket owns a
-separate head/body span until admission; parsing another connection cannot
-replace its bytes. The transport's accepted socket index selects the same
-connection, input span and output destination, including when a drained slot
-is reused. The serving stage borrows this arena; its stack holds only metadata
-and per-pass scratch. Fragmented, unequal bodies and accept order are exercised
-by CPU transport tests through the same parser.
+The original ObjectMemory-backed role allocator owns the HTTP input and
+connection tables. Each socket retains a separate head/body span until
+admission; parsing another connection cannot replace its bytes. Registered
+Image batch and publication widths size the tables, including a waiting cohort
+and the control port. Growth reserves all tables and grows the same NIC stack
+before committing new logical sizes, retaining sessions, partial bodies and
+terminal releases. Accepted socket indices select the same input and response.
+CPU transport tests cover fragmented unequal bodies, accept order and growth.

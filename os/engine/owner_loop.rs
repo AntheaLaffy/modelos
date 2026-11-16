@@ -15,6 +15,7 @@ use crate::engine::objects::{Admission, Handle};
 pub use crate::engine::objects::Event;
 use crate::engine::policy::Observation;
 use crate::{Error, Result};
+use alloc::{vec,vec::Vec};
 
 /// The most Instances one pass visits. The registry's own limit is smaller;
 /// a pass that meets more reports the rest as overflow rather than truncating
@@ -616,16 +617,16 @@ pub fn admitted_output(
 /// drained every pass; a pass that leaves them behind would hand the next
 /// Step an old slot.
 pub struct Live {
-    pub events: [Option<Event>; EVENTS],
+    pub events: Vec<Option<Event>>,
     pub posted_at: [u64; MAX_INSTANCES],
     pub runlists: crate::gpu::runlist::Runlists,
 }
 
 impl Live {
-    /// An empty loop, sized once: the owner has no allocator.
+    /// Bootstrap storage; the serving owner grows it from Image demand.
     pub fn new() -> Self {
         Self {
-            events: [None; EVENTS],
+            events: vec![None; EVENTS],
             posted_at: [0; MAX_INSTANCES],
             runlists: crate::gpu::runlist::Runlists::provisioned(),
         }

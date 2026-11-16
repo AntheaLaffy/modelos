@@ -161,15 +161,13 @@ mod kernel_entry {
         // back to back on this one core, so a boot that has settled still
         // serves what it was asked for, and a boot still moving still says
         // so even when the serving pass carried nothing.
-        // HTTP bodies outlive individual passes. Keep one original RAM
-        // Object/pin with a disjoint initialized extent for every socket,
-        // rather than placing a multi-megabyte array on the boot stack.
-        let input_bytes=crate::server::stage::INPUT_STORAGE_BYTES;
-        let input_owner=crate::platform::objects::RamBuffer::allocate(4,input_bytes as u64,4096)
-            .expect("HTTP input RAM");
-        core::ptr::write_bytes(input_owner.pointer(),0,input_bytes);
-        let input=core::slice::from_raw_parts_mut(input_owner.pointer(),input_bytes);
-        let mut stage = crate::server::stage::Live::new(input);
+        // Reuse the existing heap's original initial-region policy before
+        // Rust IO tables make the first allocation. Its RAM fallback remains
+        // the original ObjectMemory resource admission.
+        crate::server::text_binding::reserve_heap(0).expect("role allocator RAM");
+        // The original ObjectMemory-backed allocator owns serving storage;
+        // the same stage grows it as registered Image envelopes become known.
+        let mut stage = crate::server::stage::Live::new();
         loop {
             // Safety: one owner core, one boot; every stage in `poll` has the
             // same single-core contract the C boot had.

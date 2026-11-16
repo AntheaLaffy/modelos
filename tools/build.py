@@ -24,7 +24,7 @@ HOST = "x86_64-unknown-linux-gnu"
 
 def commands(build):
     return ["cargo", "build", "--jobs=4", "--release", "--target="+TARGET,
-        "-Zbuild-std=core,compiler_builtins", "-Zbuild-std-features=compiler-builtins-mem",
+        "-Zbuild-std=core,alloc,compiler_builtins", "-Zbuild-std-features=compiler-builtins-mem",
         "--manifest-path", str(ROOT/"kernel/role/Cargo.toml")]
 
 

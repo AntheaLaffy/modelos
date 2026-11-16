@@ -16,8 +16,6 @@ const GATEWAY: [u8; 4] = [10, 0, 2, 2];
 const PREFIX: u8 = 24;
 const PORT: u16 = 8000;
 
-// Same original Object and pin stay owned while the stack retains its bytes.
-static mut STORAGE: Option<crate::platform::objects::RamBuffer> = None;
 
 /// Bring the device and the stack up, once, over storage from the one pool.
 ///
@@ -30,19 +28,6 @@ pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
     if status != 0 {
         return status;
     }
-    let bytes = stack::storage_bytes(slots);
-    if bytes == 0 {
-        return -22;
-    }
-    if (*core::ptr::addr_of!(STORAGE)).is_some() {
-        return -16;
-    }
-    let Ok(held) = crate::platform::objects::RamBuffer::allocate(4, bytes, 4096) else {
-        return -12;
-    };
-    let storage = held.pointer();
-    // Retain before handing bytes to the stack, including a partial init error.
-    *core::ptr::addr_of_mut!(STORAGE) = Some(held);
     let config = NetConfig {
         mac,
         ipv4: ADDRESS,
@@ -54,7 +39,15 @@ pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
         // A seed only has to differ from another boot's; the clock is one.
         random_seed: now,
     };
-    stack::init(&config, storage, bytes, now)
+    stack::init(&config, now)
+}
+
+/// Grow the same stack from the server's Image-derived connection demand.
+/// Before bring-up, its eventual initial count is supplied by that server.
+pub unsafe fn grow(slots:usize)->Result<()> {
+    let slots=u32::try_from(slots).map_err(|_|Error::Capacity)?;
+    let code=stack::grow(slots);
+    if code == -12 {Err(Error::Capacity)} else if code<0 {Err(status(code))}else{Ok(())}
 }
 
 /// The NIC crate's "nothing yet" code.

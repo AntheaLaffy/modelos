@@ -2,6 +2,8 @@
 //! OS mechanisms own Image, memory, execution and GPU state. Model semantics
 //! implement the public model interfaces from their own crate.
 #![no_std]
+// The role already has one GlobalAlloc over original ObjectMemory-backed RAM.
+extern crate alloc;
 pub mod image;
 pub mod resources;
 /// The shared owner-core diagnostic output and deferred log interface.
