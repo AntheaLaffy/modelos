@@ -158,3 +158,47 @@ host budget and 34,479,452,160-byte main tree peak, with
 `kernel_memory_limit: false`. There is no profile or new timing result.
 The factory and context implementations are in the actual artifact; retired
 embedded model and runtime-enum namespaces are absent.
+
+
+The 8B tie question has two separate boundaries. The current paged tail casts
+the original BF16 head logits to float and calls the original PyTorch
+`ArgMaxOps<float>` reduction (`module-203-32.cubin`), with a zero index base.
+The retained upstream `SharedReduceOps.h`, lines 437–446, defines equality as
+`idx_a < idx_b`; this is the same lower-token-id rule as vLLM's greedy argmax.
+There is no authored sampler or alternative tie rule to replace. The completed
+`model-crate-8b-case5-r1` retained output IDs but not its step-11 logits, so its
+actual top-two values and gap are unobserved. The reference gap of 0.0 does
+not establish that our head produced a tie. A focused observation of that
+existing operand is still needed; it does not block lifecycle work and no
+sampling or reference setting is changed on that inference.
+
+`native-image-cycle-r1` built and ran actual `bd86e1e7`, including the recorded
+working graph-factory interface hunk. Its first original varied 0.6B request
+completed with HTTP200 and 128/128 matching IDs and text. The following park
+command returned `State` before an Image retirement began; there was no second
+request or physical park qualification. The production drain omitted the
+separate terminal Request release after the owner acknowledged its token
+publication. The CPU model fixture had manually performed both calls. The
+forward fix connects release to the actual server drain after successful
+transport flush; a failed flush or release retains the same handle, without
+repeating the frame. Both model adapter CPU cases now use that real serving
+seam rather than the fixture's extra direct acknowledgement. Cancellation
+already releases in the owner's cancellation acknowledgement and is not
+released twice.
+
+Raw records remain in `/workspaces/modelos/jobs/native-image-cycle-r1/`,
+including the exact first stream under `before-park/` and the refused command.
+This adds one guest start, one control HTTP200 and one exact 0.6B execution,
+with no whole-job pass. Totals are 31 starts, 27 control HTTP200s, 14 completion
+whole-job passes (12 in the historical runner fields), five exact 0.6B
+executions over two cases, and two completed nonexact 8B requests. The main RSS
+watchdog budget was 36,507,222,016 bytes, host budget 8,589,934,592 bytes and main
+tree peak 34,477,002,752 bytes; `kernel_memory_limit` was false. There is no
+memory.max or performance claim.
+
+The coordinator identified an external g485 host OOM at 05:28:30 UTC, caused
+by CI VM packing. The earlier killed CPU native test log ends at 05:28:33;
+that failure is recorded as the external kill, with no model-code fix for it.
+The affected native and paged owner subsets have since been rerun successfully.
+The lifecycle guest started at 06:13 and ended normally at 06:16, so its
+Request-release refusal is independent of that infrastructure event.
