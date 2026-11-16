@@ -116,62 +116,72 @@ impl Body {
                 .map_err(|_| Error::Capacity)?,
         );
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
-        let mut index = 0;
-        for (kind, whole) in loads {
+        Ok(())
+    }
+    /// Prepare one original immutable target, ahead of the current DMA.
+    /// The descriptor frame is already charged and stationary; preparing a
+    /// different record cannot mutate the Move borrowed by the current Step.
+    unsafe fn prepare_read(&mut self) -> Result<()> {
+        let index = self.prepared;
+        if index >= self.count { return Err(Error::State); }
+        let mut piece = index;
+        let mut selected = None;
+        for (kind, whole) in [
+            (NativePart::Weights, self.parts.header.weights()),
+            (NativePart::Rotary, self.parts.header.rotary()),
+            (NativePart::Programs, self.parts.header.programs()),
+        ] {
             let ranges = StagingRanges::new(kind, whole)?;
-            for piece in 0..ranges.len()? {
-                let source = ranges.get(piece)?;
-                self.reads.add(index).write(Read {
-                    kind,
-                    source,
-                    buffer: None,
-                    plan: MaybeUninit::uninit(),
-                    leading: 0,
-                    logical: 0,
-                    transfer: 0,
-                    step: 0,
-                });
-                self.prepared += 1;
-                let read = &mut *self.reads.add(index);
-                if source.bytes == 0 {
-                    return Err(Error::Invalid);
-                }
-                let first = source.offset & !511;
-                read.leading = (source.offset - first) as usize;
-                read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-                read.transfer = source
-                    .bytes
-                    .checked_add(read.leading as u64)
-                    .and_then(|n| n.checked_add(511))
-                    .map(|n| n & !511)
-                    .filter(|n| *n <= isize::MAX as u64)
-                    .ok_or(Error::Capacity)?;
-                // Page-aligned full backing is also usable by the SAME MMU later.
-                // Only transfer bytes are initialized, and only logical bytes read.
-                // Align whole staging extents to the original hardware's large
-                // leaf so subsequent model maps do not need hundreds of 4K tables.
-                let alignment = 2u64 << 20;
-                let backing = read
-                    .transfer
-                    .checked_add(alignment - 1)
-                    .map(|n| n & !(alignment - 1))
-                    .ok_or(Error::Capacity)?;
-                read.buffer =
-                    Some(RamBuffer::allocate(4, backing, alignment).map_err(|_| Error::Capacity)?);
-                let target = read.buffer.as_ref().unwrap();
-                let plan = objects::with_memory(|m| {
-                    m.copy_range(self.parts.source, target.lease()?, first, 0, read.transfer)
-                })
-                .map_err(|_| Error::Invalid)?;
-                read.plan.write(plan);
-                read.step = self.next;
-                self.next += 1;
-                index += 1;
-            }
+            let count = ranges.len()?;
+            if piece < count { selected = Some((kind, ranges.get(piece)?)); break; }
+            piece -= count;
         }
-        if index != self.count {
-            return Err(Error::State);
+        let (kind, source) = selected.ok_or(Error::State)?;
+        self.reads.add(index).write(Read {
+            kind,
+            source,
+            buffer: None,
+            plan: MaybeUninit::uninit(),
+            leading: 0,
+            logical: 0,
+            transfer: 0,
+            step: 0,
+        });
+        self.prepared += 1;
+        let read = &mut *self.reads.add(index);
+        if source.bytes == 0 {
+            return Err(Error::Invalid);
         }
+        let first = source.offset & !511;
+        read.leading = (source.offset - first) as usize;
+        read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
+        read.transfer = source
+            .bytes
+            .checked_add(read.leading as u64)
+            .and_then(|n| n.checked_add(511))
+            .map(|n| n & !511)
+            .filter(|n| *n <= isize::MAX as u64)
+            .ok_or(Error::Capacity)?;
+        // Page-aligned full backing is also usable by the SAME MMU later.
+        // Only transfer bytes are initialized, and only logical bytes read.
+        // Align whole staging extents to the original hardware's large
+        // leaf so subsequent model maps do not need hundreds of 4K tables.
+        let alignment = 2u64 << 20;
+        let backing = read
+            .transfer
+            .checked_add(alignment - 1)
+            .map(|n| n & !(alignment - 1))
+            .ok_or(Error::Capacity)?;
+        read.buffer =
+            Some(RamBuffer::allocate(4, backing, alignment).map_err(|_| Error::Capacity)?);
+        let target = read.buffer.as_ref().unwrap();
+        let plan = objects::with_memory(|m| {
+            m.copy_range(self.parts.source, target.lease()?, first, 0, read.transfer)
+        })
+        .map_err(|_| Error::Invalid)?;
+        read.plan.write(plan);
+        read.step = self.next;
+        self.next += 1;
         Ok(())
     }
     /// One original Device/Step action per existing owner pass. Cancellation
@@ -202,6 +212,12 @@ impl Body {
         result
     }
     unsafe fn advance(&mut self) -> Result<bool> {
+        // One new backing per pass, at most one record ahead of the current
+        // read. Disk completions and other Instances are serviced between
+        // these allocations instead of preparing the whole model at once.
+        if self.prepared < self.count && self.prepared <= self.current.saturating_add(1) {
+            self.prepare_read()?;
+        }
         if self.current == self.count {
             let programs = self.raw_part(NativePart::Programs)?;
             let payload = ProgramPayload::new(programs.source, programs.bytes())

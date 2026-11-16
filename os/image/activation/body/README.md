@@ -15,3 +15,9 @@ Run the kernel-feature check in the canonical target and the selected physical
 GPU boot continuation. Existing DiskDevice/extent CPU fixtures exercise that
 mechanism with simulated DMA. GPU mappings, uploads, KV/inputs and the final
 Instance Binding remain separate activation fences.
+
+Preparation charges the descriptor frame once, then prepares at most one
+payload backing per owner pass. One next backing can be staged while the
+current disk Step is in flight. Loaded immutable objects stay in the same
+frame through GPU upload and users; no second reader or buffer cache is made.
+This does not yet overlap the later GPU upload with the body disk pipeline.

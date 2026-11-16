@@ -65,6 +65,7 @@ fn positions(flags: &[bool]) -> u32 {
 
 pub struct Owner {
     models: &'static dyn crate::model::activation::Factory,
+    stage_cursor: usize,
     boot: crate::platform::boot::Boot,
     disk_startup: Option<core::result::Result<crate::disk::nvme_device::Startup, i32>>,
     disk_done: bool,
@@ -144,6 +145,7 @@ impl Owner {
     pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>, models: &'static dyn crate::model::activation::Factory) -> Self {
         Self {
             models,
+            stage_cursor: 0,
             boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
             disk_startup: Some(crate::disk::nvme_device::Disk::begin(envelope::role_now_ns())),
             disk_done: false,
@@ -180,7 +182,7 @@ impl Owner {
         }
     }
 
-    /// One pass: every boot stage in order. Whether it moved is the
+    /// One pass: the next boot stage in catalogue order. Whether it moved is the
     /// driver's to combine with the serving pass it runs beside this one.
     ///
     /// The order is the C boot log's, and each stage is its own method
@@ -190,11 +192,12 @@ impl Owner {
     /// advances.
     pub unsafe fn poll(&mut self) -> bool {
         let before = self.progress();
-        for stage in STAGES {
-            // Safety: `poll` is the one core, and each stage has the
-            // single-core contract the C boot had.
-            unsafe { stage(self) };
-        }
+        // The driver serves and polls model work between these calls. A
+        // stage can post/poll its bounded Step, but cannot monopolize a whole
+        // startup chain before an already Ready Instance gets another pass.
+        let stage = STAGES[self.stage_cursor];
+        self.stage_cursor = (self.stage_cursor + 1) % STAGES.len();
+        unsafe { stage(self) };
         let placed=match(self.retained_activations.as_mut(),self.gpu_space.as_mut()){
             (Some(images),Some(Ok(space)))=>unsafe{images.poll(space,envelope::role_now_ns())},
             _=>false,
