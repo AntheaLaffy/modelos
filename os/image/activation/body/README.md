@@ -21,3 +21,8 @@ payload backing per owner pass. One next backing can be staged while the
 current disk Step is in flight. Loaded immutable objects stay in the same
 frame through GPU upload and users; no second reader or buffer cache is made.
 This does not yet overlap the later GPU upload with the body disk pipeline.
+
+A retained Body exposes its exact failed RAM layout admission to the Engine.
+While a parked body is being reclaimed, accepted reads continue to be polled;
+the unaccepted target can retry. Fully loaded immutable backings expose actual
+charged bytes and validate their original Object generations before reuse.

@@ -60,6 +60,7 @@ pub struct Body {
     failed: Option<Error>,
     done: bool,
     started: u64,
+    waiting_ram: Option<core::alloc::Layout>,
 }
 impl Body {
     /// Consume the metadata owner's SAME reader and namespace exactly once.
@@ -81,6 +82,7 @@ impl Body {
             failed: None,
             done: false,
             started: now,
+            waiting_ram: None,
         };
         match body.prepare() {
             Ok(()) => Ok(body),
@@ -121,7 +123,7 @@ impl Body {
     /// Prepare one original immutable target, ahead of the current DMA.
     /// The descriptor frame is already charged and stationary; preparing a
     /// different record cannot mutate the Move borrowed by the current Step.
-    unsafe fn prepare_read(&mut self) -> Result<()> {
+    unsafe fn prepare_read(&mut self) -> Result<bool> {
         let index = self.prepared;
         if index >= self.count { return Err(Error::State); }
         let mut piece = index;
@@ -137,51 +139,79 @@ impl Body {
             piece -= count;
         }
         let (kind, source) = selected.ok_or(Error::State)?;
+        let first = source.offset & !511;
+        let leading = (source.offset - first) as usize;
+        let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
+        let transfer = source.bytes.checked_add(leading as u64)
+            .and_then(|n| n.checked_add(511)).map(|n| n & !511)
+            .filter(|n| *n <= isize::MAX as u64).ok_or(Error::Capacity)?;
+        let alignment = crate::gpu::page_tables::backing_geometry().granule;
+        let backing = transfer.checked_add(alignment - 1)
+            .map(|n| n & !(alignment - 1)).ok_or(Error::Capacity)?;
+        let demand = core::alloc::Layout::from_size_align(backing as usize, alignment as usize)
+            .map_err(|_| Error::Capacity)?;
+        let buffer = match RamBuffer::allocate(4, backing, alignment) {
+            Ok(buffer) => buffer,
+            Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
+                // This attempt accepted no I/O and initialized no descriptor.
+                // The Engine may shed a drained parked body's RAM and retry;
+                // any current read must still be polled in the meantime.
+                self.waiting_ram = Some(demand);
+                return Ok(false);
+            }
+            Err(_) => return Err(Error::Engine),
+        };
+        self.waiting_ram = None;
         self.reads.add(index).write(Read {
-            kind,
-            source,
-            buffer: None,
-            plan: MaybeUninit::uninit(),
-            leading: 0,
-            logical: 0,
-            transfer: 0,
-            step: 0,
+            kind, source, buffer: Some(buffer), plan: MaybeUninit::uninit(),
+            leading, logical, transfer, step: self.next,
         });
         self.prepared += 1;
         let read = &mut *self.reads.add(index);
-        if source.bytes == 0 {
-            return Err(Error::Invalid);
-        }
-        let first = source.offset & !511;
-        read.leading = (source.offset - first) as usize;
-        read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-        read.transfer = source
-            .bytes
-            .checked_add(read.leading as u64)
-            .and_then(|n| n.checked_add(511))
-            .map(|n| n & !511)
-            .filter(|n| *n <= isize::MAX as u64)
-            .ok_or(Error::Capacity)?;
-        // Page-aligned full backing is also usable by the SAME MMU later.
-        // Only transfer bytes are initialized, and only logical bytes read.
-        // Align whole staging extents to the original hardware's large
-        // leaf so subsequent model maps do not need hundreds of 4K tables.
-        let alignment = 2u64 << 20;
-        let backing = read
-            .transfer
-            .checked_add(alignment - 1)
-            .map(|n| n & !(alignment - 1))
-            .ok_or(Error::Capacity)?;
-        read.buffer =
-            Some(RamBuffer::allocate(4, backing, alignment).map_err(|_| Error::Capacity)?);
         let target = read.buffer.as_ref().unwrap();
         let plan = objects::with_memory(|m| {
-            m.copy_range(self.parts.source, target.lease()?, first, 0, read.transfer)
-        })
-        .map_err(|_| Error::Invalid)?;
+            m.copy_range(self.parts.source, target.lease()?, first, 0, transfer)
+        }).map_err(|_| Error::Invalid)?;
         read.plan.write(plan);
-        read.step = self.next;
         self.next += 1;
+        Ok(true)
+    }
+    /// The exact failed backing admission, before any new DMA was posted.
+    pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> { self.waiting_ram }
+    /// No parked backing can satisfy admission. Preserve any accepted Step
+    /// for drainage/reset rather than fabricating a read or freeing its target.
+    pub(crate) fn refuse_ram(&mut self) {
+        self.failed = Some(Error::Capacity);
+        if let Some(step) = self.step.as_mut() {
+            if !step.is_drained() { step.quarantine(); }
+        }
+    }
+    /// Actual charged immutable RAM bytes and current Object generations.
+    /// This is valid only after every source read has fenced.
+    pub(crate) fn retained_ram(&self) -> Result<(usize,u64)> {
+        if !self.done || self.failed.is_some() || self.prepared != self.count || self.step.is_some() {
+            return Err(Error::State);
+        }
+        let mut bytes = 0u64;
+        for index in 0..self.prepared {
+            let read = unsafe { &*self.reads.add(index) };
+            let buffer = read.buffer.as_ref().ok_or(Error::State)?;
+            let object = unsafe { objects::with_memory(|m| m.get(buffer.object())) }
+                .map_err(|_| Error::Stale)?;
+            if object.location.tier != Tier::Ram || object.location.address != buffer.physical().address || object.bytes < read.transfer {
+                return Err(Error::Stale);
+            }
+            bytes = bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
+        }
+        Ok((self.prepared, bytes))
+    }
+    /// Continue from the same pinned immutable Objects after all old GPU
+    /// users retired. No disk read or payload copy occurs here.
+    pub(crate) fn resume_ram(&mut self, next:u64, now:u64) -> Result<()> {
+        self.retained_ram()?;
+        if next == 0 || next == u64::MAX { return Err(Error::Capacity); }
+        self.next = self.next.max(next);
+        self.started = now;
         Ok(())
     }
     /// One original Device/Step action per existing owner pass. Cancellation
@@ -217,6 +247,9 @@ impl Body {
         // these allocations instead of preparing the whole model at once.
         if self.prepared < self.count && self.prepared <= self.current.saturating_add(1) {
             self.prepare_read()?;
+        }
+        if self.current == self.prepared && self.current != self.count {
+            return Ok(false);
         }
         if self.current == self.count {
             let programs = self.raw_part(NativePart::Programs)?;
@@ -371,9 +404,11 @@ impl Body {
     }
     /// Current actual part for a failure diagnostic, not a readiness receipt.
     pub fn phase(&self) -> &'static str {
+        if self.waiting_ram.is_some() { return "ram_admission"; }
         if self.current >= self.count {
             return "original_modules";
         }
+        if self.current >= self.prepared { return "staging"; }
         match unsafe { (*self.reads.add(self.current)).kind } {
             NativePart::Weights => "weights",
             NativePart::Rotary => "rotary",

@@ -707,7 +707,13 @@ impl Owner {
                         );
                         puts(c"; gpu_upload_pending\n");
                     }
-                    Ok(false) => {}
+                    Ok(false) => {
+                        if body.ram_demand().is_some() {
+                            let reclaiming = self.retained_activations.as_mut()
+                                .is_some_and(|images| images.request_ram_reclaim());
+                            if !reclaiming { body.refuse_ram(); }
+                        }
+                    }
                     Err(code) => {
                         self.native_body_done = true;
                         self.boot.fail(envelope::role_now_ns());

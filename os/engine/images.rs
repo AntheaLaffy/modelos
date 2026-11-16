@@ -26,6 +26,7 @@ pub struct Completed {
     resources:Option<Resources<'static>>,acceptance:Option<Acceptance>,
     channel:Option<crate::gpu::device::channels::Taken<'static>>,
     returned:Option<Parts>,
+    evicting_ram: bool,
     operation:Option<crate::step::PlacementRequest>,
     last:Option<crate::gpu::device::space::Retirement>,
     next:u64,instance:u64,failed:Option<Error>,
@@ -35,7 +36,7 @@ impl Completed {
     pub fn new(image:Activation,body:Body,upload:Upload<'static>,code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
         let instance=body.instance();
         Self{image,body:Some(body),upload:Some(upload),code:Some(code),resources:Some(resources),acceptance:Some(acceptance),
-            channel:None,returned:None,operation:None,last:None,next:0,instance,failed:None}
+            channel:None,returned:None,evicting_ram:false,operation:None,last:None,next:0,instance,failed:None}
     }
     fn validate(&self)->Result<()> {
         let body=self.body.as_ref().ok_or(Error::State)?;
@@ -56,6 +57,7 @@ impl Completed {
     /// returned/refused backing stays in this charged table through recovery.
     unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64)->Result<bool>{
         if self.failed.is_some(){return Ok(false)}
+        if self.evicting_ram { return self.evict_ram(space); }
         let instance=crate::engine::owner::registry::get(self.instance)?;
         let Some(request)=instance.placement_request()else{return Ok(false)};
         if self.operation.is_none(){
@@ -67,9 +69,13 @@ impl Completed {
                 self.channel=Some(crate::gpu::device::channels::Taken{id,rm_handle,compute,channel});
                 self.code.as_ref().unwrap().model()?.retire();
             }else{
-                let mut parts=self.image.take_parts(self.instance)?;
-                parts.next_step=parts.next_step.max(request.ticket);
-                self.body=Some(match Body::new(parts,now){Ok(body)=>body,Err((e,body))=>{self.body=Some(body);return Err(e)}});
+                if let Some(body) = self.body.as_mut() {
+                    body.resume_ram(self.next, now)?;
+                } else {
+                    let mut parts=self.image.take_parts(self.instance)?;
+                    parts.next_step=parts.next_step.max(request.ticket);
+                    self.body=Some(match Body::new(parts,now){Ok(body)=>body,Err((e,body))=>{self.body=Some(body);return Err(e)}});
+                }
             }
             self.log(if request.resident{c"ROLE_IMAGE activate_begin"}else{c"ROLE_IMAGE park_begin"},space);
         }
@@ -91,14 +97,10 @@ impl Completed {
                 if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
                 self.upload=None;
             }
-            if let Some(owner)=self.body.as_mut(){
-                if !owner.retire()?{return Ok(true)}
-                let body=self.body.take().unwrap();
-                match body.into_parts(self.next){Ok(parts)=>self.returned=Some(parts),Err((e,body))=>{self.body=Some(body);return Err(e)}}
-            }
-            if let Some(parts)=self.returned.take(){
-                if let Err((e,parts))=self.image.return_parts(parts){self.returned=Some(parts);return Err(e)}
-            }
+            // These immutable backings are already charged and pinned in
+            // RAM. Parking releases GPU state, never spends the retained RAM
+            // again, and sheds it only after actual allocation pressure.
+            self.body.as_ref().ok_or(Error::State)?.retained_ram()?;
             instance.complete_model_park(request.ticket,self.last.as_ref().ok_or(Error::State)?.completed_step()?)?;
             self.operation=None;self.log(c"ROLE_IMAGE parked",space);Ok(true)
         }else{
@@ -129,6 +131,27 @@ impl Completed {
             self.log(c"ROLE_IMAGE activated",space);Ok(true)
         }
     }
+    /// Shed only an already-drained parked body's immutable staging. A new
+    /// activation may queue meanwhile; it waits for this same retirement and
+    /// then uses the returned original reader, never a partly freed body.
+    unsafe fn evict_ram(&mut self, space:&crate::gpu::device::space::Space<'_>) -> Result<bool> {
+        if let Some(body) = self.body.as_mut() {
+            if !body.retire()? { return Ok(true); }
+            let body = self.body.take().unwrap();
+            match body.into_parts(self.next) {
+                Ok(parts) => self.returned = Some(parts),
+                Err((error,body)) => { self.body = Some(body); return Err(error); }
+            }
+        }
+        if let Some(parts) = self.returned.take() {
+            if let Err((error,parts)) = self.image.return_parts(parts) {
+                self.returned = Some(parts); return Err(error);
+            }
+        }
+        self.evicting_ram = false;
+        self.log(c"ROLE_IMAGE ram_evicted", space);
+        Ok(true)
+    }
     fn log(&self,label:&core::ffi::CStr,_space:&crate::gpu::device::space::Space<'_>){
         unsafe{
             use crate::log::{write_str,role_hex};
@@ -144,6 +167,12 @@ impl Completed {
             for(tier,name)in[(crate::memory::Tier::Vram,c" vram_free="),(crate::memory::Tier::Ram,c" ram_free=")]{
                 let free=crate::platform::objects::with_memory(|m|m.stats(tier).free_bytes);
                 write_str(name.as_ptr().cast());role_hex(free);
+            }
+            if let Some(body) = self.body.as_ref() {
+                if let Ok((objects,bytes)) = body.retained_ram() {
+                    write_str(c" retained_ram_objects=".as_ptr().cast());role_hex(objects as u64);
+                    write_str(c" retained_ram_bytes=".as_ptr().cast());role_hex(bytes);
+                }
             }
             write_str(c"; original_image_and_instance\n".as_ptr().cast());
         }
@@ -217,7 +246,31 @@ impl Retained {
                 if let Ok(instance)=crate::engine::owner::registry::get(owner.instance){instance.fail_model_placement(error);}
                 owner.log(c"ROLE_IMAGE placement_failed",space);
             }}
+            let waiting = owner.failed.is_none() && owner.operation.is_some_and(|request| request.resident)
+                && owner.body.as_ref().is_some_and(|body| body.ram_demand().is_some());
+            if waiting && !self.request_ram_reclaim() {
+                if let Some(body) = (*self.slots.add(i)).body.as_mut() { body.refuse_ram(); }
+            }
         }moved
+    }
+    /// A failed RAM admission asks the same owner to evict one parked
+    /// immutable body. No Ready/active model or accepted DMA is reclaimed.
+    /// # Safety
+    /// Serialized with this retained table and the canonical registry.
+    pub unsafe fn request_ram_reclaim(&mut self) -> bool {
+        for index in 0..self.len {
+            if (*self.slots.add(index)).evicting_ram { return true; }
+        }
+        for index in 0..self.len {
+            let owner = &mut *self.slots.add(index);
+            if owner.failed.is_some() || owner.operation.is_some() || owner.body.is_none()
+                || owner.upload.is_some() || owner.code.is_some()
+                || owner.resources.is_some() || owner.acceptance.is_some() { continue; }
+            let parked = crate::engine::owner::registry::get(owner.instance)
+                .is_ok_and(|instance| instance.state() == crate::InstanceState::Retained);
+            if parked { owner.evicting_ram = true; return true; }
+        }
+        false
     }
     pub fn len(&self) -> usize {
         self.len

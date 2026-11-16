@@ -12,3 +12,15 @@ model factory or polling loop. A refused Binding returns to its original owner.
 Run the existing Core Step, registry, actual model factory and GPU handoff CPU
 tests via the canonical Cargo target. Real activation/park/reactivation requires
 the existing `modelos test boot --mode native-placement` guest receipt.
+
+Park retires the GPU mappings and mutable runtime resources, keeping the
+already-charged immutable Body Objects pinned in RAM. Reactivation validates
+those same Object generations and resumes the next upload/code/binding Steps;
+it issues no body disk reads. A failed payload RAM admission can ask this
+owner to retire one already-parked body. Retirement releases one backing per
+pass and returns the original reader to its Image; an activation queued during
+that retirement waits, then reads from the disk. Ready models and accepted DMA
+are never eviction candidates. No second cache or allocator owns these bytes.
+
+Physical RAM retention and the pressure branch each need their own guest
+receipt; a normal park/reload does not qualify pressure-driven eviction.
