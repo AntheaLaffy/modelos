@@ -486,14 +486,6 @@ pub unsafe fn quiesce_for(instance: u64) -> Result<()> {
     }
     s.quiesce()
 }
-/// Park a drained Instance by posting its placement Step.
-pub unsafe fn park_for(instance: u64) -> Result<()> {
-    registry::get(instance)?.park()
-}
-/// Activate a retained or activating Instance.
-pub unsafe fn activate_for(instance: u64) -> Result<()> {
-    registry::get(instance)?.activate()
-}
 /// Whether the placement Step completed; false while pending.
 pub unsafe fn placement_poll_for(instance: u64) -> Result<bool> {
     registry::get(instance)?.poll_placement()

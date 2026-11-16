@@ -555,8 +555,6 @@ impl TryFrom<u32> for ImageFormat {
     }
 }
 
-mod weights;
-pub use weights::{mos_image_weight_plan, WeightPlan};
 
 mod bank_binding;
 pub use bank_binding::{BankBinding, BankObject, BoundRange};
