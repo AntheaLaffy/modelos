@@ -3,7 +3,7 @@
 use core::{ffi::{c_char, c_int, c_long}, sync::atomic::{AtomicU64, Ordering}};
 
 #[no_mangle]
-unsafe extern "C" fn mos_strata_cxa_guard_acquire(guard: *mut u64) -> c_int {
+unsafe extern "C" fn mos_cpu_cxa_guard_acquire(guard: *mut u64) -> c_int {
     let guard = &*guard.cast::<AtomicU64>();
     loop {
         if guard.load(Ordering::Acquire) & 1 != 0 { return 0; }
@@ -12,14 +12,14 @@ unsafe extern "C" fn mos_strata_cxa_guard_acquire(guard: *mut u64) -> c_int {
     }
 }
 #[no_mangle]
-unsafe extern "C" fn mos_strata_cxa_guard_release(guard: *mut u64) {
+unsafe extern "C" fn mos_cpu_cxa_guard_release(guard: *mut u64) {
     (&*guard.cast::<AtomicU64>()).store(1, Ordering::Release);
 }
 
 // The role has no process environment. The vendor's atoi imports strtol even
 // though its getenv returns null; preserve a complete conversion ABI here.
 #[no_mangle]
-unsafe extern "C" fn mos_strata_strtol(text: *const c_char, end: *mut *const c_char, mut base: c_int) -> c_long {
+unsafe extern "C" fn mos_cpu_strtol(text: *const c_char, end: *mut *const c_char, mut base: c_int) -> c_long {
     let mut p = text.cast::<u8>();
     if base != 0 && !(2..=36).contains(&base) {
         if !end.is_null() { *end = text; }

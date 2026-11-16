@@ -10,7 +10,7 @@ use core::ffi::c_void;
 extern "C" {
     #[link_name = "_ZN6strata7kernels3cpu14nvfp4_256_fitsEi"]
     pub fn nvfp4_fits(n: i32) -> bool;
-    #[link_name = "mos_strata_quantize_row_q8_0"]
+    #[link_name = "mos_cpu_quantize_row_q8_0"]
     pub fn quantize_q8_0(input: *const f32, output: *mut c_void, n: i64);
     #[link_name = "_ZN6strata7kernels3cpu14q8k_quant_avx2EPKfPvl"]
     pub fn quantize_q8_k(input: *const f32, output: *mut c_void, n: i64);
@@ -31,7 +31,7 @@ extern "C" {
     #[link_name = "_ZN6strata7kernels3cpu20iq4nl256_down_rows_vEiPKhmiPKPKviPKPfii"]
     pub fn iq_down(variant: i32, blob: *const u8, row: usize, n: i32,
         input: *const *const c_void, nt: i32, output: *const *mut f32, first: i32, end: i32);
-    #[link_name = "mos_strata_ggml_vec_dot_iq4_nl_q8_0"]
+    #[link_name = "mos_cpu_ggml_vec_dot_iq4_nl_q8_0"]
     pub fn iq_down_one(n: i32, output: *mut f32, output_stride: usize,
         weights: *const c_void, weight_stride: usize, input: *const c_void,
         input_stride: usize, rows: i32);

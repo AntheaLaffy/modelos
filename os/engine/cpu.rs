@@ -262,4 +262,4 @@ extern "C" fn gather_setting() -> i32 { 0 }
 #[export_name = "_ZN6strata7kernels3cpu20cpu_gather_fast_hereEv"]
 extern "C" fn gather_fast() -> bool { false }
 #[no_mangle]
-extern "C" fn mos_strata_getenv(_: *const core::ffi::c_char) -> *const core::ffi::c_char { ptr::null() }
+extern "C" fn mos_cpu_getenv(_: *const core::ffi::c_char) -> *const core::ffi::c_char { ptr::null() }

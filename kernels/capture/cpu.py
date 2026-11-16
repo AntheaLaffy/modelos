@@ -153,12 +153,12 @@ with (state/'cpu-build.lock').open('a') as lock:
     for name in names:
         if name not in symbols:
             continue
-        command += ['--redefine-sym', name+'=mos_strata_'+name.lstrip('_')]
-    command += ['--redefine-sym', '__isoc23_strtol=mos_strata_strtol']
+        command += ['--redefine-sym', name+'=mos_cpu_'+name.lstrip('_')]
+    command += ['--redefine-sym', '__isoc23_strtol=mos_cpu_strtol']
     subprocess.run([*command, str(linked)], check=True, env=env)
     undefined = subprocess.check_output(['nm', '-u', str(linked)], text=True)
-    allowed = {'memcpy', 'memset', 'mos_strata_getenv', 'mos_strata_atoi', 'mos_strata_strtol',
-        'mos_strata_cxa_guard_acquire', 'mos_strata_cxa_guard_release', 'mos_strata_cxa_guard_abort',
-        'mos_strata_ggml_abort'}
+    allowed = {'memcpy', 'memset', 'mos_cpu_getenv', 'mos_cpu_atoi', 'mos_cpu_strtol',
+        'mos_cpu_cxa_guard_acquire', 'mos_cpu_cxa_guard_release', 'mos_cpu_cxa_guard_abort',
+        'mos_cpu_ggml_abort'}
     print("CPU_LINK_OBSERVATION", sorted(set(line.split()[-1] for line in undefined.splitlines())-allowed), flush=True)
     print('STRATA_PRODUCTION_CPU', linked, '\n'+undefined, flush=True)
