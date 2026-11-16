@@ -1373,3 +1373,31 @@ heap, before admitting more wires. It preserves live decoder IDs, once-only
 encoding and the existing KV reservation/lifecycle path. The earlier CPU KV
 and enlarged-Image cases did not exercise this transport-to-text capacity
 seam; their emulated B128 observations do not qualify the real guest.
+
+
+Decoder-credit wiring now reserves the production text table with the serving
+connection/input/event and network tables. `mos_text_http_reserve` uses the
+same charged text heap, preserves every live decoder ID and tokenizer, refuses
+allocation without publishing new logical credit, and never shrinks on a
+smaller request. It is called by the real `pass_once` growth path and retained
+by the canonical runtime linker. The initial binding uses the same reservation
+function; the initial floor remains 32. No model setting, new fixed cohort
+limit, allocator, runner, or numerical gate is introduced. Transient text
+credit/allocation refusal maps to retryable Core Capacity rather than Invalid.
+
+The actual production text crate's four CPU cases pass in 0.01 s (21.85 s
+incremental compilation). The new case holds the first 32 actual upstream
+WordLevel decoders, reserves the serving table's 289 slots, then prepares and
+adopts all 128 bodies with 128 input tokens and a 128-token budget: the wires
+expose 32768 tokens of demand. Old IDs still decode with their original
+tokenizer; smaller reservations retain all slots and invalid reservations
+change none. This is a text/adoption witness, not GPU arithmetic. The existing
+serving-table case now covers decoder refusal, network refusal, successful
+same-size reservations and retained socket/event/input state. All 56 server
+cases pass; a separate new refusal-mapping case passes. These are 61 distinct
+scoped CPU cases, not added to the previous KV-fixture population. The actual
+freestanding target passes in 2.86 s. An earlier check command lacked the
+canonical `RUSTC_BOOTSTRAP=1` environment and failed before compilation; both
+logs remain. Build-driver syntax parsing passes. None of these checks starts
+a guest or qualifies physical expansion. The changed path next receives one
+canonical build and the same unqualified pressure/retained-capacity scope.

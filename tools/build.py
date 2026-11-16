@@ -291,7 +291,7 @@ def main():
         subprocess.run([str(linker),"-r","--script",str(script),
             "--whole-archive",str(archive),"--no-whole-archive",
             "-u","mos_text_init","-u","mos_text_http_event","-u","mos_text_http_prepare",
-            "-u","mos_text_http_adopt","-u","mos_text_http_available","-u","mos_text_http_drop",
+            "-u","mos_text_http_adopt","-u","mos_text_http_reserve","-u","mos_text_http_available","-u","mos_text_http_drop",
             str(text_archive),str(math_object),"--allow-multiple-definition","-o",str(out)],check=True)
         # The text crate keeps its own copy of `core` and of the compiler
         # builtins, so its object and the runtime's define the same symbols;
