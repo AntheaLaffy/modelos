@@ -431,6 +431,15 @@ impl Activation {
             ||state.directory.is_none_or(|d|d.metadata().key!=parts.directory.metadata().key){return Err((Error::State,parts))}
         state.disk=Some(parts.disk);state.next=parts.next_step;state.phase=Phase::Done;Ok(())
     }
+    /// Which check of the disk below this activation quarantined it, as
+    /// `(device site, its class, the queue's site)`. A poll error names only
+    /// "quarantined"; the device and then the queue know why.
+    pub fn refusal(&self) -> (u8, u8, u8) {
+        match unsafe { (*self.state).disk.as_ref() } {
+            Some(disk) => (disk.site(), disk.cause(), disk.queue_site()),
+            None => (0, 0, 0),
+        }
+    }
     /// Current metadata action for a failure diagnostic, not a readiness flag.
     pub fn phase(&self) -> &'static str {
         match unsafe { (*self.state).phase } {

@@ -650,6 +650,15 @@ impl Owner {
                         }
                         puts(c" code=");
                         envelope::role_hex(code as u64);
+                        // The disk's own check, then its class, then the
+                        // queue's: a poll error names only "quarantined".
+                        let (site, cause, queue) = image.refusal();
+                        puts(c" site=");
+                        envelope::role_hex(site as u64);
+                        puts(c" cause=");
+                        envelope::role_hex(cause as u64);
+                        puts(c" queue_site=");
+                        envelope::role_hex(queue as u64);
                         puts(c"; owners_retained\n");
                     }
                 },
