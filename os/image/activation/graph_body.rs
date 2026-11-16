@@ -521,7 +521,8 @@ impl GraphBody {
                 self.site = 23;
                 self.diagnostic = e as u64
                     | (self.disk.site() as u64) << 8
-                    | (self.disk.cause() as u64) << 16;
+                    | (self.disk.cause() as u64) << 16
+                    | (self.disk.queue_site() as u64) << 24;
                 Error::State
             })?
         };
@@ -532,7 +533,8 @@ impl GraphBody {
                 // marker says which of its checks quarantined it.
                 self.diagnostic = e as u64
                     | (disk.device.site() as u64) << 8
-                    | (disk.device.cause() as u64) << 16;
+                    | (disk.device.cause() as u64) << 16
+                    | (disk.device.queue_site() as u64) << 24;
                 Error::State
             })?,
             _ => None,

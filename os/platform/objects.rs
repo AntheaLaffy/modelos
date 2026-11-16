@@ -19,6 +19,14 @@ use crate::resources::Range;
 /// the number of model allocations. Range records cover each Object's current
 /// and pending destination. Exhaustion is explicit admission failure.
 const OBJECT_RECORD_BYTES: usize = 8 * 4096;
+/// One pool, one process: a test that allocates while another is mid-way
+/// sees the other's objects, or its free bytes, so only one runs at a time.
+/// Every test module that touches the pool takes this lock, not one of its
+/// own — a second lock would serialize nothing.
+#[cfg(test)]
+extern crate std;
+#[cfg(test)]
+pub static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// How many Objects that storage holds, from the Entry's full size.
 pub const OBJECTS: usize = crate::memory::object_capacity_for_metadata(OBJECT_RECORD_BYTES);
 /// Placement ranges: two per object, a source and a destination.
@@ -285,9 +293,6 @@ mod tests {
         }
     }
 
-    /// One pool, one process: a test that allocates while another is mid-way
-    /// sees the other's objects, so only one runs at a time.
-    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// The ports are one table, so each test names its own range: two tests
     /// adding the same RAM would see it as an overlap, which is correct but

@@ -23,6 +23,10 @@ pub struct ExtentQueue<'a, Q> {
     extents: &'a [Extent],
     active: Option<Read>,
     quarantined: bool,
+    /// Which check quarantined this queue, for the device above it to
+    /// report: a device can only say "the queue refused", and the queue is
+    /// where the reason is known.
+    site: u8,
 }
 impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     /// The Image owns the immutable extent table through all reads. Capacity
@@ -70,6 +74,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             extents,
             active: None,
             quarantined: false,
+            site: 0,
         })
     }
     /// One device command's physical source, its length, and how far the
@@ -116,6 +121,10 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         let stop = stop.min(extent.physical + extent.bytes);
         Ok((start, (stop.max(physical + 1) - start) as u32, shift))
     }
+    /// Which check quarantined this queue, 0 while it is healthy.
+    pub fn site(&self) -> u8 {
+        self.site
+    }
     fn post_slice(&mut self) -> Result<Posted> {
         let read = self.active.as_ref().ok_or(Error::Invalid)?;
         let (source, bytes, shift) = self.slice(read.source, read.remaining)?;
@@ -145,7 +154,19 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
                 let read = self.active.as_mut().unwrap();
                 // The command was rounded up to a sector at its end too, so
                 // only the bytes the caller asked for advance the transfer.
-                let advance = (bytes - shift).min(read.remaining);
+                // A transport that takes fewer bytes than `shift` posted
+                // nothing of the request itself, and the next command would
+                // start where this one did: that is a device whose slice is
+                // smaller than one extent's misalignment, not progress.
+                let covered = bytes.saturating_sub(shift);
+                if covered == 0 {
+                    if !self.quarantined {
+                        self.quarantined = true;
+                        self.site = 4;
+                    }
+                    return Err(Error::Quarantined);
+                }
+                let advance = covered.min(read.remaining);
                 read.source += advance as u64;
                 read.destination += advance as u64;
                 read.remaining -= advance;
@@ -156,7 +177,10 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             Err(_) => {
                 // A failed post is not a completed read. Keep the descriptor
                 // and the caller's Move reservation until reset recovery.
-                self.quarantined = true;
+                if !self.quarantined {
+                    self.quarantined = true;
+                    self.site = 1;
+                }
                 Err(Error::Quarantined)
             }
         }
@@ -266,7 +290,10 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
                         }
                     }
                     Err(_) => {
-                        self.quarantined = true;
+                        if !self.quarantined {
+                            self.quarantined = true;
+                            self.site = 2;
+                        }
                         return Err(Error::Quarantined);
                     }
                 }
@@ -279,8 +306,22 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
             .as_ref()
             .is_some_and(|r| r.remaining != 0 && r.error.is_none())
         {
-            if self.post_slice()? == Posted::Busy {
-                break;
+            // A slice that cannot be posted leaves the device's state
+            // uncertain, exactly as a failed post in `post` does; it must not
+            // surface as a validation error that names no resource.
+            match self.post_slice() {
+                Ok(Posted::Busy) => break,
+                Ok(Posted::Accepted) => {}
+                Err(Error::Quarantined) => return Err(Error::Quarantined),
+                Err(_) => {
+                    // A slice the transport would not take. `post_slice`
+                    // already named its own check when it set the flag.
+                    if !self.quarantined {
+                        self.quarantined = true;
+                        self.site = 3;
+                    }
+                    return Err(Error::Quarantined);
+                }
             }
         }
         let read = self.active.as_ref().unwrap();
@@ -455,6 +496,31 @@ mod tests {
         // and its length is the requested 512 plus that shift, rounded up to
         // whole sectors (1024).
         assert_eq!(q.queue.posts[0], (1536, 4096 - 320, 1024));
+    }
+    /// A transport that will take fewer bytes than the mapping's shift has
+    /// posted none of the request. Reposting would start where this command
+    /// did, forever; the queue must say so instead.
+    struct Tiny;
+    impl BlockQueue for Tiny {
+        fn post(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> { Ok(Posted::Accepted) }
+        fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 { 128 }
+        fn post_to(&mut self, _: u64, _: Location, _: u32) -> Result<Posted> {
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> Result<Option<Result<()>>> { Ok(Some(Ok(()))) }
+        fn max_in_flight(&self) -> usize { 1 }
+    }
+    #[test]
+    fn a_slice_smaller_than_the_shift_is_refused_not_reposted() {
+        const MAP: [Extent; 1] = [Extent {
+            logical: BASE,
+            physical: 1024 + 320,
+            bytes: 4096,
+        }];
+        let mut q = ExtentQueue::new(Tiny, &MAP, 16384).unwrap();
+        // 128 bytes is the transport's slice; the shift is 320.
+        assert_eq!(q.post(BASE + 512, 4096, 512), Err(Error::Quarantined));
+        assert_eq!(q.site(), 4);
     }
     const BASE: u64 = 1 << 48;
     const EXTENTS: [Extent; 2] = [

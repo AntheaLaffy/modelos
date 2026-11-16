@@ -31,6 +31,11 @@ pub trait BlockQueue {
     /// A Move still completes once, after every accepted command has fenced.
     fn max_in_flight(&self) -> usize { 1 }
 
+    /// Which check in this queue quarantined it, 0 while it is healthy. A
+    /// device above the queue can only report that the queue refused; the
+    /// queue is where the reason is known.
+    fn site(&self) -> u8 { 0 }
+
     /// Validate the complete logical object before accepting a Move ticket.
     /// A transport's source namespace is independent of chunk geometry.
     fn validate(&self, _source: u64, _bytes: u64) -> Result<()> {
@@ -122,6 +127,9 @@ impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn site(&self) -> u8 { self.site }
     /// The queue's own error class at that check.
     pub fn cause(&self) -> u8 { self.cause }
+    /// Which check quarantined the queue BELOW this device's own checks: a
+    /// device reports "the queue refused", and the queue knows why.
+    pub fn queue_site(&self) -> u8 { self.queue.site() }
     /// Full admission check before a Step borrows the reservation. No I/O.
     fn validate_plan(&self, plan: &crate::memory::Move) -> Result<bool> {
         if self.quarantined { return Err(Error::Quarantined); }
@@ -143,16 +151,24 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         else { self.queue.validate(object.location.address, object.bytes)?;self.queue.validate_memory(destination,object.bytes,true)?; }
         Ok(write)
     }
+    /// Quarantine at `site`. The FIRST quarantine is the one that matters:
+    /// every later call sees `quarantined` already set and would otherwise
+    /// overwrite the marker with its own position, which names the caller
+    /// rather than the check that failed.
     fn uncertain_at(&mut self, site: u8) -> Error {
-        self.quarantined = true;
-        self.site = site;
+        if !self.quarantined {
+            self.quarantined = true;
+            self.site = site;
+        }
         Error::Quarantined
     }
     /// Quarantine at `site`, keeping the queue's own class.
     fn uncertain_from(&mut self, site: u8, cause: Error) -> Error {
-        self.quarantined = true;
-        self.site = site;
-        self.cause = cause as u8;
+        if !self.quarantined {
+            self.quarantined = true;
+            self.site = site;
+            self.cause = cause as u8;
+        }
         Error::Quarantined
     }
     fn finish(&mut self, result: Result<()>) -> Option<Completion> {
