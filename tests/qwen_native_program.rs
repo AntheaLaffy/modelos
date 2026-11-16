@@ -62,7 +62,7 @@ fn staging<'a>(
     }
 }
 fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
-    actual_image("/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin", counts, sample, automatic, bridge);
+    actual_image("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin", counts, sample, automatic, bridge);
 }
 fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
     let (h, d, data) = current(path);
@@ -846,6 +846,6 @@ fn actual_image_factory_context_prefill128_decode1(){
 #[test]
 fn actual_image_8b_factory_context_prefill128_decode1(){
     std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image("/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[128],true,true,true))
+        .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[128],true,true,true))
         .unwrap().join().unwrap();
 }

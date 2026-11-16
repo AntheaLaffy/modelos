@@ -7,7 +7,7 @@ from kernels.capture.image import native_descriptor, native_image, rebind
 
 
 class NativeRebind(unittest.TestCase):
-    image = Path('/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1')
+    image = Path('/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1')
     programs = Path('/workspaces/core/mtp-build/capture/qwen-native-8b/programs')
 
     def setUp(self):

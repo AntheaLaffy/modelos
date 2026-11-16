@@ -5,20 +5,20 @@
     "producer": "/workspaces/modelos/jobs/dma-native-topology-r3/native-producer"
   },
   "native": {
-    "/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin": {
+    "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin": {
       "checkpoint": "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
       "programs": {
         "directories": [
           "/workspaces/kernels/20261103T040556Z-compose-batch",
           "/workspaces/serve/shared-stock/20261103T155658Z",
-          "/workspaces/modelos/assets/native-fault-r2",
+          "/local-nvme/assets/native-fault-r2",
           "/workspaces/modelos/jobs/gpu-1793989209909636886/native-cuda/data/matmul-inventory"
         ],
         "compile_upstream": false,
         "program_manifest": "/workspaces/modelos/jobs/capture-input-source-r2/native06/combined-records.json"
       }
     },
-    "/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin": {
+    "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin": {
       "checkpoint": "/workspaces/models/qwen3-8b-hf/model.safetensors.index.json",
       "programs": {
         "directories": [

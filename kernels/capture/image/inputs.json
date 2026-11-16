@@ -8,11 +8,11 @@
   "catalog": "models/catalog/qwen3-0.6b.toml",
   "native_models": [
     {
-      "directory": "/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1",
+      "directory": "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1",
       "disk_device": "vda"
     },
     {
-      "directory": "/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1",
+      "directory": "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1",
       "disk_device": "vdb"
     }
   ],

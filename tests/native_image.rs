@@ -7,7 +7,7 @@ use image::{NativeHeader,NativeBinding,MappedPart,FileRange};
 use memory::{Error,Kind,Location,ObjectMemory,Range,Tier};
 use std::{collections::BTreeMap,fs::File,io::{Read,Seek,SeekFrom}};
 fn current(model:&str)->(NativeHeader,Vec<u8>) {
-    let path=format!("/workspaces/modelos/assets/qwen3-{model}-native-image-runtime-v3-r1/image.bin");
+    let path=format!("/local-nvme/assets/qwen3-{model}-native-image-runtime-v3-r1/image.bin");
     let mut f=File::open(path).unwrap();let size=f.metadata().unwrap().len();let mut page=[0;4096];
     f.read_exact(&mut page).unwrap();assert!(NativeHeader::parse(&page,size-4096).is_err());
     let header=NativeHeader::parse(&page,size).unwrap();let span=header.directory();
@@ -52,7 +52,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
     for(name,hidden,layers)in[("0.6b",1024,28),("8b",4096,36)] {
         let(header,data)=current(name);let directory=header.bind(&data).unwrap();let mut owner=Owner::new();
         let envelope=directory.envelope().unwrap();
-        let disk=std::fs::metadata(format!("/workspaces/modelos/assets/qwen3-{name}-native-image-runtime-v3-r1/image.bin")).unwrap().len();
+        let disk=std::fs::metadata(format!("/local-nvme/assets/qwen3-{name}-native-image-runtime-v3-r1/image.bin")).unwrap().len();
         assert_eq!(envelope.bytes,disk);
         assert_ne!(envelope.bytes,data.len() as u64);
         assert_eq!(envelope.key,directory.metadata().key);

@@ -9,8 +9,8 @@ mod model_modules;
 mod support;
 fn actual() {
     for path in [
-        "/workspaces/modelos/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
-        "/workspaces/modelos/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin",
+        "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
+        "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin",
     ] {
         let (h, data, payload_bytes) = support::current(path);
         let directory = h.bind(&data).unwrap();
