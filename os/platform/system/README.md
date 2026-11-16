@@ -1,5 +1,7 @@
 # System Image activation
 
+## What it is
+
 `System::open` admits GPT and the MOSGPU01 catalogue from the actual retained
 system namespace. Array/header/Slot/extent storage is charged and pinned by
 the same global ObjectMemory; original boot RAM uses original Scope pins.
@@ -14,11 +16,19 @@ and original arena aliases to `platform::gpu::Restore`; immutable payloads
 never enter its writable RAM ports. No second transport/owner loop or implicit
 Drop reset/free exists. Header parse alone never publishes model Ready.
 
+## Public interface
+
+`System::open`, `take_parts`, `Initialize::{poll, finish}`, `Initialized::tokenizer`.
+
+## Depends on
+
 Dependencies: actual read-only namespace, checked GPT/BootCatalogue, canonical
 Memory/direct-map/CPU visibility, original disk and Engine Step. Test the touched
 boot_memory/image_partition CPU subset plus kernel-feature build in the sole
 canonical target. Actual import, NVMe DMA/aliases, GPU restore and native model
 activation require guest first-use, not type checking or ELF symbol presence.
+
+## Test
 
 The sealed `Initialized::tokenizer` view uses the same checked Object generation
 and Scope pin as the bootstrap Program. It excludes sector padding and is
