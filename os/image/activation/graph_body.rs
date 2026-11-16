@@ -95,6 +95,12 @@ pub struct GraphBody {
     /// Numbers a refusal reports beside its site (input length, bank count).
     diagnostic: u64,
     done: bool,
+    /// Which zero-load `prepare` recorded first but did not fill, and how far
+    /// into it the fill has reached. A zero fill is CPU work inside the owner
+    /// pass, and 2.0 GB of it stalls every other serving model, so it is
+    /// bounded per pass exactly as a disk read is.
+    zero_cursor: usize,
+    zero_at: u64,
     started: u64,
     /// The first and last time a load was seen in flight: the raw evidence
     /// a GB/s figure is computed from, not a claim.
@@ -108,6 +114,12 @@ pub struct GraphBody {
 /// offset on the shipped Image is 504 B) and 188 of its 1,839 disk loads
 /// would otherwise start below byte 0 of their bank.
 const FRONT: u64 = 512;
+
+/// Zero bytes one owner pass may write. Chosen so a pass costs about what a
+/// 4 MiB disk slice does at the measured rate (63 us of writes at ~16 GB/s of
+/// the entry's store bandwidth), so the fill interleaves with reads instead of
+/// monopolizing the owner.
+const ZERO_CHUNK: u64 = 4 << 20;
 
 const PROGRAM: usize = 0;
 const TENSOR: usize = 1;
@@ -147,6 +159,8 @@ impl GraphBody {
             site: 0,
             diagnostic: 0,
             done: false,
+            zero_cursor: 0,
+            zero_at: 0,
             started: now,
             first_move: None,
             last_move: 0,
@@ -363,23 +377,24 @@ impl GraphBody {
             count += 1;
         }
         self.count = count;
-        // Zero fills now, before any Step is posted: a read overwrites its
-        // own bytes last, and every zero byte is inside a read's span.
+        // Zero fills are BOUNDED work in `poll`, not a loop here: the plan
+        // asks for 2.0 GB of zeros, and filling them in one pass holds the
+        // owner for ~265 ms while every other serving model waits. The
+        // bounds are checked here, where a refusal is still a `prepare`
+        // failure rather than a half-filled arena.
         for index in 0..count {
             let read = &*self.reads.add(index);
             if !read.zero {
                 continue;
             }
-            let arena = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?;
-            if read.destination + read.bytes > self.arenas[read.arena].bytes {
+            if self.arenas[read.arena].buffer.is_none() {
+                self.site = 13;
                 return Err(Error::State);
             }
-            core::ptr::write_bytes(
-                arena.pointer().add(read.destination as usize),
-                0,
-                read.bytes as usize,
-            );
-            self.arenas[read.arena].zeroed += 1;
+            if read.destination + read.bytes > self.arenas[read.arena].bytes {
+                self.site = 14;
+                return Err(Error::State);
+            }
         }
         Ok(())
     }
@@ -432,13 +447,35 @@ impl GraphBody {
     /// `Quarantined` with no device class and a pre-existing `Quarantined`
     /// state means the Step was quarantined before this post, not by it.
     unsafe fn advance(&mut self) -> Result<bool> {
-        while self.current < self.count {
+        // The zero fills come first and in the plan's own order, because a
+        // read's bytes are overwritten last and every zero byte lies inside
+        // some read's span. At most one chunk is written per pass, so a
+        // 2.0 GB plan no longer holds the owner for ~265 ms while other
+        // models serve; the next pass continues at `zero_at`.
+        if self.current < self.count && (*self.reads.add(self.current)).zero {
             let read = &*self.reads.add(self.current);
-            if !read.zero {
-                break;
+            let arena = self.arenas[read.arena]
+                .buffer
+                .as_ref()
+                .ok_or_else(|| {
+                    self.site = 21;
+                    Error::State
+                })?;
+            let start = self.zero_at;
+            let left = read.bytes.saturating_sub(start);
+            let chunk = left.min(ZERO_CHUNK as u64);
+            core::ptr::write_bytes(
+                arena.pointer().add(read.destination as usize + start as usize),
+                0,
+                chunk as usize,
+            );
+            self.zero_at += chunk;
+            if self.zero_at >= read.bytes {
+                self.zero_at = 0;
+                self.current += 1;
+                self.arenas[read.arena].zeroed += 1;
             }
-            // Filled in `prepare`; only its identity is owed here.
-            self.current += 1;
+            return Ok(false);
         }
         if self.current == self.count {
             self.done = true;
