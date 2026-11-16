@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: MIT
+//! Flash's implementation of the OS runtime port, in caller-retained storage.
+//!
+//! The round is the model's own: `Forward` names the stages and the Expert
+//! walks, and `prepare` publishes exactly the Ops it emits, in its order.
+//! Nothing here allocates a Step or a transport, and no round is invented
+//! from a caller's configuration.
+use super::forward::{FlashRound, Forward};
+use super::Model;
+use modelos_core::{
+    gpu::{channel::Channel, execution::GpuDevice},
+    step::ROUND_NODES,
+    memory::state::Version,
+    model::runtime::{self, DrainedStep, ProgramInfo, Runtime},
+    step::{self, Node, Op},
+    ActivationStep, Error, Image, Phase, Result, Work,
+};
+
+/// What a Flash request needs across a round: its prompt and output budget.
+///
+/// The prompt is copied at admission, so the scheduler's reusable buffer is
+/// not retained, and the budget is what `sample` bounds. Both live here
+/// because Flash commits per token, with no KV page to reserve.
+struct Request {
+    work: Work,
+    prompt: [u32; MAX_PROMPT],
+    count: usize,
+    budget: u32,
+}
+
+/// The longest prompt one Flash request may carry, in tokens. The Live port
+/// declares `max_tokens` positions in total; the prompt is all but one.
+pub const MAX_PROMPT: usize = 4096;
+
+/// Flash's model-owned runtime, retained in the charged argument frame.
+pub struct FlashSlot<'a> {
+    activation_id: u64,
+    model: Option<Model<'a>>,
+    /// The device this round submits to. A graph Image carries its own
+    /// program banks but no channel; the owner binds one at activation, so
+    /// this is `None` until then and `device_mut` says so.
+    device: Option<GpuDevice<'a, 'a>>,
+    requests: [Option<Request>; MAX_REQUESTS],
+    prepared: Option<Forward<'a>>,
+    serial: u64,
+}
+
+/// The node a round's `n`th Op waits on: the one before it.
+///
+/// A `Node` borrows its predecessors and the Step copies nodes by value, so
+/// this table is static and as long as the owner's own node bound.
+static PREDECESSORS: [[u16; 1]; ROUND_NODES] = predecessors();
+
+const fn predecessors() -> [[u16; 1]; ROUND_NODES] {
+    let mut table = [[0u16; 1]; ROUND_NODES];
+    let mut index = 1;
+    while index < ROUND_NODES {
+        table[index][0] = (index - 1) as u16;
+        index += 1;
+    }
+    table
+}
+
+/// Requests one Instance holds at a time: the Live port declares the row
+/// count its Plan was sized for, so this is that bound.
+pub const MAX_REQUESTS: usize = 8;
+
+impl<'a> FlashSlot<'a> {
+    /// A slot for the model an admitted context parsed. No device is bound
+    /// and nothing is published; `load` is the first thing that can refuse.
+    pub fn new(activation_id: u64, model: Model<'a>) -> Self {
+        Self {
+            activation_id,
+            model: Some(model),
+            device: None,
+            requests: [const { None }; MAX_REQUESTS],
+            prepared: None,
+            serial: 0,
+        }
+    }
+    fn model(&self) -> &Model<'a> {
+        self.model.as_ref().expect("a loaded Flash slot")
+    }
+    fn slot(&self, work: Work) -> Result<usize> {
+        self.requests
+            .iter()
+            .position(|request| {
+                request
+                    .as_ref()
+                    .is_some_and(|r| r.work.handle == work.handle && r.work.request == work.request)
+            })
+            .ok_or(Error::Stale)
+    }
+}
+
+impl<'a> Runtime<'a> for FlashSlot<'a> {
+    fn activation_id(&self) -> u64 {
+        self.activation_id
+    }
+    /// A graph Image is the only representation this slot serves, and the
+    /// model's own facts — every field read from that same Image — are the
+    /// identity it must carry.
+    fn load(&mut self, image: &Image) -> Result<()> {
+        if self.model.is_none() {
+            return Err(Error::State);
+        }
+        self.validate_image(image)
+    }
+    fn retain_binding(&mut self, activation_id: u64) {
+        self.activation_id = activation_id;
+    }
+    /// Flash's queue is the owner's own: the graph Image carries no
+    /// separate OS/runlist queue of its own to name.
+    fn queue_id(&self) -> u32 {
+        0
+    }
+    /// Flash's device is bound at activation, not at construction. Before
+    /// that, asking for it is a state error the caller cannot express through
+    /// this signature, so the message names what is missing.
+    fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
+        self.device
+            .as_mut()
+            .expect("a Flash slot's GpuDevice is bound at activation")
+    }
+    /// Accept the model's round. It is copied here, by value and by
+    /// reference, so the scheduler's staging buffer is not retained.
+    unsafe fn queue(&mut self, round: runtime::Round<'_, 'a>) -> Result<()> {
+        if self.prepared.is_some() {
+            return Err(Error::State);
+        }
+        let forward = *round.get::<FlashRound>().ok_or(Error::Invalid)?;
+        self.prepared = Some(forward);
+        Ok(())
+    }
+    /// The format is the discriminator `Identity` does not carry: a native
+    /// Image with these same numbers is a different model, so both are
+    /// checked, and the identity is rebuilt from the Image this model parsed.
+    fn validate_image(&self, image: &Image) -> Result<()> {
+        if image.format() != modelos_core::image::ImageFormat::Graph {
+            return Err(Error::Invalid);
+        }
+        let expected = Image::graph(&self.model().facts(), image.bounds().weights_device)?;
+        if expected.identity() != image.identity() {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+    fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
+        if prompt.is_empty() || prompt.len() > MAX_PROMPT || budget == 0 {
+            return Err(Error::Invalid);
+        }
+        if self.requests.iter().flatten().count() >= MAX_REQUESTS {
+            return Err(Error::Capacity);
+        }
+        if self
+            .requests
+            .iter()
+            .flatten()
+            .any(|r| r.work.handle == work.handle && r.work.request == work.request)
+        {
+            return Err(Error::Invalid);
+        }
+        let mut copy = [0u32; MAX_PROMPT];
+        copy[..prompt.len()].copy_from_slice(prompt);
+        let slot = self
+            .requests
+            .iter_mut()
+            .find(|request| request.is_none())
+            .ok_or(Error::Capacity)?;
+        *slot = Some(Request {
+            work,
+            prompt: copy,
+            count: prompt.len(),
+            budget,
+        });
+        Ok(())
+    }
+    /// The retained copy, never the scheduler's reusable buffer.
+    fn prompt(&self, work: Work) -> Result<&[u32]> {
+        let index = self.slot(work)?;
+        let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        Ok(&request.prompt[..request.count])
+    }
+    fn release(&mut self, work: Work) -> Result<()> {
+        let index = self.slot(work)?;
+        self.requests[index] = None;
+        Ok(())
+    }
+    /// Every row is one token of an admitted request; a prompt may span
+    /// fenced Steps, so the bound is the Live port's own token count.
+    fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
+        if quantum == 0 {
+            return Err(Error::Invalid);
+        }
+        let limit = self.model().live().max_tokens;
+        for work in batch.iter() {
+            if work.count == 0 || work.position >= limit || work.count > work.position + 1 {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
+    }
+    /// Flash's Expert walks run on worker cores after their layer's device
+    /// program, so a round may carry both. Until the runtime binds a device
+    /// there is no joint Step to say so, and this answers `false`.
+    fn mixed(&self) -> bool {
+        false
+    }
+    /// Publish the model's own round: one node per Op `Forward::build` emits,
+    /// in its order, each waiting on the node before it.
+    ///
+    /// The round is a chain: stage `n+1` reads what stage `n` wrote, and an
+    /// Expert stage's own producer flag already names the recurrence before
+    /// it. The predecessor slices live in a table the same length as the
+    /// owner's node bound, because a node borrows its predecessors and the
+    /// Step copies nodes by value.
+    fn prepare(
+        &mut self,
+        _phase: Phase,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        let forward = self.prepared.take().ok_or(Error::State)?;
+        if batch.is_empty() {
+            return Err(Error::Invalid);
+        }
+        self.serial = serial;
+        let mut index = 0usize;
+        let mut error = None;
+        let emitted = forward.build(|op| {
+            if index >= nodes.len() || index >= PREDECESSORS.len() {
+                error = Some(Error::Capacity);
+                return Err(-28);
+            }
+            // A graph round's Ops are a Gpu program or a Cpu walk, and
+            // neither borrows: the model's own words are copied into them.
+            let (device, op) = match op {
+                Op::Cpu {
+                    kernel,
+                    args,
+                    rows,
+                    producer,
+                    release,
+                } => (
+                    1,
+                    Op::Cpu {
+                        kernel,
+                        args,
+                        rows,
+                        producer,
+                        release,
+                    },
+                ),
+                Op::Gpu {
+                    program,
+                    segment,
+                    bindings,
+                } => (
+                    0,
+                    Op::Gpu {
+                        program,
+                        segment,
+                        bindings,
+                    },
+                ),
+                _ => {
+                    error = Some(Error::Invalid);
+                    return Err(-22);
+                }
+            };
+            let after: &'static [u16] = if index == 0 {
+                &[]
+            } else {
+                &PREDECESSORS[index]
+            };
+            nodes[index] = Node { device, op, after };
+            index += 1;
+            Ok(())
+        });
+        match (emitted, error) {
+            (Ok(count), None) => Ok(count),
+            (_, Some(error)) => Err(error),
+            (Err(_), None) => Err(Error::Invalid),
+        }
+    }
+    /// Drain the round and publish its tokens. The model's own readback is
+    /// what `Forward` names; until it is bound, a round published without
+    /// one is refused rather than reported complete.
+    fn retire(&mut self, step: &dyn DrainedStep, out: &mut [u32], publish: bool) -> Result<()> {
+        if !step.is_drained() {
+            return Err(Error::State);
+        }
+        if out.len() != step.batch().len() {
+            return Err(Error::Invalid);
+        }
+        if !publish {
+            return Ok(());
+        }
+        Err(Error::State)
+    }
+    /// Flash restores no prefix: its state is a running bank per slot, and
+    /// the Image's prefix publication is the owner's, not the model's.
+    unsafe fn restore(&self, _work: Work, _version: &Version, _step: &dyn ActivationStep) -> Result<()> {
+        Ok(())
+    }
+    fn version(&self, work: Work) -> Result<Version> {
+        let index = self.slot(work)?;
+        let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        Ok(Version {
+            position: u64::from(request.work.position),
+            ..Version::default()
+        })
+    }
+    fn info(&self) -> Option<ProgramInfo> {
+        None
+    }
+    fn descriptors(&self) -> Option<&[u8]> {
+        None
+    }
+    fn detach(&mut self) -> Result<Channel<'a>> {
+        Err(Error::State)
+    }
+    fn is_idle(&self) -> bool {
+        self.prepared.is_none()
+    }
+}
+
+#[cfg(test)]
+#[path = "runtime_tests.rs"]
+mod tests;

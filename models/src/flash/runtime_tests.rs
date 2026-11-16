@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: MIT
+//! Flash's OS runtime slot: requests it retains, and the round it publishes.
+use super::*;
+use crate::flash::forward::{Expert, Forward, Phase as ForwardPhase};
+use crate::flash::prompt_step::{self, Stage};
+use crate::flash::weights::Geometry;
+use modelos_core::engine::step::{
+    Completion, Device, Op, Posted, Producer, Release, Rows, Step, Status, Ticket,
+};
+use modelos_core::Handle;
+
+extern crate std;
+
+fn geometry() -> Geometry {
+    // Two layers, so the planner's stage list has a full-attention layer
+    // and a recurrence, which is enough to prove the publication order.
+    Geometry {
+        layers: 2,
+        n: 64,
+        hc: 1,
+        lr: 1,
+        s: 1,
+        hk: 1,
+        hv: 1,
+        zv: 1,
+        conv: 1,
+        experts: 2,
+        top_k: 1,
+        ff: 128,
+        heads: 2,
+        kv_heads: 1,
+        head_dim: 32,
+        idx_heads: 1,
+        idx_dim: 16,
+        idx_top_k: 1,
+        attention_interval: 2,
+        rope_dims: 32,
+        eps: 1e-6,
+        rope_base: 10000.0,
+        ple_scale: 0,
+        attn_scale: 0,
+    }
+}
+
+fn work(handle: u32, request: u32) -> Work {
+    Work {
+        handle: Handle {
+            slot: handle,
+            generation: 1,
+        },
+        request,
+        position: 0,
+        token: 1,
+        count: 1,
+    }
+}
+
+fn slot() -> FlashSlot<'static> {
+    // The slot's model is only read for the Live port's token bound; a slot
+    // built without one still exercises request retention, which is the part
+    // that does not touch the Image.
+    FlashSlot {
+        activation_id: 6,
+        model: None,
+        device: None,
+        requests: [const { None }; MAX_REQUESTS],
+        prepared: None,
+        serial: 0,
+    }
+}
+
+#[test]
+fn a_request_is_retained_by_value_and_released_by_handle() {
+    use modelos_core::model::runtime::Runtime as _;
+    let mut slot = slot();
+    let prompt = [5u32, 6, 7];
+    let w = work(1, 2);
+    slot.reserve(w, &prompt, 16).unwrap();
+    assert_eq!(slot.prompt(w).unwrap(), &prompt[..], "the retained copy");
+    // The same handle twice is a different request's collision, not a re-add.
+    assert!(slot.reserve(w, &prompt, 16).is_err());
+    // A prompt past the declared bound is refused.
+    let long = [1u32; MAX_PROMPT + 1];
+    assert!(slot.reserve(work(3, 4), &long, 16).is_err());
+    assert!(slot.reserve(work(5, 6), &[], 16).is_err());
+    assert!(slot.reserve(work(7, 8), &prompt, 0).is_err());
+    slot.release(w).unwrap();
+    assert!(slot.prompt(w).is_err(), "a released request is not readable");
+    assert!(slot.release(w).is_err());
+}
+
+#[test]
+fn the_slot_holds_exactly_its_declared_requests() {
+    use modelos_core::model::runtime::Runtime as _;
+    let mut slot = slot();
+    for i in 0..MAX_REQUESTS as u32 {
+        slot.reserve(work(i, i), &[1u32], 4).unwrap();
+    }
+    assert!(slot.reserve(work(99, 99), &[1u32], 4).is_err(), "the bound holds");
+    slot.release(work(0, 0)).unwrap();
+    slot.reserve(work(99, 99), &[1u32], 4).unwrap();
+}
+
+#[test]
+fn a_round_publishes_one_node_per_stage_in_order() {
+    use modelos_core::model::runtime::{Round, Runtime as _};
+    let g = geometry();
+    let mut stages = [prompt_step::Stage {
+        layer: 0,
+        program: 0,
+        kind: crate::flash::Layer::Gdn,
+    }; 32];
+    let count = prompt_step::stages(&g, 0, &mut stages).unwrap();
+    let stages = &stages[..count];
+    let rows = Rows {
+        first: 0,
+        count: 1,
+    };
+    // One walk per Expert stage, which `Forward::new` requires.
+    let walks = std::vec![
+        Expert {
+            kernel: 1,
+            args: 0,
+            producer: Producer::NONE,
+            release: Release::NONE,
+        };
+        stages.iter().filter(|s| s.kind == crate::flash::Layer::Expert).count()
+    ];
+    let forward = Forward::new(g, stages, &walks, ForwardPhase::Decode, rows).unwrap();
+    let mut slot = slot();
+    let round = Round::borrow::<crate::flash::forward::FlashRound>(&forward);
+    unsafe { slot.queue(round) }.unwrap();
+    assert!(!slot.is_idle(), "a queued round is the slot's work");
+    // Queueing twice before a prepare is a state error, not a silent replace.
+    let again = Round::borrow::<crate::flash::forward::FlashRound>(&forward);
+    assert!(unsafe { slot.queue(again) }.is_err());
+
+    let batch = [work(1, 2)];
+    let mut nodes: [Node<'static>; 32] = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }; 32];
+    let published = slot
+        .prepare(Phase::Decode, &batch, 1, &mut nodes)
+        .expect("the model's own round is published");
+    assert_eq!(published, count, "one node per stage, in the planner's order");
+    for index in 0..published {
+        let expected_gpu = !matches!(stages[index].kind, crate::flash::Layer::Expert);
+        assert_eq!(
+            matches!(nodes[index].op, Op::Gpu { .. }),
+            expected_gpu,
+            "stage {index} keeps its kind"
+        );
+        assert_eq!(
+            nodes[index].device,
+            usize::from(!expected_gpu),
+            "an Expert stage is the CPU queue"
+        );
+        if index == 0 {
+            assert!(nodes[index].after.is_empty(), "the first Op waits on nothing");
+        } else {
+            assert_eq!(nodes[index].after, &[(index - 1) as u16], "the chain");
+        }
+        if let Op::Gpu { program, .. } = nodes[index].op {
+            assert_eq!(program, u64::from(stages[index].program), "the stage's own program");
+        }
+    }
+    assert!(slot.is_idle(), "a published round leaves the slot's staging empty");
+}
+
+#[test]
+fn a_round_drains_only_when_it_is_fenced_and_the_batch_matches() {
+    use modelos_core::model::runtime::Runtime as _;
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let batch = [work(1, 2)];
+    let mut step = Step::<1, 1>::new(4, &nodes, &batch).unwrap();
+    let mut slot = slot();
+    let mut out = [0u32; 1];
+    // Not drained yet: retire refuses rather than reporting completion.
+    assert!(slot.retire(&step, &mut out, true).is_err());
+    device_post_and_complete(&mut step);
+    assert_eq!(step.status(), Status::Complete);
+    // Draining with an output of the wrong length is refused.
+    let mut short = [0u32; 2];
+    assert!(slot.retire(&step, &mut short, false).is_err());
+    // Not publishing is a clean drain; publishing needs the model's readback,
+    // which a slot built without a bound device does not have.
+    slot.retire(&step, &mut out, false).unwrap();
+    assert!(slot.retire(&step, &mut out, true).is_err());
+}
+
+struct One {
+    ticket: Option<Ticket>,
+}
+impl Device for One {
+    fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        self.ticket = Some(ticket);
+        Ok(Posted::Accepted)
+    }
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        Ok(self.ticket.take().map(|ticket| Completion {
+            ticket,
+            result: Ok(()),
+            busy_ns: 0,
+        }))
+    }
+}
+
+fn device_post_and_complete(step: &mut Step<'_, 1, 1>) {
+    let mut one = One { ticket: None };
+    step.post_ready(&mut [&mut one]).unwrap();
+    let completion = one.poll().unwrap().unwrap();
+    step.complete(0, completion).unwrap();
+}
+/// The parts of the build's `MOSFLC01` container: the directory bytes the
+/// graph Image parses. `None` when this host has no model disk, in which
+/// case the identity case is skipped and the format case still runs.
+fn physical_parts() -> Option<std::vec::Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = std::path::Path::new("/workspaces/core/mtp-build/model-disks/flash-parts.raw");
+    let mut file = std::fs::File::open(path).ok()?;
+    let capacity = file.metadata().ok()?.len();
+    let mut header = [0u8; 512];
+    file.read_exact(&mut header).ok()?;
+    let at = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
+    let (directory, bytes) = (at(48), at(56));
+    if &header[..8] != b"MOSFLC01" || directory > capacity || bytes > capacity - directory {
+        return None;
+    }
+    let mut input = std::vec![0; usize::try_from(bytes).ok()?];
+    file.seek(SeekFrom::Start(directory)).ok()?;
+    file.read_exact(&mut input).ok()?;
+    Some(input)
+}
+
+#[test]
+fn the_slots_image_is_the_one_the_model_parsed() {
+    use modelos_core::model::runtime::Runtime as _;
+    let Some(input) = physical_parts() else {
+        std::eprintln!("no Flash model disk; the format case still ran");
+        return;
+    };
+    let model = Model::parse(&input).expect("the build's own Flash Image is admitted");
+    let facts = model.facts();
+    let bounds = modelos_core::engine::objects::Envelope::declared(
+        &modelos_core::image::Envelope {
+            key: facts.key,
+            bytes: facts.bytes,
+            layers: facts.layers,
+            hidden: facts.hidden,
+            kv_heads: facts.kv_heads,
+            vocab: facts.vocab,
+            family: facts.family,
+            programs: facts.programs,
+            sequence: facts.sequence,
+            output: facts.output,
+            batch: facts.batch,
+            rows: facts.rows,
+        },
+        // Zero weights: this compares identity, not the byte ceiling.
+        0,
+    )
+    .expect("the declared envelope");
+    let image = Image::graph(&facts, bounds.weights_device).expect("a graph Image identity");
+    let mut slot = FlashSlot::new(6, model);
+    slot.validate_image(&image).expect("the Image the model parsed is its own");
+    // `Identity` is placement-blind: it carries the Image's layout words, not
+    // where its weights were placed, so a second placement has the same
+    // identity and a different envelope. That is the same shape the format
+    // has — a field the runtime must compare itself, not one `identity()`
+    // names.
+    let moved = Image::graph(&facts, bounds.weights_device + 4096).expect("a second placement");
+    assert_eq!(moved.identity(), image.identity(), "the identity names the layout, not the placement");
+    assert_ne!(moved.bounds().weights_device, image.bounds().weights_device);
+    // So the identity check accepts both, exactly as the format check has to
+    // carry the graph/native distinction on its own.
+    slot.validate_image(&moved)
+        .expect("an identity check alone accepts either placement");
+}

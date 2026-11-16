@@ -5,6 +5,8 @@ mod prompt;
 pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule};
 /// The layer kinds a prompt pass places, and one layer's identity.
 pub mod forward;
+
+pub mod runtime;
 pub mod prompt_step;
 pub use prompt_step::{Layer, Stage};
 
@@ -72,6 +74,47 @@ impl<'a> Model<'a> {
             experts,
             slot_data,
         })
+    }
+    /// The Image header this model's own bytes and Live port declare.
+    ///
+    /// Every field is read from the Image — its directory's key, vocabulary
+    /// and context, its weights' geometry, and its Live port's token and slot
+    /// counts — so a caller comparing an admitted `Image` against this is
+    /// comparing it against the Image, not against a formula.
+    pub fn facts(&self) -> modelos_core::image::Header {
+        let description = self.image.description();
+        let g = self.prompt.weights().geometry().expect("a parsed Flash Image has a geometry");
+        modelos_core::image::Header {
+            magic: *b"MOSFLS01",
+            version: 11,
+            header_bytes: 0,
+            bytes: description.context,
+            key: description.key,
+            // The graph family: neither of Qwen's two native backends, and
+            // the value `Qwen::validate_native` refuses.
+            family: 2,
+            layers: g.layers,
+            hidden: g.n,
+            intermediate: g.ff,
+            query_heads: g.heads,
+            kv_heads: g.kv_heads,
+            head_dim: g.head_dim,
+            vocab: description.vocab,
+            epsilon_bits: g.eps.to_bits(),
+            sequence: self.live.max_tokens,
+            output: self.live.max_tokens,
+            batch: self.live.max_tokens,
+            rows: self.live.max_tokens,
+            kv_slots: self.live.slots.count,
+            attention_backend: g.attention_interval,
+            attention_maximum: g.idx_top_k,
+            name: 0,
+            tensor_count: 0,
+            program_count: 0,
+            tensors: 0,
+            programs: self.image.program_banks(),
+            strings: 0,
+        }
     }
     /// Whether these bytes are one admitted Flash graph Image.
     ///

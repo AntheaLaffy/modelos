@@ -323,45 +323,7 @@ pub struct FlashContext<'a> {
 }
 impl<'a> modelos_core::model::activation::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
-        let description = self.model.image().description();
-        let g = self
-            .model
-            .prompt()
-            .weights()
-            .geometry()
-            .expect("a parsed Flash Image has a geometry");
-        let live = self.model.live();
-        Header {
-            magic: *b"MOSFLS01",
-            version: 11,
-            header_bytes: 0,
-            bytes: description.context,
-            key: description.key,
-            // The graph family: neither of Qwen's two native
-            // backends, and the value `Qwen::validate_native` refuses.
-            family: 2,
-            layers: g.layers,
-            hidden: g.n,
-            intermediate: g.ff,
-            query_heads: g.heads,
-            kv_heads: g.kv_heads,
-            head_dim: g.head_dim,
-            vocab: description.vocab,
-            epsilon_bits: g.eps.to_bits(),
-            sequence: live.max_tokens,
-            output: live.max_tokens,
-            batch: live.max_tokens,
-            rows: live.max_tokens,
-            kv_slots: live.slots.count,
-            attention_backend: g.attention_interval,
-            attention_maximum: g.idx_top_k,
-            name: 0,
-            tensor_count: 0,
-            program_count: 0,
-            tensors: 0,
-            programs: self.model.image().program_banks(),
-            strings: 0,
-        }
+        self.model.facts()
     }
     /// Every kernel this Image names must be exactly one admitted entry.
     ///

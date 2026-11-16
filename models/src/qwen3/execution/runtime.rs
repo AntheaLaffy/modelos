@@ -3,7 +3,7 @@
 //! These states own the original binding/device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
 use super::{Binding, Native, Round};
-use modelos_core::{gpu::execution::GpuDevice,memory::state::Version,model::runtime::{self, ProgramInfo, Runtime},step::{Node, Step},ActivationStep,Error,Image,Phase,Result,Work};
+use modelos_core::{gpu::execution::GpuDevice,memory::state::Version,model::runtime::{self, ProgramInfo, Runtime},step::Node,ActivationStep,Error,Image,Phase,Result,Work};
 
 /// The schema of copied immutable Qwen round arguments across the OS port.
 pub struct RoundType;
