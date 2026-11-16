@@ -464,7 +464,7 @@ impl<'a> Native<'a> {
                 at = put(&mut line, at, b" kernels=");
                 at = put_hex(&mut line, at, info.kernels as u64);
             }
-            if serial == 1 {
+            if serial <= 2 {
                 if let Some(p) = &self.current {
                     at = put(&mut line, at, b" roots=");
                     at = put_hex(&mut line, at, p.root_count() as u64);
