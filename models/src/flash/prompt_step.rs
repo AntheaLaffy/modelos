@@ -5,6 +5,7 @@
 //! how deep the model is and how often full attention appears, and each layer
 //! kind is one of the mechanisms it selects. They live with the Flash model,
 //! and the prompt planner in `engine::prompt` names them.
+use modelos_core::{Error, Result};
 
 /// Which mechanism a layer runs. The recurrence layers differ: one attention
 /// layer in every `attention_interval` is the full-attention (QSA) one, the
@@ -43,15 +44,15 @@ pub fn stages(
     geometry: &super::weights::Geometry,
     prefix: u64,
     out: &mut [Stage],
-) -> Result<usize, i32> {
+) -> Result<usize> {
     let (stages, count) = modelos_core::engine::prompt::stages(
         geometry.layers,
         geometry.attention_interval,
         prefix,
     )
-    .map_err(|_| -22)?;
+    .map_err(|_| Error::Invalid)?;
     if out.len() < count {
-        return Err(-28);
+        return Err(Error::Capacity);
     }
     for (slot, stage) in out.iter_mut().zip(&stages[..count]) {
         *slot = Stage { layer: stage.layer, kind: layer(stage.kind)?, program: stage.program };
@@ -60,14 +61,14 @@ pub fn stages(
 }
 
 /// The engine's kind number as the mechanism it names.
-pub fn layer(kind: u8) -> Result<Layer, i32> {
+pub fn layer(kind: u8) -> Result<Layer> {
     Ok(match kind {
         0 => Layer::Embed,
         1 => Layer::Ple,
         2 => Layer::Gdn,
         3 => Layer::Qsa,
         4 => Layer::Expert,
-        _ => return Err(-22),
+        _ => return Err(Error::Invalid),
     })
 }
 

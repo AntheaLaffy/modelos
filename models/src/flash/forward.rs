@@ -8,6 +8,7 @@
 //! emitted its Ops in order. `Forward::build` does that, and it takes its
 //! order from `prompt_step::stages`, which is the engine's own placement, so
 //! the plan a model follows and the nodes the engine posts are one list.
+use modelos_core::{Error, Result};
 use super::prompt_step::{self, Layer, Stage};
 use super::weights::Geometry;
 use modelos_core::engine::step::{Op, Producer, Release, Rows};
@@ -94,13 +95,13 @@ impl<'a> Forward<'a> {
         experts: &'a [Expert],
         phase: Phase,
         rows: Rows,
-    ) -> Result<Self, i32> {
+    ) -> Result<Self> {
         if stages.is_empty() || rows.count == 0 {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         let walks = stages.iter().filter(|s| s.kind == Layer::Expert).count();
         if walks != experts.len() {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         Ok(Self { geometry, stages, experts, phase, first: rows.first, count: rows.count })
     }
@@ -124,13 +125,13 @@ impl<'a> Forward<'a> {
     /// The order matters and the list gives it: a layer's recurrence writes
     /// the routing its Expert walk reads, so the walk follows that layer's
     /// recurrence. The sink is the owner's: it appends to the open Step.
-    pub fn build(&self, mut sink: impl FnMut(Op<'_>) -> Result<(), i32>) -> Result<usize, i32> {
+    pub fn build(&self, mut sink: impl FnMut(Op<'_>) -> Result<()>) -> Result<usize> {
         let mut walks = self.experts.iter();
         let mut emitted = 0;
         for stage in self.stages {
             let op = match stage.kind {
                 Layer::Expert => {
-                    let walk = walks.next().ok_or(-22)?;
+                    let walk = walks.next().ok_or(Error::Invalid)?;
                     Op::Cpu {
                         kernel: walk.kernel,
                         args: walk.args,
@@ -152,7 +153,7 @@ impl<'a> Forward<'a> {
             emitted += 1;
         }
         if walks.next().is_some() {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         Ok(emitted)
     }
@@ -178,7 +179,7 @@ pub fn forward<'a>(
     experts: &'a [Expert],
     phase: Phase,
     rows: Rows,
-) -> Result<(usize, Forward<'a>), i32> {
+) -> Result<(usize, Forward<'a>)> {
     let count = prompt_step::stages(&geometry, 1, stages)?;
     let forward = Forward::new(geometry, &stages[..count], experts, phase, rows)?;
     Ok((count, forward))

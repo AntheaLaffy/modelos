@@ -28,3 +28,12 @@ Memory Regions plus opaque workspace sizes. It allocates nothing and supplies
 no Commit or copy fence. Memory retains Versions, Objects and Step tickets;
 the GPU copy planner consumes the declared Regions. Run the `flash_program`
 and `flash_snapshot` model integration targets for the selected Image tests.
+
+Model metadata, routing, forward and checkpoint planners return the shared
+Rust `Error`/`Result`. Invalid Image records and missing source roles are
+`Invalid`, insufficient caller storage is `Capacity`, and failed retained
+page-map comparison or downstream composition is `Engine`. The Image parser
+still has its own legacy status format; it is converted at its model boundary.
+A rebound Object generation is `Stale`. No integer status escapes a Flash
+planner. Page-table and kernel `i32` data
+retain their wire representation.

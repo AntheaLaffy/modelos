@@ -1415,7 +1415,7 @@ fn actual() {
                     raw,
                     g.layers - g.layers / g.attention_interval
                 ),
-                Err(-22)
+                Err(modelos_core::Error::Invalid)
             );
             let state = binding.range(canonical, bytes).unwrap();
             assert!(compiled

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Flash architecture metadata. Device modules are opaque original bytes.
+use modelos_core::{Error, Result};
 /// Flash-owned state schema, live page maps and checkpoint Region planning.
 pub mod state;
 pub mod decision;
@@ -18,10 +19,10 @@ pub use weights::{
     Weights,
 };
 
-fn record<T: Copy>(data: &[u8], at: u64) -> Result<T, i32> {
-    let at = usize::try_from(at).map_err(|_| -22)?;
-    let end = at.checked_add(core::mem::size_of::<T>()).ok_or(-22)?;
-    let bytes = data.get(at..end).ok_or(-22)?;
+fn record<T: Copy>(data: &[u8], at: u64) -> Result<T> {
+    let at = usize::try_from(at).map_err(|_| Error::Invalid)?;
+    let end = at.checked_add(core::mem::size_of::<T>()).ok_or(Error::Invalid)?;
+    let bytes = data.get(at..end).ok_or(Error::Invalid)?;
     Ok(unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast()) })
 }
 
@@ -42,13 +43,13 @@ pub struct Model<'a> {
     sources: modelos_core::image::Sources<'a>,
 }
 impl<'a> Model<'a> {
-    pub fn parse(data: &'a [u8]) -> Result<Self, i32> {
+    pub fn parse(data: &'a [u8]) -> Result<Self> {
         use modelos_core::image::{Directory, Part};
-        let image = Directory::parse(data)?;
-        let prompt = Prompt::parse(image.part(Part::Prompt)?.ok_or(-22)?)?;
-        let slot_data = image.part(Part::Live)?.ok_or(-22)?;
+        let image = Directory::parse(data).map_err(|_| Error::Invalid)?;
+        let prompt = Prompt::parse(image.part(Part::Prompt).map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
+        let slot_data = image.part(Part::Live).map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?;
         let live = live::parse(slot_data)?;
-        let experts = Experts::parse(image.part(Part::Experts)?.ok_or(-22)?)?;
+        let experts = Experts::parse(image.part(Part::Experts).map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?)?;
         let g = prompt.weights().geometry()?;
         if g.layers != experts.layers()
             || g.layers != live.residency.layers
@@ -56,16 +57,16 @@ impl<'a> Model<'a> {
             || g.experts != live.residency.experts
             || g.top_k != live.top_k
         {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
-        let sources=modelos_core::image::Sources::parse(image.part(Part::Catalogue)?.ok_or(-22)?)?;
-        if sources.logical_bytes()!=image.tensors.pack_bytes() {return Err(-22);}
+        let sources=modelos_core::image::Sources::parse(image.part(Part::Catalogue).map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+        if sources.logical_bytes()!=image.tensors.pack_bytes() {return Err(Error::Invalid);}
         for i in 0..sources.object_count() {
-            let object=sources.object(i)?;
+            let object=sources.object(i).map_err(|_| Error::Invalid)?;
             if object.kind==1 {
                 let block=(0..prompt.weights().blocks()).map(|i|prompt.weights().block(i))
-                    .find(|b|b.as_ref().is_ok_and(|b|b.kind==object.dtype)).ok_or(-22)??;
-                object.validate_tensor(block.elements,block.bytes)?;
+                    .find(|b|b.as_ref().is_ok_and(|b|b.kind==object.dtype)).ok_or(Error::Invalid)??;
+                object.validate_tensor(block.elements,block.bytes).map_err(|_| Error::Invalid)?;
             }
         }
         Ok(Self {
@@ -124,15 +125,15 @@ impl<'a> Model<'a> {
     /// directory parses as a graph Image (`Directory::parse`), and its parts
     /// agree on depth, expert count and ranking, and its catalogue covers its
     /// packed tensors. It publishes nothing and binds no device.
-    pub fn validate(data: &'a [u8]) -> Result<(), i32> {
+    pub fn validate(data: &'a [u8]) -> Result<()> {
         Self::parse(data).map(|_| ())
     }
 
     /// Consume this model's selected Graph source in the common Image
     /// activation planner. This binds no live device and publishes no Ready.
     pub fn loads<'b>(&'b self,source:modelos_core::image::ModelSource,
-        metadata_capacity:u64,source_capacity:u64)->Result<modelos_core::image::GraphLoads<'b,'a>,i32> {
-        modelos_core::image::GraphLoads::new(source,&self.image,metadata_capacity,source_capacity)
+        metadata_capacity:u64,source_capacity:u64)->Result<modelos_core::image::GraphLoads<'b,'a>> {
+        modelos_core::image::GraphLoads::new(source,&self.image,metadata_capacity,source_capacity).map_err(|_| Error::Invalid)
     }
     pub fn image(&self) -> &modelos_core::image::Directory<'a> {
         &self.image
@@ -153,11 +154,12 @@ impl<'a> Model<'a> {
         &'b self,
         slot: u32,
         objects: &'b [modelos_core::image::BankObject<'b>],
-    ) -> Result<modelos_core::image::BankBinding<'b>, i32> {
+    ) -> Result<modelos_core::image::BankBinding<'b>> {
         modelos_core::image::BankBinding::new(slots::bank(self.slot_data, &self.live, slot)?, objects)
+            .map_err(|error| if error == -116 { Error::Stale } else { Error::Invalid })
     }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
-    pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::state::Bank<'_>, i32> {
+    pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::state::Bank<'_>> {
         slots::bank(self.slot_data, &self.live, slot)
     }
 }

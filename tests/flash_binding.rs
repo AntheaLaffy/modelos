@@ -62,7 +62,8 @@ fn actual(){
         let first=schema.range(0).unwrap();owner.unmap(maps[0].take().unwrap());
         let foreign=owner.memory.allocate(Kind::KvBlock,Tier::Vram,first.bytes,2<<20).unwrap();maps[0]=Some(owner.map(foreign,first.selected));
         let objects:Vec<_>=maps.iter().enumerate().map(|(i,m)|BankObject{range:i as u32,owner:&leases[i],mapping:m.as_ref().unwrap()}).collect();
-        assert!(matches!(BankBinding::new(schema,&objects),Err(-116)));drop(objects);
+        assert!(matches!(BankBinding::new(schema,&objects),Err(-116)));
+        assert!(matches!(model.bind_slot(slot,&objects),Err(modelos_core::Error::Stale)));drop(objects);
         for m in maps{owner.unmap(m.unwrap());}owner.memory.free(foreign).unwrap();
         for lease in leases{let id=lease.object();owner.memory.unpin(lease).unwrap();owner.memory.free(id).unwrap();}
         println!("actual Flash slot {slot}/{slots}: {} ranges, retained identities/main+mirror/late-error/rebound-alias refusal; CPU only",schema.ranges());

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! CPU execution of emitted original operators, including launch limits.
+use modelos_core::{Error, Result};
 extern crate std;
 use super::*;
 use std::vec;
@@ -140,10 +141,10 @@ impl Machine {
         }
     }
 }
-fn emit(m: &mut Machine, op: &ChoiceOp) -> Result<(), i32> {
+fn emit(m: &mut Machine, op: &ChoiceOp) -> Result<()> {
     m.calls += 1;
     if m.calls == m.fail {
-        return Err(-5);
+        return Err(Error::Engine);
     }
     m.execute(op);
     Ok(())
@@ -237,9 +238,9 @@ fn full_geometry_row_budget_and_policy_table() {
 }
 #[test]
 fn rejected_admission_and_emitter_failure() {
-    assert_eq!(choice_layout(1024, 1), Err(INVALID));
+    assert_eq!(choice_layout(1024, 1), Err(Error::Invalid));
     let mut tiny = [17u32; 16];
-    assert_eq!(seed_choice(512, 1280, 1536, &mut tiny), Err(SPACE));
+    assert_eq!(seed_choice(512, 1280, 1536, &mut tiny), Err(Error::Capacity));
     assert_eq!(tiny, [17; 16]);
     let mut m = compare(&[1; 32], &[1; 32], |n| n / 2, 1536);
     m.calls = 0;
@@ -254,7 +255,7 @@ fn rejected_admission_and_emitter_failure() {
         counts: COUNTS,
         roles: [0, 1, 2, 3, 4, 5, 6],
     };
-    assert_eq!(compose_choice(&input, |op| emit(&mut m, op)), Err(-5));
+    assert_eq!(compose_choice(&input, |op| emit(&mut m, op)), Err(Error::Engine));
     assert_eq!(m.calls, 7);
 }
 
@@ -394,7 +395,7 @@ fn compare_rows(
     let calls = m.calls;
     m.calls = 0;
     m.fail = 7;
-    assert_eq!(compose_rows(&input, &rows, |op| emit(&mut m, op)), Err(-5));
+    assert_eq!(compose_rows(&input, &rows, |op| emit(&mut m, op)), Err(Error::Engine));
     assert_eq!(m.calls, 7);
     assert!(calls > 70);
 }

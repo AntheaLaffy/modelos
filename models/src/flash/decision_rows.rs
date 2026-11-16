@@ -46,10 +46,10 @@ struct Rows {
     tiles: u64,
 }
 impl Rows {
-    fn new(e: u32, entries: u32) -> Result<Self, i32> {
+    fn new(e: u32, entries: u32) -> Result<Self> {
         let choice = Layout::new(e, entries)?;
         if e % 4 != 0 {
-            return Err(INVALID);
+            return Err(Error::Invalid);
         }
         let e = u64::from(e);
         let mut h = Arena(choice.out.host_bytes);
@@ -59,7 +59,7 @@ impl Rows {
         let dummy = h.words(e);
         let equal = h.words(12);
         if h.0 > u64::from(u32::MAX) {
-            return Err(SPACE);
+            return Err(Error::Capacity);
         }
         // Preserve the preceding decision flags until the shared H/END receipt.
         let mut d = Arena(choice.out.device_bytes);
@@ -112,13 +112,13 @@ impl Rows {
         })
     }
 }
-pub fn rows_layout(e: u32, entries: u32) -> Result<RowsLayout, i32> {
+pub fn rows_layout(e: u32, entries: u32) -> Result<RowsLayout> {
     Ok(Rows::new(e, entries)?.out)
 }
 /// Preserve the preceding choice seed, then initialize only the Rows suffix.
-pub fn seed_rows(e: u32, entries: u32, ram: &mut [u32]) -> Result<(), i32> {
+pub fn seed_rows(e: u32, entries: u32, ram: &mut [u32]) -> Result<()> {
     let r = Rows::new(e, entries)?;
-    let ram = ram.get_mut(..r.out.host_bytes as usize / 4).ok_or(SPACE)?;
+    let ram = ram.get_mut(..r.out.host_bytes as usize / 4).ok_or(Error::Capacity)?;
     let start = Layout::new(e, entries)?.out.host_bytes as usize / 4;
     ram[start..].fill(0);
     for i in 0..u64::from(e) {
@@ -134,7 +134,7 @@ pub fn seed_rows(e: u32, entries: u32, ram: &mut [u32]) -> Result<(), i32> {
     Ok(())
 }
 impl Composer<'_, '_> {
-    fn rows_scan(&mut self, r: &Rows, e: u32) -> Result<(), i32> {
+    fn rows_scan(&mut self, r: &Rows, e: u32) -> Result<()> {
         self.op(
             1,
             1,
@@ -152,7 +152,7 @@ impl Composer<'_, '_> {
         )
     }
     /// Select a vector element from two rows without arithmetic or a new kernel.
-    fn rows_pick(&mut self, r: &Rows, source: u64, mask: u64, destination: u64) -> Result<(), i32> {
+    fn rows_pick(&mut self, r: &Rows, source: u64, mask: u64, destination: u64) -> Result<()> {
         let e = self.input.experts;
         self.op(
             4,
@@ -180,7 +180,7 @@ impl Composer<'_, '_> {
         fill: u64,
         slot: u64,
         src: u64,
-    ) -> Result<(), i32> {
+    ) -> Result<()> {
         self.op_role(
             role,
             (n + 255) / 256,
@@ -202,7 +202,7 @@ impl Composer<'_, '_> {
             &[8, 8, 4, 4, 8, 8, 8, 8, 8, 8, 8],
         )
     }
-    fn rows(&mut self, r: &Rows, input: &RowsInput) -> Result<(), i32> {
+    fn rows(&mut self, r: &Rows, input: &RowsInput) -> Result<()> {
         let e = self.input.experts;
         let bytes = u64::from(e) * 4;
         let tier = self.d(r.tier);
@@ -282,8 +282,8 @@ impl Composer<'_, '_> {
 pub fn compose_rows(
     input: &ChoiceInput,
     rows: &RowsInput,
-    mut emit: impl FnMut(&ChoiceOp) -> Result<(), i32>,
-) -> Result<(), i32> {
+    mut emit: impl FnMut(&ChoiceOp) -> Result<()>,
+) -> Result<()> {
     let r = Rows::new(input.experts, input.entries)?;
     let layout = Layout::new(input.experts, input.entries)?;
     if input.host == 0
@@ -305,7 +305,7 @@ pub fn compose_rows(
             .iter()
             .any(|&p| p == 0 || p % 4 != 0)
     {
-        return Err(INVALID);
+        return Err(Error::Invalid);
     }
     Composer {
         input,

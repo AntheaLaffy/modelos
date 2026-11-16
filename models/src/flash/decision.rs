@@ -2,8 +2,7 @@
 //! Host composition of the original integer/data operators for CPU Expert choice.
 //! Counts, stable ranks, row budgets and the final split stay on the device.
 //! This module emits parameter data; it contains no device implementation.
-const INVALID: i32 = -22;
-const SPACE: i32 = -28;
+use modelos_core::{Error, Result};
 const CLASSES: u64 = 9;
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -79,11 +78,11 @@ struct Layout {
     flags: u64,
 }
 impl Layout {
-    fn new(e: u32, entries: u32) -> Result<Self, i32> {
+    fn new(e: u32, entries: u32) -> Result<Self> {
         // scan has one thread per element and requires a warp multiple;
         // the carried prefix consumes one additional element.
         if e == 0 || e > 1023 || entries == 0 || entries > i32::MAX as u32 {
-            return Err(INVALID);
+            return Err(Error::Invalid);
         }
         let e = u64::from(e);
         let mut h = Arena(0);
@@ -101,7 +100,7 @@ impl Layout {
         let gpu_patch = h.words(2 * e);
         let flags = h.words(e + 1);
         if h.0 > u64::from(u32::MAX) {
-            return Err(SPACE);
+            return Err(Error::Capacity);
         }
         let mut d = Arena(0);
         let class = d.words(e);
@@ -169,14 +168,14 @@ impl Layout {
         })
     }
 }
-pub fn choice_layout(e: u32, entries: u32) -> Result<ChoiceLayout, i32> {
+pub fn choice_layout(e: u32, entries: u32) -> Result<ChoiceLayout> {
     Ok(Layout::new(e, entries)?.out)
 }
 /// Seed only the caller's charged host workspace. No raw pointer or callback.
 /// A short slice is refused before any word changes.
-pub fn seed_choice(e: u32, entries: u32, row_capacity: u32, ram: &mut [u32]) -> Result<(), i32> {
+pub fn seed_choice(e: u32, entries: u32, row_capacity: u32, ram: &mut [u32]) -> Result<()> {
     let l = Layout::new(e, entries)?;
-    let ram = ram.get_mut(..l.out.host_bytes as usize / 4).ok_or(SPACE)?;
+    let ram = ram.get_mut(..l.out.host_bytes as usize / 4).ok_or(Error::Capacity)?;
     ram.fill(0);
     let mut set = |base: u64, index: u64, v: u32| {
         ram[base as usize / 4 + index as usize] = v;
@@ -216,7 +215,7 @@ pub fn seed_choice(e: u32, entries: u32, row_capacity: u32, ram: &mut [u32]) -> 
 struct Composer<'a, 'emit> {
     input: &'a ChoiceInput,
     layout: Layout,
-    emit: &'emit mut dyn FnMut(&ChoiceOp) -> Result<(), i32>,
+    emit: &'emit mut dyn FnMut(&ChoiceOp) -> Result<()>,
 }
 impl Composer<'_, '_> {
     fn h(&self, at: u64) -> u64 {
@@ -233,7 +232,7 @@ impl Composer<'_, '_> {
         shared: u32,
         args: &[u64],
         widths: &[u32],
-    ) -> Result<(), i32> {
+    ) -> Result<()> {
         let mut op = ChoiceOp {
             role,
             grid,
@@ -260,16 +259,16 @@ impl Composer<'_, '_> {
         shared: u32,
         args: &[u64],
         widths: &[u32],
-    ) -> Result<(), i32> {
+    ) -> Result<()> {
         self.op_role(self.input.roles[role], grid, block, shared, args, widths)
     }
-    fn copy(&mut self, dst: u64, src: u64, n: u32) -> Result<(), i32> {
+    fn copy(&mut self, dst: u64, src: u64, n: u32) -> Result<()> {
         self.op(6, 1, 128, 0, &[dst, src, u64::from(n)], &[8, 8, 4])
     }
-    fn zero(&mut self, dst: u64, n: u32) -> Result<(), i32> {
+    fn zero(&mut self, dst: u64, n: u32) -> Result<()> {
         self.copy(dst, self.h(self.layout.zero), n)
     }
-    fn map(&mut self, dst: u64, table: u64, n: u32) -> Result<(), i32> {
+    fn map(&mut self, dst: u64, table: u64, n: u32) -> Result<()> {
         self.op(
             2,
             1,
@@ -279,7 +278,7 @@ impl Composer<'_, '_> {
             &[8, 8, 4],
         )
     }
-    fn patch(&mut self, dst: u64, pairs: u64, n: u32) -> Result<(), i32> {
+    fn patch(&mut self, dst: u64, pairs: u64, n: u32) -> Result<()> {
         if n == 0 {
             return Ok(());
         }
@@ -292,7 +291,7 @@ impl Composer<'_, '_> {
             &[8, 8, 4],
         )
     }
-    fn count(&mut self, src: u64, n: u32, classes: u32, dst: u64) -> Result<(), i32> {
+    fn count(&mut self, src: u64, n: u32, classes: u32, dst: u64) -> Result<()> {
         self.zero(dst, classes)?;
         self.op(
             0,
@@ -303,7 +302,7 @@ impl Composer<'_, '_> {
             &[8, 8, 4, 8],
         )
     }
-    fn scan(&mut self, n: u32) -> Result<(), i32> {
+    fn scan(&mut self, n: u32) -> Result<()> {
         self.op(
             1,
             1,
@@ -320,7 +319,7 @@ impl Composer<'_, '_> {
             &[8, 8, 8, 8, 8, 4],
         )
     }
-    fn compose(&mut self) -> Result<(), i32> {
+    fn compose(&mut self) -> Result<()> {
         let e = self.input.experts;
         let d = |at| self.d(at);
         let class = d(self.layout.class);
@@ -453,8 +452,8 @@ impl Composer<'_, '_> {
 /// A sink error aborts the recipe; no device post or owner loop runs here.
 pub fn compose_choice(
     input: &ChoiceInput,
-    mut emit: impl FnMut(&ChoiceOp) -> Result<(), i32>,
-) -> Result<(), i32> {
+    mut emit: impl FnMut(&ChoiceOp) -> Result<()>,
+) -> Result<()> {
     let layout = Layout::new(input.experts, input.entries)?;
     if input.cpu_patches > input.experts
         || input.gpu_patches > input.experts
@@ -467,7 +466,7 @@ pub fn compose_choice(
         || input.host.checked_add(layout.out.host_bytes).is_none()
         || input.device.checked_add(layout.out.device_bytes).is_none()
     {
-        return Err(INVALID);
+        return Err(Error::Invalid);
     }
     Composer {
         input,

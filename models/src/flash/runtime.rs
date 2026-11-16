@@ -328,7 +328,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let emitted = forward.build(|op| {
             if index >= nodes.len() || index >= PREDECESSORS.len() {
                 error = Some(Error::Capacity);
-                return Err(-28);
+                return Err(Error::Capacity);
             }
             // A graph round's Ops are a Gpu program or a Cpu walk, and
             // neither borrows: the model's own words are copied into them.
@@ -363,7 +363,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 ),
                 _ => {
                     error = Some(Error::Invalid);
-                    return Err(-22);
+                    return Err(Error::Invalid);
                 }
             };
             let after: &'static [u16] = if index == 0 {

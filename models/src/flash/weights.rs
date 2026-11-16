@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Flash weight roles and GGUF facts admitted from the selected Image.
+use modelos_core::{Error, Result};
 use super::record as read;
 use core::mem::size_of;
 #[repr(C)]
@@ -97,7 +98,7 @@ pub struct StateOperands {
     pub ple_conv: u64,
 }
 pub struct Weights<'a> { data: &'a [u8], header: Header }
-pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
+pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     let h: Header = read(data, 0)?;
     if h.magic != *b"MOSWGT01"
         || h.version != 3
@@ -109,7 +110,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
         || h.blocks == 0
         || h.reserved != 0
     {
-        return Err(-22);
+        return Err(Error::Invalid);
     }
     let mut cursor = size_of::<Header>() as u64;
     for (at, count, stride) in [
@@ -132,28 +133,28 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
         (h.block_at, u64::from(h.blocks), size_of::<Block>() as u64),
     ] {
         if u64::from(at) != cursor {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         cursor = cursor
-            .checked_add(count.checked_mul(stride).ok_or(-22)?)
-            .ok_or(-22)?;
+            .checked_add(count.checked_mul(stride).ok_or(Error::Invalid)?)
+            .ok_or(Error::Invalid)?;
         if cursor > h.bytes {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
     }
-    let state_at = cursor.checked_add(7).ok_or(-22)? & !7;
+    let state_at = cursor.checked_add(7).ok_or(Error::Invalid)? & !7;
     if u64::from(h.state) != state_at
-        || state_at.checked_add(size_of::<StateOperands>() as u64).ok_or(-22)? != h.bytes
+        || state_at.checked_add(size_of::<StateOperands>() as u64).ok_or(Error::Invalid)? != h.bytes
         || data[cursor as usize..state_at as usize].iter().any(|&b| b != 0)
     {
-        return Err(-22);
+        return Err(Error::Invalid);
     }
     let state: StateOperands = read(data, state_at)?;
     if state.rotary.reserved != 0 || state.rotary.max_pos == 0
         || state.gdn_conv_offset == 0 || state.gdn_conv_offset & 3 != 0
         || state.ple_conv == 0 || state.ple_conv & 3 != 0
     {
-        return Err(-22);
+        return Err(Error::Invalid);
     }
     let g: Geometry = read(data, u64::from(h.geometry))?;
     if g.layers != h.layers
@@ -181,7 +182,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
         || g.rope_dims > g.head_dim
         || g.attention_interval > g.layers
     {
-        return Err(-22);
+        return Err(Error::Invalid);
     }
     // Scalar admission uses integer bit patterns, so it needs no kernel FPU.
     for value in [
@@ -191,7 +192,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
         g.attn_scale,
     ] {
         if value == 0 || value >= 0x7f800000 {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
     }
     for (at, count) in [
@@ -203,7 +204,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
             if w.reserved != 0
                 || (w.ne0 == 0 && (w.data != 0 || w.native != 0 || w.ne1 != 0 || w.kind != 0))
             {
-                return Err(-22);
+                return Err(Error::Invalid);
             }
         }
     }
@@ -220,7 +221,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
                     h.roles
                 }
         {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
     }
     for n in 0..h.blocks {
@@ -229,7 +230,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
             u64::from(h.block_at) + u64::from(n) * size_of::<Block>() as u64,
         )?;
         if b.elements == 0 || b.bytes == 0 {
-            return Err(-22);
+            return Err(Error::Invalid);
         }
         for previous in 0..n {
             let p: Block = read(
@@ -237,34 +238,34 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>, i32> {
                 u64::from(h.block_at) + u64::from(previous) * size_of::<Block>() as u64,
             )?;
             if p.kind == b.kind {
-                return Err(-22);
+                return Err(Error::Invalid);
             }
         }
     }
     Ok(Weights { data, header: h })
 }
 impl Weights<'_> {
-    pub fn geometry(&self) -> Result<Geometry,i32> { read(self.data,u64::from(self.header.geometry)) }
-    pub fn tensor(&self,layer:u32,role:u32)->Result<Weight,i32> {
-        if layer>=self.header.layers || role>=self.header.roles {return Err(-22);}
+    pub fn geometry(&self) -> Result<Geometry> { read(self.data,u64::from(self.header.geometry)) }
+    pub fn tensor(&self,layer:u32,role:u32)->Result<Weight> {
+        if layer>=self.header.layers || role>=self.header.roles {return Err(Error::Invalid);}
         read(self.data,u64::from(self.header.tensor_at)+(u64::from(layer)*u64::from(self.header.roles)+u64::from(role))*size_of::<Weight>() as u64)
     }
-    pub fn global(&self,role:u32)->Result<Weight,i32> {
-        if role>=self.header.globals {return Err(-22);}
+    pub fn global(&self,role:u32)->Result<Weight> {
+        if role>=self.header.globals {return Err(Error::Invalid);}
         read(self.data,u64::from(self.header.global_at)+u64::from(role)*size_of::<Weight>() as u64)
     }
     pub fn roles(&self)->u32 {self.header.roles}
     pub fn globals(&self)->u32 {self.header.globals}
     pub fn sources(&self)->u32 {self.header.sources}
-    pub fn source(&self,index:u32)->Result<WeightSource,i32> {
-        if index>=self.sources(){return Err(-22);}
+    pub fn source(&self,index:u32)->Result<WeightSource> {
+        if index>=self.sources(){return Err(Error::Invalid);}
         read(self.data,u64::from(self.header.source_at)+u64::from(index)*size_of::<WeightSource>() as u64)
     }
     pub fn blocks(&self)->u32 {self.header.blocks}
-    pub fn block(&self,index:u32)->Result<Block,i32> {
-        if index>=self.blocks(){return Err(-22);}
+    pub fn block(&self,index:u32)->Result<Block> {
+        if index>=self.blocks(){return Err(Error::Invalid);}
         read(self.data,u64::from(self.header.block_at)+u64::from(index)*size_of::<Block>() as u64)
     }
-    pub fn state(&self)->Result<StateOperands,i32> {read(self.data,u64::from(self.header.state))}
+    pub fn state(&self)->Result<StateOperands> {read(self.data,u64::from(self.header.state))}
 }
 

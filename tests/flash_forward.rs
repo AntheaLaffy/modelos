@@ -133,5 +133,5 @@ fn a_forward_needs_one_walk_per_expert_stage_and_nonempty_rows() {
 fn a_stage_list_too_small_for_its_geometry_is_refused() {
     let g = geometry(8, 4);
     let mut small = vec![Stage { layer: 0, kind: Layer::Embed, program: 0 }; 4];
-    assert_eq!(stages(&g, 1, &mut small), Err(-28));
+    assert_eq!(stages(&g, 1, &mut small), Err(modelos_core::Error::Capacity));
 }

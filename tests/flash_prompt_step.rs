@@ -105,11 +105,11 @@ fn the_admitted_flash_image_places_its_twelve_full_attention_layers() {
 #[test]
 fn an_empty_or_malformed_geometry_is_rejected() {
     let mut buffer = [Stage { layer: 0, kind: Layer::Embed, program: 0 }; 8];
-    assert_eq!(stages(&geometry(0, 4), 1, &mut buffer), Err(-22));
-    assert_eq!(stages(&geometry(4, 0), 1, &mut buffer), Err(-22));
+    assert_eq!(stages(&geometry(0, 4), 1, &mut buffer), Err(modelos_core::Error::Invalid));
+    assert_eq!(stages(&geometry(4, 0), 1, &mut buffer), Err(modelos_core::Error::Invalid));
     // A prefix of zero is a real program ordinal here, so the engine
     // accepts it; only the geometry's own emptiness is invalid.
-    assert_eq!(stages(&geometry(4, 4), 0, &mut buffer), Err(-28), "an 8-slot buffer still cannot hold four layers");
+    assert_eq!(stages(&geometry(4, 4), 0, &mut buffer), Err(modelos_core::Error::Capacity), "an 8-slot buffer still cannot hold four layers");
     // A buffer too small for the geometry says so rather than truncating.
-    assert_eq!(stages(&geometry(4, 4), 1, &mut buffer), Err(-28));
+    assert_eq!(stages(&geometry(4, 4), 1, &mut buffer), Err(modelos_core::Error::Capacity));
 }

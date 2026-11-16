@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Checked immutable live ports. Workspace is charged to the same Model owner.
+use modelos_core::{Error, Result};
 use core::mem::size_of;
 use super::record;
 #[repr(C)]
@@ -58,62 +59,62 @@ pub struct Live {
     pub max_tokens: u32, pub top_k: u32,
     pub shape: [u64;9], pub plan: Plan, pub roles: Ports, pub residency: Residency, pub draft:Draft, pub slots:super::slots::Slots,
 }
-fn interval(at:u64, bytes:u64)->Result<(),i32> {
-    if at==0 || at&3!=0 || bytes==0 || at>=1<<47 || bytes>(1<<47)-at {Err(-22)} else {Ok(())}
+fn interval(at:u64, bytes:u64)->Result<()> {
+    if at==0 || at&3!=0 || bytes==0 || at>=1<<47 || bytes>(1<<47)-at {Err(Error::Invalid)} else {Ok(())}
 }
-pub fn parse(data:&[u8])->Result<Live,i32> {
-    if data.len()<size_of::<Live>() {return Err(-22);}
+pub fn parse(data:&[u8])->Result<Live> {
+    if data.len()<size_of::<Live>() {return Err(Error::Invalid);}
     let l:Live=record(data,0)?;
     if l.magic!=*b"MOSLIV01" || l.version!=4 || l.header!=32 || l.bytes!=data.len() as u64
         || l.max_tokens==0 || l.top_k==0 || l.shape.iter().any(|&n|n==0)
         || l.plan.cap==0 || l.plan.staging_cap==0 || !matches!(l.plan.pcie_mode,1|2)
-    {return Err(-22);}
+    {return Err(Error::Invalid);}
     super::slots::validate(data,&l)?;
     for (i,r) in l.roles.iter().enumerate() {
         interval(r.va,r.bytes)?;
         for p in l.roles.iter().take(i) {
-            if r.va<p.va+p.bytes && p.va<r.va+r.bytes {return Err(-22);}
+            if r.va<p.va+p.bytes && p.va<r.va+r.bytes {return Err(Error::Invalid);}
         }
     }
     interval(l.residency.va,l.residency.bytes)?;
     if l.residency.layers==0 || l.residency.experts==0 || l.top_k>l.residency.experts
         || Some(l.residency.bytes)!=u64::from(l.residency.layers).checked_mul(u64::from(l.residency.experts)).and_then(|n|n.checked_mul(4))
-    {return Err(-22);}
+    {return Err(Error::Invalid);}
     let t=u64::from(l.max_tokens);
-    let pos=l.shape[0].checked_add(l.shape[1]).and_then(|n|n.checked_add(l.shape[4])).ok_or(-22)?;
+    let pos=l.shape[0].checked_add(l.shape[1]).and_then(|n|n.checked_add(l.shape[4])).ok_or(Error::Invalid)?;
     for (index,bytes) in [(0,t.checked_mul(4)),(1,t.checked_mul(16)),
         (2,t.checked_mul(pos).and_then(|n|n.checked_mul(4))),
         (8,t.checked_mul(u64::from(l.top_k)).and_then(|n|n.checked_mul(4)))] {
-        if Some(l.roles.get(index).ok_or(-22)?.bytes)!=bytes {return Err(-22);}
+        if Some(l.roles.get(index).ok_or(Error::Invalid)?.bytes)!=bytes {return Err(Error::Invalid);}
     }
-    if l.roles.commit.bytes<t.checked_add(2).and_then(|n|n.checked_mul(4)).ok_or(-22)? {return Err(-22);}
+    if l.roles.commit.bytes<t.checked_add(2).and_then(|n|n.checked_mul(4)).ok_or(Error::Invalid)? {return Err(Error::Invalid);}
     let cap=u64::from(l.plan.cap);let staging=u64::from(l.plan.staging_cap);
     let sizes=[16,(cap+1)*4,cap*4,cap*4,cap*8,cap*8,(cap+1)*4,staging*8];
     let r=l.roles.plan;
     for n in 0..8 {
         let at=l.plan.arrays[n];let bytes=l.plan.sizes[n];interval(at,bytes)?;
-        if bytes!=sizes[n] || at<r.va || at>r.va+r.bytes || bytes>r.va+r.bytes-at {return Err(-22);}
+        if bytes!=sizes[n] || at<r.va || at>r.va+r.bytes || bytes>r.va+r.bytes-at {return Err(Error::Invalid);}
         for k in 0..n {
             let p=l.plan.arrays[k];
-            if at<p+l.plan.sizes[k] && p<at+bytes {return Err(-22);}
+            if at<p+l.plan.sizes[k] && p<at+bytes {return Err(Error::Invalid);}
         }
     }
     let draft_rows=u64::from(l.draft.max_rows);
     if draft_rows==0 {
-        if data[584..720].iter().any(|&b|b!=0) {return Err(-22);}
+        if data[584..720].iter().any(|&b|b!=0) {return Err(Error::Invalid);}
     } else {
         let d=&l.draft;
         if draft_rows<2 || d.max_drafts==0 || d.heads==0 || d.hc==0 || d.embedding==0
-            || d.context<2 || d.min_p_bits>0x3f800000 {return Err(-22);}
+            || d.context<2 || d.min_p_bits>0x3f800000 {return Err(Error::Invalid);}
         for r in &d.ports {interval(r.va,r.bytes)?;}
         let pos=u64::from(d.heads).checked_mul(2).and_then(|n|n.checked_add(2))
-            .and_then(|n|n.checked_mul(draft_rows)).and_then(|n|n.checked_mul(4)).ok_or(-22)?;
+            .and_then(|n|n.checked_mul(draft_rows)).and_then(|n|n.checked_mul(4)).ok_or(Error::Invalid)?;
         for (i,n) in [(0,draft_rows*4),(1,draft_rows*16),(2,pos),(3,draft_rows*4),
                       (4,u64::from(d.max_drafts)*4),(5,u64::from(d.max_drafts)*4)] {
-            if d.ports[i].bytes<n {return Err(-22);}
+            if d.ports[i].bytes<n {return Err(Error::Invalid);}
         }
         let rows=draft_rows.checked_mul(u64::from(d.hc)).and_then(|n|n.checked_mul(u64::from(d.embedding)))
-            .and_then(|n|n.checked_mul(4)).ok_or(-22)?;
+            .and_then(|n|n.checked_mul(4)).ok_or(Error::Invalid)?;
         interval(d.window,rows)?;
     }
     Ok(l)

@@ -3,6 +3,7 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::CoherentFlag;
+#[cfg(test)]
 use super::root;
 use crate::gpu::{
     cubin::align,

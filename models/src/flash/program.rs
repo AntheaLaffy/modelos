@@ -421,7 +421,7 @@ impl<'image> Model<'image> {
                 })
                 .map_err(|e| {
                     failure = Some(e);
-                    -22
+                    modelos_core::Error::Invalid
                 })
             };
             let result = (|| {
