@@ -98,6 +98,13 @@ pub struct GraphBody {
     started: u64,
 }
 
+/// Bytes reserved in front of every arena, so a load whose source offset is
+/// not sector-aligned can start its plan at the boundary before the payload.
+/// One sector is the most any plan needs (measured: the largest leading
+/// offset on the shipped Image is 504 B) and 188 of its 1,839 disk loads
+/// would otherwise start below byte 0 of their bank.
+const FRONT: u64 = 512;
+
 const PROGRAM: usize = 0;
 const TENSOR: usize = 1;
 const CONTROL: usize = 2;
@@ -208,7 +215,8 @@ impl GraphBody {
                 .ok_or(Error::Capacity)?;
             let end = load
                 .destination_offset
-                .checked_add(transfer)
+                .checked_add(FRONT)
+                .and_then(|n| n.checked_add(transfer))
                 .ok_or(Error::Capacity)?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(end);
             self.arenas[class].loads += 1;
@@ -287,7 +295,7 @@ impl GraphBody {
                 bank: load.bank,
                 bytes: load.bytes,
                 arena: class,
-                destination: load.destination_offset,
+                destination: load.destination_offset + FRONT,
                 source,
                 plan: MaybeUninit::uninit(),
                 leading: 0,
@@ -311,13 +319,12 @@ impl GraphBody {
             }
             let first = source.offset & !511;
             read.leading = (source.offset - first) as usize;
-            // The plan starts at the sector boundary before the payload, so
-            // the arena must have somewhere for those `leading` bytes to go.
-            // Measured on the shipped Image: of 1,832 disk loads, 72 have a
-            // nonzero leading offset (128..384 B) and the smallest start is
-            // 66,048 B, so this never binds; it refuses rather than wrapping
-            // if a future Image places a payload on byte 0 of a bank.
-            if load.destination_offset < read.leading as u64 {
+            // The plan starts `leading` bytes before the payload, and the
+            // arena's front pad is one sector, so a leading offset of up to
+            // 511 B always has room. Measured on the shipped Image: 1,100 of
+            // 1,839 disk loads are not sector-aligned, the largest leading
+            // offset is 504 B, and 188 would start below their bank at 0.
+            if read.leading as u64 > FRONT {
                 self.site = 30;
                 return Err(Error::State);
             }
@@ -622,6 +629,11 @@ impl GraphBody {
         self.failed
     }
     /// One arena's extent, for a caller that maps it.
+    /// The front pad every arena carries: a payload the Image places at
+    /// offset `n` of its bank sits at `n + front()` of the arena.
+    pub fn front(&self) -> u64 {
+        FRONT
+    }
     pub fn arena(&self, class: usize) -> Result<(ObjectId, u64)> {
         let arena = self.arenas.get(class).ok_or(Error::Invalid)?;
         Ok((
