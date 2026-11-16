@@ -34,9 +34,20 @@ static mut GRAPH_WINDOWS: [Option<crate::gpu::device::space::Reservation>; 2] =
     [const { None }; 2];
 /// The one mapping the entries bind through: a graph Image's program banks
 /// share a single arena object, and its registry maps that once.
-static mut GRAPH_ARENA_MAPPING: Option<crate::gpu::device::space::Mapped> = None;
+static mut GRAPH_ARENA_MAPPING: [Option<crate::gpu::device::space::Mapped>; 3] =
+    [const { None }; 3];
 /// The arena mapping's ticket while its MMU fence is in flight.
-static mut GRAPH_ARENA_PENDING: Option<crate::gpu::device::space::Pending> = None;
+static mut GRAPH_ARENA_PENDING: [Option<crate::gpu::device::space::Pending>; 3] =
+    [const { None }; 3];
+/// The one template buffer: the entry and function arrays plus every
+/// kernel's constant bank. Allocated once, on the first pass that needs it.
+static mut GRAPH_TEMPLATES: Option<crate::platform::objects::RamBuffer> = None;
+/// The template RAM's mapping: a kernel's constant bank is read by the GPU,
+/// so its VA must name mapped memory, exactly as a native Image's template
+/// buffer does. One mapping for the whole buffer, which is allocated once.
+static mut GRAPH_TEMPLATE_MAPPING: Option<crate::gpu::device::space::Mapped> = None;
+/// That mapping's ticket while its MMU fence is in flight.
+static mut GRAPH_TEMPLATE_PENDING: Option<crate::gpu::device::space::Pending> = None;
 
 const STAGES: [unsafe fn(&mut Owner); 15] = [
     Owner::disk,
@@ -131,16 +142,11 @@ pub struct Owner {
     /// A graph Image's bound registry: one `Entry` per prompt kernel over the
     /// bank that kernel lives in, plus the RAM that holds the entries and
     /// their constant banks.
-    flash_registry: Option<core::result::Result<
-        (
-            crate::image::activation::graph_body::GraphRegistry<'static>,
-            crate::platform::objects::RamBuffer,
-            &'static mut [Option<crate::gpu::device::space::Reservation>; 2],
-            usize,
-            usize,
-        ),
-        u32,
-    >>,
+    /// The bound registry, or the code that refused it. The template buffer,
+    /// the windows and the bank counts it binds through are statics that
+    /// outlive this owner; keeping a second copy here only disagreed.
+    flash_registry:
+        Option<core::result::Result<crate::image::activation::graph_body::GraphRegistry<'static>, u32>>,
     flash_registry_done: bool,
     /// Whether the mapping's in-flight fence has already been reported, so a
     /// long fence prints one line rather than one per pass.
@@ -740,32 +746,11 @@ impl Owner {
             puts(c"ROLE_FLASH_REGISTRY_ERROR code=1; owners_retained\n");
             return;
         };
-        // A posted mapping's MMU fence finishes on a later pass. `Busy` is
-        // that ticket still in flight, which a native Code step also treats as
-        // "come back", never as a failure. The parked ticket is resumed here,
-        // before anything else is recomputed, so no second lease is taken.
-        if (*core::ptr::addr_of!(GRAPH_ARENA_PENDING)).is_some() {
-            let pending = (*core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING)).take().unwrap();
-            match pending.finish(space) {
-                Ok(mapped) => {
-                    *core::ptr::addr_of_mut!(GRAPH_ARENA_MAPPING) = Some(mapped);
-                    puts(c"ROLE_FLASH_REGISTRY mmu_fenced\n");
-                }
-                Err((crate::resources::Error::Busy, pending)) => {
-                    *core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING) = Some(pending);
-                    return;
-                }
-                Err((code, _)) => {
-                    self.flash_registry_done = true;
-                    self.flash_registry = Some(Err(9));
-                    self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=9 mmu=");
-                    envelope::role_hex(code as u64);
-                    puts(c"; owners_retained\n");
-                    return;
-                }
-            }
-        }
+        // A posted mapping's MMU fence finishes on a later pass: `Busy` from
+        // `finish` is the ticket still in flight, which a native Code step
+        // also treats as "come back", never as a failure. The parked tickets
+        // are resumed in the arena loop below, before anything is recomputed,
+        // so no second lease is ever taken.
         let model = body.model();
         // The model's own list. A fixed array because the guest has no
         // allocator here; `Capacity` carries the number it needed, so an
@@ -775,6 +760,7 @@ impl Owner {
             bank: 0,
             offset: 0,
             bytes: 0,
+            function_only: false,
             symbol: &[],
         }; SLOTS];
         let count = match model.kernel_bindings(&mut bindings) {
@@ -858,14 +844,58 @@ impl Owner {
             local: windows[0].as_ref().map(|w| w.range().address).unwrap_or(0),
             shared: windows[1].as_ref().map(|w| w.range().address).unwrap_or(0),
         };
-        // The arena, at bank 0's alias, over the arena's own extent. A
-        // mapping that already finished its fence is reused as it is.
-        if (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING)).is_none() {
-            let range = crate::memory::Range {
-                address: first,
-                bytes: program.1,
+        // Every class arena the plan used. A `Mapping` names one Object, so
+        // a module binds only through the mapping of the class arena its bank
+        // was read into. The program class keeps bank 0's own alias VA - the
+        // layout the Image's modules were built for - and the others get a
+        // fresh reservation.
+        for arena_index in 0..3usize {
+            if (*core::ptr::addr_of!(GRAPH_ARENA_PENDING))[arena_index].is_some() {
+                let pending = (*core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING))[arena_index]
+                    .take()
+                    .unwrap();
+                match pending.finish(space) {
+                    Ok(mapped) => {
+                        (*core::ptr::addr_of_mut!(GRAPH_ARENA_MAPPING))[arena_index] = Some(mapped);
+                    }
+                    Err((crate::resources::Error::Busy, pending)) => {
+                        (*core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING))[arena_index] = Some(pending);
+                        return;
+                    }
+                    Err((code, _)) => {
+                        self.flash_registry_done = true;
+                        self.flash_registry = Some(Err(9));
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_FLASH_REGISTRY_ERROR code=9 class=");
+                        envelope::role_hex(arena_index as u64);
+                        puts(c" mmu=");
+                        envelope::role_hex(code as u64);
+                        puts(c"; owners_retained\n");
+                        return;
+                    }
+                }
+            }
+            if (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING))[arena_index].is_some() {
+                continue;
+            }
+            let Ok((object, bytes)) = body.arena(arena_index) else {
+                continue;
             };
-            let reservation = match space.reserve_at(range, 4096) {
+            if bytes == 0 {
+                continue;
+            }
+            let reservation = if arena_index == 0 {
+                space.reserve_at(
+                    crate::memory::Range {
+                        address: first,
+                        bytes,
+                    },
+                    4096,
+                )
+            } else {
+                space.reserve(bytes, 4096)
+            };
+            let reservation = match reservation {
                 Ok(r) => r,
                 Err(code) => {
                     self.flash_registry_done = true;
@@ -877,10 +907,10 @@ impl Owner {
                     return;
                 }
             };
-            match space.map(program.0, reservation) {
+            match space.map(object, reservation) {
                 Ok(pending) => {
-                    *core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING) = Some(pending);
-                    // The fence runs; the next pass finishes it.
+                    (*core::ptr::addr_of_mut!(GRAPH_ARENA_PENDING))[arena_index] = Some(pending);
+                    // The fence runs; a later pass finishes it and resumes.
                     return;
                 }
                 Err((code, _)) => {
@@ -894,14 +924,13 @@ impl Owner {
                 }
             }
         }
-        // The arena's mapping, borrowed from the static so the entries'
-        // borrow outlives this frame.
-        let mapped: &'static crate::gpu::device::space::Mapped =
-            (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING)).as_ref().unwrap();
-        // Each bank's in-arena offset, in bank order.
-        let mut offsets = [0u64; 32];
-        for index in 0..banks.min(32) as usize {
-            offsets[index] = index as u64 * bank_bytes;
+        // Each class arena's mapping, borrowed from the static so the
+        // entries' borrow outlives this frame.
+        let mut arena_maps: [Option<&'static crate::gpu::page_tables::Mapping>; 3] = [None; 3];
+        for (index, slot) in arena_maps.iter_mut().enumerate() {
+            *slot = (*core::ptr::addr_of!(GRAPH_ARENA_MAPPING))[index]
+                .as_ref()
+                .map(|m| m.mapping());
         }
         // Template RAM: the entry array plus one constant bank per entry.
         let input = body.input();
@@ -928,34 +957,96 @@ impl Owner {
                 }
             }
         }
-        let ram = match crate::platform::objects::RamBuffer::allocate(
-            4,
-            ((needed + 4095) & !4095) as u64,
-            4096,
-        ) {
-            Ok(ram) => ram,
-            Err(_) => {
-                self.flash_registry_done = true;
-                self.flash_registry = Some(Err(11));
-                self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_FLASH_REGISTRY_ERROR code=11; owners_retained\n");
-                return;
+        // Allocated once: a retry pass must reuse the same buffer, or the
+        // fence it parked would resume over a different object.
+        if (*core::ptr::addr_of!(GRAPH_TEMPLATES)).is_none() {
+            let bytes = ((needed + 4095) & !4095) as u64;
+            match crate::platform::objects::RamBuffer::allocate(4, bytes, 4096) {
+                Ok(ram) => *core::ptr::addr_of_mut!(GRAPH_TEMPLATES) = Some(ram),
+                Err(_) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(11));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=11; owners_retained\n");
+                    return;
+                }
             }
-        };
+        }
+        let ram = (*core::ptr::addr_of!(GRAPH_TEMPLATES)).as_ref().unwrap();
         let templates = core::slice::from_raw_parts_mut(ram.pointer(), ram.physical().bytes as usize);
+        // Native maps its template buffer and names each constant bank by
+        // that mapping's VA plus the bank's offset inside the buffer. A
+        // constant bank the GPU cannot see through a mapping is a descriptor
+        // pointing at nothing, so the same two steps happen here: reserve,
+        // then finish the fence on a later pass.
+        if (*core::ptr::addr_of!(GRAPH_TEMPLATE_PENDING)).is_some() {
+            let pending = (*core::ptr::addr_of_mut!(GRAPH_TEMPLATE_PENDING)).take().unwrap();
+            match pending.finish(space) {
+                Ok(mapped) => {
+                    *core::ptr::addr_of_mut!(GRAPH_TEMPLATE_MAPPING) = Some(mapped);
+                }
+                Err((crate::resources::Error::Busy, pending)) => {
+                    *core::ptr::addr_of_mut!(GRAPH_TEMPLATE_PENDING) = Some(pending);
+                    return;
+                }
+                Err((code, _)) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(13));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=13 mmu=");
+                    envelope::role_hex(code as u64);
+                    puts(c"; owners_retained\n");
+                    return;
+                }
+            }
+        }
+        if (*core::ptr::addr_of!(GRAPH_TEMPLATE_MAPPING)).is_none() {
+            let bytes = ram.physical().bytes;
+            let reservation = match space.reserve(bytes, 4096) {
+                Ok(r) => r,
+                Err(code) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(14));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=14 reserve=");
+                    envelope::role_hex(code as u64);
+                    puts(c"; owners_retained\n");
+                    return;
+                }
+            };
+            match space.map(ram.object(), reservation) {
+                Ok(pending) => {
+                    *core::ptr::addr_of_mut!(GRAPH_TEMPLATE_PENDING) = Some(pending);
+                    return;
+                }
+                Err((code, _)) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(15));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=15 mmu=");
+                    envelope::role_hex(code as u64);
+                    puts(c"; owners_retained\n");
+                    return;
+                }
+            }
+        }
+        let template_mapping: &'static crate::gpu::page_tables::Mapping =
+            (*core::ptr::addr_of!(GRAPH_TEMPLATE_MAPPING))
+                .as_ref()
+                .unwrap()
+                .mapping();
         let bound: &'static [crate::image::KernelBinding<'static>] =
             core::slice::from_raw_parts(bindings.as_ptr(), count);
-        let mut bank_offsets: [u64; 32] = [0; 32];
-        for index in 0..banks.min(32) as usize {
-            bank_offsets[index] = index as u64 * bank_bytes;
-        }
-        let bank_offsets: &'static [u64] =
-            core::slice::from_raw_parts(bank_offsets.as_ptr(), banks.min(32) as usize);
+        // The plan's own record of where a file range went, so a module's
+        // ELF body is bound at the arena offset that actually holds it. The
+        // closure borrows the body only for this call; `bind` stores the
+        // offsets it resolved, never the borrow.
         let registry = match crate::image::activation::graph_body::GraphRegistry::bind(
             input,
-            bank_offsets,
             bound,
-            mapped.mapping(),
+            &arena_maps,
+            |offset, bytes| body.code_at(offset, bytes),
+            template_mapping,
             &driver,
             templates,
         ) {
@@ -990,7 +1081,7 @@ impl Owner {
         envelope::role_hex(program.1);
         puts(c"; activation_pending\n");
         self.flash_registry_done = true;
-        self.flash_registry = Some(Ok((registry, ram, windows, count, banks as usize)));
+        self.flash_registry = Some(Ok(registry));
     }
 
     /// A graph Image's own banks, through the same reader and Step.

@@ -775,6 +775,22 @@ impl GraphBody {
         }
         self.bank(index as usize)
     }
+    /// Where a module's own body sits in the class arena that holds it:
+    /// the class index and the offset inside that arena.
+    ///
+    /// The plan already knows this: every bank carries the file range its
+    /// bytes were read from and the destination they were read to. A module
+    /// body inside one of those ranges is therefore at `destination + delta`,
+    /// not at the file offset it came from - and that destination is the only
+    /// place a registry can bind it, because a `Mapping` names an Object.
+    ///
+    /// `None` means no drained bank covers the offset, or its bytes were
+    /// zero fill rather than a disk read.
+    pub fn code_at(&self, offset: u64, bytes: u64) -> Option<(usize, u64)> {
+        // Safety: `reads` holds `count` initialized entries by construction
+        // and `current` never exceeds `count`.
+        unsafe { code_at(self.reads, self.count, self.current, offset, bytes) }
+    }
     /// The Image's own admitted bytes, which hold its ELF module bodies.
     pub fn input(&self) -> &'static [u8] {
         self.directory.input()
@@ -1009,60 +1025,61 @@ pub struct GraphRegistry<'a> {
     pub functions: usize,
 }
 impl<'a> GraphRegistry<'a> {
-    /// Bind one `Entry` per kernel the model names.
+    /// Bind one `Entry` per kernel the model names, and one `Function` per
+    /// callable-only module.
     ///
-    /// A graph Image's `programs` part is the runtime's own object
-    /// container, not an ELF: its banks are 2 MiB views and the prompt's
-    /// modules are ranges laid across them, so a module routinely runs past
-    /// its bank (module 7 starts 1,112,296 B into bank 1 and is 11.6 MB).
-    /// The modules themselves ARE the Image's own ELF CUBINs, and they sit
-    /// contiguously in the initializer part: every module\'s body is at
-    /// `prog_offset + MODULE_BASE` inside the Image\'s admitted bytes, where
-    /// `MODULE_BASE` is one constant for the whole Image - measured against
-    /// the shipped Image, each module\'s next body starts exactly one module
-    /// size later, 24 for 24.
+    /// A native Image uploads each module into private staging and binds it
+    /// afterwards; a graph Image's plan already read every bank into a class
+    /// arena, so the upload is replaced by a lookup. What a `Mapping` names
+    /// is an **Object**, so the code base a descriptor carries must be inside
+    /// a mapped arena - and the mapping that holds a module is the one for
+    /// the class its bank belongs to, which is why the caller maps each class
+    /// once and passes those mappings here.
     ///
-    /// So an `Entry` binds the Image\'s own bytes at the module\'s own file
-    /// offset, and the code Mapping is the one the plan mapped.
+    /// The module's own file offset is the model's (`KernelBinding`): the
+    /// model crate is the only one that knows the prompt format. `binding_at`
+    /// turns that file range into `(class, arena offset)` from the plan's own
+    /// record of where those bytes went.
     ///
     /// # Safety
-    /// The body is drained, `input` is the Image\'s admitted bytes and
-    /// outlives the registry, `program` is the fenced mapping of the program
-    /// arena at its alias, `templates` is exclusive super-aligned RAM holding
-    /// the entry array and each constant bank, and `windows` outlive it.
+    /// The body is drained, `input` is the Image's admitted bytes, `arenas`
+    /// holds one fenced mapping per class index, `constant` is the fenced
+    /// mapping of the template buffer, `templates` is exclusive
+    /// super-aligned RAM whose head holds the entry and function arrays, and
+    /// `windows` outlive the registry.
     pub unsafe fn bind(
         input: &'static [u8],
-        bank_offsets: &[u64],
         bindings: &[crate::image::KernelBinding<'static>],
-        program: &'static crate::gpu::page_tables::Mapping,
+        arenas: &[Option<&'static crate::gpu::page_tables::Mapping>],
+        binding_at: impl Fn(u64, u64) -> Option<(usize, u64)>,
+        constant: &'static crate::gpu::page_tables::Mapping,
         windows: &crate::gpu::entry::DriverWindows,
         templates: &'static mut [u8],
     ) -> Result<Self> {
-        use crate::image::modules::Entry;
-        if bindings.is_empty() || bank_offsets.is_empty() {
+        use crate::image::modules::{Entry, Function};
+        if bindings.is_empty() {
             return Err(Error::Invalid);
         }
         let count = bindings.len();
-        // The entry array lives at the head of the caller\'s template RAM, so
-        // no second allocator exists; constant banks follow it.
-        let stride = (size_of::<Entry<'static>>() + 15) & !15;
-        let head = (stride * count + 15) & !15;
+        // The entry and function arrays live at the head of the caller's
+        // template RAM, so no second allocator exists; constant banks follow.
+        let entry_stride = (size_of::<Entry<'static>>() + 15) & !15;
+        let function_stride = (size_of::<Function<'static>>() + 15) & !15;
+        let head = (entry_stride * count + function_stride * count + 15) & !15;
         if templates.len() < head {
             return Err(Error::Capacity);
         }
         let entries: *mut Entry<'static> = templates.as_mut_ptr().cast();
+        let functions: *mut Function<'static> =
+            templates.as_mut_ptr().add(entry_stride * count).cast();
+        let mut entry_count = 0usize;
+        let mut function_count = 0usize;
         let mut offset = head;
-        for (slot, binding) in bindings.iter().enumerate() {
-            // `at` is the module's file offset in the Image, which is where
-            // its ELF body is. `bank_at` is where that module's code sits in
-            // the program arena, which is what the template VA must name:
-            // the plan loaded the banks in order, one bank size apart.
-            // The binding carries the module's own file offset and length:
-            // the model computed them from its prompt, which is the only
-            // place that knows the container's indexing.
+        for binding in bindings {
             let at = binding.offset;
             let bytes = binding.bytes;
-            let bank_at = *bank_offsets.get(binding.bank as usize).ok_or(Error::Invalid)?;
+            let (class, arena_at) = binding_at(at, bytes).ok_or(Error::Invalid)?;
+            let code = (*arenas.get(class).ok_or(Error::Invalid)?).ok_or(Error::State)?;
             let start = usize::try_from(at).map_err(|_| Error::Invalid)?;
             let len = usize::try_from(bytes).map_err(|_| Error::Invalid)?;
             let blob = input
@@ -1071,28 +1088,25 @@ impl<'a> GraphRegistry<'a> {
             let cubin = crate::gpu::Cubin::parse(blob).map_err(|_| Error::Invalid)?;
             let name = core::str::from_utf8(binding.symbol).map_err(|_| Error::Invalid)?;
             let image_bytes = cubin.image_bytes().map_err(|_| Error::Invalid)? as u64;
-            // The body must fit both its own module and the bank it is
-            // mapped through; they are different spaces with different bases.
+            // The body must fit its own module, and the arena must have room
+            // for it at the base the descriptor will carry.
             if image_bytes > bytes
-                || bank_at
+                || arena_at
                     .checked_add(image_bytes)
-                    .is_none_or(|end| end > program.bytes())
+                    .is_none_or(|end| end > code.bytes())
             {
                 return Err(Error::Capacity);
             }
-            let template_bytes =
-                crate::gpu::entry::requirements(cubin, name).map_err(|_| Error::Invalid)?.constant0_bytes
-                    as usize;
-            let bank_start = (offset + 255) & !255;
-            let end = bank_start.checked_add(template_bytes).ok_or(Error::Capacity)?;
-            if end > templates.len() {
-                return Err(Error::Capacity);
-            }
-            offset = end;
-            let cpu = core::slice::from_raw_parts_mut(
-                templates.as_mut_ptr().add(bank_start),
-                template_bytes,
-            );
+            let source = crate::image::Program {
+                role: binding.symbol,
+                entry: binding.symbol,
+                offset: at,
+                bytes: image_bytes,
+                max_sequences: 0,
+                dynamic_shared: 0,
+                function_only: binding.function_only,
+                origin: None,
+            };
             let payload = crate::image::ProgramPayload::new(
                 FileRange {
                     offset: at,
@@ -1101,34 +1115,47 @@ impl<'a> GraphRegistry<'a> {
                 &blob[..image_bytes as usize],
             )
             .map_err(|_| Error::Invalid)?;
-            let source = crate::image::Program {
-                role: binding.symbol,
-                entry: binding.symbol,
-                offset: at,
-                bytes: image_bytes,
-                max_sequences: 0,
-                dynamic_shared: 0,
-                function_only: false,
-                origin: None,
-            };
+            if binding.function_only {
+                let function =
+                    Function::after_module_upload(source, payload, code)
+                        .map_err(|_| Error::Invalid)?;
+                functions.add(function_count).write(function);
+                function_count += 1;
+                continue;
+            }
+            let requirements =
+                crate::gpu::entry::requirements(cubin, name).map_err(|_| Error::Invalid)?;
+            let bank_start = (offset + 255) & !255;
+            let end = bank_start
+                .checked_add(requirements.constant0_bytes as usize)
+                .ok_or(Error::Capacity)?;
+            if end > templates.len() {
+                return Err(Error::Capacity);
+            }
+            offset = end;
+            let cpu = core::slice::from_raw_parts_mut(
+                templates.as_mut_ptr().add(bank_start),
+                requirements.constant0_bytes as usize,
+            );
             let entry = Entry::after_module_upload(
                 source,
                 payload,
-                program,
+                code,
                 cpu,
-                program.virtual_address() + bank_at + bank_start as u64,
+                constant.virtual_address() + bank_start as u64,
                 windows,
             )
             .map_err(|_| Error::Invalid)?;
-            entries.add(slot).write(entry);
+            entries.add(entry_count).write(entry);
+            entry_count += 1;
         }
         Ok(Self {
             registry: crate::image::modules::Registry {
-                entries: core::slice::from_raw_parts(entries, count),
-                functions: &[],
+                entries: core::slice::from_raw_parts(entries, entry_count),
+                functions: core::slice::from_raw_parts(functions, function_count),
             },
-            entries: count,
-            functions: 0,
+            entries: entry_count,
+            functions: function_count,
         })
     }
 }
@@ -1160,6 +1187,41 @@ fn post_or_refuse(
         Error::State
     })
 }
+/// Where a file range ended up, from the plan's own drained reads: the class
+/// arena index and the offset inside that arena.
+///
+/// A module's body is found this way rather than by adding a constant to its
+/// file offset, because what a `Mapping` names is an Object: a descriptor's
+/// code base must be an address inside a mapped arena, and only the plan
+/// knows which arena a range was read into and where.
+///
+/// # Safety
+/// `reads` points at `count` initialized `Read` values and `drained` is at
+/// most `count`.
+unsafe fn code_at(
+    reads: *mut Read,
+    count: usize,
+    drained: usize,
+    offset: u64,
+    bytes: u64,
+) -> Option<(usize, u64)> {
+    let end = offset.checked_add(bytes)?;
+    for index in 0..drained.min(count) {
+        let read = unsafe { &*reads.add(index) };
+        // A zero fill has a destination but no source range, and a weight
+        // load reads its own disk; neither names this module's bytes.
+        if read.zero || read.logical == 0 || read.weight {
+            continue;
+        }
+        let source_end = read.source.offset.checked_add(read.logical as u64)?;
+        if offset < read.source.offset || end > source_end {
+            continue;
+        }
+        return Some((read.arena, read.destination.checked_add(offset - read.source.offset)?));
+    }
+    None
+}
+
 fn class(bank: GraphBank) -> usize {
     match bank {
         GraphBank::Program(_) => PROGRAM,
@@ -1315,5 +1377,59 @@ mod tests {
             assert!(plan_end >= payload_end);
             assert!(plan_end - payload_end < 512);
         }
+    }
+    /// A module's body resolves to the arena offset the plan put it at, not
+    /// to the file offset it came from: a `Mapping` names an Object, so the
+    /// code base a descriptor carries must be inside a mapped arena. This is
+    /// the whole lookup the registry binds through, so its two failure
+    /// answers matter as much as its one success.
+    #[test]
+    fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
+        use super::{Read, FRONT, TENSOR};
+        use core::mem::MaybeUninit;
+        // One drained read: file [1000, 1000 + 4096) went to arena offset
+        // 2 MiB + 512, class TENSOR - the shape the plan produces for a
+        // tensor bank whose payload does not start at its own offset.
+        let mut reads = [Read {
+            bank: crate::image::GraphBank::Tensor(3),
+            bytes: 4096,
+            arena: TENSOR,
+            destination: (2 << 20) + FRONT,
+            source: FileRange {
+                offset: 1000,
+                bytes: 4096,
+            },
+            plan: MaybeUninit::uninit(),
+            leading: 24,
+            logical: 4096,
+            transfer: 4608,
+            step: 1,
+            zero: false,
+            weight: false,
+        }];
+        let base = reads.as_mut_ptr();
+        let at = |offset: u64, bytes: u64| unsafe { super::code_at(base, 1, 1, offset, bytes) };
+        // A body whose only read covers the range resolves to its arena
+        // offset, and the arena's own front pad is part of that number.
+        assert_eq!(at(1000, 128), Some((TENSOR, (2 << 20) + FRONT)));
+        assert_eq!(
+            at(1000 + 512, 128),
+            Some((TENSOR, (2 << 20) + FRONT + 512))
+        );
+        assert_eq!(
+            at(1000, 4096),
+            Some((TENSOR, (2 << 20) + FRONT)),
+            "a whole module fits when it ends with its read"
+        );
+        // Past the end of the range, before it, and a span that hangs over
+        // it are all absent answers, never a guess.
+        assert_eq!(at(1000, 4097), None);
+        assert_eq!(at(999, 8), None);
+        assert_eq!(at(1000 + 4096, 8), None);
+        // An undrained read is not a destination yet.
+        assert_eq!(
+            unsafe { super::code_at(base, 1, 0, 1000, 128) },
+            None
+        );
     }
 }

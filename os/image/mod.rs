@@ -166,6 +166,8 @@ pub struct KernelBinding<'a> {
     /// model names the real bytes rather than `os` deriving them.
     pub offset: u64,
     pub bytes: u64,
+    /// The module has no dispatchable entry, so it binds as a `Function`.
+    pub function_only: bool,
     pub symbol: &'a [u8],
 }
 /// Original module and entry point, with an explicit source identity.

@@ -315,6 +315,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 // from its own origin, one constant before the bodies.
                 offset: module.offset + modelos_core::image::MODULE_BASE,
                 bytes: module.bytes,
+                // The prompt names only dispatchable kernels, so every one
+                // of them binds as an `Entry`, not a `Function`.
+                function_only: false,
                 symbol: kernel.name.as_bytes(),
             };
             count += 1;
