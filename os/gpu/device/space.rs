@@ -134,6 +134,33 @@ impl<'a> Space<'a> {
             owner: self.metadata.object(),
         })
     }
+    /// Reserve the exact VA range the Image names, in the same broker.
+    ///
+    /// A graph Image's alias table is the layout its own modules were built
+    /// for, so a bank's mapping must land on that address, not on whichever
+    /// range the broker would hand out. The broker refuses an overlapping or
+    /// unaligned request, which is the same admission a fresh reserve gets.
+    pub fn reserve_at(
+        &mut self,
+        range: memory::Range,
+        alignment: u64,
+    ) -> memory::Result<Reservation> {
+        self.live()?;
+        if range.address & (alignment - 1) != 0 {
+            return Err(memory::Error::Invalid);
+        }
+        let lease = unsafe {
+            (*self.state)
+                .addresses
+                .as_mut()
+                .unwrap()
+                .reserve_at(range, alignment)
+        }?;
+        Ok(Reservation {
+            lease,
+            owner: self.metadata.object(),
+        })
+    }
     /// Allocate physical backing in the SAME Memory table, with page-rounded
     /// size. No data, mapping, upload or model readiness follows allocation.
     pub fn allocate(
