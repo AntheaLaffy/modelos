@@ -191,46 +191,43 @@ Two small items from the audit:
 - Commit inside a turn. `flash`'s three one-hour turns from 06:30 ended at the limit with `nic.rs` uncommitted.
 - Write `cont.md` times in UTC. Some `flash` entries carry UTC+8 times labelled as UTC.
 
-Cleanup list from the 06 UTC review on 11-16 (`REVIEW/review-2026-11-16T06.md`), by owner. It replaces the 00 UTC list.
+Cleanup list from the 12 UTC review on 11-16 (`REVIEW/review-2026-11-16T12.md`), by owner. It replaces the 06 UTC list.
 
-Done since the 00 UTC list:
-- the model Rust is out of `os/` and lives in `models/src` as its own crate (`modelos-models`), and `os/` knows models only through traits;
-- device code is in its device modules;
-- one Step representation;
-- the internal net and role C ABI is gone;
-- merge commits stopped after 02:00.
+From that list, 6 steps landed whole and 5 more than half:
+- one Qwen3 forward path;
+- one Program builder;
+- the reverse dependencies of `os/image` mostly gone;
+- the NIC on the shared virtio transport;
+- park keeping its body in charged RAM.
 
 Function since then:
-- **Park and reactivation work in a real guest.** Job `native-image-cycle-r4` (06:56): Instance 1 served one 0.6B request, parked to Retained with its Image unmapped and its VRAM returned, was activated again from its Image disk, and served a second request. Both are exact 128/128 against the reference (`277c741d`). Free VRAM is `0x7263f8000` bytes before the park and `0x7dbff8000` while parked.
-- 8B completes requests; matches are recorded, not gated.
+- **The 122 s first-token delay is located and fixed.** It was the tokenizer's cold JSON parse, repeated (`45e19762`). In `text-bootstrap-serving-r2` the first SSE comes 8.1 ms after the header, while another model's body read is accepted.
+- **One compute root per decode step with resident descriptors** (`35f6ed50`, `3d985400`, `c00c9722`). 0.6B: 128 tokens in 0.347 to 0.367 s; 8B: 1.781 s. These are diagnostic times, not measurements.
 
 A to E remain partial.
 
-1. **One Qwen3 forward path** (`codex`). Today 0.6B runs only the native path and 8B only the paged one; first make one path serve both models. Then delete the other: about 2,178 lines (paged) or 1,026 lines (native), plus its Python producers. The `Qwen3` and `Qwen3Paged` variants of `models/src/activation.rs` become one.
-2. **Flash's state layout out of `os/memory`** (`codex`, now). The GDN, QSA and PLE parts of `memory/state/checkpoint.rs` (1,346 lines) move to `models/src/flash/`. `os/memory/state` keeps only the groups and Commit the Image declares, and the 10 `mos_checkpoint_*` get Rust names.
-3. **`engine/training.rs`** (266 lines and 163 lines of tests): wire it to a Job or delete it (`flash`, now).
-4. **One CPU-layer capture tool**: `eval/flash_cpu_layer*.py` (424 lines) or `kernels/capture/offload/cpu_layers_*.py` (389 lines); `flash` and `codex` settle which (now).
-5. **The NIC uses the shared virtio transport** (`flash` with `codex`, now). `nic/mod.rs:133-320` uses `disk/virtio.rs`'s `map_capabilities`, `bind_queue` and `notify`, and virtio moves to `os/pci` or a module of its own.
-6. **One Program builder** (`codex`, after 1). `gpu/program.rs`'s `List` and `Append` and `program/sequence.rs` become one, shared by `flash/program.rs` and `qwen3/program.rs`.
-7. **Boot stages polled by the owner loop** (`flash`, now). `boot_stages.rs` (968 lines) becomes boot owners that the owner loop polls, `entry.rs:165-173` keeps one pass, and the stages leave `engine/`.
-8. **Dependency direction** (after 7).
-   - `codex`: image stops calling engine, server and platform; the engine asks image for a Binding, and serial output goes through one log interface. gpu stops using engine and image: `Completion`, `Op`, `Device` and `Producer` move to `os/resources` or gpu's own interface. Same for `memory/prefix/snapshot.rs:7`. The `#[path]` in `page_tables.rs:8-14` become plain submodules. `os/model` and `os/resources` are recorded in `docs/engineering.md`. `models/` uses only the root interfaces of each module.
-   - `flash`: text initialization only in the server; delete the duplicate in `platform/boot.rs:185-199` or `image/activation/mod.rs:403-405`. `server/stage.rs` uses the engine's public interface.
-9. **The Qwen3 model facts from the Image** (`codex`, after 1): `flashinfer_plan.rs:132-137`, `loss.rs:13,97,112`, `model.rs:178`, `flashinfer.rs:136,348`, `copy.rs:38`.
-10. **SHA out of the code** (quote 140; checked at 07:45).
-    - `codex`: `kernels/capture/image/entry_library.py` and `kernels/capture/recording/entry_identity.py`.
-    - `flash`: `tests/test_entry_identity.py`, `tests/test_framework.py`, `tests/test_materialize_closed_reference.py` and `tests/test_vllm_{attention_padding,copy_contract,padding}.py`.
-    - Digests inside raw data files (`bench/corpora/*`, `eval/traces/*`) are records and stay. `CONFIG_CRYPTO_SHA256` in the kernel configs is a kernel feature, not SHA work of ours.
-11. **The remaining C ABI and error codes** (`codex`, now). `registry.rs:7` calls Rust directly, and `models/src/flash`'s `i32` error codes become `Error`. `support.rs` and `host_stubs.rs` wait for the text link decision.
-12. **Names by provenance** (renames only, now).
-    - `codex`: the 20 `vllm`, `sglang` and `strata` files under `tests/` (2,793 lines) and `kernels/capture/recording/*sglang*.py`.
-    - `flash`: the two trace data files at the root of `eval/` move to `eval/traces/`; they are raw data and are only moved.
-13. **The ownership table** (coordinator): done below in "Who owns which code".
-14. **Hardware mechanisms** (new code, after 2 and B's GPU run).
+1. **One Image format and one activation body** (`codex` for `os/image`; `flash` for the boot-stage part). `body.rs`, `graph_body.rs` and `graph_loads.rs` become one body that reads the parts an Image declares, and `ImageFormat` has one kind. Precondition: the Flash graph Image's upload runs.
+2. **Boot stages as owner-polled activation Steps** (`flash` with `codex`'s activation item, now). `platform/boot_stages.rs` (1,139 lines) is polled by the owner loop, and `entry.rs:164-172` keeps one pass.
+3. **`engine/training.rs`** (428 lines and its test): give it a server Job entry and one guest run, or delete it (`flash`, now).
+4. **One CPU-layer reference capture**: `eval/strata/cpu_capture.py` (99 lines) or `kernels/capture/offload/cpu_layers_*.py` (389 lines); `flash` and `codex` settle which (now).
+5. **The NIC on the shared virtio `Queue`**: delete `nic/mod.rs:154-262` and use `pci/virtio.rs`'s `map_capabilities` and `Queue` (`flash`, now).
+6. **Delete `TensorGemm`** (`tensor_gemm.rs:120-189`) and its 0.6B shape constants (`codex`, now).
+7. **The test-only C allocation path**: `registry.rs:4-13` and the `cfg(not(feature="kernel"))` branches go; tests use the one Rust `ObjectMemory` (`flash`, now).
+8. **Two Strata baseline entries**: check whether they duplicate, and delete one if so (`flash`, now).
+9. **Dependency direction** (after 2).
+   - `codex`: the Step, Op, Device and Completion contracts move to `os/resources`, and gpu, disk and image take them from there. `memory/prefix/snapshot.rs:26` stops calling gpu. `models/` uses only root interfaces.
+   - `flash`: `platform` stops calling the server, and `server/{stage,admit,serve}.rs` use the engine's root interface.
+   - Coordinator, done: `docs/engineering.md` now records `os/resources`, `os/model` and `os/log`, and a device implements the `Device` contract of `os/resources`, so "a device module knows no Request" holds.
+10. **Rename `flash_body` by format** (`flash`, after 1).
+11. **Flash's ad hoc limits** from the Image or the budget (`flash/runtime.rs:36,93,243,246`; `flash`, B, now).
+12. **The remaining `i32` error codes** (85 in `os/`) become typed errors, starting with `image/graphs.rs`, `image/boot.rs` and `memory/state/banks.rs` (`codex`); `platform` and `nic` (`flash`).
+13. **SHA tail** (quote 140): the digest check at `bench/data.toml:122` and the `assert` in `prepare-nvfp4.py:10` (`flash`). The benchmark's data and settings stay as they are; only the digest check goes.
+14. **Hardware mechanisms** (new code, after B's GPU run).
     - `codex`: GPU faults, access counters and placement in the owner loop; `waits.rs` at Flash's rendezvous.
-    - `flash`: GPU `busy_ns` from the device clock (`gpu/execution.rs:152`); one Step checks preemption.
+    - `flash`: GPU `busy_ns` from the device clock; one Step checks preemption.
+15. **The review prompt's section names** (coordinator, done): it now points at the sections that exist.
 
-Optimization (tuning against the baselines) waits until A to E are done and the architecture items are done (quote 286: "开始优化之前必须确保架构正确, 代码干净, 清理掉不用的"). Renames and README passes ride along with real changes and do not hold it. Behaviour in time that the design states (activation as a Step while other models serve; one root submission per decode step) is architecture, not optimization. Reading timestamps that jobs already record is not a speed test (quote 265: "速度先不测试").
+Optimization (tuning against the baselines) waits until A to E and the architecture items are done (quote 286); reading recorded times and fixing time behaviour that departs from the design are allowed now.
 
 ## Code and documents in open-source form (07:50 UTC on 11-15, quote 310)
 The operator: "代吗文档都需要按照高价值开源项目整理". Code and documents are organized the way a high-value open-source project organizes them: a reader finds what the project is, its status, how to build and test it, and where each piece lives, from the root README in a few minutes; every directory says what it is; no link points at a moved or deleted file. The design, paper, story and benchmark settings stay as they are (quote 300); only how they are presented and found changes.
