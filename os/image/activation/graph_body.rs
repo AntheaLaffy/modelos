@@ -745,6 +745,12 @@ impl GraphBody {
             arena.bytes,
         ))
     }
+    /// The program class's arena object and extent, which every program
+    /// bank lives in at its plan destination. A graph Image's banks ARE its
+    /// modules, so this is what a registry maps.
+    pub fn program_arena(&self) -> Result<(ObjectId, u64)> {
+        self.arena(PROGRAM)
+    }
     /// The bank at `index`, once every Step before it drained.
     pub fn bank(&self, index: usize) -> Result<LoadedBank> {
         if index >= self.current {

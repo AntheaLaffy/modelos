@@ -709,6 +709,21 @@ impl Owner {
                     envelope::role_hex(last);
                     puts(c" move_elapsed_ns=");
                     envelope::role_hex(last.saturating_sub(first.unwrap_or(0)));
+                    // The program arena is what a registry maps: a graph
+                    // Image's banks ARE its modules, so its object and
+                    // extent are the two numbers the bind needs.
+                    match body.program_arena() {
+                        Ok((object, bytes)) => {
+                            puts(c" program_object=");
+                            envelope::role_hex(u64::from(object.slot));
+                            puts(c" program_bytes=");
+                            envelope::role_hex(bytes);
+                        }
+                        Err(code) => {
+                            puts(c" program_arena_error=");
+                            envelope::role_hex(code as u64);
+                        }
+                    }
                     puts(c"; graph_upload_pending\n");
                 }
                 Ok(false) => {}
