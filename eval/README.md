@@ -69,3 +69,8 @@ share allocator address space under the existing host limit; it changes
 neither the guest RAM budget nor the RSS accounting. A client-thread launch
 failure aborts the connected cohort barrier and retains one receipt per
 requested client, including clients that never started. No POST is retried.
+
+The existing native-placement check lets an owner-initiated capacity rebuild
+reach Ready before asking that same Instance to park. Both request cohorts and
+all raw files remain in the same guest; first-cohort files move into
+`before-park`. Reference differences and fenced width remain observations.

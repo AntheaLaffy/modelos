@@ -51,3 +51,16 @@ class Placement(unittest.TestCase):
             self.assertFalse(result['pass_']);request.assert_not_called()
             self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'kept')
             self.assertTrue(connection.closed)
+
+    def test_owner_growth_finishes_before_explicit_park_without_repeating_the_request(self):
+        with tempfile.TemporaryDirectory()as temp:
+            job=Path(temp);(job/'native-request.sse').write_bytes(b'first cohort')
+            connection=Connection([2,7,5,6,1,7,5,6,1])
+            after=dict(complete=True,status=200,pass_=True)
+            with patch.object(native_placement.http.client,'HTTPConnection',return_value=connection),patch.object(native_placement,'request',return_value=after)as request,patch.object(native_placement.time,'sleep'):
+                result=native_placement.run(SimpleNamespace(host='guest'),job,dict(target=dict(instance=3)),dict(complete=True,status=200),time.monotonic()+10)
+            self.assertTrue(result['pass_']);request.assert_called_once()
+            self.assertEqual(result['before_state']['state'],1)
+            self.assertEqual(connection.calls[:5],[('GET','/modelos/control/state/3')]*5)
+            self.assertEqual(sum(method=='POST'for method,_ in connection.calls),2)
+            self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'first cohort')

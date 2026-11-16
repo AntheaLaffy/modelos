@@ -1304,3 +1304,44 @@ Version failures; the fifth checks typed frame validation/overflow errors.
 The freestanding role target passes in 2.32 seconds. These add no guest,
 model inference, physical KV capacity or new park-cycle qualification. The
 canonical full link follows once, with actual source/working changes recorded.
+
+
+`d-kv-lifecycle-link-r1` completes the canonical archive/full link on clean
+`15774430`. It starts no guest and changes no model-request counters.
+
+D growth now uses the original lifecycle and allocator. The serving pass
+reports once-counted demand from waiting encoded wires. The Image owner reads
+already-owned Request demand from the Instance ledger, without aliasing the
+model's exclusive pool source. If more capacity is needed, the model supplies
+a bounded layout and ObjectMemory charges a larger, initially unused backing
+from actually free VRAM. NoSpace leaves the old pool and every other Object
+untouched. Success quiesces this Instance, drains its Request/output references,
+then runs the existing park/reactivation Steps with the selected capacity.
+There is one active logical pool; the reserved next backing grants no mapping
+or initialization. Handoff creates that same pool without another allocation.
+The selected capacity survives a later manual park/reactivation. This is free
+allocator budget with an Image ceiling, not a new fair-share or preemption claim.
+
+Validation is 111 scoped Rust CPU cases: nine KV reservation/backing cases,
+45 Instance cases, 56 server cases and one actual-Image enlarged-capacity case.
+The enlarged case uses a pre-reserved 32768-token backing for 128 Requests
+with 128-token prompts and 128-token budgets, completes 16384 output events,
+and observes a full 128-Request publication. Its initial template obeys the
+Image's row bound and the same automatic owner chunks subsequent prefills.
+Math, MMU and device releases remain emulated. The case passes in 10.21 s;
+repeated runs of that case are not added to the distinct count. A temporary
+compiler failure after adding the fenced-peak observation omitted that field
+from detach recovery; it was fixed before the role check or a guest. Raw
+failure and corrected logs stay. The freestanding role target passes in 2.34 s.
+Three host placement cases also pass, including an owner growth transition
+before explicit park, without repeating a logical Request. These add no guest
+or physical capacity qualification.
+
+A deferred release record retains the largest successfully committed/published
+native Step's width, rows and serial across finite ring drops. It records an
+actual fenced observation, not client concurrency, and performs no per-token
+UART flush. The following physical first-use scope uses one existing
+native-placement guest: a 128-client pressure cohort, then explicit park and
+a second 128-client cohort on the retained selected capacity. All cases,
+references, sampling and memory budgets remain original. Width, growth bytes,
+times and reference differences remain report-only.

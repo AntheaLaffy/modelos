@@ -52,3 +52,12 @@ wires and lets real owner/compiler/Memory releases admit later waves. For
 128-token prompts and 128-token budgets it completes 128 Requests / 16384
 output events, with emulated device math, release words and MMU. This proves
 backpressure and reservation reuse, not physical KV expansion or GPU B128.
+
+State geometry accepts an owner-selected physical token capacity up to the
+Image ceiling; the initial allocation remains one sequence. Enlarged KV stride,
+metadata and slot count come from the same model recipe. The actual-Image CPU
+fixture binds a pre-reserved 32768-token backing, completes 128 original-length
+Requests through chunked automatic prefill and publishes all 128 together, with
+emulated math/MMU. At Request release, a deferred fenced-peak record retains the
+largest actually published Step even if the finite per-round ring lost its
+lines. It adds no per-token UART or shape gate.

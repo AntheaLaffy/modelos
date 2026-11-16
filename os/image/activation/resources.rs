@@ -774,10 +774,9 @@ impl<'c> Resources<'c> {
     /// Select and charge growth from actual pending demand and free Memory.
     /// NoSpace leaves the initialized pool untouched; no other owner is evicted.
     /// This capability is not a mapped/initialized state or Ready Instance.
-    pub(crate) fn reserve_growth(&self,pending:u64)->Result<Option<ReservedState>>{
+    pub(crate) fn reserve_growth(&self,reserved_tokens:u64,pending:u64)->Result<Option<ReservedState>>{
         if !self.done || self.failed.is_some() || pending==0{return Ok(None);}
-        let pool=unsafe{(&*self.pool).as_ref().ok_or(Error::State)?};
-        let wanted=pool.token_stats().allocated_bytes.checked_add(pending).ok_or(Error::Capacity)?;
+        let wanted=reserved_tokens.checked_add(pending).ok_or(Error::Capacity)?;
         if wanted<=u64::from(self.kv_tokens){return Ok(None);}
         let target=wanted.max(u64::from(self.kv_tokens).saturating_mul(2)).min(u64::from(u32::MAX))as u32;
         let layout=match self.model.state_layout_for_tokens(target){
@@ -794,6 +793,8 @@ impl<'c> Resources<'c> {
     }
     /// Usable token capacity of this exact initialized backing.
     pub(crate) fn kv_tokens(&self)->u32{self.kv_tokens}
+    /// The model's token reservation granule for owner demand accounting.
+    pub(crate) fn kv_page_tokens(&self)->u32{self.kv_page_tokens}
     /// Physical rows including native slot-zero, within the Image's own limit.
     pub fn kv_slots(&self) -> u32 {
         self.kv_tokens + 1

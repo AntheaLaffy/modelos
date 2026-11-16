@@ -19,3 +19,7 @@ Run `cargo test --manifest-path models/Cargo.toml` with the canonical
 `/workspaces/core/mtp-build/cargo` target. Python input checks run through
 `./modelos test unit`. CPU command/schema tests emulate device math and fences;
 only the retained unified boot request receipts qualify actual GPU inference.
+
+Capacity growth uses the same activation factory and forward compiler. The
+model's token-capacity layout query supplies exact state and metadata extents;
+the OS reserves backing and rebuilds through its existing owner Steps.

@@ -61,3 +61,8 @@ its Image, rather than applying a fixed batch of 16. `owner_loop::pass` accepts
 caller-sized publication storage; event packing and ordering retain its full
 length. The serving owner now grows publication storage from registered Image widths.
 The actual-Image B128 CPU port remains distinct from a physical B128 run.
+
+`update_state_demand` is the root data port for the serving pass's current
+unadmitted token demand. It grants no Request or allocation. The existing Image
+owner combines it with the Instance's still-owned Request ledger, reserves
+actual free backing, and advances the original quiesce/park/reactivate lifecycle.

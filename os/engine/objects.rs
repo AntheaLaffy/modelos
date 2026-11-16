@@ -853,6 +853,16 @@ impl<E: Engine> Instance<E> {
     /// Buffered, unadmitted token demand from the current serving pass.
     /// This grants no allocation, Request, readiness or placement completion.
     pub fn pending_state_tokens(&self)->u64{self.pending_state_tokens}
+    /// Logical KV demand of still-owned Requests, rounded by the model's
+    /// reservation granule. Reading this ledger does not borrow a backend's
+    /// exclusive reservation source or claim that any bytes are unpinned.
+    pub fn reserved_state_tokens(&self,granule:u32)->Result<u64>{
+        if !granule.is_power_of_two(){return Err(Error::Invalid);}
+        self.requests.iter().flatten().try_fold(0u64,|sum,r|{
+            let demand=u64::from(r.prompt)+u64::from(r.admission.output);
+            sum.checked_add(demand.div_ceil(u64::from(granule))*u64::from(granule)).ok_or(Error::Capacity)
+        })
+    }
     /// Replace the data observation for this pass; a completed waiter is not
     /// accumulated again on each failed reservation attempt.
     pub(crate) fn set_pending_state_tokens(&mut self,tokens:u64){self.pending_state_tokens=tokens;}

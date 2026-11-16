@@ -32,12 +32,17 @@ pub struct StateLayout {
 impl StateLayout {
     /// One contiguous BF16 state layout, sized from the selected Image.
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
+        Self::for_tokens(model,model.facts().sequence)
+    }
+    /// Contiguous state geometry for the owner's capacity, bounded by the
+    /// immutable Image ceiling rather than by one Request's sequence length.
+    pub fn for_tokens(model:&Model<'_>,tokens:u32)->Result<Self>{
         let f = model.facts();
         if f.family != 0 {
             return Err(Error::Invalid);
         }
         let page_tokens = 1;
-        let requested = f.sequence.min(f.kv_slots.saturating_sub(1));
+        let requested = tokens.min(f.kv_slots.saturating_sub(1));
         let kv_tokens = requested / page_tokens * page_tokens;
         if kv_tokens == 0 {
             return Err(Error::Capacity);

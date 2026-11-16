@@ -70,7 +70,7 @@ pub fn drive_with_rejected<'a>(
         && round.work.iter().all(|w| w.position == 0)
     {
         assert!(rejected.is_empty());
-        drive_instance(binding, image, round, signal, tokens, false, 1, false);
+        drive_instance(binding, image, round, signal, tokens, false, 1, None);
         return;
     }
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
@@ -314,7 +314,7 @@ fn drive_instance<'a>(
     tokens: &[UnsafeCell<i64>],
     automatic: bool,
     output_budget: u32,
-    pressure: bool,
+    pressure: Option<bool>,
 ) {
     use modelos_core::{Admission,Instance,InstanceState,InstanceWorkspace,InstanceWorkspaceLayout,Policy,StepBudget};
     let identity = image.identity();
@@ -345,8 +345,8 @@ fn drive_instance<'a>(
         .ok()
         .unwrap();
     assert_eq!(instance.state(), InstanceState::Ready);
-    if pressure {
-        drive_waiting_cohort(&mut instance,round.work,signal,tokens,output_budget);return;
+    if let Some(expected_wait)=pressure {
+        drive_waiting_cohort(&mut instance,round.work,signal,tokens,output_budget,expected_wait);return;
     }
     if automatic && round.work.len() > 1 {
         drive_late_cohort(&mut instance, round.work, signal, tokens, output_budget);
@@ -500,7 +500,7 @@ fn drive_instance<'a>(
 
 /// Same automatic owner, with the supplied functional completion budget.
 pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],output_budget:u32) {
-    drive_instance(binding,image,round,signal,tokens,true,output_budget,false);
+    drive_instance(binding,image,round,signal,tokens,true,output_budget,None);
 }
 
 /// The real automatic owner handles a new prompt admitted while older rows
@@ -563,11 +563,11 @@ fn drive_late_cohort<'a>(
 
 
 /// Use the same native factory/Instance, with the same HTTP admission below.
-pub fn drive_automatic_pressure<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],output_budget:u32){
-    drive_instance(binding,image,round,signal,tokens,true,output_budget,true);
+pub fn drive_automatic_pressure<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],output_budget:u32,expected_wait:bool){
+    drive_instance(binding,image,round,signal,tokens,true,output_budget,Some(expected_wait));
 }
 
-fn drive_waiting_cohort<'a>(instance:&mut modelos_core::Instance<ModelGpu<'a>>,work:&[Work],signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],budget:u32){
+fn drive_waiting_cohort<'a>(instance:&mut modelos_core::Instance<ModelGpu<'a>>,work:&[Work],signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],budget:u32,expected_wait:bool){
     use modelos_core::{engine::owner_loop::{self,Candidate,Instance as OwnerInstance},server::{serve,body,stage::{Connection,Phase}}};
     // The initial compiled shape only describes the first resident wave.
     // Submit the Image's full HTTP cohort through the owner, which chooses
@@ -618,7 +618,8 @@ fn drive_waiting_cohort<'a>(instance:&mut modelos_core::Instance<ModelGpu<'a>>,w
         }
         if completed==work.len(){break;}
     }
-    assert!(waited,"the cohort must exceed actual private KV capacity");
+    assert_eq!(waited,expected_wait,"reservation pressure follows selected physical capacity");
+    if !expected_wait{assert_eq!(widest,work.len(),"the actual owner publishes the full resident cohort");}
     assert_eq!(admitted,work.len());assert_eq!(completed,work.len());
     assert_eq!(sequences,vec![budget;work.len()]);assert_eq!(inputs,original);
     assert_eq!(instance.accounting().live,0);assert!(!instance.step_in_flight());

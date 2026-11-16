@@ -69,9 +69,9 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     actual_image_budget(path,counts,sample,automatic,bridge,2);
 }
 fn actual_image_budget(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool, automatic_budget:u32) {
-    actual_image_pool(path,counts,sample,automatic,bridge,automatic_budget,false);
+    actual_image_pool(path,counts,sample,automatic,bridge,automatic_budget,false,None);
 }
-fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:bool,automatic_budget:u32,retained_pool:bool){
+fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:bool,automatic_budget:u32,retained_pool:bool,state_tokens:Option<u32>){
     let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
     let mut owner = Owner::new();
@@ -211,10 +211,21 @@ fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:b
         .map(|w| model_owner::prompt_length(*w, !sample))
         .collect();
     let output_budget = if automatic { automatic_budget } else { 1 };
-    let kv_slots = retained_pool.then(||u64::from(selected.state_layout().unwrap().kv_tokens)+1).unwrap_or_else(||
+    let kv_slots = retained_pool.then(||{
+        let target=state_tokens.unwrap_or(selected.state_layout().unwrap().kv_tokens);
+        let state=modelos_core::model::activation::Model::state_layout_for_tokens(os_model,target).unwrap();
+        assert!(state.kv_tokens<=facts.kv_slots-1);
+        u64::from(state.kv_tokens)+1
+    }).unwrap_or_else(||
         3 + prompt_lengths.iter().map(|n| u64::from(n + output_budget)).sum::<u64>());
     let tensor_bytes = (kv_slots * kv * 2 + 255) & !255;
-    let mut kv_pool = memory::state::kv::KvPool::<1024>::allocate(
+    let mut kv_pool=if state_tokens.is_some(){
+        let backing=memory::state::kv::KvBacking::reserve(&mut owner.memory,memory::Tier::Vram,
+            (tensor_bytes*2*u64::from(facts.layers)+4095)&!4095,2<<20,(kv_slots-1)as u32,1).unwrap();
+        let charge=owner.memory.stats(memory::Tier::Vram).allocated_bytes;
+        let pool=memory::state::kv::KvPool::<1024>::from_backing(&owner.memory,backing).ok().unwrap();
+        assert_eq!(owner.memory.stats(memory::Tier::Vram).allocated_bytes,charge);pool
+    }else{memory::state::kv::KvPool::<1024>::allocate(
         &mut owner.memory,
         memory::Tier::Vram,
         (tensor_bytes * 2 * u64::from(facts.layers) + 4095) & !4095,
@@ -222,7 +233,7 @@ fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:b
         (kv_slots - 1) as u32,
         1,
     )
-    .unwrap();
+    .unwrap()};
     let kv_map = owner.map_object(kv_pool.object(), 0x9800000000);
     let mut kv_scratch = Scratch {
         base: kv_map.virtual_address(),
@@ -655,6 +666,10 @@ fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:b
     let recipe = selected.execution_layout(registry).unwrap();
     let state = selected.state_layout().unwrap();
     assert_eq!(state.kv_tokens, facts.sequence.min(facts.kv_slots - 1));
+    let limit=modelos_core::model::activation::Model::state_layout_for_tokens(os_model,u32::MAX).unwrap();
+    assert_eq!(limit.kv_tokens,facts.kv_slots-1);
+    assert!(limit.kv_bytes>=state.kv_bytes && limit.metadata_bytes>=state.metadata_bytes);
+    assert!(modelos_core::model::activation::Model::state_layout_for_tokens(os_model,0).is_err());
     assert_eq!(state.kv_bytes, state.kv_stride * 2 * u64::from(facts.layers));
     assert_eq!(recipe.staging().descriptors, model.native_staging_layout(registry).unwrap().descriptors);
     assert!(recipe.frame().align() <= core::mem::align_of::<u64>());
@@ -740,7 +755,7 @@ fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:b
     };
     if automatic {
         if retained_pool{
-            model_owner::drive_automatic_pressure(binding,image,round,&signal,&token_cells,output_budget);
+            model_owner::drive_automatic_pressure(binding,image,round,&signal,&token_cells,output_budget,state_tokens.is_none());
         }else{model_owner::drive_automatic(binding,image,round,&signal,&token_cells,output_budget);}
         if bridge{unsafe{os_model.retire()};assert_eq!(os_model.facts().key,facts.key);assert!(os_model.state_layout().is_err());}
 
@@ -930,6 +945,18 @@ fn actual_image_06b_automatic_batch128_unequal_short_prompts() {
 fn actual_image_06b_http128_waits_for_the_original_kv_pool(){
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
         actual_image_pool("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
-            &[128;32],true,true,true,128,true);
+            &[128;32],true,true,true,128,true,None);
+    }).unwrap().join().unwrap();
+}
+
+
+/// Owner-selected physical capacity covers all original-length reservations.
+/// Initial template rows obey the same Image bound; actual successors are
+/// chunked by the automatic owner. Math/MMU/releases remain CPU-emulated.
+#[test]
+fn actual_image_06b_http128_uses_owner_selected_state_capacity(){
+    std::thread::Builder::new().stack_size(16<<20).spawn(||{
+        actual_image_pool("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
+            &[128;64],true,true,true,128,true,Some(128*(128+128)));
     }).unwrap().join().unwrap();
 }

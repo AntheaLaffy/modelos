@@ -26,3 +26,9 @@ Callers supply charged metadata and actual producing/reader/MMU/visibility
 fences. Memory has no device polling loop. CPU `kv_reservations` and scoped
 `memory::state` tests compile the sole OS crate under mtp-build/cargo; their
 emulated fences do not qualify physical KV or native serving integration.
+
+`kv::KvBacking` reserves original ObjectMemory bytes before growth drains the
+old pool. It has no logical users or initialization grant. `KvPool::from_backing`
+consumes that exact Object without allocating again; failed handoff or retirement
+returns the same owner. NoSpace changes neither the old pool nor other Objects.
+The Image's normal MMU/zero-copy Steps still precede a usable reservation source.

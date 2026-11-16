@@ -57,6 +57,10 @@ impl<'a> Qwen<'a> {
     pub fn state_layout(&self) -> Result<StateLayout> {
         qwen::activation::StateLayout::for_model(&self.model)
     }
+    /// Model-owned geometry for a capacity selected and charged by the owner.
+    pub fn state_layout_for_tokens(&self,tokens:u32)->Result<StateLayout>{
+        qwen::activation::StateLayout::for_tokens(&self.model,tokens)
+    }
     pub fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout> {
         qwen::activation::ExecutionLayout::for_model(&self.model, registry).map(ExecutionLayout::Qwen3)
     }
@@ -622,7 +626,10 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         self.live().map_err(|_|modelos_core::gpu::Error::Invalid)?.validate_registry(registry)
     }
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
-        let s = self.live()?.state_layout()?;
+        self.state_layout_for_tokens(self.facts.sequence)
+    }
+    fn state_layout_for_tokens(&self,tokens:u32)->Result<modelos_core::model::StateLayout>{
+        let s = self.live()?.state_layout_for_tokens(tokens)?;
         Ok(modelos_core::model::StateLayout {
             kv_tokens: s.kv_tokens,
             kv_stride: s.kv_stride,

@@ -23,3 +23,8 @@ Real inference requires the unified `modelos test boot` request.
 
 `DrainedStep` reads lifecycle status from `resources::Status`. This shared
 value carries no engine loop or scheduling policy.
+
+`Model::state_layout_for_tokens` is a layout query for owner-selected capacity.
+Models apply their Image ceiling and exact byte/stride/metadata geometry; fixed
+state models keep their original capacity. The query allocates nothing and
+publishes no readiness.

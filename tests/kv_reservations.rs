@@ -334,3 +334,49 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
     pool.retire(&mut m).ok().unwrap();
     assert_eq!(m.stats(Tier::Vram), initial);
 }
+
+
+#[test]
+fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool(){
+    use modelos_core::memory::state::kv::KvBacking;
+    let mut m=memory();
+    let mut old=KvPool::<8>::allocate(&mut m,Tier::Vram,4096,4096,64,1).unwrap();
+    let old_id=old.object();let live=old.reserve(&mut m,handle(0),7,32,32).unwrap();
+    let before=m.stats(Tier::Vram).allocated_bytes;
+    let backing=KvBacking::reserve(&mut m,Tier::Vram,8192,4096,128,1).unwrap();
+    let new_id=backing.object();assert_ne!(old_id,new_id);
+    assert_eq!(m.stats(Tier::Vram).allocated_bytes,before+8192);
+    let pressure=old.reserve(&mut m,handle(1),8,1,1).err().unwrap();assert_eq!(pressure,Error::NoSpace);
+    old.release(&mut m,live).ok().unwrap();old.retire(&mut m).ok().unwrap();
+    let charge=m.stats(Tier::Vram).allocated_bytes;
+    let mut grown=KvPool::<8>::from_backing(&m,backing).ok().unwrap();
+    assert_eq!(grown.object(),new_id);assert_eq!(grown.tokens(),128);
+    assert_eq!(m.stats(Tier::Vram).allocated_bytes,charge,"handoff does not allocate again");
+    let live=grown.reserve(&mut m,handle(0),9,64,64).unwrap();
+    grown.release(&mut m,live).ok().unwrap();grown.retire(&mut m).ok().unwrap();
+    assert_eq!(m.stats(Tier::Vram).allocated_bytes,0);
+}
+
+#[test]
+fn an_unaffordable_growth_leaves_old_pool_and_other_backing_untouched(){
+    use modelos_core::memory::{state::kv::KvBacking,Kind};
+    let mut m=memory();let other=m.allocate(Kind::Tensor,Tier::Vram,1<<19,4096).unwrap();
+    let mut pool=KvPool::<8>::allocate(&mut m,Tier::Vram,4096,4096,64,1).unwrap();
+    let before=m.stats(Tier::Vram).allocated_bytes;
+    assert!(matches!(KvBacking::reserve(&mut m,Tier::Vram,1<<20,4096,128,1),Err(Error::NoSpace)));
+    assert_eq!(m.stats(Tier::Vram).allocated_bytes,before);assert!(m.get(other).is_ok());
+    let live=pool.reserve(&mut m,handle(0),7,32,32).unwrap();pool.release(&mut m,live).ok().unwrap();
+    pool.retire(&mut m).ok().unwrap();m.free(other).unwrap();
+}
+
+#[test]
+fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim(){
+    use modelos_core::memory::state::kv::KvBacking;
+    let mut m=memory();let backing=KvBacking::reserve(&mut m,Tier::Vram,4096,4096,64,1).unwrap();
+    let id=backing.object();let pin=m.pin(id).unwrap();
+    let(error,backing)=backing.retire(&mut m).err().unwrap();assert_eq!(error,Error::Busy);assert_eq!(backing.object(),id);
+    m.try_unpin(pin).ok().unwrap();
+    let foreign=ObjectMemory::<16,32>::new(72);
+    let(error,backing)=KvPool::<8>::from_backing(&foreign,backing).err().unwrap();assert_eq!(error,Error::Stale);
+    assert_eq!(backing.object(),id);backing.retire(&mut m).ok().unwrap();
+}

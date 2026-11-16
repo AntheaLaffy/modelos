@@ -132,6 +132,7 @@ pub(crate) struct Native<'a> {
     pub(crate) device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
+    fenced_peak:(u32,u64,u64),
 }
 impl<'a> Binding<'a> {
     /// The exact completed activation Step retained with this binding.
@@ -268,6 +269,7 @@ impl<'a> Binding<'a> {
             device: self.device,
             compiler: self.compiler,
             current: None,
+            fenced_peak:(0,0,0),
         })
     }
 }
@@ -354,10 +356,10 @@ impl Compiler<'_> {
 impl<'a> Native<'a> {
     fn detach(self)->core::result::Result<Channel<'a>,(Error,Self)>{
         if !self.is_idle(){return Err((Error::State,self))}
-        let Native{queue_id,device,compiler,current}=self;
+        let Native{queue_id,device,compiler,current,fenced_peak}=self;
         match device.into_channel(){
             Ok(channel)=>{drop(compiler);Ok(channel)}
-            Err(device)=>Err((Error::Quarantined,Native{queue_id,device,compiler,current})),
+            Err(device)=>Err((Error::Quarantined,Native{queue_id,device,compiler,current,fenced_peak})),
         }
     }
 
@@ -392,7 +394,21 @@ impl<'a> Native<'a> {
         {
             return Err(Error::State);
         }
-        self.compiler.inputs.release(w)
+        self.compiler.inputs.release(w)?;
+        #[cfg(all(feature="kernel",target_os="none"))]
+        {
+            // The finite per-round ring may have dropped the widest Step.
+            // Re-emit its already-fenced observation at Request release,
+            // where the existing server flushes once. No per-token UART.
+            use modelos_core::log::{put,put_hex,ring};
+            let mut line=[0u8;224];let mut at=put(&mut line,0,b"ROLE_NATIVE_SHAPE fenced_peak key=");
+            for(name,value)in [(b"" as &[u8],self.compiler.model.facts().key),(b" serial=",self.fenced_peak.2),
+                (b" requests=",u64::from(self.fenced_peak.0)),(b" logical_rows=",self.fenced_peak.1)]{
+                at=put(&mut line,at,name);at=put_hex(&mut line,at,value);
+            }
+            at=put(&mut line,at,b"; actual_published_step\n");ring::record(&line[..at]);
+        }
+        Ok(())
     }
 
     pub(crate) fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
@@ -648,6 +664,9 @@ impl<'a> Native<'a> {
             },
             (Err(error), _) | (_, Err(error)) => Err(error),
         };
+        if publish && result.is_ok() && step.batch().len()as u32>self.fenced_peak.0{
+            self.fenced_peak=(step.batch().len()as u32,step.batch().iter().map(|w|u64::from(w.count)).sum(),step.step_id());
+        }
         self.device.clear_prepared()?;
         let current = self.current.take().unwrap();
         let mut idle = unsafe { current.into_idle() };

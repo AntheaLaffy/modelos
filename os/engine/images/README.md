@@ -29,3 +29,11 @@ The Image retirement owner retains each allocation's caller-built Unmap Step,
 including its exact completion and VA capability. GPU Space only borrows the
 unmap Device. A park acknowledgement still needs the final real retirement
 Step; moving that owner does not manufacture a completed activation.
+
+When retained wires exceed the initialized state capacity, this same owner
+queries the model layout and reserves larger backing from actually free VRAM.
+NoSpace keeps the original pool serving. A successful reservation quiesces only
+that Instance, waits for Request/output release, and uses the existing park and
+reactivation Steps to rebuild it. Buffered wire/text IDs survive. The selected
+capacity survives later park/reactivation too. This policy uses free allocator
+budget and the Image ceiling; it never evicts another owner's backing.

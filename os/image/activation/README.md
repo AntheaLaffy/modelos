@@ -47,3 +47,9 @@ VA reservation. `Space` provides the original unmap Device only for one owner
 pass. The Image routes its completion, then returns the VA and finally its
 backing; MMU uncertainty retains every original capability. GPU code constructs
 no retirement Step or Image allocation slot.
+
+For token-capacity growth, `ReservedState` holds already-charged original KV
+backing before old users drain. `Resources::new_for_tokens` consumes that same
+capability after handoff checks, then uses the normal mapping/initialization
+Steps. Failure retains the backing with its existing owner. Merely reserving
+bytes never initializes a pool or makes an Instance Ready.

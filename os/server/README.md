@@ -79,3 +79,9 @@ reports an admitted prefix; the independent HTTP-client cohorts use one row
 per POST. Server CPU cases cover refusal, release and later adoption, while
 the actual-Image fixture runs 128 original-length reservations over a smaller
 private pool with emulated math/MMU. Physical receipts qualify guest behaviour.
+
+Each retained wire also records prompt plus output reservation demand. The
+serving pass reports each waiting wire once; active Requests come from the
+Instance's separate retained ledger. Capacity growth can stop new admission
+while those old Requests and their output references drain, without reparsing
+the pending JSON or changing the original POST.

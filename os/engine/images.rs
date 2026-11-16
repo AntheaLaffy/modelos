@@ -30,7 +30,7 @@ pub struct Completed {
     growth:Option<ReservedState>,
     growing:bool,
     state_tokens:u32,
-    growth_attempt:Option<(u64,u64)>,
+    growth_attempt:Option<(u64,u64,u64)>,
     operation:Option<crate::step::PlacementRequest>,
     last:Option<crate::image::activation::retirement::Retirement>,
     next:u64,instance:u64,failed:Option<Error>,
@@ -67,11 +67,13 @@ impl Completed {
         // before stopping admission; accepted Requests continue to drain.
         if !self.growing && self.operation.is_none() && instance.state()==crate::InstanceState::Ready{
             let pending=instance.pending_state_tokens();
-            let free=crate::platform::objects::with_memory(|m|m.stats(crate::memory::Tier::Vram).free_bytes);
-            if pending!=0 && self.growth_attempt!=Some((pending,free)){
-                self.growth_attempt=Some((pending,free));
+            let stats=crate::platform::objects::with_memory(|m|m.stats(crate::memory::Tier::Vram));
+            let stamp=(pending,stats.free_bytes,stats.largest_free);
+            if pending==0{self.growth_attempt=None;}
+            if pending!=0 && self.growth_attempt!=Some(stamp){
+                self.growth_attempt=Some(stamp);
                 if let Some(resources)=self.resources.as_ref(){
-                    if let Some(growth)=resources.reserve_growth(pending)?{
+                    if let Some(growth)=resources.reserve_growth(instance.reserved_state_tokens(resources.kv_page_tokens())?,pending)?{
                         self.state_tokens=growth.tokens();self.growth=Some(growth);self.growing=true;
                         instance.quiesce()?;self.log(c"ROLE_IMAGE state_growth_reserved",space);
                     }

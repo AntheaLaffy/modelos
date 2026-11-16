@@ -463,11 +463,17 @@ fn a_full_instance_retains_the_original_body_until_a_slot_is_released() {
     assert_eq!(admit_body((19,&mut instance),41,10,&mut conn,&mut input,&mut requests,&mut words,&mut handles),Ok((0,1)));
     assert_eq!(body_range(&conn),Some(1..33),"a refused POST still owns its original body");
     assert_eq!(conn.session,41);assert_eq!(conn.arrival,9);assert_eq!(conn.instance,19);assert_eq!(instance.accounting().live,8);
+    assert_eq!(conn.state_tokens,4);
+    assert_eq!(crate::server::stage::pending_state_tokens(&[conn],19),4);
+    assert_eq!(instance.reserved_state_tokens(1),Ok(16));
+    assert_eq!(instance.reserved_state_tokens(16),Ok(128));
     instance.withdraw_admission(1,occupied[0]).unwrap();
     words.fill(0xdeadbeef);
     assert_eq!(admit_body((19,&mut instance),41,11,&mut conn,&mut input,&mut requests,&mut words,&mut handles),Ok((1,0)));
     assert_eq!(conn.phase,Phase::Stream);assert_eq!(conn.instance,19);
     assert_eq!(instance.accounting().live,8);assert_eq!(input,original);
+    assert_eq!(instance.reserved_state_tokens(1),Ok(18));
+    assert_eq!(crate::server::stage::pending_state_tokens(&[conn],19),0);
 }
 
 
