@@ -118,12 +118,15 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         let write = match (object.location.tier, destination.tier) {
             (Tier::Disk, Tier::Ram|Tier::Vram) => false,
             (Tier::Ram|Tier::Vram, Tier::Disk) => true,
-            _ => return Err(Error::Invalid),
+            // Each refusal names its own class, so a post that fails says
+            // which admission check refused it: State for the tier pair,
+            // Capacity for a zero-length object, Stale for an overflow.
+            _ => return Err(Error::State),
         };
-        if object.bytes == 0
-            || object.location.address.checked_add(object.bytes).is_none()
+        if object.bytes == 0 { return Err(Error::Capacity); }
+        if object.location.address.checked_add(object.bytes).is_none()
             || destination.address.checked_add(object.bytes).is_none()
-        { return Err(Error::Invalid); }
+        { return Err(Error::Stale); }
         if write { self.queue.validate_write(destination.address, object.bytes)?;self.queue.validate_memory(object.location,object.bytes,false)?; }
         else { self.queue.validate(object.location.address, object.bytes)?;self.queue.validate_memory(destination,object.bytes,true)?; }
         Ok(write)

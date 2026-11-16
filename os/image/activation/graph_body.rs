@@ -392,6 +392,16 @@ impl GraphBody {
         result
     }
 
+    /// Post the Step's ready nodes to its one disk, recording the refusal in
+    /// `(site, diagnostic)`.
+    ///
+    /// `post_ready` returns `Quarantined` both when the Step was already
+    /// quarantined and when the device refused the Op, so `diagnostic`
+    /// carries three facts: the class it returned (bits 0..8), the class the
+    /// DEVICE returned or 0xff when it returned none (bits 8..16), and the
+    /// Step's lifecycle state (bits 16..24). `post_ready`'s own
+    /// `Quarantined` with no device class and a pre-existing `Quarantined`
+    /// state means the Step was quarantined before this post, not by it.
     unsafe fn advance(&mut self) -> Result<bool> {
         while self.current < self.count {
             let read = &*self.reads.add(self.current);
@@ -510,19 +520,11 @@ impl GraphBody {
         if step.status() != Status::Complete {
             if weight {
                 let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
-                step.post_ready(&mut [&mut disk.device]).map_err(|e| {
-                    self.site = 26;
-                    self.diagnostic = e as u64
-                        | step.failure().map_or(0, |f| (f as u64) << 8);
-                    Error::State
-                })?;
+                post_or_refuse(step, &mut [&mut disk.device],
+                    &mut self.site, &mut self.diagnostic)?;
             } else {
-                step.post_ready(&mut [&mut self.disk]).map_err(|e| {
-                    self.site = 26;
-                    self.diagnostic = e as u64
-                        | step.failure().map_or(0, |f| (f as u64) << 8);
-                    Error::State
-                })?;
+                post_or_refuse(step, &mut [&mut self.disk],
+                    &mut self.site, &mut self.diagnostic)?;
             }
             return Ok(false);
         }
@@ -720,6 +722,34 @@ impl WeightDisk {
     }
 }
 
+/// One number per `Status` variant, so a refusal printed as `detail=` says
+/// whether the Step was already quarantined (a fresh `post_ready` refusal
+/// never carries a device class) or which lifecycle state refused it.
+fn status_code(status: Status) -> u64 {
+    match status {
+        Status::Ready => 0,
+        Status::Running => 1,
+        Status::Draining => 2,
+        Status::Complete => 3,
+        Status::Cancelled => 4,
+        Status::Failed(_) => 5,
+        Status::Quarantined => 6,
+    }
+}
+fn post_or_refuse(
+    step: &mut Step<'_, 1>,
+    devices: &mut [&mut dyn Device],
+    site: &mut u8,
+    diagnostic: &mut u64,
+) -> Result<()> {
+    step.post_ready(devices).map(|_| ()).map_err(|e| {
+        *site = 26;
+        *diagnostic = e as u64
+            | (step.failure().map_or(0xffu64, |f| f as u64) << 8)
+            | (status_code(step.status()) << 16);
+        Error::State
+    })
+}
 fn class(bank: GraphBank) -> usize {
     match bank {
         GraphBank::Program(_) => PROGRAM,
