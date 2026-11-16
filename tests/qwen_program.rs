@@ -767,6 +767,8 @@ fn actual(shape: Shape, sample: bool, automatic: bool) {
     };
     if automatic {
         model_owner::drive_automatic(binding,image,round,&signal,&token_cells);
+        if bridge{unsafe{os_model.retire()};assert_eq!(os_model.facts().key,facts.key);assert!(os_model.state_layout().is_err());}
+
     }else {
     model_owner::drive_with_rejected(
         binding,

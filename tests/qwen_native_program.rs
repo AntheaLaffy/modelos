@@ -688,6 +688,8 @@ fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
     };
     if automatic {
         model_owner::drive_automatic(binding,image,round,&signal,&token_cells);
+        if bridge{unsafe{os_model.retire()};assert_eq!(os_model.facts().key,facts.key);assert!(os_model.state_layout().is_err());}
+
         if let Some(generated_forward)=generated_forward {
         let f=unsafe{(&*generated_forward.get()).as_ref().unwrap()};
         assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,simulated_compute_units));

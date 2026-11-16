@@ -829,6 +829,10 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         self.engine.mixed=native.mixed();self.engine.native=Some(native);
         if let Err(error)=self.poll_placement(){
             let native=self.engine.native.take().unwrap();return Err((error,native.into_binding(activation_id)))
+        }
+        let bounds=self.image().bounds();
+        if let Err(error)=self.placement_weights(bounds.weights_host,bounds.weights_device){
+            let native=self.engine.native.take().unwrap();return Err((error,native.into_binding(activation_id)))
         }Ok(())
     }
 
