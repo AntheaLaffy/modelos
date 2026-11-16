@@ -11,7 +11,7 @@ use modelos_core::{gpu::{
 use crate::{qwen3::{
         self,
         native::model,
-        program::{Compiled, Product},
+        program::{Compiled, Idle, Product},
     }};
 use core::cell::UnsafeCell;
 use modelos_core::model::ProgramInfo;
@@ -120,7 +120,7 @@ pub struct Binding<'a> {
 struct Compiler<'a> {
     model: &'a qwen3::Model<'a>,
     registry: Registry<'a>,
-    storage: Option<Storage<'a>>,
+    idle: Option<Idle<'a, 'a>>,
     mappings: &'a [&'a Mapping],
     readback: Readback<'a>,
     queued: Option<Round<'a>>,
@@ -247,7 +247,7 @@ impl<'a> Binding<'a> {
             compiler: Compiler {
                 model,
                 registry,
-                storage: Some(storage),
+                idle: Some(Idle::new(storage)),
                 mappings,
                 readback,
                 queued: None,
@@ -289,7 +289,7 @@ impl Compiler<'_> {
                 return Err(Error::Invalid);
             }
         }
-        let storage = c.storage.as_ref().ok_or(Error::State)?;
+        let storage = &c.idle.as_ref().ok_or(Error::State)?.storage;
         for private in [
             storage.descriptors,
             storage.push,
@@ -464,8 +464,10 @@ impl<'a> Native<'a> {
                 at = put(&mut line, at, b" kernels=");
                 at = put_hex(&mut line, at, info.kernels as u64);
             }
-            if serial <= 2 {
+            if serial <= 3 {
                 if let Some(p) = &self.current {
+                    at = put(&mut line, at, b" reused=");
+                    at = put_hex(&mut line, at, u64::from(p.encoding_reused()));
                     at = put(&mut line, at, b" roots=");
                     at = put_hex(&mut line, at, p.root_count() as u64);
                     at = put(&mut line, at, b" copies=");
@@ -525,14 +527,11 @@ impl<'a> Native<'a> {
         let plan = round.plan;
         let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, plan.inputs.pool()) }?;
         let config = plan.inputs.prepare(&self.compiler, plan.forward, batch, assignments)?;
-        let storage = self.compiler.storage.take().ok_or(Error::State)?;
+        let idle = self.compiler.idle.take().ok_or(Error::State)?;
         let c = &self.compiler;
         let forward = model::Forward { config, layers: plan.forward.layers };
-        let compiled = if plan.sample {
-            c.model.compile_native(&forward, plan.last_rows, c.registry, storage, key, batch, c.mappings)
-        } else {
-            c.model.compile_native_forward(&forward, plan.last_rows, c.registry, storage, key, batch, c.mappings)
-        }.map_err(|_| Error::Invalid)?;
+        let compiled = c.model.prepare_native(&forward, plan.last_rows, c.registry,
+            idle, key, batch, c.mappings, plan.sample).map_err(|_| Error::Invalid)?;
         if let Product::Tokens(address) = compiled.product() {
             // Device result must be this retained coherent output, before post.
             let first = address
@@ -571,7 +570,7 @@ impl<'a> Native<'a> {
                 unsafe { a.reservation().abort_after_fence(serial) }.expect("no Op was posted");
             }
             let compiled = self.current.take().unwrap();
-            self.compiler.storage = Some(unsafe { compiled.into_storage() });
+            self.compiler.idle = Some(unsafe { compiled.into_idle() });
             return Err(error);
         }
         Ok(modelos_core::step::Node {
@@ -639,9 +638,9 @@ impl<'a> Native<'a> {
         };
         self.device.clear_prepared()?;
         let current = self.current.take().unwrap();
-        let mut storage = unsafe { current.into_storage() };
-        storage.initialize_context = false;
-        self.compiler.storage = Some(storage);
+        let mut idle = unsafe { current.into_idle() };
+        idle.storage.initialize_context = false;
+        self.compiler.idle = Some(idle);
         unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
@@ -686,6 +685,7 @@ impl<'a> Native<'a> {
             kernels: p.kernel_count(),
             roots: p.root_count(),
             copies: p.copy_count(),
+            encoding_reused: p.encoding_reused(),
         })
     }
     pub(crate) fn descriptors(&self) -> Option<&[u8]> {

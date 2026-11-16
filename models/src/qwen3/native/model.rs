@@ -392,7 +392,7 @@ impl Lora<'_> {
     }
 }
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForwardConfig {
     pub rows: u32,
     pub outputs: u32,

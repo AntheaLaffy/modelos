@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original SGLang Qwen calls and copies, one prepared channel Program.
 //! Engine still owns placement, upload, readback, cancellation and Commit.
-use super::{native, overlap, Compiled, Model, Product, Registry, Result, Storage};
+use super::{native, overlap, Compiled, Encoding, Idle, Model, Product, Registry, Result, Storage};
 use modelos_core::{gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::Sequence},Work};
 
 fn range<'a>(maps: &[&'a Mapping], address: u64, bytes: u64) -> Result<MappedRange<'a>> {
@@ -58,18 +58,41 @@ impl<'image> Model<'image> {
             plan, last_rows, registry, storage, key, batch, operands, false,
         )
     }
+    // Retaining an encoding never retains earlier Work or bypasses current
+    // Work/geometry/weight validation. Registry/Mapping identities are the
+    // same immutable owners as the successfully compiled recipe.
     #[allow(clippy::too_many_arguments)]
-    fn compile_native_mode<'a>(
+    pub(crate) fn prepare_native<'a>(
         &'a self,
         plan: &native::model::Forward<'_>,
         last_rows: &[u32],
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        idle: Idle<'a, 'image>,
         key: Key,
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
         sample: bool,
     ) -> Result<Compiled<'a, 'image>> {
+        let Idle { storage, encoding } = idle;
+        if let Some(encoding) = encoding.filter(|e|
+            sample && e.signature.as_ref() == Some(&plan.config)
+                && core::ptr::eq(e._model, self)
+                && core::ptr::eq(e.registry.entries, registry.entries)
+                && core::ptr::eq(e.registry.functions, registry.functions)
+                && core::ptr::eq(e.operands, operands))
+        {
+            self.validate_native_plan(plan, last_rows, batch)?;
+            storage.validate()?;
+            return Ok(Compiled { encoding, storage, key, batch, reused: true });
+        }
+        self.compile_native_mode(plan, last_rows, registry, storage, key, batch, operands, sample)
+    }
+    fn validate_native_plan(
+        &self,
+        plan: &native::model::Forward<'_>,
+        last_rows: &[u32],
+        batch: &[Work],
+    ) -> Result<()> {
         let facts = self.facts();
         let f = &plan.config;
         if facts.family != 0 {
@@ -168,6 +191,22 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
+        Ok(())
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn compile_native_mode<'a>(
+        &'a self,
+        plan: &native::model::Forward<'_>,
+        last_rows: &[u32],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        sample: bool,
+    ) -> Result<Compiled<'a, 'image>> {
+        self.validate_native_plan(plan, last_rows, batch)?;
+        let f = &plan.config;
         self.validate_registry(registry)?;
         storage.validate()?;
         let descriptors = storage.descriptors;
@@ -244,24 +283,29 @@ impl<'image> Model<'image> {
             plan.build_hidden(last_rows, &mut sink)?;
         }
         let done = sequence.finish()?;
+        // A separate immutable CPU source is essential: hardware may write
+        // its destination QMD. Every reuse still restores that destination by
+        // the original CE prefix, so no device-immutability premise is needed.
+        let signature = (sample && f.phase == 1 && !storage.initialize_context
+            && storage.descriptor_source.is_some()).then_some(*f);
         Ok(Compiled {
-            _model: self,
-            registry,
+            encoding: Encoding {
+                _model: self,
+                registry,
+                signature,
+                root: done.first_root,
+                used: done.bytes,
+                words: done.words,
+                kernels: done.kernels,
+                product: if sample { Product::Tokens(f.tokens) } else { Product::Hidden(f.hidden) },
+                operands,
+                roots: done.roots,
+                copies: done.copies,
+            },
             storage,
             key,
-            root: done.first_root,
-            used: done.bytes,
-            words: done.words,
-            kernels: done.kernels,
-            product: if sample {
-                Product::Tokens(f.tokens)
-            } else {
-                Product::Hidden(f.hidden)
-            },
             batch,
-            operands,
-            roots: done.roots,
-            copies: done.copies,
+            reused: false,
         })
     }
 }

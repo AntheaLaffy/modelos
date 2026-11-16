@@ -206,6 +206,9 @@ pub fn drive_with_rejected<'a>(
         );
         let info = gpu.current_program().unwrap();
         assert_eq!(info.kernels, kernels);
+        assert_eq!(info.encoding_reused,
+            round.phase == modelos_core::Phase::Decode && sampled && pass == 2,
+            "only a drained, matching decode with a separate CPU source may reuse encoding");
         assert_eq!(info.key.program, key.layout);
         assert!(info.key.bindings > previous);
         previous = info.key.bindings;

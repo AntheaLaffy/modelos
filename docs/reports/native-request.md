@@ -713,3 +713,31 @@ original kernel pointer ABI consume all arrays; no Image or reference changes.
 Five metadata cases (including growing contexts) and eight actual Image owner
 cases pass. Counter assertions now cover the dedicated4096-byte zero region,
 rather than assuming everything after it is zero. Physical first use is pending.
+
+
+Drained decode encoding reuse (CPU boundary)
+
+The existing compiler now keeps its last eligible encoding beside the same
+command storage. Direct complete config equality and the original Model,
+Registry and Mapping identities select reuse; a different phase/shape drops
+it. The shared validator still checks current Work, row order, geometry and
+model tensor addresses. Fresh causal payload, KV assignments/writers, Step
+key and immutable Work are prepared every round. No prior Work or Version is
+held in the encoding. Only whole-Step drainage and cleared device preparation
+return an encoding to idle; uncertain ownership cannot do so.
+
+Reuse skips kernel selection/CB0/QMD reconstruction, but preserves the same
+CE upload on every submission. Only separate CPU-source bindings qualify:
+the device can mutate its VRAM QMD, and the original source restores it.
+No hardware descriptor-immutability claim or second cache/allocator follows.
+The existing ProgramInfo and first three deferred round lines report reuse;
+there is no new runtime entry or observer loop.
+
+Eight actual Image compiler/owner cases pass8.92s, including one matching
+decode reuse after cancellation and malformed-output drainage, with fresh
+tickets and canonical KV checks. Forty-one parameter and five metadata cases
+pass,137 Engine cases pass, and the role target check passes2.22s. Arithmetic
+and fences in those CPU fixtures are emulated. Physical first use of stable
+metadata plus reuse is pending; the earlier resident-root jobs do not qualify
+this changed compiler. Causal inputs remain coherent RAM and descriptor
+upload/final readback still occur each Step.

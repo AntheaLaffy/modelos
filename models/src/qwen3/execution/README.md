@@ -1,24 +1,26 @@
 # Qwen3 execution adapter
 
-`Binding::after_activation` admits the selected Image's original code/tensors,
-fenced mappings, charged commands, coherent output, private prompts/KV and
-the real Channel. Its runtime is retained in the same Image-owned frame.
+`Binding::after_activation` binds the Image's fenced code/tensors, charged
+commands, coherent output, prompts/KV and actual Channel. `RuntimeSlot`
+implements the OS model port in the existing charged Image frame.
 
-`RuntimeSlot` implements the OS model runtime port. `NativeRounds` serializes
-live immutable Work, consumed-input Version and actual KV assignments for
-both 0.6B and 8B. One forward/compiler serves explicit and automatic rounds.
-NativeAcceptance retains a separate VRAM command Object and its coherent
-source in the same Memory/Space owner. The Program's CAB5 prefix copies the
-used CB0/QMD bytes and acquires its device release before compute; there is
-one host submission and the original final fence. The dedicated sampler counters are prepared before compute; contiguous
-final rows are head-input views. Decode therefore uses one dependent compute
-root, retaining gathers for strided prefill selections. Preparation still rebuilds
-the plan each round; this is not a persistent-plan or timing qualification.
-The existing Step/GpuDevice posts; whole-Step drainage precedes canonical
-Commit and readback. Cancellation drains without publishing state.
+`NativeRounds` prepares fresh Work/causal metadata and KV assignments for both
+Images. One compiler builds the forward from original operator factories.
+Its last drained decode encoding stays beside the same storage; exact config
+and resource identities permit reuse. It retains no old Work or Version.
+Changing shape/phase discards the encoding. Each Step validates current Work,
+owns its KV writers and drains before canonical Commit/readback; cancellation
+aborts publication. There is no second scheduler or execution loop.
 
-Dependencies are the OS Image, GPU/Program, Memory and Step interfaces. No
-allocator, transport or second execution loop lives here. Run the two Image
-factory cases in `qwen_native_program` through `models/Cargo.toml` and the
-canonical Cargo target; these CPU fixtures emulate arithmetic/releases.
-Actual guest evidence and comparison numbers are in `docs/reports/native-request.md`.
+NativeAcceptance charges VRAM descriptors and a separate coherent CPU source
+through Memory/Space. One CAB5 prefix and device acquire restore descriptors
+before the dependent compute root; GPU descriptor immutability is not assumed.
+Dedicated sampler preparation precedes compute. Contiguous final rows are
+head-input views; strided prefill retains its original gather. Causal inputs
+remain coherent RAM, and descriptors are still transferred each Step.
+
+Dependencies are the OS Image, GPU/Program, Memory and Step traits. Run
+`qwen3`, `qwen_metadata` and `qwen_native_program` via `models/Cargo.toml` in
+the canonical Cargo target. CPU fixtures emulate math/MMU/releases. Actual
+guest receipts and reference observations are in
+`docs/reports/native-request.md`; CPU checks supply no timing qualification.

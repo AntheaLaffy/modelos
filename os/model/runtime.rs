@@ -78,6 +78,9 @@ pub struct ProgramInfo {
     pub kernels: u32,
     pub roots: u32,
     pub copies: u32,
+    /// The same compiler retained an unchanged, actually drained encoding.
+    /// Work/input publication and the device's final fence are still fresh.
+    pub encoding_reused: bool,
 }
 
 /// Model-owned compiler state over the existing GPU device. Every method is

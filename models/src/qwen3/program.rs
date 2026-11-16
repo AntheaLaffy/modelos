@@ -27,44 +27,69 @@ pub enum Product {
 /// Retains the admitted Image, all code/template entries and staging borrows.
 /// It describes a complete Program, not a chain of per-layer host submissions.
 pub struct Compiled<'a, 'image> {
-    _model: &'a Model<'image>,
-    registry: Registry<'a>,
+    encoding: Encoding<'a, 'image>,
     storage: Storage<'a>,
     key: Key,
+    batch: &'a [Work],
+    reused: bool,
+}
+// The encoded command shape contains no Work, Version, KV assignment or
+// borrowed mutable Forward/last-row record. It is never an executable Step.
+struct Encoding<'a, 'image> {
+    _model: &'a Model<'image>,
+    registry: Registry<'a>,
+    signature: Option<native::model::ForwardConfig>,
     root: u64,
     used: usize,
     words: usize,
     kernels: u32,
     product: Product,
-    batch: &'a [Work],
     operands: &'a [&'a Mapping],
     roots: u32,
     copies: u32,
+}
+/// The same compiler's drained source/command storage and its optional last
+/// decode encoding. They move together, so an encoding cannot acquire another
+/// arena or retain an old Work. Only private owner code may unpack this value.
+pub(crate) struct Idle<'a, 'image> {
+    pub(crate) storage: Storage<'a>,
+    encoding: Option<Encoding<'a, 'image>>,
+}
+impl<'a, 'image> Idle<'a, 'image> {
+    pub(crate) fn new(storage: Storage<'a>) -> Self {
+        Self { storage, encoding: None }
+    }
 }
 impl<'a, 'image> Compiled<'a, 'image> {
     /// # Safety
     /// Every accepted reader is fenced, the owning Step drained and the
     /// Device's prepared Submission cleared. Only then may staging be reused.
-    pub(crate) unsafe fn into_storage(self) -> Storage<'a> {
-        self.storage
+    pub(crate) unsafe fn into_idle(self) -> Idle<'a, 'image> {
+        Idle {
+            storage: self.storage,
+            encoding: if self.encoding.signature.is_some() { Some(self.encoding) } else { None },
+        }
     }
+    /// Whether this round reuses its same compiler's drained decode encoding.
+    /// The original descriptor upload and final completion still run.
+    pub fn encoding_reused(&self) -> bool { self.reused }
     pub fn root(&self) -> u64 {
-        self.root
+        self.encoding.root
     }
     pub fn kernel_count(&self) -> u32 {
-        self.kernels
+        self.encoding.kernels
     }
     pub fn product(&self) -> Product {
-        self.product
+        self.encoding.product
     }
     pub fn root_count(&self) -> u32 {
-        self.roots
+        self.encoding.roots
     }
     pub fn copy_count(&self) -> u32 {
-        self.copies
+        self.encoding.copies
     }
     pub fn tokens_address(&self) -> Option<u64> {
-        if let Product::Tokens(address) = self.product {
+        if let Product::Tokens(address) = self.encoding.product {
             Some(address)
         } else {
             None
@@ -73,13 +98,13 @@ impl<'a, 'image> Compiled<'a, 'image> {
     /// Used descriptor bytes transferred from the retained CPU source by this
     /// same Program; zero when descriptors already have coherent CPU aliases.
     pub fn descriptor_upload_bytes(&self) -> usize {
-        if self.storage.descriptor_source.is_some() { self.used } else { 0 }
+        if self.storage.descriptor_source.is_some() { self.encoding.used } else { 0 }
     }
     pub fn descriptor_bytes(&self) -> &[u8] {
-        &self.storage.descriptor_bytes[..self.used]
+        &self.storage.descriptor_bytes[..self.encoding.used]
     }
     pub fn push_words(&self) -> &[u32] {
-        &self.storage.push_words[..self.words]
+        &self.storage.push_words[..self.encoding.words]
     }
     pub(crate) fn work(&self) -> &[Work] {
         self.batch
@@ -141,9 +166,9 @@ impl<'a, 'image> Compiled<'a, 'image> {
         ]
         .into_iter()
         .chain(self.storage.descriptor_source.map(|source| source.mapping()))
-        .chain(self.registry.entries.iter().map(|entry| entry.code()))
-        .chain(self.registry.functions.iter().map(|function| function.code()))
-        .chain(self.operands.iter().copied())
+        .chain(self.encoding.registry.entries.iter().map(|entry| entry.code()))
+        .chain(self.encoding.registry.functions.iter().map(|function| function.code()))
+        .chain(self.encoding.operands.iter().copied())
         {
             if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                 return Err(modelos_core::Error::Invalid);
@@ -152,7 +177,7 @@ impl<'a, 'image> Compiled<'a, 'image> {
         Submission::new(
             self.key,
             self.storage.push.address(),
-            self.words as u32,
+            self.encoding.words as u32,
             self.storage.signal_cpu,
             self.storage.value,
             mappings,
