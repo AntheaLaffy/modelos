@@ -684,6 +684,15 @@ impl Owner {
                     envelope::role_hex(body.zero_loads() as u64);
                     puts(c" weight_loads=");
                     envelope::role_hex(body.weight_loads() as u64);
+                    // The transfer's own interval: bytes over seconds as
+                    // numbers, nothing gated on them (quote 157).
+                    let (first, last) = body.transfer();
+                    puts(c" first_move_ns=");
+                    envelope::role_hex(first.unwrap_or(0));
+                    puts(c" last_move_ns=");
+                    envelope::role_hex(last);
+                    puts(c" move_elapsed_ns=");
+                    envelope::role_hex(last.saturating_sub(first.unwrap_or(0)));
                     puts(c"; graph_upload_pending\n");
                 }
                 Ok(false) => {}

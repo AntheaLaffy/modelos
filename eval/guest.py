@@ -26,6 +26,32 @@ from eval.memory import Admission, QEMU_OVERHEAD_MIB, payload_memory_mib
 from eval.process import GuestFaultWatch
 
 HOST_CPUS = set(range(20, 24))
+# Every model and cache disk runs uncached on io_uring, with its virtqueues
+# spread over this many iothreads: one thread per queue keeps a 4-queue
+# device's completions off a single thread's CPU, which is what a load at the
+# PCIe 5.0 x4 line needs (operator 325/327).
+IO_THREADS = 4
+
+
+def io_threads(count, prefix):
+    """`-object iothread` pairs for `count` threads named `<prefix>0..`."""
+    return [item for index in range(count)
+            for item in ("-object", f"iothread,id={prefix}{index}")]
+
+
+def disk_device(driver, drive, prefix, threads, queues, **extra):
+    """A virtio-blk device whose `queues` virtqueues are spread over
+    `threads` iothreads.
+
+    The mapping is a JSON array property, so the device is given in QEMU's
+    full-JSON form: the flat `key=value,key=value` syntax splits on the
+    commas inside it and cannot carry an array.
+    """
+    import json as _json
+    mapping = [{"iothread": f"{prefix}{index}"}
+               for index in range(min(threads, queues))]
+    return _json.dumps({"driver": driver, "drive": drive, "num-queues": queues,
+                        "queue-size": 1024, "iothread-vq-mapping": mapping, **extra})
 PROFILES = {"small": 8, "offload": 20, "cpu-only": 8}
 DEVICES = ("0000:02:00.0", "0000:02:00.1")
 DEFAULT_DISK = paths["default_disk"]
@@ -207,7 +233,7 @@ def normalize(command):
             disk = Path(fields["file"])
             continue
         if key == "-device" and value.startswith(
-            ("vfio-pci,", "virtio-net-pci,", "virtio-blk-pci,")
+            ("vfio-pci,", "virtio-net-pci,", "virtio-blk-pci,", '{"driver": "virtio-blk-pci"', '{"driver":"virtio-blk-pci"')
         ):
             continue
         if key not in (
@@ -548,12 +574,11 @@ class Guest:
                 f"tap,id=eval-net,ifname={self.tap},script=no,downscript=no,vhost=on",
                 "-device",
                 "virtio-net-pci,netdev=eval-net",
-                "-object",
-                "iothread,id=eval-disk-io",
+                *io_threads(IO_THREADS, "eval-disk"),
                 "-drive",
                 f"if=none,id=eval-disk,format=raw,cache=none,aio=io_uring,readonly=on,file={self.disk}",
                 "-device",
-                "virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024",
+                disk_device("virtio-blk-pci", "eval-disk", "eval-disk", IO_THREADS, 4),
                 "-drive",
                 f"if=pflash,format=raw,unit=0,file={FIRMWARE}/OVMF_CODE_4M.fd,readonly=on",
                 "-drive",
@@ -561,14 +586,17 @@ class Guest:
                 *self.payload,
             ]
             if self.disk is None:
-                start = self.command.index("iothread,id=eval-disk-io") - 1
-                end = self.command.index("-drive", start + 6)
+                start = self.command.index("iothread,id=eval-disk0") - 1
+                end = self.command.index(
+                    disk_device("virtio-blk-pci", "eval-disk", "eval-disk", IO_THREADS, 4))
                 del self.command[start:end]
             if self.nvme and self.disk:
                 i = self.command.index(
-                    "virtio-blk-pci,drive=eval-disk,iothread=eval-disk-io,num-queues=4,queue-size=1024"
+                    disk_device("virtio-blk-pci", "eval-disk", "eval-disk", IO_THREADS, 4)
                 )
-                self.command[i] = "nvme,drive=eval-disk,serial=modelos-image,bootindex=1"
+                # NVMe has no per-queue iothread mapping in this QEMU; the
+                # metadata disk is read once per boot, not the model path.
+                self.command[i] = "nvme,drive=eval-disk,iothread=eval-disk0,serial=modelos-image,bootindex=1"
             if self.firmware_disk:
                 self.record.update(boot="UEFI NVMe ESP", firmware_disk=str(self.firmware_disk))
             if not self.cpu_only:
@@ -578,16 +606,19 @@ class Guest:
             # a checkpoint volume cannot move the captured GPU PCI address.
             for index,disk in enumerate(self.data_disks):
                 identifier="eval-data-"+str(index)
-                self.command += ["-object","iothread,id="+identifier+"-io",
+                self.command += [*io_threads(IO_THREADS, identifier),
                     "-drive",f"if=none,id={identifier},format=raw,cache=none,aio=io_uring,readonly=on,file={disk}",
-                    "-device",f"virtio-blk-pci,drive={identifier},iothread={identifier}-io,num-queues=4,queue-size=1024"]
+                    "-device",disk_device("virtio-blk-pci", identifier, identifier, IO_THREADS, 4)]
             # A writable disk is exported without `readonly=on` and with a cache mode, so the guest can
             # write it; it is a copy (see `local_timing_copy`), so the input inode is never touched.
             for index,disk in enumerate(self.writable_disks):
                 identifier="eval-cache-"+str(index)
-                self.command += ["-object","iothread,id="+identifier+"-io",
-                    "-drive",f"if=none,id={identifier},format=raw,cache=writeback,aio=io_uring,file={disk}",
-                    "-device",f"virtio-blk-pci,drive={identifier},iothread={identifier}-io,num-queues=4,queue-size=1024"]
+                # Cache media is uncached like the models: the host page
+                # cache would otherwise absorb a store and the device would
+                # not see the line the operator asked it to be measured at.
+                self.command += [*io_threads(IO_THREADS, identifier),
+                    "-drive",f"if=none,id={identifier},format=raw,cache=none,aio=io_uring,file={disk}",
+                    "-device",disk_device("virtio-blk-pci", identifier, identifier, IO_THREADS, 4)]
             # Preserve the captured GPU BDF. An extra metadata adapter must
             # follow the frozen VFIO devices rather than consume their slot.
             if self.firmware_disk and self.firmware_disk != self.disk:

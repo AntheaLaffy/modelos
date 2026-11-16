@@ -96,6 +96,10 @@ pub struct GraphBody {
     diagnostic: u64,
     done: bool,
     started: u64,
+    /// The first and last time a load was seen in flight: the raw evidence
+    /// a GB/s figure is computed from, not a claim.
+    first_move: Option<u64>,
+    last_move: u64,
 }
 
 /// Bytes reserved in front of every arena, so a load whose source offset is
@@ -144,6 +148,8 @@ impl GraphBody {
             diagnostic: 0,
             done: false,
             started: now,
+            first_move: None,
+            last_move: 0,
         };
         match body.prepare(&parts.directory) {
             Ok(()) => Ok(body),
@@ -397,6 +403,12 @@ impl GraphBody {
             }
             return Err(Error::Quarantined);
         }
+        if self.step.is_some() && self.first_move.is_none() {
+            self.first_move = Some(now);
+        }
+        if self.step.is_some() {
+            self.last_move = self.last_move.max(now);
+        }
         let result = unsafe { self.advance() };
         if let Err(e) = result {
             self.failed = Some(e);
@@ -623,6 +635,12 @@ impl GraphBody {
     /// are there and this body left them for their own device.
     pub fn weight_loads(&self) -> u32 {
         self.weight
+    }
+    /// When this activation's first load was seen in flight and when the
+    /// last was, for the boot's own record: bytes over seconds, and nothing
+    /// gated on it.
+    pub fn transfer(&self) -> (Option<u64>, u64) {
+        (self.first_move, self.last_move)
     }
     pub fn site(&self) -> u8 {
         self.site
