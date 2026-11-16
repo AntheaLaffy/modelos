@@ -10,7 +10,7 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
-## After the move to the local NVMe (15:50 UTC on 11-16)
+## After the move to the local NVMe (15:42 UTC on 11-16)
 - **Disk: met in the guest.** Every model, the Flash pack, the system image and the cache disks are on `/local-nvme`, one copy each.
   - The guest reads the 0.6B Image at 8.70 to 8.76 GB/s and the 8B Image (16.57 GB) at 8.90 to 8.94 GB/s, in 1.86 s. That is 94 to 96% of the host's 9.3 GB/s (`timing-06b-r5`, `nvme-overlap-*-r3`, guest `ROLE_NATIVE_BODY disk_io_complete`).
   - The whole 8B activation, upload and code included, is 3.4 s.
