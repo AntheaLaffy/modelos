@@ -1054,3 +1054,9 @@ and the empty-registry owner-pass case pass; the actual freestanding role
 target passes in 2.29 s. These checks qualify the serving mechanism, not a new
 guest, B16 execution or numerical agreement. No math, reference, Image data,
 original case, memory budget or benchmark setting changes.
+
+Because r2 exposed input ownership corruption, its comparisons are against
+the original sent prompts; exact server-consumed JSON is not retained there.
+They cannot isolate a batching arithmetic effect. The 13 completed streams
+and fenced shapes are real protocol/device observations, while input-faithful
+cohort execution awaits the serving correction's physical use.
