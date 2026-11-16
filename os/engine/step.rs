@@ -220,6 +220,12 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             Status::Ready
         }
     }
+    /// The device error that failed this Step, if any. `post_ready` reports
+    /// only that the Step is now quarantined; its caller needs the class the
+    /// device actually returned to localize a fault.
+    pub fn failure(&self) -> Option<Error> {
+        self.failure
+    }
     /// Accept no further Ops and post nothing new. Ops already in flight still
     /// complete and must be polled until `is_drained`.
     pub fn cancel(&mut self) {

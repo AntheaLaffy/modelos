@@ -512,13 +512,15 @@ impl GraphBody {
                 let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
                 step.post_ready(&mut [&mut disk.device]).map_err(|e| {
                     self.site = 26;
-                    self.diagnostic = e as u64;
+                    self.diagnostic = e as u64
+                        | step.failure().map_or(0, |f| (f as u64) << 8);
                     Error::State
                 })?;
             } else {
                 step.post_ready(&mut [&mut self.disk]).map_err(|e| {
                     self.site = 26;
-                    self.diagnostic = e as u64;
+                    self.diagnostic = e as u64
+                        | step.failure().map_or(0, |f| (f as u64) << 8);
                     Error::State
                 })?;
             }
