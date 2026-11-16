@@ -945,3 +945,33 @@ allocator adapter; that failed log is retained rather than counted as a pass.
 After that adapter names the in-place operation separately, the actual
 `x86_64-unknown-none` role check passes in 2.26 s. This remains a compile
 check of the corrected shared WIP, not its next physical boot.
+
+
+`activation-discovery-function-r2` completes the original 128-token 8B request
+on `82ad2563` plus the retained heap/text-allocator WIP. It is not a clean
+artifact. Output remains 14/128 with shared prefix 11 and the same first
+66051/74300 difference. One start, control HTTP 200 and completion whole-job
+pass are added: cumulative 56 starts, 52 control HTTP 200, 32 completion passes,
+18 exact 0.6B executions and eleven completed 8B requests (one exact, ten
+nonexact). The earlier heap exception does not recur. RSS peaks at
+34,473,361,408 bytes under the unchanged watchdog; no cgroup limit is claimed.
+All four actual model-source functions bind their four negotiated queues.
+
+The retained device-clock records now include prefill (15,249,440 ns) and the
+first decode (10,676,192 ns). No later decode distribution survives serial
+teardown. The 129 SSE events include the terminal event; their median interval
+is 11,112,888.5 ns and maximum is 236,888,809 ns at interval 4. Nine QMP samples
+fall in that maximum: one in boot logging, eight in `memset` called by
+`GraphBody::prepare` (same-artifact return `0xffffffff8105f422`). No full PCI
+walk is sampled there. The disk discovery change has run through the later
+controllers; bulk Graph initialization still blocks serving and remains open.
+A sample's absence cannot prove a zero cost, and this is not a frozen timing run.
+
+The cold tokenizer record gives 282,797,178 ns for 11,422,654 bytes, 1,552,694
+allocations and 1,248,294 releases, with 503,316,480 backing bytes retained.
+The two later shared-codec binds take 1,388,731 and 1,332,024 ns. These actual
+guest records replace no benchmark setting or baseline number. Body windows
+are 8.583 GB/s for 0.6B and 8.877 GB/s for 8B, beside host 9.3 and rated
+14.5 GB/s. Raw request, comparison, memory, owner stacks, actual symbol
+resolutions and allocator census remain in `activation-discovery-8b-r2` and
+its lane evidence directory. No healthy 0.6B request was repeated.
