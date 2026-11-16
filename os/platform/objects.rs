@@ -127,9 +127,21 @@ pub unsafe fn ram_cpu_address(id: ObjectId, need: u64) -> *mut u8 {
     if physical == 0 {
         return core::ptr::null_mut();
     }
-    crate::platform::entry::zero_page::DIRECT
+    map_base()
         .checked_add(physical)
         .map_or(core::ptr::null_mut(), |address| address as *mut u8)
+}
+
+/// The base the CPU alias adds to a physical address. In the guest it is the
+/// one direct map; a host test's ranges are its own host allocations, so
+/// there the physical address IS the CPU address and the base is zero.
+#[cfg(all(feature="kernel",not(test)))]
+const fn map_base() -> u64 {
+    crate::platform::entry::zero_page::DIRECT
+}
+#[cfg(any(not(feature="kernel"),test))]
+const fn map_base() -> u64 {
+    0
 }
 
 /// Release one object's extent.
@@ -294,9 +306,11 @@ mod tests {
             let second = ram_alloc(0, 256, 64).expect("a tensor fits");
             let at = ram_address(first, 4096);
             assert!(!at.is_null());
+            // The alias is the physical address plus this build's map base:
+            // the guest's direct map, or zero in a host test.
             assert_eq!(
                 ram_cpu_address(first, 4096) as u64,
-                crate::platform::entry::zero_page::DIRECT + at as u64
+                map_base() + at as u64
             );
             assert!(ram_cpu_address(second, 4096).is_null());
             // An object of 256 bytes is not a 4096-byte one: the address

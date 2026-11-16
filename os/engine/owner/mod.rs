@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Serialized Instance ports over the one runtime registry.
 use crate::{engine::objects::*, image, memory};
-fn checked(status: i32) -> Result<()> {
-    if status == 0 {
-        Ok(())
-    } else {
-        Err(Error::Engine)
-    }
-}
 /// The step engine a registered Instance drives.
 pub use crate::step::Gpu as ModelGpu;
 pub(crate) type RoleGpu = ModelGpu<'static>;

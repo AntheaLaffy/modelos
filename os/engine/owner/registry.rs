@@ -1,41 +1,21 @@
 // SPDX-License-Identifier: MIT
 //! Instance-lifetime metadata in ObjectMemory, serialized by the model owner.
 use super::Gpu;
-#[cfg(any(not(feature="kernel"),test))]
-use super::checked;
 use crate::{memory::ObjectId, Engine, Error, Image, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy, Result};
 use core::{mem::{align_of, size_of, MaybeUninit}, ptr::{addr_of, addr_of_mut, null_mut}};
-#[cfg(any(not(feature="kernel"),test))]
-extern "C" {
-    fn mos_role_ram_alloc(kind:u32, bytes:u64, alignment:u64, id:*mut ObjectId)->i32;
-    fn mos_role_object_free(id:ObjectId)->i32;
-    fn mos_owner_ram_address(id:ObjectId, bytes:u64)->*mut core::ffi::c_void;
-}
-/// Production uses the canonical typed Rust ObjectMemory port. Host fixtures
-/// retain their injected allocation failures without adding a runtime ABI.
+/// One allocation port, the typed Rust `ObjectMemory`, in the guest and in a
+/// host test alike. A test adds its own RAM range and gets the same object
+/// numbers, failures and direct-map alias the boot does.
 unsafe fn allocate(bytes:u64,alignment:u64)->Result<ObjectId>{
-    #[cfg(all(feature="kernel",not(test)))]
-    {crate::platform::objects::ram_alloc(4,bytes,alignment).map_err(|_|Error::Engine)}
-    #[cfg(any(not(feature="kernel"),test))]
-    {let mut id=ObjectId{namespace:0,slot:0,generation:0};
-     checked(mos_role_ram_alloc(4,bytes,alignment,&mut id))?;Ok(id)}
+    crate::platform::objects::ram_alloc(4,bytes,alignment).map_err(|_|Error::Engine)
 }
 unsafe fn free_object(id:ObjectId)->Result<()>{
-    #[cfg(all(feature="kernel",not(test)))]
-    {crate::platform::objects::object_free(id).map_err(|_|Error::Engine)}
-    #[cfg(any(not(feature="kernel"),test))]
-    {checked(mos_role_object_free(id))}
+    crate::platform::objects::object_free(id).map_err(|_|Error::Engine)
 }
-// The original ABI returns a PHYSICAL address. Production writes require the
-// validated direct-map CPU alias. Host fixtures supply real Box aliases via
-// their existing mock port; that seam never adds a kernel identity mapping.
+// The pool stores a PHYSICAL address; writes go through the validated
+// direct-map CPU alias, which is what the boot's own caller uses.
 unsafe fn cpu_address(id:ObjectId,bytes:u64)->*mut u8{
-    // A kernel-feature test build has no provisioned pool, and its tests
-    // supply the address callback themselves, so it takes that path too.
-    #[cfg(all(feature="kernel",not(test)))]
-    {crate::platform::objects::ram_cpu_address(id,bytes)}
-    #[cfg(any(not(feature="kernel"),test))]
-    {mos_owner_ram_address(id,bytes).cast()}
+    crate::platform::objects::ram_cpu_address(id,bytes)
 }
 struct Entry {
     owner: ObjectId,
