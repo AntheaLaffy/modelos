@@ -29,3 +29,9 @@ canonical Cargo target directory in `.cargo/config.toml` (never override it).
 
 `tools/` has no test suite of its own; the command that exercises the build
 path is `./modelos build`, and the test path is `./modelos test unit`.
+
+`./modelos build --debug-info` keeps DWARF in the same canonical runtime and
+kernel for debugger observations. It preserves the release optimization level,
+creates no second image or symbol artifact, and records the flag in the build
+receipt. Changing the flag replaces that same build rather than reusing an
+artifact with different debug metadata.

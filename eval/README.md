@@ -27,6 +27,13 @@ For `--mode native-request`, `--case` selects an exact existing `case_id` from
 the unchanged 0.6B smoke reference. The job records that original case; no
 reference generation or benchmark configuration override is involved.
 
+`--observe-logits-step N` optionally observes the original head/cast operands
+after output N's model retirement using GDB on that same native-request guest.
+The sole build can retain DWARF with `--debug-info`. The helper and read-only
+page-table snapshot decoder live in `tests/`; the existing PRAMIN selector is
+restored before the debugger detaches. An unavailable observation is recorded
+beside the request, and never changes its completion outcome or sampling.
+
 ## Depends on
 
 `tools/paths.py` for host roots, the one GPU lock under `/workspaces/gpu.lock`,

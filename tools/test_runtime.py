@@ -72,7 +72,11 @@ def main(argv):
                         help="For native-request: exact reference case_id; for flash-cpu-layer: retained fixture manifest")
     parser.add_argument("--reference",type=Path,
                         help="For native request/placement: unchanged original reference file; its model selects the admitted Image")
+    parser.add_argument('--observe-logits-step',type=int,
+                        help='For a native-request: debugger observation after this zero-based output; report only')
     args = parser.parse_args(argv)
+    if args.observe_logits_step is not None and (args.suite!='boot' or args.mode!='native-request'):
+        parser.error('--observe-logits-step requires test boot --mode native-request')
     if args.reference is not None and (args.suite!="boot" or args.mode not in ("native-request","native-placement")):
         parser.error("--reference requires test boot --mode native-request or native-placement")
     if args.case_id is not None and (args.suite != "boot" or args.mode not in ("native-request", "native-placement", "flash-cpu-layer")):
@@ -85,10 +89,10 @@ def main(argv):
         if args.dry_run:
             from eval.boot import inputs as boot_inputs
             import json
-            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference),indent=2));return 0
+            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step),indent=2));return 0
         from eval.job import submit
         return submit(args.output or Path("auto"), "boot", args.wait,
-                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference)
+                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")

@@ -133,6 +133,7 @@ def main():
     p.add_argument("--inputs",type=Path,default=ROOT/"kernels/capture/image/inputs.json")
     p.add_argument("--runtime-only",action="store_true",help="Compile the Rust archive, without a boot receipt")
     p.add_argument("--dry-run",action="store_true")
+    p.add_argument("--debug-info",action="store_true",help="Keep DWARF in the same canonical runtime/kernel for debugger observations")
     a=p.parse_args();build=a.out.resolve()
     if build!=paths["build"].resolve():
         raise ValueError("This Workspace has one canonical build directory")
@@ -144,7 +145,8 @@ def main():
         receipt=build/"build-done.json"
         if receipt.exists():
             current=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
-            if reusable(json.loads(receipt.read_text()),current):
+            prior=json.loads(receipt.read_text())
+            if reusable(prior,current) and prior.get('runtime',{}).get('debug_info',False)==a.debug_info:
                 print(json.dumps(dict(build_reused=True,output=str(build),
                     receipt=str(receipt),scope="system"),indent=2))
                 raise SystemExit(0)
@@ -157,7 +159,7 @@ def main():
         graphs=graph_images(spec,rows)
         if a.dry_run:
             print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
-                output=str(build),command=commands(build),
+                output=str(build),command=commands(build),debug_info=a.debug_info,
                 production_math_command=[sys.executable,str(ROOT/"kernels/capture/cpu.py")],
                 production_math_output=str(build/"offload/cpu-production/production.o"),
                 models=[r["disk"] for r in rows],graphs=graphs),indent=2))
@@ -198,7 +200,10 @@ def main():
             HOSTCFLAGS="-I"+str(host/"include"),
             HOSTLDFLAGS="-L"+str(host/"lib/x86_64-linux-gnu"),
             RUSTFLAGS="-Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cforce-unwind-tables=no -Cpanic=abort -Cjump-tables=no")
+        if a.debug_info:
+            env['RUSTFLAGS'] += ' -Cdebuginfo=2'
         record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()),
+            debug_info=a.debug_info,rustflags=env['RUSTFLAGS'],
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
             # Both EX leases are held: retain the exact tracked WIP that the
             # compiler consumes, not just a list of dirty filenames.

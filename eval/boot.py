@@ -77,7 +77,9 @@ FAILURES = {
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
 FAILURES['native-placement'] = FAILURES['native-request']
 
-def inputs(mode='control', case_id=None, reference=None):
+def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None):
+    if observe_logits_step is not None and (mode!='native-request' or observe_logits_step<0):
+        raise ValueError('Logits observation names a nonnegative output in the native-request mode')
     if reference is not None and mode not in ('native-request','native-placement'):
         raise ValueError('--reference requires the native-request boot mode')
     if case_id is not None and mode not in ('native-request','native-placement','flash-cpu-layer'):
@@ -114,6 +116,12 @@ def inputs(mode='control', case_id=None, reference=None):
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
         result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()))
+        if observe_logits_step is not None:
+            result['observe_logits']=dict(step=observe_logits_step,
+                kernel=str(kernel.parents[3]/'vmlinux'),
+                debug_info=build.get('runtime',{}).get('debug_info',False),
+                candidates=result['native_request']['case']['output_ids'][observe_logits_step:observe_logits_step+1],
+                boundary='Read-only debugger observation of original head/cast operands after original model retirement; no timing, reference gate or replacement sampler')
     if mode['name'] == 'flash-cpu-layer':
         from eval.flash_cpu_layer import inputs as cpu_inputs
         result['flash_cpu_layer'] = cpu_inputs(case_id, build)
@@ -193,7 +201,19 @@ def run(job, config, result, vm):
         target=result.get('native_request_target')
         if target is None:raise RuntimeError('Requested original Image has no completed native binding before deadline')
         selected=dict(config['native_request'],target=target,endpoint='/generate/'+str(target['instance']))
-        result['native_request']=request_check(vm,job,selected,deadline)
+        if config.get('observe_logits'):
+            from eval.observe_logits import Observation
+            with Observation(vm,job,config['observe_logits'],deadline) as observation:
+                result['native_request']=request_check(vm,job,selected,deadline)
+            result['logits_observation']=observation.receipt
+            step=config['observe_logits']['step']
+            actual=result['native_request'].get('output_ids',[])
+            expected=selected['case']['output_ids']
+            result['logits_observation'].update(history_matches_reference=
+                len(actual)>=step and actual[:step]==expected[:step],
+                output_token_at_step=actual[step] if step<len(actual) else None)
+        else:
+            result['native_request']=request_check(vm,job,selected,deadline)
         if config.get('native_placement'):
             from eval.native_placement import run as placement_check
             result['native_placement']=placement_check(vm,job,selected,result['native_request'],deadline)
