@@ -231,3 +231,32 @@ limit remains false and there is no profile/performance result. Counts become
 32 guest starts, 28 control HTTP200s, 14 completion whole-job passes (12 in
 historical raw fields), six exact 0.6B executions over two cases, and two
 completed nonexact 8B requests. Actual Image park/reactivation remains pending.
+
+
+`native-image-cycle-r3` built clean `3a9b7149`, reached 0.6B Ready and obtained
+the initial control HTTP200. Its model request failed in TCP establishment
+with `EHOSTUNREACH` (`No route to host`), before sending any POST bytes. There
+are no generated tokens, management commands, physical retirements or second
+request in this receipt. The ending CPU snapshot resolves to `calloc`, while
+the serial log has begun the second Image/tokenizer activation. That snapshot
+does not establish the cause of the network failure; no runtime or math change
+is inferred from it.
+
+The client now explicitly connects before starting its sole logical POST.
+Only connection establishment may retry, under the unchanged boot deadline,
+with each outcome and host timestamp retained. After POST starts, even a send
+error is recorded as an attempted request and is never retried. Seven scoped
+HTTP/reference-selection/lifecycle CPU cases pass, covering pre-POST refusal,
+uncertain send, the existing deadline and report-only reference differences.
+The retired digest assertion in that same affected test is deleted. The next
+failed-boundary guest can use the existing canonical artifact; these host
+client changes require no kernel rebuild.
+
+Raw evidence remains under `/workspaces/modelos/jobs/native-image-cycle-r3/`.
+The RSS watchdog peak is 34,478,526,464 bytes, with the same main/host budgets
+and `kernel_memory_limit: false`. There is no profile or performance result.
+Counts become 33 guest starts and 29 control HTTP200s. Whole-job passes remain
+14 by completion (12 in the historical raw fields); inference counts remain
+six exact 0.6B executions over two cases and two completed nonexact 8B requests.
+Neither the runtime identity fix nor physical Image parking gains a new
+qualification from a connection failure.

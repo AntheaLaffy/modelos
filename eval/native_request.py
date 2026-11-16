@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 """One unchanged original Native smoke case through the unified boot guest.
 
-This is a functional request/reference check, not a benchmark or another boot
-runner. The original HTTP client, stream parser and Oracle own the wire/gate.
+This is a functional request/reference observation, not a benchmark or another
+boot runner. The original HTTP client and stream parser own the wire; the
+Oracle records numerical differences.
 """
 import http.client
 import json
@@ -87,13 +88,37 @@ def run(vm, job, config, deadline):
     save(job/'native-request-body.json', payload)
     result = dict(pass_=False, boundary=config['boundary'], reference=config['reference'],
                   case_id=case['case_id'], request_submitted=False, complete=False)
-    connection = http.client.HTTPConnection(vm.host, 8000, timeout=max(1, deadline-time.monotonic()))
+    connection = None
     raw = bytearray()
+    result['connect_attempts'] = []
     try:
-        # No retry of a submitted POST: it is one logical Request.
+        # Establish TCP before handing http.client any POST bytes. A busy boot
+        # can miss ARP while initializing another Image; connect refusal is
+        # not a submitted Request. The original boot deadline bounds this wait.
+        while connection is None:
+            remaining = deadline-time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('No TCP connection before the original boot deadline')
+            attempt = dict(started_monotonic_ns=time.monotonic_ns())
+            candidate = http.client.HTTPConnection(vm.host, 8000, timeout=max(.001, remaining))
+            try:
+                candidate.connect()
+            except OSError as error:
+                candidate.close()
+                attempt.update(error=repr(error), ended_monotonic_ns=time.monotonic_ns())
+                result['connect_attempts'].append(attempt)
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(min(.05, max(0, deadline-time.monotonic())))
+            else:
+                connection = candidate
+                attempt.update(connected=True, ended_monotonic_ns=time.monotonic_ns())
+                result['connect_attempts'].append(attempt)
+        # Once POST begins its outcome can be uncertain even if send raises.
+        # Never retry that logical Request or misreport it as never attempted.
+        result['request_submitted'] = True
         connection.request('POST', config['endpoint'], json.dumps(payload),
                            headers={'Content-Type':'application/json','Connection':'close'})
-        result['request_submitted'] = True
         response = connection.getresponse()
         result['status'] = response.status
         result['headers'] = response.getheaders()
@@ -129,7 +154,8 @@ def run(vm, job, config, deadline):
     except BaseException as error:
         result['error'] = repr(error)
     finally:
-        connection.close()
+        if connection is not None:
+            connection.close()
         result['serial_tail'] = (job/'guest/eval-boot.log').read_text(errors='replace')[-12000:]
         save(job/'native-request.json', result)
     return result
