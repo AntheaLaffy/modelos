@@ -180,7 +180,7 @@ pub unsafe fn create_image(
     let envelope = bound.envelope()?;
     let name = bound.name()?;
     // The server's text binding is initialized in one place, by the
-    // activation that hands an Image on (`activation::take_parts`), which
+    // server root port the startup owner calls, which
     // runs for the Image a boot actually selects. A second copy here would
     // rebind the same component over the first, and only for the Images this
     // function happens to parse.

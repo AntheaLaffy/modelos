@@ -195,8 +195,8 @@ impl Owner {
             // single-core contract the C boot had.
             unsafe { stage(self) };
         }
-        let placed=match(self.retained_activations.as_mut(),self.gpu_space.as_mut(),self.native_tokenizer){
-            (Some(images),Some(Ok(space)),Some(tokenizer))=>unsafe{images.poll(space,envelope::role_now_ns(),tokenizer)},
+        let placed=match(self.retained_activations.as_mut(),self.gpu_space.as_mut()){
+            (Some(images),Some(Ok(space)))=>unsafe{images.poll(space,envelope::role_now_ns())},
             _=>false,
         };
         moved(placed, before, self.progress())
@@ -537,7 +537,17 @@ impl Owner {
                             envelope::role_hex(description.vocab as u64);
                             puts(c"; activation_pending\n");
                             match self.native_tokenizer.ok_or(crate::Error::State)
-                                .and_then(|text| image.take_graph(text)) {
+                                .and_then(|text| {
+                                    let model = image.graph_model()?;
+                                    let instance = match image.instance() {
+                                        Some(id) => id,
+                                        None => {
+                                            crate::server::register_text(text, description.key, description.name, crate::image::ImageFormat::Graph)?;
+                                            crate::engine::owner::create_graph_from_image(&model.facts(), description.name, image.graph_bytes()?, crate::Policy::RoundRobin)?
+                                        }
+                                    };
+                                    image.take_graph(instance)
+                                }) {
                                 Ok(parts) => {
                                     puts(c"ROLE_FLASH_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);
@@ -570,7 +580,18 @@ impl Owner {
                         }
                         puts(c"; activation_pending\n");
                         match self.native_tokenizer.ok_or(crate::Error::State)
-                            .and_then(|text| image.take_parts(text)) {
+                            .and_then(|text| {
+                                let instance = match image.instance() {
+                                    Some(id) => id,
+                                    None => {
+                                        let bounds = directory.envelope().map_err(|_| crate::Error::Invalid)?;
+                                        let name = directory.name().map_err(|_| crate::Error::Invalid)?;
+                                        crate::server::register_text(text, bounds.key, name, crate::image::ImageFormat::Native)?;
+                                        crate::engine::owner::create_from_image(&bounds, name, image.header()?.weights().bytes, crate::Policy::RoundRobin)?
+                                    }
+                                };
+                                image.take_parts(instance)
+                            }) {
                             Ok(parts) => {
                                 puts(c"ROLE_NATIVE_INSTANCE registered id=");
                                 envelope::role_hex(parts.instance);
@@ -632,7 +653,7 @@ impl Owner {
                     // are a logical offset into the weight source disk.
                     puts(c" zero_filled=");
                     envelope::role_hex(body.zero_loads() as u64);
-                    puts(c" weight_pending=");
+                    puts(c" weight_loads=");
                     envelope::role_hex(body.weight_loads() as u64);
                     puts(c"; graph_upload_pending\n");
                 }

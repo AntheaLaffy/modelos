@@ -40,3 +40,8 @@ losing its buffered body. Physical round-trip qualification remains pending.
 Acceptance returns the original fenced Binding to Engine. Engine owns its
 registry publication, retained Image collection and park/reactivation schedule;
 a prepared Image resource binding alone does not publish an Instance Ready.
+
+Reader handoff accepts the caller's logical Instance id; Image neither registers
+an Instance nor initializes text. The startup composition calls Engine and the
+server root port. A Graph model/context stays in the original charged Activation
+frame and is returned by reference with its parts; it is not forgotten/rebuilt.

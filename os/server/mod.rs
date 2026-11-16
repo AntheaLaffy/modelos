@@ -16,3 +16,31 @@ pub mod text_binding;
 mod http_tests;
 
 
+
+/// Initialize an admitted Image's text binding once, in the server that owns it.
+/// The startup caller supplies the Image identity/name and keeps tokenizer bytes
+/// alive for this call; reactivation reuses the already retained text binding.
+pub fn register_text(
+    tokenizer: &[u8], key: u64, name: &[u8], format: crate::image::ImageFormat,
+) -> crate::Result<()> {
+    let binding = usize::try_from(key).map_err(|_| crate::Error::Invalid)?;
+    text_binding::reserve_heap(tokenizer.len())?;
+    text_binding::init(tokenizer, stage::MIN_CONNECTIONS, binding, name)?;
+    // Same owner-core diagnostics as before; this is no model readiness proof.
+    unsafe {
+        use crate::log::{write_str, role_hex};
+        write_str(match format {
+            crate::image::ImageFormat::Native => c"ROLE_NATIVE_TEXT ready binding=",
+            crate::image::ImageFormat::Graph => c"ROLE_FLASH_TEXT ready binding=",
+        }.as_ptr().cast());
+        role_hex(binding as u64); write_str(c" bytes=".as_ptr().cast());
+        role_hex(tokenizer.len() as u64);
+        if format == crate::image::ImageFormat::Native {
+            let (retained, free) = text_binding::memory_stats();
+            write_str(c" retained_object_bytes=".as_ptr().cast()); role_hex(retained as u64);
+            write_str(c" free_payload_bytes=".as_ptr().cast()); role_hex(free as u64);
+        }
+        write_str(c"; model_execution_pending\n".as_ptr().cast());
+    }
+    Ok(())
+}

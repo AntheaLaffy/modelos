@@ -46,6 +46,8 @@ struct State {
     /// graph Images are told apart by which of the two is set, and every
     /// reader below asks that rather than re-parsing the header.
     graph: Option<crate::image::Directory<'static>>,
+    graph_model: Option<&'static dyn crate::model::Model<'static>>,
+    graph_storage: Option<RamBuffer>,
     /// The part's extent on its disk, for a graph Image: its directory is
     /// located relative to the part, not to the disk.
     part: Option<crate::image::FileRange>,
@@ -93,6 +95,8 @@ pub struct GraphParts {
     /// The admitted metadata disk object, whose length bounds the plan.
     pub disk_object: ObjectId,
     pub directory: crate::image::Directory<'static>,
+    /// Context in the original charged Activation frame, retained with its pin.
+    pub model: &'static dyn crate::model::Model<'static>,
     pub next_step: u64,
     pub instance: u64,
 }
@@ -141,6 +145,8 @@ impl Activation {
             header: None,
             directory: None,
             graph: None,
+            graph_model: None,
+            graph_storage: None,
             part: None,
             segment: None,
             phase: Phase::Header,
@@ -449,149 +455,78 @@ impl Activation {
         }
         state.graph.as_ref()
     }
-    /// Pass the original reader/namespace on to body activation exactly once.
-    /// Its original pinned frame survives even on drop/refusal; no new open,
-    /// namespace alias, source copy, decoder or queue is constructed.
-    /// A graph Image's handoff, parallel to `take_parts`: its directory is
-    /// the parse, its identity is the model's own facts, and its parts are
-    /// the directory's own names. The tokenizer is the Image's text part.
-    pub fn take_graph(&mut self, tokenizer: &[u8]) -> Result<GraphParts> {
+    /// Logical Instance associated by the caller, never registered by Image.
+    pub fn instance(&self) -> Option<u64> { unsafe { (*self.state).instance } }
+
+    /// Bytes of this admitted graph part; the planner retains the same source.
+    pub fn graph_bytes(&self) -> Result<u64> {
+        self.graph().ok_or(Error::State)?;
+        unsafe { (*self.state).part.map(|p| p.bytes).ok_or(Error::State) }
+    }
+
+    /// Prepare the graph model in one charged retained frame. The caller uses
+    /// its admitted facts; this allocates no registry entry and initializes no
+    /// tokenizer. A refused context retains its original buffer for recovery.
+    pub fn graph_model(&mut self) -> Result<&'static dyn crate::model::Model<'static>> {
+        self.graph().ok_or(Error::State)?;
         let state = unsafe { &mut *self.state };
-        let directory = state.graph.take().ok_or(Error::State)?;
-        if state.phase != Phase::Done || self.step.is_some() {
+        if let Some(model) = state.graph_model { return Ok(model); }
+        let directory = state.graph.as_ref().ok_or(Error::State)?;
+        let layout = self.factory.graph_layout(directory)?;
+        let storage = unsafe { RamBuffer::allocate(4, layout.size() as u64, layout.align() as u64) }
+            .map_err(|_| Error::Capacity)?;
+        let base = storage.pointer();
+        state.graph_storage = Some(storage);
+        let model = unsafe {
+            self.factory.bind_graph(directory, core::slice::from_raw_parts_mut(base, layout.size()))
+        };
+        match model {
+            Ok(model) => { state.graph_model = Some(model); Ok(model) }
+            Err(error) => { state.failed = Some(error); Err(error) }
+        }
+    }
+
+    /// Transfer the same admitted graph reader after the caller registers its
+    /// Instance. Context, source and mappings remain in their original owners.
+    pub fn take_graph(&mut self, instance: u64) -> Result<GraphParts> {
+        let model = self.graph_model()?;
+        let state = unsafe { &mut *self.state };
+        if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
             return Err(Error::State);
         }
-        let instance = match state.instance {
-            Some(id) => id,
-            None => {
-                let layout = self.factory.graph_layout(&directory)?;
-                let storage = unsafe {
-                    RamBuffer::allocate(4, layout.size() as u64, layout.align() as u64)
-                }
-                .map_err(|_| Error::Capacity)?;
-                let base = storage.pointer();
-                let model = unsafe {
-                    self.factory.bind_graph(
-                        &directory,
-                        core::slice::from_raw_parts_mut(base, layout.size()),
-                    )?
-                };
-                // The model's own parse is the identity's source: a graph
-                // Image declares its geometry in its directory, and only the
-                // model that parsed it knows its facts.
-                let facts = model.facts();
-                let description = directory.description();
-                let binding = usize::try_from(description.key).map_err(|_| Error::Invalid)?;
-                let weights = unsafe { &*self.state }.part.map_or(0, |p| p.bytes);
-                crate::server::text_binding::reserve_heap(tokenizer.len())?;
-                crate::server::text_binding::init(
-                    tokenizer,
-                    crate::server::stage::MIN_CONNECTIONS,
-                    binding,
-                    description.name,
-                )?;
-                unsafe {
-                    crate::log::write_str(c"ROLE_FLASH_TEXT ready binding=".as_ptr().cast());
-                    crate::log::role_hex(binding as u64);
-                    crate::log::write_str(c" bytes=".as_ptr().cast());
-                    crate::log::role_hex(tokenizer.len() as u64);
-                    crate::log::write_str(c"; model_execution_pending\n".as_ptr().cast());
-                }
-                // Keep the bound context and its storage live for the
-                // Instance: the storage is a RAM object, and the model
-                // borrows it for `'static`.
-                let id = unsafe {
-                    crate::engine::owner::create_graph_from_image(
-                        &facts,
-                        description.name,
-                        weights,
-                        crate::Policy::RoundRobin,
-                    )
-                }?;
-                let _ = model;
-                core::mem::forget(storage);
-                state.instance = Some(id);
-                id
-            }
-        };
-        let disk = state.disk.take().ok_or(Error::State)?;
+        if state.instance.is_some_and(|id| id != instance) { return Err(Error::Stale); }
+        let segment = state.segment.ok_or(Error::State)?;
+        let disk_object = state.source_id.ok_or(Error::State)?;
+        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
+        if state.disk.is_none() { return Err(Error::State); }
+        let directory = state.graph.take().ok_or(Error::State)?;
+        let disk = state.disk.take().unwrap();
+        state.instance = Some(instance);
         state.phase = Phase::Taken;
-        let next_step = state.next;
-        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().unwrap() };
         Ok(GraphParts {
-            disk,
-            source,
-            segment: state.segment.ok_or(Error::State)?,
-            disk_object: state.source_id.ok_or(Error::State)?,
-            directory,
-            next_step,
-            instance,
+            disk, source, model, segment, disk_object,
+            directory, next_step: state.next, instance,
         })
     }
-    pub fn take_parts(&mut self, tokenizer: &[u8]) -> Result<Parts> {
+
+    /// Transfer the original native reader for this same caller-owned Instance.
+    /// A reactivation reuses its old identity and performs no text work.
+    pub fn take_parts(&mut self, instance: u64) -> Result<Parts> {
         self.directory()?;
         let state = unsafe { &mut *self.state };
-        if state.phase != Phase::Done || self.step.is_some() {
+        if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
             return Err(Error::State);
         }
-        // Registration precedes reader transfer and happens exactly once.
-        // Core keeps native=None in Activating until real resource binding.
-        let instance = match state.instance {
-            Some(id) => id,
-            None => {
-                let directory = state.directory.ok_or(Error::State)?;
-                let envelope = directory.envelope().map_err(|_| Error::Invalid)?;
-                let name = directory.name().map_err(|_| Error::Invalid)?;
-                let weights = state.header.ok_or(Error::State)?.weights().bytes;
-                // The canonical builder compares each selected Native codec
-                // literally against the shared System kind1 payload. After its
-                // real disk fence/CRC, bind that admitted codec to THIS Image
-                // key. Equal vocabularies or names are not that proof.
-                let binding = usize::try_from(directory.metadata().key)
-                    .map_err(|_| Error::Invalid)?;
-                crate::server::text_binding::reserve_heap(tokenizer.len())?;
-                crate::server::text_binding::init(tokenizer,
-                    crate::server::stage::MIN_CONNECTIONS, binding, name)?;
-                // Safety: serialized boot owner; all strings are static.
-                unsafe {
-                    crate::log::write_str(c"ROLE_NATIVE_TEXT ready binding=".as_ptr().cast());
-                    crate::log::role_hex(binding as u64);
-                    crate::log::write_str(c" bytes=".as_ptr().cast());
-                    crate::log::role_hex(tokenizer.len() as u64);
-                    let (retained,free)=crate::server::text_binding::memory_stats();
-                    crate::log::write_str(c" retained_object_bytes=".as_ptr().cast());
-                    crate::log::role_hex(retained as u64);
-                    crate::log::write_str(c" free_payload_bytes=".as_ptr().cast());
-                    crate::log::role_hex(free as u64);
-                    crate::log::write_str(c"; model_execution_pending\n".as_ptr().cast());
-                }
-                // A single first request uses the original round-robin policy.
-                // Frozen benchmark settings are independent and unchanged.
-                let id = unsafe {
-                    crate::engine::owner::create_from_image(
-                        &envelope,
-                        name,
-                        weights,
-                        crate::Policy::RoundRobin,
-                    )
-                }?;
-                state.instance = Some(id);
-                id
-            }
-        };
+        if state.instance.is_some_and(|id| id != instance) { return Err(Error::Stale); }
+        let header = state.header.ok_or(Error::State)?;
+        let directory = state.directory.ok_or(Error::State)?;
+        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
         let disk = state.disk.take().ok_or(Error::State)?;
+        state.instance = Some(instance);
         state.phase = Phase::Taken;
-        let header = state.header.unwrap();
-        let directory = state.directory.unwrap();
-        let next_step = state.next;
-        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().unwrap() };
         Ok(Parts {
-            disk,
-            source,
-            header,
-            directory,
-            next_step,
-            instance,
+            disk, source, header, directory,
+            next_step: state.next, instance,
         })
     }
 

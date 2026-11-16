@@ -54,7 +54,7 @@ impl Completed {
     /// # Safety
     /// Serialized with the registry/model owner and the same GPU Space. All
     /// returned/refused backing stays in this charged table through recovery.
-    unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64,tokenizer:&[u8])->Result<bool>{
+    unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64)->Result<bool>{
         if self.failed.is_some(){return Ok(false)}
         let instance=crate::engine::owner::registry::get(self.instance)?;
         let Some(request)=instance.placement_request()else{return Ok(false)};
@@ -67,7 +67,7 @@ impl Completed {
                 self.channel=Some(crate::gpu::device::channels::Taken{id,rm_handle,compute,channel});
                 self.code.as_ref().unwrap().model()?.retire();
             }else{
-                let mut parts=self.image.take_parts(tokenizer)?;
+                let mut parts=self.image.take_parts(self.instance)?;
                 parts.next_step=parts.next_step.max(request.ticket);
                 self.body=Some(match Body::new(parts,now){Ok(body)=>body,Err((e,body))=>{self.body=Some(body);return Err(e)}});
             }
@@ -208,11 +208,11 @@ impl Retained {
     /// The same owner pass services park and re-activation for retained Images.
     /// # Safety
     /// Original single owner, registry and GPU Space are serialized here.
-    pub unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64,tokenizer:&[u8])->bool{
+    pub unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64)->bool{
         let mut moved=false;
         for i in 0..self.len{
             let owner=&mut*self.slots.add(i);
-            match owner.poll(space,now,tokenizer){Ok(progress)=>moved|=progress,Err(error)=>{
+            match owner.poll(space,now){Ok(progress)=>moved|=progress,Err(error)=>{
                 owner.failed=Some(error);
                 if let Ok(instance)=crate::engine::owner::registry::get(owner.instance){instance.fail_model_placement(error);}
                 owner.log(c"ROLE_IMAGE placement_failed",space);
