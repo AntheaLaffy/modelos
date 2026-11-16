@@ -110,6 +110,11 @@ pub struct GraphBody {
     /// a GB/s figure is computed from, not a claim.
     first_move: Option<u64>,
     last_move: u64,
+    /// The Image's own model, which names every kernel and module the
+    /// registry binds. A graph Image has no upload stage, so the banks in
+    /// these arenas ARE the modules.
+    model: &'static dyn crate::model::Model<'static>,
+    instance: u64,
 }
 
 /// Bytes reserved in front of every arena, so a load whose source offset is
@@ -170,6 +175,8 @@ impl GraphBody {
             started: now,
             first_move: None,
             last_move: 0,
+            model: parts.model,
+            instance: parts.instance,
         };
         match body.prepare(&parts.directory) {
             Ok(()) => Ok(body),
@@ -932,7 +939,93 @@ impl Plan {
         })
     }
 }
-/// One number per `Status` variant, so a refusal printed as `detail=` says/// One number per `Status` variant, so a refusal printed as `detail=` says
+/// The dispatchable and callable bindings over a completed graph body's own
+/// program banks.
+///
+/// A native Image uploads its modules into private staging and binds them
+/// afterwards; a graph Image's banks ARE the modules, already in the arena at
+/// the alias VA the plan mapped them to. So this is the native loop with the
+/// upload replaced by a lookup: one `Entry` per dispatchable prompt kernel,
+/// one `Function` per callable-only module, both against the same mappings
+/// the plan used.
+///
+/// The caller owns the template RAM (one `constant0_bytes`-sized region per
+/// entry, 256-aligned) and the two driver windows, exactly as `Resources`
+/// does for a native Image.
+pub struct GraphRegistry<'a> {
+    pub registry: crate::image::modules::Registry<'a>,
+    pub entries: usize,
+    pub functions: usize,
+}
+impl GraphRegistry<'static> {
+    /// Bind one `Entry` per program bank, over the banks this body loaded.
+    ///
+    /// A graph Image's directory names its banks directly: each is one
+    /// relocated CUBIN at `source` with `bytes`, mapped at an alias VA. So
+    /// every bank is one dispatchable module and there is no callable-only
+    /// bank to separate out - the count is the directory's own.
+    ///
+    /// # Safety
+    /// Every bank is loaded and fenced (this body drained), `mappings` are
+    /// the fenced mappings the plan used, in bank order, `templates` is
+    /// exclusive super-aligned RAM the constant banks are written into, and
+    /// the windows outlive the returned registry.
+    pub unsafe fn bind(
+        directory: crate::image::Directory<'static>,
+        payload: crate::image::ProgramPayload<'static>,
+        bank_sources: &[(crate::image::Program<'static>, usize)],
+        mappings: &'static [&'static crate::gpu::page_tables::Mapping],
+        templates: &'static mut [u8],
+        windows: &crate::gpu::entry::DriverWindows,
+    ) -> Result<Self> {
+        use crate::image::modules::Entry;
+        let banks = directory.program_banks() as usize;
+        if bank_sources.len() != banks || mappings.len() < banks {
+            return Err(Error::Invalid);
+        }
+        // The entry array lives at the head of the caller's template RAM,
+        // so no second allocator exists. Each entry is fixed-size.
+        let stride = (size_of::<Entry<'static>>() + 15) & !15;
+        let head = (stride * banks + 15) & !15;
+        if templates.len() < head {
+            return Err(Error::Capacity);
+        }
+        let entries: *mut Entry<'static> = templates.as_mut_ptr().cast();
+        let mut offset = head;
+        for (index, (source, template_bytes)) in bank_sources.iter().enumerate() {
+            let code = mappings[index];
+            let start = (offset + 255) & !255;
+            let end = start.checked_add(*template_bytes).ok_or(Error::Capacity)?;
+            if end > templates.len() {
+                return Err(Error::Capacity);
+            }
+            offset = end;
+            let cpu = core::slice::from_raw_parts_mut(templates.as_mut_ptr().add(start), *template_bytes);
+            entries.add(index).write(
+                Entry::after_module_upload(
+                    *source,
+                    payload,
+                    code,
+                    cpu,
+                    code.virtual_address() + start as u64,
+                    windows,
+                )
+                .map_err(|_| Error::Invalid)?,
+            );
+        }
+        Ok(Self {
+            registry: crate::image::modules::Registry {
+                entries: core::slice::from_raw_parts(entries, banks),
+                // A graph Image's directory names no callable-only module:
+                // every bank is a dispatchable CUBIN with a kernel entry.
+                functions: &[],
+            },
+            entries: banks,
+            functions: 0,
+        })
+    }
+}
+/// One number per `Status` variant, so a refusal printed as `detail=` says/// One number per `Status` variant, so a refusal printed as `detail=` says/// One number per `Status` variant, so a refusal printed as `detail=` says/// One number per `Status` variant, so a refusal printed as `detail=` says
 /// whether the Step was already quarantined (a fresh `post_ready` refusal
 /// never carries a device class) or which lifecycle state refused it.
 fn status_code(status: Status) -> u64 {
