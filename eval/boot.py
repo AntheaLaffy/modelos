@@ -65,7 +65,11 @@ MODES['graph-image'] = dict(
         'ROLE_GPU_BOOTSTRAP fenced_complete',
         'ROLE_NATIVE_CATALOGUE source_index=0000000000000002',
         'ROLE_NATIVE_IMAGE graph_admitted',
-        'ROLE_FLASH_INSTANCE registered'))
+        'ROLE_FLASH_INSTANCE registered',
+        # The body stage is the one that reads the Image's own banks, so a
+        # pass must reach its own marker: without it the guest stops at the
+        # instance registration and says nothing about the reads.
+        'ROLE_FLASH_BODY disk_steps_complete'))
 
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
@@ -81,7 +85,9 @@ FAILURES = {
 }
 
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
-FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_IMAGE_ERROR',)
+FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
+    'ROLE_NATIVE_IMAGE_ERROR',
+    'ROLE_FLASH_BODY_ERROR')
 FAILURES['native-placement'] = FAILURES['native-request']
 
 def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None):
