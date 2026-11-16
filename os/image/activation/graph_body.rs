@@ -456,9 +456,11 @@ impl GraphBody {
             self.step = Some(Step::new(
                 step_id,
                 &[Node {
-                    // Device 0 is the metadata disk; device 1 the weight
-                    // source, when one is up.
-                    device: usize::from(read.weight),
+                    // The node's device indexes the slice `post_ready` is
+                    // given, and this Step posts to exactly one disk: the
+                    // metadata disk, or the weight source when the load is
+                    // a logical offset into it. It is index 0 in both.
+                    device: 0,
                     op: Op::Move { plan },
                     after: &[],
                 }],
@@ -528,7 +530,7 @@ impl GraphBody {
         })?;
         if step.id() != read.step
             || !step.batch().is_empty()
-            || node.device != usize::from(read.weight)
+            || node.device != 0
             || !matches!(node.op, Op::Move { plan: p } if ptr::eq(p, plan))
         {
             return Err(Error::Stale);
