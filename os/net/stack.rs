@@ -128,17 +128,18 @@ impl Device for Nic {
         caps
     }
 }
-#[repr(C)]
+/// What the owner gives the stack: the guest's address and the slot count.
+/// A plain Rust struct now that `device` calls it in the same crate.
 pub struct NetConfig {
-    mac: [u8; 6],
-    ipv4: [u8; 4],
-    gateway: [u8; 4],
-    prefix_len: u8,
-    reserved: u8,
-    port: u16,
+    pub(crate) mac: [u8; 6],
+    pub(crate) ipv4: [u8; 4],
+    pub(crate) gateway: [u8; 4],
+    pub(crate) prefix_len: u8,
+    pub(crate) reserved: u8,
+    pub(crate) port: u16,
     // Connection count chosen by the owner; storage comes from the owner too.
-    slots: u32,
-    random_seed: u64,
+    pub(crate) slots: u32,
+    pub(crate) random_seed: u64,
 }
 // Owner-provided storage, in this order: socket entries, handles, phases,
 // receive buffers, transmit buffers. Nothing is sized at compile time.
@@ -206,12 +207,10 @@ fn instant(ns: u64) -> Instant {
     Instant::from_micros((ns / 1000).min(i64::MAX as u64) as i64)
 }
 /// Storage bytes for `slots` connections; 0 if the count overflows.
-#[no_mangle]
-pub extern "C" fn mos_net_storage_bytes(slots: u32) -> u64 {
+pub fn storage_bytes(slots: u32) -> u64 {
     layout(slots as usize).map_or(0, |l| l.bytes as u64)
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_init(c: *const NetConfig, storage: *mut u8, bytes: u64, now: u64) -> i32 {
+pub unsafe fn init(c: *const NetConfig, storage: *mut u8, bytes: u64, now: u64) -> i32 {
     if *addr_of!(READY) {
         return -16;
     }
@@ -309,8 +308,7 @@ unsafe fn ensure_listener(s: &mut Stack) {
     s.phase[i] = 0;
     s.listener = Some(i);
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
+pub unsafe fn poll(now: u64) -> i32 {
     if !*addr_of!(READY) {
         return -19;
     }
@@ -369,8 +367,7 @@ pub unsafe extern "C" fn mos_net_poll(now: u64) -> i32 {
 }
 /// Absolute next TCP/ARP deadline; u64::MAX means ingress is the only wake.
 /// The owner rechecks its socket/rings with interrupts masked before sleeping.
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_next_poll_ns(now: u64) -> u64 {
+pub unsafe fn next_poll_ns(now: u64) -> u64 {
     if !*addr_of!(READY) {
         return u64::MAX;
     }
@@ -380,8 +377,7 @@ pub unsafe extern "C" fn mos_net_next_poll_ns(now: u64) -> u64 {
         .map(|at| (at.total_micros().max(0) as u64).saturating_mul(1000))
         .unwrap_or(u64::MAX)
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_accept() -> i32 {
+pub unsafe fn accept() -> i32 {
     if !*addr_of!(READY) {
         return -19;
     }
@@ -417,8 +413,7 @@ unsafe fn owned(index: u32) -> Option<&'static mut tcp::Socket<'static>> {
     }
     Some(s.sockets.get_mut::<tcp::Socket>(s.handles[i]?))
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_read(index: u32, out: *mut u8, len: usize) -> i32 {
+pub unsafe fn read(index: u32, out: *mut u8, len: usize) -> i32 {
     if len > i32::MAX as usize || (len != 0 && out.is_null()) {
         return INVALID;
     }
@@ -445,8 +440,7 @@ pub unsafe extern "C" fn mos_net_read(index: u32, out: *mut u8, len: usize) -> i
         RESET
     }
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_write(index: u32, data: *const u8, len: usize) -> i32 {
+pub unsafe fn write(index: u32, data: *const u8, len: usize) -> i32 {
     if len > i32::MAX as usize || (len != 0 && data.is_null()) {
         return INVALID;
     }
@@ -485,8 +479,7 @@ unsafe fn release(index: u32, abort: bool) -> i32 {
 /// (4; at most 1/32 of storage, at least 1), so a burst of SYNs finds a
 /// listener and storage to rearm into at once instead of waiting for SYN
 /// retransmissions.
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_reclaim_idle(index: u32) -> i32 {
+pub unsafe fn reclaim_idle(index: u32) -> i32 {
     if !*addr_of!(READY) {return -19;}
     let s = stack();
     let spare = (s.handles.len() / 32).clamp(1, 4);
@@ -499,16 +492,14 @@ pub unsafe extern "C" fn mos_net_reclaim_idle(index: u32) -> i32 {
     if rc == 0 {1} else {rc}
 }
 /// Deferrals described so far, so the owner can describe its own side of one.
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_full_snapshots() -> u64 {
+pub unsafe fn full_snapshots() -> u64 {
     if !*addr_of!(READY) {return 0;}
     stack().full_snapshots
 }
 /// Counters for the owner's profile: deferred SYNs, described deferrals,
 /// then slots by phase (0..3) x TCP state (smoltcp order) at the latest one.
 /// Writes at most `n` values and returns how many it wrote; `reset` clears.
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_diagnostics(out: *mut u64, n: u32, reset: i32) -> i32 {
+pub unsafe fn diagnostics(out: *mut u64, n: u32, reset: i32) -> i32 {
     if !*addr_of!(READY) {return -19;}
     let s = stack();
     let mut values = [0u64; 2 + 3 * STATES];
@@ -524,20 +515,17 @@ pub unsafe extern "C" fn mos_net_diagnostics(out: *mut u64, n: u32, reset: i32) 
     }
     count as i32
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_close(index: u32) -> i32 {
+pub unsafe fn close(index: u32) -> i32 {
     release(index, false)
 }
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_abort(index: u32) -> i32 {
+pub unsafe fn abort(index: u32) -> i32 {
     release(index, true)
 }
 
 /// Owner Step boundary: copies queued by all writes are dispatched together.
 /// Poll and flush both progress ACKs/timers; writes never notify hardware.
-#[no_mangle]
-pub unsafe extern "C" fn mos_net_flush(now: u64) -> i32 {
-    mos_net_poll(now)
+pub unsafe fn flush(now: u64) -> i32 {
+    poll(now)
 }
 
 #[cfg(test)]
