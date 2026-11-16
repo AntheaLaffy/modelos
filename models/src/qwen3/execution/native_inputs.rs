@@ -1,37 +1,51 @@
 // SPDX-License-Identifier: MIT
-//! Same-owner native input publication into retained coherent RAM, using the
-//! original Models metadata serializer and existing Memory KV reservations.
+//! Same-owner publication from coherent RAM to mapped GPU operands.
+//! Uses the original metadata serializer and Memory KV reservations.
 use super::*;
-use qwen3::native::metadata::{KvAssignment, Metadata};
+use qwen3::{native::metadata::{KvAssignment, Metadata}, program::InputUpload};
+pub(super) struct PreparedInputs<'a> {
+    pub config: model::ForwardConfig,
+    pub upload: Option<InputUpload<'a>>,
+}
 
 /// Per-round data borrowed through this Instance's accepted Step drainage.
 /// This is a payload port, not an input allocator or another execution loop.
 pub struct NativeInputs<'a> {
     range: MappedRange<'a>,
+    source: MappedRange<'a>,
     cpu: &'a [UnsafeCell<u8>],
     pool: &'a Mapping,
 }
 impl<'a> NativeInputs<'a> {
-    /// Bind the owner's charged coherent buffer and existing KV reservations.
+    /// Bind the charged coherent source, GPU destination and KV reservations.
     /// # Safety
-    /// cpu is the EXACT SYS-coherent RAM alias of range, initialized and mapped
+    /// cpu is the EXACT SYS-coherent RAM alias of source, initialized and mapped
     /// after the MMU fence. This owner excludes all concurrent CPU/device writes
     /// or moves through the last accepted reader/recovery, including clones of
-    /// the typed round. KV assignments satisfy their Memory reservation contract.
+    /// the typed round. A separate destination is initialized by the same
+    /// Program's CE dependency before compute, not by this constructor. KV
+    /// assignments satisfy their Memory reservation contract.
     pub unsafe fn after_mapping(
-        range: MappedRange<'a>,
+        source: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
+        range: MappedRange<'a>,
         pool: &'a Mapping,
     ) -> Result<Self> {
+        let coherent = core::ptr::eq(source.mapping(), range.mapping())
+            && source.address() == range.address();
         if cpu.is_empty()
+            || cpu.len() as u64 > source.bytes()
             || cpu.len() as u64 > range.bytes()
+            || source.address() & 15 != 0
+            || !coherent && overlap(source, range)
             || range.address() & 15 != 0
             || pool.bytes() == 0
         {
             return Err(Error::Invalid);
         }
-        Ok(Self { range, cpu, pool })
+        Ok(Self { range, source, cpu, pool })
     }
+    pub(super) fn source_range(&self) -> MappedRange<'a> { self.source }
     pub(super) fn range(&self) -> MappedRange<'a> { self.range }
     pub(super) fn pool(&self) -> &'a Mapping {
         self.pool
@@ -42,8 +56,9 @@ impl<'a> NativeInputs<'a> {
         forward: &model::Forward<'_>,
         batch: &[Work],
         assignments: &[KvAssignment<'a>],
-    ) -> Result<model::ForwardConfig> {
+    ) -> Result<PreparedInputs<'a>> {
         c.validate_input_range(self.range)?;
+        c.validate_input_range(self.source)?;
         let f = &forward.config;
         let kv_bytes = f
             .kv_slots
@@ -52,7 +67,8 @@ impl<'a> NativeInputs<'a> {
             .and_then(|n| n.checked_mul(2))
             .ok_or(Error::Capacity)?;
         for a in assignments {
-            if a.pool().object() == self.range.mapping().object() {
+            if a.pool().object() == self.range.mapping().object()
+                || a.pool().object() == self.source.mapping().object() {
                 return Err(Error::Invalid);
             }
             if !core::ptr::eq(a.pool(), assignments[0].pool()) {
@@ -108,6 +124,11 @@ impl<'a> NativeInputs<'a> {
         bound.qo = address(layout.qo)?;
         bound.counter_zero = address(layout.counter_zero)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        Ok(bound)
+        let upload = if core::ptr::eq(self.source.mapping(), self.range.mapping())
+            && self.source.address() == self.range.address() { None } else {
+            Some(InputUpload { source: self.source, destination: self.range,
+                bytes: u32::try_from(layout.bytes).map_err(|_| Error::Capacity)? })
+        };
+        Ok(PreparedInputs { config: bound, upload })
     }
 }

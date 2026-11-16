@@ -140,8 +140,9 @@ impl<'a> Binding<'a> {
     }
 
     /// # Safety
-    /// activation initialized THESE exact code/weights/state/local/input and
-    /// channel resources, including actual device/MMU fences. queue_id is
+    /// activation initialized THESE exact code/weights/state/local and channel
+    /// resources, including actual device/MMU fences. Per-round metadata is
+    /// initialized by its same-Program publication before the first reader. queue_id is
     /// THIS Channel's actual OS/runlist ID, never a model ordinal or doorbell
     /// token inferred from metadata. Model, registry,
     /// mappings and all backing allocations remain pinned through retirement.
@@ -526,12 +527,12 @@ impl<'a> Native<'a> {
         };
         let plan = round.plan;
         let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, plan.inputs.pool()) }?;
-        let config = plan.inputs.prepare(&self.compiler, plan.forward, batch, assignments)?;
+        let prepared = plan.inputs.prepare(&self.compiler, plan.forward, batch, assignments)?;
         let idle = self.compiler.idle.take().ok_or(Error::State)?;
         let c = &self.compiler;
-        let forward = model::Forward { config, layers: plan.forward.layers };
+        let forward = model::Forward { config: prepared.config, layers: plan.forward.layers };
         let compiled = c.model.prepare_native(&forward, plan.last_rows, c.registry,
-            idle, key, batch, c.mappings, plan.sample).map_err(|_| Error::Invalid)?;
+            idle, key, batch, c.mappings, plan.sample, prepared.upload).map_err(|_| Error::Invalid)?;
         if let Product::Tokens(address) = compiled.product() {
             // Device result must be this retained coherent output, before post.
             let first = address

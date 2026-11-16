@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original SGLang Qwen calls and copies, one prepared channel Program.
 //! Engine still owns placement, upload, readback, cancellation and Commit.
-use super::{native, overlap, Compiled, Encoding, Idle, Model, Product, Registry, Result, Storage};
+use super::{native, overlap, Compiled, Encoding, Idle, InputUpload, Model, Product, Registry, Result, Storage};
 use modelos_core::{gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::Sequence},Work};
 
 fn range<'a>(maps: &[&'a Mapping], address: u64, bytes: u64) -> Result<MappedRange<'a>> {
@@ -38,7 +38,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Compiled<'a, 'image>> {
         self.compile_native_mode(
-            plan, last_rows, registry, storage, key, batch, operands, true,
+            plan, last_rows, registry, storage, key, batch, operands, true, None,
         )
     }
     /// Same complete native forward without sampling for a continuation chunk.
@@ -55,7 +55,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Compiled<'a, 'image>> {
         self.compile_native_mode(
-            plan, last_rows, registry, storage, key, batch, operands, false,
+            plan, last_rows, registry, storage, key, batch, operands, false, None,
         )
     }
     // Retaining an encoding never retains earlier Work or bypasses current
@@ -72,10 +72,13 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
         sample: bool,
+        upload: Option<InputUpload<'a>>,
     ) -> Result<Compiled<'a, 'image>> {
-        let Idle { storage, encoding } = idle;
+        let Idle { mut storage, encoding } = idle;
+        if let Some(input) = &upload { input.validate(&storage, operands)?; }
         if let Some(encoding) = encoding.filter(|e|
             sample && e.signature.as_ref() == Some(&plan.config)
+                && e.input.is_some() == upload.is_some()
                 && core::ptr::eq(e._model, self)
                 && core::ptr::eq(e.registry.entries, registry.entries)
                 && core::ptr::eq(e.registry.functions, registry.functions)
@@ -83,9 +86,13 @@ impl<'image> Model<'image> {
         {
             self.validate_native_plan(plan, last_rows, batch)?;
             storage.validate()?;
+            if let (Some(slot), Some(input)) = (encoding.input, upload) {
+                slot.refresh(input.source.address(), input.destination.address(),
+                    input.bytes, &mut storage.push_words)?;
+            }
             return Ok(Compiled { encoding, storage, key, batch, reused: true });
         }
-        self.compile_native_mode(plan, last_rows, registry, storage, key, batch, operands, sample)
+        self.compile_native_mode(plan, last_rows, registry, storage, key, batch, operands, sample, upload)
     }
     fn validate_native_plan(
         &self,
@@ -204,11 +211,13 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
         sample: bool,
+        upload: Option<InputUpload<'a>>,
     ) -> Result<Compiled<'a, 'image>> {
         self.validate_native_plan(plan, last_rows, batch)?;
         let f = &plan.config;
         self.validate_registry(registry)?;
         storage.validate()?;
+        if let Some(input) = &upload { input.validate(&storage, operands)?; }
         let descriptors = storage.descriptors;
         let push = storage.push;
         let signal = storage.signal;
@@ -225,6 +234,8 @@ impl<'image> Model<'image> {
         if let Some(source) = storage.descriptor_source {
             sequence.upload_descriptors(source.address())?;
         }
+        let input = upload.map(|data| sequence.copy_slot(
+            data.source.address(), data.destination.address(), data.bytes)).transpose()?;
         let mut sink = |op: native::model::Op<'_>| match op {
             native::model::Op::Kernel(call) => {
                 let mut found = registry
@@ -301,6 +312,7 @@ impl<'image> Model<'image> {
                 operands,
                 roots: done.roots,
                 copies: done.copies,
+                input,
             },
             storage,
             key,

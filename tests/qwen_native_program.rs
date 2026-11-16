@@ -571,6 +571,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     };
     let input_layout = qwen3::native::metadata::Layout::for_work(&work, decode_rows).unwrap();
     let input_map = owner.map_in(memory::Tier::Ram, 0xd000000000, input_layout.bytes);
+    let metadata_map = owner.map(0xe000000000, input_layout.bytes);
     let input_cells: Vec<_> = (0..input_layout.bytes)
         .map(|_| UnsafeCell::new(0xa5u8))
         .collect();
@@ -586,19 +587,32 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
             (start..start + demand).collect()
         })
         .collect();
+    let alias = owner.alias(&input_map, 0xf000000000);
+    assert!(unsafe { selected.initialize_metadata(
+        MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(), &input_cells,
+        MappedRange::new(&alias, 0, input_layout.bytes).unwrap(), &kv_map,
+    ) }.is_err(), "different VA of the same physical source cannot become a copy target");
+    owner.unmap(alias);
+    assert!(unsafe { selected.initialize_metadata(
+        MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(), &input_cells,
+        MappedRange::new(&metadata_map, 0, input_layout.bytes - 1).unwrap(), &kv_map,
+    ) }.is_err());
     let metadata = unsafe {
         selected.initialize_metadata(
             MappedRange::new(&input_map, 0, input_layout.bytes).unwrap(),
             &input_cells,
+            MappedRange::new(&metadata_map, 0, input_layout.bytes).unwrap(),
             &kv_map,
         )
     }
     .unwrap();
     let modelos_models::activation::Metadata::Qwen3(native_inputs) = &metadata;
     retained.push(&input_map);
+    retained.push(&metadata_map);
     let activation = model_owner::activation();
     let readback=if bridge {
-        unsafe{modelos_core::model::activation::Model::initialize_metadata(os_model,MappedRange::new(&input_map,0,input_layout.bytes).unwrap(),&input_cells,&kv_map)}.unwrap();
+        unsafe{modelos_core::model::activation::Model::initialize_metadata(os_model,MappedRange::new(&input_map,0,input_layout.bytes).unwrap(),&input_cells,
+            MappedRange::new(&metadata_map,0,input_layout.bytes).unwrap(),&kv_map)}.unwrap();
         unsafe{modelos_core::model::activation::Model::initialize_output(os_model,
             MappedRange::new(&token_map,0,u64::from(facts.batch)*8).unwrap(),&token_cells)}.unwrap();None
     }else{Some(unsafe {
@@ -727,9 +741,9 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     let parameter = embedding.resources().parameter_base as usize + 432;
     assert_eq!(
         u64::from_le_bytes(stage[parameter..parameter + 8].try_into().unwrap()),
-        input_map.virtual_address() + input_layout.ids
+        metadata_map.virtual_address() + input_layout.ids
     );
-    assert_ne!(input_map.virtual_address() + input_layout.ids, f.ids);
+    assert_ne!(metadata_map.virtual_address() + input_layout.ids, f.ids);
     // Inspect the input bytes the actual Engine prepared from reserve-owned
     // prompts, not the fixture's old scratch metadata or initial token=0.
     let bytes: Vec<_> = input_cells
@@ -766,6 +780,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     owner.unmap(kv_map);
     kv_pool.retire(&mut owner.memory).ok().unwrap();
     owner.retire(input_map);
+    owner.retire(metadata_map);
     owner.retire(token_map);
     }
     owner.retire(prompt_map);

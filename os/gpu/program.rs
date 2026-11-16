@@ -9,7 +9,7 @@ pub use storage::overlap;
 mod flag;
 pub use flag::CoherentFlag;
 mod sequence;
-pub use sequence::{Sequence,Recording};
+pub use sequence::{CopySlot, Sequence,Recording};
 
 use super::{launch, Result};
 

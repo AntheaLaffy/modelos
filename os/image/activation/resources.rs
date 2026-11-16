@@ -34,8 +34,8 @@ use core::{
     ptr,
 };
 // Format roles: templates, local, zero, commands, KV, owned prompt arena,
-// native causal metadata and output cells. Not a Request/model capacity.
-const MAPS: usize = 8;
+// native causal metadata source, output cells and metadata destination.
+const MAPS: usize = 9;
 type Pool = KvPool<{ objects::RANGES }>;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 const ZERO_BYTES: u64 = 2 << 20;
@@ -371,6 +371,11 @@ impl<'c> Resources<'c> {
                     self.kv_bytes,
                     ZERO_BYTES,
                 )
+            } else if i == 8 {
+                let bytes = page(self.native_bytes)?;
+                let id = space.allocate(Kind::Tensor, Tier::Vram, bytes, 4096)
+                    .map_err(|e| { self.mmu_error = Some(e); Error::Capacity })?;
+                (id, bytes, 4096)
             } else if i == 1 {
                 let id = space
                     .allocate(Kind::Program, Tier::Vram, self.local_bytes, ZERO_BYTES)
@@ -546,6 +551,7 @@ impl<'c> Resources<'c> {
                 native.pointer().cast::<UnsafeCell<u8>>(),
                 self.native_bytes as usize,
             ),
+            MappedRange::new(self.mapping(8)?, 0, self.native_bytes).map_err(|_| Error::Invalid)?,
             self.mapping(4)?,
         )?;
         let readback = self.readback_arena.as_ref().unwrap();

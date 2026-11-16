@@ -334,3 +334,32 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
     storage.descriptor_source = Some(MappedRange::new(&source, 0, 4096).unwrap());
     assert_eq!(storage.validate(), Err(Error::Invalid));
 }
+
+
+#[test]
+fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
+    let mut stage = Stage([0; 8192]);
+    let mut push = [0u32; 128];
+    let (w, local, p) = (windows(), local(), entry());
+    let mut seq = Sequence::new(&mut stage.0, 0x500000000, &mut push,
+        &w, &local, 0x60000a000, 91, true).unwrap();
+    let slot = seq.copy_slot(0x400000000, 0x700000000, 4096).unwrap();
+    seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0).unwrap();
+    let done = seq.finish().unwrap();
+    let commands = push;
+    let descriptors = stage.0;
+    slot.refresh(0x400001000, 0x700002000, 8192, &mut push).unwrap();
+    let expected = modelos_core::gpu::dma::DmaCopy {
+        source: 0x400001000, destination: 0x700002000, bytes: 8192,
+        release: 0x60000a000, value: 1,
+    }.build().unwrap();
+    assert_eq!(&push[..17], &expected);
+    assert_eq!(&push[17..done.words], &commands[17..done.words]);
+    assert_eq!(stage.0, descriptors);
+    assert_eq!((done.roots, done.copies), (1, 1));
+    let updated = push;
+    assert_eq!(slot.refresh(0x400001000, 0x400001010, 8192, &mut push), Err(Error::Invalid));
+    assert_eq!(push, updated, "a refused update changes no command");
+    assert_eq!(slot.refresh(0x400001000, 0x700002000, 8192, &mut push[..22]), Err(Error::Bounds));
+    assert_eq!(push, updated);
+}

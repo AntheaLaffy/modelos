@@ -12,7 +12,10 @@ staging changes. No replacement GPU kernel is introduced. `program::Storage` can
 separate descriptor destination. `Sequence::upload_descriptors` publishes the
 used bytes through the same CAB5 encoder and device acquire before compute;
 physical-alias checks and the final Step fence cover both source and target.
-Coherent-only callers keep the same path.
+Coherent-only callers keep the same path. `Sequence::copy_slot` retains a
+copy's command position and dependency, so a drained prepared Program can
+refresh data operands/length with the same CAB5 encoder. The slot grants no
+fence or storage lifetime; source/target mappings stay with the owner.
 
 `channel` owns one inherited exclusive GPFIFO, dynamic charged pending metadata,
 FIFO credit and direct doorbell/release access. A release, rather than a cursor

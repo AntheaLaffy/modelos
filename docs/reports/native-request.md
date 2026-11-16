@@ -765,3 +765,25 @@ SSE/serial/memory evidence stays in the two decode-encoding job directories.
 Totals:49 starts,45 control HTTP200s,27 completion whole-job passes,sixteen
 exact0.6B executions across two cases,eight completed8B (one exact,seven
 nonexact). No native step11 logits observation or CPU case is added here.
+
+
+VRAM causal operands (CPU boundary, physical first use pending)
+
+The model's metadata initialization port now receives the coherent source and
+its separately mapped destination. Native Resources charges that destination
+in the same Memory/Space owner; both Mapping generations stay retained. The
+original serializer writes current Work/KV data once, and the same Program
+copies only its used extent before compute. Kernel pointers name VRAM.
+A reusable CopySlot updates the original CAB5 command's operands/length while
+preserving its release/acquire edge, so growing context does not rebuild the
+matching decode kernels. Descriptor publication and the final Step fence remain.
+This is transient operand initialization, not a second allocator, tier cache
+or transport; mapping alone never publishes initialized input data.
+
+Six GPU command/Mapping cases, eight actual Image compiler/owner cases,
+forty-one parameter and five metadata cases pass. The new slot case verifies
+that refresh preserves compute descriptors/root/final dependency and refuses
+invalid updates without changing commands. Actual Image cases use the VRAM
+operand destination and refuse a different VA alias of the same physical
+source or an undersized target. Device math/releases remain emulated. The role
+check passes2.27s. The prior GPU jobs do not qualify this changed operand path.

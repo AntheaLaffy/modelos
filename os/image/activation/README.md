@@ -51,3 +51,9 @@ its execution destination in charged VRAM, both through the existing Space
 and exact MMU tickets. Commands/signals stay coherent. The model Program
 performs their transfer before its first root in the same submission; parked
 retirement retains both mappings until the original runtime drains.
+
+Resources requests the model's opaque metadata extent in the original Space,
+with one coherent RAM producer and one VRAM destination. Both exact Mapping
+owners enter the binding. The model initializes its current payload through
+the same GPU Program before compute; an MMU fence alone grants no initialized
+input. Retirement uses the same slots and actual unmap fences.

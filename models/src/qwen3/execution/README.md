@@ -17,7 +17,11 @@ through Memory/Space. One CAB5 prefix and device acquire restore descriptors
 before the dependent compute root; GPU descriptor immutability is not assumed.
 Dedicated sampler preparation precedes compute. Contiguous final rows are
 head-input views; strided prefill retains its original gather. Causal inputs
-remain coherent RAM, and descriptors are still transferred each Step.
+have a charged VRAM destination and coherent producer. The same Program copies
+only the current payload before compute; a reused encoding refreshes that
+copy's operands/length while preserving its release/acquire dependency.
+Descriptors are still transferred each Step. CPU/emulated checks qualify this
+new operand path until its physical first-use receipt.
 
 Dependencies are the OS Image, GPU/Program, Memory and Step traits. Run
 `qwen3`, `qwen_metadata` and `qwen_native_program` via `models/Cargo.toml` in

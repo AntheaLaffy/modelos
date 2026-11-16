@@ -113,11 +113,14 @@ pub trait Model<'a> {
         source: &'a mut dyn ReservationSource,
     ) -> Result<()>;
     /// # Safety
-    /// `cpu` aliases the fenced `range`; retain it and `pool` through drainage.
+    /// `cpu` aliases the fenced `source`. Retain source, destination and pool
+    /// through drainage. The same Program publishes current metadata to the
+    /// destination before its GPU reader; mapping alone initializes no data.
     unsafe fn initialize_metadata(
         &self,
-        range: MappedRange<'a>,
+        source: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
+        destination: MappedRange<'a>,
         pool: &'a Mapping,
     ) -> Result<()>;
     /// # Safety

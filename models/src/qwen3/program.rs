@@ -47,6 +47,30 @@ struct Encoding<'a, 'image> {
     operands: &'a [&'a Mapping],
     roots: u32,
     copies: u32,
+    input: Option<modelos_core::gpu::program::CopySlot>,
+}
+/// Current metadata publication, borrowed from the original input owners.
+/// It is neither a tier Move nor an Op completion; the enclosing GPU Program
+/// initializes this separate operand before any kernel consumes it.
+pub(crate) struct InputUpload<'a> {
+    pub source: modelos_core::gpu::checkpoint::MappedRange<'a>,
+    pub destination: modelos_core::gpu::checkpoint::MappedRange<'a>,
+    pub bytes: u32,
+}
+impl InputUpload<'_> {
+    fn validate(&self, storage: &Storage<'_>, operands: &[&Mapping]) -> Result<()> {
+        if self.bytes == 0 || u64::from(self.bytes) > self.source.bytes()
+            || u64::from(self.bytes) > self.destination.bytes()
+            || overlap(self.source, self.destination)
+        { return Err(gpu::Error::Invalid); }
+        for data in [self.source, self.destination] {
+            if !operands.iter().any(|m| core::ptr::eq(*m, data.mapping()))
+                || [storage.descriptors, storage.push, storage.signal].into_iter()
+                    .chain(storage.descriptor_source).any(|private| overlap(data, private))
+            { return Err(gpu::Error::Invalid); }
+        }
+        Ok(())
+    }
 }
 /// The same compiler's drained source/command storage and its optional last
 /// decode encoding. They move together, so an encoding cannot acquire another

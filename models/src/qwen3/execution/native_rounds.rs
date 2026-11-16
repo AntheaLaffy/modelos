@@ -146,6 +146,7 @@ impl<'a> Binding<'a> {
             }
             self.compiler.validate_input_range(rounds.workspace)?;
             self.compiler.validate_input_range(rounds.inputs.range())?;
+            self.compiler.validate_input_range(rounds.inputs.source_range())?;
             Ok(())
         })();
         if let Err(e) = result {

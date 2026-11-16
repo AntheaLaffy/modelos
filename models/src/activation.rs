@@ -78,9 +78,10 @@ impl<'a> Qwen<'a> {
         &self,
         range: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
+        destination: MappedRange<'a>,
         pool: &'a Mapping,
     ) -> Result<Metadata<'a>> {
-        qwen::NativeInputs::after_mapping(range, cpu, pool).map(Metadata::Qwen3)
+        qwen::NativeInputs::after_mapping(range, cpu, destination, pool).map(Metadata::Qwen3)
     }
     /// # Safety
     /// Same exact coherent alias, exclusion and retention contract as the OS port.
@@ -394,6 +395,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         &self,
         _: MappedRange<'a>,
         _: &'a [UnsafeCell<u8>],
+        _: MappedRange<'a>,
         _: &'a Mapping,
     ) -> Result<()> {
         Err(Error::Invalid)
@@ -621,12 +623,13 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         &self,
         range: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
+        destination: MappedRange<'a>,
         pool: &'a Mapping,
     ) -> Result<()> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
-        *self.metadata.get() = Some(self.live()?.initialize_metadata(range, cpu, pool)?);
+        *self.metadata.get() = Some(self.live()?.initialize_metadata(range, cpu, destination, pool)?);
         Ok(())
     }
     unsafe fn initialize_output(

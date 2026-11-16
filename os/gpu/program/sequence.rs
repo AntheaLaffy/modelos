@@ -129,6 +129,35 @@ pub struct Recording {
     pub copies: u32,
 }
 
+/// One encoded CE copy/acquire in an unpublished Program. Refresh changes
+/// only its data operands, retaining the original release/acquire dependency.
+/// It is command metadata, never a completion or permission to reuse storage.
+#[derive(Clone, Copy, Debug)]
+pub struct CopySlot {
+    at: usize,
+    release: u64,
+    value: u32,
+    external: bool,
+}
+impl CopySlot {
+    /// The owner supplies the SAME private pushbuffer after all accepted
+    /// readers drain. Its actual Mapping/physical-alias checks still apply.
+    /// Validation finishes before any command bytes change.
+    pub fn refresh(&self, source: u64, destination: u64, bytes: u32,
+                   push: &mut [u32]) -> Result<()> {
+        let copy = DmaCopy { source, destination, bytes,
+            release: self.release, value: self.value }.build()?;
+        let wait = if self.external {
+            launch::acquire_external_pushbuffer(self.release, self.value)?
+        } else { launch::acquire_pushbuffer(self.release, self.value)? };
+        let end = self.at.checked_add(23).ok_or(Error::Bounds)?;
+        let out = push.get_mut(self.at..end).ok_or(Error::Bounds)?;
+        out[..17].copy_from_slice(&copy);
+        out[17..].copy_from_slice(&wait);
+        Ok(())
+    }
+}
+
 pub struct Sequence<'a> {
     stage: &'a mut [u8],
     base: u64,
@@ -330,18 +359,18 @@ impl<'a> Sequence<'a> {
     /// exclude physical aliases and all command/release storage. This method
     /// encodes virtual copies only, through the one CAB5 encoder.
     pub fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> Result<()> {
-        if self.failed {
-            return Err(Error::Invalid);
-        }
-        let result = self.copy_inner(source, destination, bytes);
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+        self.copy_slot(source, destination, bytes).map(|_| ())
     }
-    fn copy_inner(&mut self, source: u64, destination: u64, bytes: u32) -> Result<()> {
-        let value = self.value()?;
-        self.copy_released(source, destination, bytes, self.signal, value, false)
+    /// Record through the same copy path and retain its operand update slot.
+    /// Only unpublished/drained command storage may later be refreshed.
+    pub fn copy_slot(&mut self, source: u64, destination: u64, bytes: u32) -> Result<CopySlot> {
+        if self.failed { return Err(Error::Invalid); }
+        let result = (|| {
+            let value = self.value()?;
+            self.copy_released(source, destination, bytes, self.signal, value, false)
+        })();
+        if result.is_err() { self.failed = true; }
+        result
     }
     fn copy_released(
         &mut self,
@@ -351,26 +380,14 @@ impl<'a> Sequence<'a> {
         release: u64,
         value: u32,
         external: bool,
-    ) -> Result<()> {
+    ) -> Result<CopySlot> {
         let count = self.copies.checked_add(1).ok_or(Error::Bounds)?;
-        let copy = DmaCopy {
-            source,
-            destination,
-            bytes,
-            release,
-            value,
-        }
-        .build()?;
-        let wait = if external {
-            launch::acquire_external_pushbuffer(release, value)?
-        } else {
-            launch::acquire_pushbuffer(release, value)?
-        };
         self.flush(true)?;
-        self.words(&copy)?;
-        self.words(&wait)?;
+        let slot = CopySlot { at: self.words, release, value, external };
+        slot.refresh(source, destination, bytes, self.push)?;
+        self.words = self.words.checked_add(23).ok_or(Error::Bounds)?;
         self.copies = count;
-        Ok(())
+        Ok(slot)
     }
     fn flag(&self, flag: &CoherentFlag<'_>) -> Result<()> {
         let address = flag.range().address();
@@ -449,7 +466,7 @@ impl<'a> Sequence<'a> {
                 flag.range().address(),
                 flag.value(),
                 true,
-            )
+            ).map(|_| ())
         })();
         if result.is_err() {
             self.failed = true;
@@ -473,15 +490,8 @@ impl<'a> Sequence<'a> {
         q[17] = self.final_value;
         write_qmd(tail, &q);
         if let Some((source, value)) = self.descriptor_upload {
-            let copy = DmaCopy {
-                source,
-                destination: self.base,
-                bytes: u32::try_from(self.list.used).map_err(|_| Error::Bounds)?,
-                release: self.signal,
-                value,
-            }.build()?;
-            self.push[..17].copy_from_slice(&copy);
-            self.push[17..23].copy_from_slice(&launch::acquire_pushbuffer(self.signal, value)?);
+            CopySlot { at: 0, release: self.signal, value, external: false }.refresh(
+                source, self.base, u32::try_from(self.list.used).map_err(|_| Error::Bounds)?, self.push)?;
         }
         self.flush(false)?;
         Ok(Recording {
