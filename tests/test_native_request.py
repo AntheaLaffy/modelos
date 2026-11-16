@@ -26,6 +26,9 @@ class NativeRequest(unittest.TestCase):
         self.assertIsNone(ready(config,b[:-1]))
         self.assertEqual(ready(config,a+'\n'+b)['instance'],23)
         self.assertEqual(ready(config,b+'\n'+a)['image_key'],3)
+        for stamp in ('0000000123456789','0000000baeef882e'):
+            self.assertEqual(ready(config,'t='+stamp+' '+b)['instance'],23)
+            self.assertIsNone(ready(config,'t='+stamp+' '+a))
 
 
 

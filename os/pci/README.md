@@ -14,3 +14,9 @@ Dependencies are PCI configuration access and the platform retained MMIO/RAM
 resource adapters. Run `cargo test --lib pci::virtio` and
 `cargo test --lib disk::virtio_blk` via `os/Cargo.toml`, using the canonical
 Cargo target. These CPU ring checks do not execute a device or guest.
+
+The shared virtio `Queue::bind` initializes its exact device-visible ring
+extent before queue enable or DRIVER_OK. Object allocation does not promise
+zero-filled RAM. Binding excludes prior live device users; initialization
+never touches an adjacent queue in the same Object. The transport wire case
+starts from nonzero RAM and verifies both fresh indices and the live neighbour.

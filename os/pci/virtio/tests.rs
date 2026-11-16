@@ -94,3 +94,26 @@ fn an_empty_queue_is_not_live() {
     let mut wire = Wire::new();
     assert!(wire.queue(8).live());
 }
+
+#[test]
+fn reused_ram_initializes_device_indices_without_clearing_an_adjacent_live_ring() {
+    let mut wire=Wire::new();wire.storage.fill(0xa5);
+    let mut first=wire.queue(128);
+    let extent=Queue::ring_bytes(128);
+    assert!(wire.storage[..extent].iter().all(|b|*b==0));
+    assert!(wire.storage[extent..].iter().all(|b|*b==0xa5));
+    unsafe {
+        assert_eq!(first.fresh(),0);
+        first.submit(0,&[(0x10000,512,DESC_WRITE)]).unwrap();
+        assert_eq!(core::ptr::read_volatile(first.avail.add(2).cast::<u16>()),1);
+        let mut second=Queue::empty();
+        second.bind(128,wire.storage.as_mut_ptr().add(8192),0x80002000);
+        assert!(wire.storage[8192..8192+extent].iter().all(|b|*b==0));
+        assert!(wire.storage[extent..8192].iter().all(|b|*b==0xa5));
+        assert!(wire.storage[8192+extent..].iter().all(|b|*b==0xa5));
+        assert_eq!(second.fresh(),0);
+        assert_eq!(core::ptr::read_volatile(second.avail.add(2).cast::<u16>()),0);
+        assert_eq!(core::ptr::read_volatile(first.avail.add(2).cast::<u16>()),1);
+        assert_eq!(core::ptr::read_unaligned(first.desc.cast::<u64>()),0x10000);
+    }
+}

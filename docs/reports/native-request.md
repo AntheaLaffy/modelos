@@ -810,3 +810,37 @@ pass; missing debug fields remain observations rather than request gates.
 The next changed8B path can include the already requested step11 observation
 without a separate healthy inference run. Timings of that debugger run are
 explicitly diagnostic. No new physical observation is claimed yet.
+
+
+`nvme-overlap-06b-r3` starts one real guest on canonical `a6868c03`, with
+framework `88f10a3b`, and answers the control HTTP request. Both Native
+activations reach `work_data_ready`, but no model request is submitted before
+the third Image's header read fails. This is not an inference or whole-job pass.
+The cumulative lane counts become 50 guest starts, 46 control HTTP 200 and
+27 completion whole-job passes; model execution counts are unchanged.
+
+The original four negotiated queues report 168 independent chains, each up to
+4 MiB, DMA directly into final pinned RAM. Body records give:
+
+| Body | Logical transfer bytes | Accepted-to-fenced owner interval | Logical GB/s | Host measured / drive rated GB/s |
+|---|---:|---:|---:|---:|
+| 0.6B | 1,381,435,392 | 158,838,449 ns | 8.697 | 9.3 / 14.5 |
+| 8B | 16,570,760,192 | 1,853,723,548 ns | 8.939 | 9.3 / 14.5 |
+
+These windows include owner polling and preparation and exclude the earlier
+cold tokenizer parse and later module work; logical bytes include caller
+sector padding. They reach 93.5% and 96.1% of the host's recorded rate. CE
+uploads respectively fence 1,213,401,088 bytes in 217,572,593 ns and
+16,402,718,720 bytes in 1,780,694,704 ns. At one and 32 CE posts a disk Move
+is still outstanding. Those ownership intervals overlap; this does not
+measure simultaneous hardware busy time, prefix-cache I/O or model performance.
+
+QEMU reports invalid available indices 16832 and 49921 at the third disk's
+startup. The shared split-ring binder had reset software cursors without
+initializing its device-visible RAM. The fix initializes the exact ring before
+queue enable, without touching its neighbour; the nonzero reused-RAM wire
+case verifies this. The readiness reader also rejected hexadecimal timestamp
+prefixes containing a-f, hiding both completed Native bindings. Both narrow
+readers now accept the existing timestamp prefix. Six transport, 46 disk and
+five native-request CPU cases pass; changed-path inference still needs its
+own physical continuation. Raw failed guest and driver records remain.

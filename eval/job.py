@@ -395,7 +395,7 @@ def guest(root, side, cold=False, *, cold_full_text=False, boot_adapter=False):
                 # event is the first word that is not the stamp.
                 def event(line):
                     words=line.split()
-                    if words and words[0].startswith('t=') and words[0][2:].isdigit():words=words[1:]
+                    if words and words[0].startswith('t='):words=words[1:]
                     return words[0] if words else ''
                 events=[event(line) for line in log.splitlines()
                     if event(line).startswith(('ROLE_','MODEL_GPU_BUCKET','M6_NATIVE_STEP_POST','M3_'))]

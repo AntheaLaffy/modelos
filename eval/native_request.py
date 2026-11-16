@@ -73,7 +73,7 @@ def ready(config, log):
     for line in log.splitlines():
         # Every boot line now begins `t=<ns> `, the guest's own stamp.
         head, _, body = line.partition(' ')
-        if head.startswith('t=') and head[2:].isdigit():line = body
+        if head.startswith('t='):line = body
         if not line.startswith('ROLE_NATIVE_ROUNDS work_data_ready instance=') or not line.endswith('; model_execution_pending'):
             continue
         words=dict(word.split('=',1) for word in line.split() if '=' in word)

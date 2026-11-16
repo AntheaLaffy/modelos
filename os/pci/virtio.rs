@@ -122,8 +122,15 @@ impl Queue {
     /// # Safety
     /// `ring` is the start of a writable object at least
     /// `ring_bytes(num)` long, and `ring_bus` is the same bytes as the device
-    /// sees them.
+    /// sees them. The device is reset/unbound and has no live users of these
+    /// bytes; binding initializes this ring before device publication.
     pub unsafe fn bind(&mut self, num: u16, ring: *mut u8, ring_bus: u64) {
+        // Object allocation grants ownership, not zero-filled RAM. Both
+        // device-visible indices/flags and unused descriptors must be fresh
+        // before QUEUE_ENABLE/DRIVER_OK; stale avail idx advertises garbage.
+        // Clear only this ring, never another queue in the same Object.
+        core::ptr::write_bytes(ring, 0, Queue::ring_bytes(num));
+        core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::Release);
         self.num = num;
         self.desc = ring;
         self.avail = ring.add(num as usize * 16);
