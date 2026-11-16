@@ -403,3 +403,31 @@ and drained placement. These are two CPU cases, not physical arithmetic or
 remain 35 starts, 31 boot-control HTTP200s, 16 completion whole-job passes,
 eight exact 0.6B executions and three completed nonexact 8B requests. The
 next continuation needs only the still-pending canonical build and GPU cases.
+
+
+`native-shared-8b-r3` builds clean `4e6108aa` once and serves both original
+8B cases through the kept native forward, from actual Image activation and
+the common Instance/Step/Channel owner. Case4 completes with 128/128 equal
+IDs and equal text. Case5 completes with 14/128 equal IDs, prefix 11, and
+first divergence 66051 versus 74300 at index 11. Both whole jobs pass by
+completion, independently of these comparisons. Each serial log records
+128 native round fences. No reference or original-worker rerun occurred.
+
+The earlier vLLM self-control remains prefix 46/agreement 47 for case4 and
+prefix/agreement 117 for case5. The earlier observed 0.125 logit gap belongs
+to the old paged artifact, not this native run; equal first-divergence IDs
+do not establish equal logits on the new implementation. The new native
+execution policy and F32 rotary provenance stay distinct from the unchanged
+reference numerical record. No parity or performance claim is made.
+
+These add two real guest starts, two boot-control HTTP200s, two completion
+whole-job passes and two completed 8B inferences, one exact and one nonexact.
+Totals are 37 starts, 33 boot-control HTTP200s, 18 completion whole-job passes
+(16 historical raw fields), eight exact 0.6B executions over two cases and
+five completed 8B requests (one exact, four nonexact). RSS watchdog peaks are
+34,478,280,704 and 34,478,256,128 bytes at the unchanged main/host budgets;
+`kernel_memory_limit` is false. These function checks do not measure speed.
+
+Both model sizes now execute the native path. The next cleanup removes the
+old paged composer, activation variants and their producers rather than
+retaining an uncalled second implementation. Raw old jobs and references stay.
