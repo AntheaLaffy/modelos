@@ -50,3 +50,51 @@ fn a_rebind_cannot_change_an_open_requests_final_vocabulary() {
     assert_eq!(&output[..count as usize],b"after");
     mos_text_http_drop(1);mos_text_http_drop(2);
 }
+
+#[test]
+fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand() {
+    let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+    {
+        let mut requests=REQUESTS.lock().unwrap();
+        assert!(requests.iter().all(Option::is_none));
+        requests.clear();
+    }
+    bind(&input("same"),1,32);
+    let bound=tokenizer(1).unwrap();
+    let body=serde_json::to_vec(&serde_json::json!({
+        "text": std::iter::repeat_n("same",128).collect::<Vec<_>>().join(" "),
+        "stream":true,"sampling_params":{"max_new_tokens":128}
+    })).unwrap();
+    let mut wires=Vec::new();
+    let mut demand=0;
+    for index in 0..128 {
+        if index==32 {
+            // This is the physical run's missing edge: without the serving
+            // owner's reservation no further body can enter encoded Adopt.
+            assert_eq!(mos_text_http_available(),0);
+            assert_eq!(mos_text_http_reserve(289),0);
+            assert_eq!(mos_text_http_available(),257);
+            let requests=REQUESTS.lock().unwrap();
+            assert!(requests[..32].iter().all(|r|r.as_ref().is_some_and(|r|std::ptr::eq(r.tokenizer,bound))));
+        }
+        let mut wire=vec![0u32;256];
+        let bytes=unsafe{mos_text_http_prepare(body.as_ptr(),body.len(),wire.as_mut_ptr().cast(),wire.len()*4,1)};
+        assert!(bytes>0);
+        assert_eq!(unsafe{mos_text_http_adopt(wire.as_mut_ptr().cast(),bytes as usize,1)},bytes);
+        assert_eq!(wire[4],index+1);
+        assert_eq!((wire[5],wire[6]),(128,128));
+        demand+=wire[5]+wire[6];
+        wires.push(wire);
+    }
+    assert_eq!(demand,32768);
+    assert_eq!(mos_text_http_available(),289-128);
+    assert_eq!(mos_text_http_reserve(32),0); // Never shrink another owner's IDs.
+    assert_eq!(mos_text_http_reserve(0),-7);
+    assert_eq!(mos_text_http_reserve(usize::MAX),-7);
+    assert_eq!(mos_text_http_available(),289-128);
+    // Old slots decode through their exact retained tokenizer after growth.
+    let mut output=[0u8;1024];
+    assert!(unsafe{mos_text_http_event(wires[0][4],16,1,output.as_mut_ptr(),output.len())}>0);
+    for wire in wires {mos_text_http_drop(wire[4]);}
+    assert_eq!(mos_text_http_available(),289);
+}

@@ -283,9 +283,11 @@ impl Live {
         }
     }
     /// Reserve all three tables before changing logical sizes. The callback
-    /// grows the same NIC stack after reservations succeed; failure leaves
+    /// grows decoder credits and then the same NIC stack; failure leaves
     /// every existing connection, input span and publication available.
-    pub fn grow(&mut self, required:Capacity, grow_net:impl FnOnce(usize)->crate::Result<()>) -> crate::Result<bool> {
+    pub fn grow(&mut self, required:Capacity,
+        grow_text:impl FnOnce(usize)->crate::Result<()>,
+        grow_net:impl FnOnce(usize)->crate::Result<()>) -> crate::Result<bool> {
         let connections=required.connections.max(self.connections.len());
         let events=required.events.max(self.engine.events.len());
         if connections==self.connections.len() && events==self.engine.events.len(){return Ok(false);}
@@ -293,6 +295,7 @@ impl Live {
         self.connections.try_reserve_exact(connections-self.connections.len()).map_err(|_|crate::Error::Capacity)?;
         self.input.try_reserve_exact(bytes-self.input.len()).map_err(|_|crate::Error::Capacity)?;
         self.engine.events.try_reserve_exact(events-self.engine.events.len()).map_err(|_|crate::Error::Capacity)?;
+        grow_text(connections)?;
         grow_net(connections)?;
         self.connections.resize(connections,Connection::EMPTY);
         self.input.resize(bytes,0);
@@ -315,7 +318,7 @@ impl Live {
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     #[cfg(all(feature="kernel",not(test)))]
     if let Ok(required)=required_capacity() {
-        if live.grow(required,|slots|crate::net::grow(slots)).unwrap_or(false) {
+        if live.grow(required,crate::server::text_binding::reserve,|slots|crate::net::grow(slots)).unwrap_or(false) {
             #[cfg(target_os="none")]
             {
                 use crate::log::{put,put_hex,ring};

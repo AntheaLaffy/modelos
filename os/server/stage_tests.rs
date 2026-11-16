@@ -141,17 +141,23 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     live.connections[3].retiring=Some(event);live.engine.events[2]=Some(event);
     let required=Capacity::from_images([(128,128),(16,16)]).unwrap();
     assert_eq!(required,Capacity{connections:289,events:144});
-    assert_eq!(live.grow(required,|slots|{assert_eq!(slots,289);Err(crate::Error::Capacity)}),Err(crate::Error::Capacity));
+    assert_eq!(live.grow(required,|slots|{assert_eq!(slots,289);Err(crate::Error::Capacity)},
+        |_|panic!("decoder refusal must preserve network state")),Err(crate::Error::Capacity));
+    assert_eq!(live.grow(required,|slots|{assert_eq!(slots,289);Ok(())},
+        |slots|{assert_eq!(slots,289);Err(crate::Error::Capacity)}),Err(crate::Error::Capacity));
     assert_eq!(live.connections.len(),MIN_CONNECTIONS);assert_eq!(live.engine.events.len(),32);
     assert_eq!(&live.input[start..start+7],b"partial");
-    assert_eq!(live.grow(required,|slots|{assert_eq!(slots,289);Ok(())}),Ok(true));
+    let mut decoder_slots=MIN_CONNECTIONS;
+    assert_eq!(live.grow(required,|slots|{decoder_slots=slots;Ok(())},
+        |slots|{assert_eq!(slots,289);Ok(())}),Ok(true));
+    assert_eq!(decoder_slots,live.connections.len());
     assert_eq!(live.connections.len(),289);assert_eq!(live.engine.events.len(),144);
     assert_eq!(live.connections[3].session,55);assert_eq!(live.connections[3].have,7);
     assert_eq!(live.connections[3].retiring.unwrap().handle,event.handle);
     assert_eq!(live.engine.events[2].unwrap().token,17);
     assert_eq!(&live.input[start..start+7],b"partial");
     assert_eq!(input_range(live.input.len(),live.connections.len(),3),Some(start..start+INPUT_BYTES));
-    assert_eq!(live.grow(Capacity::from_images([]).unwrap(),|_|panic!("must not shrink TCP state")),Ok(false));
+    assert_eq!(live.grow(Capacity::from_images([]).unwrap(),|_|panic!("must not shrink decoder state"),|_|panic!("must not shrink TCP state")),Ok(false));
 }
 
 

@@ -43,6 +43,8 @@ extern "C" {
     /// One decoder slot's next frame: `op` 16 is a token, 17 the terminator
     /// with `value` 0 for length and 1 for an abort.
     fn mos_text_http_event(id: u32, op: u32, value: u32, output: *mut u8, capacity: usize) -> i32;
+    /// Grow decoder credit with the same serving table, preserving live IDs.
+    fn mos_text_http_reserve(slots: usize) -> i32;
     /// Slots a request can still be given.
     fn mos_text_http_available() -> usize;
     /// Release the decoder `id` names, so the slot serves a later request.
@@ -163,6 +165,13 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
     Ok(wire[4])
 }
 
+/// Reserve the serving owner's decoder slots in its existing charged heap.
+/// This does not parse a tokenizer, adopt a wire, or change a live stream.
+pub fn reserve(slots: usize) -> Result<()> {
+    let status = unsafe { mos_text_http_reserve(slots) };
+    if status == 0 { Ok(()) } else { Err(status_of(status)) }
+}
+
 /// Slots still available for a new request.
 pub fn available() -> usize {
     // Safety: no arguments; the component only reads its own table.
@@ -178,12 +187,12 @@ pub fn drop(id: u32) {
 /// A component result code, as the crate's failure class.
 ///
 /// The component numbers its own failures: -5 is a frame that did not fit,
-/// -6 a state it refuses and -7 an id with no slot (which `event` reports as
-/// `Ok(None)`). The numbers are the component's, checked here rather than
+/// -6 a state it refuses, -11 exhausted credit/allocation and -7 an id with
+/// no slot (which `event` reports as `Ok(None)`). The numbers are the component's, checked here rather than
 /// passed through, so the serving stage reads one error type.
 fn status_of(code: i32) -> Error {
     match -code {
-        5 => Error::Capacity,
+        5 | 11 => Error::Capacity,
         6 => Error::State,
         _ => Error::Invalid,
     }
@@ -483,4 +492,15 @@ pub fn reserve_heap(input_bytes: usize) -> crate::Result<()> {
 /// payload, for the normal activation receipt. This grants no release/fence.
 pub fn memory_stats() -> (usize, usize) {
     heap::stats()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn decoder_credit_refusal_remains_retryable_capacity() {
+        assert_eq!(super::status_of(-11),crate::Error::Capacity);
+        assert_eq!(super::status_of(-5),crate::Error::Capacity);
+        assert_eq!(super::status_of(-6),crate::Error::State);
+        assert_eq!(super::status_of(-7),crate::Error::Invalid);
+    }
 }

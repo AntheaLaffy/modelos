@@ -73,6 +73,8 @@ pub extern "C" fn mos_text_live() -> u32 {
     0
 }
 #[no_mangle]
+pub extern "C" fn mos_text_http_reserve(_slots: usize) -> i32 { 0 }
+#[no_mangle]
 pub extern "C" fn mos_text_http_available() -> usize {
     0
 }

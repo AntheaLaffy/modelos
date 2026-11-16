@@ -10,7 +10,10 @@ The existing Image-binding table shares one upstream tokenizer for inputs
 with identical bytes. Input ownership is retained independently of the FFI
 caller's buffer. Bindings keep separate names; every Request retains the exact
 tokenizer its stream opened with, including across a rebind. Registering a
-binding grows decoder capacity without dropping other bindings' live slots.
+binding establishes initial decoder credit. The serving owner's connection-table
+reservation grows that same table through `mos_text_http_reserve`, before more
+JSON bodies are prepared. Allocation refusal retains the old logical credit;
+growth never truncates other bindings' live decoder slots.
 There is no data digest, second tokenizer cache or diagnostic export.
 
 A distinct tokenizer still parses synchronously. Sharing removes repeated

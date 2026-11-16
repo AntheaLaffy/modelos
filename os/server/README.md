@@ -85,3 +85,8 @@ serving pass reports each waiting wire once; active Requests come from the
 Instance's separate retained ledger. Capacity growth can stop new admission
 while those old Requests and their output references drain, without reparsing
 the pending JSON or changing the original POST.
+
+Serving-table growth reserves the text component's decoder credits together
+with connection/input/event storage and the existing network stack. This keeps
+encoded waiters visible to the Image owner's KV-demand accounting beyond the
+boot floor, without tokenizing again or allocating a second request table.

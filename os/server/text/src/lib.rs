@@ -126,10 +126,7 @@ pub unsafe extern "C" fn mos_text_init(
     }
     names[binding - 1] = named;
     drop(names);
-    let mut requests = REQUESTS.lock().unwrap();
-    // Registering another binding never truncates active decoder slots.
-    if requests.len() < slots { requests.resize_with(slots, || None); }
-    0
+    mos_text_http_reserve(slots)
 }
 
 /// The tokenizer bound to one Image, cloned so a caller holds it across a
@@ -420,6 +417,19 @@ pub unsafe extern "C" fn mos_text_http_prepare(
     std::ptr::copy_nonoverlapping(wire.as_ptr(), output, wire.len());
     account(2, start);
     wire.len() as i32
+}
+
+/// Reserve decoder credits for the owner's serving table, from the existing
+/// text heap. Growth preserves every live stream and ID; a smaller request
+/// never shrinks the table. A refused allocation changes no logical credit.
+#[no_mangle]
+pub extern "C" fn mos_text_http_reserve(slots: usize) -> i32 {
+    if slots == 0 || u32::try_from(slots).is_err() { return -7; }
+    let mut requests = REQUESTS.lock().unwrap();
+    let additional = slots.saturating_sub(requests.len());
+    if requests.try_reserve_exact(additional).is_err() { return -11; }
+    if additional != 0 { requests.resize_with(slots, || None); }
+    0
 }
 
 /// Decoder credits belong to this text Model. Reading them does not adopt IDs

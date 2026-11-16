@@ -1173,9 +1173,14 @@ impl<'a> GraphRegistry<'a> {
                 // 53 is the whole Entry path; the inner class is what says
                 // whether the code base, the length or the launch
                 // requirements refused, so it rides in the site word's high
-                // half rather than being flattened to Invalid.
-                let refused = refuse(53, at, arena_at);
-                BIND_SITE.store(53 | ((inner as u64) << 32), core::sync::atomic::Ordering::Relaxed);
+                // half rather than being flattened to Invalid. `right` keeps
+                // the offset and `left` the arena's own bytes, so a
+                // "beyond the arena" refusal shows both sides.
+                let refused = refuse(53, code.bytes(), arena_at);
+                BIND_SITE.store(
+                    53 | ((inner as u64) << 32) | ((class as u64) << 48),
+                    core::sync::atomic::Ordering::Relaxed,
+                );
                 refused
             })?;
             entries.add(entry_count).write(entry);
