@@ -13,12 +13,13 @@
 //!   Step run at the same time instead of queueing behind each other. That is
 //!   the measured 20.00 ms together against 31.97 ms apart.
 //!
-//! Nothing here issues a control, because the interleave level and the CTA
-//! preemption request are RM controls the producer sends when it provisions
-//! the contexts (`kernels/capture/environment/README.md`). What the owner can do is derive the
-//! table from the channels it actually inherited and check that a channel
-//! agrees with the runlist it is given (`Runlists::of`, `Runlists::check`), so
-//! a priority is never applied to a context that contradicts it.
+//! This module names the controls but posts none of them: `Runlists::controls`
+//! builds the runlist-policy, interleave-level and preemption-mode frames, and
+//! the bring-up that owns the RM ring posts them
+//! (`gpu/bootstrap/execution.rs`). What the owner does here is derive the table
+//! from the channels it actually inherited and check that a channel agrees with
+//! the runlist it is given (`Runlists::of`, `Runlists::check`), so a priority
+//! is never applied to a context that contradicts it.
 
 /// Which hardware engine a runlist belongs to. A copy and a compute runlist
 /// are independent, so work on two of these overlaps.
