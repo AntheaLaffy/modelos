@@ -308,56 +308,24 @@ impl GraphBody {
                 .map(|n| n & !511)
                 .filter(|n| *n <= isize::MAX as u64)
                 .ok_or(Error::Capacity)?;
-            let target = self.arenas[class].buffer.as_ref().ok_or(Error::State)?;
             // The source is the disk this load comes from: the metadata disk
             // for a payload span, the weight source for a logical one.
-            let (lease, capacity) = if weight {
-                let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
-                (&disk._pin, disk.capacity)
+            let capacity = if weight {
+                self.weight_disk.as_ref().ok_or(Error::State)?.capacity
             } else {
-                // A payload span lives inside the initializer part, so the
-                // part's end is what its aligned transfer must fit.
-                (
-                    self.source,
-                    self.part
-                        .offset
-                        .checked_add(self.part.bytes)
-                        .ok_or(Error::Capacity)?,
-                )
+                self.part
+                    .offset
+                    .checked_add(self.part.bytes)
+                    .ok_or(Error::Capacity)?
             };
-            // A transfer rounds the span out to a sector; the disk holds
-            // `capacity` bytes, so the aligned transfer must end inside it.
-            if first.checked_add(read.transfer).filter(|n| *n <= capacity).is_none() {
+            if first
+                .checked_add(read.transfer)
+                .filter(|n| *n <= capacity)
+                .is_none()
+            {
                 self.site = 12;
                 return Err(Error::Invalid);
             }
-            // Name the bound `copy_range` would refuse, so a boot says which
-            // one rather than one number for four checks.
-            let (source_bytes, target_bytes) = objects::with_memory(|m| {
-                m.get(lease.object())
-                    .and_then(|o| Ok((o.bytes, m.get(target.object())?.bytes)))
-            })
-            .map_err(|_| { self.site = 13; Error::Invalid })?;
-            if first > source_bytes || read.transfer > source_bytes - first {
-                self.site = 14;
-                return Err(Error::Invalid);
-            }
-            if read.destination > target_bytes || read.transfer > target_bytes - read.destination {
-                self.site = 15;
-                return Err(Error::Invalid);
-            }
-            let plan = objects::with_memory(|m| {
-                m.copy_range(lease, target.lease()?, first, read.destination, read.transfer)
-            })
-            .map_err(|e| {
-                // Name the cause: Stale is one of two versions, Invalid is
-                // one of four bounds or an overlap.
-                self.site = 16 + e as u8;
-                Error::Invalid
-            })?;
-            read.plan.write(plan);
-            read.step = self.next;
-            self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
             count += 1;
         }
         self.count = count;
@@ -422,12 +390,33 @@ impl GraphBody {
             self.done = true;
             return Ok(true);
         }
-        let read = &*self.reads.add(self.current);
-        let plan: &'static Move = &*read.plan.as_ptr();
         if self.step.is_none() {
+            let read = &mut *self.reads.add(self.current);
+            // One reservation at a time: a `Move` is pending on its
+            // DESTINATION object until its Step commits, so every plan in a
+            // class would otherwise collide on that class's one arena.
+            let target = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?;
+            let (lease, first) = if read.weight {
+                let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
+                (&disk._pin, read.source.offset & !511)
+            } else {
+                (self.source, read.source.offset & !511)
+            };
+            let plan = objects::with_memory(|m| {
+                m.copy_range(lease, target.lease()?, first, read.destination, read.transfer)
+            })
+            .map_err(|e| {
+                self.site = 16 + e as u8;
+                Error::Invalid
+            })?;
+            read.plan.write(plan);
+            read.step = self.next;
+            self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
             self.step_weight = read.weight;
+            let plan: &'static Move = &*self.plan_ptr();
+            let step_id = read.step;
             self.step = Some(Step::new(
-                read.step,
+                step_id,
                 &[Node {
                     // Device 0 is the metadata disk; device 1 the weight
                     // source, when one is up.
@@ -438,6 +427,8 @@ impl GraphBody {
                 &[],
             )?);
         }
+        let read = &*self.reads.add(self.current);
+        let plan: &'static Move = &*read.plan.as_ptr();
         let step = self.step.as_mut().unwrap();
         let weight = self.step_weight;
         // Both disks are polled every pass: an idle one answers `None` and
@@ -499,6 +490,10 @@ impl GraphBody {
         Ok(false)
     }
 
+    /// The live plan's address, for the Step that borrows it.
+    fn plan_ptr(&self) -> *const Move {
+        unsafe { (*self.reads.add(self.current)).plan.as_ptr() }
+    }
     pub fn load_count(&self) -> usize {
         self.count
     }
