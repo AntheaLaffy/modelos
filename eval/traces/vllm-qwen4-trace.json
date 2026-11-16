@@ -1,0 +1,127 @@
+{
+ "engine": "vllm",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "served_model": "perf",
+ "corpus": "/workspaces/repository/eval/traces/qwen4-trace-hour.jsonl",
+ "long_corpus": "/workspaces/core/fair/qwen4-trace-hour.jsonl",
+ "open_rates": [
+  32
+ ],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only",
+ "closed_shapes": [],
+ "closed_repeats": 5,
+ "open_repeats": 3,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "Updated host client only; carrier Image retains build repo commit"
+ },
+ "oracle_provenance": {
+  "engine": "vLLM 0.32.0",
+  "diagnostic": true,
+  "boundary": "Two Qwen3-0.6B copies as two separate vLLM 0.32.0 processes, each its own port, GPU share 0.20 and CUDA context, serving together in one 32 GiB UEFI guest. Traffic: the busiest hour of the Azure Functions 2021 trace with the busiest identities mapped to the copies, request lengths from azure-conv.csv (generated tokens capped at 256, context at 1024). Readiness probes the first copy, which is what serve/eval/perf.py's outer port means in together mode."
+ },
+ "port": 8001,
+ "artifacts": [
+  {
+   "path": "/workspaces/repository/eval/traces/qwen4-trace-hour.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": false
+  }
+ ],
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "disk_mount": true,
+  "corpus": "/workspaces/repository/eval/traces/qwen4-trace-hour.jsonl",
+  "models": [
+   {
+    "name": "Qwen3-0.6B-copy0",
+    "engine": "vllm",
+    "path": "/workspaces/models/qwen3-0.6b/hf",
+    "port": 8001,
+    "served_model": "perf",
+    "corpus": "/workspaces/repository/eval/traces/qwen4-trace-hour.jsonl",
+    "model_id": "qwen3-0.6b-copy0",
+    "api": "completions",
+    "gpu_memory_utilization": 0.2,
+    "cold_files": [
+     "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
+    ],
+    "env": {
+     "VLLM_PORT": "9001",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8001"
+    }
+   },
+   {
+    "name": "Qwen3-0.6B-copy1",
+    "engine": "vllm",
+    "path": "/workspaces/models/qwen3-0.6b/hf",
+    "port": 8101,
+    "served_model": "perf",
+    "corpus": "/workspaces/repository/eval/traces/qwen4-trace-hour.jsonl",
+    "model_id": "qwen3-0.6b-copy1",
+    "api": "completions",
+    "gpu_memory_utilization": 0.2,
+    "cold_files": [
+     "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
+    ],
+    "env": {
+     "VLLM_PORT": "9101",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8101"
+    }
+   },
+   {
+    "name": "Qwen3-0.6B-copy2",
+    "engine": "vllm",
+    "path": "/workspaces/models/qwen3-0.6b/hf",
+    "port": 8201,
+    "served_model": "perf",
+    "corpus": "/workspaces/repository/eval/traces/qwen4-trace-hour.jsonl",
+    "model_id": "qwen3-0.6b-copy2",
+    "api": "completions",
+    "gpu_memory_utilization": 0.2,
+    "cold_files": [
+     "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
+    ],
+    "env": {
+     "VLLM_PORT": "9201",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8201"
+    }
+   },
+   {
+    "name": "Qwen3-0.6B-copy3",
+    "engine": "vllm",
+    "path": "/workspaces/models/qwen3-0.6b/hf",
+    "port": 8301,
+    "served_model": "perf",
+    "corpus": "/workspaces/repository/eval/traces/qwen4-trace-hour.jsonl",
+    "model_id": "qwen3-0.6b-copy3",
+    "api": "completions",
+    "gpu_memory_utilization": 0.2,
+    "cold_files": [
+     "/workspaces/models/qwen3-0.6b/hf/model.safetensors"
+    ],
+    "env": {
+     "VLLM_PORT": "9301",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8301"
+    }
+   }
+  ]
+ }
+}
