@@ -16,7 +16,7 @@ use crate::server::http::Route;
 /// one to drift from the other, and `pass_once` must link in both builds.
 pub fn drain(
     connections: &mut [Connection],
-    events: &[Option<crate::engine::objects::Event>],
+    events: &[Option<crate::Event>],
     output: &mut [u8],
     now: u64,
 ) -> bool {
@@ -412,9 +412,9 @@ pub fn admit_ready(
             // Instance, which is the Image the boot built.
             crate::server::http::Route::Generate(ordinal) => {
                 if ordinal==0 {
-                    match unsafe { crate::engine::owner::registry::next(0) } {
-                        Ok(Some(info)) => info.id,
-                        _ => break,
+                    match unsafe { crate::engine::owner::first_instance() } {
+                        Some(id) => id,
+                        None => break,
                     }
                 } else { ordinal }
             }
@@ -423,7 +423,7 @@ pub fn admit_ready(
         };
         // Safety: the registry is the same `'static` set `pass` borrows, and
         // this borrow ends before `pass` runs.
-        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
+        let Ok(instance) = (unsafe { crate::engine::owner::instance_by_id(id) }) else {
             continue;
         };
         // A parked model is activated by this existing request's demand. Keep

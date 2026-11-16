@@ -147,6 +147,27 @@ fn prefix_restore_receipt(
 /// Instance-lifetime registry, serialized by the model owner.
 pub(crate) mod registry;
 
+/// The first live Instance, or `None` while none is registered.
+///
+/// The registry's own cursor is (id, state, channel) tuples an Instance
+/// manages; a caller that wants to serve the boot's Image asks this, not the
+/// table.
+pub unsafe fn first_instance() -> Option<u64> {
+    match registry::next(0) {
+        Ok(Some(info)) => Some(info.id),
+        _ => None,
+    }
+}
+
+/// The registered Instance `id`, borrowed for the caller's turn.
+///
+/// # Safety
+/// The borrow is `'static` and the registry is the one `pass` drives; the
+/// caller must not hold it across an owner-loop pass that may retire it.
+pub unsafe fn instance_by_id(id: u64) -> crate::Result<&'static mut crate::Instance<ModelGpu<'static>>> {
+    registry::get(id)
+}
+
 /// Sum the free host/device request memory of every live Instance.
 pub unsafe fn request_memory_headroom() -> [u64; 2] {
     let mut total = [0u64; 2];

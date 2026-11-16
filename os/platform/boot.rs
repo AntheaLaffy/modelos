@@ -179,25 +179,11 @@ pub unsafe fn create_image(
     let bound = header.bind(directory)?;
     let envelope = bound.envelope()?;
     let name = bound.name()?;
-    // The Image's tokenizer part, bound to this Image's identity: the serving
-    // stage's tokens are its decoding, and the part is in the directory the
-    // boot already has. `text_owner` is the stage this enters.
-    #[cfg(feature = "kernel")]
-    if let Ok(directory) = crate::image::Directory::parse(directory) {
-        if let Ok(Some(text)) = directory.part(crate::image::Part::Tokenizer) {
-            // The component is `std`, so it allocates through the role's own
-            // heap, and the heap takes its share of RAM before the first
-            // allocation happens.
-            crate::server::text_binding::reserve_heap(text.len()).map_err(|_| -12)?;
-            crate::server::text_binding::init(
-                text,
-                crate::server::stage::MIN_CONNECTIONS,
-                1,
-                name,
-            )
-            .map_err(|_| -22)?;
-        }
-    }
+    // The server's text binding is initialized in one place, by the
+    // activation that hands an Image on (`activation::take_parts`), which
+    // runs for the Image a boot actually selects. A second copy here would
+    // rebind the same component over the first, and only for the Images this
+    // function happens to parse.
     let id = crate::engine::owner::create_from_image(&envelope, name, disk_bytes, policy)
         .map_err(|_| -22)?;
     let mut recorded = [0u8; 256];
