@@ -10,6 +10,22 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Cold start and where the disks live (14:20 UTC on 11-16, quotes 324 to 326)
+The operator: "cold start?", then "0.6B 约 47 秒…为啥?", "我们所有模型都必须是本地 nvme? ofload 也是 nvme offload 包括前缀缓存?" and "我们现在还有线程的概念吗".
+
+Checked by the coordinator from the job records and the Workspace:
+- **Cold start now:** QEMU start to first token is 47.43 to 47.82 s for 0.6B (three jobs) and 59.24 s for 8B (one job). These are diagnostic times from the harness. The C system's number was 6.83 s; the paper says 7.00 s.
+- **The disks are all on the local NVMe.** g485 has one physical NVMe (`01:00.0`). `/workspaces` is a Longhorn volume whose replica sits on that NVMe, and `/var/tmp/modelos-timing` is a plain directory on it.
+  - Read speed is the same on both paths: 683 and 625 MB/s, 2 GiB in 4 MiB direct reads.
+  - The guest's model Images, Flash parts disk and system image are on `/workspaces`; the Flash Expert pack (the offload source) is in `/var/tmp/modelos-timing`.
+  - The prefix cache's disk tier is not wired in the current Rust runs.
+  - So disk location does not explain the 7 times.
+- **The 32 GiB guest RAM preallocation is outside the 47 s.** QEMU's RSS is full 1.3 s before the harness's start mark. Its 4 threads are host QEMU threads on Linux. ModelOS has no threads: cores run Ops from rings, and one owner polls.
+- **Where the 47 s goes is not recorded.** The boot's serial lines carry no time, so UEFI, GPU bring-up replay, Image reads at about 130 MB/s in the guest, and the tokenizer's synchronous cold parse cannot be split.
+  - `flash` (`os/log`, `platform`): every boot line carries the TSC time in nanoseconds since entry. This is raw data.
+  - Then the coordinator splits the 47 s by stage and records it here.
+- **Standing (quote 325):** every model disk, the offload source and the prefix cache's disk tier stay on the local NVMe. Any new disk goes there too.
+
 ## After the 09 UTC audit on 11-16 (11:20 UTC)
 Audit `detour-2026-11-16T09.md`. The coordinator checked it against the job records and the tree (quote 320). The jobs' new SSE times give the first time account of the Rust system.
 
