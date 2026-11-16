@@ -5,10 +5,12 @@
 //! walks, and `prepare` publishes exactly the Ops it emits, in its order.
 //! Nothing here allocates a Step or a transport, and no round is invented
 //! from a caller's configuration.
-use super::forward::{FlashRound, Forward};
+use super::forward::{self, Expert, FlashRound, Forward};
+use super::prompt_step::{self, Stage};
 use crate::qwen3::execution::Readback;
 use super::Model;
 use modelos_core::{
+    engine::prompt::{MAX_LAYERS, MAX_STAGES},
     gpu::{channel::Channel, execution::GpuDevice},
     step::ROUND_NODES,
     memory::state::Version,
@@ -52,6 +54,13 @@ pub struct FlashSlot<'a> {
     device: Option<GpuDevice<'a, 'a>>,
     requests: [Option<Request>; MAX_REQUESTS],
     prepared: Option<Forward<'a>>,
+    /// The planner's stage list for a round this slot builds itself, at the
+    /// model-visible bound so no allocation is needed. `Forward` borrows it,
+    /// so it outlives every published node.
+    stages: [Stage; MAX_STAGES],
+    /// One walk per `Layer::Expert` stage, in stage order; a geometry has at
+    /// most one Expert stage per layer.
+    walks: [Expert; MAX_LAYERS],
     serial: u64,
 }
 
@@ -69,6 +78,14 @@ const fn predecessors() -> [[u16; 1]; ROUND_NODES] {
         index += 1;
     }
     table
+}
+
+/// One walk per `Layer::Expert` stage, in stage order.
+fn walk_count(stages: &[Stage]) -> usize {
+    stages
+        .iter()
+        .filter(|stage| matches!(stage.kind, super::Layer::Expert))
+        .count()
 }
 
 /// Requests one Instance holds at a time: the Live port declares the row
@@ -92,6 +109,8 @@ impl<'a> FlashSlot<'a> {
             device: Some(device),
             requests: [const { None }; MAX_REQUESTS],
             prepared: None,
+            stages: [Stage { layer: 0, program: 0, kind: super::Layer::Gdn }; MAX_STAGES],
+            walks: [Expert::EMPTY; MAX_LAYERS],
             serial: 0,
         }
     }
@@ -107,8 +126,46 @@ impl<'a> FlashSlot<'a> {
             device: None,
             requests: [const { None }; MAX_REQUESTS],
             prepared: None,
+            stages: [Stage { layer: 0, program: 0, kind: super::Layer::Gdn }; MAX_STAGES],
+            walks: [Expert::EMPTY; MAX_LAYERS],
             serial: 0,
         }
+    }
+    /// The round this slot builds itself, exactly as the queued one would
+    /// arrive: the planner's stages for this geometry and a walk per Expert
+    /// stage.
+    ///
+    /// The walks are the one part that needs owner-issued state: each is the
+    /// ModelGpu-listed kernel and its arguments, which resolve at runtime.
+    /// Until that resolution exists, the walks here are the zero walk, and
+    /// `prepare` reports the CPU Ops they name.
+    fn build(&mut self, phase: super::forward::Phase, batch: &'a [Work]) -> Result<Forward<'a>> {
+        let geometry = self
+            .model()
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        // The stage and walk buffers sit at fixed addresses inside the slot's
+        // charged frame and the slot does not move while it is bound, so the
+        // round borrows them for `'a` as the trait's `&mut self` cannot say.
+        // One `prepare` at a time is the port's own contract.
+        let stages: &'a mut [Stage; MAX_STAGES] = unsafe { &mut *core::ptr::addr_of_mut!(self.stages) };
+        let walks: &'a [Expert; MAX_LAYERS] = unsafe { &*core::ptr::addr_of!(self.walks) };
+        let planned = prompt_step::stages(&geometry, 1, stages).map_err(|_| Error::Invalid)?;
+        let stages: &'a [Stage] = &stages[..planned];
+        let first = batch.first().ok_or(Error::Invalid)?.position;
+        let count = u32::try_from(batch.len()).map_err(|_| Error::Capacity)?;
+        let rows = modelos_core::engine::step::Rows { first, count };
+        let forward = forward::forward(
+            geometry,
+            unsafe { &mut *core::ptr::addr_of_mut!(self.stages) },
+            &walks[..walk_count(stages)],
+            phase,
+            rows,
+        )
+        .map_err(|_| Error::Invalid)?;
+        Ok(forward.1)
     }
     /// The OS handle over this slot. Refuses a slot with no activation, which
     /// is the one state `Binding::after_retention` cannot express.
@@ -253,12 +310,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Step copies nodes by value.
     fn prepare(
         &mut self,
-        _phase: Phase,
+        phase: Phase,
         batch: &'a [Work],
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        let forward = self.prepared.take().ok_or(Error::State)?;
+        let forward = match self.prepared.take() {
+            Some(forward) => forward,
+            None => self.build(crate::flash::forward::Phase::from(phase), batch)?,
+        };
         if batch.is_empty() {
             return Err(Error::Invalid);
         }

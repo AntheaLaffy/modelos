@@ -3,6 +3,7 @@
 use super::*;
 use crate::flash::forward::{Expert, Forward, Phase as ForwardPhase};
 use crate::flash::prompt_step::{self, Stage};
+use modelos_core::engine::prompt::{MAX_LAYERS, MAX_STAGES};
 use crate::flash::weights::Geometry;
 use modelos_core::engine::step::{
     Completion, Device, Op, Posted, Producer, Release, Rows, Step, Status, Ticket,
@@ -66,6 +67,8 @@ fn slot() -> FlashSlot<'static> {
         device: None,
         requests: [const { None }; MAX_REQUESTS],
         prepared: None,
+        stages: [Stage { layer: 0, program: 0, kind: crate::flash::Layer::Gdn }; MAX_STAGES],
+        walks: [Expert::EMPTY; MAX_LAYERS],
         serial: 0,
     }
 }
@@ -309,4 +312,55 @@ fn the_slots_image_is_the_one_the_model_parsed() {
     assert_ne!(moved.bounds().weights_device, image.bounds().weights_device);
     slot.validate_image(&moved)
         .expect("an identity check alone accepts either placement");
+}
+
+#[test]
+fn a_slot_builds_the_round_itself_when_none_was_queued() {
+    use modelos_core::model::runtime::Runtime as _;
+    // The scheduler queues a round only when something else has already
+    // built one. Flash's own build is what makes a request servable when
+    // nothing did, so `prepare` must produce the same stage-for-stage list
+    // from the geometry alone.
+    let Some(input) = physical_parts() else {
+        std::eprintln!("no Flash model disk; the automatic round did not run");
+        return;
+    };
+    let model = Model::parse(&input).expect("the build's own Flash Image is admitted");
+    let geometry = model.prompt().weights().geometry().expect("a parsed geometry");
+    let mut slot = FlashSlot::device_less(6, &model);
+    let batch = [work(1, 2)];
+    let mut nodes: [Node<'static>; MAX_STAGES] = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }; MAX_STAGES];
+    let published = slot
+        .prepare(Phase::Decode, &batch, 3, &mut nodes)
+        .expect("the slot builds its own round");
+    let mut planned = [Stage { layer: 0, program: 0, kind: crate::flash::Layer::Gdn }; MAX_STAGES];
+    let count = prompt_step::stages(&geometry, 1, &mut planned).unwrap();
+    assert_eq!(published, count, "the planner's own stage count");
+    // The stages are the planner's, in its order, with the same device split
+    // and the same program ordinal for every GPU stage.
+    for index in 0..published {
+        let expert = matches!(planned[index].kind, crate::flash::Layer::Expert);
+        match nodes[index].op {
+            Op::Gpu { program, .. } => {
+                assert!(!expert, "stage {index} is an Expert stage");
+                assert_eq!(program, u64::from(planned[index].program), "stage {index}'s program");
+            }
+            Op::Cpu { kernel, .. } => {
+                assert!(expert, "stage {index} is not an Expert stage");
+                // The zero walk names kernel 0; resolution fills the real one.
+                assert_eq!(kernel, 0, "the walk the slot has not resolved yet");
+            }
+            _ => panic!("stage {index} is neither a program nor a walk"),
+        }
+        assert_eq!(nodes[index].device, usize::from(expert), "stage {index}'s device");
+    }
+    assert!(slot.is_idle(), "the staging is empty after publication");
 }

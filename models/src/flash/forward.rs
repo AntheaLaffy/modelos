@@ -19,6 +19,14 @@ pub enum Phase {
     Prefill,
     Decode,
 }
+impl From<modelos_core::Phase> for Phase {
+    fn from(phase: modelos_core::Phase) -> Self {
+        match phase {
+            modelos_core::Phase::Prefill => Self::Prefill,
+            modelos_core::Phase::Decode => Self::Decode,
+        }
+    }
+}
 
 /// The Expert stage's CPU Op: which kernel, which arguments, and the
 /// rendezvous with the GPU program that produced its routing.
@@ -37,6 +45,17 @@ pub struct Expert {
     pub producer: Producer,
     /// The flag this walk publishes when its output is visible.
     pub release: Release,
+}
+
+impl Expert {
+    /// The zero walk: no kernel, no arguments, no flags. A slot that builds
+    /// its own round starts from these and fills the ones its routing names.
+    pub const EMPTY: Self = Self {
+        kernel: 0,
+        args: 0,
+        producer: Producer::NONE,
+        release: Release::NONE,
+    };
 }
 
 /// One round's forward: the stage list, the program ordinals per kind, and
