@@ -1102,7 +1102,7 @@ bytes and no kernel memory-limit event occurs. All input/body/stream/results
 and actual-artifact QMP symbols remain in the job and its lane directory.
 
 Numerical differences remain observations against the original B1 references.
-Seven case-4 streams have 74 mismatches and shared prefix 53; the first-started
+Seven case-4 streams have 74 mismatches and shared prefix 53; the remaining
 case-4 stream has 84 mismatches and prefix 40. All eight case-5 streams have
 97 mismatches and prefix 30. No same-chunk batch reference control is claimed.
 These differences did not gate completion or subsequent work. The job adds
