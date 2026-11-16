@@ -598,9 +598,11 @@ class Guest:
                 i = self.command.index(
                     disk_device("virtio-blk-pci", "eval-disk", "eval-disk", IO_THREADS, 4)
                 )
-                # NVMe has no per-queue iothread mapping in this QEMU; the
-                # metadata disk is read once per boot, not the model path.
-                self.command[i] = "nvme,drive=eval-disk,iothread=eval-disk0,serial=modelos-image,bootindex=1"
+                # NVMe takes neither an iothread nor a vq mapping in this
+                # QEMU; the metadata disk is read once per boot, not the
+                # model path, so the model disks keep the threads.
+                self.command[i] = "nvme,drive=eval-disk,serial=modelos-image,bootindex=1"
+                del self.command[i - 2 * IO_THREADS:i]
             if self.firmware_disk:
                 self.record.update(boot="UEFI NVMe ESP", firmware_disk=str(self.firmware_disk))
             if not self.cpu_only:
