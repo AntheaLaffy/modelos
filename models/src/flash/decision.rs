@@ -476,10 +476,8 @@ pub fn compose_choice(
     .compose()
 }
 #[cfg(test)]
-#[path = "decision_tests.rs"]
 mod tests;
 
-#[path = "decision_rows.rs"]
 mod rows;
 
 pub use rows::{compose_rows, rows_layout, seed_rows, RowsInput, RowsLayout};

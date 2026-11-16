@@ -1473,3 +1473,16 @@ returns Miss/Skipped, and asynchronous cache load/store, radix publication and
 NVMe serving remain unfinished. No healthy B128 request is repeated for these
 metadata changes; guest counts remain 64/60/37, with 420 exact original 0.6B,
 128 separate functional 0.6B and 40 completed 8B executions.
+
+
+Cleanup 13 replaces the named disk/NVMe/virtio and Flash-decision path
+attributes with ordinary submodules. Controller, controller tests, NVMe tests,
+virtio discovery/tests and decision rows/tests move to their matching module
+directories, without compatibility copies or numerical/driver changes. The
+existing 46 disk CPU cases pass (6.36 s), including the actual configured
+weight-table reader; four Flash decision cases pass (0.31 s). The first Flash
+command incorrectly enabled the kernel feature in a host unit build and
+failed with duplicate panic handlers; the corrected existing host feature set
+passes, without changing production panic code. These 50 scoped CPU cases
+are separate from C's three projection cases and provide no guest/device
+qualification. Module comments, public names and ownership are unchanged.

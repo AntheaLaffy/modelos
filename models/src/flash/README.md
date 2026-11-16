@@ -37,3 +37,7 @@ still has its own legacy status format; it is converted at its model boundary.
 A rebound Object generation is `Stale`. No integer status escapes a Flash
 planner. Page-table and kernel `i32` data
 retain their wire representation.
+
+The decision composer uses ordinary `decision/rows.rs` and
+`decision/tests.rs` submodules. This layout change preserves the same
+composition, numerical kernels and test bodies.
