@@ -42,6 +42,13 @@ struct State {
     directory_buffer: Option<RamBuffer>,
     header: Option<NativeHeader>,
     directory: Option<NativeDirectory<'static>>,
+    /// A graph Image's root, when this activation opened one. Native and
+    /// graph Images are told apart by which of the two is set, and every
+    /// reader below asks that rather than re-parsing the header.
+    graph: Option<crate::image::Directory<'static>>,
+    /// The part's extent on its disk, for a graph Image: its directory is
+    /// located relative to the part, not to the disk.
+    part: Option<crate::image::FileRange>,
     phase: Phase,
     next: u64,
     instance: Option<u64>,
@@ -70,6 +77,17 @@ pub struct Parts {
     pub directory: NativeDirectory<'static>,
     pub next_step: u64,
     /// Same logical registry owner; metadata alone grants no admission.
+    pub instance: u64,
+}
+/// A graph Image's admitted handoff: the source pin and reader the
+/// activation already owns, the parsed directory, and the registered
+/// Instance. A graph Image's parts are named by its own directory rather
+/// than by a native header, so this is not a `Parts`.
+pub struct GraphParts {
+    pub disk: Source,
+    pub source: &'static Lease,
+    pub directory: crate::image::Directory<'static>,
+    pub next_step: u64,
     pub instance: u64,
 }
 fn align(n: usize, a: usize) -> Result<usize> {
@@ -116,6 +134,8 @@ impl Activation {
             directory_buffer: None,
             header: None,
             directory: None,
+            graph: None,
+            part: None,
             phase: Phase::Header,
             next: first_step,
             instance: None,
@@ -151,10 +171,10 @@ impl Activation {
         // not at the start of the disk: the part is one span of a metadata
         // disk the build published, and the descriptor names that span. A
         // native Image owns the whole disk, so its part starts at zero.
-        let (device, bytes, part_sector) = match source {
-            ModelSource::Native { image } => (image.device, image.bytes, 0),
+        let (device, bytes, part_sector, graph) = match source {
+            ModelSource::Native { image } => (image.device, image.bytes, 0, false),
             ModelSource::Graph { initializer, .. } => {
-                (initializer.device, initializer.bytes, initializer.sector)
+                (initializer.device, initializer.bytes, initializer.sector, true)
             }
         };
         let ordinal = device.checked_sub(1).ok_or(Error::Invalid)?;
@@ -208,9 +228,16 @@ impl Activation {
         // No I/O was posted and no returned source may disappear on admission.
         (*self.state).disk =
             Some(DiskDevice::new(queue, u32::MAX).expect("nonzero transfer bound"));
+        // A native Image's header is one page at the part's start and names
+        // its directory. A graph Image is a `MOSFLS01` container whose
+        // directory is located from the END of the part, so the whole part is
+        // what its parser admits; the part extent is kept for that phase.
+        if graph {
+            (*self.state).part = Some(FileRange { offset: part_base, bytes });
+        }
         self.start_read(FileRange {
             offset: part_base,
-            bytes: 4096,
+            bytes: if graph { bytes } else { 4096 },
         })
     }
     unsafe fn start_read(&mut self, source: FileRange) -> Result<()> {
@@ -337,6 +364,17 @@ impl Activation {
                     .map_err(|_| Error::Stale)?
                     .bytes;
                 state.header_buffer = Some(read.buffer);
+                if let Some(part) = state.part {
+                    if read.logical != part.bytes as usize {
+                        return Err(Error::Invalid);
+                    }
+                    let directory = crate::image::Directory::parse(bytes)
+                        .map_err(|_| Error::Invalid)?;
+                    self.factory.graph_layout(&directory)?;
+                    state.graph = Some(directory);
+                    state.phase = Phase::Done;
+                    return Ok(true);
+                }
                 let header = NativeHeader::parse(bytes, capacity).map_err(|_| Error::Invalid)?;
                 let directory = header.directory();
                 state.header = Some(header);
@@ -394,6 +432,74 @@ impl Activation {
     /// Pass the original reader/namespace on to body activation exactly once.
     /// Its original pinned frame survives even on drop/refusal; no new open,
     /// namespace alias, source copy, decoder or queue is constructed.
+    /// A graph Image's handoff, parallel to `take_parts`: its directory is
+    /// the parse, its identity is the model's own facts, and its parts are
+    /// the directory's own names. The tokenizer is the Image's text part.
+    pub fn take_graph(&mut self, tokenizer: &[u8]) -> Result<GraphParts> {
+        let state = unsafe { &mut *self.state };
+        let directory = state.graph.take().ok_or(Error::State)?;
+        if state.phase != Phase::Done || self.step.is_some() {
+            return Err(Error::State);
+        }
+        let instance = match state.instance {
+            Some(id) => id,
+            None => {
+                let layout = self.factory.graph_layout(&directory)?;
+                let storage = unsafe {
+                    RamBuffer::allocate(4, layout.size() as u64, layout.align() as u64)
+                }
+                .map_err(|_| Error::Capacity)?;
+                let base = storage.pointer();
+                let model = unsafe {
+                    self.factory.bind_graph(
+                        &directory,
+                        core::slice::from_raw_parts_mut(base, layout.size()),
+                    )?
+                };
+                // The model's own parse is the identity's source: a graph
+                // Image declares its geometry in its directory, and only the
+                // model that parsed it knows its facts.
+                let facts = model.facts();
+                let description = directory.description();
+                let binding = usize::try_from(description.key).map_err(|_| Error::Invalid)?;
+                let weights = unsafe { &*self.state }.part.map_or(0, |p| p.bytes);
+                crate::server::text_binding::reserve_heap(tokenizer.len())?;
+                crate::server::text_binding::init(
+                    tokenizer,
+                    crate::server::stage::MIN_CONNECTIONS,
+                    binding,
+                    description.name,
+                )?;
+                unsafe {
+                    crate::platform::envelope::write_str(c"ROLE_FLASH_TEXT ready binding=".as_ptr().cast());
+                    crate::platform::envelope::role_hex(binding as u64);
+                    crate::platform::envelope::write_str(c" bytes=".as_ptr().cast());
+                    crate::platform::envelope::role_hex(tokenizer.len() as u64);
+                    crate::platform::envelope::write_str(c"; model_execution_pending\n".as_ptr().cast());
+                }
+                // Keep the bound context and its storage live for the
+                // Instance: the storage is a RAM object, and the model
+                // borrows it for `'static`.
+                let id = unsafe {
+                    crate::engine::owner::create_graph_from_image(
+                        &facts,
+                        description.name,
+                        weights,
+                        crate::Policy::RoundRobin,
+                    )
+                }?;
+                let _ = model;
+                core::mem::forget(storage);
+                state.instance = Some(id);
+                id
+            }
+        };
+        let disk = state.disk.take().ok_or(Error::State)?;
+        state.phase = Phase::Taken;
+        let next_step = state.next;
+        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().unwrap() };
+        Ok(GraphParts { disk, source, directory, next_step, instance })
+    }
     pub fn take_parts(&mut self, tokenizer: &[u8]) -> Result<Parts> {
         self.directory()?;
         let state = unsafe { &mut *self.state };

@@ -214,6 +214,28 @@ pub unsafe fn create_from_image(
         Ok((identity.layout, image))
     })
 }
+/// Register the Instance a graph Image declares.
+///
+/// A graph Image carries its own directory, and that directory's words - key,
+/// context, vocabulary, geometry - are the Image's identity. `family` is the
+/// graph family, so a native and a graph Image can never satisfy each other.
+/// `weights` is the device extent the catalogue placed it on.
+/// # Safety
+/// Serialized boot owner; called once, before any Step.
+pub unsafe fn create_graph_from_image(
+    header: &crate::image::Header,
+    name: &[u8],
+    weights: u64,
+    policy: Policy,
+) -> Result<u64> {
+    let mut image = Image::graph(header, weights)?.named(name)?;
+    let identity = image.identity();
+    image.validate(identity)?;
+    registry::prepare(identity.layout, policy, move |engine| {
+        engine.load(&image)?;
+        Ok((identity.layout, image))
+    })
+}
 /// Deliver fenced model resources to the SAME Image Instance registered by boot.
 /// No second Instance or metadata-only readiness is created. Failure returns
 /// Binding unchanged so the caller retains its actual channel/mapping owners.
