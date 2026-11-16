@@ -13,6 +13,8 @@ import gdb
 ROOT = Path(os.environ.get('MODELOS_CPU_OBSERVATION','/out/cpu-layers'))
 ROOT.mkdir(exist_ok=True)
 roles = {}
+pending_roles = {}
+role_sequence = 0
 tiers = {}
 plans = {}
 windows = []
@@ -61,9 +63,17 @@ class Observe(gdb.Breakpoint):
 
 
 def host_role():
+    global role_sequence
     name=cstring(reg('rcx'))
-    if name.endswith((':h_w_',':h_ids_')):
-        roles[name.rsplit(':',1)[1]]=dict(address=reg('rdi'),bytes=reg('rsi'),role=reg('rdx'))
+    thread=gdb.selected_thread().global_num
+    if name.endswith(':h_ids_'):
+        role_sequence+=1
+        pending_roles[thread]=dict(ids=reg('rdi'),bytes=reg('rsi'),sequence=role_sequence)
+    elif name.endswith(':h_w_'):
+        pair=pending_roles.pop(thread)
+        if pair['bytes'] != reg('rsi'):raise ValueError('Original router role extents differ')
+        pair['weights']=reg('rdi')
+        roles[pair['ids']]=pair
 
 
 def tier():
@@ -117,13 +127,14 @@ def dispatch():
     gpu_tokens=list(struct.unpack('<'+'i'*counts[1],memory(info[7],4*counts[1])))
     if len(set(gpu_rows)) != len(gpu_rows) or any(r<0 or r>=pair_count or token != r//k
             for r,token in zip(gpu_rows,gpu_tokens)):raise ValueError('Foreign original GPU rows')
-    offset=ids-roles['h_ids_']['address']
-    if offset<0 or offset+pair_count*4>roles['h_ids_']['bytes'] or offset+pair_count*4>roles['h_w_']['bytes']:
-        raise ValueError('Router rows exceed original role')
+    candidates=[r for r in roles.values() if r['ids']<=ids and ids+pair_count*4<=r['ids']+r['bytes']]
+    if not candidates:raise ValueError('Router rows have no original role')
+    role=max(candidates,key=lambda r:r['sequence'])
+    offset=ids-role['ids']
     path=ROOT/('window-'+str(active['window']))/('layer-'+str(layer))
     path.mkdir()
     blobs={'input.bin':memory(x,nt*width*4),'ids.bin':memory(ids,pair_count*4),
-        'weights.bin':memory(roles['h_w_']['address']+offset,pair_count*4),
+        'weights.bin':memory(role['weights']+offset,pair_count*4),
         'reference.bin':memory(y,pair_count*width*4)}
     expert_ids=struct.unpack('<'+'I'*pair_count,blobs['ids.bin'])
     if any(e>=t['experts'] for e in expert_ids):raise ValueError('Router ID exceeds original bank')
@@ -136,7 +147,7 @@ def dispatch():
     row=dict(directory=str(path),layer=layer,tokens=nt,top_k=k,experts=t['experts'],input_width=width,
         hidden_width=t['shape'][1],gate_up_type=t['shape'][2],down_type=t['shape'][3],
         shape=t['shape'],gpu_counts=counts,cpu_rows=cpu_rows,plan=info,
-        source='original-strata-dispatch-phase-1-before-return',router_weights_address=roles['h_w_']['address']+offset)
+        source='original-strata-dispatch-phase-1-before-return',router_weights_address=role['weights']+offset)
     (path/'inputs.json').write_text(json.dumps(row,indent=2)+'\n')
     active['layers'].append(row)
     save()
