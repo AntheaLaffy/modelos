@@ -547,7 +547,11 @@ mod tests {
         use std::{fs, vec::Vec};
         // The catalogue part is the build's own output; the table is the
         // `MOSCAT02` record inside it.
-        let part = std::path::Path::new("/local-nvme/model-disks/flash-parts.raw");
+        // The caller selects the catalogue from its Image inputs; a moved
+        // artifact has no fixed Workspace pathname in this transport test.
+        let Some(part) = std::env::var_os("MODELOS_GRAPH_PARTS") else {
+            return;
+        };
         let Ok(bytes) = fs::read(part) else {
             return;
         };

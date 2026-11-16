@@ -92,3 +92,9 @@ need no privileged PCI access. Full transport tests run through Cargo.
 Controller, virtio discovery and their tests are ordinary Rust submodules
 under `nvme/` and `virtio_blk/`. Module ownership and Cargo discovery follow
 the source layout; no path aliases or compatibility source copies remain.
+
+The optional shipped-weight-table CPU fixture reads `MODELOS_GRAPH_PARTS`.
+Set it to the `path` declared by the selected Image's parts manifest before
+running `disk::extents::tests::the_shipped_weight_table_posts_only_sector_aligned_sources`.
+Without that configured artifact it remains an optional fixture; no
+Workspace-specific artifact path is compiled into the disk transport.

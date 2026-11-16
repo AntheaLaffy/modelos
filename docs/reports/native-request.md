@@ -1486,3 +1486,13 @@ failed with duplicate panic handlers; the corrected existing host feature set
 passes, without changing production panic code. These 50 scoped CPU cases
 are separate from C's three projection cases and provide no guest/device
 qualification. Module comments, public names and ownership are unchanged.
+
+
+Cleanup 12's optional shipped-weight-table test takes its artifact from
+`MODELOS_GRAPH_PARTS`, supplied from the selected Image's parts manifest. The
+transport no longer compiles a Workspace artifact path. The configured actual
+catalogue case passes; a missing optional fixture remains optional. The stale
+private `models/examples/pk.rs` is already absent. Twenty-eight ignored Python
+bytecode-cache directories are removed; only caches, no evidence or sources.
+The scoped receipt lists them. Future Python tools may recreate bytecode;
+this is no fixed linter or action gate.
