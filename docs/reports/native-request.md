@@ -787,3 +787,14 @@ invalid updates without changing commands. Actual Image cases use the VRAM
 operand destination and refuse a different VA alias of the same physical
 source or an undersized target. Device math/releases remain emulated. The role
 check passes2.27s. The prior GPU jobs do not qualify this changed operand path.
+
+
+Review cleanup: the unused TensorGemm/Kind wrapper and its fixed0.6B dimensions
+are deleted. Production already uses TensorMatrix with Image/live M/N/K, so
+no operator choice or kernel changes. The original parameter-record/ELF test
+now calls that same generic Matrix factory with dimensions from each retained
+call record; all112 original linears and four65-row module admissions remain
+covered. The legacy wrapper-only geometry test is removed. Forty current Qwen
+parameter cases pass0.09s; the count drops by one because that API is gone.
+The retained schedule is actually present; this is not a missing-record skip.
+No GPU request is rerun for this deletion alone.

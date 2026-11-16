@@ -2,14 +2,6 @@
 //! Source CUTLASS tensor-op Params for ordinary cuBLAS BF16 linears.
 //! UniversalParamsBase and iterator constructors define every live field.
 use crate::qwen3::native::{Error, Result};
-#[repr(u32)]
-#[derive(Clone, Copy)]
-pub enum Kind {
-    Qkv,
-    Output,
-    GateUp,
-    Down,
-}
 #[derive(Clone, Copy)]
 pub enum Variant {
     Tile128x128K32FourStage,
@@ -127,14 +119,6 @@ impl Variant {
     }
 }
 
-#[repr(C)]
-pub struct TensorGemm {
-    pub kind: Kind,
-    pub rows: u32,
-    pub input: u64,
-    pub weight: u64,
-    pub output: u64,
-}
 pub struct TensorMatrix {
     pub variant: Variant,
     pub rows: u32,
@@ -162,29 +146,6 @@ fn word(p: &mut [u8; 440], at: usize, v: u32) {
 }
 fn wide(p: &mut [u8; 440], at: usize, v: i64) {
     p[at..at + 8].copy_from_slice(&v.to_le_bytes());
-}
-impl TensorGemm {
-    pub fn build(&self) -> Result<TensorLaunch> {
-        let (n, k, variant) = match self.kind {
-            Kind::Qkv => (4096, 1024, Variant::Tile128x128K32FourStage),
-            Kind::Output => (1024, 2048, Variant::Tile64x64K32TenStage),
-            Kind::GateUp => (6144, 1024, Variant::Tile256x128K32ThreeStage),
-            Kind::Down => (1024, 3072, Variant::Tile64x64K64SixStage),
-        };
-        TensorMatrix {
-            variant,
-            rows: self.rows,
-            columns: n,
-            inner: k,
-            splits: 1,
-            input: self.input,
-            weight: self.weight,
-            source: self.output,
-            output: self.output,
-            semaphore: 0,
-        }
-        .build()
-    }
 }
 impl TensorMatrix {
     /// BF16 X times W-transpose, alpha1/beta0. Split-K writes BF16 partials;

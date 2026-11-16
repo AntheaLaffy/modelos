@@ -1,55 +1,8 @@
 // SPDX-License-Identifier: MIT
 use modelos_models::qwen3::native as native;
-use native::tensor_gemm::{Kind, TensorGemm};
+use native::tensor_gemm::{TensorMatrix, Variant};
 fn at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes(p[i..i + 4].try_into().unwrap())
-}
-#[test]
-fn new_prefill_rows_use_source_geometry_and_disable_unused_modes() {
-    for rows in [1, 5, 65, 513, 8192] {
-        for kind in [Kind::Qkv, Kind::Output, Kind::GateUp, Kind::Down] {
-            let c = TensorGemm {
-                kind,
-                rows,
-                input: 0x4200000000,
-                weight: 0x4300000000,
-                output: 0x4400000000,
-            };
-            let l = c.build().unwrap();
-            assert_eq!(at(&l.parameters, 0), rows);
-            let (tm, tn, n): (u32, u32, u32) = match kind {
-                Kind::Qkv => (128, 128, 4096),
-                Kind::Output => (64, 64, 1024),
-                Kind::GateUp => (128, 256, 6144),
-                Kind::Down => (64, 64, 1024),
-            };
-            assert_eq!(l.grid, [rows.div_ceil(tm) * 8, (n / tn).div_ceil(8), 1]);
-            assert_eq!(&l.parameters[40..56], &[0; 16]);
-            assert_eq!(&l.parameters[376..], &[0; 64]);
-            assert_eq!(at(&l.parameters, 312), 1f32.to_bits());
-            assert_eq!(at(&l.parameters, 336), 0x7fff);
-        }
-    }
-    for rows in [0, u32::MAX] {
-        assert!(TensorGemm {
-            kind: Kind::Down,
-            rows,
-            input: 16,
-            weight: 32,
-            output: 48
-        }
-        .build()
-        .is_err());
-    }
-    assert!(TensorGemm {
-        kind: Kind::Qkv,
-        rows: 5,
-        input: 17,
-        weight: 32,
-        output: 48
-    }
-    .build()
-    .is_err());
 }
 #[test]
 fn all_original_prefill_linears_match_every_parameter_byte() {
@@ -74,31 +27,34 @@ for n in json.load(open(sys.argv[1]))['frames']['prefill_512_p0']:
     for line in text.lines() {
         let x: Vec<_> = line.split_whitespace().collect();
         let v: Vec<u64> = x[1..13].iter().map(|n| n.parse().unwrap()).collect();
-        let kind = match x[0] {
-            "qkv" => Kind::Qkv,
-            "attn_out" => Kind::Output,
-            "gate_up" => Kind::GateUp,
-            "down" => Kind::Down,
+        let (index, variant) = match x[0] {
+            "qkv" => (0, Variant::Tile128x128K32FourStage),
+            "attn_out" => (1, Variant::Tile64x64K32TenStage),
+            "gate_up" => (2, Variant::Tile256x128K32ThreeStage),
+            "down" => (3, Variant::Tile64x64K64SixStage),
             _ => panic!("unknown linear"),
         };
-        if counts[kind as usize] == 0 {
-            admit(&std::fs::read(x[14]).unwrap(), x[15], kind);
-        }
-        counts[kind as usize] += 1;
-        assert_eq!(v[3], v[4]);
-        let l = TensorGemm {
-            kind,
-            rows: v[0] as u32,
-            input: v[1],
-            weight: v[2],
-            output: v[4],
-        }
-        .build()
-        .unwrap();
         let expected: Vec<_> = (0..x[13].len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&x[13][i..i + 2], 16).unwrap())
             .collect();
+        // Shapes come from the original call record, exactly as the current
+        // Matrix factory takes them from the admitted Image/live shape.
+        let matrix = TensorMatrix {
+            variant,
+            rows: at(&expected, 0),
+            columns: at(&expected, 4),
+            inner: at(&expected, 8),
+            splits: at(&expected, 32),
+            input: v[1], weight: v[2], source: v[3], output: v[4],
+            semaphore: u64::from_le_bytes(expected[48..56].try_into().unwrap()),
+        };
+        if counts[index] == 0 {
+            admit(&std::fs::read(x[14]).unwrap(), x[15], &matrix);
+        }
+        counts[index] += 1;
+        assert_eq!(v[3], v[4]);
+        let l = matrix.build().unwrap();
         assert_eq!(l.parameters.as_slice(), expected);
         assert_eq!(l.grid, [v[5] as u32, v[6] as u32, v[7] as u32]);
         assert_eq!(l.block, [v[8] as u32, v[9] as u32, v[10] as u32]);
@@ -109,13 +65,14 @@ for n in json.load(open(sys.argv[1]))['frames']['prefill_512_p0']:
 
 // Exercise the actual ELF parser, relocations, source binding and QMD resource
 // admission at a row count absent from the original 512-row corpus.
-fn admit(blob:&[u8],name:&str,kind:Kind){
+fn admit(blob:&[u8],name:&str,matrix:&TensorMatrix){
     use modelos_core::gpu::{entry,launch,Cubin};
     let cubin=Cubin::parse(blob).unwrap();let kernel=cubin.kernel(name).unwrap();
     assert_eq!(kernel.local_bytes,0);assert_eq!(kernel.parameter_bytes,440);
     let mut image=vec![0;cubin.image_bytes().unwrap()];
     cubin.load_with(&mut image,0x4200000000,|name|panic!("unexpected external {name}")).unwrap();
-    let l=TensorGemm{kind,rows:65,input:0x4400000000,weight:0x4500000000,output:0x4600000000}.build().unwrap();
+    let l=TensorMatrix{rows:65,input:0x4400000000,weight:0x4500000000,
+        source:0x4600000000,output:0x4600000000,..*matrix}.build().unwrap();
     let mut bank=vec![0;2048];let windows=entry::DriverWindows{local:0x4000000000,shared:0x4100000000};
     let prototype=entry::template(cubin,name,0x4200000000,0x4300000000,&mut bank,&windows).unwrap();
     let p=entry::rebind(&prototype,0x4300000000,&mut bank,&l.parameters,&windows).unwrap();
