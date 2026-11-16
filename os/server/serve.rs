@@ -295,6 +295,12 @@ pub fn drain(
     for connection in connections.iter_mut().filter(|c| c.used) {
         if let Some(event) = connection.retiring {
             release(connection.instance, &event)?;
+            // The request is over, so its rounds' ring lines reach COM1 now:
+            // one bounded write per request instead of one per token.
+            #[cfg(all(feature = "kernel", target_os = "none"))]
+            unsafe {
+                crate::log::ring::flush()
+            };
             connection.retiring = None;
             connection.live = connection.live.saturating_sub(1);
             #[cfg(feature = "kernel")]

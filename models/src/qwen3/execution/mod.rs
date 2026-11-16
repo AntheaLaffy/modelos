@@ -632,7 +632,9 @@ impl<'a> Native<'a> {
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
             use modelos_core::log::{put, put_hex, ring};
-            let mut line = [0u8; 96];
+            // The line is 78 bytes at the longest serial, so it fits the same
+            // 128-byte buffer the prepare line uses; the old 96 cut it.
+            let mut line = [0u8; 128];
             let mut at = 0;
             at = put(&mut line, at, b"ROLE_NATIVE_ROUND fenced serial=");
             at = put_hex(&mut line, at, step.step_id());
@@ -640,9 +642,8 @@ impl<'a> Native<'a> {
             at = put_hex(&mut line, at, u64::from(result.is_ok() && publish));
             at = put(&mut line, at, b"; original_commit_and_readback\n");
             ring::record(&line[..at]);
-            // The round is fenced, so this is the request's own end (or its
-            // failure, which also lands here): the evidence goes to COM1 now.
-            unsafe { ring::flush() };
+            // No flush here: a round happens per token, and the line waits in
+            // the ring until the server releases the request (or it fails).
         }
         result
     }
