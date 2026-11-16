@@ -329,9 +329,13 @@ class Guest:
                 raise SetupError("Firmware disk boot cannot use injected boot payloads")
             if (
                 not (self.firmware_disk.is_relative_to(paths["state"])
-                     or self.firmware_disk.is_relative_to(paths["local_timing"]))
+                     or self.firmware_disk.is_relative_to(paths["local_timing"])
+                     or self.firmware_disk.is_relative_to(paths["local_nvme"]))
                 or not self.firmware_disk.is_file()
             ):
+                # The host's own NVMe is the one root every guest artifact
+                # lives on now (operator 325/327), so it is a local disk
+                # tier exactly as the state tree is.
                 raise SetupError("Firmware disk must be a local disk-tier artifact")
         self.profile = profile
         # CPU fixture's highest required Image object starts at24GiB;26GiB
