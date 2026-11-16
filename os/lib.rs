@@ -27,15 +27,13 @@ pub mod platform;
 pub mod models;
 pub mod gpu;
 /// A panic in the runtime prints and halts on the booting core. The kernel
-/// envelope supplies both halves: `role_puts` writes to the serial line and
-/// `role_halt` stops with interrupts off. Nothing unwinds, because there is no
+/// envelope supplies the serial writer as a Rust function; this handler
+/// stops with interrupts off. Nothing unwinds, because there is no
 /// unwinder in the archive and no thread to unwind to.
 #[cfg(all(feature = "kernel", not(test)))]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-    extern "C" {
-        fn role_puts(text: *const core::ffi::c_char);
-    }
+    use crate::platform::envelope::role_puts;
     // `role_halt` is a static inline in the kernel envelope, so it has no
     // symbol to call; interrupts off, then hlt until something fires.
     fn halt() -> ! {
