@@ -38,9 +38,7 @@ def encode(manifest):
     capacity = serving_capacity(manifest)
     family = layout.get('family')
     if family is not None:
-        from kernels.capture.image.paged_programs import FAMILY
-        if family != FAMILY:
-            raise ValueError('Unsupported native descriptor family')
+        raise ValueError('Only the shared native Qwen Program format is supported')
     tensors, programs = layout['tensors'], layout['programs']
     tensor_at = HEADER.size
     program_at = tensor_at + TENSOR.size * len(tensors)
@@ -104,13 +102,13 @@ def encode(manifest):
     key = catalog['key']
     if type(key) is not int or not 0 < key <= 0xffffffffffffffff:
         raise ValueError('Invalid native catalogue key')
-    values = dict(family=int(family is not None), layers=config['num_hidden_layers'],
+    values = dict(family=0, layers=config['num_hidden_layers'],
         hidden=config['hidden_size'], intermediate=config['intermediate_size'],
         query_heads=config['num_attention_heads'], kv_heads=config['num_key_value_heads'],
         head_dim=config['head_dim'], vocab=capacity['vocab'],
         epsilon_bits=struct.unpack('<I', struct.pack('<f', config.get('rms_norm_eps', 1e-6)))[0],
         sequence=capacity['sequence'], output=capacity['output'], batch=capacity['batch'],
-        rows=capacity['rows'], kv_slots=capacity['kv_slots'], attention_backend=2 if family else 1,
+        rows=capacity['rows'], kv_slots=capacity['kv_slots'], attention_backend=1,
         attention_maximum=execution_policy(manifest)['max_kv_splits'], name=name,
         tensor_count=len(tensors), program_count=len(programs), tensors=tensor_at,
         programs=program_at, strings=strings_at)
@@ -150,7 +148,7 @@ def publication(manifest, original_header):
             raise ValueError('Descriptor publication changes an input bank')
     if any(old[i] != bytes(32) for i in (10, 11, 12, 17)):
         raise ValueError('Unsupported reserved model header fields')
-    if old[15:17] != [2 if layout.get('family') else 1, execution_policy(manifest)['max_kv_splits']]:
+    if old[15:17] != [1, execution_policy(manifest)['max_kv_splits']]:
         raise ValueError('Descriptor numerical policy differs from model header')
     descriptor = encode(manifest)
     at = align(layout['programs_offset'] + layout['programs_bytes'])

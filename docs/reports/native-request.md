@@ -442,3 +442,11 @@ The shared registry validation and native GEMV/forward remain. Both actual
 Image factory/owner CPU cases pass after deletion, together with the actual
 Image mapping case and 58 retained native argument cases: 61 CPU cases.
 This deletion has no new guest count or numerical claim.
+
+
+The retired paged Python Image/Program/BF16-coefficient producers and their
+direct queue mode are also removed. One native Image serializer and the
+existing generic original-worker reference tool remain. Ten affected producer,
+writer and job-port CPU cases pass; the selected bootstrap and both real model
+directories re-encode without writing another Image. Original captures,
+reference files and historical result directories are untouched.

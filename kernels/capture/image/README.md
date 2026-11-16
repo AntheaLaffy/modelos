@@ -6,7 +6,7 @@ the selected `inputs.json`. Runtime readers and activation live in `os/image`.
 `initializers` binds Tensor sources; `code_banks` admits original code banks;
 `program_templates` describes original QMD/PB templates; `semaphores` lowers
 declared dependencies. `tokenizer_import` reads original model metadata.
-`paged_programs` and `paged_image` describe the original paged input family.
+One native Program format serves all Qwen3 Images; there is no second paged producer.
 `entry_library` admits observed ELF entries without packing captured arguments.
 The model/family/origin identifiers in their data remain the producer's own.
 

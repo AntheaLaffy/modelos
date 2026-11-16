@@ -814,10 +814,6 @@ def enqueue(job, inputs, wait, commit):
         names += ["eval/strata/oracle.py", "eval/strata/bench.py"]
     if inputs.get("native_producer"):
         names += ["eval/producer.py", "kernels/capture/replay.py"]
-        if inputs['native_producer'].get('format') == 'modelos-vllm8b-rotary-producer-v1':
-            names += ['kernels/capture/rotary.py','kernels/capture/oracle.py',
-                'kernels/capture/image/paged_image.py','kernels/capture/image/paged_programs.py','kernels/capture/image/paged_programs.json',
-                'kernels/capture/image/metadata.py','models/qwen3/producer.py','kernels/capture/image/native_programs.py','kernels/capture/image/native_rotary.py']
     if inputs.get('observe_logits'):
         names += ['eval/observe_logits.py','tests/observe_logits_gdb.py','tests/support/gpu_observation.py']
     # One checkout, for every job (AGENTS.md: one worktree). A job runs from
@@ -926,8 +922,8 @@ def supervise(job):
         from eval.memory import payload_memory_mib
 
         config = json.loads(Path(request["config"]).read_text()) if request.get("config") else {}
-        producer = config.get("format") in ("modelos-native-producer-v1", "modelos-captured-producer-v1", 'modelos-vllm8b-rotary-producer-v1')
-        if producer and config.get('format') != 'modelos-vllm8b-rotary-producer-v1':
+        producer = config.get("format") in ("modelos-native-producer-v1", "modelos-captured-producer-v1")
+        if producer:
             from eval.producer import guest_command
             loader_mib = payload_memory_mib(guest_command(config))
         elif suite == "perf":
@@ -1014,7 +1010,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         suite == "gpu"
         and config is not None
         and json.loads(config.read_text()).get("format")
-        in ("modelos-native-producer-v1", "modelos-captured-producer-v1", 'modelos-vllm8b-rotary-producer-v1')
+        in ("modelos-native-producer-v1", "modelos-captured-producer-v1")
     ):
         suite = "producer"
     if not 0 <= loss <= 100:
@@ -1028,9 +1024,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
         suite,
         boundary="CPU protocol fixture"
         if suite == "cpu"
-        else ('original vLLM BF16 coefficient artifact' if config is not None and
-              json.loads(config.read_text()).get('format') == 'modelos-vllm8b-rotary-producer-v1'
-              else "paired offline native context input producer")
+        else "paired offline native context input producer"
         if suite == "producer"
         else "complete text HTTP/SSE TCP; server tokenizer and detokenizer",
     )

@@ -43,9 +43,6 @@ def canonical_lease(config,required=False):
 
 
 def freeze(config, storage):
-    if config.get('format') == 'modelos-vllm8b-rotary-producer-v1':
-        import importlib
-        return importlib.import_module('kernels.capture.rotary').freeze(config,storage)
     if config.get("format") not in ("modelos-native-producer-v1", "modelos-captured-producer-v1"):
         raise ValueError("Unsupported native producer manifest")
     source = Path(config["kernel"]).resolve(strict=True)
@@ -144,9 +141,6 @@ def capture(root, config):
 
 
 def execute(job,config):
-    if config.get('format')=='modelos-vllm8b-rotary-producer-v1':
-        import importlib
-        return importlib.import_module('kernels.capture.rotary').execute(job,config)
     with canonical_lease(config,required=True):
         return _execute(job,config)
 

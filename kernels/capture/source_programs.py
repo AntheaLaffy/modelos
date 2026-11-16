@@ -91,9 +91,9 @@ def prepare(directory, sources, output):
         stream.seek(image['rope_offset'])
         sink = Compare(stream)
         if model.get('rotary_producer'):
-            from kernels.capture.image.paged_image import admit_rotary
+            from kernels.capture.image.native_rotary import admit as admit_rotary
             manifest = Path(model['rotary_producer']['manifest'])
-            path, _, _ = admit_rotary(manifest.parent, model['configuration'])
+            path, _, _ = admit_rotary(manifest.parent)
             copy_input(path, sink)
         else:
             for chunk in rotary_rows(model['configuration']):
