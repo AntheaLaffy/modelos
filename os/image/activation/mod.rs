@@ -489,11 +489,11 @@ impl Activation {
                     description.name,
                 )?;
                 unsafe {
-                    crate::platform::envelope::write_str(c"ROLE_FLASH_TEXT ready binding=".as_ptr().cast());
-                    crate::platform::envelope::role_hex(binding as u64);
-                    crate::platform::envelope::write_str(c" bytes=".as_ptr().cast());
-                    crate::platform::envelope::role_hex(tokenizer.len() as u64);
-                    crate::platform::envelope::write_str(c"; model_execution_pending\n".as_ptr().cast());
+                    crate::log::write_str(c"ROLE_FLASH_TEXT ready binding=".as_ptr().cast());
+                    crate::log::role_hex(binding as u64);
+                    crate::log::write_str(c" bytes=".as_ptr().cast());
+                    crate::log::role_hex(tokenizer.len() as u64);
+                    crate::log::write_str(c"; model_execution_pending\n".as_ptr().cast());
                 }
                 // Keep the bound context and its storage live for the
                 // Instance: the storage is a RAM object, and the model
@@ -551,16 +551,16 @@ impl Activation {
                     crate::server::stage::MIN_CONNECTIONS, binding, name)?;
                 // Safety: serialized boot owner; all strings are static.
                 unsafe {
-                    crate::platform::envelope::write_str(c"ROLE_NATIVE_TEXT ready binding=".as_ptr().cast());
-                    crate::platform::envelope::role_hex(binding as u64);
-                    crate::platform::envelope::write_str(c" bytes=".as_ptr().cast());
-                    crate::platform::envelope::role_hex(tokenizer.len() as u64);
+                    crate::log::write_str(c"ROLE_NATIVE_TEXT ready binding=".as_ptr().cast());
+                    crate::log::role_hex(binding as u64);
+                    crate::log::write_str(c" bytes=".as_ptr().cast());
+                    crate::log::role_hex(tokenizer.len() as u64);
                     let (retained,free)=crate::server::text_binding::memory_stats();
-                    crate::platform::envelope::write_str(c" retained_object_bytes=".as_ptr().cast());
-                    crate::platform::envelope::role_hex(retained as u64);
-                    crate::platform::envelope::write_str(c" free_payload_bytes=".as_ptr().cast());
-                    crate::platform::envelope::role_hex(free as u64);
-                    crate::platform::envelope::write_str(c"; model_execution_pending\n".as_ptr().cast());
+                    crate::log::write_str(c" retained_object_bytes=".as_ptr().cast());
+                    crate::log::role_hex(retained as u64);
+                    crate::log::write_str(c" free_payload_bytes=".as_ptr().cast());
+                    crate::log::role_hex(free as u64);
+                    crate::log::write_str(c"; model_execution_pending\n".as_ptr().cast());
                 }
                 // A single first request uses the original round-robin policy.
                 // Frozen benchmark settings are independent and unchanged.

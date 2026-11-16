@@ -4,6 +4,8 @@
 #![no_std]
 pub mod image;
 pub mod resources;
+/// The shared owner-core diagnostic output and deferred log interface.
+pub mod log;
 pub mod memory;
 pub mod engine;
 /// The names a module writes as `crate::…` rather than by its own path: the
@@ -36,7 +38,7 @@ pub mod gpu;
 #[cfg(all(feature = "kernel", not(test)))]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-    use crate::platform::envelope::role_puts;
+    use crate::log::role_puts;
     // `role_halt` is a static inline in the kernel envelope, so it has no
     // symbol to call; interrupts off, then hlt until something fires.
     fn halt() -> ! {

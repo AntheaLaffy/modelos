@@ -153,7 +153,7 @@ impl<'a> Space<'a> {
                 let result = m.allocate(kind, tier, bytes, alignment);
                 #[cfg(all(feature = "kernel", target_os = "none"))]
                 if let Err(error) = result {
-                    use crate::platform::envelope::{role_hex, write_str};
+                    use crate::log::{role_hex, write_str};
                     let stats = m.stats(tier);
                     write_str(c"ROLE_OBJECT_ALLOCATION_REFUSED".as_ptr().cast());
                     for (label, value) in [

@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: MIT
+//! One owner-core diagnostic interface: polled serial, bounded formatting and
+//! the existing deferred RAM ring. It owns no clock, allocator or model state.
+
+/// The serial line, polled, as the C wrote it: wait for the transmit holding
+/// register to empty, then write the byte. No interrupt, no buffer.
+pub const COM1: u16 = 0x3f8;
+/// Line status, bit 5: transmit holding register empty.
+const LINE_STATUS: u16 = COM1 + 5;
+const TRANSMIT_EMPTY: u8 = 1 << 5;
+
+#[inline]
+unsafe fn outb(port: u16, value: u8) {
+    core::arch::asm!("out dx, al", in("dx") port, in("al") value,
+        options(nomem, nostack, preserves_flags));
+}
+
+#[inline]
+unsafe fn inb(port: u16) -> u8 {
+    let value: u8;
+    core::arch::asm!("in al, dx", out("al") value, in("dx") port,
+        options(nomem, nostack, preserves_flags));
+    value
+}
+
+/// Write one byte to the serial line, waiting for the transmitter.
+///
+/// The same line and the same wait `write_str` uses, for a caller that has
+/// bytes rather than a terminated string.
+///
+/// # Safety
+/// The serial port is the boot's own; one core writes it.
+pub unsafe fn write_byte(byte: u8) {
+    while inb(LINE_STATUS) & TRANSMIT_EMPTY == 0 {
+        core::arch::asm!("pause", options(nomem, nostack, preserves_flags));
+    }
+    outb(COM1, byte);
+}
+
+/// Write one NUL-terminated string to the serial line.
+///
+/// # Safety
+/// `text` must be NUL-terminated and readable.
+pub unsafe fn write_str(text: *const u8) {
+    let mut at = text;
+    while *at != 0 {
+        write_byte(*at);
+        at = at.add(1);
+    }
+}
+
+/// A memory ring for lines the production path would otherwise print.
+///
+/// A decode round's serial line costs about 225 bytes on COM1, two port exits
+/// each, and a round happens per token, so printing every one puts the port
+/// in the token's path. `record` keeps the bytes in RAM instead; `flush`
+/// writes them to the serial line once, when a request ends or fails, so the
+/// evidence survives without the port being in the hot loop.
+///
+/// One writer (the owner core) and no reader until the flush, so the ring
+/// needs no lock: `HEAD` is the writer's own index.
+pub mod ring {
+    use core::sync::atomic::{AtomicU64, Ordering};
+
+    /// Room for the longest run of rounds a request keeps before a flush:
+    /// 8 KiB holds roughly 36 lines of 225 bytes, and a decode round that
+    /// reaches 36 tokens is already an unusual one.
+    pub const BYTES: usize = 8192;
+
+    static mut DATA: [u8; BYTES] = [0; BYTES];
+    static HEAD: AtomicU64 = AtomicU64::new(0);
+    /// Lines dropped because the ring was full between flushes.
+    static DROPPED: AtomicU64 = AtomicU64::new(0);
+
+    /// Append bytes; a line that does not fit is dropped whole.
+    pub fn record(bytes: &[u8]) {
+        let used = HEAD.load(Ordering::Relaxed) as usize;
+        if used + bytes.len() > BYTES {
+            DROPPED.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        // Safety: one writer, and the range was bounds-checked against BYTES.
+        unsafe {
+            let data = &mut *core::ptr::addr_of_mut!(DATA);
+            data[used..used + bytes.len()].copy_from_slice(bytes);
+        }
+        HEAD.store((used + bytes.len()) as u64, Ordering::Release);
+    }
+
+    /// The bytes recorded since the last flush, for a host test.
+    #[cfg(test)]
+    pub fn recorded() -> &'static [u8] {
+        let used = HEAD.load(Ordering::Acquire) as usize;
+        // Safety: one writer, and the tests are its only writer here.
+        unsafe { core::slice::from_raw_parts(core::ptr::addr_of!(DATA).cast::<u8>(), used) }
+    }
+
+    /// Lines dropped since the last flush, for a host test.
+    #[cfg(test)]
+    pub fn dropped() -> u64 {
+        DROPPED.load(Ordering::Acquire)
+    }
+
+    /// Empty the ring without writing the port. A host test has no 8250 at
+    /// `0x3f8` to poll, so the flush below is split at the port write.
+    ///
+    /// # Safety
+    /// One writer, as `record` requires.
+    #[cfg(test)]
+    pub unsafe fn flush_port_free() {
+        HEAD.store(0, Ordering::Release);
+        DROPPED.store(0, Ordering::Release);
+    }
+
+    /// Write what was recorded to the serial line, then empty the ring.
+    ///
+    /// # Safety
+    /// Called on the owner core, as `write_str` is.
+    pub unsafe fn flush() {
+        let used = HEAD.load(Ordering::Acquire) as usize;
+        let dropped = DROPPED.swap(0, Ordering::Relaxed);
+        // Safety: one writer, so the recorded range is stable across the read.
+        let data = core::slice::from_raw_parts(core::ptr::addr_of!(DATA).cast::<u8>(), used);
+        for byte in data {
+            super::write_byte(*byte);
+        }
+        HEAD.store(0, Ordering::Release);
+        if dropped > 0 {
+            super::write_str(c"ROLE_NATIVE_RING dropped=".as_ptr().cast());
+            super::role_hex(dropped);
+            super::write_str(c";\n".as_ptr().cast());
+        }
+    }
+}
+
+/// Append `bytes` at `at`; returns the new end. Truncates at the buffer.
+pub fn put(line: &mut [u8], at: usize, bytes: &[u8]) -> usize {
+    let room = line.len().saturating_sub(at).min(bytes.len());
+    line[at..at + room].copy_from_slice(&bytes[..room]);
+    at + room
+}
+
+/// Append `value` as sixteen lowercase digits, as `role_hex` writes it.
+pub fn put_hex(line: &mut [u8], at: usize, value: u64) -> usize {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut text = [0u8; 16];
+    for (slot, index) in text.iter_mut().zip(0..16) {
+        *slot = DIGITS[((value >> (60 - index * 4)) & 0xf) as usize];
+    }
+    put(line, at, &text)
+}
+
+/// The boot log's one entry point: `role_puts`.
+///
+/// # Safety
+/// NUL-terminated, readable, and called on the owner core.
+pub unsafe fn role_puts(text: *const core::ffi::c_char) {
+    write_str(text.cast());
+}
+
+/// `role_hex`: sixteen lowercase digits, no prefix.
+///
+/// # Safety
+/// Called on the owner core.
+pub unsafe fn role_hex(value: u64) {
+    let mut text = [0u8; 17];
+    put_hex(&mut text, 0, value);
+    write_str(text.as_ptr());
+}
+
+
+#[cfg(test)]
+mod tests;

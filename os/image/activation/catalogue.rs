@@ -130,7 +130,7 @@ impl Completed {
     }
     fn log(&self,label:&core::ffi::CStr,_space:&crate::gpu::device::space::Space<'_>){
         unsafe{
-            use crate::platform::envelope::{write_str,role_hex};
+            use crate::log::{write_str,role_hex};
             write_str(label.as_ptr().cast());write_str(c" instance=".as_ptr().cast());role_hex(self.instance);
             if let Some(error)=self.failed{write_str(c" code=".as_ptr().cast());role_hex(error as u64);}
             write_str(c" next_step=".as_ptr().cast());role_hex(self.next);

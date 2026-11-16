@@ -447,7 +447,7 @@ impl<'a> Native<'a> {
             // A round happens per token, and a serial line costs about 225
             // bytes at two port exits each, so the line goes to the memory
             // ring and reaches COM1 at the request's end or failure.
-            use modelos_core::platform::envelope::{put, put_hex, ring};
+            use modelos_core::log::{put, put_hex, ring};
             let mut line = [0u8; 128];
             let mut at = 0;
             at = put(&mut line, at, if result.is_ok() {
@@ -631,7 +631,7 @@ impl<'a> Native<'a> {
         unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
-            use modelos_core::platform::envelope::{put, put_hex, ring};
+            use modelos_core::log::{put, put_hex, ring};
             let mut line = [0u8; 96];
             let mut at = 0;
             at = put(&mut line, at, b"ROLE_NATIVE_ROUND fenced serial=");
