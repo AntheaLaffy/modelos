@@ -414,17 +414,34 @@ impl GraphBody {
                 self.site = 21;
                 Error::State
             })?;
-            let (lease, first) = if read.weight {
+            // A fresh pin for the same reason the arena gets one: a Move
+            // that committed onto this object moved it, and the version the
+            // lease was taken at is no longer the object's.
+            let (source_id, first) = if read.weight {
                 let disk = self.weight_disk.as_ref().ok_or_else(|| {
                     self.site = 22;
                     Error::State
                 })?;
-                (&disk._pin, read.source.offset & !511)
+                (disk._pin.object(), read.source.offset & !511)
             } else {
-                (self.source, read.source.offset & !511)
+                (self.source.object(), read.source.offset & !511)
             };
+            // The arena's stored lease is the one `from_object` took; every
+            // committed Move bumps its version, so a fresh pin is what the
+            // plan's own version check needs.
+            let arena_object = target.object();
             let plan = objects::with_memory(|m| {
-                m.copy_range(lease, target.lease()?, first, read.destination, read.transfer)
+                let lease = m.pin(source_id)?;
+                let target = m.pin(arena_object)?;
+                let plan = m.copy_range(&lease, &target, first, read.destination, read.transfer);
+                // `copy_range` reserves nothing: the arena stays alive
+                // through its RamBuffer's own pin, which `from_object` took.
+                // This extra pin only supplied a current version, so it is
+                // returned here; a Move's commit bumps the object's version,
+                // which is why the stored lease cannot be reused.
+                let _ = m.unpin(target);
+                let _ = m.unpin(lease);
+                plan
             })
             .map_err(|e| {
                 self.site = 16 + e as u8;
