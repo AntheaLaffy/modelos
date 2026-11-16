@@ -62,6 +62,11 @@ pub struct Body {
     started: u64,
     waiting_ram: Option<core::alloc::Layout>,
     reading_reported: bool,
+    first_dma: Option<u64>,
+    read_started: Option<u64>,
+    last_dma: u64,
+    read_ns: u64,
+    read_bytes: u64,
 }
 impl Body {
     /// Consume the metadata owner's SAME reader and namespace exactly once.
@@ -85,6 +90,11 @@ impl Body {
             started: now,
             waiting_ram: None,
             reading_reported: false,
+            first_dma: None,
+            read_started: None,
+            last_dma: 0,
+            read_ns: 0,
+            read_bytes: 0,
         };
         match body.prepare() {
             Ok(()) => Ok(body),
@@ -232,7 +242,7 @@ impl Body {
             }
             return Err(Error::Quarantined);
         }
-        let result = unsafe { self.advance() };
+        let result = unsafe { self.advance(now) };
         if let Err(e) = result {
             self.failed = Some(e);
             if let Some(s) = self.step.as_mut() {
@@ -243,7 +253,7 @@ impl Body {
         }
         result
     }
-    unsafe fn advance(&mut self) -> Result<bool> {
+    unsafe fn advance(&mut self, now:u64) -> Result<bool> {
         // One new backing per pass, at most one record ahead of the current
         // read. Disk completions and other Instances are serviced between
         // these allocations instead of preparing the whole model at once.
@@ -270,6 +280,19 @@ impl Body {
                     .map_err(|_| Error::Invalid)?;
             }
             self.done = true;
+            crate::log::write_str(c"ROLE_NATIVE_BODY disk_io_complete instance=".as_ptr().cast());
+            crate::log::role_hex(self.parts.instance);
+            crate::log::write_str(c" logical_transfer_bytes=".as_ptr().cast());
+            crate::log::role_hex(self.read_bytes);
+            crate::log::write_str(c" first_accepted_ns=".as_ptr().cast());
+            crate::log::role_hex(self.first_dma.ok_or(Error::State)?);
+            crate::log::write_str(c" last_fenced_ns=".as_ptr().cast());
+            crate::log::role_hex(self.last_dma);
+            crate::log::write_str(c" elapsed_ns=".as_ptr().cast());
+            crate::log::role_hex(self.last_dma.saturating_sub(self.first_dma.unwrap()));
+            crate::log::write_str(c" read_steps_ns=".as_ptr().cast());
+            crate::log::role_hex(self.read_ns);
+            crate::log::write_str(c"; pinned_destination_dma_no_scratch\n".as_ptr().cast());
             return Ok(true);
         }
         let read = &*self.reads.add(self.current);
@@ -287,6 +310,10 @@ impl Body {
         }
         let step = self.step.as_mut().unwrap();
         let completion = self.parts.disk.poll()?;
+        if completion.is_some() || self.parts.disk.in_flight() {
+            self.first_dma.get_or_insert(now);
+            self.read_started.get_or_insert(now);
+        }
         if !self.reading_reported && (completion.is_some() || self.parts.disk.in_flight()) {
             // Once per body, after the original transport accepted data.
             // Serial positions can then place SSE events inside activation.
@@ -322,6 +349,10 @@ impl Body {
             Ok(())
         })
         .map_err(|_| Error::Stale)?;
+        self.read_bytes = self.read_bytes.checked_add(read.transfer).ok_or(Error::Capacity)?;
+        self.read_ns = self.read_ns.checked_add(now.saturating_sub(
+            self.read_started.take().ok_or(Error::State)?)).ok_or(Error::Capacity)?;
+        self.last_dma = now;
         self.step = None;
         self.current += 1;
         Ok(false)

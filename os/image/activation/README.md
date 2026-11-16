@@ -1,59 +1,37 @@
-# Image activation owner
+# Image activation
 
-`Activation::open` owns the selected Native Image's original reader and checked
-metadata. Body, Upload, Code, Resources and Acceptance retain the same
-Image/Instance identity through disk, MMU and whole initialization Steps.
-Catalogue continuation retains every completed source owner. Unsupported Graph
-execution stays unbound; failure never grants release or reset.
+`Activation::open` owns the selected Image reader and metadata. Body, Upload,
+Code, Resources and Acceptance retain that Image and Instance through the
+original DiskDevice/Move, MMU and GPU Steps. Failures retain their exact owners;
+no timeout grants release or reset.
 
-The public handoff is `bind_image_activation`: the registered Instance accepts
-the original compiler/channel after its initialization fences. The executable
-supplies an OS `model::activation::Factory`. Code charges its actual context
-layout; model-private input, metadata and argument views remain in that context.
-Resources allocates the requested extents without naming an architecture.
+The public handoff is `bind_image_activation`. Engine publishes its registered
+Instance Ready only after acceptance and initialization fences. The executable
+supplies one `model::activation::Factory`; model-private contexts and arguments
+stay in the model crate. Resources charges their declared extents without
+naming an architecture.
 
-Dependencies are Memory, Space/MMU, Channels, Step, immutable Image views and the
-OS model traits. There is one reader, CUBIN loader and device transport. Body
-splits opaque weights at hardware-leaf boundaries and Upload copies full
-coverage into one VRAM target; all source pieces currently remain retained.
+Dependencies are Memory, Space/page tables, Channels, Step, immutable Image
+views and OS model traits. ModelDisk binds all negotiated virtio queues and
+DMAs directly into final pinned RAM. Body splits weights at hardware leaf-table
+boundaries. Upload copies their complete coverage into the original VRAM target;
+Body-to-Upload overlap is still unfinished.
 
-Run the scoped Image/Program CPU cases and the freestanding role check. CPU
-fixtures emulate payload/device completion. The original shared-composer GPU
-pair qualifies its old artifact; the new factory/context port is not yet guest
-qualified. Flash activation, parking and re-activation remain unfinished.
+One `disk_io_complete` record follows all Body read fences. It contains logical
+transfer bytes (including caller sector padding), first accepted and last fenced
+owner-clock instants, their interval and the sum of read-Step intervals. The
+window includes owner scheduling and preparation between reads, excludes earlier
+tokenizer parsing and later ELF validation/upload, and is never a gate.
 
-Retirement uses the same stages and allocation slots in reverse dependency
-order. The model detaches its original idle Channel and drops private typed
-views before mapping retirement. Each `Op::Unmap` runs through the original
-Step and MMU adapter; only its fence permits VA/backing release. A refused
-owner remains in the original field. The Body can return its same drained
-reader to the admitted Image; the boot owner now services park/re-activation beside the original serving pass.
+Parking drains the idle runtime and retires GPU allocations in dependency order.
+Body retains its charged pinned RAM within budget; reactivation validates the
+same Object generations and rebuilds GPU state. Only actual allocation pressure
+reclaims a drained parked Body and returns its original reader for disk reload.
+RAM reactivation emits no new disk-read record. Failed or uncertain users block
+release through their original Step ownership.
 
-The same retained Instance issues placement tickets. Parking detaches the
-actual idle runtime, retires allocations in reverse dependency order, returns
-the drained reader to its Image and publishes Retained only after the final
-MMU Step. Activation reads the original disk again and runs the existing Body,
-Upload, Code, Resources and Acceptance stages. Partial/uncertain owners remain
-in this same table. A pending generate may request that activation without
-losing its buffered body. Physical round-trip qualification remains pending.
-
-Acceptance returns the original fenced Binding to Engine. Engine owns its
-registry publication, retained Image collection and park/reactivation schedule;
-a prepared Image resource binding alone does not publish an Instance Ready.
-
-Reader handoff accepts the caller's logical Instance id; Image neither registers
-an Instance nor initializes text. The startup composition calls Engine and the
-server root port. A Graph model/context stays in the original charged Activation
-frame and is returned by reference with its parts; it is not forgotten/rebuilt.
-
-NativeAcceptance allocates the descriptor source in charged pinned RAM and
-its execution destination in charged VRAM, both through the existing Space
-and exact MMU tickets. Commands/signals stay coherent. The model Program
-performs their transfer before its first root in the same submission; parked
-retirement retains both mappings until the original runtime drains.
-
-Resources requests the model's opaque metadata extent in the original Space,
-with one coherent RAM producer and one VRAM destination. Both exact Mapping
-owners enter the binding. The model initializes its current payload through
-the same GPU Program before compute; an MMU fence alone grants no initialized
-input. Retirement uses the same slots and actual unmap fences.
+Test scoped Image/Program CPU cases and the freestanding role target; fixtures
+emulate device completions. Existing guest records qualify Native disk and RAM
+park cycles and both Qwen sizes on their recorded artifacts. New MQ and operand
+publication need their own physical first use. Flash binding and pressure
+fallback remain unqualified; CPU cases do not establish device DMA.
