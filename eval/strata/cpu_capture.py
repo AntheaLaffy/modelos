@@ -8,7 +8,7 @@ import time
 
 from eval.artifacts import snapshot_file
 from eval.guest import launch, vendor
-from tools.paths import paths,build_locks
+from tools.paths import paths
 
 
 REQUIRED = ('modelos_strata_host_role','modelos_strata_tier_map','modelos_strata_plan_binding',
@@ -73,7 +73,7 @@ def execute(job,config):
     observed={name:Path(c[name]).stat() for name in ('engine','recorder')}
     result=dict(pass_=False,diagnostic=True,**plan(c))
     try:
-        with build_locks(paths['build']), paths['gpu_lock'].open('a') as lock:
+        with paths['gpu_lock'].open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             with launch(payload,root,profile='offload',timing_disk=Path(config['disk']),lock_held=True) as vm:
                 end=time.monotonic()+1200
