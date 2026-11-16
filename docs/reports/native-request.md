@@ -1345,3 +1345,31 @@ native-placement guest: a 128-client pressure cohort, then explicit park and
 a second 128-client cohort on the retained selected capacity. All cases,
 references, sampling and memory budgets remain original. Width, growth bytes,
 times and reference differences remain report-only.
+
+
+The physical `d-state-capacity-06b128-r1` run is terminal 0 on the clean
+`5418d3a5` artifact. Both original 128-client cohorts finish: 256 HTTP 200
+streams, 32768 output tokens, with a real park/reactivate of the same Instance
+between them. All 256 child receipts remain, and the before-park outputs were
+moved into their own phase directory. There are 128 exact ID-and-text results
+against the original B1 references; other differences remain recorded without
+a same-batch reference or numerical gate. The largest fenced/published width
+is still 32, and both lifecycle records retain 8192 state tokens. No growth
+reservation occurs. This is a lifecycle/function pass, **not physical KV growth
+or a GPU B128 dispatch**. Original budgets hold; peak process-tree RSS is
+34531094528 bytes. Cumulative counts are 63 guest starts, 59 initial control
+HTTP 200 responses, 36 completion whole-job passes (34 historical raw whole
+fields), 210 exact original 0.6B executions, separately 128 completed functional
+0.6B Requests and 40 completed 8B Requests. Management HTTP controls are not
+added to the initial-control count.
+
+Inspection finds the missing demand upstream of the KV owner: registering a
+text binding creates only 32 decoder slots. Growing the network/connection
+tables never grows these slots, and `admit_body` checks their availability
+before tokenization. Later JSON bodies therefore remain in Body rather than
+in the encoded Adopt state whose demand the owner reads. The fix reserves
+decoder capacity with the same serving-table growth, from the original text
+heap, before admitting more wires. It preserves live decoder IDs, once-only
+encoding and the existing KV reservation/lifecycle path. The earlier CPU KV
+and enlarged-Image cases did not exercise this transport-to-text capacity
+seam; their emulated B128 observations do not qualify the real guest.
