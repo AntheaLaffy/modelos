@@ -2,7 +2,7 @@
 //! The host serializes calls; no tokenizer algorithm or vocabulary is authored.
 use serde::Serialize;
 use std::io::{Cursor, Write};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tokenizers::{
     decoders::DecoderWrapper, models::ModelWrapper, normalizers::NormalizerWrapper,
     pre_tokenizers::PreTokenizerWrapper, processors::PostProcessorWrapper, tokenizer::DecodeStream,
@@ -23,25 +23,29 @@ struct Request {
     text: String,
     index: usize,
     budget: usize,
-    /// Which Image's tokenizer this request was opened with. Two Images can
-    /// differ, so the decode has to use the one the request was encoded with.
-    binding: usize,
+    /// Exact immutable tokenizer borrowed by this stream. A later Image
+    /// rebind cannot change the vocabulary used to finish this Request.
+    tokenizer: &'static Tokenizer,
 }
 /// The Image's own name, per binding, written at `mos_text_init`. A request
 /// that names a model is answered from this table, so the names a build can
 /// serve come from the Images it binds rather than from this component.
 static NAMES: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
 
-/// The tokenizers this component carries, one per Image binding. A Graph Image
-/// brings its own part, so a request must decode with the binding it was
-/// opened under rather than with whichever Image loaded last.
-///
-/// They live for the component's life because a `DecodeStream` borrows its
-/// tokenizer for `'static`; that is the same contract the single `OnceLock`
-/// had, now one per binding.
-static TOKENIZERS: OnceLock<Mutex<Vec<Option<&'static Tokenizer>>>> = OnceLock::new();
+/// One owned immutable input and the upstream tokenizer it produced. The
+/// source outlives the FFI caller, and several binding entries can name this
+/// same record without reparsing the model's identical tokenizer JSON.
+#[derive(Clone)]
+struct BoundTokenizer {
+    source: Arc<[u8]>,
+    tokenizer: &'static Tokenizer,
+}
+/// The existing per-Image binding table. Byte-identical immutable inputs share
+/// the same upstream tokenizer; distinct inputs and every Request's decoder
+/// state remain independent. No separate tokenizer cache or data digest.
+static TOKENIZERS: OnceLock<Mutex<Vec<Option<BoundTokenizer>>>> = OnceLock::new();
 
-fn tokenizers() -> &'static Mutex<Vec<Option<&'static Tokenizer>>> {
+fn tokenizers() -> &'static Mutex<Vec<Option<BoundTokenizer>>> {
     TOKENIZERS.get_or_init(|| Mutex::new(Vec::new()))
 }
 static REQUESTS: Mutex<Vec<Option<Request>>> = Mutex::new(Vec::new());
@@ -83,18 +87,29 @@ pub unsafe extern "C" fn mos_text_init(
         return -7;
     }
     tokenizers::utils::parallelism::set_parallelism(false);
-    let tokenizer = match Tokenizer::from_bytes(std::slice::from_raw_parts(json, bytes)) {
-        Ok(value) => value,
-        Err(_) => return -1,
+    let input = std::slice::from_raw_parts(json, bytes);
+    // The host serializes initializers. Drop the table lock before cold
+    // parsing, so a table lookup never holds an initializer's parse lock.
+    let shared = tokenizers().lock().unwrap().iter().flatten()
+        .find(|bound| bound.source.as_ref() == input).cloned();
+    let bound = match shared {
+        Some(bound) => bound,
+        None => {
+            let tokenizer = match Tokenizer::from_bytes(input) {
+                Ok(value) => value,
+                Err(_) => return -1,
+            };
+            BoundTokenizer {
+                source: Arc::from(input),
+                tokenizer: Box::leak(Box::new(tokenizer)),
+            }
+        }
     };
     let mut table = tokenizers().lock().unwrap();
-    // Each binding is one Image's part. A rebind of the same Image replaces
-    // the part; both the old and the new live on, because a request opened
-    // under the old one still holds a stream borrowed from it.
     if table.len() < binding {
         table.resize_with(binding, || None);
     }
-    table[binding - 1] = Some(Box::leak(Box::new(tokenizer)));
+    table[binding - 1] = Some(bound);
     drop(table);
     // The name is what a request may ask for; an Image that states none is
     // reachable only by naming nothing or by its binding.
@@ -111,7 +126,9 @@ pub unsafe extern "C" fn mos_text_init(
     }
     names[binding - 1] = named;
     drop(names);
-    REQUESTS.lock().unwrap().resize_with(slots, || None);
+    let mut requests = REQUESTS.lock().unwrap();
+    // Registering another binding never truncates active decoder slots.
+    if requests.len() < slots { requests.resize_with(slots, || None); }
     0
 }
 
@@ -121,7 +138,7 @@ fn tokenizer(binding: usize) -> Option<&'static Tokenizer> {
     if binding == 0 {
         return None;
     }
-    tokenizers().lock().unwrap().get(binding - 1).copied().flatten()
+    tokenizers().lock().unwrap().get(binding - 1).and_then(Option::as_ref).map(|bound| bound.tokenizer)
 }
 /// Owner checks this only after its encoder/network Ops are fenced. A
 /// terminal publication retains its decoder until the explicit HTTP drop.
@@ -178,7 +195,7 @@ pub extern "C" fn mos_text_reset(slot: usize, binding: usize) -> i32 {
         text: String::new(),
         index: 0,
         budget: 0,
-        binding,
+        tokenizer,
     });
     0
 }
@@ -205,9 +222,9 @@ pub unsafe extern "C" fn mos_text_step(
         Err(_) => return -6,
     }
     if final_token != 0 {
-        let complete = match tokenizer(request.binding).map(|t| t.decode(&request.ids, true)) {
-            Some(Ok(value)) => value,
-            _ => return -6,
+        let complete = match request.tokenizer.decode(&request.ids, true) {
+            Ok(value) => value,
+            Err(_) => return -6,
         };
         if !complete.starts_with(&request.text) {
             return -6;
@@ -459,7 +476,7 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize, bindin
             text: String::new(),
             index,
             budget,
-            binding,
+            tokenizer,
         });
     }
     account(2, start);
@@ -518,9 +535,9 @@ pub unsafe extern "C" fn mos_text_http_event(
             Err(_) => return -6,
         }
         if request.ids.len() == request.budget {
-            let complete = match tokenizer(request.binding).map(|t| t.decode(&request.ids, true)) {
-                Some(Ok(value)) => value,
-                _ => return -6,
+            let complete = match request.tokenizer.decode(&request.ids, true) {
+                Ok(value) => value,
+                Err(_) => return -6,
             };
             request.text = complete;
         }
@@ -611,3 +628,6 @@ pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize,binding:
     }
     -1
 }
+
+#[cfg(test)]
+mod tests;

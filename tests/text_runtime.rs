@@ -92,6 +92,13 @@ unsafe fn argument(mut p:*const u8)->usize {let mut n=0;while *p>=b'0'&&*p<=b'9'
     TLS_BASE=tls as usize;let thread=tls.add(payload);thread.cast::<usize>().write(thread as usize);thread.add(16).cast::<usize>().write(thread as usize);
     field(b"tls_memory=",memory);if host(158,0x1002,thread as usize,0)!=0{leave(75)}
     raw_write(b"phase=from_bytes\n");let r=mos_text_init(data,length,1,1,b"Qwen3-0.6B".as_ptr(),10);field(b"init_result=",r as usize);if r!=0{stats();leave(76)}
+    // A second Image binding of the same original tokenizer must not repeat
+    // its cold parse. Allocation count is data, never a threshold/pass gate.
+    let before=CALLS;
+    let r=mos_text_init(data,length,1,2,b"Qwen3-8B".as_ptr(),8);
+    field(b"shared_init_result=",r as usize);
+    field(b"shared_init_allocation_calls=",CALLS-before);
+    if r!=0{stats();leave(76)}
     raw_write(b"phase=encode\n");let text=b"Hello, world!";let mut ids=[0u32;128];let count=mos_text_encode(text.as_ptr(),text.len(),ids.as_mut_ptr(),ids.len(),1);
     field(b"encode_count=",count as usize);if count<0{stats();leave(77)}for id in &ids[..count as usize]{field(b"token=",*id as usize);}
     raw_write(b"phase=decode\n");if mos_text_reset(0,1)!=0{leave(78)}let mut decoded=[0u8;4096];let mut used=0;

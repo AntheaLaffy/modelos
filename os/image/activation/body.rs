@@ -61,6 +61,7 @@ pub struct Body {
     done: bool,
     started: u64,
     waiting_ram: Option<core::alloc::Layout>,
+    reading_reported: bool,
 }
 impl Body {
     /// Consume the metadata owner's SAME reader and namespace exactly once.
@@ -83,6 +84,7 @@ impl Body {
             done: false,
             started: now,
             waiting_ram: None,
+            reading_reported: false,
         };
         match body.prepare() {
             Ok(()) => Ok(body),
@@ -284,9 +286,17 @@ impl Body {
             )?);
         }
         let step = self.step.as_mut().unwrap();
-        if let Some(completion) = self.parts.disk.poll()? {
-            step.complete(0, completion)?;
+        let completion = self.parts.disk.poll()?;
+        if !self.reading_reported && (completion.is_some() || self.parts.disk.in_flight()) {
+            // Once per body, after the original transport accepted data.
+            // Serial positions can then place SSE events inside activation.
+            crate::log::write_str(c"ROLE_NATIVE_BODY reading instance=".as_ptr().cast());
+            crate::log::role_hex(self.parts.instance);
+            crate::log::write_str(c" disk_step=".as_ptr().cast());crate::log::role_hex(read.step);
+            crate::log::write_str(c"; original_transport_accepted\n".as_ptr().cast());
+            self.reading_reported = true;
         }
+        if let Some(completion) = completion { step.complete(0, completion)?; }
         if step.status() != Status::Complete {
             step.post_ready(&mut [&mut self.parts.disk])?;
             return Ok(false);

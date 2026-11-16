@@ -1,44 +1,32 @@
-# Text component
+# Production text component
 
-## What it is
+This crate uses the pinned upstream Hugging Face `tokenizers` and serde for
+request encoding, incremental decoding and SSE framing. Its one public
+interface is `mos_text_*`, consumed by `os/server/text_binding`. The role
+supplies its existing std services and one Memory heap over charged, pinned
+Object-backed regions. No tokenizer algorithm is authored here.
 
-`modelos-production-text` uses the pinned upstream Hugging Face `tokenizers`,
-serde and serde_json for encoding, streaming decoding and HTTP wire/SSE frames.
-Its public interface is `mos_text_*`, consumed by `os/server/text_binding`.
-Each Image supplies its tokenizer, name and binding key. Unbound slots stay
-empty; extending the registry does not clone or leak unused tokenizers.
-Previously live tokenizers remain retained while DecodeStreams borrow them.
+The existing Image-binding table shares one upstream tokenizer for inputs
+with identical bytes. Input ownership is retained independently of the FFI
+caller's buffer. Bindings keep separate names; every Request retains the exact
+tokenizer its stream opened with, including across a rebind. Registering a
+binding grows decoder capacity without dropping other bindings' live slots.
+There is no data digest, second tokenizer cache or diagnostic export.
 
-## Public interface
+A distinct tokenizer still parses synchronously. Sharing removes repeated
+cold parsing of identical parts; it does not qualify arbitrary cold
+initialization alongside a serving model.
 
-`mos_text_*` entrypoints, consumed by `os/server/text_binding`.
-
-## Depends on
-
-The role links the staticlib through `./modelos build`. Its `freestanding`
-feature uses getrandom0.3.4's existing CPUID-checked RDRAND backend, including
-its hardware failure behavior, for both ahash and std's libc entropy call.
-The normal host library keeps OS entropy. No tokenizer algorithm, vocabulary,
-random algorithm or fixed seed is supplied by ModelOS.
-
-The role's single `os/memory/heap` obtains backing only through original
-ObjectMemory. Initial capacity follows the tokenizer's input bytes; allocation
-pressure adds retained RAM Objects. Freed payloads coalesce within each Object,
-never across distinct Objects. There is no independent text-memory ceiling.
-The serialized serving core owns this std component and its private ELF TLS.
-Normal activation/error receipts report retained Object and free payload bytes.
-
-The standalone `os/server/text/build.sh` uses the same build leases and sole
-`/workspaces/core/mtp-build` output. It builds the host `libmodelos-text.so`
-and role `text-aot.a`; the canonical builder links the role image.
-
-## Test
-
-CPU checks do not qualify guest initialization or model arithmetic. The unified
-`./modelos test boot --mode native-request` supplies the actual first request.
-Upstream [tokenizers](https://github.com/huggingface/tokenizers) retains its license.
+The canonical `./modelos build` links this crate's freestanding staticlib into
+the sole role runtime. CPU ownership and entropy checks use the same crate:
 
 ```sh
-CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path os/Cargo.toml --lib memory::heap::tests
-RUSTFLAGS='--cfg getrandom_backend="rdrand"' CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo cargo test --manifest-path os/server/text/Cargo.toml --features freestanding --lib entropy::tests
+RUSTFLAGS='--cfg getrandom_backend="rdrand"' \
+CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo \
+cargo test --locked --release --target=x86_64-unknown-linux-gnu \
+  --manifest-path os/server/text/Cargo.toml --features freestanding --lib
 ```
+
+`tests/text_runtime.py` checks the real tokenizer and role services without
+host libc. Host checks establish neither guest initialization nor model
+arithmetic; the existing `modelos test boot --mode native-request` does that.

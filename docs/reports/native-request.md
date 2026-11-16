@@ -540,3 +540,32 @@ they are observations, not a concurrency or performance qualification.
 The changed disk/owner path and Engine-owned lifecycle now have physical
 first-use evidence; the stalled first response still needs an actual owner
 execution sample rather than attribution from the last serial line.
+
+
+RAM retention and the initial-response execution samples (`ram-park-owner-r1`)
+
+The clean2b89312e artifact completes both original varied0.6B requests exactly
+(128/128 IDs and text). Park, activate_begin and activated all retain the same
+five Body RAM Objects and1384120320 charged bytes; the actual resume path
+validates their original Object generations. GPU mappings and VRAM retire and
+are rebuilt. No pressure eviction was observed, so that branch is unqualified.
+Totals are43 guest starts,39 boot-control HTTP200s,22 completion whole-job
+passes,thirteen exact0.6B executions andsix completed8B requests. RSS peak is
+34476789760 bytes with the original budgets; kernel_memory_limit=false.
+
+The first SSE still arrives122.777837907s after headers. Of122 read-only BSP
+samples,120 resolve against this job's actual ELF to `free`, with different
+pointers and return stacks. Serial remains at byte3521, before the second
+model's text-ready record. The production `free` forwards to the one heap's
+address-ordered free-list insertion; the tokenizer initializer cold-parses its
+JSON again for every binding. These locate the observed wait in CPU text
+initialization; they do not measure disk throughput or prove that all other
+activation stages are asynchronous. The post-reactivation first SSE is
+5.094394ms after headers. These are diagnostic observations, not timing claims.
+
+The focused correction shares byte-identical immutable input within the
+existing tokenizer binding table and preserves independent Request decoder
+ownership. Three text ownership/entropy CPU cases,41 disk CPU cases and the
+freestanding role check pass. The next physical receipt must show whether
+Ready0.6B streams while the other model's transport has actually accepted
+reads; a second registered Instance alone is insufficient evidence.

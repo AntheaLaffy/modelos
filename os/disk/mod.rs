@@ -107,6 +107,9 @@ impl<Q: BlockQueue> DiskDevice<Q> {
             quarantined: false,
         })
     }
+    /// A transport accepted at least one command that has not completed.
+    /// This observation alone grants no cancellation, reuse or placement.
+    pub fn in_flight(&self) -> bool { self.flight != 0 }
     /// Full admission check before a Step borrows the reservation. No I/O.
     fn validate_plan(&self, plan: &crate::memory::Move) -> Result<bool> {
         if self.quarantined { return Err(Error::Quarantined); }
