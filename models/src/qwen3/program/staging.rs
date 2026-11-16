@@ -41,11 +41,14 @@ impl Model<'_> {
         let descriptors = kernels.checked_mul(stride).ok_or(Error::Bounds)?;
         // Each copy has17 CAB5 words and6 acquire words. Each possible
         // compute run has8 root words and6 acquire words. First context
-        // setup adds13 words. Conservatively allow one run per kernel.
+        // setup adds13 words. Include both descriptor and causal-input
+        // publication, even when a particular binding needs fewer copies.
+        // Conservatively allow one run per kernel.
         let push_words = copies
-            .checked_mul(23)
+            .checked_add(2)
+            .and_then(|n| n.checked_mul(23))
             .and_then(|n| kernels.checked_mul(14).and_then(|k| n.checked_add(k)))
-            .and_then(|n| n.checked_add(13 + 23))
+            .and_then(|n| n.checked_add(13))
             .filter(|n| *n < (1 << 21))
             .ok_or(Error::Bounds)?;
         if descriptors > isize::MAX as usize {
