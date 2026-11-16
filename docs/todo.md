@@ -10,6 +10,18 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## After the move to the local NVMe (15:50 UTC on 11-16)
+- **Disk: met in the guest.** Every model, the Flash pack, the system image and the cache disks are on `/local-nvme`, one copy each.
+  - The guest reads the 0.6B Image at 8.70 to 8.76 GB/s and the 8B Image (16.57 GB) at 8.90 to 8.94 GB/s, in 1.86 s. That is 94 to 96% of the host's 9.3 GB/s (`timing-06b-r5`, `nvme-overlap-*-r3`, guest `ROLE_NATIVE_BODY disk_io_complete`).
+  - The whole 8B activation, upload and code included, is 3.4 s.
+  - The coordinator trimmed `/workspaces` (214 GiB), so g485's root went back from 87% to 77%.
+- **The cold start is now the tokenizer** (`flash`, `os/server/text_binding.rs`, now, first item).
+  - In `timing-06b-r5` the Image is admitted at 4.55 s after entry, and `ROLE_NATIVE_TEXT ready` comes at 49.48 s. The 44.9 s between them is `text_binding::init` building the 11.4 MB `tokenizer.json`.
+  - The same file builds in 0.174 to 0.178 s on one g485 core (CPU 20) with the same tokenizers library on the host, so the guest is about 250 times slower.
+  - Locate the cost from the existing BSP samples and the boot-line times: the heap (`grow`, `allocate`, `release`), the parse, or the guest CPU setup.
+  - Fix it at the root, so the guest's tokenizer is ready in about the host's time. Record the time per boot as raw data.
+- **The third disk's header refusal** (`code=5`) and the virtio ring bytes left from reused RAM: `codex` is fixing `Queue.bind`; `flash` added the refusal's site (`89319c69`).
+
 ## Where the speed is short (15:02 UTC on 11-16, quote 328)
 The operator: "我们现在的速度哪里差?"
 
