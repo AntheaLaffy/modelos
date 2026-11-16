@@ -673,6 +673,8 @@ impl Owner {
                 envelope::role_hex(*code as u64);
                 puts(c" weight_loads=");
                 envelope::role_hex(body.weight_loads() as u64);
+                puts(c" site=");
+                envelope::role_hex(body.site() as u64);
                 puts(c"; owners_retained\n");
             }
             None => {}

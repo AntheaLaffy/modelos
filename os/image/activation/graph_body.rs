@@ -55,6 +55,8 @@ struct Read {
     step: u64,
     /// Written here rather than read: no device is posted for it.
     zero: bool,
+    /// Read through the weight source disk rather than the metadata disk.
+    weight: bool,
 }
 
 /// A bank after its exact disk Step, as a slice of its arena.
@@ -74,14 +76,20 @@ pub struct GraphBody {
     /// The metadata disk's admitted extent, which the plan is bounded by.
     disk_object: ObjectId,
     arenas: [Arena; 3],
+    /// The weight source device, brought up only when the plan names one.
+    weight_disk: Option<WeightDisk>,
     reads: *mut Read,
     count: usize,
     current: usize,
     next: u64,
     step: Option<Step<'static, 1, 0>>,
+    /// Whether the live Step posts to the weight source disk.
+    step_weight: bool,
     failed: Option<Error>,
     /// Loads the plan names from the weight source.
     weight: u32,
+    /// Which `prepare` check refused, so one boot localizes it.
+    site: u8,
     done: bool,
     started: u64,
 }
@@ -111,13 +119,16 @@ impl GraphBody {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
+            weight_disk: None,
             reads: ptr::null_mut(),
             count: 0,
             current: 0,
             next,
             step: None,
+            step_weight: false,
             failed: None,
             weight: 0,
+            site: 0,
             done: false,
             started: now,
         };
@@ -132,6 +143,7 @@ impl GraphBody {
 
     unsafe fn prepare(&mut self, directory: &crate::image::Directory<'static>) -> Result<()> {
         if !matches!(self.segment, ModelSource::Graph { .. }) {
+            self.site = 1;
             return Err(Error::Invalid);
         }
         // The plan compares the two segment ends against the metadata disk's
@@ -143,25 +155,25 @@ impl GraphBody {
             .map_err(|_| Error::Stale)?;
         let catalogue = directory
             .part(crate::image::Part::Catalogue)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Invalid)?;
+            .map_err(|_| { self.site = 2; Error::Invalid })?
+            .ok_or({ self.site = 3; Error::Invalid })?;
         let declared = crate::image::Sources::parse(catalogue)
-            .map_err(|_| Error::Invalid)?
+            .map_err(|_| { self.site = 4; Error::Invalid })?
             .capacity();
         let loads = GraphLoads::new(self.segment, directory, metadata, declared)
-            .map_err(|_| Error::Invalid)?;
+            .map_err(|_| { self.site = 5; Error::Invalid })?;
         let planned = loads.load_count();
         if planned == 0 {
+            self.site = 6;
             return Err(Error::Invalid);
         }
         // Each arena's size is the furthest destination its class reaches.
         // The plan's destinations are the Image's own layout, so this is a
         // measurement of that layout, never a guessed capacity.
         for index in 0..planned {
-            let load: GraphLoad = loads.load(index).map_err(|_| Error::Invalid)?;
+            let load: GraphLoad = loads.load(index).map_err(|_| { self.site = 7; Error::Invalid })?;
             if let GraphSource::LogicalDisk { .. } = load.source {
                 self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
-                continue;
             }
             let class = class(load.bank);
             let end = load
@@ -170,6 +182,13 @@ impl GraphBody {
                 .ok_or(Error::Capacity)?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(end);
             self.arenas[class].loads += 1;
+        }
+        if self.weight != 0 {
+            let device = match self.segment {
+                ModelSource::Graph { source_device, .. } => source_device,
+                _ => return Err(Error::Invalid),
+            };
+            self.weight_disk = Some(WeightDisk::open(device, catalogue)?);
         }
         for arena in self.arenas.iter_mut() {
             if arena.bytes == 0 {
@@ -184,14 +203,11 @@ impl GraphBody {
                 .ok_or(Error::Capacity)?;
             arena.buffer = Some(RamBuffer::allocate(4, bytes, 4096).map_err(|_| Error::Capacity)?);
         }
-        // One `Read` per load this body will actually post.
-        self.count = usize::try_from(
-            planned
-                .checked_sub(self.weight)
-                .ok_or(Error::Capacity)?,
-        )
-        .map_err(|_| Error::Capacity)?;
+        // One `Read` per load: every one is either posted to a device or
+        // written here.
+        self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
         if self.count == 0 {
+            self.site = 8;
             return Err(Error::Invalid);
         }
         let bytes = self
@@ -211,9 +227,9 @@ impl GraphBody {
         // measured 0). So the payload read is what those bytes finally hold,
         // and applying zeros during this pass would erase them.
         for index in 0..planned {
-            let load: GraphLoad = loads.load(index).map_err(|_| Error::Invalid)?;
-            let (source, zero) = match load.source {
-                GraphSource::Disk { range, .. } => (range, false),
+            let load: GraphLoad = loads.load(index).map_err(|_| { self.site = 9; Error::Invalid })?;
+            let (source, zero, weight) = match load.source {
+                GraphSource::Disk { range, .. } => (range, false, false),
                 // "Zero fill is an Op, never borrowed captured live memory":
                 // the bytes are written here, and no device is posted.
                 GraphSource::Zero => (
@@ -222,10 +238,14 @@ impl GraphBody {
                         bytes: load.bytes,
                     },
                     true,
+                    false,
                 ),
-                GraphSource::LogicalDisk { .. } => continue,
+                // A logical offset into the weight source: the same Move,
+                // preserved by that device's own ExtentQueue.
+                GraphSource::LogicalDisk { range, .. } => (range, false, true),
             };
-            if load.bytes == 0 {
+            if !zero && load.bytes == 0 {
+                self.site = 10;
                 return Err(Error::Invalid);
             }
             let class = class(load.bank);
@@ -241,6 +261,7 @@ impl GraphBody {
                 transfer: 0,
                 step: 0,
                 zero,
+                weight,
             });
             let read = &mut *self.reads.add(count);
             if zero {
@@ -274,7 +295,7 @@ impl GraphBody {
                     read.transfer,
                 )
             })
-            .map_err(|_| Error::Invalid)?;
+            .map_err(|_| { self.site = 11; Error::Invalid })?;
             read.plan.write(plan);
             read.step = self.next;
             self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
@@ -345,10 +366,13 @@ impl GraphBody {
         let read = &*self.reads.add(self.current);
         let plan: &'static Move = &*read.plan.as_ptr();
         if self.step.is_none() {
+            self.step_weight = read.weight;
             self.step = Some(Step::new(
                 read.step,
                 &[Node {
-                    device: 0,
+                    // Device 0 is the metadata disk; device 1 the weight
+                    // source, when one is up.
+                    device: usize::from(read.weight),
                     op: Op::Move { plan },
                     after: &[],
                 }],
@@ -356,17 +380,36 @@ impl GraphBody {
             )?);
         }
         let step = self.step.as_mut().unwrap();
-        if let Some(completion) = self.disk.poll()? {
+        let weight = self.step_weight;
+        // Both disks are polled every pass: an idle one answers `None` and
+        // costs one ring read, and a pending Step's device must be serviced
+        // whatever the other one is doing.
+        let from_meta = self.disk.poll()?;
+        let from_weight = match self.weight_disk.as_mut() {
+            Some(disk) => disk.device.poll()?,
+            None => None,
+        };
+        let completion = if weight {
+            from_weight.or(from_meta)
+        } else {
+            from_meta.or(from_weight)
+        };
+        if let Some(completion) = completion {
             step.complete(0, completion)?;
         }
         if step.status() != Status::Complete {
-            step.post_ready(&mut [&mut self.disk])?;
+            if weight {
+                let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
+                step.post_ready(&mut [&mut disk.device])?;
+            } else {
+                step.post_ready(&mut [&mut self.disk])?;
+            }
             return Ok(false);
         }
         let node = step.drained_node(0)?;
         if step.id() != read.step
             || !step.batch().is_empty()
-            || node.device != 0
+            || node.device != usize::from(read.weight)
             || !matches!(node.op, Op::Move { plan: p } if ptr::eq(p, plan))
         {
             return Err(Error::Stale);
@@ -417,6 +460,9 @@ impl GraphBody {
     pub fn weight_loads(&self) -> u32 {
         self.weight
     }
+    pub fn site(&self) -> u8 {
+        self.site
+    }
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }
@@ -444,6 +490,68 @@ impl GraphBody {
                     read.bytes as usize,
                 )
             },
+        })
+    }
+}
+
+/// The weight source disk and the catalogue's extents over it. The extents
+/// are the Image's own record of where each logical object lives, so nothing
+/// here guesses a physical offset.
+struct WeightDisk {
+    /// Extent table, borrowed by the queue for the disk's whole life.
+    _extents: RamBuffer,
+    device: crate::disk::DiskDevice<WeightQueue>,
+}
+
+type WeightQueue =
+    crate::disk::ExtentQueue<'static, crate::disk::virtio_blk::ModelDisk>;
+
+impl WeightDisk {
+    /// Bring up the device the Image names and project the catalogue's
+    /// extents through it. One queue, as a model disk has.
+    ///
+    /// # Safety
+    /// Boot core, before any GPU work; the device's BARs and rings stay live
+    /// for this body's life.
+    unsafe fn open(
+        source_device: u32,
+        catalogue: &'static [u8],
+    ) -> core::result::Result<Self, Error> {
+        let sources =
+            crate::image::Sources::parse(catalogue).map_err(|_| Error::Invalid)?;
+        let count = sources.extent_count();
+        if count == 0 {
+            return Err(Error::Invalid);
+        }
+        let bytes = u64::from(count)
+            .checked_mul(size_of::<crate::resources::SourceExtent>() as u64)
+            .ok_or(Error::Capacity)?;
+        let table = RamBuffer::allocate(4, bytes, align_of::<crate::resources::SourceExtent>() as u64)
+            .map_err(|_| Error::Capacity)?;
+        let slice = core::slice::from_raw_parts_mut(
+            table.pointer().cast::<crate::resources::SourceExtent>(),
+            count as usize,
+        );
+        sources.copy_extents(slice).map_err(|_| Error::Invalid)?;
+        let extents: &'static [crate::resources::SourceExtent] =
+            core::slice::from_raw_parts(table.pointer().cast(), count as usize);
+        let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
+        let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
+        let disk = crate::disk::virtio_blk::ModelDisk::bring_up(index, 4)
+            .map_err(|_| Error::Engine)?;
+        let capacity = disk.bytes();
+        let queue = match crate::disk::ExtentQueue::try_new(disk, extents, capacity) {
+            Ok(queue) => queue,
+            Err((_, disk)) => {
+                core::mem::forget(disk);
+                return Err(Error::Engine);
+            }
+        };
+        let device =
+            crate::disk::DiskDevice::new(queue, u32::MAX).map_err(|_| Error::Engine)?;
+        Ok(Self {
+            _extents: table,
+            device,
         })
     }
 }
