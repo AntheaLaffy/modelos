@@ -145,6 +145,19 @@ pub trait Model<'a> {
     /// Runtime detached its real idle Channel, every Request/output drained,
     /// and no other typed view or accepted user will access this context again.
     unsafe fn retire(&self);
+    /// The (program bank, kernel symbol) pairs this Image dispatches, in the
+    /// model's own order.
+    ///
+    /// A native Image's directory names a `Program` per module, so its entry
+    /// list comes from the Image. A graph Image's directory names banks and
+    /// the model's own prompt names which kernel inside which bank, so the
+    /// model supplies this list and `os` parses no prompt format. Fills
+    /// `out` in the model's own order and returns how many it wrote; a model
+    /// whose Image directory already names its entries writes none.
+    fn kernel_bindings(&self, out: &mut [crate::image::KernelBinding<'a>]) -> Result<usize> {
+        let _ = out;
+        Ok(0)
+    }
     /// Transfer the same compiler/Channel into the OS runtime interface.
     /// # Safety
     /// Original code, state and command aliases are initialized/fenced and kept

@@ -288,6 +288,31 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// itself — not a name, ordinal or a caller's configuration. A symbol
     /// with no entry, or with two (an ambiguous choice), is refused; more
     /// admitted entries than the Image needs are the image's own banks.
+    /// The prompt names each kernel's own program bank and its original
+    /// mangled symbol; that pair is what an admitted `Entry` binds, so the
+    /// pairs are the prompt's, in the prompt's order.
+    fn kernel_bindings(
+        &self,
+        out: &mut [modelos_core::image::KernelBinding<'a>],
+    ) -> modelos_core::Result<usize> {
+        let prompt = self.model.prompt();
+        let mut count = 0;
+        for index in 0..prompt.kernels() {
+            let Some(kernel) = prompt.kernel(index).map_err(|_| modelos_core::Error::Invalid)?
+            else {
+                continue;
+            };
+            let Some(slot) = out.get_mut(count) else {
+                return Err(modelos_core::Error::Capacity);
+            };
+            *slot = modelos_core::image::KernelBinding {
+                bank: kernel.module,
+                symbol: kernel.name.as_bytes(),
+            };
+            count += 1;
+        }
+        Ok(count)
+    }
     fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
         use modelos_core::gpu::Error as GpuError;
         let prompt = self.model.prompt();

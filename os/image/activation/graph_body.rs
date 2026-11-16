@@ -985,52 +985,76 @@ pub struct GraphRegistry<'a> {
     pub functions: usize,
 }
 impl GraphRegistry<'static> {
-    /// Bind one `Entry` per program bank, over the banks this body loaded.
+    /// Bind one `Entry` per kernel the model names, over the banks this body
+    /// loaded.
     ///
-    /// A graph Image's directory names its banks directly: each is one
-    /// relocated CUBIN at `source` with `bytes`, mapped at an alias VA. So
-    /// every bank is one dispatchable module and there is no callable-only
-    /// bank to separate out - the count is the directory's own.
+    /// A native Image's directory names a `Program` per module, so its
+    /// entry list is the Image's. A graph Image's directory names only
+    /// banks: the model's own prompt names which kernel lives in which bank,
+    /// and `kernel_bindings` carries those pairs across the trait. Each
+    /// binding's `Program` is the bank's CUBIN at the symbol's own offset,
+    /// so an `Entry` still binds an exact module and an exact symbol.
     ///
     /// # Safety
     /// Every bank is loaded and fenced (this body drained), `mappings` are
-    /// the fenced mappings the plan used, in bank order, `templates` is
-    /// exclusive super-aligned RAM the constant banks are written into, and
-    /// the windows outlive the returned registry.
+    /// the fenced mappings of each bank at its alias VA, `templates` is
+    /// exclusive super-aligned RAM that holds the entry array and each
+    /// entry's constant bank, and the windows outlive the registry.
     pub unsafe fn bind(
         directory: crate::image::Directory<'static>,
         payload: crate::image::ProgramPayload<'static>,
-        bank_sources: &[(crate::image::Program<'static>, usize)],
+        banks: &[(&'static [u8], u64)],
+        bindings: &[crate::image::KernelBinding<'static>],
         mappings: &'static [&'static crate::gpu::page_tables::Mapping],
         templates: &'static mut [u8],
         windows: &crate::gpu::entry::DriverWindows,
     ) -> Result<Self> {
         use crate::image::modules::Entry;
-        let banks = directory.program_banks() as usize;
-        if bank_sources.len() != banks || mappings.len() < banks {
+        if bindings.is_empty() || mappings.len() < banks.len() {
             return Err(Error::Invalid);
         }
-        // The entry array lives at the head of the caller's template RAM,
-        // so no second allocator exists. Each entry is fixed-size.
+        let count = bindings.len();
+        // The entry array lives at the head of the caller's template RAM, so
+        // no second allocator exists; constant banks follow it.
         let stride = (size_of::<Entry<'static>>() + 15) & !15;
-        let head = (stride * banks + 15) & !15;
+        let head = (stride * count + 15) & !15;
         if templates.len() < head {
             return Err(Error::Capacity);
         }
         let entries: *mut Entry<'static> = templates.as_mut_ptr().cast();
         let mut offset = head;
-        for (index, (source, template_bytes)) in bank_sources.iter().enumerate() {
-            let code = mappings[index];
+        for (slot, binding) in bindings.iter().enumerate() {
+            let (cubin, bank_bytes) = banks.get(binding.bank as usize).ok_or(Error::Invalid)?;
+            let code = mappings[binding.bank as usize];
+            let cubin = crate::gpu::Cubin::parse(cubin).map_err(|_| Error::Invalid)?;
+            let name = core::str::from_utf8(binding.symbol).map_err(|_| Error::Invalid)?;
+            let image_bytes = cubin.image_bytes().map_err(|_| Error::Invalid)? as u64;
+            if image_bytes > *bank_bytes || image_bytes > code.bytes() {
+                return Err(Error::Capacity);
+            }
+            let template_bytes =
+                crate::gpu::entry::requirements(cubin, name).map_err(|_| Error::Invalid)?.constant0_bytes
+                    as usize;
             let start = (offset + 255) & !255;
-            let end = start.checked_add(*template_bytes).ok_or(Error::Capacity)?;
+            let end = start.checked_add(template_bytes).ok_or(Error::Capacity)?;
             if end > templates.len() {
                 return Err(Error::Capacity);
             }
             offset = end;
-            let cpu = core::slice::from_raw_parts_mut(templates.as_mut_ptr().add(start), *template_bytes);
-            entries.add(index).write(
+            let cpu = core::slice::from_raw_parts_mut(templates.as_mut_ptr().add(start), template_bytes);
+            let source = crate::image::Program {
+                role: binding.symbol,
+                entry: binding.symbol,
+                offset: 0,
+                bytes: image_bytes,
+                max_sequences: 0,
+                dynamic_shared: 0,
+                function_only: false,
+                origin: None,
+            };
+            entries.add(slot).write(
                 Entry::after_module_upload(
-                    *source,
+                    source,
                     payload,
                     code,
                     cpu,
@@ -1040,14 +1064,13 @@ impl GraphRegistry<'static> {
                 .map_err(|_| Error::Invalid)?,
             );
         }
+        let _ = directory;
         Ok(Self {
             registry: crate::image::modules::Registry {
-                entries: core::slice::from_raw_parts(entries, banks),
-                // A graph Image's directory names no callable-only module:
-                // every bank is a dispatchable CUBIN with a kernel entry.
+                entries: core::slice::from_raw_parts(entries, count),
                 functions: &[],
             },
-            entries: banks,
+            entries: count,
             functions: 0,
         })
     }

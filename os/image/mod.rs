@@ -139,6 +139,18 @@ pub struct Tensor<'a> {
     pub columns: u32,
     pub dtype: u32,
 }
+/// One dispatchable kernel in a graph Image: which program bank holds it and
+/// the original mangled symbol to bind.
+///
+/// A native Image's directory names a `Program` per module, so the Image
+/// itself says which entry to bind. A graph Image's directory names only its
+/// banks, so the model's prompt names the symbol and this pair carries it
+/// across the trait without `os` parsing a prompt format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KernelBinding<'a> {
+    pub bank: u32,
+    pub symbol: &'a [u8],
+}
 /// Original module and entry point, with an explicit source identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Program<'a> {
