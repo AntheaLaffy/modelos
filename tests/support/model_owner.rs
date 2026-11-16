@@ -70,7 +70,7 @@ pub fn drive_with_rejected<'a>(
         && round.work.iter().all(|w| w.position == 0)
     {
         assert!(rejected.is_empty());
-        drive_instance(binding, image, round, signal, tokens, false, 1);
+        drive_instance(binding, image, round, signal, tokens, false, 1, false);
         return;
     }
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
@@ -314,6 +314,7 @@ fn drive_instance<'a>(
     tokens: &[UnsafeCell<i64>],
     automatic: bool,
     output_budget: u32,
+    pressure: bool,
 ) {
     use modelos_core::{Admission,Instance,InstanceState,InstanceWorkspace,InstanceWorkspaceLayout,Policy,StepBudget};
     let identity = image.identity();
@@ -344,6 +345,9 @@ fn drive_instance<'a>(
         .ok()
         .unwrap();
     assert_eq!(instance.state(), InstanceState::Ready);
+    if pressure {
+        drive_waiting_cohort(&mut instance,round.work,signal,tokens,output_budget);return;
+    }
     if automatic && round.work.len() > 1 {
         drive_late_cohort(&mut instance, round.work, signal, tokens, output_budget);
         return;
@@ -376,7 +380,7 @@ fn drive_instance<'a>(
             let mut requests=[body::Request{id:0,tokens:0,budget:0,prompt:&[]};1];
             let mut aligned=vec![0u32;input.len().div_ceil(4)];
             let mut admitted=[modelos_core::Handle{slot:0,generation:0}];
-            assert_eq!(serve::admit_body((9,&mut instance),41,0,&mut connection,&input,
+            assert_eq!(serve::admit_body((9,&mut instance),41,0,&mut connection,&mut input,
                 &mut requests,&mut aligned,&mut admitted),Ok((1,0)));
             assert_eq!(connection.instance,9,"registry owner differs from both Image key and default ordinal0");
             admitted[0]
@@ -496,7 +500,7 @@ fn drive_instance<'a>(
 
 /// Same automatic owner, with the supplied functional completion budget.
 pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],output_budget:u32) {
-    drive_instance(binding,image,round,signal,tokens,true,output_budget);
+    drive_instance(binding,image,round,signal,tokens,true,output_budget,false);
 }
 
 /// The real automatic owner handles a new prompt admitted while older rows
@@ -554,5 +558,70 @@ fn drive_late_cohort<'a>(
     assert_eq!(widest,work.len(),"one automatic Step publishes the whole declared cohort");
     assert_eq!(instance.accounting().live,0);
     assert!(!instance.step_in_flight());
+    instance.quiesce().unwrap();instance.retire().unwrap();
+}
+
+
+/// Use the same native factory/Instance, with the same HTTP admission below.
+pub fn drive_automatic_pressure<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],output_budget:u32){
+    drive_instance(binding,image,round,signal,tokens,true,output_budget,true);
+}
+
+fn drive_waiting_cohort<'a>(instance:&mut modelos_core::Instance<ModelGpu<'a>>,work:&[Work],signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],budget:u32){
+    use modelos_core::{engine::owner_loop::{self,Candidate,Instance as OwnerInstance},server::{serve,body,stage::{Connection,Phase}}};
+    // The initial compiled shape only describes the first resident wave.
+    // Submit the Image's full HTTP cohort through the owner, which chooses
+    // every later shape from actual admitted backing, never this template.
+    let work:Vec<_>=(0..instance.image().bounds().max_batch).map(|i|Work{
+        request:i as u32+1,..work[i%work.len()]}).collect();
+    let mut connections=vec![Connection::EMPTY;work.len()];
+    let mut inputs=Vec::new();
+    for(index,w)in work.iter().enumerate(){
+        let mut words=vec![body::MAGIC,body::VERSION,(3+w.count)*4,1,w.request,w.count,budget];
+        words.extend((0..w.count).map(|i|(i+7)%instance.image().bounds().vocab));
+        let mut input=vec![0u8;1+4*words.len()];input[0]=b'H';
+        for(at,word)in words.iter().enumerate(){input[1+at*4..1+at*4+4].copy_from_slice(&word.to_le_bytes());}
+        let c=&mut connections[index];c.used=true;c.phase=Phase::Body;c.length=1;c.body=input.len()-1;c.have=input.len();
+        c.session=1000+index as u64;c.arrival=1;inputs.push(input);
+    }
+    let original=inputs.clone();
+    let mut requests=[body::Request{id:0,tokens:0,budget:0,prompt:&[]};1];
+    let mut scratch=vec![0u32;work.iter().map(|w|w.count as usize+7).max().unwrap()];
+    let mut handles=[modelos_core::Handle{slot:0,generation:0};1];
+    let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
+    let mut events=vec![None;work.len()];let mut posted=[0;owner_loop::MAX_INSTANCES];
+    let mut sequences=vec![0u32;work.len()];let mut admitted=0;let mut completed=0;let mut waited=false;let mut widest=0;
+    let steps=work.iter().map(|w|u64::from(w.count)+u64::from(budget)).sum::<u64>()+2;
+    for now in 1..steps {
+        for index in 0..connections.len(){
+            if !matches!(connections[index].phase,Phase::Body|Phase::Adopt){continue;}
+            scratch.fill(0xdeadbeef);
+            let(n,refused)=serve::admit_body((1,instance),connections[index].session,now,
+                &mut connections[index],&mut inputs[index],&mut requests,&mut scratch,&mut handles).unwrap();
+            admitted+=n;waited|=refused!=0;
+            if n==0{assert_eq!(connections[index].phase,Phase::Adopt);}
+        }
+        for token in tokens {unsafe{std::ptr::write_volatile(token.get(),17);}}
+        unsafe{std::ptr::write_volatile(signal.get(),91);}
+        let pass=owner_loop::pass(&mut candidates,instance,
+            |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
+            &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,now).unwrap();
+        widest=widest.max(pass.events);
+        for event in events[..pass.events].iter().flatten(){
+            let index=(event.session-1000)as usize;
+            assert_eq!(connections[index].phase,Phase::Stream);assert_eq!(event.request,work[index].request);
+            sequences[index]+=1;assert_eq!(event.sequence,sequences[index]);assert!(!event.cancelled);assert_eq!(event.token,17);
+            if event.terminal{
+                assert_eq!(event.sequence,budget);instance.acknowledge(event.session,event.handle,now).unwrap();
+                connections[index].phase=Phase::Response;connections[index].live=0;completed+=1;
+            }
+        }
+        if completed==work.len(){break;}
+    }
+    assert!(waited,"the cohort must exceed actual private KV capacity");
+    assert_eq!(admitted,work.len());assert_eq!(completed,work.len());
+    assert_eq!(sequences,vec![budget;work.len()]);assert_eq!(inputs,original);
+    assert_eq!(instance.accounting().live,0);assert!(!instance.step_in_flight());
+    println!("actual Image HTTP pressure: admitted={admitted} completed={completed} outputs={} widest={widest}; math/MMU emulated",sequences.iter().sum::<u32>());
     instance.quiesce().unwrap();instance.retire().unwrap();
 }

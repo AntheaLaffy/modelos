@@ -69,6 +69,9 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
     actual_image_budget(path,counts,sample,automatic,bridge,2);
 }
 fn actual_image_budget(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool, automatic_budget:u32) {
+    actual_image_pool(path,counts,sample,automatic,bridge,automatic_budget,false);
+}
+fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:bool,automatic_budget:u32,retained_pool:bool){
     let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
     let mut owner = Owner::new();
@@ -208,7 +211,8 @@ fn actual_image_budget(path: &str, counts: &[u32], sample: bool, automatic: bool
         .map(|w| model_owner::prompt_length(*w, !sample))
         .collect();
     let output_budget = if automatic { automatic_budget } else { 1 };
-    let kv_slots = 3 + prompt_lengths.iter().map(|n| u64::from(n + output_budget)).sum::<u64>();
+    let kv_slots = retained_pool.then(||u64::from(selected.state_layout().unwrap().kv_tokens)+1).unwrap_or_else(||
+        3 + prompt_lengths.iter().map(|n| u64::from(n + output_budget)).sum::<u64>());
     let tensor_bytes = (kv_slots * kv * 2 + 255) & !255;
     let mut kv_pool = memory::state::kv::KvPool::<1024>::allocate(
         &mut owner.memory,
@@ -735,7 +739,9 @@ fn actual_image_budget(path: &str, counts: &[u32], sample: bool, automatic: bool
         },
     };
     if automatic {
-        model_owner::drive_automatic(binding,image,round,&signal,&token_cells,output_budget);
+        if retained_pool{
+            model_owner::drive_automatic_pressure(binding,image,round,&signal,&token_cells,output_budget);
+        }else{model_owner::drive_automatic(binding,image,round,&signal,&token_cells,output_budget);}
         if bridge{unsafe{os_model.retire()};assert_eq!(os_model.facts().key,facts.key);assert!(os_model.state_layout().is_err());}
 
         if work.len()==1 {
@@ -913,5 +919,17 @@ fn actual_image_06b_automatic_batch128_unequal_short_prompts() {
         let lengths=[1,2,3,7,17,31,32];
         let counts:Vec<_>=(0..128).map(|i|lengths[i%lengths.len()]).collect();
         actual_image_budget("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",&counts,true,true,true,32);
+    }).unwrap().join().unwrap();
+}
+
+
+/// Original 128/128 admission geometry over the actual Image's initial KV
+/// footprint. The original owner/compiler and Memory release all reservations;
+/// HTTP decoding is binary here and GPU math/MMU remain emulated.
+#[test]
+fn actual_image_06b_http128_waits_for_the_original_kv_pool(){
+    std::thread::Builder::new().stack_size(16<<20).spawn(||{
+        actual_image_pool("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
+            &[128;32],true,true,true,128,true);
     }).unwrap().join().unwrap();
 }

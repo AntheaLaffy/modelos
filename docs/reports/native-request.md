@@ -1217,3 +1217,32 @@ control responses or 128 guest starts. Next is KV capacity and admission
 backpressure for the original 128/128 workload; the current private pool
 holds 8192 tokens while that full cohort reserves 32768. Healthy B16 and
 this completed short-shape cohort are not repeated merely for more logs.
+
+
+The next D change fixes a CPU-reproduced loss of an admitted POST's input:
+with a full Instance, `admit_body` restarted the connection and discarded the
+buffered body. The regression fails before the fix. It now retains the
+once-encoded wire and decoder slot in the already charged per-socket span,
+then retries reservation on later owner passes without another HTTP POST or
+JSON/tokenizer pass. Scratch reuse cannot replace a waiting wire. The same
+Instance, session and input span survive refusal; the existing engine reserve
+and terminal release remain the only KV ownership operations. The existing
+multi-row primitive still reports its admitted prefix; this functional cohort
+uses one Request per HTTP body.
+
+Validation is 55 scoped server CPU cases, one existing owner-admission case
+and one actual-Image pressure case: 57 CPU cases, not guest checks. The actual
+Image case uses its original 8192-token initial pool for the Image's 128-client
+cohort, each with 128-token input and 128-token output budget (32768 reserved
+tokens over the full cohort). All 128 Requests finish, producing 16384 events
+and releasing every reservation; the widest publication has 32 Requests.
+Math, MMU and device releases are emulated. Its first fixture draft tried to
+compile all 16384 initial prefill rows as one manual shape, outside the
+Image's 8192-row bound; that fixture Invalid failure stays raw. The corrected
+fixture initializes a valid 32-request template and the real automatic owner
+chooses all subsequent shapes. It passes in 10.63 seconds. This proves
+backpressure and reuse, not a physically expanded pool or GPU B128. The
+freestanding role target passes in 2.50 seconds. Guest counters remain at
+61 starts / 57 control HTTP 200 / 34 completion whole-job passes until a new
+physical receipt. A canonical build and the new original-length 128-client
+pressure scope follow; the healthy short-shape cohort is not repeated.
