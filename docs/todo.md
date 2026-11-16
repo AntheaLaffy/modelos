@@ -10,7 +10,7 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
-## Best against current (quote 179, restored 16:56 UTC on 11-16, updated 18:43)
+## Best against current (quote 179, restored 16:56 UTC on 11-16, updated 19:46)
 Standing direction: "One table records the best number each capability has ever reached against its current value, reviewed hourly, report-only." The table had stayed in `docs/tmp/capabilities.md` with C-era values since 11-15 (15 UTC audit, kind 4). The coordinator now keeps it here and updates it with each hourly report. The C-era column is the deleted C system's best (`docs/osdi/single-model-floor.md`, `docs/osdi/plan.md`). The Rust column is the current system's diagnostic job records. Each row is one of the ten numbers.
 
 | # | Number | Best ever (C system) | Now (Rust, diagnostic) | Missing piece |
@@ -19,7 +19,7 @@ Standing direction: "One table records the best number each capability has ever 
 | 2 | Cold start to first token | 6.83 s (paper 7.00 s); SGLang 58.67 s, CRIU 28.54 s | 0.6B **4.16 s** (`timing-06b-r9`, one request, exact; tokenizer bind 0.283 s after `f52ee707`); was 47.4 to 47.8 s | — |
 | 3 | Activation to ready | 0.30 s; vLLM sleep 1.57 s | 0.69 s from RAM; 8B from disk 3.4 s with upload and code | — |
 | 4 | Qwen3-0.6B SLO goodput | level with vLLM at 192 req/s (q1: 1.0/1.0/0.972 against 0.939); B128 0.935x vLLM | B1 only: median 1.77 to 2.72 ms per token, against SGLang's 1.274 ms step | D, open loop |
-| 5 | Qwen3-8B first token and time per token, B1 and B16 | B1 r12 withdrawn; SGLang 17.3 ms first token, 9.84 ms per token | B1: 17.8 ms first token; median 11.1 to 12.0 ms per token; first decode device interval 10.68 ms, prefill 15.25 ms (`activation-discovery-8b-r2`); 16 clients (`d-native-8b-cohort-r2`): 13 of 16 requests complete, a fenced B13 decode and a mixed batch of 1 decode and 12 prefills (1,537 rows) ran; outputs not comparable because of a server input overwrite since fixed (`b1de5200`) | D (r4 running); the Graph zero-fill stall (fix `38ebd483`, not yet seen in a run) |
+| 5 | Qwen3-8B first token and time per token, B1 and B16 | B1 r12 withdrawn; SGLang 17.3 ms first token, 9.84 ms per token | B1: 17.8 ms first token; median 11.1 to 12.0 ms per token; first decode device interval 10.68 ms, prefill 15.25 ms (`activation-discovery-8b-r2`); **B16** (`d-native-8b-cohort-r4`, 16 clients, one run): all 16 complete, 2,048 tokens in 1.724 s from the first POST, **1,188 tok/s** (SGLang B16 1,317; vLLM 1,311), per-token median 11.8 ms (SGLang 11.06), first token median 174.8 ms; batched outputs against B1 references only (no same-batch control) | the Graph zero-fill stall (fix `38ebd483`, not yet seen in a run) |
 | 6 | Flash first token and throughput | 681.67 ms first token (0.27x Strata's 186.47); four clients 89.9 tok/s (0.65x Strata's 139 to 140) | the graph body completes on the GPU (`graph-image-r7`: 2,106 loads, 5.17 GiB in 1.20 s at 4.63 GB/s, body complete 9.34 s after QEMU start); no Flash compute yet | B: registry, then one request |
 | 7 | Models together beyond VRAM | Flash 46.9 to 64.3 tok/s against Strata plus vLLM 27.8 to 38.7 | not run | B, A |
 | 8 | Agent traces with prefix cache and disk offload | no recorded number | prefix cache load and store not wired | C |
@@ -328,43 +328,43 @@ Two small items from the audit:
 - Commit inside a turn. `flash`'s three one-hour turns from 06:30 ended at the limit with `nic.rs` uncommitted.
 - Write `cont.md` times in UTC. Some `flash` entries carry UTC+8 times labelled as UTC.
 
-Cleanup list from the 12 UTC review on 11-16 (`REVIEW/review-2026-11-16T12.md`), by owner. It replaces the 06 UTC list.
+Cleanup list from the 18 UTC review on 11-16 (`REVIEW/review-2026-11-16T18.md`), by owner. It replaces the 12 UTC list.
 
-From that list, 6 steps landed whole and 5 more than half:
-- one Qwen3 forward path;
-- one Program builder;
-- the reverse dependencies of `os/image` mostly gone;
-- the NIC on the shared virtio transport;
-- park keeping its body in charged RAM.
+From that list, 5 steps landed whole and 2 mostly; 1, 2, 3, 4 and 10 did not land. The files of 1, 2 and 10 grew by about 1,150 lines this period, all on the Flash graph path. A to E remain partial.
 
-Function since then:
-- **The 122 s first-token delay is located and fixed.** It was the tokenizer's cold JSON parse, repeated (`45e19762`). In `text-bootstrap-serving-r2` the first SSE comes 8.1 ms after the header, while another model's body read is accepted.
-- **One compute root per decode step with resident descriptors** (`35f6ed50`, `3d985400`, `c00c9722`). 0.6B: 128 tokens in 0.347 to 0.367 s; 8B: 1.781 s. These are diagnostic times, not measurements.
+**Until the graph path posts its first Flash Op, the graph path adds no part of its own beside the native one** (the review's rule).
 
-A to E remain partial.
-
-1. **One Image format and one activation body** (`codex` for `os/image`; `flash` for the boot-stage part). `body.rs`, `graph_body.rs` and `graph_loads.rs` become one body that reads the parts an Image declares, and `ImageFormat` has one kind. Precondition: the Flash graph Image's upload runs.
-2. **Boot stages as owner-polled activation Steps** (`flash` with `codex`'s activation item, now). `platform/boot_stages.rs` (1,139 lines) is polled by the owner loop, and `entry.rs:164-172` keeps one pass.
-3. **`engine/training.rs`** (428 lines and its test): give it a server Job entry and one guest run, or delete it (`flash`, now).
-4. **One CPU-layer reference capture**: `eval/strata/cpu_capture.py` (99 lines) or `kernels/capture/offload/cpu_layers_*.py` (389 lines); `flash` and `codex` settle which (now).
-5. **The NIC on the shared virtio `Queue`**: delete `nic/mod.rs:154-262` and use `pci/virtio.rs`'s `map_capabilities` and `Queue` (`flash`, now).
-6. **Delete `TensorGemm`** (`tensor_gemm.rs:120-189`) and its 0.6B shape constants (`codex`, now).
-7. **The test-only C allocation path**: `registry.rs:4-13` and the `cfg(not(feature="kernel"))` branches go; tests use the one Rust `ObjectMemory` (`flash`, now).
-8. **Two Strata baseline entries**: check whether they duplicate, and delete one if so (`flash`, now).
-9. **Dependency direction** (after 2).
-   - `codex`: the Step, Op, Device and Completion contracts move to `os/resources`, and gpu, disk and image take them from there. `memory/prefix/snapshot.rs:26` stops calling gpu. `models/` uses only root interfaces.
-   - `flash`: `platform` stops calling the server, and `server/{stage,admit,serve}.rs` use the engine's root interface.
-   - Coordinator, done: `docs/engineering.md` now records `os/resources`, `os/model` and `os/log`, and a device implements the `Device` contract of `os/resources`, so "a device module knows no Request" holds.
-10. **Rename `flash_body` by format** (`flash`, after 1).
-11. **Flash's ad hoc limits** from the Image or the budget (`flash/runtime.rs:36,93,243,246`; `flash`, B, now).
-12. **The remaining `i32` error codes** (85 in `os/`) become typed errors, starting with `image/graphs.rs`, `image/boot.rs` and `memory/state/banks.rs` (`codex`); `platform` and `nic` (`flash`).
-13. **SHA tail** (quote 140): the digest check at `bench/data.toml:122` and the `assert` in `prepare-nvfp4.py:10` (`flash`). The benchmark's data and settings stay as they are; only the digest check goes.
+1. **One Image format and one activation body** (`codex` for `os/image`; `flash` for the boot-stage part).
+   - `graph_body.rs` (1,223 lines) and `graph_loads.rs` (214) merge into `body.rs` (593), which reads the parts the Image declares.
+   - `flash_registry` (about 200 lines) reserves its windows through the native `resources.rs`, and the `static mut` `GRAPH_MAPPED` and `GRAPH_WINDOWS` go.
+   - `ImageFormat` keeps one kind. At most about 1,640 lines go.
+   - Precondition: the graph path's first Flash Op is posted.
+2. **Boot stages as owner-polled activation Steps** (`flash` with `codex`'s activation item, after 1).
+   - `platform/boot_stages.rs` (1,468 lines) moves to `os/image` or `os/engine`, and `entry.rs:176-177` keeps one pass.
+   - This removes platform → server (5), platform → engine (19) and platform → image (36).
+3. **`engine/training.rs`** (428 lines, its test and the `lib.rs:19` export): wire it to a Job, or delete it (`flash`, now; third period open).
+4. **One CPU-layer reference capture**: `eval/strata/cpu_capture.py` (99) or `kernels/capture/offload/cpu_layers_*.py` (389) (`flash` and `codex` settle which, now; third period open).
+5. **`eval/strata_baseline.py` (231) against `eval/strata/bench.py` (321)**: delete one if they duplicate (`flash`, now). The 12 UTC step checked the manifest scenes instead.
+6. **`gpu/device/space.rs:329-416` stops building engine Steps**: unmap becomes an `Op` the caller places in its Step, and `model/runtime.rs` takes `Status` from `os/resources` (`codex`, now).
+7. **The server uses only the engine's root interface** (`serve.rs:345-356`, `stage.rs:36-440`, `admit.rs:38`; 16 sites) (`flash`, after 2).
+8. **Name `flash_body` and `flash_registry` by format**, their log names too (`flash`, after 1).
+9. **Fixed limits** (`flash`, now).
+   - `MAX_PROMPT` and `MAX_REQUESTS` (`flash/runtime.rs`) and `MAX_LAYERS` (`engine/prompt.rs:21`) are sized from the Image, for example as slices from the budget.
+   - The `.min(MAX_*)` go.
+10. **The remaining `i32` error codes** (28):
+    - `codex`: `pci/virtio.rs`, `memory/placement`, `disk/nvme_device.rs`, `memory/state/commit.rs`, `gpu/checkpoint.rs`;
+    - `flash`: `platform/boot.rs`, `system.rs`, `boot_stages.rs`, `nic/mod.rs` `init`.
+11. **`memory/prefix/snapshot.rs:26` stops calling gpu**: the caller passes `frame_layout` (`codex`, now).
+12. **Leftovers in the tree** (`codex`, now):
+    - the untracked `models/examples/pk.rs` goes;
+    - `disk/extents.rs:550` reads its path from configuration;
+    - the `__pycache__` directories go.
+13. **`#[path]` become plain submodules**: `disk/{mod,nvme,virtio_blk}.rs` and `flash/decision.rs:482` (`codex`, now).
 14. **Hardware mechanisms** (new code, after B's GPU run).
-    - `codex`: GPU faults, access counters and placement in the owner loop; `waits.rs` at Flash's rendezvous.
-    - `flash`: GPU `busy_ns` from the device clock; one Step checks preemption.
-15. **The review prompt's section names** (coordinator, done): it now points at the sections that exist.
+    - `codex`: GPU faults, access counters and placement in the owner loop; `waits.rs` at Flash's rendezvous; the prefix cache's load and store (C).
+    - `flash`: `busy_ns` from the device for `gpu/retirement.rs:147` and `disk/mod.rs:185`; one Step checks preemption.
 
-Optimization (tuning against the baselines) waits until A to E and the architecture items are done (quote 286); reading recorded times and fixing time behaviour that departs from the design are allowed now.
+Optimization (tuning against the baselines) waits until A to E and the architecture items are done (quote 286). Reading recorded times and fixing time behaviour that departs from the design are allowed now.
 
 ## Code and documents in open-source form (07:50 UTC on 11-15, quote 310)
 The operator: "代吗文档都需要按照高价值开源项目整理". Code and documents are organized the way a high-value open-source project organizes them: a reader finds what the project is, its status, how to build and test it, and where each piece lives, from the root README in a few minutes; every directory says what it is; no link points at a moved or deleted file. The design, paper, story and benchmark settings stay as they are (quote 300); only how they are presented and found changes.
