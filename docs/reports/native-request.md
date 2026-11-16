@@ -99,4 +99,35 @@ original entry arguments, source/destination version separation, and admission
 in an emulated bounded pool beside the prior Image weights. It is neither an
 observation of actual guest free VRAM nor a device fence or arithmetic result.
 The kernel recipes, dimensions, batch/context envelope, reference and sampling
-are unchanged. Actual GPU confirmation remains pending.
+are unchanged. The subsequent actual request is recorded below.
+
+
+`native-model-8b-r3` reaches Ready on the sole `34f1076a` artifact and
+completes one original 8B request, with 128 prepared and fenced rounds and
+canonical Commit/readback. Instance 2, Image 3 uses the unchanged full KV and
+380,019,712-byte workspace. The POST completes with HTTP 200, but the strict
+ID and text comparison fails: 54/128 positional matches, prefix 53, first
+mismatch at zero-based 53 (reference 56116, observed 98674). This is a completed
+nonexact inference, not a whole-job pass or parity. The artifact also includes
+the shared device-timestamp work; this run does not isolate individual changes.
+
+The retained `codex-8b-split-r3` control, with the same original chunking,
+compares vLLM against its own original reference at prefix 46 / agreement 47
+for case 4 and prefix 117 / agreement 117 for case 5. The new case-4 split
+matches the old native/reference split at 53. The control's gap at 53 was
+conditioned on a history already diverged at 46, so it cannot diagnose that
+original split. Case 5's earlier split at 11 has a correctly conditioned
+top-two gap of 0.0. Per the recorded interpretation, case 4 remains within
+that spread; strict comparison remains failed. No new case-5 Rust 8B result
+is claimed here, and neither the reference nor sampling is changed.
+
+Raw evidence remains under `/workspaces/modelos/jobs/native-model-8b-r3/`.
+The reference SHA256 is
+`55a32f327c65f07f9d9b269a72612bc1a3220cb631053590cfd2c477f14271ff`.
+The main RSS watchdog budget is 36,507,222,016 bytes, the host budget
+8,589,934,592 bytes and the main tree peak 34,478,419,968 bytes;
+`kernel_memory_limit` is false. This is not a memory.max or performance result.
+This run adds one guest start and one control HTTP 200, but no whole-job pass
+or exact inference. The lane totals are 29 starts, 25 control HTTP 200s,
+12 whole-job passes and four exact 0.6B executions over two distinct cases,
+plus this one completed nonexact 8B inference.
