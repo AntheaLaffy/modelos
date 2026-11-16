@@ -18,7 +18,8 @@ pub trait Flush {
 
 /// The transport a serving pass reads and writes.
 pub trait Transport {
-    /// Next connection whose socket is accepted, if any.
+    /// Next accepted socket index, also used by read/write/eof. It may be
+    /// reissued after the old socket closes, but never while that socket lives.
     fn accept(&mut self) -> Option<u32>;
     /// Bytes readable on a connection, into `out`. `Ok(0)` is the peer's EOF,
     /// `Err(Again)` is nothing yet.

@@ -34,9 +34,14 @@ pub fn read(
             Phase::Head | Phase::Body => {}
             _ => continue,
         }
-        // Read into the input buffer after what is already held.
+        // Each socket retains its own head/body until admission. A read on
+        // another socket must never overwrite a partial or waiting request.
+        let range=crate::server::stage::input_range(input.len(),connections.len(),index)
+            .ok_or(Error::Capacity)?;
+        let own=&mut input[range];
+        // Read after this connection's already retained bytes.
         let have = connections[index].have;
-        match t.read(index as u32, &mut input[have..]) {
+        match t.read(index as u32, &mut own[have..]) {
             Ok(0) => {
                 connections[index].read_eof = true;
                 continue;
@@ -51,7 +56,7 @@ pub fn read(
         }
         if connections[index].phase == Phase::Head {
             let have = connections[index].have;
-            match http::head(&input[..have], have, input.len()) {
+            match http::head(&own[..have], have, own.len()) {
                 Progress::Complete { route, body, used } => {
                     connections[index].length = used;
                     connections[index].route = route;
@@ -174,13 +179,13 @@ pub fn accept(
     session: u64,
 ) -> Result<usize> {
     let mut accepted = 0;
-    while let Some(_index) = t.accept() {
-        let Some(slot) = connections.iter().position(|c| !c.used) else {
-            // No storage: the caller's connection table is full, so the
-            // socket waits rather than displacing a served connection.
-            break;
-        };
-        let conn = &mut connections[slot];
+    while let Some(index) = t.accept() {
+        // The transport index names the socket used by read/write. Accept
+        // order may differ from slot order, including after a socket closes.
+        let Some(conn) = connections.get_mut(index as usize) else { break; };
+        // A transport cannot reissue a live socket. Preserve its Request if
+        // a caller violates that lifetime rather than overwriting its owner.
+        if conn.live != 0 || conn.retiring.is_some() { break; }
         *conn = Connection::EMPTY;
         conn.used = true;
         conn.phase = Phase::Head;

@@ -1020,3 +1020,37 @@ completion stays false. These are CPU/compiler results, with no new guest.
 The unchanged Image directories declare batch/row bounds of 128/8192 for
 0.6B and 16/2048 for 8B; 128 rows in the earlier manual test was a selected
 shape, not the 8B Image's total row bound.
+
+
+`d-native-8b-cohort-r2` starts one guest, returns the control HTTP 200 and
+finishes 13 of 16 original requests, each with 128 tokens. Three clients
+(requests 3, 7 and 9) never receive response headers. The whole job therefore
+fails its requested scope, while the 13 completed inferences remain recorded.
+No engine error is reported. Matching retained records show a mixed Step with
+13 Requests and 1537 logical rows (one decode, twelve 128-row prompts), followed
+by fenced B13 decode. A 16-client submission does not qualify B16. Early
+prefill/first-decode device intervals are retained; later logs are truncated by
+the finite ring. The B1 reference comparisons are report-only: seven case-4
+requests have 83 mismatches and shared prefix 40, one has three mismatches
+and prefix 125; five case-5 requests have 114 mismatches and prefix 11. No
+same-chunk reference control is asserted for this mixed/batched execution.
+
+The actual build is `8c016839` with recorded `graph_body.rs` and
+`boot_stages.rs` working changes, not a clean artifact. The original memory
+limits remain in force; peak tree RSS is 34,671,902,720 bytes, with no kernel
+memory-limit event. The original job, all child streams and QMP records stay.
+Counts become 58 guest starts, 54 control HTTP 200, 32 completion-qualified
+whole-job passes and 24 completed 8B Requests (11 historical B1 and 13 from
+this cohort). The 18 exact 0.6B executions over two cases are unchanged.
+
+CPU transport regressions reproduce two further serving defects. Fragmented,
+unequal bodies overwrite one shared input buffer, and accept order replaces
+the transport's socket identity. A connection now retains a disjoint head/body
+span, and the accepted socket index selects its connection and response. The
+boot charges one 4,718,592-byte pinned RAM Object for the 32 existing socket
+spans; the stage borrows it rather than putting that arena on its stack.
+Reusing a drained socket starts a fresh session. Fifty-two server CPU cases
+and the empty-registry owner-pass case pass; the actual freestanding role
+target passes in 2.29 s. These checks qualify the serving mechanism, not a new
+guest, B16 execution or numerical agreement. No math, reference, Image data,
+original case, memory budget or benchmark setting changes.

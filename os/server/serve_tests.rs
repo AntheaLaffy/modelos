@@ -398,3 +398,46 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     drain(&mut t, &mut connections, &[], &mut output, |_, _| None,
         |_, _| panic!("terminal released twice")).unwrap();
 }
+
+#[test]
+fn interleaved_bodies_keep_each_connections_original_bytes() {
+    let heads=[b"POST /generate/1 HTTP/1.1\r\nContent-Length: 4\r\n\r\n".as_slice(),
+        b"POST /generate/3 HTTP/1.1\r\nContent-Length: 7\r\n\r\n".as_slice()];
+    let mut t=Wired{streams:heads.iter().map(|h|h.to_vec()).collect(),accepted:std::vec::Vec::new(),written:std::vec::Vec::new(),fail_flush:false};
+    let mut connections=[Connection::EMPTY;2];let mut input=[0u8;1024];
+    assert_eq!(accept(&mut t,&mut connections,1,100),Ok(2));
+    read(&mut t,&mut connections,&mut input,2).unwrap();
+    t.streams[0].extend_from_slice(b"AB");t.streams[1].extend_from_slice(b"1234567");
+    read(&mut t,&mut connections,&mut input,3).unwrap();
+    assert!(body_range(&connections[0]).is_none());
+    assert!(body_range(&connections[1]).is_some());
+    t.streams[0].extend_from_slice(b"CD");
+    read(&mut t,&mut connections,&mut input,4).unwrap();
+    for (i,expected) in [b"ABCD".as_slice(),b"1234567".as_slice()].iter().enumerate() {
+        let own=&input[i*512..(i+1)*512];
+        assert_eq!(&own[body_range(&connections[i]).unwrap()],*expected);
+    }
+}
+
+#[test]
+fn accept_uses_the_transports_socket_index_and_reuses_a_drained_slot() {
+    struct SocketOrder{order:std::collections::VecDeque<u32>}
+    impl Transport for SocketOrder {
+        fn accept(&mut self)->Option<u32>{self.order.pop_front()}
+        fn read(&mut self,_:u32,_:&mut[u8])->Result<usize>{Err(Error::State)}
+        fn write(&mut self,_:u32,bytes:&[u8])->Result<usize>{Ok(bytes.len())}
+        fn eof(&mut self,_:u32)->bool{false}
+    }
+    let mut t=SocketOrder{order:[2,0].into_iter().collect()};
+    let mut connections=[Connection::EMPTY;3];
+    assert_eq!(accept(&mut t,&mut connections,1,100),Ok(2));
+    assert_eq!(connections[2].session,100);
+    assert_eq!(connections[0].session,101);
+    assert!(!connections[1].used);
+    connections[2].phase=Phase::Response;connections[2].served=true;
+    t.order.push_back(2);
+    assert_eq!(accept(&mut t,&mut connections,2,102),Ok(1));
+    assert_eq!(connections[2].session,102);
+    assert_eq!(connections[2].phase,Phase::Head);
+    assert!(!connections[2].served);
+}

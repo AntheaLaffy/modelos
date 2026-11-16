@@ -361,7 +361,8 @@ fn a_pass_with_no_registered_instance_moves_nothing() {
     // Safety: the test registry is empty and this is the only holder here.
     // The serving stage is the one driver over the registry, so it is the one
     // that answers with nothing to do.
-    let mut live = crate::server::stage::Live::new();
+    let mut input=std::vec![0u8;crate::server::stage::INPUT_STORAGE_BYTES];
+    let mut live = crate::server::stage::Live::new(&mut input);
     let moved = unsafe { crate::server::stage::pass_once(&mut live, 1) };
     assert!(!moved);
 }

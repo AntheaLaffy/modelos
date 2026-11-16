@@ -233,15 +233,16 @@ pub fn frames(budget: u32) -> u32 {
 
 /// The buffers the serving stage keeps between passes.
 ///
-/// This profile has no allocator, so the one loop owns one set. Serving and
+/// The driver retains one pinned input Object, with a disjoint span per socket.
+/// Serving and
 /// the engine each keep their own: the server's are the wire's, and
 /// `owner_loop::Live` holds what a pass advances.
-pub struct Live {
+pub struct Live<'a> {
     pub engine: crate::engine::owner_loop::Live,
     /// The connections this stage serves, and the buffers one read admits
     /// from. Sized once: the owner has no allocator.
     connections: [Connection; CONNECTIONS],
-    input: [u8; INPUT_BYTES],
+    input: &'a mut [u8],
     requests: [crate::server::body::Request<'static>; crate::server::body::MAX_REQUESTS],
     /// The body's words, aligned: a body follows a variable-length head, so
     /// it cannot be read as words in place.
@@ -253,13 +254,15 @@ pub struct Live {
     last_engine_error: Option<crate::Error>,
 }
 
-impl Live {
-    /// An empty stage: no connections, no admitted Requests.
-    pub fn new() -> Self {
+impl<'a> Live<'a> {
+    /// Bind owner-retained input storage, partitioned by socket index. The
+    /// boot supplies INPUT_STORAGE_BYTES of initialized pinned RAM; CPU tests
+    /// supply their own bytes. Retained HTTP bytes live in this borrowed arena.
+    pub fn new(input: &'a mut [u8]) -> Self {
         Self {
             engine: crate::engine::owner_loop::Live::new(),
             connections: [Connection::EMPTY; CONNECTIONS],
-            input: [0; INPUT_BYTES],
+            input,
             requests: [crate::server::body::Request {
                 id: 0,
                 tokens: 0,
@@ -291,7 +294,7 @@ impl Live {
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     let served = serve(
         &mut live.connections,
-        &mut live.input,
+        live.input,
         &mut live.requests,
         &mut live.words,
         &mut live.handles,
@@ -328,6 +331,17 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
 pub const CONNECTIONS: usize = MIN_CONNECTIONS;
 /// The bytes one read may hold: a head plus the largest body it names.
 pub const INPUT_BYTES: usize = crate::server::http::HEAD_BYTES + crate::server::http::BODY_BYTES;
+/// One original HTTP capacity per socket, charged once by the boot driver.
+pub const INPUT_STORAGE_BYTES: usize = INPUT_BYTES * CONNECTIONS;
+/// The disjoint input span retained by one connection. Tests can supply
+/// smaller buffers; a parser uses that span's actual capacity.
+pub fn input_range(bytes:usize,slots:usize,index:usize)->Option<core::ops::Range<usize>> {
+    if slots==0 || index>=slots {return None;}
+    let stride=bytes/slots;
+    if stride==0 {return None;}
+    Some(index*stride..(index+1)*stride)
+}
+
 /// What the stage buffers for one connection's frames.
 pub const OUTPUT_BYTES: usize = 8 << 10;
 
@@ -433,12 +447,13 @@ pub fn admit_ready(
         }
         if instance.state()!=crate::InstanceState::Ready{continue;}
         let session = connections[index].session;
+        let Some(range)=input_range(input.len(),connections.len(),index) else {continue;};
         if let Ok((admitted, _)) = crate::server::serve::admit_body(
             (id, instance),
             session,
             now,
             &mut connections[index],
-            input,
+            &input[range],
             requests,
             words,
             handles,
