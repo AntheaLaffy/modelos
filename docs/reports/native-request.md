@@ -669,3 +669,35 @@ CPU cases emulate arithmetic/fences; GPU qualification is pending. Plans
 still rebuild and upload each round, causal input metadata is still coherent
 RAM, and final retirement/readback remains mandatory. No latency gain or
 complete persistent-plan architecture follows from these CPU counts.
+
+
+Resident descriptors and one compute root, physical continuation
+
+`resident-root-function-r1` is terminal0. The same8ede38ad canonical artifact
+(with recorded Graph Body working changes) completes both original varied
+requests. `resident-root-06b-r1` matches128/128 IDs and text;
+`resident-root-8b-r1` matches14/128 IDs, prefix11, first reference66051 versus
+observed74300. This is unchanged from the kept native path; vLLM's own same-
+chunk reference comparison is117/128. No new native step11 logits observation
+was made, and the older paged-path gap is not transferred to this artifact.
+Both functional jobs pass independently of those numerical observations.
+
+Actual prefill and the first decode record one compute root and two CE copies
+(descriptor publication plus required counter preparation) for both Images.
+The8B upload extents are0xbad80 and0xaff80 bytes. The0.6B prefill extent is
+0x90180; its decode record is cut after the copy count, so no decode byte count
+is inferred. Each128-token request completes through the original final
+fence, readback and Commit. This qualifies the changed descriptor/ordering
+path; it does not qualify persistent plans or entirely VRAM-resident inputs.
+
+First SSE after headers:8.334068ms and16.042625ms; maximum event gaps:
+4.777220ms and264.744594ms. Medians are2.846221ms and12.024779ms, over
+128 event intervals including the terminal event. These include activation
+and serving work; they are observations rather than a performance comparison.
+RSS peaks34478034944 and34478567424 bytes use the original budgets;
+kernel_memory_limit=false in both. Raw requests, serial, memory and worker
+receipts remain under the two job directories.
+
+Totals:47 guest starts,43 boot-control HTTP200s,25 completion whole-job passes,
+fifteen exact0.6B executions across two cases,seven completed8B requests
+(one exact,six nonexact). No CPU case is added by these physical jobs.
