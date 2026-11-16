@@ -10,7 +10,9 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
-## cpu lane, from 00:45 UTC on 11-16
+## cpu lane, 17:15 UTC on 11-15 to 02:00 UTC on 11-16 (stopped, quote 323)
+- **Stopped.** The operator: "是不是一个 codex 一个 omp" (quote 323, the third time after 301 and 303). `cpu` got `STOP` at 02:00 UTC; its running turn finishes and commits. Each Workspace runs one omp lane and one Codex lane again.
+- **Its remaining item passes to `flash`**, which owns B: every routed layer of Flash on the CPU side, checked in the no-GPU guest against the Strata reference, using `cpu`'s `CpuKernels`, the CpuPool dispatch to every worker core and the recorded-router selection.
 - **Done:** the text component's runtime services are listed (`66292997`, `4174bb14`), and its first heap extent is sized to the measured peak (`527a9966`, `f8803226`).
 - **Done:** Flash's CPU side of one whole MoE layer. Job `flash-cpu-layer-guest-r1`: 53,760 values with zero differences on the original final-layer CPU pairs, through the serial owner queue (`3a564d46`). Boundary: no worker-core dispatch, no router arithmetic, no GPU combine, no performance.
 - **Next, in order** (`ws/cpu/coordinator.md`):
@@ -216,7 +218,8 @@ The form, with owners:
 
 Order: wiring the entry (06 UTC review, item 1) stays first for both lanes. `flash` does items 1 to 4 right after its current commit, because those files mislead readers today (quote 304), then returns to the wiring. Items 5 and 6 go with each module as it is wired.
 
-## Lanes: one omp and two Codex since 17:15 UTC on 11-15 (quotes 244, 301 to 305)
+## Lanes: one omp and one Codex (quotes 301, 303, 323)
+- Since 02:00 UTC on 11-16: `flash` (omp) and `codex` (Codex). The second Codex lane `cpu` ran 17:15 to 02:00 and is stopped (quote 323).
 - Quotes 301 and 303 ("每个 workspace 一个 omp 一个 codex?") and 302 are questions. Quote 244 allows two Codex lanes. Since 17:15 UTC a second Codex lane, **`cpu`**, takes Flash's CPU Experts (see "After the 15 UTC audit").
 - History of this section, 01:00 UTC on 11-15:
 The operator: "每个 workspace 一个 omp 一个 codex?" and "是切换到集群里面 workspace 里面跑的 codex 吧". The other two projects run the same way.
