@@ -12,11 +12,8 @@ use crate::{
     image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},
     memory::{self, Kind, ObjectId, Tier},
     models::activation::Model,
+    gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
     platform::{
-        gpu::{
-            channels::Taken,
-            space::{Mapped, Pending, Reservation, Space},
-        },
         objects::RamBuffer,
     },
     Error, Result,

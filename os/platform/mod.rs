@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Boot glue: the ordered stages of one role boot and the cores it owns.
 pub mod boot;
-/// The boot's own NVMe disk, as the `ImageSource` the image stage reads.
-#[cfg(feature = "kernel")]
-pub mod disk;
 pub mod entry;
 /// The boot envelope in Rust: serial, clock, zero page and the RAM pool.
 pub mod envelope;
@@ -25,20 +22,11 @@ pub mod host_stubs;
 /// defining them there would collide with it (`rust_eh_personality` first).
 #[cfg(all(feature = "kernel", not(test)))]
 pub mod support;
-/// One polled virtio split-ring transport, shared by the NIC and the model
-/// disks: the capability walk, the common-configuration fields and the
-/// descriptor/available/used rings, with nothing about one device class.
-pub mod virtio;
-/// The model disks' one reader: virtio-blk over that transport.
-pub mod virtio_blk;
 pub mod wait;
 
 /// One actual CPU MMIO mapper shared by NIC, NVMe and GPU resource factories.
 pub mod mmio;
 
-/// Actual exclusive GPU PCI claim and UC resource mappings.
-#[cfg(feature = "kernel")]
-pub mod gpu;
 
 /// One checked firmware-table walk used by processor topology and RTC.
 pub mod acpi;

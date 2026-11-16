@@ -31,7 +31,7 @@ does not emulate hardware writes or create a second opcode classifier. Legacy
 tapes remain readable, but cannot be claimed by a physical resource factory
 without those facts. NativeContext v2 stays exactly 288 bytes.
 
-`platform::gpu::Claim` supplies actual identity-checked UC BAR and exact-width
+`gpu::device::Claim` supplies actual identity-checked UC BAR and exact-width
 PCI ports to this interface. It retains partial ownership on failure and does
 not grant bootstrap success. Its privileged path is not CPU-qualified by the
 metadata fixtures; an actual entry caller/RAM/clock/Step is still required.

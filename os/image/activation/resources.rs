@@ -22,11 +22,8 @@ use crate::{
         Kind, ObjectId, Tier,
     },
     models::activation::{Inputs, Metadata, Model, Output},
+    gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
     platform::{
-        gpu::{
-            channels::Taken,
-            space::{Mapped, Pending, Reservation, Space},
-        },
         objects::{self, RamBuffer},
     },
     Error, Result,

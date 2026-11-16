@@ -1,4 +1,4 @@
-# GPU platform resources
+# Physical GPU resources
 
 ## What it is
 

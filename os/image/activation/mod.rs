@@ -3,13 +3,13 @@
 //! the existing DiskDevice/Move/Step. Header-derived directory storage and all
 //! source/target pins remain owned through failure; metadata is not model Ready.
 use crate::{
+    disk::virtio_blk::ModelDisk,
     disk::{DiskDevice, ExtentQueue},
     engine::{Device, Node, Op, Status, Step},
     image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
     memory::{Kind, Lease, Move, ObjectId, Range, Tier},
     platform::{
         objects::{self, RamBuffer},
-        virtio_blk::ModelDisk,
     },
     resources::SourceExtent,
     Error, Result,

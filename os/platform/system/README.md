@@ -12,7 +12,7 @@ Entry advances `Initialize::poll` once per existing owner pass: original Move
 and whole Step fence first, then at most4KiB logical CRC. Sector padding stays
 retained but is not checksummed. `finish` seals only complete verified data.
 `Initialized` retains every original owner and supplies the unique Program
-and original arena aliases to `platform::gpu::Restore`; immutable payloads
+and original arena aliases to `gpu::device::Restore`; immutable payloads
 never enter its writable RAM ports. No second transport/owner loop or implicit
 Drop reset/free exists. Header parse alone never publishes model Ready.
 

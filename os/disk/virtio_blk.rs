@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The model disks: one virtio-blk `BlockQueue` over the shared split-ring
-//! transport in `platform::virtio`.
+//! transport in `disk::virtio`.
 //!
 //! The system Image is an NVMe disk; the model disks are virtio-blk, because
 //! that is what the guest attaches and what the frozen benchmark attachments
@@ -12,7 +12,7 @@
 //! status byte is what a completion means: zero is success, and the spec makes
 //! every other value a device-side failure for that request alone.
 
-use crate::platform::virtio;
+use crate::disk::virtio;
 use crate::{
     disk::BlockQueue,
     memory::{Location, Tier},

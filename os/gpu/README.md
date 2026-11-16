@@ -117,3 +117,9 @@ reply and cannot qualify live geometry.
 `program::StagingLayout` describes one caller-retained descriptor arena and
 hardware-bounded pushbuffer. Model builders compute its capacity; Image owns
 and maps the actual storage. The shared record creates no Program or fence.
+
+`device::Claim` is the sole physical PCI/UC BAR takeover. Its retained Restore,
+space and channel owners drive the same bootstrap Executor, page tables and
+MMU fences. No platform GPU entry or forwarding alias remains. Platform RAM,
+MMIO and clock dependencies are unchanged. CPU bootstrap/channel tests cover
+contracts; physical qualification uses unified `modelos test boot` GPU modes.

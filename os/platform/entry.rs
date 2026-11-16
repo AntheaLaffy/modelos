@@ -154,7 +154,7 @@ mod kernel_entry {
         // System lives in this frame and `Owner` only ever names it. The
         // driver never writes it again after the handoff.
         let mut system = core::pin::pin!(core::mem::MaybeUninit::<
-            crate::platform::system::System<crate::platform::disk::Disk>,
+            crate::platform::system::System<crate::disk::nvme_device::Disk>,
         >::uninit());
         let mut owner = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr());
         // The serving stage is the driver's, not the boot owner's: a boot

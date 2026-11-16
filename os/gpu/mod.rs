@@ -38,3 +38,7 @@ pub mod gsp;
 
 // Shared physical VRAM window; neither a second page walker nor allocator.
 mod aperture;
+
+/// The physical GPU's sole PCI claim, bootstrap, private space and channel owner.
+#[cfg(feature = "kernel")]
+pub mod device;

@@ -11,11 +11,8 @@ use crate::{
     },
     image::{MappedPart, NativePart},
     memory::{self, Kind, ObjectId, Tier},
+    gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
     platform::{
-        gpu::{
-            channels::Taken,
-            space::{Mapped, Pending, Reservation, Space},
-        },
         objects::{self, RamBuffer},
     },
     Error, Result,

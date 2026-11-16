@@ -7,11 +7,8 @@ use crate::{
     models::{activation::{Arguments, ExecutionLayout}, runtime::Binding},
     gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
     memory::{Kind, ObjectId, Tier},
+    gpu::device::{channels::Taken,space::{Mapped, Pending, Reservation, Space}},
     platform::{
-        gpu::{
-            channels::Taken,
-            space::{Mapped, Pending, Reservation, Space},
-        },
         objects::RamBuffer,
     },
     Error, Result,

@@ -55,3 +55,11 @@ CAP.MPSMIN for both queue alignment and this exact allocation. The last-slot
 PRP CPU fixture checks that a one-page/four-slot region is refused and that
 writing its full list preserves all other slots. Device DMA still needs the
 actual boot's NVMe completion; CPU list construction is not that completion.
+
+Physical adapters live here: `nvme_device::Disk::begin` creates the System
+NVMe startup owner for existing engine passes; `virtio_blk::ModelDisk` reads
+catalogue model Images over `virtio`. The old platform entries are deleted,
+without aliases or a second controller. These adapters depend on PCI and the
+shared RAM/MMIO ports. NVMe still uses the same Controller/NvmeBlockQueue.
+Test the disk lib subset and virtio fixtures via `os/Cargo.toml` and the canonical
+Cargo target; physical boot and DMA use the unified `modelos test boot`.

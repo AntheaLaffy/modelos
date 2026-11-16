@@ -60,28 +60,28 @@ fn positions(flags: [bool; 13]) -> u32 {
 
 pub struct Owner {
     boot: crate::platform::boot::Boot,
-    disk_startup: Option<core::result::Result<crate::platform::disk::Startup, i32>>,
+    disk_startup: Option<core::result::Result<crate::disk::nvme_device::Startup, i32>>,
     disk_done: bool,
     /// The catalogue/Scope must not move after `parts` borrows it, so the
     /// system lives in the driver's pinned stack and this names it.
-    system_ptr: *mut crate::platform::system::System<crate::platform::disk::Disk>,
+    system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
     initialization: Option<core::result::Result<
-        crate::platform::system::Initialize<'static, crate::platform::disk::Disk>,
-        (crate::engine::objects::Error, crate::platform::system::Initialize<'static, crate::platform::disk::Disk>),
+        crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>,
+        (crate::engine::objects::Error, crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>),
     >>,
     payloads_done: bool,
     restore: Option<core::result::Result<
-        crate::platform::gpu::Restore<'static, crate::platform::disk::Disk>,
-        (crate::engine::objects::Error, crate::platform::gpu::Restore<'static, crate::platform::disk::Disk>),
+        crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>,
+        (crate::engine::objects::Error, crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>),
     >>,
     restore_done: bool,
     gpu_space: Option<core::result::Result<
-        crate::platform::gpu::space::Space<'static>,
-        (crate::resources::Error, Option<crate::platform::gpu::space::Space<'static>>),
+        crate::gpu::device::space::Space<'static>,
+        (crate::resources::Error, Option<crate::gpu::device::space::Space<'static>>),
     >>,
     native_channels: Option<core::result::Result<
-        crate::platform::gpu::channels::Channels<'static>,
-        (crate::gpu::Error, Option<crate::platform::gpu::channels::Channels<'static>>),
+        crate::gpu::device::channels::Channels<'static>,
+        (crate::gpu::Error, Option<crate::gpu::device::channels::Channels<'static>>),
     >>,
     native_sources: crate::image::loading::NativeSources,
     retained_activations: Option<crate::image::activation::catalogue::Retained>,
@@ -100,7 +100,7 @@ pub struct Owner {
     native_body_done: bool,
     native_upload: Option<core::result::Result<
         crate::image::activation::upload::Upload<'static>,
-        (crate::engine::objects::Error, Option<crate::image::activation::upload::Upload<'static>>, Option<crate::platform::gpu::channels::Taken<'static>>),
+        (crate::engine::objects::Error, Option<crate::image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
     >>,
     native_upload_started: bool,
     native_upload_done: bool,
@@ -126,10 +126,10 @@ pub struct Owner {
 
 impl Owner {
     /// The one boot: the disk, then each native stage in order.
-    pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::platform::disk::Disk>) -> Self {
+    pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>) -> Self {
         Self {
             boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
-            disk_startup: Some(crate::platform::disk::Disk::begin(envelope::role_now_ns())),
+            disk_startup: Some(crate::disk::nvme_device::Disk::begin(envelope::role_now_ns())),
             disk_done: false,
             system_ptr,
             initialization: None,
@@ -313,7 +313,7 @@ impl Owner {
                         // payload owner leaves free.
                         let free_step = initialized.next_step_id();
                         self.native_tokenizer = initialized.tokenizer().ok();
-                        self.restore = Some(crate::platform::gpu::Restore::new(initialized));
+                        self.restore = Some(crate::gpu::device::Restore::new(initialized));
                         let start=(||{
                             let catalogue=(&*self.system_ptr).catalogue().map_err(|_|crate::Error::Invalid)?;
                             self.retained_activations=Some(crate::image::activation::catalogue::Retained::new(&catalogue)?);
@@ -356,7 +356,7 @@ impl Owner {
                                 crate::platform::boot::Stage::NativeAcceptance,
                                 envelope::role_now_ns(),
                             );
-                            self.gpu_space = Some(crate::platform::gpu::space::Space::new(gpu));
+                            self.gpu_space = Some(crate::gpu::device::space::Space::new(gpu));
                             if matches!(self.gpu_space, Some(Ok(_))) {
                                 puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
                                 self.native_channels = Some(gpu.take_channels());
