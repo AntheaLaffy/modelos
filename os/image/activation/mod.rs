@@ -90,6 +90,8 @@ pub struct GraphParts {
     pub source: &'static Lease,
     /// The catalogue's own placement, which the body's plan re-checks.
     pub segment: ModelSource,
+    /// The admitted metadata disk object, whose length bounds the plan.
+    pub disk_object: ObjectId,
     pub directory: crate::image::Directory<'static>,
     pub next_step: u64,
     pub instance: u64,
@@ -520,6 +522,7 @@ impl Activation {
             disk,
             source,
             segment: state.segment.ok_or(Error::State)?,
+            disk_object: state.source_id.ok_or(Error::State)?,
             directory,
             next_step,
             instance,

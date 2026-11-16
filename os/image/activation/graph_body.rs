@@ -35,6 +35,8 @@ struct Read {
     logical: usize,
     transfer: u64,
     step: u64,
+    /// Written here rather than read: no device is posted for it.
+    zero: bool,
 }
 
 /// A graph bank after its exact disk Step.
@@ -51,12 +53,18 @@ pub struct GraphBody {
     source: &'static crate::memory::Lease,
     segment: ModelSource,
     metadata: Option<RamBuffer>,
+    /// The metadata disk's admitted extent, which the plan is bounded by.
+    disk_object: ObjectId,
     reads: *mut Read,
     count: usize,
     current: usize,
     next: u64,
     step: Option<Step<'static, 1, 0>>,
     failed: Option<Error>,
+    /// Which check refused, for a boot log that localizes without a debugger.
+    site: u8,
+    /// Loads whose bytes come from the weight source, which is not up.
+    weight: u32,
     done: bool,
     started: u64,
 }
@@ -76,12 +84,15 @@ impl GraphBody {
             source: parts.source,
             segment: parts.segment,
             metadata: None,
+            disk_object: parts.disk_object,
             reads: ptr::null_mut(),
             count: 0,
             current: 0,
             next,
             step: None,
             failed: None,
+            site: 0,
+            weight: 0,
             done: false,
             started: now,
         };
@@ -100,13 +111,22 @@ impl GraphBody {
         if !matches!(self.segment, ModelSource::Graph { .. }) {
             return Err(Error::Invalid);
         }
-        // The two capacities the plan accepts are the disks' own lengths,
-        // which the metadata owner admitted; the plan's check of the two
-        // segments against the directory is what this owner relies on, and a
-        // segment beyond its disk refuses at the reader's own extent check.
-        let loads =
-            GraphLoads::new(self.segment, directory, u64::MAX, u64::MAX)
-                .map_err(|_| Error::Invalid)?;
+        // The plan compares the two segment ends against the metadata disk's
+        // own length, and the source disk's length against the capacity the
+        // Image's catalogue declares for it. The first is this activation's
+        // admitted extent; the second is the declaration, because nothing
+        // has brought the weight source up yet.
+        let metadata = objects::with_memory(|m| m.get(self.disk_object).map(|o| o.bytes))
+            .map_err(|_| Error::Stale)?;
+        let catalogue = directory
+            .part(crate::image::Part::Catalogue)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Invalid)?;
+        let declared = crate::image::Sources::parse(catalogue)
+            .map_err(|_| Error::Invalid)?
+            .capacity();
+        let loads = GraphLoads::new(self.segment, directory, metadata, declared)
+            .map_err(|_| Error::Invalid)?;
         self.count = usize::try_from(loads.load_count()).map_err(|_| Error::Capacity)?;
         if self.count == 0 {
             return Err(Error::Invalid);
@@ -121,36 +141,51 @@ impl GraphBody {
                 .map_err(|_| Error::Capacity)?,
         );
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
+        // `self.count` is the plan's load count, which sizes the array; the
+        // loop resets it to the number of `Read`s this body actually posts.
+        let planned = self.count as u32;
         let mut count = 0usize;
-        for index in 0..(self.count as u32) {
+        for index in 0..planned {
             let load: GraphLoad = loads.load(index).map_err(|_| Error::Invalid)?;
-            // Only an initializer-resident span is read here. The others are
-            // named in the plan and refused, never silently skipped.
-            let GraphSource::Disk { .. } = load.source else {
-                return Err(Error::Invalid);
-            };
-            let GraphSource::Disk { range, .. } = load.source else {
-                unreachable!()
+            let (source, zero) = match load.source {
+                GraphSource::Disk { range, .. } => (range, false),
+                // "Zero fill is an Op, never borrowed captured live memory":
+                // the bytes are written here, and no device is posted for it.
+                GraphSource::Zero => (
+                    FileRange {
+                        offset: 0,
+                        bytes: load.bytes,
+                    },
+                    true,
+                ),
+                // A weight-sourced bank is a logical offset into the weight
+                // source disk, so reading it from THIS disk's lease would
+                // read the wrong bytes. Counted, and left for that device.
+                GraphSource::LogicalDisk { .. } => {
+                    self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
+                    continue;
+                }
             };
             self.reads.add(count).write(Read {
                 bank: load.bank,
                 bytes: load.bytes,
-                source: range,
+                source,
                 buffer: None,
                 plan: MaybeUninit::uninit(),
                 leading: 0,
                 logical: 0,
                 transfer: 0,
                 step: 0,
+                zero,
             });
             let read = &mut *self.reads.add(count);
-            if range.bytes == 0 {
+            if source.bytes == 0 {
                 return Err(Error::Invalid);
             }
-            let first = range.offset & !511;
-            read.leading = (range.offset - first) as usize;
-            read.logical = usize::try_from(range.bytes).map_err(|_| Error::Capacity)?;
-            read.transfer = range
+            let first = source.offset & !511;
+            read.leading = (source.offset - first) as usize;
+            read.logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
+            read.transfer = source
                 .bytes
                 .checked_add(read.leading as u64)
                 .and_then(|n| n.checked_add(511))
@@ -165,6 +200,14 @@ impl GraphBody {
                 .ok_or(Error::Capacity)?;
             read.buffer =
                 Some(RamBuffer::allocate(4, backing, alignment).map_err(|_| Error::Capacity)?);
+            if zero {
+                // The whole backing, not just the logical bytes: a reader of
+                // the aligned span must find no stale bytes either side.
+                let buffer = read.buffer.as_ref().unwrap();
+                core::ptr::write_bytes(buffer.pointer(), 0, backing as usize);
+                count += 1;
+                continue;
+            }
             let target = read.buffer.as_ref().unwrap();
             let plan = objects::with_memory(|m| {
                 m.copy_range(self.source, target.lease()?, first, 0, read.transfer)
@@ -212,6 +255,11 @@ impl GraphBody {
             return Ok(true);
         }
         let read = &*self.reads.add(self.current);
+        if read.zero {
+            // Filled in `prepare`; only its identity is owed here.
+            self.current += 1;
+            return Ok(false);
+        }
         let plan: &'static Move = &*read.plan.as_ptr();
         if self.step.is_none() {
             self.step = Some(Step::new(
@@ -264,10 +312,21 @@ impl GraphBody {
     pub fn completed(&self) -> usize {
         self.current
     }
+    /// Loads this body filled here rather than read from the disk.
+    pub fn zero_loads(&self) -> usize {
+        (0..self.current)
+            .filter(|i| unsafe { (*self.reads.add(*i)).zero })
+            .count()
+    }
     pub fn bytes_read(&self) -> u64 {
         (0..self.current)
             .map(|i| unsafe { (*self.reads.add(i)).logical as u64 })
             .sum()
+    }
+    /// Loads the plan names from the weight source. Nonzero means the bytes
+    /// are there and this owner refused them, not that the Image is malformed.
+    pub fn weight_loads(&self) -> u32 {
+        self.weight
     }
     pub fn failed(&self) -> Option<Error> {
         self.failed

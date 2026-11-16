@@ -628,6 +628,12 @@ impl Owner {
                     envelope::role_hex(body.load_count() as u64);
                     puts(c" bytes=");
                     envelope::role_hex(body.bytes_read());
+                    // Named by the Image's plan, refused here: their bytes
+                    // are a logical offset into the weight source disk.
+                    puts(c" zero_filled=");
+                    envelope::role_hex(body.zero_loads() as u64);
+                    puts(c" weight_pending=");
+                    envelope::role_hex(body.weight_loads() as u64);
                     puts(c"; graph_upload_pending\n");
                 }
                 Ok(false) => {}
@@ -639,11 +645,13 @@ impl Owner {
                     puts(c"; owners_retained\n");
                 }
             },
-            Some(Err((code, _))) => {
+            Some(Err((code, body))) => {
                 self.flash_body_done = true;
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_FLASH_BODY_ERROR prepare_code=");
                 envelope::role_hex(*code as u64);
+                puts(c" weight_loads=");
+                envelope::role_hex(body.weight_loads() as u64);
                 puts(c"; owners_retained\n");
             }
             None => {}
