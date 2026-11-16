@@ -1587,3 +1587,35 @@ The partial original inference is counted once despite whole-job failure:
 8B. Disk tier remains pending. The next scope repeats only the failed RAM
 restore/owner boundary with the same two original Requests and real placement,
 after one canonical build; no healthy B128/8B/Expert scope is repeated.
+
+
+RAM prefix restoration in the real guest (2026-11-16, c-native-prefix-ram-r2)
+
+The changed owner service boundary passes in the actual native-placement
+guest. Both original varied Case5 Requests complete128 output tokens, before
+and after explicit same-Instance park/reactivation. Both IDs and texts are
+exact against their unchanged reference. Functional completion depends on the
+two streams and lifecycle; reference equality and cache reuse are observations.
+The original copy Step saves63 consumed inputs /7225344 payload bytes to RAM,
+and a real restore Step publishes that same private canonical Version after
+reactivation. Matching prepare/fence records show the initial128-row prefill
+and the warm65-row suffix: the model consumes the remaining inputs normally.
+This establishes RAM state reuse through the entry, original radix and owner;
+it does not establish disk-tier reuse or agent-trace performance.
+
+The runtime names commit4a39840e and records peer WIP in GPU cubin/entry/program
+loading and Image graph/modules, plus os/examples. This is not a clean-source
+build claim. Peak RSS34453954560 bytes is below the original36507222016-byte
+guest allowance; host allowance remains8589934592 bytes. Host POST-to-first
+arrival is 5.113 ms before and 3.845 ms after; the token-gap medians are1.777 and
+1.769 ms. These are single-request host diagnostics with QMP/other activation,
+not kernel-only, SLO, NVMe or broad performance results.
+
+Counters now separate66 guest starts,62 initial control HTTP200,38 completion
+whole passes (historical raw36),423 exact original0.6B executions,128 separate
+functional0.6B executions and40 completed8B. This job contributes one start,
+one initial control response,one whole completion andtwo original inferences.
+Management controls and generate-response headers are not additional starts
+or initial control responses. Raw before/root receipts and all prior failures
+remain. The next C component hands the original frame pin atomically to the
+existing ObjectMove/CacheQueue, before disk-store/readback integration.
