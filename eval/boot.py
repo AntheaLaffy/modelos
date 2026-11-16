@@ -69,7 +69,13 @@ MODES['graph-image'] = dict(
         # The body stage is the one that reads the Image's own banks, so a
         # pass must reach its own marker: without it the guest stops at the
         # instance registration and says nothing about the reads.
-        'ROLE_FLASH_BODY disk_steps_complete'))
+        'ROLE_FLASH_BODY disk_steps_complete',
+        # The body finishing is not the bind: the class arenas are mapped on
+        # a pass after the last load, and a mapping's fence finishes on the
+        # pass after that. A job that stopped at the body line never saw
+        # whether the arena lease was admitted (graph-image-r19 ended with
+        # `graph_upload_pending` and no registry line at all).
+        'ROLE_FLASH_REGISTRY bound'))
 
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
@@ -87,7 +93,8 @@ FAILURES = {
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
 FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
     'ROLE_NATIVE_IMAGE_ERROR',
-    'ROLE_FLASH_BODY_ERROR')
+    'ROLE_FLASH_BODY_ERROR',
+    'ROLE_FLASH_REGISTRY_ERROR')
 FAILURES['native-placement'] = FAILURES['native-request']
 
 def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None):
