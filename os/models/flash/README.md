@@ -1,5 +1,11 @@
 # Flash architecture
 
+## What it is
+
+The Flash architecture adapter: reads the selected Image's prompt, weights,
+Live and Expert records and turns them into `Work` for the common engine Step.
+No device code and no replacement mathematics.
+
 `Model::parse` consumes the selected initialized Image through the public
 borrowed Directory API. Prompt, Weights, Live and Expert metadata provide the
 actual geometry, original modules, formats and state schema. `bind_slot` needs
@@ -28,3 +34,18 @@ Run `flash_program`, `flash_binding` and the relevant original-operator Cargo
 targets via `os/Cargo.toml`, with the canonical Cargo output directory. Image
 encoders have corresponding Python tests under `tests/`. Those command/schema
 checks emulate device copies and fences; they do not qualify GPU arithmetic.
+
+## Public interface
+
+`flash::Model` (`parse`, `loads`, `image`, `prompt`) and the builder types
+`Prompt`, `Weight`, `Live` and `cpu_layer`.
+
+## Depends on
+
+`crate::image` for the Directory and ModelSource, `crate::engine` for Work and
+the Step. Nothing under `models/` (the Python half) at run time.
+
+## Test
+
+`./modelos test boot --mode native-image` covers admission; `tests/flash_program.rs`
+and `tests/flash_image.rs` cover the parsers on recorded bytes.

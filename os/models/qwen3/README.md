@@ -1,5 +1,10 @@
 # Qwen3 model builders
 
+## What it is
+
+The Qwen3 adapter: binds the admitted Native Image's tensors, dimensions and
+original Programs, and supplies live arguments to the shared GPU recorder.
+
 `Model` binds the admitted Native Image's tensors, dimensions and original
 Programs. Its program methods compose current live arguments into the shared
 GPU recorder. `execution::Binding` retains Qwen inputs, original compiler storage and
@@ -23,3 +28,17 @@ It covers original modules and automatic prefill→decode through the actual
 Instance; arithmetic, MMU and device completion there are CPU-emulated.
 The retained `native-model-r10` receipt qualifies one original 128/128 GPU
 request; this source relocation adds no physical result.
+
+## Public interface
+
+`qwen3::Model` (`validate`), `qwen3::execution::Binding`, and the `native`
+and `program` submodules.
+
+## Depends on
+
+`crate::image` for the admitted records, `crate::gpu` for the recorder and
+Mappings, `crate::engine` for the Step.
+
+## Test
+
+`./modelos test unit`, plus `tests/qwen3.rs` and `tests/qwen_native_program.rs`.

@@ -1,5 +1,10 @@
 # Original Qwen Programs
 
+## What it is
+
+The compiler from admitted Image modules to one GPU Op: it loads the modules,
+relocates them into a private source frame and encodes the CAB5 batch.
+
 `image::modules::upload::Modules` is the one module-loading interface. It sizes all original
 Image modules, binds their actual code Mapping owners, resolves declared device
 functions, relocates in one charged private source frame and encodes one CAB5
@@ -22,3 +27,19 @@ Run qwen_native_program, qwen_program and qwen_module_activation via
 os/Cargo.toml with CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo. Original
 Image/module ABI is real CPU work; aliases, MMU, device copies/math and release
 are simulated. Physical upload/boot/model activation are not thereby qualified.
+
+## Public interface
+
+`Compiled` (`root`, `kernel_count`, `product`) and the `compile_*` entry points
+on `Model`.
+
+## Depends on
+
+`crate::image::modules::upload::Modules`, `crate::gpu` for mappings and the
+pushbuffer, `crate::engine` for the Step it builds into.
+
+## Test
+
+`cargo test --manifest-path os/Cargo.toml --test qwen_program`; the named
+regressions are `actual_image_automatic_prefill128_decode1` and
+`actual_native_single_prefill128`.

@@ -5,7 +5,7 @@ module, plus the Python fixtures the guest harness shares. A test that belongs
 to one module lives beside it as `*_tests.rs`; this directory is for the ones
 that need a whole Image, a linked library or a second module.
 
-## What is here
+## What it is
 
 - Rust integration tests: `native_image.rs`, `boot_catalogue.rs`,
   `flash_program.rs`, `gpu_execution.rs`, `gpu_rendezvous.rs`,
@@ -21,6 +21,11 @@ that need a whole Image, a linked library or a second module.
 `tests::rust_runtime.os_library(output, kernel=)` and
 `tests::rust_runtime.native_library(...)` are what a fixture uses to link; the
 integration test names are the rest of the interface.
+
+## Depends on
+
+Nothing under `tests/` is library code; the Rust tests link the crate
+`rust_runtime.py` builds and the Python harness tests link `eval/`.
 
 ## Test
 

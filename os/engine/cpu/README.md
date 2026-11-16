@@ -40,7 +40,7 @@ The historical no-GPU Expert receipts are recorded in
 debugger-only runtime entry and helper were removed. A host pass does not
 qualify AP dispatch, a real guest, GPU arithmetic or a full model request.
 
-`models/flash/cpu_layer.rs` derives formats from the admitted Image, validates
+`os/models/flash/cpu_layer.rs` derives formats from the admitted Image, validates
 routing and current placement, and emits CPU nodes for the existing owner
 Step. Its typed `Layer::run` is the serial owner form over the same queue.
 The three-window original final-layer cohort passes all 53,760 CPU output
