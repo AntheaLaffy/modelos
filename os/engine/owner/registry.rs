@@ -1,12 +1,30 @@
 // SPDX-License-Identifier: MIT
 //! Instance-lifetime metadata in ObjectMemory, serialized by the model owner.
-use super::{checked,Gpu};
+use super::Gpu;
+#[cfg(any(not(feature="kernel"),test))]
+use super::checked;
 use crate::{memory::ObjectId, Engine, Error, Image, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy, Result};
 use core::{mem::{align_of, size_of, MaybeUninit}, ptr::{addr_of, addr_of_mut, null_mut}};
+#[cfg(any(not(feature="kernel"),test))]
 extern "C" {
     fn mos_role_ram_alloc(kind:u32, bytes:u64, alignment:u64, id:*mut ObjectId)->i32;
     fn mos_role_object_free(id:ObjectId)->i32;
     fn mos_owner_ram_address(id:ObjectId, bytes:u64)->*mut core::ffi::c_void;
+}
+/// Production uses the canonical typed Rust ObjectMemory port. Host fixtures
+/// retain their injected allocation failures without adding a runtime ABI.
+unsafe fn allocate(bytes:u64,alignment:u64)->Result<ObjectId>{
+    #[cfg(all(feature="kernel",not(test)))]
+    {crate::platform::objects::ram_alloc(4,bytes,alignment).map_err(|_|Error::Engine)}
+    #[cfg(any(not(feature="kernel"),test))]
+    {let mut id=ObjectId{namespace:0,slot:0,generation:0};
+     checked(mos_role_ram_alloc(4,bytes,alignment,&mut id))?;Ok(id)}
+}
+unsafe fn free_object(id:ObjectId)->Result<()>{
+    #[cfg(all(feature="kernel",not(test)))]
+    {crate::platform::objects::object_free(id).map_err(|_|Error::Engine)}
+    #[cfg(any(not(feature="kernel"),test))]
+    {checked(mos_role_object_free(id))}
 }
 // The original ABI returns a PHYSICAL address. Production writes require the
 // validated direct-map CPU alias. Host fixtures supply real Box aliases via
@@ -81,8 +99,7 @@ pub unsafe fn image_format(id:u64)->Result<crate::image::ImageFormat> {
 }
 unsafe fn workspace(entry:*mut Entry,image:&Image)->Result<InstanceWorkspace> {
     let layout=InstanceWorkspaceLayout::for_image(image)?;
-    let mut id=ObjectId{namespace:0,slot:0,generation:0};
-    checked(mos_role_ram_alloc(4,layout.bytes as u64,8,&mut id))?;
+    let id=allocate(layout.bytes as u64,8)?;
     // Publish ownership before inspecting the address. Failed admission still
     // has the original registry Entry, never an unreachable accepted Object.
     (*entry).workspace_owner=id;(*entry).workspace_bytes=layout.bytes as u64;
@@ -91,17 +108,16 @@ unsafe fn workspace(entry:*mut Entry,image:&Image)->Result<InstanceWorkspace> {
 }
 unsafe fn free_workspace(p:*mut Entry)->Result<()> {
     if (*p).workspace_bytes!=0 {
-        checked(mos_role_object_free((*p).workspace_owner))?;(*p).workspace_bytes=0;
+        free_object((*p).workspace_owner)?;(*p).workspace_bytes=0;
     }Ok(())
 }
 /// Allocate and publish one Instance: metadata, GPU engine and workspace.
 pub unsafe fn prepare(image_hint:u64, policy:Policy,
     prepare:impl FnOnce(&mut Gpu)->Result<(u64,Image)>)->Result<u64> {
     let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
-    let mut owner=ObjectId{namespace:0,slot:0,generation:0};
-    checked(mos_role_ram_alloc(4,size_of::<Entry>() as u64,align_of::<Entry>() as u64,&mut owner))?;
+    let owner=allocate(size_of::<Entry>() as u64,align_of::<Entry>() as u64)?;
     let p=cpu_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
-    if p.is_null() {let _=mos_role_object_free(owner);return Err(Error::Engine);}
+    if p.is_null() {let _=free_object(owner);return Err(Error::Engine);}
     addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
     addr_of_mut!((*p).workspace_owner).write(ObjectId{namespace:0,slot:0,generation:0});
     addr_of_mut!((*p).workspace_bytes).write(0);
@@ -120,7 +136,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
         let storage=workspace(p,&image)?;Ok((key,image,name,format,storage))
     });
     let (image_key,image,name,format,storage)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
-        if free_workspace(p).is_ok() && mos_role_object_free(owner)==0 {return Err(error);}
+        if free_workspace(p).is_ok() && free_object(owner).is_ok() {return Err(error);}
         // Accepted/uncertain hardware still has an explicit owner even though
         // no usable Instance was published. Management can see and retire it.
         addr_of_mut!((*p).failed).write(MaybeUninit::new(engine));
@@ -159,7 +175,7 @@ pub unsafe fn destroy(id:u64)->Result<()> {
     while at!=p {previous=at;at=(*at).next;}
     let next=(*p).next;let owner=(*p).owner;
     // A rejected free keeps the entry reachable, including its quarantine.
-    checked(mos_role_object_free(owner))?;
+    free_object(owner)?;
     if previous.is_null() {addr_of_mut!(HEAD).write(next);} else {(*previous).next=next;}
     Ok(())
 }
