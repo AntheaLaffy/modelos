@@ -488,6 +488,9 @@ impl<'a> Native<'a> {
             }
             at = put(&mut line, at, b"; completion_pending\n");
             ring::record(&line[..at]);
+            // A refused prepare cannot reach normal Request retirement. Keep
+            // its preceding shape records with the original failure evidence.
+            if result.is_err() { ring::flush(); }
         }
         if result.is_err()
             && self.current.is_none()

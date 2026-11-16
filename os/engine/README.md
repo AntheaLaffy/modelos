@@ -9,6 +9,9 @@ ownership, then submits real ranked work, including the first idle Step.
 Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Fenced publications remain available even if a later post refuses.
+Mixed Steps place decode Requests before prompt Requests within one Image
+batch bound, reserving a prompt slot when prefill is selected. Decode uses
+one row per Request; prompt Requests share the remaining Image row budget.
 
 The boot is the same kind of pass, but it is not the engine's: its stages
 name the disk, the System over it and the Image on it, and never an engine

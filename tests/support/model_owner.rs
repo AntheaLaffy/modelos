@@ -343,6 +343,10 @@ fn drive_instance<'a>(
         .ok()
         .unwrap();
     assert_eq!(instance.state(), InstanceState::Ready);
+    if automatic && round.work.len() > 1 {
+        drive_late_cohort(&mut instance, round.work, signal, tokens);
+        return;
+    }
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
     instance
         .configure_step_budget(StepBudget {
@@ -492,4 +496,59 @@ fn drive_instance<'a>(
 /// The exact Instance path, with no queued captured shape/argument Round.
 pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>]) {
     drive_instance(binding,image,round,signal,tokens,true);
+}
+
+/// The real automatic owner handles a new prompt admitted while older rows
+/// are in flight. Math and the release word alone are emulated. No manual
+/// round or guessed shape is queued after activation.
+fn drive_late_cohort<'a>(
+    instance: &mut modelos_core::Instance<ModelGpu<'a>>,
+    work: &[Work], signal: &UnsafeCell<u32>, tokens: &[UnsafeCell<i64>],
+) {
+    use modelos_core::{Admission, engine::owner_loop::{self, Candidate, Instance as OwnerInstance}};
+    let mut handles = Vec::new();
+    let admit = |instance: &mut modelos_core::Instance<ModelGpu<'a>>, w: &Work| {
+        let prompt: Vec<_> = (0..w.count).map(|i| (i+7)%instance.image().bounds().vocab).collect();
+        instance.admit(Admission {session:41,sharing_scope:0,request:w.request,
+            output:2,first_deadline:100,token_interval:1}, &prompt).unwrap()
+    };
+    for w in &work[..work.len()-1] { handles.push(admit(instance,w)); }
+    let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
+    let mut events=[None;owner_loop::EVENTS];
+    let mut posted=[0;owner_loop::MAX_INSTANCES];
+    let mut tick=|instance: &mut modelos_core::Instance<ModelGpu<'a>>,now| {
+        owner_loop::pass(&mut candidates,instance,
+            |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
+            &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,now)
+            .map(|pass|(pass,events))
+    };
+    let (first,_) = tick(instance,1).unwrap();
+    assert_eq!((first.posted,first.events),(1,0));
+    assert!(instance.step_in_flight());
+    handles.push(admit(instance,work.last().unwrap()));
+    let mut sequences=vec![0u32;work.len()];
+    let mut terminal=vec![false;work.len()];
+    let mut mixed=false;
+    for now in 2..100 {
+        for token in tokens { unsafe {std::ptr::write_volatile(token.get(),17);} }
+        unsafe {std::ptr::write_volatile(signal.get(),91);}
+        let (pass,events)=tick(instance,now).expect("automatic successor accepts late prefill alongside decode");
+        let mut this_terminals=Vec::new();
+        for event in events[..pass.events].iter().flatten() {
+            let i=handles.iter().position(|h|*h==event.handle).unwrap();
+            assert!(!terminal[i]);assert!(!event.cancelled);assert_eq!(event.token,17);
+            sequences[i]+=1;assert_eq!(event.sequence,sequences[i]);
+            if event.terminal {assert_eq!(event.sequence,2);terminal[i]=true;this_terminals.push(event.handle);}
+        }
+        // A pass that finished older requests also produced the late prompt's
+        // first token: both classes shared the same actual automatic Step.
+        mixed |= !this_terminals.is_empty() && sequences.last()==Some(&1);
+        for h in this_terminals {instance.acknowledge(41,h,now).unwrap();}
+        if terminal.iter().all(|done|*done) {break;}
+    }
+    assert!(terminal.iter().all(|done|*done),"every admitted request finishes");
+    assert!(mixed,"late prefill is not serialized behind older decodes");
+    assert_eq!(instance.accounting().live,0);
+    assert!(!instance.step_in_flight());
+    instance.quiesce().unwrap();instance.retire().unwrap();
 }

@@ -33,3 +33,8 @@ The existing deferred prepare record includes `requests` and `logical_rows`
 after owner normalization. These describe the actual Work slice compiled into
 that Step, independently of host client concurrency or padded kernel tiles.
 They are observations, never admission or completion gates.
+
+Automatic-owner CPU coverage includes admission during an in-flight Step,
+then mixed decode/prefill and final transport release for every Request.
+The original native causal ABI requires leading decode rows. A failed prepare
+flushes its deferred records because that Request cannot reach normal retirement.

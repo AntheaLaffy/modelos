@@ -42,14 +42,16 @@ impl Engine for ModelGpu<'_> {
         // submits and polls its native Step rather than spinning here.
         Err(Error::Engine)
     }
-    fn prefill_quantum(&mut self, requested: u32, _initial: u32, _work: &[Work]) -> Result<u32> {
-        // The Image declares its own row bound; a caller may narrow it but
-        // never widen it past what the Image says one Step may hold.
+    fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
+        // One row budget belongs to the entire Step. Decode consumes one row
+        // per Request; divide the remaining rows among the prompt Requests.
         let rows = self.bounds.map(|b| b.prefill_quantum).unwrap_or(0);
-        if requested == 0 || rows == 0 {
-            return Err(Error::Invalid);
-        }
-        self.quantum = requested.min(rows);
+        let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
+        let decodes = work.len() as u32 - prompts;
+        let available = rows.checked_sub(decodes).ok_or(Error::Invalid)?;
+        let quantum = if prompts == 0 { available } else { available / prompts };
+        if requested == 0 || quantum == 0 { return Err(Error::Invalid); }
+        self.quantum = requested.min(quantum);
         Ok(self.quantum)
     }
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
@@ -586,3 +588,7 @@ pub fn manage(id:u64,action:Management)->Result<registry::Info>{unsafe{
     }
     Ok(registry::Info{id,image:registry::image_key(id)?,state:registry::state_code(instance.state()),live:instance.accounting().live})
 }}
+
+#[cfg(test)]
+#[path = "budget_tests.rs"]
+mod budget_tests;

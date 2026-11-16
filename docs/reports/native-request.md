@@ -975,3 +975,38 @@ are 8.583 GB/s for 0.6B and 8.877 GB/s for 8B, beside host 9.3 and rated
 14.5 GB/s. Raw request, comparison, memory, owner stacks, actual symbol
 resolutions and allocator census remain in `activation-discovery-8b-r2` and
 its lane evidence directory. No healthy 0.6B request was repeated.
+
+
+The first concurrent native request job, `d-native-8b-cohort-r1`, started one
+real guest on clean `df67c130`, returned the control HTTP 200 and submitted
+16 independent original requests. None finished. Two raw streams each retain
+one token (5005); the old timeout result omitted these partial streams, so its
+aggregate zero is not a count of observed GPU output. Other streams have no
+retained token. The BSP continued making owner/network passes; the serial
+records report engine errors Quarantined then State. No deferred prepare/fence
+records survived, so no dispatched batch width is inferred from 16 clients.
+The original memory limits stayed in force, with peak tree RSS 34,708,815,872
+bytes and no kernel memory-limit event. This is a functional failure, separate
+from reference differences. All failed-job evidence remains.
+
+A CPU reproduction using the actual 8B Image and automatic owner now admits
+15 Requests, posts their original Program, admits the sixteenth while that
+Step is in flight, and drives the successor through canonical publication and
+transport release. Before the fix, the successor returned Quarantined. The
+owner gathered a prompt before decode rows, while native causal metadata
+requires leading decode rows. The old mock mixed test sorted away this order.
+The correction gathers decode rows first within the same Image batch bound,
+leaves space for a prompt when prefill is selected, and shares the Image row
+budget across all selected Requests. It changes no kernel math, reference,
+Image data, sampling policy or benchmark setting. Failed prepare records now
+flush on the failure path, which cannot reach normal Request retirement.
+
+Two mixed-order/capacity CPU cases, two row-budget cases, the objects subset,
+and five actual-Image owner/Program cases pass. The latter include the failing
+late-admission sequence, both model sizes' single-request factory path and
+8B manual B16 prefill/decode. Device math, MMU visibility and release words
+are emulated there; they do not qualify a physical mixed Step. The failed
+physical job adds one start and one control HTTP 200, but no completed model
+request or whole-job pass: cumulative counts are 57 starts, 53 control HTTP
+200, 32 completion-qualified whole-job passes, 18 exact 0.6B executions over
+two cases, and 11 completed historical B1 8B requests (one exact, ten different).

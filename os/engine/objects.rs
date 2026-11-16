@@ -428,7 +428,8 @@ pub trait Engine {
         Ok(true)
     }
     /// A Prefill Step may also carry decode-ready Requests, one row each,
-    /// whose Work has position >= count and the last emitted token. Engines
+    /// whose Work has position >= count and the last emitted token. Decode rows
+    /// precede prompt rows, and both share the Image batch bound. Engines
     /// without this keep separate, alternating prefill and decode Steps.
     fn mixed_steps(&self) -> bool {
         false
@@ -1557,26 +1558,30 @@ impl<E: Engine> Instance<E> {
         };
         let mut n = 0;
         let mut decode_rows = 0;
-        for offset in 0..self.request_slots {
-            let i = (first + offset) % self.request_slots;
-            if let Some(r) = self.requests[i].filter(eligible) {
-                let p = if r.position < r.prompt {
-                    Phase::Prefill
-                } else {
-                    Phase::Decode
-                };
-                let rides = mixed && phase == Phase::Prefill && p == Phase::Decode
-                    && decode_rows < self.budget.decode_batch;
-                let joins = p == phase && n - decode_rows < limit;
-                if rides || joins {
-                    decode_rows += usize::from(rides);
-                    self.batch[n] = r.work();
-                    n += 1;
-                    self.requests[i].as_mut().unwrap().state = if p == Phase::Prefill {
-                        RequestState::Prefill
+        let combined = self.image.bounds.max_batch;
+        let mixing = mixed && phase == Phase::Prefill;
+        // Native causal metadata has a decode prefix followed by prompt rows.
+        // Preserve rotation inside each class, and leave one prompt slot when
+        // choosing a Prefill Step. Both classes share the Image's batch bound.
+        for class in 0..if mixing { 2 } else { 1 } {
+            for offset in 0..self.request_slots {
+                let i = (first + offset) % self.request_slots;
+                if let Some(r) = self.requests[i].filter(eligible) {
+                    let p = if r.position < r.prompt { Phase::Prefill } else { Phase::Decode };
+                    let take = if mixing && class == 0 {
+                        p == Phase::Decode && decode_rows < self.budget.decode_batch
+                            && n < combined.saturating_sub(1)
                     } else {
-                        RequestState::Decode
+                        p == phase && n - decode_rows < limit && n < combined
                     };
+                    if take {
+                        decode_rows += usize::from(mixing && class == 0);
+                        self.batch[n] = r.work();
+                        n += 1;
+                        self.requests[i].as_mut().unwrap().state = if p == Phase::Prefill {
+                            RequestState::Prefill
+                        } else { RequestState::Decode };
+                    }
                 }
             }
         }

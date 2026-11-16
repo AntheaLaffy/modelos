@@ -819,8 +819,7 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     let second = c.admit(admission(2, 10), &[5, 6, 7]).unwrap();
     // Request 1 decodes its second token while request 2's prompt prefills.
     assert_eq!(c.advance(&mut events), Ok(2));
-    let mut rows = c.engine.steps[1].1.clone();
-    rows.sort();
+    let rows = c.engine.steps[1].1.clone();
     assert_eq!((c.engine.steps[1].0, rows), (Phase::Prefill, self::std::vec![(1, 2), (2, 0)]));
     let tokens: self::std::vec::Vec<_> = events.iter().flatten().map(|e| (e.request, e.sequence, e.terminal)).collect();
     assert!(tokens.contains(&(1, 2, true)) && tokens.contains(&(2, 1, false)));
@@ -829,6 +828,26 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     // Only decode rows remain: an ordinary Decode Step.
     assert_eq!(c.advance(&mut events), Ok(1));
     assert_eq!(c.engine.steps[2], (Phase::Decode, self::std::vec![(2, 3)]));
+}
+
+#[test]
+fn mixed_engine_shares_one_batch_bound_and_keeps_a_prompt_slot() {
+    let id=Identity{weights:[1;32],code:[2;32],layout:1,platform:120,adapter:0};
+    let mut image=Image::candidate(id,Envelope{host:100,device:100,weights_host:20,weights_device:20,
+        request_host:10,request_device:10,max_prompt:16,max_output:16,max_sequence:32,
+        vocab:100,max_batch:2,prefill_quantum:64});
+    image.validate(id).unwrap();
+    let mut c=load_instance(image,Mixed{cpu:Cpu::default(),steps:self::std::vec::Vec::new()},Policy::RoundRobin).unwrap();
+    let mut events=[None;TEST_ROWS];
+    let a=c.admit(Admission{output:3,..admission(1,10)},&[3,4]).unwrap();
+    let b=c.admit(Admission{output:3,..admission(2,10)},&[5,6]).unwrap();
+    assert_eq!(c.advance(&mut events),Ok(2));
+    c.acknowledge(1,a,1).unwrap();c.acknowledge(1,b,1).unwrap();
+    c.admit(admission(3,10),&[7,8,9]).unwrap();
+    c.admit(admission(4,10),&[10,11,12]).unwrap();
+    assert_eq!(c.advance(&mut events),Ok(2));
+    assert_eq!(c.engine.steps[1],(Phase::Prefill,self::std::vec![(1,2),(3,0)]));
+    assert_eq!(c.request_state(1,b),Ok(RequestState::Decode));
 }
 
 #[path = "prefix_restore_tests.rs"]

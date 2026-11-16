@@ -204,7 +204,8 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         .iter()
         .map(|w| model_owner::prompt_length(*w, !sample))
         .collect();
-    let kv_slots = 3 + prompt_lengths.iter().map(|n| u64::from(n + 1)).sum::<u64>();
+    let output_budget = if automatic { 2 } else { 1 };
+    let kv_slots = 3 + prompt_lengths.iter().map(|n| u64::from(n + output_budget)).sum::<u64>();
     let tensor_bytes = (kv_slots * kv * 2 + 255) & !255;
     let mut kv_pool = memory::state::kv::KvPool::<1024>::allocate(
         &mut owner.memory,
@@ -729,6 +730,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         model_owner::drive_automatic(binding,image,round,&signal,&token_cells);
         if bridge{unsafe{os_model.retire()};assert_eq!(os_model.facts().key,facts.key);assert!(os_model.state_layout().is_err());}
 
+        if work.len()==1 {
         if let Some(generated_forward)=generated_forward {
         let f=unsafe{(&*generated_forward.get()).as_ref().unwrap()};
         assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,simulated_compute_units));
@@ -741,6 +743,7 @@ fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridg
         let layout=qwen3::native::metadata::Layout::for_work(&[Work{position:128,count:1,token:17,..work[0]}],1).unwrap();
         let wide=|offset:u64|u64::from_le_bytes((0..8).map(|i|unsafe{*input_cells[(offset+i) as usize].get()}).collect::<Vec<_>>().try_into().unwrap());
         assert_eq!((wide(layout.ids),wide(layout.positions),wide(layout.slots)),(17,128,129));
+        }
     } else {model_owner::drive(binding, image, round, kernels, &signal, &token_cells);}
     if !automatic {
     // The first active CB0 belongs to the original embedding (bank offset0).
@@ -875,5 +878,12 @@ fn actual_image_8b_batch16_decode() {
 fn actual_image_8b_batch16_prefill_rows128() {
     std::thread::Builder::new().stack_size(16<<20)
         .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[8;16],true,false,false))
+        .unwrap().join().unwrap();
+}
+
+#[test]
+fn actual_image_8b_automatic_late_prefill_with_decode() {
+    std::thread::Builder::new().stack_size(16<<20)
+        .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[8;16],true,true,true))
         .unwrap().join().unwrap();
 }
