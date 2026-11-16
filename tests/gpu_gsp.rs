@@ -84,7 +84,7 @@ fn inject(b: &[UnsafeCell<u8>], counter: u32, frame: Frame<'_>) {
 #[test]
 fn all_original_boot_tx_frames_are_the_same_supported_wire_abi() {
     let tape =
-        std::fs::read("/workspaces/modelos/assets/native-capacity-boot-r3/compiled/plan.bin")
+        std::fs::read("/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin")
             .unwrap();
     let (mut at, mut count) = (0, 0);
     while at < tape.len() {

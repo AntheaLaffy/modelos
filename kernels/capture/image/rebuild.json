@@ -1,6 +1,6 @@
 {
   "bootstrap": {
-    "plan": "/workspaces/modelos/assets/native-capacity-boot-r3/compiled/plan.bin",
+    "plan": "/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin",
     "driver": "/workspaces/modelos/sources/nvidia-stock",
     "producer": "/workspaces/modelos/jobs/dma-native-topology-r3/native-producer"
   },

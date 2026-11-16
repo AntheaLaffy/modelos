@@ -2,19 +2,23 @@
 # other entries with {name}; job submission retains this same configuration.
 [paths]
 workspace = "/workspaces"
+# The host's own NVMe, outside Longhorn: 9.3 GB/s read, 9.8 GB/s write,
+# against /workspaces' 0.27-0.75 GB/s over iSCSI. Every model, the offload
+# source and the cache media live here, one copy each (operator 325/327).
+local_nvme = "/local-nvme"
 state = "{workspace}/modelos"
 build = "{workspace}/core/mtp-build"
 jobs = "{state}/jobs"
-local_timing = "/var/tmp/modelos-timing"
+local_timing = "{local_nvme}/timing"
 snapshots = "{local_timing}/snapshots"
-images = "{state}/images"
+images = "{local_nvme}/images"
 results = "{state}/results"
 toolchain = "{state}/toolchain"
 tools = "{state}/tools"
 references = "{state}/references"
 sources = "{state}/sources"
 baselines = "{state}/baselines"
-models = "{workspace}/models"
+models = "{local_nvme}/models"
 venvs = "{workspace}/venvs"
 gpu_lock = "{workspace}/gpu.lock"
 host_memory_lock = "{state}/host-memory.lock"
@@ -26,6 +30,9 @@ stock_kernel = "{toolchain}/boot/vmlinuz-6.12.113+deb13-amd64"
 stock_root = "{baselines}/stock-root"
 stock_init = "{baselines}/stock-init"
 default_disk = "{models}/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
+# The one boot base, beside the Images it boots.
+boot_base = "{local_nvme}/assets/native-capacity-boot-r3"
+model_disks = "{local_nvme}/model-disks"
 # Roots some lanes name directly; one key each keeps them out of code.
 repository = "{workspace}/repository"
 logs = "{workspace}/logs"

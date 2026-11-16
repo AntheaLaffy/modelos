@@ -1,8 +1,8 @@
 {
   "native_boot": {
-    "directory": "/workspaces/modelos/assets/native-capacity-boot-r3/input",
+    "directory": "/local-nvme/assets/native-capacity-boot-r3/input",
     "program": {
-      "directory": "/workspaces/modelos/assets/native-capacity-boot-r3/bringup"
+      "directory": "/local-nvme/assets/native-capacity-boot-r3/bringup"
     }
   },
   "catalog": "models/catalog/qwen3-0.6b.toml",

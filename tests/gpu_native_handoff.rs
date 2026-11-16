@@ -13,7 +13,7 @@ use modelos_core::{
 use std::cell::UnsafeCell;
 #[path = "support/gpu_program.rs"]
 mod support;
-const PLAN: &str = "/workspaces/modelos/assets/native-capacity-boot-r3/compiled/plan.bin";
+const PLAN: &str = "/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin";
 fn first(tape: &[u8]) -> Vec<u8> {
     let mut at = 0;
     while at < tape.len() {

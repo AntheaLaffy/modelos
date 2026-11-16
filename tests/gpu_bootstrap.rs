@@ -40,7 +40,7 @@ fn frame(p: &[u8]) -> Vec<u8> {
     b
 }
 fn original_context() -> (Vec<u8>, Vec<u8>) {
-    let t = std::fs::read("/workspaces/modelos/assets/native-capacity-boot-r3/compiled/plan.bin")
+    let t = std::fs::read("/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin")
         .unwrap();
     let (mut at, mut owner) = (0, None);
     while at < t.len() {
@@ -277,7 +277,7 @@ fn run(ex: &mut Executor<'_, Mock>, s: &mut Step<'_, 1>) -> bool {
 }
 #[test]
 fn original_complete_tape_has_supported_checked_operations() {
-    let t = std::fs::read("/workspaces/modelos/assets/native-capacity-boot-r3/compiled/plan.bin")
+    let t = std::fs::read("/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin")
         .unwrap();
     let p = Program::parse(&t).unwrap();
     assert_eq!(p.contexts().len(), 4);
@@ -697,7 +697,7 @@ unsafe impl Hardware for Corpus {
 }
 #[test]
 fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_device() {
-    let t = std::fs::read("/workspaces/modelos/assets/native-capacity-boot-r3/compiled/plan.bin")
+    let t = std::fs::read("/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin")
         .unwrap();
     let p = Program::parse(&t).unwrap();
     let mut reads = VecDeque::new();
