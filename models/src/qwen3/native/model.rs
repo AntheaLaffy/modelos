@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Source Qwen3-0.6B forward composition. Inputs are this round's rows,
+//! Image-shaped Qwen3 forward composition. Inputs are this round's rows,
 //! placement and causal metadata, never captured launches or an Image DAG.
 //! The owner stages the emitted Ops and publishes only after build succeeds.
 use crate::qwen3::native::{
@@ -50,16 +50,8 @@ pub enum Role {
     Tensor64x256K32FourStage,
     UnsplitOutput,
     UnsplitDown,
-    LossPartial,
-    LossReduce,
-    LossGradient,
     UnsplitQkv,
     UnsplitGateUp,
-    HeadGradient,
-    FinalNormGradient,
-    MlpDownGradient,
-    SiluGradient,
-    GateUpGradient,
 }
 impl Role {
     pub fn name(self) -> &'static str {
@@ -97,16 +89,8 @@ impl Role {
             Self::Tensor64x256K32FourStage => "gemm_t64x256_k32",
             Self::UnsplitOutput => "gemm_unsplit_output",
             Self::UnsplitDown => "gemm_unsplit_down",
-            Self::LossPartial => "loss_partial",
-            Self::LossReduce => "loss_reduce",
-            Self::LossGradient => "loss_gradient",
             Self::UnsplitQkv => "gemm_unsplit_qkv",
             Self::UnsplitGateUp => "gemm_unsplit_gate_up",
-            Self::HeadGradient => "head_gradient",
-            Self::FinalNormGradient => "final_norm_gradient",
-            Self::MlpDownGradient => "mlp_down_gradient",
-            Self::SiluGradient => "silu_gradient",
-            Self::GateUpGradient => "gate_up_gradient",
         }
     }
 }
@@ -175,19 +159,34 @@ pub struct LoraTape {
     pub saved: LayerTape,
 }
 impl LoraTape {
-    pub const LAYER_BYTES: u64 = 163840;
-    /// Source entry stride is fixed; the layer count comes from the selected
-    /// forward, not an encoded model constant or another allocation table.
-    pub fn base_bytes(layers: usize) -> Result<u64> {
-        u64::try_from(layers)
-            .map_err(|_| Error::Bounds)?
-            .checked_mul(Self::LAYER_BYTES)
+    // The original adapter entries use a padded 128-column intermediate.
+    // This is an entry ABI, not the hidden width or row count of a model.
+    const PADDED_RANK: u64 = 128;
+    fn hidden_bytes(forward: &Forward<'_>) -> Result<u64> {
+        u64::from(forward.rows).checked_mul(u64::from(forward.hidden_size))
+            .and_then(|n| n.checked_mul(2)).ok_or(Error::Bounds)
+    }
+    fn reduced_bytes(forward: &Forward<'_>) -> Result<u64> {
+        u64::from(forward.rows).checked_mul(Self::PADDED_RANK)
+            .and_then(|n| n.checked_mul(2)).ok_or(Error::Bounds)
+    }
+    fn layer_bytes(forward: &Forward<'_>) -> Result<u64> {
+        let hidden = Self::hidden_bytes(forward)?;
+        Self::reduced_bytes(forward)?.checked_mul(2)
+            .and_then(|n| n.checked_add(hidden)).ok_or(Error::Bounds)
+    }
+    /// Bytes for saved hidden and both adapter intermediates across the
+    /// selected Image's layers. This sizes storage; it does not admit kernels
+    /// at a geometry their original specialization does not support.
+    pub fn base_bytes(forward: &Forward<'_>) -> Result<u64> {
+        Self::layer_bytes(forward)?
+            .checked_mul(u64::try_from(forward.layers.len()).map_err(|_| Error::Bounds)?)
             .ok_or(Error::Bounds)
     }
     fn save(
         &self,
         layer: usize,
-        layers: usize,
+        forward: &Forward<'_>,
         view: SavedActivation,
         source: u64,
         sink: &mut impl FnMut(Op<'_>) -> Result<()>,
@@ -196,8 +195,8 @@ impl LoraTape {
             return Ok(());
         }
         let destination = self.address
-            + Self::base_bytes(layers)?
-            + layers as u64 * self.qkv_layer_bytes
+            + Self::base_bytes(forward)?
+            + forward.layers.len() as u64 * self.qkv_layer_bytes
             + layer as u64 * self.saved.layer_bytes
             + view.offset;
         sink(Op::Copy {
@@ -206,12 +205,12 @@ impl LoraTape {
             bytes: view.bytes as u32,
         })
     }
-    fn validate(&self, lora: &Lora) -> Result<()> {
+    fn validate(&self, lora: &Lora, forward: &Forward<'_>) -> Result<()> {
         let per_layer = self
             .qkv_layer_bytes
             .checked_add(self.saved.layer_bytes)
             .ok_or(Error::Bounds)?;
-        let required = Self::base_bytes(lora.layers.len())?
+        let required = Self::base_bytes(forward)?
             .checked_add(
                 per_layer
                     .checked_mul(lora.layers.len() as u64)
@@ -314,12 +313,15 @@ impl Lora<'_> {
         sink: &mut impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
         let l = &self.layers[layer];
-        let base = tape.map(|t| t.address + layer as u64 * LoraTape::LAYER_BYTES);
+        let base = match tape {
+            Some(t) => Some(t.address + layer as u64 * LoraTape::layer_bytes(f)?),
+            None => None,
+        };
         if let Some(destination) = base {
             sink(Op::Copy {
                 source: f.hidden,
                 destination,
-                bytes: 131072,
+                bytes: u32::try_from(LoraTape::hidden_bytes(f)?).map_err(|_| Error::Bounds)?,
             })?;
         }
         for (projection, (a, b, columns, role)) in [
@@ -371,8 +373,8 @@ impl Lora<'_> {
                     if let Some(base) = base {
                         sink(Op::Copy {
                             source: self.z,
-                            destination: base + 131072 + projection as u64 * 16384,
-                            bytes: 16384,
+                            destination: base + LoraTape::hidden_bytes(f)? + projection as u64 * LoraTape::reduced_bytes(f)?,
+                            bytes: u32::try_from(LoraTape::reduced_bytes(f)?).map_err(|_| Error::Bounds)?,
                         })?;
                     }
                 }
@@ -721,7 +723,7 @@ impl Forward<'_> {
             lora.validate(f)?;
         }
         if let Some(tape) = tape {
-            tape.validate(adapters.ok_or(Error::Invalid)?)?;
+            tape.validate(adapters.ok_or(Error::Invalid)?, f)?;
         }
         let outputs = last_rows.len() as u32;
         // Decode-attention rows: all rows of a decode Step, the leading
@@ -812,11 +814,11 @@ impl Forward<'_> {
                     // Layer zero consumes the embedding directly; its unused
                     // pre-add hidden slot is never read by that layer's adjoint.
                     if i != 0 {
-                        t.save(i, f.layers.len(), t.saved.input_hidden, f.hidden, &mut sink)?;
+                        t.save(i, f, t.saved.input_hidden, f.hidden, &mut sink)?;
                     }
                     t.save(
                         i,
-                        f.layers.len(),
+                        f,
                         t.saved.input_residual,
                         f.residual,
                         &mut sink,
@@ -865,7 +867,7 @@ impl Forward<'_> {
                     sink(Op::Copy {
                         source: f.qkv,
                         destination: tape.address
-                            + LoraTape::base_bytes(f.layers.len())?
+                            + LoraTape::base_bytes(f)?
                             + i as u64 * tape.qkv_layer_bytes,
                         bytes,
                     })?;
@@ -901,7 +903,7 @@ impl Forward<'_> {
                     &mut sink,
                 )?;
                 if let Some(t) = tape {
-                    t.save(i, f.layers.len(), t.saved.rotated_qkv, f.qkv, &mut sink)?;
+                    t.save(i, f, t.saved.rotated_qkv, f.qkv, &mut sink)?;
                 }
                 if f.phase == 0 {
                     // Extend rows follow the decode rows: offset their Q, new K/V
@@ -982,7 +984,7 @@ impl Forward<'_> {
                     }
                 }
                 if let Some(t) = tape {
-                    t.save(i, f.layers.len(), t.saved.attention, f.attention, &mut sink)?;
+                    t.save(i, f, t.saved.attention, f.attention, &mut sink)?;
                 }
                 Ok(())
             }
@@ -1005,10 +1007,10 @@ impl Forward<'_> {
             ForwardOp::PostNorm => {
                 let l = &f.layers[i];
                 if let Some(t) = tape {
-                    t.save(i, f.layers.len(), t.saved.post_hidden, f.hidden, &mut sink)?;
+                    t.save(i, f, t.saved.post_hidden, f.hidden, &mut sink)?;
                     t.save(
                         i,
-                        f.layers.len(),
+                        f,
                         t.saved.post_residual,
                         f.residual,
                         &mut sink,
@@ -1053,7 +1055,7 @@ impl Forward<'_> {
                     &mut sink,
                 )?;
                 if let Some(t) = tape {
-                    t.save(i, f.layers.len(), t.saved.gate_up, f.gate_up, &mut sink)?;
+                    t.save(i, f, t.saved.gate_up, f.gate_up, &mut sink)?;
                 }
                 Ok(())
             }

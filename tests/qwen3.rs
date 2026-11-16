@@ -5,7 +5,6 @@
 #[path="qwen3/gemm.rs"] mod gemm;
 #[path="qwen3/gemv.rs"] mod gemv;
 #[path="qwen3/helpers.rs"] mod helpers;
-#[path="qwen3/loss.rs"] mod loss;
 #[path="qwen3/matmul_variants.rs"] mod matmul_variants;
 #[path="qwen3/model.rs"] mod model;
 #[path="qwen3/tensor.rs"] mod tensor;

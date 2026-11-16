@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! One Qwen transformer forward order. Original native and paged entry ABIs
-//! lower these Ops using the selected Image's kernel table and live operands.
+//! One Qwen transformer forward order. Original native entry ABIs lower these
+//! Ops using the selected Image's kernel table and live operands.
 //! This module neither records addresses nor owns device work or state.
 use super::native::{Error, Result};
 

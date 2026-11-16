@@ -1,7 +1,7 @@
 # Qwen3 model builders
 
 The adapter binds the admitted Native Image's tensor geometry and original
-Programs. One `forward::compose` transformer Op order drives native and paged
+Programs. One `forward::compose` transformer Op order drives both Image-sized native
 kernel lowerings. Original matrix candidates are selected by Op and shape;
 original entries, parameter ABIs and reduction recipes are retained.
 
