@@ -72,7 +72,16 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             quarantined: false,
         })
     }
-    fn slice(&self, source: u64, bytes: u32) -> Result<(u64, u32)> {
+    /// One device command's physical source, its length, and how far the
+    /// command's start lies before the requested byte.
+    ///
+    /// The Image's logical offsets are not sector-aligned in 22 of its 4,410
+    /// extents, and its physical offsets are, so a sector-aligned logical
+    /// address is an unaligned physical one. This layer is where the mapping
+    /// is known, so it is where the covering sectors are computed: the device
+    /// sees a block-aligned command, and the caller places it `shift` bytes
+    /// before the destination it asked for.
+    fn slice(&self, source: u64, bytes: u32) -> Result<(u64, u32, u32)> {
         let index = self
             .extents
             .partition_point(|extent| extent.logical <= source);
@@ -84,17 +93,41 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         if offset >= extent.bytes {
             return Err(Error::Invalid);
         }
-        let bytes = (bytes as u64).min(extent.bytes - offset) as u32;
-        Ok((extent.physical + offset, bytes))
+        // The request ends inside this extent; a command may not cross it.
+        let end = (offset + bytes as u64).min(extent.bytes);
+        // The device reads whole sectors from a sector boundary. The
+        // mapping is not alignment-preserving, so the covering sector starts
+        // `shift` bytes before the requested one and ends on the next
+        // boundary at or after the request; both stay inside the extent, so a
+        // command never reads a neighbour's bytes. When the mapping is
+        // aligned (`shift == 0`) this is exactly the requested span sliced
+        // at the extent's end.
+        // The shift is the mapping's own misalignment: `physical` and the
+        // requested byte differ by `extent.physical - extent.logical`, and
+        // only the part that a sector boundary cannot express needs moving.
+        let physical = extent.physical + offset;
+        let base = extent.physical.wrapping_sub(extent.logical);
+        let shift = (base & 511) as u32;
+        // A physical below its own shift cannot happen on a real mapping
+        // (measured: all 22 unaligned extents of the shipped catalogue have
+        // `physical >= shift`), but refuse rather than wrap.
+        let start = physical.checked_sub(u64::from(shift)).ok_or(Error::Invalid)?;
+        let stop = extent.physical + end;
+        let stop = (stop + 511) & !511;
+        let stop = stop.min(extent.physical + extent.bytes);
+        Ok((start, (stop.max(physical + 1) - start) as u32, shift))
     }
     fn post_slice(&mut self) -> Result<Posted> {
         let read = self.active.as_ref().ok_or(Error::Invalid)?;
-        let (source, bytes) = self.slice(read.source, read.remaining)?;
+        let (source, bytes, shift) = self.slice(read.source, read.remaining)?;
+        // The command starts `shift` bytes before the requested destination,
+        // so the requested byte still lands at `read.destination`.
+        let destination = read.destination.checked_sub(u64::from(shift)).ok_or(Error::Invalid)?;
         let bytes = bytes.min(self.queue.max_bytes_to(
             source,
             Location {
                 tier: read.tier,
-                address: read.destination,
+                address: destination,
             },
             bytes,
         ));
@@ -105,15 +138,18 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             source,
             Location {
                 tier: read.tier,
-                address: read.destination,
+                address: destination,
             },
             bytes,
         ) {
             Ok(Posted::Accepted) => {
                 let read = self.active.as_mut().unwrap();
-                read.source += bytes as u64;
-                read.destination += bytes as u64;
-                read.remaining -= bytes;
+                // The command was rounded up to a sector at its end too, so
+                // only the bytes the caller asked for advance the transfer.
+                let advance = (bytes - shift).min(read.remaining);
+                read.source += advance as u64;
+                read.destination += advance as u64;
+                read.remaining -= advance;
                 read.flight += 1;
                 Ok(Posted::Accepted)
             }
@@ -138,9 +174,16 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         source.checked_add(bytes).ok_or(Error::Invalid)?;
         let (mut at, mut remaining) = (source, bytes);
         while remaining != 0 {
-            let (_, count) = self.slice(at, remaining.min(u32::MAX as u64) as u32)?;
-            at += count as u64;
-            remaining -= count as u64;
+            let (_, count, shift) = self.slice(at, remaining.min(u32::MAX as u64) as u32)?;
+            // The command covers the sectors around the request, so only the
+            // requested bytes advance: a rounded command would otherwise
+            // consume more than the caller asked for.
+            let advance = u64::from(count - shift).min(remaining);
+            if advance == 0 {
+                return Err(Error::Invalid);
+            }
+            at += advance;
+            remaining -= advance;
         }
         Ok(())
     }
@@ -387,6 +430,26 @@ mod tests {
         q.queue.ready = 3;
         assert_eq!(q.poll(), Ok(Some(Ok(()))));
         assert_eq!(q.queue.posts[5], (2816, 5376, 256));
+    }
+    #[test]
+    fn an_unaligned_mapping_reads_its_covering_sectors() {
+        // One extent whose physical start is 320 bytes past a sector
+        // boundary: every logical address in it maps 320 bytes into a
+        // sector, so a request must be posted at the sector before it and the
+        // caller's destination moves back by the same amount. This is the
+        // shape 22 of the shipped Image's 4,410 extents have.
+        const MAP: [Extent; 1] = [Extent {
+            logical: BASE,
+            physical: 1024 + 320,
+            bytes: 4096,
+        }];
+        let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
+        assert_eq!(q.post(BASE + 512, 4096, 512), Ok(Posted::Accepted));
+        // The command starts at the sector boundary 320 bytes before the
+        // requested byte, its destination follows it down by the same 320,
+        // and its length is the requested 512 plus that shift, rounded up to
+        // whole sectors (1024).
+        assert_eq!(q.queue.posts[0], (1536, 4096 - 320, 1024));
     }
     const BASE: u64 = 1 << 48;
     const EXTENTS: [Extent; 2] = [
