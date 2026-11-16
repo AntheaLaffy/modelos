@@ -755,6 +755,23 @@ impl GraphBody {
     pub fn program_arena(&self) -> Result<(ObjectId, u64)> {
         self.arena(PROGRAM)
     }
+    /// The model this body's Image was admitted for, which is what names the
+    /// kernels inside each bank.
+    pub fn model(&self) -> &'static dyn crate::model::Model<'static> {
+        self.model
+    }
+    /// The Image's own directory.
+    pub fn directory(&self) -> crate::image::Directory<'static> {
+        self.directory
+    }
+    /// One program bank's loaded CUBIN: the arena alias's own bytes at the
+    /// plan destination, which is what a registry binds.
+    pub fn program_bank(&self, index: u32) -> Result<LoadedBank> {
+        if index >= self.directory.program_banks() {
+            return Err(Error::Invalid);
+        }
+        self.bank(index as usize)
+    }
     /// How many program banks the Image's directory names.
     pub fn banks(&self) -> u32 {
         self.directory.program_banks()
@@ -984,33 +1001,33 @@ pub struct GraphRegistry<'a> {
     pub entries: usize,
     pub functions: usize,
 }
-impl GraphRegistry<'static> {
+impl<'a> GraphRegistry<'a> {
     /// Bind one `Entry` per kernel the model names, over the banks this body
     /// loaded.
     ///
     /// A native Image's directory names a `Program` per module, so its
     /// entry list is the Image's. A graph Image's directory names only
-    /// banks: the model's own prompt names which kernel lives in which bank,
+    /// banks: the model's own prompt knows which kernel lives in which bank,
     /// and `kernel_bindings` carries those pairs across the trait. Each
-    /// binding's `Program` is the bank's CUBIN at the symbol's own offset,
-    /// so an `Entry` still binds an exact module and an exact symbol.
+    /// binding's module is the bank's own CUBIN and its entry is the
+    /// symbol's own offset inside it, so an `Entry` still binds an exact
+    /// module and an exact symbol.
     ///
     /// # Safety
-    /// Every bank is loaded and fenced (this body drained), `mappings` are
-    /// the fenced mappings of each bank at its alias VA, `templates` is
-    /// exclusive super-aligned RAM that holds the entry array and each
-    /// entry's constant bank, and the windows outlive the registry.
+    /// Every bank is loaded and fenced (this body drained), `cubins` are
+    /// those loaded bank bytes, `mappings` are the fenced mappings of each
+    /// bank at its alias VA, `templates` is exclusive super-aligned RAM that
+    /// holds the entry array and each entry's constant bank, and `windows`
+    /// outlives the registry.
     pub unsafe fn bind(
-        directory: crate::image::Directory<'static>,
-        payload: crate::image::ProgramPayload<'static>,
-        banks: &[(&'static [u8], u64)],
+        cubins: &[&'static [u8]],
         bindings: &[crate::image::KernelBinding<'static>],
         mappings: &'static [&'static crate::gpu::page_tables::Mapping],
-        templates: &'static mut [u8],
         windows: &crate::gpu::entry::DriverWindows,
+        templates: &'static mut [u8],
     ) -> Result<Self> {
         use crate::image::modules::Entry;
-        if bindings.is_empty() || mappings.len() < banks.len() {
+        if bindings.is_empty() || mappings.len() < cubins.len() {
             return Err(Error::Invalid);
         }
         let count = bindings.len();
@@ -1024,12 +1041,12 @@ impl GraphRegistry<'static> {
         let entries: *mut Entry<'static> = templates.as_mut_ptr().cast();
         let mut offset = head;
         for (slot, binding) in bindings.iter().enumerate() {
-            let (cubin, bank_bytes) = banks.get(binding.bank as usize).ok_or(Error::Invalid)?;
-            let code = mappings[binding.bank as usize];
-            let cubin = crate::gpu::Cubin::parse(cubin).map_err(|_| Error::Invalid)?;
+            let blob = *cubins.get(binding.bank as usize).ok_or(Error::Invalid)?;
+            let code = *mappings.get(binding.bank as usize).ok_or(Error::Invalid)?;
+            let cubin = crate::gpu::Cubin::parse(blob).map_err(|_| Error::Invalid)?;
             let name = core::str::from_utf8(binding.symbol).map_err(|_| Error::Invalid)?;
             let image_bytes = cubin.image_bytes().map_err(|_| Error::Invalid)? as u64;
-            if image_bytes > *bank_bytes || image_bytes > code.bytes() {
+            if image_bytes > blob.len() as u64 || image_bytes > code.bytes() {
                 return Err(Error::Capacity);
             }
             let template_bytes =
@@ -1042,6 +1059,16 @@ impl GraphRegistry<'static> {
             }
             offset = end;
             let cpu = core::slice::from_raw_parts_mut(templates.as_mut_ptr().add(start), template_bytes);
+            // The payload is this bank's own loaded CUBIN, so the entry's
+            // module and symbol are the symbol's, not a substitute.
+            let payload = crate::image::ProgramPayload::new(
+                FileRange {
+                    offset: 0,
+                    bytes: image_bytes,
+                },
+                &blob[..image_bytes as usize],
+            )
+            .map_err(|_| Error::Invalid)?;
             let source = crate::image::Program {
                 role: binding.symbol,
                 entry: binding.symbol,
@@ -1064,10 +1091,11 @@ impl GraphRegistry<'static> {
                 .map_err(|_| Error::Invalid)?,
             );
         }
-        let _ = directory;
         Ok(Self {
             registry: crate::image::modules::Registry {
                 entries: core::slice::from_raw_parts(entries, count),
+                // A bank is a dispatchable CUBIN with a kernel entry, so no
+                // callable-only module is named and the list is empty.
                 functions: &[],
             },
             entries: count,

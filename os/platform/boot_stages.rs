@@ -25,13 +25,22 @@ fn puts(text: &core::ffi::CStr) {
 /// The boot, as one ordered list: each entry is one stage's whole
 /// lifetime, and the order is the C boot log's. `poll` walks it, and a
 /// stage that has finished does nothing, so the list stays one pass.
-const STAGES: [unsafe fn(&mut Owner); 14] = [
+/// The graph Image's bank mappings and driver windows. They must outlive the
+/// registry that borrows them, and the guest has no allocator here, so they
+/// live in this one owner-scoped slot exactly as the boot tables do.
+static mut GRAPH_MAPPED: [Option<crate::gpu::device::space::Mapped>; 32] =
+    [const { None }; 32];
+static mut GRAPH_WINDOWS: [Option<crate::gpu::device::space::Reservation>; 2] =
+    [const { None }; 2];
+
+const STAGES: [unsafe fn(&mut Owner); 15] = [
     Owner::disk,
     Owner::payloads,
     Owner::gpu_restore,
     Owner::native_image,
     Owner::native_body,
     Owner::flash_body,
+    Owner::flash_registry,
     Owner::native_upload_start,
     Owner::native_upload,
     Owner::native_code_start,
@@ -114,6 +123,20 @@ pub struct Owner {
         ),
     >>,
     flash_body_done: bool,
+    /// A graph Image's bound registry: one `Entry` per prompt kernel over the
+    /// bank that kernel lives in, plus the RAM that holds the entries and
+    /// their constant banks.
+    flash_registry: Option<core::result::Result<
+        (
+            crate::image::activation::graph_body::GraphRegistry<'static>,
+            crate::platform::objects::RamBuffer,
+            &'static mut [Option<crate::gpu::device::space::Reservation>; 2],
+            usize,
+            usize,
+        ),
+        u32,
+    >>,
+    flash_registry_done: bool,
     native_upload: Option<core::result::Result<
         crate::image::activation::upload::Upload<'static>,
         (crate::engine::objects::Error, Option<crate::image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
@@ -167,6 +190,8 @@ impl Owner {
             flash_body: None,
             native_body_done: false,
             flash_body_done: false,
+            flash_registry: None,
+            flash_registry_done: false,
             native_upload: None,
             native_upload_started: false,
             native_upload_done: false,
@@ -216,6 +241,7 @@ impl Owner {
             self.native_image_done,
             self.native_body_done,
             self.flash_body_done,
+            self.flash_registry_done,
             self.native_upload_started,
             self.native_upload_done,
             self.native_code_started,
@@ -679,6 +705,256 @@ impl Owner {
                 None => {}
             }
     }
+    }
+
+    /// Bind the graph Image's registry once its body drained.
+    ///
+    /// A graph Image's directory names only banks; the model's own prompt
+    /// names which kernel lives in which, so the model fills the binding
+    /// list. Each bank is mapped at the alias VA the Image was built for
+    /// (`reserve_at`, not whichever range the broker would hand out), and the
+    /// entry array plus constant banks live in one RAM buffer, so there is no
+    /// second allocator. Then the model validates the registry it will run.
+    unsafe fn flash_registry(&mut self) {
+        if self.flash_registry_done {
+            return;
+        }
+        let Some(Ok(body)) = self.flash_body.as_ref() else {
+            return;
+        };
+        if !self.flash_body_done {
+            return;
+        }
+        let Some(space) = self.gpu_space.as_mut().and_then(|s| s.as_mut().ok()) else {
+            self.flash_registry_done = true;
+            self.flash_registry = Some(Err(0));
+            puts(c"ROLE_FLASH_REGISTRY_ERROR code=1; owners_retained\n");
+            return;
+        };
+        let model = body.model();
+        // The model's own list; 256 is above every Image's kernel count and
+        // is a fixed array because the guest has no allocator here.
+        let mut bindings = [crate::image::KernelBinding {
+            bank: 0,
+            symbol: &[],
+        }; 256];
+        let count = match model.kernel_bindings(&mut bindings) {
+            Ok(count) => count,
+            Err(code) => {
+                self.flash_registry_done = true;
+                self.flash_registry = Some(Err(code as u32));
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
+                envelope::role_hex(code as u64);
+                puts(c" site=1; owners_retained\n");
+                return;
+            }
+        };
+        let bindings = &bindings[..count];
+        // Bank geometry: the arena's extent and each bank's alias VA.
+        let banks = body.banks();
+        let first = body.bank_alias(0).unwrap_or(0);
+        let last = body.bank_alias(banks.saturating_sub(1)).unwrap_or(0);
+        let bank_bytes = match body.program_bank(0) {
+            Ok(bank) => bank.bytes.len() as u64,
+            Err(code) => {
+                self.flash_registry_done = true;
+                self.flash_registry = Some(Err(code as u32));
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
+                envelope::role_hex(code as u64);
+                puts(c" site=2; owners_retained\n");
+                return;
+            }
+        };
+        if first == 0 || last <= first || bank_bytes == 0 {
+            self.flash_registry_done = true;
+            self.flash_registry = Some(Err(3));
+            self.boot.fail(envelope::role_now_ns());
+            puts(c"ROLE_FLASH_REGISTRY_ERROR code=3; owners_retained\n");
+            return;
+        }
+        let program = match body.program_arena() {
+            Ok(pair) => pair,
+            Err(code) => {
+                self.flash_registry_done = true;
+                self.flash_registry = Some(Err(code as u32));
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
+                envelope::role_hex(code as u64);
+                puts(c" site=4; owners_retained\n");
+                return;
+            }
+        };
+        // The bank's CUBIN bytes, and one `Program` per binding pointing at
+        // the symbol inside it. The payload is the bank CUBIN itself.
+        let mut cubins = [(&[][..], 0u64); 32];
+        for index in 0..banks.min(32) {
+            match body.program_bank(index) {
+                Ok(bank) => cubins[index as usize] = (bank.bytes, bank.bytes.len() as u64),
+                Err(code) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(code as u32));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
+                    envelope::role_hex(code as u64);
+                    puts(c" site=5; owners_retained\n");
+                    return;
+                }
+            }
+        }
+        let cubins = &cubins[..banks.min(32) as usize];
+        // One mapping per bank, at the Image's own alias VA.
+        let mapped = &mut *core::ptr::addr_of_mut!(GRAPH_MAPPED);
+        let windows = &mut *core::ptr::addr_of_mut!(GRAPH_WINDOWS);
+        for window in windows.iter_mut() {
+            match space.reserve(1 << 32, 1 << 32) {
+                Ok(r) => *window = Some(r),
+                Err(_) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(6));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=6; owners_retained\n");
+                    return;
+                }
+            }
+        }
+        let driver = crate::gpu::entry::DriverWindows {
+            local: windows[0].as_ref().map(|w| w.range().address).unwrap_or(0),
+            shared: windows[1].as_ref().map(|w| w.range().address).unwrap_or(0),
+        };
+        for index in 0..banks.min(32) {
+            let address = match body.bank_alias(index) {
+                Some(a) => a,
+                None => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(7));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=7; owners_retained\n");
+                    return;
+                }
+            };
+            let bytes = cubins[index as usize].1;
+            let range = crate::memory::Range {
+                address,
+                bytes,
+            };
+            let reservation = match space.reserve_at(range, 4096) {
+                Ok(r) => r,
+                Err(_) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(8));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=8; owners_retained\n");
+                    return;
+                }
+            };
+            match space.map(program.0, reservation) {
+                Ok(pending) => match pending.finish(space) {
+                    Ok(m) => mapped[index as usize] = Some(m),
+                    Err(_) => {
+                        self.flash_registry_done = true;
+                        self.flash_registry = Some(Err(9));
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_FLASH_REGISTRY_ERROR code=9; owners_retained\n");
+                        return;
+                    }
+                },
+                Err(_) => {
+                    self.flash_registry_done = true;
+                    self.flash_registry = Some(Err(10));
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_FLASH_REGISTRY_ERROR code=10; owners_retained\n");
+                    return;
+                }
+            }
+        }
+        let mut codes: [Option<&crate::gpu::page_tables::Mapping>; 32] = [None; 32];
+        for index in 0..banks.min(32) {
+            codes[index as usize] = Some(mapped[index as usize].as_ref().unwrap().mapping());
+        }
+        let mut codes_ref: [&crate::gpu::page_tables::Mapping; 32] = [codes[0].unwrap(); 32];
+        for index in 0..banks.min(32) as usize {
+            codes_ref[index] = codes[index].unwrap();
+        }
+        let codes: &'static [&'static crate::gpu::page_tables::Mapping] =
+            core::slice::from_raw_parts(codes_ref.as_ptr(), banks.min(32) as usize);
+        // Template RAM: the entry array plus one constant bank per entry.
+        let mut needed = 16usize * count.max(1) + 16;
+        for binding in bindings {
+            let (cubin, _) = cubins
+                .get(binding.bank as usize)
+                .copied()
+                .ok_or(crate::Error::Invalid)
+                .unwrap_or((&[], 0));
+            if let Ok(cubin) = crate::gpu::Cubin::parse(cubin) {
+                if let Ok(name) = core::str::from_utf8(binding.symbol) {
+                    if let Ok(req) = crate::gpu::entry::requirements(cubin, name) {
+                        needed += (req.constant0_bytes as usize + 255) & !255;
+                    }
+                }
+            }
+        }
+        let ram = match crate::platform::objects::RamBuffer::allocate(
+            4,
+            ((needed + 4095) & !4095) as u64,
+            4096,
+        ) {
+            Ok(ram) => ram,
+            Err(_) => {
+                self.flash_registry_done = true;
+                self.flash_registry = Some(Err(11));
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_REGISTRY_ERROR code=11; owners_retained\n");
+                return;
+            }
+        };
+        let templates = core::slice::from_raw_parts_mut(ram.pointer(), ram.physical().bytes as usize);
+        let mut blobs: [&'static [u8]; 32] = [cubins[0].0; 32];
+        for index in 0..banks.min(32) as usize {
+            blobs[index] = cubins[index].0;
+        }
+        let blobs: &'static [&'static [u8]] =
+            core::slice::from_raw_parts(blobs.as_ptr(), banks.min(32) as usize);
+        let bound: &'static [crate::image::KernelBinding<'static>] =
+            core::slice::from_raw_parts(bindings.as_ptr(), count);
+        let registry = match crate::image::activation::graph_body::GraphRegistry::bind(
+            blobs,
+            bound,
+            codes,
+            &driver,
+            templates,
+        ) {
+            Ok(r) => r,
+            Err(code) => {
+                self.flash_registry_done = true;
+                self.flash_registry = Some(Err(code as u32));
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_REGISTRY_ERROR code=");
+                envelope::role_hex(code as u64);
+                puts(c" site=12; owners_retained\n");
+                return;
+            }
+        };
+        let validated = model.validate_registry(registry.registry).is_ok();
+        let layout = model.execution_layout(registry.registry).is_ok();
+        puts(c"ROLE_FLASH_REGISTRY bound entries=");
+        envelope::role_hex(registry.entries as u64);
+        puts(c" banks=");
+        envelope::role_hex(banks as u64);
+        puts(c" validated=");
+        envelope::role_hex(validated as u64);
+        puts(c" layout=");
+        envelope::role_hex(layout as u64);
+        puts(c" templates_bytes=");
+        envelope::role_hex(ram.physical().bytes);
+        puts(c" bank_first=");
+        envelope::role_hex(first);
+        puts(c" bank_last=");
+        envelope::role_hex(last);
+        puts(c"; activation_pending\n");
+        self.flash_registry_done = true;
+        self.flash_registry = Some(Ok((registry, ram, windows, count, banks as usize)));
     }
 
     /// A graph Image's own banks, through the same reader and Step.
@@ -1166,12 +1442,12 @@ mod progress_tests {
         // The driver spins exactly when this number is unchanged, so each
         // stage flag must reach its own bit. A stage added without one
         // would spin a boot that is still moving.
-        assert_eq!(positions(&[false; 13]), 0);
-        let mut flags = [false; 14];
+        assert_eq!(positions(&[false; 14]), 0);
+        let mut flags = [false; 15];
         flags[0] = true;
         assert_eq!(positions(&flags), 1, "the disk stage's own bit");
-        flags[13] = true;
-        assert_eq!(positions(&flags), 1 | (1 << 13), "and acceptance's");
+        flags[14] = true;
+        assert_eq!(positions(&flags), 1 | (1 << 14), "and acceptance's");
         assert_ne!(positions(&flags), 1);
         // One bit per stage and one stage per bit: a stage added to the
         // list without a flag (or the reverse) would make the driver's
@@ -1185,7 +1461,7 @@ mod progress_tests {
         // serving pass is the only thing that can move, so a served
         // connection must not read as "nothing happened": the driver
         // would stop polling and no boot stage would ever advance again.
-        let settled = positions(&[true; 13]);
+        let settled = positions(&[true; 14]);
         assert!(moved(true, settled, settled), "serving is movement");
         assert!(!moved(false, settled, settled), "nothing at all is not");
     }
