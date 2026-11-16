@@ -309,3 +309,35 @@ role check, with the same DWARF/release flags, passes in 2.91 seconds. This is
 compilation only, with no new CPU cases, guest, output or top-two observation.
 The raw failed build log and runtime receipt remain in the lane directory;
 all guest/inference counts remain those of the preceding successful cycle.
+
+
+`8b-logits-step11-r2` completes the original 8B case5 request on clean
+`9e317766`, with DWARF in the sole canonical kernel and unchanged release
+optimization. All 128 output tokens complete; agreement is 20/128, prefix 11,
+and the first divergence is output index 11 (reference 66051, actual 74300).
+The comparison is a measurement, not the job outcome.
+
+At that exact index, a debugger reads the original head and cast operands
+after original Step 12 retires. The preceding history matches the reference.
+Our largest two float logits are token 74300 at 16.625 and token 66051 at
+16.5: gap 0.125, so our result is not a tie. The original sampler returns
+74300. The reference's corresponding two log probabilities tie at
+-2.2986114 (gap 0.0), and its same-chunk self-control agrees 117/128.
+The retained original PyTorch ArgMax comparator selects the lower token ID
+on equal values; no sampler change is supported by this observation.
+
+The read uses the actual retained workspace Object (namespace 1, slot 261,
+generation 1), its fenced Mapping and page tables, and the existing PRAMIN
+aperture. The selector is restored and the debugger detaches successfully.
+Raw BF16 head, float logits, page words and debugger output remain under
+`/workspaces/modelos/jobs/8b-logits-step11-r2/logits-observation/`. No runtime
+export, injected math, replacement sampler, model/reference change or
+performance measurement was added.
+
+This adds one guest start, one boot-control HTTP200, one completion whole-job
+pass and one completed nonexact 8B inference. Totals are 35 starts,
+31 boot-control HTTP200s, 16 completion whole-job passes (14 historical raw
+fields), eight exact 0.6B executions over two cases and three completed
+nonexact 8B requests. RSS watchdog peak is 34,546,155,520 bytes at the
+unchanged 36,507,222,016-byte main and 8,589,934,592-byte host budgets;
+`kernel_memory_limit` is false. No new CPU test is counted from this receipt.
