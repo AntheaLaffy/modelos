@@ -350,7 +350,6 @@ pub unsafe fn poll(now: u64) -> i32 {
             break;
         }
     }
-    unsafe { device::flush() };
     for i in 0..s.handles.len() {
         let Some(h) = s.handles[i] else {
             continue;

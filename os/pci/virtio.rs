@@ -197,6 +197,19 @@ impl Queue {
         }
         Ok(())
     }
+    /// Publish the available index the device reads. `submit` publishes on
+    /// every call, so this is for a caller that writes the avail ring itself.
+    ///
+    /// # Safety
+    /// The queue is live and the descriptors it names are already written.
+    pub unsafe fn publish(&mut self) {
+        core::arch::asm!("mfence", options(nostack));
+        core::ptr::write_unaligned(self.avail.add(2).cast::<u16>(), self.avail_at);
+    }
+    /// The available-ring cursor this queue has published to.
+    pub fn avail_index(&self) -> u16 {
+        self.avail_at
+    }
     /// The used ring's first byte, for a caller that plays the device. The
     /// owner reads completions through `used` and `completion`.
     pub fn used_ring(&self) -> *mut u8 {
@@ -223,9 +236,30 @@ impl Queue {
             core::ptr::read_volatile(entry.add(4).cast::<u32>()),
         )
     }
-    /// How many completions the device has published since `seen`.
-    pub fn fresh(&self, seen: u16) -> u16 {
-        self.used_index().wrapping_sub(seen)
+    /// How many completions the device has published that the owner has not
+    /// consumed yet.
+    ///
+    /// # Safety
+    /// The queue is live; the device writes only the used index.
+    pub unsafe fn fresh(&self) -> u16 {
+        self.used().wrapping_sub(self.seen)
+    }
+    /// The next completion, and advance this queue's own cursor past it. The
+    /// owner is one core, so one cursor per queue is the whole of the
+    /// bookkeeping; a second copy is a second opinion about what the device
+    /// has returned.
+    ///
+    /// # Safety
+    /// `fresh()` is nonzero.
+    pub unsafe fn consume(&mut self) -> (u32, u32) {
+        let completion = self.completion(self.seen);
+        self.seen = self.seen.wrapping_add(1);
+        completion
+    }
+    /// The used index the device has published, for a caller that drives the
+    /// device itself in a test.
+    pub fn used_at(&self) -> u16 {
+        self.used_index()
     }
     fn used_index(&self) -> u16 {
         // Safety: the queue is live; the device writes only this halfword.
