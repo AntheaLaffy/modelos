@@ -179,11 +179,25 @@ impl GraphBody {
                 self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
             }
             let class = class(load.bank);
-            // A disk read's transfer is rounded out to a sector, so the
-            // arena must hold the aligned span, not only the logical bytes.
+            // A disk read's transfer is the span plus its leading offset
+            // rounded out to a sector, so the arena must hold exactly what
+            // the plan below is going to admit — computed the same way here,
+            // or `copy_range`'s destination bound refuses the last span.
+            let leading = match load.source {
+                GraphSource::Disk { range, .. } | GraphSource::LogicalDisk { range, .. } => {
+                    (range.offset & 511) as u64
+                }
+                GraphSource::Zero => 0,
+            };
+            let transfer = load
+                .bytes
+                .checked_add(leading)
+                .and_then(|n| n.checked_add(511))
+                .map(|n| n & !511)
+                .ok_or(Error::Capacity)?;
             let end = load
                 .destination_offset
-                .checked_add(load.bytes.checked_add(511).ok_or(Error::Capacity)? & !511)
+                .checked_add(transfer)
                 .ok_or(Error::Capacity)?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(end);
             self.arenas[class].loads += 1;
@@ -201,11 +215,15 @@ impl GraphBody {
             }
             // Page aligned, as the native body's backing is: the same
             // mappings serve a GPU later, and a 4K leaf is the minimum.
+            // The extent is what the object must be, and `Move` checks the
+            // transfer against the OBJECT's bytes, so the rounding must be
+            // in the size, not only in the alignment request.
             let bytes = arena
                 .bytes
                 .checked_add(4095)
                 .map(|n| n & !4095)
                 .ok_or(Error::Capacity)?;
+            arena.bytes = bytes;
             arena.buffer = Some(RamBuffer::allocate(4, bytes, 4096).map_err(|_| Error::Capacity)?);
         }
         // One `Read` per load: every one is either posted to a device or
@@ -313,10 +331,30 @@ impl GraphBody {
                 self.site = 12;
                 return Err(Error::Invalid);
             }
+            // Name the bound `copy_range` would refuse, so a boot says which
+            // one rather than one number for four checks.
+            let (source_bytes, target_bytes) = objects::with_memory(|m| {
+                m.get(lease.object())
+                    .and_then(|o| Ok((o.bytes, m.get(target.object())?.bytes)))
+            })
+            .map_err(|_| { self.site = 13; Error::Invalid })?;
+            if first > source_bytes || read.transfer > source_bytes - first {
+                self.site = 14;
+                return Err(Error::Invalid);
+            }
+            if read.destination > target_bytes || read.transfer > target_bytes - read.destination {
+                self.site = 15;
+                return Err(Error::Invalid);
+            }
             let plan = objects::with_memory(|m| {
                 m.copy_range(lease, target.lease()?, first, read.destination, read.transfer)
             })
-            .map_err(|_| { self.site = 11; Error::Invalid })?;
+            .map_err(|e| {
+                // Name the cause: Stale is one of two versions, Invalid is
+                // one of four bounds or an overlap.
+                self.site = 16 + e as u8;
+                Error::Invalid
+            })?;
             read.plan.write(plan);
             read.step = self.next;
             self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
