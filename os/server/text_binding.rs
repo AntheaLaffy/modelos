@@ -304,6 +304,9 @@ mod heap {
     pub(super) unsafe fn usable_size(pointer: *mut u8) -> usize {
         Arena::usable_size(pointer)
     }
+    pub(super) unsafe fn grow_in_place(pointer: *mut u8, bytes: usize) -> bool {
+        (&mut *core::ptr::addr_of_mut!(ARENA)).grow(pointer, bytes)
+    }
     pub(super) struct Heap;
     // Safety: the same serialized owner and retained Object/pin lifetime as
     // the original allocator. AP numerical kernels do not call this std heap.
@@ -393,6 +396,11 @@ pub unsafe extern "C" fn realloc(pointer: *mut u8, bytes: usize) -> *mut u8 {
     if bytes == 0 {
         free(pointer);
         return core::ptr::null_mut();
+    }
+    // Growing in place avoids the copy a growing buffer would otherwise pay
+    // on every growth step, which is what a JSON parser's accumulation does.
+    if heap::grow_in_place(pointer, bytes) {
+        return pointer;
     }
     // The old length is in the block's header, which is what makes a copy
     // here exact rather than a guess.
