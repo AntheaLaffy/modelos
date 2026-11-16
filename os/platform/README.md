@@ -3,7 +3,9 @@
 ## What it does
 
 CPU boot glue, firmware discovery, processor startup, serial output, clock,
-RAM-object access, TLS and the shared CPU MMIO service. Device implementations
+RAM-object access, TLS and the shared CPU MMIO service. `boot_stages` is the
+boot itself: one ordered list of stages the owner loop polls, each owning one
+owner (the disk, the System over it, the Image on it) for its whole life. Device implementations
 live in `os/disk`, `os/gpu`, `os/nic` and `os/pci`; no device compatibility entry
 remains in this module.
 

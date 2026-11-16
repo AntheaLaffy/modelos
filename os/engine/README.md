@@ -10,10 +10,12 @@ Missing or overflowed owners forbid dispatch. Counters report accepted
 submissions; a refusal returns its error without a guessed-shape retry.
 Fenced publications remain available even if a later post refuses.
 
-`boot_stages::Owner` is the boot, as the same kind of pass: one ordered list
-of stages (`STAGES`), each owning one owner for its whole life, then one
-serving turn. `poll` returns whether the pass moved anything, and
-`entry::owner_loop` spins on that answer and nothing else.
+The boot is the same kind of pass, but it is not the engine's: its stages
+name the disk, the System over it and the Image on it, and never an engine
+type. They live in `platform::boot_stages`. `Owner::poll` walks one ordered
+list (`STAGES`), each stage owning one owner for its whole life, and returns
+whether the pass moved anything; `platform::entry::owner_loop` runs one
+serving turn beside it and spins on both answers and nothing else.
 
 ## Public interface
 

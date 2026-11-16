@@ -5,8 +5,6 @@ pub mod owner_loop;
 pub mod objects;
 pub mod step;
 pub mod training;
-#[cfg(feature = "kernel")]
-pub mod boot_stages;
 pub mod prompt;
 pub mod worker;
 pub mod cpu;

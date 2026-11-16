@@ -51,7 +51,11 @@ pub fn moved(serving: bool, before: u32, after: u32) -> bool {
 /// Every stage's position, as one number: one bit per flag, in stage
 /// order. A pass that leaves it unchanged moved nothing, so the driver
 /// spins instead of re-polling devices that are idle.
-fn positions(flags: [bool; 13]) -> u32 {
+///
+/// `flags` is exactly the list `Owner::progress` supplies, and
+/// `each_stage_owns_its_own_bit` holds it to `STAGES.len()`, so a stage
+/// added without a flag cannot make the driver's answer lie.
+fn positions(flags: &[bool]) -> u32 {
     flags
         .iter()
         .enumerate()
@@ -204,7 +208,7 @@ impl Owner {
             self.native_resources_done,
             self.native_acceptance_started,
             self.native_acceptance_done,
-        ])
+        ].as_slice())
     }
 
     /// Poll the disk; open the System over it once it is ready.
@@ -942,13 +946,13 @@ mod progress_tests {
         // The driver spins exactly when this number is unchanged, so each
         // stage flag must reach its own bit. A stage added without one
         // would spin a boot that is still moving.
-        assert_eq!(positions([false; 13]), 0);
+        assert_eq!(positions(&[false; 13]), 0);
         let mut flags = [false; 13];
         flags[0] = true;
-        assert_eq!(positions(flags), 1, "the disk stage's own bit");
+        assert_eq!(positions(&flags), 1, "the disk stage's own bit");
         flags[12] = true;
-        assert_eq!(positions(flags), 1 | (1 << 12), "and acceptance's");
-        assert_ne!(positions(flags), 1);
+        assert_eq!(positions(&flags), 1 | (1 << 12), "and acceptance's");
+        assert_ne!(positions(&flags), 1);
         // One bit per stage and one stage per bit: a stage added to the
         // list without a flag (or the reverse) would make the driver's
         // "nothing moved" answer lie.
@@ -961,7 +965,7 @@ mod progress_tests {
         // serving pass is the only thing that can move, so a served
         // connection must not read as "nothing happened": the driver
         // would stop polling and no boot stage would ever advance again.
-        let settled = positions([true; 13]);
+        let settled = positions(&[true; 13]);
         assert!(moved(true, settled, settled), "serving is movement");
         assert!(!moved(false, settled, settled), "nothing at all is not");
     }

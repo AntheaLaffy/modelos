@@ -174,7 +174,7 @@ mod kernel_entry {
         }
     }
 
-    use crate::engine::boot_stages::Owner;
+    use crate::platform::boot_stages::Owner;
 
     /// The fault path. A hold on a static keeps two cores from interleaving
     /// the print when both fault at once; the halt is the same either way.
