@@ -7,7 +7,8 @@ use std::cell::UnsafeCell;
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/model_modules.rs"] mod model_modules;
 #[path="support/model_owner.rs"] mod model_owner;
-fn drive(rows:u32,cancel:bool) {
+fn drive(rows:u32,cancel:bool) {drive_project(rows,cancel,false)}
+fn drive_project(rows:u32,cancel:bool,project:bool) {
     let path=std::env::var("MODELOS_QWEN35_IMAGE").expect("sole native Image");
     let (h,d,data)=support::current(&path);let directory=h.bind(&d).unwrap();let facts=directory.metadata();
     let mut owner=support::Owner::new();let weights=owner.map(0x100000000,h.weights().bytes);let rotary=owner.map(0x1000000000,h.rotary().bytes);
@@ -82,6 +83,30 @@ fn drive(rows:u32,cancel:bool) {
         assert_eq!(gpu.poll_batch(&mut out),Ok(true));assert!(gpu.current_program().is_none());
         assert!(out.iter().all(|&v|v==if position==0{0}else{17}));
         for w in &work {let v=gpu.request_version(*w).unwrap();assert_eq!(v.position,position as u64+1);assert_eq!(v.history[1],if position==0{101}else if position==1{201}else{17});}
+        if project && position<2 {
+            use modelos_core::{model::StateCopy,memory::state::Region};
+            let saved=gpu.request_checkpoint_layout(work[0],StateCopy::Save).unwrap().unwrap();
+            assert_eq!(saved.version,gpu.request_version(work[0]).unwrap());assert_eq!(saved.frozen,saved.version);
+            assert_eq!((saved.schema_bytes,saved.space.region_capacity),(336,128));
+            let mut schema=vec![0xa5;saved.schema_bytes];let sentinel=Region{address:77,..Default::default()};let mut regions=vec![sentinel;128];
+            if position!=0 {
+                assert_eq!(gpu.request_checkpoint_layout(work[0],StateCopy::SavePrefix(position)).unwrap(),None);
+                assert_eq!(gpu.encode_request_checkpoint(work[0],StateCopy::SavePrefix(position),&mut schema,&mut regions),Err(Error::State));
+                assert!(schema.iter().all(|&b|b==0xa5));assert!(regions.iter().all(|&r|r==sentinel));
+            }
+            assert_eq!(gpu.encode_request_checkpoint(work[0],StateCopy::Save,&mut schema,&mut regions),Ok(saved));
+            assert_eq!(gpu.request_checkpoint_layout(work[0],StateCopy::SavePrefix(position+1)).unwrap(),Some(saved));
+            let mut roles=[0;4];let mut bytes=0;for r in &regions {assert_eq!(r.offset,bytes);bytes+=r.bytes;roles[r.role as usize]+=1;}
+            assert_eq!(bytes,saved.space.payload_bytes);assert_eq!(roles,[48,48,16,16]);
+            let target=Work{handle:Handle{slot:rows,generation:position+1},request:99+position,position:0,count:2,token:0};
+            gpu.reserve(target,&[101,201],2).unwrap();let target_version=gpu.request_version(target).unwrap();
+            let restore=gpu.request_checkpoint_layout(target,StateCopy::Restore(saved.version)).unwrap().unwrap();
+            let mut target_schema=vec![0;saved.schema_bytes];let mut target_regions=vec![Region::default();128];
+            assert_eq!(gpu.encode_request_checkpoint(target,StateCopy::Restore(saved.version),&mut target_schema,&mut target_regions),Ok(restore));
+            assert_eq!(schema,target_schema);assert_eq!(saved.space,restore.space);assert_ne!(regions[0].address,target_regions[0].address);
+            assert_eq!(gpu.request_version(target).unwrap(),target_version);gpu.release(target).unwrap();
+            println!("bound hybrid codec: consumed={} regions=128 payload={} source/target schema agree; projections only, NO copy/restore/Version publication",saved.version.position,bytes);
+        }
         println!("rows={rows} consumed_position={position} kernels={} commits={rows} SAME Engine/RuntimeSlot/Memory/Step, EMULATED math/MMU/activation/tail",info.kernels);
     }
     for w in &work {gpu.release(*w).unwrap();}
@@ -105,4 +130,10 @@ fn native_runtime_retains_failed_in_place_gdn_state_for_recovery() {
 #[ignore="set MODELOS_QWEN35_IMAGE; live Work/pins only, original padded entries, EMULATED math"]
 fn partial_runtime_batches_keep_only_live_work_and_commit_records() {
     std::thread::Builder::new().stack_size(16<<20).spawn(||{drive(2,false);drive(15,false)}).unwrap().join().unwrap();
+}
+
+#[test]
+#[ignore="set MODELOS_QWEN35_IMAGE; actual bound codec/Memory, EMULATED math/activation/tail"]
+fn bound_runtime_projects_current_hybrid_state_and_fresh_restore_targets() {
+    std::thread::Builder::new().stack_size(16<<20).spawn(||drive_project(1,false,true)).unwrap().join().unwrap();
 }

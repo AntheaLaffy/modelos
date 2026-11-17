@@ -866,3 +866,40 @@ the fixed GDN prefix. Owner-selected smaller-capacity queries still work.
 This avoids relying on growth of an initially single-context pool for the
 long B16 scene. No actual allocation, GPU initialization or inference result
 is established by the geometry query.
+
+The complete partial-batch runtime case passes (`qwen35-partial-runtime-r1`,
+22.54 s after 0.01 s compilation). Two and fifteen live requests each consume
+two known prompt tokens and one decode token through the existing Engine,
+RuntimeSlot, Memory and Step. Hidden/sample kernel counts are 1,026/1,030,
+with only two/fifteen Commit records. Original modules/schema work is real
+CPU work; data, aliases, activation, math and final GPU releases are emulated.
+
+The hybrid checkpoint port now projects its current GDN row plus committed
+FP8 KV through the existing Snapshot/CopyPlan interface. Its 336-byte opaque
+schema names model geometry and layer kinds without physical addresses,
+Request row numbers or KV capacity. A fresh destination can therefore use
+another row, reservation, Mapping and larger KV pool. Projection and copied
+bytes publish no Version: the existing owner must complete the actual copy
+Step before restoring the canonical consumed-input Version.
+
+GDN's in-place state has no historical row for an earlier append prefix.
+SavePrefix at the current consumed position is supported; older selections
+return no projection through the runtime, and the generic prefix service can
+skip them. This preserves the existing service's one owner. With single-token
+prefill waves, a current interior prompt position can be saved before the
+next token mutates it. No replay or separate source-cache state is invented.
+
+One new projection CPU case passes in 0.37 s after 0.25 s compilation:
+128 regions / 154,042,368 payload bytes at three consumed tokens. It rebinds
+source GDN row 3 to destination row 11, changes the first KV cell and grows
+KV capacity from 32 to 64, while retaining identical schema/payload geometry.
+All four state-role counts are 48/48/16/16. Active writers, wrong history,
+short outputs and older recurrent selections refuse without partial encoding.
+The first test compile used a repeated non-Clone DmaCopy value and failed;
+constructing each record individually fixes the fixture, with its log retained.
+
+The three existing Qwen snapshot cases also pass (0.00 s timer resolution);
+the freestanding check passes in 1.24 s. Full 154 MB payload simulation through Snapshot/CopyPlan and the bound native
+runtime's checkpoint/restore-target port have compiled for a detached run;
+their results are pending. This is metadata and emulated copy evidence,
+without actual RAM/disk transfers, GPU inference, cache hits or performance.

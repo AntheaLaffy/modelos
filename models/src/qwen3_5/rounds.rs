@@ -27,6 +27,7 @@ impl<'a> Rounds<'a> {
         Ok(Self{model,layers,workspace,state,metadata,layout,device})
     }
     pub(crate) fn pool(&self)->&'a Mapping {self.state.mapping()}
+    pub(crate) fn geometry(&self)->state::Layout {self.layout}
     /// # Safety
     /// Same idle-owner and exact reservation retention contract as Port::prepare.
     /// This creates argument bytes only; no writer, Version or fence is created.

@@ -32,3 +32,4 @@ pub mod metadata;
 mod compile;
 pub mod rounds;
 pub mod activation;
+pub mod checkpoint;

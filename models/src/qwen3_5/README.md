@@ -219,8 +219,8 @@ the padding contract below; parallel prefill still needs original-entry support.
 
 GDN state mutates in place. A cancelled/failed accepted Step retains its
 current Program, writer and pins for recovery, and blocks old-Version exposure;
-an append-only KV abort is insufficient. Runtime checkpoint requests report
-no hybrid codec until the full state projection has its own serializer. CPU
+an append-only KV abort is insufficient. Runtime checkpoint requests use
+the current-state hybrid codec described below. CPU
 owner tests exercise prompt/decode Commit and warm cancellation with real
 Memory/MMU metadata and emulated aliases, activation, math and final releases.
 No CPU check grants actual GPU initialization, numerical or timing evidence.
@@ -244,3 +244,21 @@ FlashInfer `quantize_with_block_size` and `cvt_fp16_to_fp4_expert` index scales
 within each row in `nv_internal/tensorrt_llm/kernels/quantization.cuh`.
 The default activation requests all KV tokens declared by the Image for B16;
 it uses the same one Memory owner and fixed GDN prefix.
+
+`checkpoint::Checkpoint` binds the exact current GDN row and contiguous
+Memory-reserved FP8 KV prefix to the common Snapshot/CopyPlan interface. Its
+opaque schema contains model geometry and layer kinds, without physical
+addresses, GDN row numbers or pool capacity. A fresh target can use its own
+row, KV indices and a grown backing. Serialization does not copy data, publish
+a Version or provide a data lease; the existing owner retains all allocations
+and freezes producers through the actual copy Step and restore fence.
+
+The recurrent state supports only its current consumed position. An earlier
+SavePrefix has no corresponding old GDN row and returns no runtime projection;
+the generic prefix service skips it. Current-position SAVE/SAVE_PREFIX and
+fresh-target RESTORE include all convolution, recurrence and full-attention
+KV regions. Known prompt history must match the saved Version, and pending
+writers or stale/short encodings cannot change the caller's output. Current
+single-token prefill waves can expose interior prompt checkpoints before the
+next wave mutates the state. Parallel prefill must preserve that boundary or
+supply original captured state-tracking support.

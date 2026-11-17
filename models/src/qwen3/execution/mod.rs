@@ -786,11 +786,16 @@ impl<'a> Native<'a> {
         self.compiler.automatic.as_ref().ok_or(Error::State)?.checkpoint(reservation,self.compiler.mappings,copy,prompt)
     }
     pub(crate) fn checkpoint_layout(&self,w:Work,copy:modelos_core::model::runtime::StateCopy)->Result<Option<modelos_core::model::runtime::CheckpointLayout>>{
-        if self.compiler.model.hybrid(){return Ok(None);}
+        if self.compiler.model.hybrid(){return Ok(self.hybrid_checkpoint(w,copy)?.map(|v|v.layout()));}
         Ok(Some(self.checkpoint_view(w,copy)?.layout()))
     }
     pub(crate) fn checkpoint(&self,w:Work,copy:modelos_core::model::runtime::StateCopy,schema:&mut[u8],regions:&mut[modelos_core::memory::state::Region])->Result<modelos_core::model::runtime::CheckpointLayout>{
+        if self.compiler.model.hybrid(){return self.hybrid_checkpoint(w,copy)?.ok_or(Error::State)?.encode(schema,regions);}
         self.checkpoint_view(w,copy)?.encode(schema,regions)
+    }
+    fn hybrid_checkpoint(&self,w:Work,copy:modelos_core::model::runtime::StateCopy)->Result<Option<crate::qwen3_5::checkpoint::Checkpoint<'_,'a>>>{
+        if !self.is_idle()||self.compiler.queued.is_some(){return Err(Error::State);}
+        self.compiler.hybrid.as_ref().ok_or(Error::State)?.checkpoint(self.compiler.inputs.reservation(w)?,self.compiler.mappings,copy,self.compiler.inputs.prompt(w)?)
     }
     pub(crate) fn info(&self) -> Option<ProgramInfo> {
         self.current.as_ref().map(|p| ProgramInfo {

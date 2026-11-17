@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MIT
+//! Actual hybrid schema/reservations/MMU and common Snapshot/CopyPlan metadata.
+//! Payload copies, physical aliases, visibility and completions are EMULATED.
+use modelos_core::{gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy},image::NativeHeader,memory::{self,prefix::snapshot::Snapshot,state::{kv::KvPool,Region},Tier},model::StateCopy,resources::{Completion,Handle,Ticket}};
+use modelos_models::{qwen3::native::metadata::KvAssignment,qwen3_5::{image::Schema,state,checkpoint::Checkpoint}};
+use std::collections::BTreeMap;
+#[path="support/gpu_program.rs"]mod support;
+fn input()->(Vec<u8>,Vec<u8>,Vec<u8>) {
+    let p=std::path::PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("published metadata"));
+    (std::fs::read(p.join("header.bin")).unwrap(),std::fs::read(p.join("directory.bin")).unwrap(),std::fs::read(p.join("schema.bin")).unwrap())
+}
+fn freeze(r:&memory::state::kv::KvReservation) {
+    unsafe{r.initialize_after_fence().unwrap();r.begin_write(41,0,3).unwrap();r.commit_after_fence(41,&[10,11,12],3).unwrap();}
+}
+fn encode(view:&Checkpoint<'_,'_>)->(Vec<u8>,Vec<Region>) {
+    let l=view.layout();let mut schema=vec![0;l.schema_bytes];let mut regions=vec![Region::default();l.space.region_capacity as usize];
+    assert_eq!(view.encode(&mut schema,&mut regions),Ok(l));(schema,regions)
+}
+fn fixture(roundtrip:bool) {
+    let(p,d,s)=input();let h=NativeHeader::parse(&p,u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();let schema=Schema::parse(&s,h.bind(&d).unwrap()).unwrap();
+    let geometry=state::Layout::for_tokens(&schema,32).unwrap();let grown=state::Layout::for_tokens(&schema,64).unwrap();
+    let mut owner=support::Owner::new();owner.memory.add_range(Tier::Ram,memory::Range{address:0x20000000,bytes:512<<20}).unwrap();
+    let mut source_pool=KvPool::<16>::allocate(&mut owner.memory,Tier::Vram,geometry.bytes(),2<<20,32,1).unwrap();
+    let mut target_pool=KvPool::<16>::allocate(&mut owner.memory,Tier::Vram,grown.bytes(),2<<20,64,1).unwrap();
+    let source=source_pool.reserve(&mut owner.memory,Handle{slot:3,generation:1},11,3,2).unwrap();
+    // A preceding unrelated reservation changes the target's first KV cell too.
+    let unrelated=target_pool.reserve(&mut owner.memory,Handle{slot:0,generation:1},12,2,1).unwrap();
+    let target=target_pool.reserve(&mut owner.memory,Handle{slot:11,generation:2},13,5,2).unwrap();
+    let mapped=owner.map_object(source_pool.object(),0x400000000);let target_map=owner.map_object(target_pool.object(),0x1400000000);
+    let range=MappedRange::new(&mapped,0,geometry.bytes()).unwrap();let target_range=MappedRange::new(&target_map,0,grown.bytes()).unwrap();freeze(&source);unsafe{target.initialize_after_fence()}.unwrap();
+    let view=Checkpoint::new(&schema,geometry,range,&source,StateCopy::Save,&[10,11,12]).unwrap();let l=view.layout();let(version,frozen)=(l.version,l.frozen);
+    assert_eq!(version,frozen);assert_eq!((l.schema_bytes,l.space.region_capacity,l.space.payload_bytes),(336,128,154042368));
+    let (header,regions)=encode(&view);let restore=Checkpoint::new(&schema,grown,target_range,&target,StateCopy::Restore(version),&[10,11,12,13,14]).unwrap();let(target_header,target_regions)=encode(&restore);
+    assert_eq!(header,target_header);assert_eq!(l.space,restore.layout().space);assert_eq!(target.version().position,0);
+    assert_ne!(regions[0].address,target_regions[0].address);assert_eq!(regions[0].address,range.address()+3*61440);
+    assert_eq!(target_regions[0].address,target_range.address()+11*61440);
+    assert_ne!(source.slot(0).unwrap(),target.slot(0).unwrap());
+    let mut slots=vec![0;source.capacity() as usize];source.write_slots(&mut slots).unwrap();let assignment=KvAssignment::from_memory(&source,&slots,&mapped).unwrap();let mut original=vec![Region::default();128];
+    assert_eq!(geometry.checkpoint_regions(&schema,3,&assignment,&mut original).unwrap(),(128,154042368));assert_eq!(regions,original);
+    let mut offset=0;let mut roles=[0;4];for r in &regions {assert_eq!(r.offset,offset);offset+=r.bytes;roles[r.role as usize]+=1;}assert_eq!(offset,l.space.payload_bytes);assert_eq!(roles,[48,48,16,16]);
+    assert!(Checkpoint::new(&schema,geometry,range,&source,StateCopy::SavePrefix(2),&[10,11,12]).is_err());
+    let exact=Checkpoint::new(&schema,geometry,range,&source,StateCopy::SavePrefix(3),&[10,11,12]).unwrap();assert_eq!(encode(&exact).0,header);
+    assert!(Checkpoint::new(&schema,geometry,range,&source,StateCopy::Restore(version),&[10,11,12]).is_err());
+    assert!(Checkpoint::new(&schema,grown,target_range,&target,StateCopy::Restore(version),&[10,11,99,13,14]).is_err());
+    let sentinel=Region{address:77,..Default::default()};let mut short_header=vec![0xa5;l.schema_bytes];let mut unchanged=vec![sentinel;128];
+    assert!(view.encode(&mut short_header[..335],&mut unchanged).is_err());assert!(short_header.iter().all(|&b|b==0xa5));assert!(unchanged.iter().all(|r|*r==sentinel));
+    assert!(view.encode(&mut short_header,&mut unchanged[..127]).is_err());assert!(short_header.iter().all(|&b|b==0xa5));assert!(unchanged.iter().all(|r|*r==sentinel));
+    source.begin_write(42,3,1).unwrap();assert_eq!(view.encode(&mut short_header,&mut unchanged),Err(modelos_core::Error::State));assert!(short_header.iter().all(|&b|b==0xa5));assert!(unchanged.iter().all(|r|*r==sentinel));unsafe{source.abort_after_fence(42)}.unwrap();
+    if roundtrip {
+        let frame=modelos_core::gpu::frame_layout(l.space).unwrap();let frame_map=owner.map_in(Tier::Ram,0x2400000000,frame.bytes);
+        let logical_owner=owner.memory.allocate(memory::Kind::Program,Tier::Ram,4096,4096).unwrap();let ticket=Ticket{step:51,op:0};let mut prefix=vec![0;l.schema_bytes];
+        let save=unsafe{Snapshot::prepare_save(&mut owner.memory,frame_map.object(),logical_owner,version,&header,frame,&mut prefix,ticket)}.unwrap();
+        let payload=MappedRange::new(&frame_map,frame.payload,l.space.payload_bytes).unwrap();let release=MappedRange::new(&frame_map,frame.release,4).unwrap();let live=[&mapped,&target_map];
+        let save_plan=CopyPlan::new(&regions,&live,payload,Direction::Save).unwrap();let mut copies=(0..save_plan.copy_count()).map(|_|DmaCopy{source:0,destination:0,release:0,bytes:0,value:0}).collect::<Vec<_>>();let mut commands=vec![0;save_plan.word_count()];
+        let encoded=save_plan.encode(&mut copies,&mut commands,release,99).unwrap();assert_eq!((save_plan.copy_count(),encoded.payload_bytes,encoded.transfer_bytes),(128,154042368,154042368));
+        let pattern:Vec<u8>=(0..4096).map(|n|((n*13+7)%251) as u8).collect();let mut source_bytes=BTreeMap::new();
+        for r in &regions {let mut bytes=vec![0;r.bytes as usize];for(i,page)in bytes.chunks_mut(4096).enumerate(){let n=page.len();page.copy_from_slice(&pattern[..n]);page[..8].copy_from_slice(&(r.address+i as u64*4096).to_le_bytes());}source_bytes.insert(r.address,bytes);}
+        let mut saved=vec![0;frame.bytes as usize];for c in &copies {let src=&source_bytes[&c.source];let at=(c.destination-frame_map.virtual_address()) as usize;saved[at..at+c.bytes as usize].copy_from_slice(&src[..c.bytes as usize]);}
+        let (error,save)=save.finish(&mut owner.memory,Completion{ticket:Ticket{step:52,..ticket},result:Ok(()),busy_ns:0},version,version).err().unwrap();assert_eq!(error,memory::prefix::snapshot::Error::Stale);
+        let snapshot=save.finish(&mut owner.memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
+        let mut bad_header=target_header.clone();bad_header[80]^=1;let(error,snapshot)=unsafe{snapshot.prepare_restore(&mut owner.memory,logical_owner,&bad_header,&prefix,ticket)}.err().unwrap();assert_eq!(error,memory::prefix::snapshot::Error::Stale);
+        let transfer=unsafe{snapshot.prepare_restore(&mut owner.memory,logical_owner,&target_header,&prefix,ticket)}.ok().unwrap();let plan=CopyPlan::new(&target_regions,&live,payload,Direction::Restore).unwrap();
+        let mut copies=(0..plan.copy_count()).map(|_|DmaCopy{source:0,destination:0,release:0,bytes:0,value:0}).collect::<Vec<_>>();let mut commands=vec![0;plan.word_count()];plan.encode(&mut copies,&mut commands,release,100).unwrap();
+        let mut restored=BTreeMap::new();for c in &copies {let at=(c.source-frame_map.virtual_address()) as usize;restored.insert(c.destination,saved[at..at+c.bytes as usize].to_vec());}
+        let mut mismatches=0usize;for(a,b)in regions.iter().zip(&target_regions){mismatches+=source_bytes[&a.address].iter().zip(&restored[&b.address]).filter(|(a,b)|a!=b).count();}println!("snapshot_payload_bytes={} CPU_EMULATED_byte_mismatches={mismatches}; actual original Snapshot/CopyPlan, no GPU transfer",l.space.payload_bytes);
+        assert_eq!(target.version().position,0);let snapshot=transfer.finish(&mut owner.memory,Completion{ticket,result:Ok(()),busy_ns:0},version).ok().unwrap();unsafe{target.restore_after_fence(&snapshot.version())}.unwrap();assert_eq!(target.version(),version);
+        assert_eq!(snapshot.into_object(),frame_map.object());owner.retire(frame_map);owner.memory.free(logical_owner).unwrap();
+    }
+    println!("hybrid_checkpoint schema=336 regions=128 payload=154042368 source_row=3 target_row=11 KV32->64; current-state-only, aliases/data/fences EMULATED");
+    drop(assignment);drop(exact);drop(restore);drop(view);owner.unmap(mapped);owner.unmap(target_map);
+    source_pool.release(&mut owner.memory,source).ok().unwrap();target_pool.release(&mut owner.memory,target).ok().unwrap();target_pool.release(&mut owner.memory,unrelated).ok().unwrap();source_pool.retire(&mut owner.memory).ok().unwrap();target_pool.retire(&mut owner.memory).ok().unwrap();
+}
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW; actual model/reservations/MMU, EMULATED initialization"]
+fn hybrid_checkpoint_rebinds_gdn_and_kv_without_exposing_earlier_recurrence() {fixture(false)}
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW; full CPU payload simulation, no GPU transfer"]
+fn hybrid_current_state_round_trips_through_the_existing_snapshot_copy_plan() {fixture(true)}
