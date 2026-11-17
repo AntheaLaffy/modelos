@@ -402,21 +402,21 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             page_tokens: 1,
         })
     }
-    /// One Flash round's wire counts, from the Image's own templates: every
-    /// template's QMDs, in the shared descriptor bank; the largest template's
-    /// pushes, since one round runs one template; and the kernels among them.
-    ///
-    /// A QMD is `source` plus 96 words, and each push is one word, which is
-    /// how the templates already declare their wire.
+    /// One Flash round's capacity in the one recorder's wire (`Sequence`,
+    /// which `flash::program` records into): every template's launches keep a
+    /// resident descriptor, at the stride of the largest admitted constant
+    /// bank; one Program runs one template, so the largest template bounds
+    /// its pushes. The templates' own captured QMD and push words are checked
+    /// here as admission, and their counts are what the recorder replays.
     fn execution_layout(
         &self,
-        _: Registry<'_>,
+        registry: Registry<'_>,
     ) -> Result<modelos_core::model::ExecutionLayout> {
         let graphs = &self.model.image().graphs;
         if graphs.count() == 0 {
             return Err(Error::Invalid);
         }
-        let (mut descriptors, mut push_words, mut kernels) = (0usize, 0usize, 0usize);
+        let (mut kernels, mut round) = (0usize, 0usize);
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
             let qmds = template.qmds() as usize;
@@ -430,16 +430,18 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             for p in 0..template.pushes() {
                 template.push(p).map_err(|_| Error::Invalid)?;
             }
-            descriptors = descriptors.checked_add(qmds * 99 * 4).ok_or(Error::Capacity)?;
-            push_words = push_words.max(pushes);
+            round = round.max(qmds);
             kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
         }
+        let bank = registry
+            .entries
+            .iter()
+            .map(|e| e.resources().constant0_bytes)
+            .max()
+            .ok_or(Error::Invalid)?;
         Ok(modelos_core::model::ExecutionLayout {
-            staging: StagingLayout {
-                descriptors,
-                push_words,
-                kernels,
-            },
+            staging: StagingLayout::for_launches(bank, kernels, round, 0)
+                .map_err(|_| Error::Capacity)?,
             // Flash's argument views are the Live port's own declared
             // arrays: `plan.arrays[n]` names each one's virtual address and
             // `plan.sizes[n]` its bytes, and the ledger already proves every

@@ -22,6 +22,42 @@ pub struct StagingLayout {
     pub push_words: usize,
     pub kernels: usize,
 }
+impl StagingLayout {
+    /// The recorder's own capacity for `kernels` resident descriptors whose
+    /// largest constant bank is `bank` bytes, and for one Program of at most
+    /// `round` launches and `copies` gather copies. Every model sizes its
+    /// arenas by this one rule, because `Sequence` is the one encoder.
+    ///
+    /// `Sequence` aligns CB0 and the QMD to 256; the 384-byte QMD leaves 128
+    /// bytes before the next CB0, and the first CB0 is already aligned. Each
+    /// copy is 17 CAB5 words and 6 acquire words; each compute run is 8 root
+    /// words and 6 acquire words (one run per launch, conservatively); first
+    /// context setup adds 13 words; descriptor and causal-input publication
+    /// are two more copies; the device timer adds its own words.
+    pub fn for_launches(bank: usize, kernels: usize, round: usize, copies: usize) -> Result<Self> {
+        use super::Error;
+        if round == 0 || round > kernels {
+            return Err(Error::Invalid);
+        }
+        let stride = bank
+            .checked_add(255)
+            .map(|n| n & !255)
+            .and_then(|n| n.checked_add(512))
+            .ok_or(Error::Bounds)?;
+        let descriptors = kernels.checked_mul(stride).ok_or(Error::Bounds)?;
+        let push_words = copies
+            .checked_add(2)
+            .and_then(|n| n.checked_mul(23))
+            .and_then(|n| round.checked_mul(14).and_then(|k| n.checked_add(k)))
+            .and_then(|n| n.checked_add(13 + Timing::PUSH_WORDS))
+            .filter(|n| *n < (1 << 21))
+            .ok_or(Error::Bounds)?;
+        if descriptors > isize::MAX as usize {
+            return Err(Error::Bounds);
+        }
+        Ok(Self { descriptors, push_words, kernels })
+    }
+}
 
 /// Publish a root for already uploaded immutable descriptors. The first root
 /// keeps global instruction/constant/data refresh; later roots keep data.
