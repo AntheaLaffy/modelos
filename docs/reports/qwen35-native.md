@@ -674,3 +674,17 @@ complete waves through common Sequence with original resource templates.
 Its upload/channel tails and data are explicitly emulated. This case will
 run detached under the canonical reader leases; no success, actual GPU
 upload, execution, activation or numerical result is claimed for it yet.
+
+The complete common-recording CPU case passes (`qwen35-wave-record-r1`,
+10.17 s after 0.51 s compilation; frontend 10.72 s). All 32 original entries
+are admitted through common module upload/Entry templates with two callable
+functions. B1 records 1,872,768 descriptor bytes, 58 push words and two roots;
+B16 records 2,057,088 bytes, 4,794 words and 130 roots. Module staging is
+67,982,336 bytes in 32 copy commands. Actual uploads, channel tails, data and
+MMU visibility are emulated; this is CPU encoding evidence, without GPU math.
+
+Installed original FlashInfer source computes a chunk divisor even in direct
+attention. The direct plan now supplies its positive maximum context length
+instead of zero. Three existing scoped plan cases pass (0.00 s timer
+resolution), including the direct divisor and unchanged split/alias bounds.
+No kernel, scene or benchmark setting changes.

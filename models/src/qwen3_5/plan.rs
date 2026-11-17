@@ -44,13 +44,14 @@ impl Configuration {
         if self.query_heads==0 || self.kv_heads==0 || self.query_heads%self.kv_heads!=0 || self.query_tile==0
             || self.page_size==0 || self.cache_pages==0 || self.cache_pages>i32::MAX as u32 || self.kv_chunk==Some(0)
             || sequences.is_empty() || sequences.len()>i32::MAX as usize {return Err(Error::Invalid);}
-        let (mut rows,mut indices,mut blocks,mut partials)=(0u64,0u64,0u64,0u64);
+        let (mut rows,mut indices,mut blocks,mut partials,mut maximum)=(0u64,0u64,0u64,0u64,0u64);
         for s in sequences {
             let (tiles,chunks)=self.counts(s)?;
             rows=rows.checked_add(s.queries as u64).ok_or(Error::Bounds)?;
             indices=indices.checked_add(s.pages.len() as u64).ok_or(Error::Bounds)?;
             blocks=blocks.checked_add(u64::from(tiles)*u64::from(chunks)).ok_or(Error::Bounds)?;
             partials=partials.checked_add(u64::from(s.queries)*u64::from(chunks)).ok_or(Error::Bounds)?;
+            maximum=maximum.max((s.pages.len() as u64-1)*self.page_size as u64+s.last_page as u64);
         }
         // Original query/KV/partial indptr entries have signed 32-bit type.
         if [rows,indices,blocks,partials].iter().any(|&n|n>i32::MAX as u64) {return Err(Error::Bounds);}
@@ -74,7 +75,10 @@ impl Configuration {
             for _ in 0..s.queries {partial+=chunks;row+=1;t.merge_indptr[row]=partial;}
             t.query_indptr[request+1]=row as u32;t.kv_indptr[request+1]=index as u32;t.output_indptr[request+1]=partial;
         }
-        *t.chunk_size=self.kv_chunk.unwrap_or(0);*t.total_rows=rows as u32;
+        // The original prefill entry computes num_kv_chunks even on its
+        // direct path. Keep its divisor positive: direct attention is one
+        // complete-context chunk rather than a zero chunk-size sentinel.
+        *t.chunk_size=self.kv_chunk.unwrap_or(maximum as u32);*t.total_rows=rows as u32;
         Ok(Summary {rows:rows as u32,indices:indices as u32,blocks:blocks as u32,partial_rows:partials as u32,partition:self.kv_chunk.is_some()})
     }
 }

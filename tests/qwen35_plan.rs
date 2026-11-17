@@ -34,7 +34,7 @@ fn direct_path_keeps_one_partial_per_query_and_one_kv_tile() {
     let s=sequences(&[2,5,7],&[11,13]);let mut o=Owned::new();let summary=config(None).stage(&s,o.tables()).unwrap();
     assert_eq!(summary,Summary {rows:5,indices:5,blocks:3,partial_rows:5,partition:false});
     assert_eq!(o.output,[0,2,5]);assert_eq!(o.merge,[0,1,2,3,4,5]);assert_eq!(&o.requests[..3],&[0,1,1]);
-    assert_eq!(&o.qt[..3],&[0,0,1]);assert_eq!(&o.kt[..3],&[0,0,0]);assert_eq!((o.chunk,o.total),(0,5));
+    assert_eq!(&o.qt[..3],&[0,0,1]);assert_eq!(&o.kt[..3],&[0,0,0]);assert_eq!((o.chunk,o.total),(10,5));
 }
 #[test]
 fn bad_late_page_or_short_destination_leaves_every_original_word_untouched() {
