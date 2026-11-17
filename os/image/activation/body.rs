@@ -4,7 +4,7 @@
 use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
-    image::{loading::StagingRanges, FileRange, NativePart, ProgramPayload},
+    image::{loading::{Loads, StagingRanges}, FileRange, NativePart, ProgramPayload},
     memory::{Move, ObjectId, Tier},
     platform::objects::{self, RamBuffer},
     Error, Result,
@@ -105,11 +105,17 @@ impl Body {
         }
     }
     unsafe fn prepare(&mut self) -> Result<()> {
-        let loads = [
-            (NativePart::Weights, self.parts.header.weights()),
-            (NativePart::Rotary, self.parts.header.rotary()),
-            (NativePart::Programs, self.parts.header.programs()),
-        ];
+        // The one plan, not a second list: a native header's three extents are
+        // three single-bank class loads, and this body reads that plan.
+        let plan = Loads::native(self.parts.header, self.parts.source, u64::MAX)
+            .map_err(|_| Error::Invalid)?;
+        let mut loads = [(NativePart::Weights, FileRange { offset: 0, bytes: 0 }); 3];
+        for (index, kind) in [NativePart::Weights, NativePart::Rotary, NativePart::Programs]
+            .into_iter()
+            .enumerate()
+        {
+            loads[index] = (kind, plan.covers(index as u32).map_err(|_| Error::Invalid)?);
+        }
         // Only weights are opaque bytes. A chunk is bounded by the original
         // large-page leaf span, so a model never needs one enormous contiguous
         // RAM Object. Modules/rotary retain their existing complete CPU views.

@@ -407,10 +407,15 @@ impl<'a> NativeLoads<'a> {
                 .offset
                 .checked_add(part.bytes)
                 .ok_or(ImageError::Invalid)?;
+            // A read covers whole sectors, so a bank's bytes are its extent
+            // rounded out: the shipped 8B Image's programs end 288 bytes into
+            // a sector. The plan's bank is the transfer, and `bytes` keeps the
+            // extent a consumer names.
+            let bank_bytes = part.bytes.checked_add(511).map(|n| n & !511).ok_or(ImageError::Invalid)?;
             if part.bytes == 0
                 || part.offset < previous
                 || end > disk_bytes
-                || part.bytes & 511 != 0
+                || bank_bytes.checked_add(part.offset).is_none_or(|n| n > disk_bytes)
             {
                 return Err(ImageError::Invalid);
             }
@@ -418,7 +423,7 @@ impl<'a> NativeLoads<'a> {
             loads[index] = GraphLoad {
                 bank,
                 destination_offset: BANK_ALIGN * (index as u64 + 1),
-                bytes: part.bytes,
+                bytes: bank_bytes,
                 source: GraphSource::Disk {
                     device: 0,
                     range: part,
@@ -470,7 +475,17 @@ mod tests {
     /// fail here against the real Image rather than a fixture.
     #[test]
     fn a_native_image_plans_its_three_header_extents_in_order() {
-        let path = "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin";
+        for path in [
+            "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
+            // Its programs extent ends 288 bytes into a sector, so this one
+            // pins the rounded bank against a real Image.
+            "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin",
+        ] {
+            plan_one(path);
+        }
+    }
+
+    fn plan_one(path: &str) {
         let Ok(mut file) = std::fs::File::open(path) else {
             return;
         };
@@ -493,7 +508,11 @@ mod tests {
         for (index, (part, bank)) in parts.into_iter().zip(banks).enumerate() {
             let load = loads.load(index as u32).unwrap();
             assert_eq!(load.bank, bank, "extent {index} is its own class bank");
-            assert_eq!(load.bytes, part.bytes);
+            assert_eq!(
+                load.bytes,
+                (part.bytes + 511) & !511,
+                "a read covers whole sectors; the extent itself stays in `covers`"
+            );
             assert_eq!(
                 load.destination_offset,
                 BANK_ALIGN * (index as u64 + 1),
@@ -512,5 +531,46 @@ mod tests {
         let ends: std::vec::Vec<u64> = parts.iter().map(|p| p.offset + p.bytes).collect();
         assert!(ends.windows(2).all(|w| w[0] <= w[1]));
         assert_eq!(*ends.last().unwrap(), parts[2].offset + parts[2].bytes);
+    }
+}
+
+/// The one plan either Image format produces.
+///
+/// A graph Image's directory and a native Image's header name their payload
+/// differently, but both end as `<bank, destination, source>` loads: the
+/// loader below reads this, not the format.
+pub enum Loads<'a, 'image> {
+    Graph(GraphLoads<'a, 'image>),
+    Native(NativeLoads<'a>),
+}
+impl<'a, 'image> Loads<'a, 'image> {
+    pub fn graph(
+        source: ModelSource,
+        directory: &'a Directory<'image>,
+        metadata_capacity: u64,
+        source_capacity: u64,
+    ) -> ImageResult<Self> {
+        GraphLoads::new(source, directory, metadata_capacity, source_capacity).map(Self::Graph)
+    }
+    pub fn native(header: NativeHeader, source: FileRange, disk_bytes: u64) -> ImageResult<Self> {
+        NativeLoads::new(header, source, disk_bytes).map(Self::Native)
+    }
+    pub fn count(&self) -> u32 {
+        match self {
+            Self::Graph(graph) => graph.load_count(),
+            Self::Native(native) => native.load_count(),
+        }
+    }
+    pub fn load(&self, index: u32) -> ImageResult<GraphLoad> {
+        match self {
+            Self::Graph(graph) => graph.load(index),
+            Self::Native(native) => native.load(index),
+        }
+    }
+    /// The loads that read the weight source rather than the metadata disk.
+    pub fn weight_loads(&self) -> u32 {
+        (0..self.count())
+            .filter(|&i| matches!(self.load(i), Ok(GraphLoad { source: GraphSource::LogicalDisk { .. }, .. })))
+            .count() as u32
     }
 }
