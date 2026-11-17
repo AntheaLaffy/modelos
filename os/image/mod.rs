@@ -42,6 +42,10 @@ const UNSUPPORTED: Error = Error::Unsupported;
 /// Image metadata/binding result; device execution keeps its own completion.
 pub type Result<T> = core::result::Result<T, Error>;
 
+/// Opaque immutable bytes. Arithmetic dtype, rank and strides belong to the
+/// model's own schema; the common directory carries only the exact extent.
+pub const RAW_BYTES:u32=2;
+
 #[repr(C, packed)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ModelHeader {
@@ -442,16 +446,19 @@ impl<'a> NativeDirectory<'a> {
             let width = match t.dtype {
                 0 => 2u64,
                 1 => 4,
+                RAW_BYTES => 1,
                 _ => return Err(INVALID),
             };
-            let bytes = u64::from(t.rows)
+            let bytes = if t.dtype==RAW_BYTES {
+                if t.rows!=0 || t.columns!=0 {return Err(INVALID);}
+                t.bytes
+            }else {u64::from(t.rows)
                 .checked_mul(u64::from(t.columns))
                 .and_then(|v| v.checked_mul(width))
-                .ok_or(INVALID)?;
+                .ok_or(INVALID)?};
             if t.flags != 0
                 || t.reserved != 0
-                || t.rows == 0
-                || t.columns == 0
+                || t.dtype!=RAW_BYTES && (t.rows==0 || t.columns==0)
                 || t.bytes != bytes
                 || !(extent(
                     t.offset,

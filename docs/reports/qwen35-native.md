@@ -477,3 +477,14 @@ cases pass in 0.02 s after 0.63 s compilation, including both gate/up halves
 and sixteen embedding output rows. The four affected shared helper cases
 pass in 0.02 s after 1.31 s compilation; they overlap the earlier norm
 regression cases. No GPU arithmetic or inference is qualified by these runs.
+
+
+The common native directory now accepts opaque immutable byte extents
+(dtype 2, zero arithmetic rows/columns). Models retain dtype/rank/stride
+interpretation. BF16/F32 encoding stays unchanged; the same `NativeBinding`
+uses exact file extents and retained mappings. One scoped CPU case passes
+in 0.01 s after 0.19 s compilation: bytes are preserved, opaque data cannot
+be interpreted by the old Qwen tensor schema, and unknown kinds refuse.
+An initial fixture borrow error was fixed by retaining scalar coordinates
+rather than the borrowed Tensor; its compiler log remains. This is a generic
+Image interface change announced before editing `os/image/mod.rs`.

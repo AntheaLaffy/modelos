@@ -73,13 +73,18 @@ def encode(manifest):
         if name in seen:
             raise ValueError('Duplicate native tensor name')
         seen.add(name)
-        shape = row['shape']
-        if len(shape) not in (1, 2) or any(type(v) is not int or v <= 0 for v in shape):
-            raise ValueError('Unsupported native tensor shape')
-        rows, cols = (1, shape[0]) if len(shape) == 1 else shape
-        dtype = {'BF16': 0, 'F32': 1}.get(row['dtype'])
-        if dtype is None or row['bytes'] != rows * cols * (2 if dtype == 0 else 4):
-            raise ValueError('Native tensor type/shape byte count differs')
+        if row['dtype']=='RAW':
+            # No arithmetic shape is asserted by the common Image directory.
+            # The model's immutable schema owns dtype/rank/strides/aliases.
+            rows,cols,dtype=0,0,2
+        else:
+            shape = row['shape']
+            if len(shape) not in (1, 2) or any(type(v) is not int or v <= 0 for v in shape):
+                raise ValueError('Unsupported native tensor shape')
+            rows, cols = (1, shape[0]) if len(shape) == 1 else shape
+            dtype = {'BF16': 0, 'F32': 1}.get(row['dtype'])
+            if dtype is None or row['bytes'] != rows * cols * (2 if dtype == 0 else 4):
+                raise ValueError('Native tensor type/shape byte count differs')
         tensor_rows.append(TENSOR.pack(string(name), 0, *extent(row),
                                       _u32(rows), _u32(cols), dtype))
     program_rows = []

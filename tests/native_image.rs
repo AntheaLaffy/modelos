@@ -95,3 +95,16 @@ fn a_mixed_large_page_tail_is_valid_but_a_foreign_alias_is_not_a_contiguous_tens
     assert!(bind(&b));assert!(!bind(&alias));
     assert!(b.granule_bytes()==2<<20); // a 4KiB tail need not be a whole large leaf
 }
+
+#[test]
+fn opaque_inputs_keep_byte_extents_and_leave_arithmetic_shape_to_the_model() {
+    let (header,mut data)=current("0.6b");let directory=header.bind(&data).unwrap();
+    let original=directory.tensor(0).unwrap();let original=(original.offset,original.bytes);let at=directory.metadata().tensors as usize;
+    // Change only this in-memory directory fixture, never the retained Image.
+    data[at+24..at+32].fill(0);data[at+32..at+36].copy_from_slice(&image::RAW_BYTES.to_le_bytes());
+    let raw=header.bind(&data).unwrap().tensor(0).unwrap();
+    assert_eq!((raw.offset,raw.bytes),original);assert_eq!((raw.rows,raw.columns,raw.dtype),(0,0,image::RAW_BYTES));
+    assert!(qwen3::validate(&header.bind(&data).unwrap()).is_err());
+    data[at+24..at+28].copy_from_slice(&1u32.to_le_bytes());assert!(header.bind(&data).is_err());
+    data[at+24..at+28].fill(0);data[at+32..at+36].copy_from_slice(&3u32.to_le_bytes());assert!(header.bind(&data).is_err());
+}
