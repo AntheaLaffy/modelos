@@ -1319,3 +1319,42 @@ Shapes, repeats, graph cap, memory fraction and original quantized code stay
 the same. The public dry run passes; a single new attempt will test the
 resource bound needed by the offered workload. No request performance is yet
 available, and the actual startup cache capacity will be recorded again.
+
+The fourth vLLM run completes: all final done/perf/client receipts are true,
+and all ninety measured streams return 128 tokens
+(`bench-qwen38-27b-nvfp4-vllm-r4`). Five isolated repeats per shape give the
+following medians, using the same client fields for both engines:
+
+| Shape | Engine | Client TTFT ms | Tail TPOT ms | Aggregate output tok/s |
+|---|---|---:|---:|---:|
+| 128/128 B1 | SGLang run7 | 90.028 | 12.741 | 74.933 |
+| 128/128 B1 | vLLM run4 | 82.071 | 14.806 | 65.208 |
+| 2048/128 B1 | SGLang run7 | 152.337 | 12.784 | 72.074 |
+| 2048/128 B1 | vLLM run4 | 168.925 | 14.838 | 62.316 |
+| 128/128 B16 | SGLang run7 | 10083.884 | 12.761 | 174.970 |
+| 128/128 B16 | vLLM run4 | 174.429 | 16.701 | 893.407 |
+
+TTFT is the original last-stream client field. Tail TPOT is that stream's
+first-token-to-complete-SSE interval divided by 127; this is not a per-token
+SSE latency distribution. Aggregate throughput is batch × 128 divided by
+cohort wall latency. The harness's `output_throughput` uses another denominator
+and is not substituted for this quantity. SGLang's state policy caps running
+requests at three; vLLM admission is sixteen. Both use the same checkpoint,
+offered shapes and repeats; these are distinct engine cache policies, not a
+claim that their configured admission bounds are identical.
+
+Both B1 shapes match vLLM's own original expected output in all five repeats.
+B16 differs in 79 of 80 complete streams: 7,583 of 10,240 tokens differ, with
+first divergence ranging from index 1 to 121. Its original reference cohort
+and production batch differ; this observation is not same-batch determinism.
+No numerical equality predicate affects completion. Native ModelOS numerical
+comparison remains unmeasured.
+
+The actual startup reports 4.45 GiB available KV memory, 63,488 cache tokens
+and full-context concurrency 7.75x; admission sixteen starts successfully.
+Original profiling/warmup still takes 709.86 s; engine initialization totals
+857.88 s. Those startup intervals are excluded from request TTFT. Peak tree
+RSS is 36,118,581,248 bytes under the 36,507,222,016-byte watchdog budget,
+without kernel enforcement. The same-checkpoint second baseline is now
+measured on SM120; no healthy rerun is needed. Native factory routing and
+physical native requests/timing remain outstanding.
