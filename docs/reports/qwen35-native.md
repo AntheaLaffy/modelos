@@ -344,5 +344,6 @@ not invent an allocation or alter the graph. Raw disassembly constant-load
 evidence names six operand fields (input, weight, two output references and
 two scales). Workspace/global-address def-use and native FP8 binding remain
 unqualified. Five observer CPU cases pass in 0.607 s; the targeted FP8 scene
-dry-run passes. The range-read extension still awaits its scoped check and
-the same targeted GPU readout.
+dry-run passes. The range-read extension's scoped case passes in 0.561 s;
+it overlaps that five-case observer run. The targeted GPU readout remains
+pending.
