@@ -114,3 +114,42 @@ from the installed headers before runtime construction. The raw object also
 contains uninitialized host padding; pointer-like words alone cannot identify
 its live GPU operands. Image binding uses source layout and original tensor
 views, not a scan that treats every pointer-like word as a device address.
+
+## Native FP8 projection construction
+
+`qwen3_5::linear` now constructs the original static FP8 quantization and
+single-row SM120 GEMV calls. It uses the source argument order
+`(output, input, weight, alpha)` and the original per-tensor alpha object.
+Quantization retains the source's same row stride on both input and output;
+its B16 CPU case verifies the actual strided output extent. The architecture
+shares one call frame/recorder interface with its GDN tail.
+
+All 128 FP8 projections in the production-replayed B1 template bind their
+weight, input-scale and alpha tensors by original identities: 384 named
+source bindings. They comprise 48 linears with K/N 5120/16384, 64 with
+6144/5120 and 16 with 5120/14336. Dimensions and tiles are read from the
+original demangled template specializations. The native builders reconstruct
+all 256 quantization/GEMV calls, 11,264 parameter bytes, grids, blocks and
+shared-memory sizes without differences. This is argument reconstruction;
+it does not establish native inference or batched GEMM performance.
+
+Ten distinct Rust CPU cases cover this step and the shared GDN call-frame
+change: five GDN and five FP8, including the retained original-CUBIN cases
+and the complete FP8 bank. The final FP8 subset takes 0.62 s, and the
+freestanding check passes in 1.73 s. Earlier FP8 subset runs overlap and are
+not counted again. The decoded source bank remains under the source-export
+job as `fp8-bindings.bin` and `.json`.
+
+The first host CUTLASS layout build reaches its linker, which reports missing
+CUDA runtime references retained by installed header definitions. Its raw
+failure is preserved under `qwen35-blockscaled-layout-r1`. The corrected
+build links the existing matching runtime and retains a named failure receipt
+on any further compiler refusal. No new device function is written. The
+retry's actual layout result is pending.
+
+The streaming source inventory completes under a 2 GiB per-process virtual
+limit: 1,210,422 raw events, 91 modules, 325,505,736 module bytes and 477 launch
+classes, with no unresolved identities, dump gaps or graph inspection errors.
+It selects 52 distinct replayed kernel launch classes at reference/production
+phases. This count groups repeated layer entries and is not the 998-node
+per-template count or a per-request GPU timing.
