@@ -100,7 +100,7 @@ fn short_final_state_refuses_before_any_program_is_appended() {
 fn refusal_from_the_common_recorder_is_propagated() {
     let f=fixture();let mut owner=support::Owner::new();let maps=captured_maps(&mut owner,&f.views);
     let views=capture_views(&maps,&f.views);let mut calls=0;
-    assert_eq!(f.spec.decode(f.rows,&buffers(&views),|_|{calls+=1;Err(Error::NoSpace)}),Err(Error::NoSpace));assert_eq!(calls,1);
+    assert_eq!(f.spec.decode(f.rows,&buffers(&views),|_|{calls+=1;Err(Error::Busy)}),Err(Error::Busy));assert_eq!(calls,1);
 }
 #[test]
 #[ignore = "original cubins: set MODELOS_GDN_CAPTURE and run with --include-ignored"]
