@@ -142,7 +142,7 @@ fn note(label: &[u8], values: &[(&[u8], u64)]) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {
         use modelos_core::log::{put, put_hex, ring};
-        let mut line = [0u8; 224];
+        let mut line = [0u8; 320];
         let mut at = put(&mut line, 0, label);
         for (name, value) in values {
             at = put(&mut line, at, name);
@@ -203,9 +203,18 @@ impl<'a> FlashSlot<'a> {
         if let Some(program) = self.program.as_ref() {
             self.passes += 1;
             if matches!(self.passes, 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000) {
+                // The window's rendezvous words: how far the doorbell rang
+                // (seq) and how far the CPU walks answered (flags).
+                let roles = &self.model().live().roles;
+                let word = |va: u64| {
+                    ram_view(self.mappings, va, 4)
+                        .map_or(u64::MAX, |p| u64::from(unsafe { p.cast::<u32>().read_volatile() }))
+                };
                 note(b"ROLE_FLASH_ROUND waiting serial=", &[(b"", self.serial), (b" passes=", self.passes),
                     (b" completed=", u64::from(program.progress().unwrap_or(0))),
-                    (b" kernels=", program.recording().kernels as u64)]);
+                    (b" kernels=", program.recording().kernels as u64),
+                    (b" seq=", word(roles.seq.va)), (b" flag=", word(roles.flag.va)),
+                    (b" flag_a=", word(roles.flag_a.va)), (b" flag_b=", word(roles.flag_b.va))]);
             }
         }
     }
