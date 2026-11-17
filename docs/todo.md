@@ -51,6 +51,13 @@ Steps:
   - M4 therefore compiles Flash's Programs (`flash::program` window, commit, draft and prefill) from the bound registry, prepares them on the slot's device under the keys `prepare` emits, and resolves the walks.
   - Then the first Flash Op runs.
 - Also checked: `Resources` asks a model only for `state_layout` and its uploaded modules, so Flash goes through it unchanged. M3 is a graph constructor for `Code` plus the boot route.
+- **Progress at 00:45 on 11-17:**
+  - M2 and M3 are in (`ecf4e06c` Code's graph constructor and `residency`; `7cfb9d23` the boot route). The role check passes.
+  - In `graph-native-route-r1` the Flash body loaded (2,106 loads, 5.17 GiB) and `ROLE_FLASH_RESIDENCY mapped parts=2`. Then Code found no compute channel.
+- **Design item found (compute contexts).**
+  - The captured GPU bring-up has two compute contexts, and every bound Instance holds one exclusively (`bind_execution` takes a `Channel`). So at most two models are active, and Flash, third after 0.6B and 8B, gets `Missing`.
+  - The design has one owner posting every Instance's Steps, so Instances share a compute context through the owner's device list (`Step::post_ready` already takes the devices). A Step's activation then parks no one to find a channel.
+  - Until that lands, the build inputs carry 0.6B and Flash only (`f87124a5`), and 8B returns with the fix.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
