@@ -73,3 +73,20 @@ actual graph order and resolves the original global scale tensor. It checks
 the actual ELF parameter layout. The `qwen35_quantization` CPU cases consume
 this bank with `MODELOS_FP4_QUANTIZATION`; they compare original calls and
 check real Mapping extents for sixteen rows and multiple expert masks/scales.
+
+`attention::Attention` serializes the original FlashInfer BF16-query/FP8-KV
+paged entry from model geometry and named Mapping views. KV page and query
+group divisors use the original vendored CCCL host calculation. The typed
+plan inputs carry request/tile/indptr/chunk/mask data from the model; their
+contents and Memory reservations remain retained through the enclosing Step.
+`attention::Merge` uses that same plan and the original base-two LSE partials.
+Source padding and disabled mask/ALiBi pointers are absent from these packets.
+
+`python3 -m models.qwen3_5.attention INVENTORY --layouts LAYOUTS --output BANK`
+reads the actual generated SDK layout and both entries' original ELF tables.
+It pairs attention and merge operands in graph order. Source KV/context
+capacities come from the retained stock-engine log and original pool shape;
+the conservative fixture spans do not inspect GPU plan contents. Set
+`MODELOS_ATTENTION_BINDINGS` to that bank for the original-packet cases in
+`qwen35_attention`. Geometry relocation and larger-row bounds are CPU checks;
+the owner still needs a complete native plan writer and inference validation.

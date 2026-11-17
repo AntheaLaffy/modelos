@@ -96,3 +96,7 @@ path = "../tests/qwen35_blockscaled.rs"
 [[test]]
 name = "qwen35_quantization"
 path = "../tests/qwen35_quantization.rs"
+
+[[test]]
+name = "qwen35_attention"
+path = "../tests/qwen35_attention.rs"

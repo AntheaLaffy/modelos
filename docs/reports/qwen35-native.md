@@ -223,3 +223,21 @@ existing stock-engine cache. It defines the actual BF16-query, FP8-KV
 observer can now read that exact header and report each pointer and scalar
 member, without copying the generated source or writing a device kernel.
 The actual attention-layout compile is pending.
+
+The second attention-layout attempt completes. The initial attempt refused
+the host pointer-field formatting expression; the forward fix uses an
+explicit standard trait before formatting, and the failed receipt remains.
+The original generated `PagedParams` is 384 bytes, aligned to eight bytes.
+Its five-word fast divisor contains the original CCCL divisor, multiplier,
+add and shift words followed by FlashInfer's divisor. Recompiling with the
+original vendored CCCL changes none of the three FP4 layout records.
+
+The architecture now builds this attention ABI and its original split-KV
+merge from geometry and owned Mapping views. Query, cache, plan, partial
+output and LSE spans are explicit. The model remains responsible for plan
+contents, KV reservation identity and retention through completion. The
+original `DefaultAttention<false,false,false,false>` disables custom-mask
+and ALiBi fields; its unused source ALiBi pointer and host padding are
+omitted from normalized references. This is a typed argument builder, not
+a native plan writer or complete architecture runtime. Its original-bank
+comparisons and larger-row CPU checks are pending.
