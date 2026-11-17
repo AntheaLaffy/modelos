@@ -273,3 +273,10 @@ prefill norm is a separate original variant with three-dimensional Z and four
 rows per block. Dense Q/K/V inputs and live variable-length tables must come
 from the same model owner. These leaves do not yet replace single-token
 prompt waves or add entries/templates to the sole published Image.
+
+`prefill_qkv::Materialization` binds the installed original strided BF16 Q/K/V
+helper with fresh Mapping views and runtime token/head strides. Its three
+dense outputs feed the original Q/K L2 entries and dense V input of the chunk
+recipe. The source observer follows both actual L2 pointer flows and exact
+module-loaded identities at 128/2,048 rows. Original-library sample comparisons
+and native host ABI comparisons remain distinct from native GPU validation.

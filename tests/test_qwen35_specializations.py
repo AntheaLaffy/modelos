@@ -4,6 +4,15 @@ import unittest
 from models.qwen3_5.specializations import facts,pack_record,RECORD,OPS
 
 class Specializations(unittest.TestCase):
+    def test_materialization_facts_do_not_retain_runtime_pointers_or_strides(self):
+        a=dict(H_QK=16,H_V=48,D=128,BT=16,BD=128,q_stride_d=1,k_stride_d=1,v_stride_d=1)
+        records=[]
+        for pointer,stride in ((0x123456780000,10240),(0x876543210000,16384)):
+            a.update(q=dict(pointer=pointer),q_stride_t=stride,T=2048)
+            node=dict(name='gdn_prefill_qkv_prepare_kernel',parameters=[dict(offset=0,size=96,hex=bytes(96).hex())])
+            op,constants=facts(node,a,[]);records.append(pack_record(3,op,[128,64,1,128,1,1,0],constants))
+        self.assertEqual(records[0],records[1]);self.assertEqual(op,'PrefillQkv');self.assertEqual(OPS.index(op),35)
+
     def test_prefill_norm_keeps_a_distinct_original_variant_from_decode(self):
         node=dict(name='_layer_norm_fwd_1pass_kernel',parameters=[dict(offset=0,size=88,hex=bytes(88).hex())])
         a=dict(BLOCK_N=128,ROWS_PER_BLOCK=1,eps=1e-6,N=128,Z_HEADS=1,

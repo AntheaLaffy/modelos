@@ -3,7 +3,7 @@
 //! Launch geometry is a source witness. Runtime shapes still use the model's
 //! checked leaf builders and the sole owner's admitted buffers/resources.
 use modelos_core::{image::NativeDirectory,gpu::{Error,Result}};
-use super::{Op,gdn,linear,norm,transform,prefill,image::Schema};
+use super::{Op,gdn,linear,norm,transform,prefill,prefill_qkv,image::Schema};
 const HEADER:usize=16;const RECORD:usize=72;
 fn word(data:&[u8],at:usize)->Result<u32> {
     Ok(u32::from_le_bytes(data.get(at..at.checked_add(4).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?.try_into().map_err(|_|Error::Bounds)?))
@@ -77,6 +77,11 @@ impl<'a> Table<'a> {
             || r[..8]!=[vh,kh,kd,vd,chunk,64,64,1] || h[..9]!=[vh,kh,kd,vd,chunk,32,61,stride,0]
             || o[..7]!=[vh,kh,kd,vd,chunk,kd,64] || o[8]!=3 || n[0]!=vd || n[2]!=l[3] || n[3..9]!=[vd,vh,30,packed,vd,0] {return Err(Error::Unsupported);}
         Ok((specs.map(|s|s.program),prefill::Specialization{key_heads:kh,value_heads:vh,key_dim:kd,value_dim:vd,conv_width:cw,state_slots:schema.state_slots()?,conv_tokens:c[0],conv_features:c[1],gating_heads:g[1],l2_rows:l[1],chunk,norm_rows:n[1],epsilon_bits:l[3],scale_bits:o[7],resources:specs.map(|s|prefill::Resources{threads:s.facts[3],shared:s.facts[6]})}))
+    }
+    pub fn prefill_qkv(&self,schema:&Schema<'_>)->Result<(u32,prefill_qkv::Materialization)> {
+        let s=self.unique(Op::PrefillQkv)?;let c=s.constants();let [kh,vh,kd,vd,_]=schema.linear_geometry()?;
+        if kd!=vd||kd==0||kd>512||c[..3]!=[kh,vh,kd]||c[3]==0||c[4]!=kd.next_power_of_two()||c[5..8]!=[1,1,1] {return Err(Error::Unsupported);}
+        Ok((s.program,prefill_qkv::Materialization{key_heads:kh,value_heads:vh,dimension:kd,token_tile:c[3],threads:s.facts[3],shared:s.facts[6]}))
     }
     pub fn fp8_vector(&self,columns:u32,inner:u32)->Result<(u32,linear::Gemv)> {
         let s=self.select(Op::Fp8Gemv,|c|c[..2]==[columns,inner])?;let c=s.constants();

@@ -1,0 +1,1 @@
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-prefill-inputs-r1/kernel-capture/module-298-38.cubin	gdn_prefill_qkv_prepare_kernel

@@ -958,3 +958,40 @@ views, BF16 sample serialization and the existing post-loader hook. CUDA is
 not initialized by these tests. The new diagnostic scene's official dry run
 passes. GPU source extraction and numerical sample results are still pending;
 there are no measured HTTP requests and accepted baseline settings are unchanged.
+
+The source job now completes (`bench-qwen38-27b-nvfp4-prefill-inputs-r1`,
+frontend/inventory/extraction all return 0). The 15-minute wake included about
+ten minutes queued before the guest; the active guest was compiling original
+large-row methods without a repeated error, so it was retained. Both QKV shapes
+finish: 22,282,240 output elements, zero original two-replay differences, zero
+differences against the original dense materialization/L2 path, and no nonfinite
+outputs. All twelve original linear samples also have zero replay differences
+and no nonfinite outputs. Raw samples occupy 1,030,275,072 bytes. These are
+synthetic original-library samples, not native or whole-model comparisons.
+
+The capture records 93 modules / 326,260,376 bytes, 395 driver launch classes,
+70 Triton classes and 56 replayed graph kernel classes, without unresolved
+module identities, dump gaps or graph errors. Peak process-tree RSS is
+36,043,304,960 bytes under the 36,507,222,016-byte watchdog budget; the watchdog
+is not a kernel-enforced aggregate memory limit. No HTTP requests were measured.
+
+The new native QKV materialization leaf reconstructs both original 96-byte
+argument banks, grids and resources: 192 parameter bytes, zero ABI differences.
+The observer follows actual pointer flow from materialization through both
+original L2 nodes, rather than inferring graph order from node indices.
+Three CPU cases pass in 0.01 s after 1.96 s compilation; the freestanding check
+passes in 1.40 s. Three scoped Python facts cases pass. Both three-kernel source
+graphs pass the common Entry template reader: six observations over two modules,
+352 declared parameter bytes, zero refusals and zero ABI differences. This adds
+no Image program, producer ownership or executable parallel prompt recipe.
+
+Existing source-defined decoders recover four original NVFP4 matrix templates
+at 128/2,048 rows and one 128-row FP8 XMMA template. They do not cover every
+new shape: five FP8 projections use two original `nvjet_sm120` TMA variants,
+and the large-row NVFP4 quantizer has its own TMA ABI. The ten distinct linear
+entries pass common template preparation except for those two nvjet variants,
+which report Unsupported on the host. Their original ELF global `.nv.info`
+has a zero symbol-table link; the current common reader requires an explicit
+link. This observed format difference must be handled in that reader before
+native use; it is not a numerical mismatch or a reason to run a known-refusal
+GPU guest. Every source capture and refusal log is retained.

@@ -17,6 +17,7 @@ from models.qwen3_5.attention import signature
 from models.qwen3_5.blockscaled import arguments
 from kernels.capture.recording.inventory import elf_sections,parameter_layout
 from models.qwen3_5.prefill import STAGES as PREFILL_STAGES,facts as prefill_facts
+from models.qwen3_5.prefill_qkv import NAME as QKV_PREPARE,facts as qkv_facts
 
 HEADER=struct.Struct('<8sII')
 RECORD=struct.Struct('<18I')
@@ -24,13 +25,14 @@ OPS=('Convolution','Recurrence','GatedNorm','Fp8Quant','Fp8Gemv','Fp4Gemm','Fp4Q
      'PagedAttention','AttentionMerge','Fp8Gemm','KvStore','GateVector','GateMatrix','GateReduction',
      'QkRopeGate','SigmoidGate','RmsNorm','ResidualNorm','KvDivide','KvFloat8','LogitsFloat32','SiluMul',
      'Embedding','ArgMax','ReferenceCacheTrack','PrefillConvolution','PrefillGating','PrefillL2','PrefillCumsum',
-     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm')
+     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv')
 def bits(value):return struct.unpack('<I',struct.pack('<f',value))[0]
 def u32(p,at):return struct.unpack_from('<I',p,at)[0]
 
 def facts(node,logical,tensors):
     name=node['name'];p=packed(node['parameters']);a=logical or {}
     words=lambda *keys:[a[k] for k in keys]
+    if name==QKV_PREPARE:return 'PrefillQkv',qkv_facts(a)
     for stage,entry,_ in PREFILL_STAGES:
         if name==entry and (stage!='Norm' or a.get('Z_IS_3D')):
             return 'Prefill'+stage,prefill_facts(stage,a)
@@ -97,6 +99,7 @@ def decode(manifest,module_plan,serving,inventories,functions):
         nodes += [(n['pid'],n['phase'],n) for n in data['launches'] if 'ArgMaxOpsIf' in n['name'] and n['parameters'] and n['phase'].startswith('production-')]
         prefill_names={entry for _,entry,_ in PREFILL_STAGES}
         nodes += [(n['pid'],n['phase'],n) for n in data['launches'] if n['name'] in prefill_names and n['parameters'] and n['phase'].startswith('production-')]
+        nodes += [(n['pid'],n['phase'],n) for n in data['launches'] if n['name']==QKV_PREPARE and n['parameters'] and n['phase'].startswith('prefill-QKV-')]
         launches={(n['pid'],n['function'],n['name']):n for n in data['launches'] if n.get('module_paths')}
         triton={(n['pid'],n['function'],n['name']):n['arguments'] for n in data['triton']}
         for pid,phase,node in nodes:
