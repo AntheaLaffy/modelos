@@ -64,7 +64,12 @@ class LinkPrograms(unittest.TestCase):
             push = program["publications"][0]["push"][0]
             self.assertEqual(linked[push["source_offset"]:push["source_offset"]+push["bytes"]],
                              struct.pack("<II",0x200120ad,2))
-        for field, value in (("work",True),("completion",dict(va=1)),("program_references",[1]),
+        # A QMD-free copy submission releases a semaphore and stays an external row with its packet intact;
+        # only fields that would be compute state of its own are rejected.
+        copy_with_semaphore = dict(rows[1], completion=dict(va=0x3000, expected=9))
+        compute, external = publications(dict(publications=[rows[0], copy_with_semaphore]))
+        self.assertEqual(external, [copy_with_semaphore])
+        for field, value in (("work",True),("program_references",[1]),
                              ("constant_buffers",[dict(va=1)])):
             invalid = dict(rows[1], **{field:value})
             with self.assertRaises(ValueError):publications(dict(publications=[rows[0],invalid]))

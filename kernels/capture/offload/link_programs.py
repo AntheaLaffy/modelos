@@ -95,7 +95,12 @@ def publications(transaction):
     compute, external = [], []
     for row in transaction['publications']:
         if row['qmds'] == 0:
-            if row['work'] or row.get('completion') is not None or row['program_references'] or row['constant_buffers']:
+            # A QMD-free submission executes no shader, so it can carry no compute state of its own: `work`
+            # (a dispatch method), program references or constant buffers would be dropped from the Program.
+            # Its completion packet is different - a copy submission releases the semaphore the next Program
+            # waits on, and the external row keeps that packet verbatim. The 64-token prefill capture has 34
+            # such submissions per chunk (284-byte pushes, work=false, one completion each).
+            if row['work'] or row['program_references'] or row['constant_buffers']:
                 raise ValueError('QMD-free submission claims compute state seq=%d' % row['seq'])
             external.append(row)
         else:

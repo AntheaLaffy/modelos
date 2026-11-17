@@ -32,6 +32,15 @@ def model_owned(image, pre, memory):
             return True
     return False
 
+def binding(pre, post, address, size):
+    """The mapping a reference is live in: the `before` checkpoint's, else the `after` one's."""
+    for checkpoint in (pre, post):
+        try:
+            return checkpoint.gpu_binding(address, size)
+        except ValueError:
+            continue
+    raise ValueError('Unbound source command VA: %x bytes=%d' % (address, size))
+
 
 def prepare(frames, output):
     frames = Path(frames)
@@ -46,7 +55,9 @@ def prepare(frames, output):
                 selected = set()
                 for publication in transaction['publications']:
                     for address in publication['program_references']:
-                        memory, offset = pre.gpu_binding(address, 128)
+                        # A chunk may map a pool after its own `before` checkpoint, so a linked-global
+                        # reference binds against the span it is live in: `before` first, then `after`.
+                        memory, offset = binding(pre, post, address, 128)
                         selected.add(memory)
                         entries.add((memory, offset, address))
                     for constant in publication['constant_buffers']:
@@ -73,8 +84,11 @@ def prepare(frames, output):
                                 references.append(reference)
                                 selected.add(memory)
                 for memory in sorted(selected):
-                    size, aliases = storage(pre, memory)
-                    if model_owned(image, pre, memory):
+                    # A pool the chunk itself creates exists only in `after`; its bytes are written from the
+                    # checkpoint that owns the allocation, and it has no earlier version to differ from.
+                    owner = pre if any(v['memory'] == memory for v in pre.state['allocations']) else post
+                    size, aliases = storage(owner, memory)
+                    if model_owned(image, owner, memory):
                         external.append(dict(transaction=transaction['name'], memory=memory,
                             kind='program reference into model-owned backing'))
                         continue
@@ -83,9 +97,10 @@ def prepare(frames, output):
                     changed = prior_changed = 0
                     for offset in range(0, size, 65536):
                         count = min(65536, size-offset)
-                        before = pre.read(memory, offset, count)
+                        before = owner.read(memory, offset, count)
                         after = post.read(memory, offset, count)
-                        changed += sum(a != b for a, b in zip(before, after))
+                        if owner is pre:
+                            changed += sum(a != b for a, b in zip(before, after))
                         if fresh:
                             payload.write(before)
                         else:
