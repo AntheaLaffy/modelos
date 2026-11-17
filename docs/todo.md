@@ -112,6 +112,18 @@ Steps:
     2. Give `FlashSlot` the CPU view of the RAM banks and write a round's inputs into the ports before the post.
     3. Run the Expert walks as CPU Ops in the same Step, releasing the wait flags, and put the wait kernels back.
     4. Read the `out` cells from the bank they live in, not the Resources readback Object at another VA.
+- **First Flash request end to end, 03:09 UTC on 11-17 (`graph-native-route-r24`):** HTTP 200 with `output_ids [0]`, text "!", `finish_reason length`, then `[DONE]`. The path is the design's: request, OS owner, `FlashSlot` writes the round's inputs, the window template (1,930 captured launches) is compiled, prepared and posted, the GPU fences, the token is read from the `out` port, and the text component frames it.
+  - The fixes on the way, one per boot:
+    - `51b75bc8`: the round's inputs go into the Live ports as Strata's `Verifier::stage_inputs` writes them (token, QSA step, positions per head, flags cleared).
+    - `24966ff6`: a replayed QMD keeps its QMD_TYPE. Launch 172, `block_topk_cluster_kernel`, is a thread block cluster launch (type 3 to 5); as type 2 its `barrier.cluster` never completed. With that, r20 fenced the whole window.
+    - `9c2ca234`: `out` is one int32 a row (the Verifier maps T * 4 + 16 bytes), not one i64.
+    - `c5de0108`: a graph Instance enables no dynamic prefix. Flash saves and restores none, and the Flight held its output for one.
+    - `9cdf22f4`: the request is JSON, framed by the text component. The binary body's piece hook skips a token with no piece, so the stream stayed empty.
+  - The token is not yet Strata's. Still missing from the round, each a piece of the original Verifier's window:
+    1. the Expert walks: the window's `doorbell_publish_res_kernel` publishes routing to the `x`, `ids` and `seq` ports, and the CPU computes the missing Experts into `ymiss` and advances the wait flags. The wait kernels are left out until then (`fbf3d9e0`).
+    2. the PLE rows: `gather_batch` writes them into `h_ple_` on the CPU.
+    3. the commit after the window (`h_commit_`: n_keep, n_keep - 1, then positions) and the draft (MTP) path for later tokens.
+  - Next: compare against Strata for the same three-token prompt (`/workspaces/modelos/baselines/strata`), then add (1) and (2) until the first token matches.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
