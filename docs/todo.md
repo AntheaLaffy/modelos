@@ -40,7 +40,11 @@ Steps:
   - the program list (`Programs`) and payload;
   - the instance and the next Step id;
   - a model the body already bound, if any.
-- **M2.** `Upload` copies every VRAM-tier part to VRAM, at its alias (`Space::reserve_at`) or an allocator VA. It maps RAM-tier parts in place at their alias.
+- **M2.** `Upload` copies every VRAM-tier part to VRAM and maps every RAM-tier part in place, with no copy.
+  - Checked at 00:30: `flash::program` builds launches from the registry's code mappings and the operand mappings it is handed, so Flash's tensors relocate, and allocator VAs suffice for now. Alias placement stays available through `Space::reserve_at` for captured templates that need it.
+  - Native `Code` uploads Flash's 24 modules straight from the Image bytes (`GraphBody::input`), so the graph body's program arena is not needed.
+  - For Flash, M2 is therefore: map the graph body's RAM class arenas for the GPU, and pass those mappings as the tensor parts.
+  - The first Op runs from pinned RAM. Moving hot banks into VRAM is the placement policy's job later (design item 6).
 - **M3.** `Code`, `Resources` and `Acceptance` take that view. A graph Image passes `Programs::Bound` and its pre-bound model.
 - **M4.** One registry type. `flash::program`'s `Entry` and `Function` give way to `image::modules`'s. `FlashSlot` compiles its Programs from the bound registry and posts the first Flash Op.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
