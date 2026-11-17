@@ -14,3 +14,26 @@ original-module case. These are CPU serializer checks, not GPU qualification.
 `worker_reference.py` records original-worker reference responses and
 `reference_probe.py` reads the worker's Image layout. Their names describe
 functions; original engine/module provenance inside records stays unchanged.
+
+`bench/scripts/kernel-capture.sh` wraps a scene's selected stock launcher.
+Its `timeline_capture.library` selects the existing host observer. Optional
+`python_hooks` records Triton's original cubins and launch metadata and
+PyTorch's instantiated decode graph templates. The closed-loop client labels
+reference and production phases in the job's `kernel-capture/phase` file.
+The hooks observe calls without changing model arithmetic or engine settings;
+instrumented times are diagnostic. Triton artifacts use process-local IDs.
+
+For Qwen3.8-27B NVFP4, dry-run and submit the scene
+`qwen38-27b-nvfp4-sglang-capture`. It retains the accepted stock launcher and
+three floor shapes, with one paired repeat each for extraction. The existing
+uninstrumented run remains the timing baseline. Read the result with:
+
+```sh
+python3 -m kernels.capture.recording.inventory JOB/kernel-capture --output JOB/kernel-inventory.json
+```
+
+The inventory distinguishes witnessed launches from loaded-only modules and
+reports unresolved identities and graph observation errors. Parameters from
+graph templates are observed at instantiation; graph-exec updates and DAG
+edges require the observer's separate raw records. A dump is a program input,
+not evidence that a native ModelOS request completed.

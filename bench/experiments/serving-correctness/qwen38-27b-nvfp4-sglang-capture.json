@@ -88,7 +88,6 @@
  ],
  "server_script": "bench/scripts/kernel-capture.sh",
  "disk": "{data:strata_pack}",
- "reference_cases": 0,
  "timeline_capture": {
   "library": "{data:vllm8b_capture_hook}/capture.so",
   "baseline_script": "bench/scripts/sglang-27b-nvfp4.sh",
