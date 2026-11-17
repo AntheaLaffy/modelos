@@ -28,7 +28,7 @@ fn bank()->Vec<Fixture> {
 }
 impl Fixture {
     fn buffers<'a>(&self,v:&[MappedRange<'a>])->Buffers<'a> {
-        let o=|i|if self.views[i].1==0 {None}else {Some(v[i])};
+        let o=|i:usize|if self.views[i].1==0 {None}else {Some(v[i])};
         Buffers {query:v[0],cache:CacheBuffers {key:v[1],value:v[2],indices:v[3],indptr:v[4],last_page:v[5],rope_offsets:o(6)},
             query_indptr:v[7],output:v[8],lse:o(9),plan:PlanBuffers {requests:v[10],query_tiles:v[11],kv_tiles:v[12],merge_indptr:v[13],
                 output_indptr:v[14],valid_mask:o(15),chunk_size:v[16],total_rows:o(17)}}
