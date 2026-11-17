@@ -78,10 +78,13 @@ def prepare(state, output):
 
     transactions = []
     checkpoints = {c['label']: c for c in image['checkpoints']}
-    for kind, boundaries in (('window', image['windows']), ('mtp', image['mtp_transactions'])):
+    for kind, boundaries in (('window', image['windows']), ('mtp', image['mtp_transactions']),
+                             ('prefill', image.get('prefill_transactions', []))):
         for before, after in zip(boundaries[::2], boundaries[1::2]):
-            prefix = kind if kind == 'window' else 'mtp-draft' if before['info'][1] else 'mtp-prefill'
-            rows = before['info'][1 if kind == 'window' else 2]
+            # A prefill record carries the chunk's rows in info[1]; a window's in info[1] too, an MTP
+            # transaction's in info[2]. All three name the pair of checkpoints that bound the span.
+            prefix = kind if kind != 'mtp' else 'mtp-draft' if before['info'][1] else 'mtp-prefill'
+            rows = before['info'][2 if kind == 'mtp' else 1]
             transactions.append(dict(name='%s-%d-%d' % (prefix, rows, before['seq']),
                 kind=prefix, rows=rows, protocol=before['info'],
                 before=before['checkpoint'], after=after['checkpoint'],

@@ -30,6 +30,7 @@ class SourceRecords:
         self.contexts = []
         self.commits = []
         self.mtp = []
+        self.prefill = []
         self.q8 = []
         self.memory = {}
         self.snapshots = {}
@@ -67,10 +68,11 @@ class SourceRecords:
                     experts=[dict(ram=words[header+3*i], gpu=words[header+3*i+1],
                         slot=struct.unpack('<q', struct.pack('<Q', words[header+3*i+2]))[0])
                         for i in range(count)]))
-            elif kind in (54, 59, 60):
+            elif kind in (54, 59, 60, 62):
                 row = dict(seq=record['seq'], owner=record['a'], graph=record['b'],
                            phase=record['c'], info=self.words(record))
-                (self.windows if kind == 54 else self.commits if kind == 59 else self.mtp).append(row)
+                (self.windows if kind == 54 else self.commits if kind == 59
+                 else self.mtp if kind == 60 else self.prefill).append(row)
                 self.pending = row
             elif kind == 55:
                 self.plans.append(dict(seq=record['seq'], layer=record['a'], tokens=record['b'],
@@ -122,7 +124,8 @@ def prepare(recording, output):
         files=source.files, host_roles=source.roles, production_graphs=source.graphs,
         tier_maps=source.tiers, windows=source.windows, plan_bindings=source.plans,
         window_contexts=source.contexts, window_commits=source.commits,
-        mtp_transactions=source.mtp, model_memory=source.snapshots, q8_layouts=source.q8,
+        mtp_transactions=source.mtp, prefill_transactions=source.prefill,
+        model_memory=source.snapshots, q8_layouts=source.q8,
         boundary='Page indices into the retained source recording and immutable file extents; '
                  'no model-bank copy, digest, launch, GPU arithmetic or serving result')
     (output / 'image.json').write_text(json.dumps(image, indent=2) + '\n')

@@ -164,7 +164,7 @@ def prepare(args):
         templates.append(dict(name='%s-%d' % (p['kind'], p['rows']), kind=kind, rows=p['rows'],
                               source=p['name'], qmd_offset=p['qmd_offset'], qmd_stride=p['qmd_stride'],
                               qmds=p['qmds'], publications=publications, model_fences=fences))
-        if kind != 'window':
+        if kind in ('draft-prompt', 'draft'):
             info = p['protocol']
             head = dict(max_rows=info[3], heads=info[7], tokens=info[8], steps=info[9], positions=info[10],
                         row=info[11], drafts=info[12], probabilities=info[13], window=info[15],
