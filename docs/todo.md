@@ -58,12 +58,12 @@ Steps:
   - The captured GPU bring-up has two compute contexts, and every bound Instance holds one exclusively (`bind_execution` takes a `Channel`). So at most two models are active, and Flash, third after 0.6B and 8B, gets `Missing`.
   - The design has one owner posting every Instance's Steps, so Instances share a compute context through the owner's device list (`Step::post_ready` already takes the devices). A Step's activation then parks no one to find a channel.
   - Until that lands, the build inputs carry 0.6B and Flash only (`f87124a5`), and 8B returns with the fix.
-- **Progress at 01:50 on 11-17 (UTC):**
+- **Progress at 01:29 on 11-17 (UTC):**
   - `graph-native-route-r4` failed at Acceptance with `Invalid`: Flash reported only its captured templates' push count, and `Storage::validate` needs room for context setup, descriptor publication and the timer. The rule now lives with `Sequence`, and Qwen and Flash both call `StagingLayout::for_launches` (`7e52b245`).
   - `graph-native-route-r6` bound the Flash Instance through the same Code, Resources and Acceptance (`ROLE_FLASH_ACCEPTANCE bound instance=2`). Retaining it then failed, because `Completed` knew only a native Body and Upload. It now holds a graph body, residency and program list too (`4e1ae329`). Parking a graph Instance waits for M5.
   - `graph-native-route-r7` passes: Flash's Image is read, its Instance is registered, and its banks are loaded, mapped and bound. The catalogue walk ends with both Instances retained (`exhausted loaded=2`).
   - M4a is in (`78639906`): `flash::program` records through `image::modules` entries. A Flash kernel is the entry whose source is `Model::kernel_binding(index).program()`. Tests pass: flash_program, flash_binding, qwen_native_program (16), qwen_module_activation and the models lib (17).
-- **Found at 01:45 (verified on the shipped Image): Flash's tensor banks overwrite each other in RAM.**
+- **Found at 01:28 (verified on the shipped Image): Flash's tensor banks overwrite each other in RAM.**
   - Every one of the 389 tensor banks and 7 control banks has span offsets that start at 0 inside its own bank.
   - `graph_loads` uses the span offset as the class arena offset (`destination_offset: span.offset`), so all banks of a class land on the same bytes.
   - The tensor arena is 0x5bc00000 bytes (the largest bank), while the banks hold 7.77 GB. `graph_body.rs`'s header reads the overlap as shared packed bytes; it is this bug. Program banks had the same bug and were fixed (`index * bank.bytes`).
@@ -73,6 +73,7 @@ Steps:
     2. The page tables map a part of an Object at a given VA.
     3. `Residency` maps each RAM-tier bank in place at its alias VA.
     4. Code and Resources pass those mappings as the model's operands.
+  - Steps 1 to 4 are in (`fe243482`), with the os lib (407), models lib (17), flash_program, flash_binding, qwen_native_program (16) and qwen_module_activation tests passing. `graph-native-route-r8` checks them on the GPU.
   - Then M4b: `FlashSlot` compiles the first stage's Program and prepares it on its device.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
