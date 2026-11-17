@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Append address-free compiled facts inside the sole hybrid Image's padding.
 
-Preserve every tensor/program byte and bank offset. Both existing build writer
+Preserve model weight/program bytes and bank offsets. Both existing build writer
 leases exclude readers. Small plan/metadata receipts are retained before the
 header is invalidated, and the valid common v3 header is published last.
 """
@@ -48,11 +48,14 @@ def prepare(directory,bank):
     tensors=[t for t in new['layout']['tensors'] if t['name']==META_NAME]
     if len(tensors)!=1 or tensors[0]['offset']!=meta['offset'] or tensors[0]['bytes']!=len(old):raise ValueError('Hybrid common span differs')
     tensors[0]['bytes']=len(updated);new['hybrid_metadata'].update(bytes=len(updated),compiled_records=count)
+    if 'inline_bytes' in tensors[0]:
+        tensors[0]['inline_bytes']=updated.hex();new['hybrid_metadata']['inline_bytes']=len(updated)
     new['inputs']['specializations']=str(bank.resolve())
     body_bytes=native_image.align(layout['programs_offset']+layout['programs_bytes']);base=dict(new,layout=dict(new['layout'],bytes=body_bytes))
     page,descriptor,info=native_descriptor.publication(base,native_image.transport_header(base))
-    if info['image_bytes']!=layout['bytes'] or info['offset']!=new['runtime_descriptor']['offset'] or info['bytes']!=new['runtime_descriptor']['bytes']:raise ValueError('Extension changes common directory geometry')
-    report=dict(format='modelos-qwen35-compiled-extension-v1',image=str(directory/'image.bin'),image_bytes=layout['bytes'],metadata_offset=meta['offset'],
+    if info['offset']!=new['runtime_descriptor']['offset']:raise ValueError('Extension moves the common directory')
+    new['layout']['bytes']=info['image_bytes'];new['payload']['bytes']=info['image_bytes'];new['runtime_descriptor']['bytes']=info['bytes']
+    report=dict(format='modelos-qwen35-compiled-extension-v1',image=str(directory/'image.bin'),image_bytes=info['image_bytes'],metadata_offset=meta['offset'],
         old_metadata_bytes=len(old),metadata_bytes=len(updated),compiled_bytes=len(raw),compiled_records=count,padding_remaining=limit-meta['offset']-len(updated),
         boundary='Only private metadata and common tensor-span directory change in the sole Image; model weight/program bytes and bank offsets stay fixed; no GPU/inference qualification')
     return new,page,descriptor,bytes(updated),report
@@ -70,6 +73,7 @@ def main():
                 stream.seek(0);stream.write(bytes(8));stream.flush();os.fsync(stream.fileno())
                 stream.seek(report['metadata_offset']);stream.write(schema)
                 stream.seek(manifest['runtime_descriptor']['offset']);stream.write(descriptor)
+                stream.write(bytes(report['image_bytes']-stream.tell()));stream.truncate(report['image_bytes'])
                 stream.flush();os.fsync(stream.fileno())
                 stream.seek(0);stream.write(page);stream.flush();os.fsync(stream.fileno())
                 native_descriptor.read_published(manifest,stream)

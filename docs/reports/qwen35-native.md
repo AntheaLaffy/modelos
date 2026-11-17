@@ -735,3 +735,25 @@ four-case native-directory subset, including that overlapping case and three
 legacy mapping/schema cases, passes in 0.05 s. Two new Python cases check the
 RAW byte view, ordinary bank geometry and malformed inputs. No GPU kernel,
 architecture dispatch or runtime/owner changes are introduced.
+
+The hybrid model can now bind its private schema from that explicit directory
+view, without a CPU tensor-bank alias. One new source-model case passes in
+0.66 s after 0.21 s compilation, resolving all 64 layers, 2,186 views and 32
+compiled records over actual Mapping identities and emulated MMU fences.
+
+The private producer places the schema into the native directory. An in-place
+publisher for the existing sole disk has a dry plan: directory size grows
+from 195,755 to 448,651 bytes, retaining the same directory offset. Total
+Image size grows from 20,325,814,272 to 20,326,068,224 bytes. All model weight,
+rotary and program bytes and offsets remain fixed. The original 252,896-byte
+schema stays in its bank too; the added directory view is the input available
+to the CPU activation factory. No second Image or source tree is made.
+
+Three new Python cases cover generic inline metadata and the private writer;
+the writer checks unchanged bank bytes, one inode/two artifact files, valid
+common publication, and inline/bank metadata synchronization after a later
+compiled-fact extension. Together with two existing publisher cases they pass
+in 0.011 s (overlap with earlier runs). The freestanding kernel-feature check
+passes in 2.86 s. Actual publication plus direct Image binding/module checks
+will run detached. These are input/serializer results; live activation ports,
+GPU initialization, native numerical requests and timing remain pending.

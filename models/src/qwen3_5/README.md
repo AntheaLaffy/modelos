@@ -189,3 +189,14 @@ stages this before its first state reader; it does not publish a Version.
 `Scratch::with_auxiliary` borrows the published zero source and the owner's
 coherent sampled-output range. Neither constructor establishes initialization
 or device readiness. Larger activation/runtime binding work remains.
+
+`Model::bind_inline` reads the explicit CPU-readable RAW view inside the
+retained native directory. It never derives a CPU pointer from a GPU tensor
+address. Fresh Image plans include that view; for the existing sole disk,
+`python3 -m models.qwen3_5.inline DIRECTORY --receipt RECEIPT --dry-run` writes
+small preview receipts, and omitting `--dry-run` publishes the same-Image tail
+under both canonical writer leases. The original model banks stay fixed and
+the valid common header is written last. Later `extend` updates the private
+bank schema and its inline view together. No architecture content is parsed
+by the common OS directory, and the model's live binding still needs its
+shared runtime/activation integration before it can execute requests.

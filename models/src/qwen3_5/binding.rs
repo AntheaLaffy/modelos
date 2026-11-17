@@ -120,6 +120,12 @@ fn validate_fp4(mut get:impl FnMut(&str)->Result<View>,base:&str,inner:u64,colum
     scalar(named(&mut get,base,".alpha")?)?;scalar(named(&mut get,base,".input_scale_inv")?)?;Ok(())
 }
 impl<'a> Model<'a> {
+    /// Activation needs no CPU alias to a GPU tensor bank. The same Image
+    /// directory retains this explicit model-owned opaque metadata input.
+    pub fn bind_inline(binding:NativeBinding<'a>)->Result<Self> {
+        let metadata=binding.directory().tensor_inline_named(b"modelos.qwen3_5").map_err(|_|Error::Invalid)?.ok_or(Error::Missing)?;
+        Self::bind(binding,metadata)
+    }
     pub fn bind(binding:NativeBinding<'a>,metadata:&'a [u8])->Result<Self> {
         let schema=Schema::parse(metadata,*binding.directory())?;validate(&schema)?;
         let compiled=match schema.compiled() {Ok(t)=>Some(t),Err(Error::Unsupported)=>None,Err(e)=>return Err(e)};

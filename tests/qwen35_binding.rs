@@ -71,3 +71,22 @@ fn bind_all() {
 fn all_layers_and_original_matrix_shapes_follow_two_actual_mapping_layouts() {
     std::thread::Builder::new().stack_size(16<<20).spawn(bind_all).unwrap().join().unwrap();
 }
+
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW to an inline model-directory preview"]
+fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias() {
+    let p=std::path::PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").unwrap());
+    // Deliberately read no schema.bin or CPU tensor payload. The directory
+    // alone supplies model metadata, and MMU mappings supply GPU tensor views.
+    let page=std::fs::read(p.join("header.bin")).unwrap();let bytes=u64::from_le_bytes(page[16..24].try_into().unwrap());let h=NativeHeader::parse(&page,bytes).unwrap();
+    let raw=std::fs::read(p.join("directory.bin")).unwrap();let directory=h.bind(&raw).unwrap();
+    let inline=directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();assert_eq!(inline.len(),252896);
+    let mut owner=support::Owner::new();let weights=owner.map(0x100000000,h.weights().bytes);let rotary=owner.map(0x1000000000,h.rotary().bytes);
+    let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];
+    let model=Model::bind_inline(NativeBinding::new(directory,&parts).unwrap()).unwrap();
+    assert_eq!((model.facts().layers,model.schema().count().unwrap(),model.compiled().unwrap().count()),(64,2186,32));
+    assert_eq!(model.embedding().unwrap().range().mapping().object(),weights.object());
+    assert_eq!(model.head().unwrap().weight.view().shape[..2],[248320,2560]);
+    println!("inline_schema_bytes={} model_layers=64 original_program_facts=32; actual Mapping/EMULATED fences, no CPU weight alias/GPU upload",inline.len());
+    drop(model);owner.retire(weights);owner.retire(rotary);
+}

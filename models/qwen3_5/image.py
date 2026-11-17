@@ -160,7 +160,7 @@ def plan(source_path,inventory,module_plan,checkpoint,catalog,template_banks,fun
     for t in views:
         i=next(i for i,e in enumerate(source['extents']) if e['offset']<=t['offset'] and t['offset']+t['bytes']<=e['offset']+e['bytes'])
         tensors.append(dict(name=t['name'],offset=extents[i]['offset']+t['offset']-source['extents'][i]['offset'],bytes=t['bytes'],dtype='RAW'))
-    tensors.append(dict(name=META_NAME,offset=meta_at,bytes=len(model_data),dtype='RAW'))
+    tensors.append(dict(name=META_NAME,offset=meta_at,bytes=len(model_data),dtype='RAW',inline_bytes=model_data.hex()))
     code=[dict(r,offset=code_at+r['offset']) for r in code]
     layout=dict(weights_offset=native_image.PAGE,weights_bytes=rope_at-native_image.PAGE,rope_offset=rope_at,rope_bytes=rope_bytes,
         programs_offset=code_at,programs_bytes=code_bytes,bytes=native_image.align(code_at+code_bytes),tensors=tensors,programs=code)
@@ -170,7 +170,7 @@ def plan(source_path,inventory,module_plan,checkpoint,catalog,template_banks,fun
         execution=dict(backend='flashinfer',max_kv_splits=registration['execution']['max_kv_splits']),layout=layout,
         checkpoint=dict(path=str(Path(checkpoint).resolve()/'config.json')),payload=dict(file='image.bin',bytes=layout['bytes']),
         inputs=dict(tensors=str(source_path.resolve()),inventory=str(Path(inventory).resolve()),modules=str(Path(module_plan).resolve()),templates=[str(Path(p).resolve()) for p,_ in template_banks],functions=str(Path(functions).resolve()/'fault.json')),
-        hybrid_metadata=dict(name=META_NAME,offset=meta_at,bytes=len(model_data),views=len(views),physical_extents=len(extents),templates=template_count,state_slots=slots),
+        hybrid_metadata=dict(name=META_NAME,offset=meta_at,bytes=len(model_data),inline_bytes=len(model_data),views=len(views),physical_extents=len(extents),templates=template_count,state_slots=slots),
         boundary='Original static tensors/code and model-owned pointer-free layout/template metadata through common native v3 Image; activation, module linking and inference remain unqualified')
     # Exercise the existing serializer before any large output write.
     native_descriptor.encode(manifest)
