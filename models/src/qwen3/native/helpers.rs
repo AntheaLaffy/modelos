@@ -93,6 +93,15 @@ pub fn cute_norm_arguments(kind:u32,rows:u32,epsilon_bits:u32,bindings:[u64;3])-
     }
     l.wide(40,rows as u64);l.word(48,epsilon_bits);Ok(l)
 }
+/// Original BF16 ActivationParams, SiLU/mul, no routing/clamp/reuse flags.
+pub fn silu_arguments(rows:u32,columns:u32,input:u64,output:u64)->Result<HelperLaunch> {
+    if rows==0 || columns==0 || columns%16!=0 {return Err(Error::Bounds);}
+    let vectors=rows as u64*(columns as u64/16);
+    if vectors.checked_mul(2).is_none_or(|n|n>u32::MAX as u64) {return Err(Error::Bounds);}
+    pointer(input,32)?;pointer(output,32)?;
+    let mut l=HelperLaunch {data:[0;104],ranges:[[0;2];5],count:1,grid:[vectors.div_ceil(256) as u32,1,1],block:[256,1,1],dynamic_shared:0};
+    l.ranges[0]=[0,64];l.wide(0,input);l.wide(8,output);l.word(16,columns);l.word(20,rows);l.word(32,1);Ok(l)
+}
 impl Helper {
     /// Retained Images carry FlashInfer's CuTe norm kernels; a source-compiled
     /// Image carries the vendored upstream SGLang ones.
@@ -238,15 +247,7 @@ impl Helper {
                 // reserved_skip_index=0; kernel asserts 0<=slot<kv_slots.
             }
             SILU_MUL => {
-                l.ranges[0] = [0, 64];
-                l.block = [256, 1, 1];
-                // 3072 BF16 values, 32-byte vectors: 192 workers/token.
-                l.grid[0] = ((r as u64 * self.intermediate_size as u64/16 + 255) / 256) as u32;
-                l.wide(0, a);
-                l.wide(8, b);
-                l.word(16, self.intermediate_size);
-                l.word(20, r);
-                l.word(32, 1); // expert_step, disabled expert/sorted filtering
+                l=silu_arguments(r,self.intermediate_size,a,b)?;
             }
             _ => return Err(Error::Unsupported),
         }

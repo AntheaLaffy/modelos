@@ -6,6 +6,13 @@ use crate::qwen3::native::{Error, Result};
 pub const EMBEDDING: u32 = 0;
 pub const CAST_LOGITS: u32 = 1;
 pub const ARGMAX: u32 = 2;
+/// Original PyTorch IntDivider<uint32_t>, whose dividend is <= INT32_MAX.
+pub fn integer_divider(d:u32)->Result<[u32;3]> {
+    if d==0 || d>i32::MAX as u32 {return Err(Error::Bounds);}
+    let shift=32-(d-1).leading_zeros();
+    let magic=((1u64<<32)*((1u64<<shift)-d as u64))/(d as u64)+1;
+    Ok([d,magic as u32,shift])
+}
 /// ModelOS's source-defined BF16 row reduction. It needs no partial workspace,
 /// reset counters, local stack or imported device function.
 #[repr(C)]
@@ -90,12 +97,9 @@ impl TensorLaunch {
     fn wide(&mut self, at: usize, v: u64) {
         self.data[at..at + 8].copy_from_slice(&v.to_le_bytes());
     }
-    fn divider(&mut self, at: usize, d: u32) {
-        let shift = 32 - (d - 1).leading_zeros();
-        let magic = ((1u64 << 32) * ((1u64 << shift) - d as u64)) / (d as u64) + 1;
-        self.word(at, d);
-        self.word(at + 4, magic as u32);
-        self.word(at + 8, shift);
+    fn divider(&mut self, at: usize, d: u32)->Result<()> {
+        for (i,v) in integer_divider(d)?.into_iter().enumerate() {self.word(at+i*4,v);}
+        Ok(())
     }
     fn tensor_info(&mut self, at: usize, address: u64, rows: u32, matrix: bool, hidden: u32) {
         self.wide(at, address);
@@ -245,10 +249,10 @@ impl TensorKernel {
                     l.word(24 + 4 * i, v);
                 }
                 l.word(88, 1);
-                l.divider(92, self.vocab_size);
+                l.divider(92, self.vocab_size)?;
                 l.word(392, 4);
                 l.word(492, 1);
-                l.divider(496, self.rows);
+                l.divider(496, self.rows)?;
                 l.word(796, 8);
                 l.word(800, self.vocab_size * 4);
                 l.wide(1000, self.input);

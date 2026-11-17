@@ -16,3 +16,5 @@ pub mod kv_store;
 pub mod gate;
 pub mod transform;
 pub mod norm;
+pub mod pointwise;
+pub mod tensor;

@@ -455,3 +455,25 @@ supplies the original specialization's two rows per CTA, 128 threads and
 compilation, including sixteen and seventeen rows and short residual views.
 Four affected existing helper cases pass in 0.02 s after 0.58 s compilation.
 The source bank is 20,136 bytes; no norm arithmetic has run natively yet.
+
+
+`qwen3_5::pointwise` composes the original PyTorch BF16 division, E4M3
+conversion and SGLang FP32 logit cast. The divider reuses the shared original
+IntDivider serializer. Its OffsetCalculator supports one coalesced dimension
+or two strided dimensions; a strided V input can write dense BF16 scratch
+before conversion, preserving the original intermediate BF16 rounding.
+Active dimensions, data pointers and runtime dtype tags are reconstructed;
+inactive arrays, empty functors and padding are zero. Original conversion
+SASS confirms its one-byte empty functor is unread. Every KV scale resolves
+to a loaded FP32 model tensor.
+
+All 65 source calls (21,808 normalized bytes) and launches match. Three CPU
+cases pass in 0.08 s after 0.68 s compilation, including sixteen strided V
+rows with exact logical byte offsets, and dense/strided sixteen-row logit
+outputs. The affected existing tensor-divider case passes in 0.00 s.
+`qwen3_5::tensor` then reuses the original shared SiLU and embedding
+factories. All 17 calls (1,696 normalized bytes) and launches match. Two CPU
+cases pass in 0.02 s after 0.63 s compilation, including both gate/up halves
+and sixteen embedding output rows. The four affected shared helper cases
+pass in 0.02 s after 1.31 s compilation; they overlap the earlier norm
+regression cases. No GPU arithmetic or inference is qualified by these runs.

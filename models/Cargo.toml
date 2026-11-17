@@ -128,3 +128,11 @@ path = "../tests/qwen35_transform.rs"
 [[test]]
 name = "qwen35_norm"
 path = "../tests/qwen35_norm.rs"
+
+[[test]]
+name = "qwen35_pointwise"
+path = "../tests/qwen35_pointwise.rs"
+
+[[test]]
+name = "qwen35_tensor"
+path = "../tests/qwen35_tensor.rs"
