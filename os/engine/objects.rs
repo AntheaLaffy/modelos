@@ -1662,7 +1662,16 @@ impl<E: Engine> Instance<E> {
             .submit_batch(phase, &self.batch[..n], &mut self.output[..n])
         {
             Ok(complete) => self.flight.as_mut().unwrap().complete = complete,
-            Err(_) => return Err(self.quarantine_batch(n)),
+            Err(error) => {
+                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                {
+                    crate::platform::envelope::write_str(c"ROLE_ENGINE_SUBMIT_ERROR code=".as_ptr().cast());
+                    crate::platform::envelope::role_hex(error as u64);
+                    crate::platform::envelope::write_str(c"; batch_quarantined\n".as_ptr().cast());
+                }
+                let _ = error;
+                return Err(self.quarantine_batch(n));
+            }
         }
         Ok(true)
     }

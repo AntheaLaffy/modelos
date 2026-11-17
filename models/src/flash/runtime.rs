@@ -110,6 +110,26 @@ fn walk_count(stages: &[Stage]) -> usize {
         .count()
 }
 
+/// One line to the serial log at once. A round's preparation, its refusal
+/// and its fence are rare events, not per-token output.
+fn note(label: &[u8], values: &[(&[u8], u64)]) {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    {
+        use modelos_core::log::{put, put_hex, ring};
+        let mut line = [0u8; 224];
+        let mut at = put(&mut line, 0, label);
+        for (name, value) in values {
+            at = put(&mut line, at, name);
+            at = put_hex(&mut line, at, *value);
+        }
+        at = put(&mut line, at, b"\n");
+        ring::record(&line[..at]);
+        unsafe { ring::flush() };
+    }
+    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    let _ = (label, values);
+}
+
 /// Storage for one Instance's request slots. The admitted count is the Live
 /// port's own `plan.cap`; this is the array's length.
 pub const MAX_REQUESTS: usize = 8;
@@ -178,24 +198,34 @@ impl<'a> FlashSlot<'a> {
             .iter()
             .try_fold(0u32, |n, w| n.checked_add(w.count))
             .ok_or(Error::Capacity)?;
-        let index = self.template_for(rows)?;
-        let registry = self.registry.ok_or(Error::State)?;
-        let storage = self.storage.take().ok_or(Error::State)?;
+        let refuse = |site: u64, code: u64| {
+            note(b"ROLE_FLASH_ROUND prepare_error site=", &[(b"", site), (b" code=", code), (b" rows=", u64::from(rows))]);
+        };
+        let index = self.template_for(rows).inspect_err(|e| refuse(1, *e as u64))?;
+        let registry = self.registry.ok_or(Error::State).inspect_err(|e| refuse(2, *e as u64))?;
+        let storage = self.storage.take().ok_or(Error::State).inspect_err(|e| refuse(3, *e as u64))?;
         let key = Key { program: u64::from(index) + 1, segment: 0, bindings: self.activation_id };
         let model = self.model();
         let program = model
             .compile_template(index, registry, storage, key, batch, self.mappings)
-            .map_err(|_| Error::Invalid)?;
-        let submission = unsafe { program.owner_submission(self.mappings) }?;
+            .map_err(|e| {
+                refuse(4, e as u64);
+                Error::Invalid
+            })?;
+        let recording = program.recording();
+        let submission = unsafe { program.owner_submission(self.mappings) }.inspect_err(|e| refuse(5, *e as u64))?;
         self.program = Some(program);
         let prepared = match self.device.as_mut() {
             Some(device) => device.prepare(submission),
             None => Err(Error::State),
         };
         if let Err(error) = prepared {
+            refuse(6, error as u64);
             self.storage = self.program.take().map(Compiled::into_storage);
             return Err(error);
         }
+        note(b"ROLE_FLASH_ROUND prepared template=", &[(b"", u64::from(index)), (b" rows=", u64::from(rows)),
+            (b" kernels=", recording.kernels as u64), (b" words=", recording.words as u64), (b" serial=", serial)]);
         self.serial = serial;
         *nodes.first_mut().ok_or(Error::Capacity)? = Node {
             device: 0,
@@ -513,6 +543,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 device.clear_prepared()?;
             }
             self.storage = self.program.take().map(Compiled::into_storage);
+            note(b"ROLE_FLASH_ROUND fenced serial=", &[(b"", self.serial)]);
         }
         if out.len() != step.batch().len() {
             return Err(Error::Invalid);
