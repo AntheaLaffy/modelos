@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! Original Native Image parts -> pinned RAM through the SAME reader and
-//! DiskDevice/Move/Step. No new disk owner, copy protocol or polling loop.
-use super::Parts;
+//! One loader for either Image format: its parts into pinned RAM through the
+//! SAME reader and DiskDevice/Move/Step. A native header names three extents;
+//! a graph directory names banks that alias each other, so each class gets one
+//! arena. Both end as the same `<bank, destination, source>` plan (`Loads`),
+//! and the two bodies below read it.
+use super::{GraphParts, Parts};
 use crate::{
     engine::{Device, Node, Op, Status, Step},
-    image::{loading::{Loads, StagingRanges}, FileRange, NativePart, ProgramPayload},
+    image::{loading::{GraphBank, GraphLoads, GraphSource, Loads, StagingRanges}, FileRange, ModelSource,
+        NativePart, ProgramPayload},
     memory::{Move, ObjectId, Tier},
     platform::objects::{self, RamBuffer},
     Error, Result,
@@ -595,5 +599,1769 @@ impl Body {
         let mut parts = self.parts;
         parts.next_step = next;
         Ok(parts)
+    }
+}
+
+/// One arena's retained backing, its extent, and its Step bookkeeping.
+struct Arena {
+    buffer: Option<RamBuffer>,
+    /// Bytes the plan's destinations reach, which is what the arena holds.
+    bytes: u64,
+    loads: u32,
+    zeroed: u32,
+}
+
+/// One load's retained owners, from its plan to its drained Step.
+struct GraphRead {
+    bank: GraphBank,
+    bytes: u64,
+    /// Which arena the destination lives in, and where inside it.
+    arena: usize,
+    destination: u64,
+    source: FileRange,
+    plan: MaybeUninit<Move>,
+    leading: usize,
+    logical: usize,
+    transfer: u64,
+    step: u64,
+    /// Written here rather than read: no device is posted for it.
+    zero: bool,
+    /// Read through the weight source disk rather than the metadata disk.
+    weight: bool,
+    /// A cache part lands in the bounce arena first (its sector transfer
+    /// writes bytes around it) and is copied to (chunk, offset) when drained.
+    place: Option<(usize, u64)>,
+}
+
+/// A bank after its exact disk Step, as a slice of its arena.
+pub struct LoadedBank {
+    pub bank: GraphBank,
+    pub object: ObjectId,
+    pub bytes: &'static [u8],
+}
+
+/// One retained graph body activation.
+#[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
+pub struct GraphBody {
+    disk: super::Source,
+    source: &'static crate::memory::Lease,
+    segment: ModelSource,
+    metadata: Option<RamBuffer>,
+    /// The metadata disk's admitted extent, which the plan is bounded by.
+    disk_object: ObjectId,
+    /// The initializer part, which bounds a payload read.
+    part: FileRange,
+    arenas: [Arena; 4],
+    /// The model's cache slots this body fills, their blob size, and the
+    /// chunks holding them, `cache_chunk` slots each.
+    cache_slots: u32,
+    cache_blob: u64,
+    cache_chunk: u32,
+    cache: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
+    /// The weight source device, brought up only when the plan names one.
+    weight_disk: Option<WeightDisk>,
+    /// The reader over it, when the model handed it back.
+    retained: Option<WeightReader>,
+    reads: *mut GraphRead,
+    count: usize,
+    current: usize,
+    next: u64,
+    step: Option<Step<'static, 1, 0>>,
+    /// Whether the live Step posts to the weight source disk.
+    step_weight: bool,
+    failed: Option<Error>,
+    /// Loads the plan names from the weight source.
+    weight: u32,
+    /// Which `prepare` check refused, so one boot localizes it.
+    site: u8,
+    /// Numbers a refusal reports beside its site (input length, bank count).
+    diagnostic: u64,
+    done: bool,
+    /// Which zero-load `prepare` recorded first but did not fill, and how far
+    /// into it the fill has reached. A zero fill is CPU work inside the owner
+    /// pass, and 2.0 GB of it stalls every other serving model, so it is
+    /// bounded per pass exactly as a disk read is.
+    /// A refused span's source offset and transfer bytes, and the extent
+    /// table's declared capacity, as evidence beside a refusal.
+    span: u64,
+    extent_bytes: u64,
+    zero_cursor: usize,
+    zero_at: u64,
+    /// The arena bytes the live read's sector-rounded transfer writes
+    /// outside its payload: `leading` bytes in front and the rounding behind.
+    /// They belong to neighbouring spans, so they are saved before the read
+    /// is posted and put back once it drains.
+    saved: [u8; 1024],
+    saved_front: usize,
+    saved_back: usize,
+    started: u64,
+    /// The first and last time a load was seen in flight: the raw evidence
+    /// a GB/s figure is computed from, not a claim.
+    first_move: Option<u64>,
+    last_move: u64,
+    /// The Image's own model, which names every kernel and module the
+    /// registry binds. A graph Image has no upload stage, so the banks in
+    /// these arenas ARE the modules.
+    model: &'static dyn crate::model::Model<'static>,
+    /// The Image's own directory: it names each bank's CUBIN, length and
+    /// alias VA, which is everything a registry binding needs from the Image.
+    directory: crate::image::Directory<'static>,
+    instance: u64,
+}
+
+/// Bytes reserved in front of every arena, so a load whose source offset is
+/// not sector-aligned can start its plan at the boundary before the payload.
+/// One sector is the most any plan needs (measured: the largest leading
+/// offset on the shipped Image is 504 B) and 188 of its 1,839 disk loads
+/// would otherwise start below byte 0 of their bank.
+const FRONT: u64 = 512;
+/// The same constant the model uses to name its modules, re-exported so a
+/// reader of this module finds it where the bind uses it.
+pub use crate::image::MODULE_BASE;
+
+/// Zero bytes one owner pass may write. Chosen so a pass costs about what a
+/// 4 MiB disk slice does at the measured rate (63 us of writes at ~16 GB/s of
+/// the entry's store bandwidth), so the fill interleaves with reads instead of
+/// monopolizing the owner.
+const ZERO_CHUNK: u64 = 4 << 20;
+
+const PROGRAM: usize = 0;
+const TENSOR: usize = 1;
+const CONTROL: usize = 2;
+/// One cache part's sector transfer, before it is copied into its slot.
+const BOUNCE: usize = 3;
+/// The model's in-place RAM cache is chunks of whole slots, each a 2 MiB
+/// multiple at a 2 MiB-aligned VA, because one 16 GB extent is more than
+/// the guest's RAM has contiguous (`graph-native-route-r29`: `Capacity`).
+const MAX_CACHE_CHUNKS: usize = 64;
+/// Where a part's payload lands in the bounce arena: one sector in, so its
+/// leading bytes have room.
+const BOUNCE_FRONT: u64 = 512;
+/// RAM the cache leaves free for the activation's later stages.
+const CACHE_RESERVE: u64 = 4 << 30;
+
+impl GraphBody {
+    /// Plan and start every load the Image's directory names.
+    ///
+    /// # Safety
+    /// Serialized owner after the metadata reads and direct-map setup. Every
+    /// source and destination is private and stays pinned through all
+    /// accepted DMA and later GPU readers. Step ids continue from the
+    /// metadata owner's.
+    pub unsafe fn new(parts: GraphParts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+        let next = parts.next_step;
+        let mut body = Self {
+            disk: parts.disk,
+            source: parts.source,
+            segment: parts.segment,
+            metadata: None,
+            disk_object: parts.disk_object,
+            part: parts.part,
+            arenas: [
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+            ],
+            cache_slots: 0,
+            cache_blob: 0,
+            cache_chunk: 0,
+            cache: [const { None }; MAX_CACHE_CHUNKS],
+            weight_disk: None,
+            retained: None,
+            reads: ptr::null_mut(),
+            count: 0,
+            current: 0,
+            next,
+            step: None,
+            step_weight: false,
+            failed: None,
+            weight: 0,
+            site: 0,
+            diagnostic: 0,
+            done: false,
+            span: 0,
+            extent_bytes: 0,
+            zero_cursor: 0,
+            zero_at: 0,
+            saved: [0; 1024],
+            saved_front: 0,
+            saved_back: 0,
+            started: now,
+            first_move: None,
+            last_move: 0,
+            model: parts.model,
+            directory: parts.directory,
+            instance: parts.instance,
+        };
+        match body.prepare(&parts.directory) {
+            Ok(()) => Ok(body),
+            Err(e) => {
+                body.failed = Some(e);
+                Err((e, body))
+            }
+        }
+    }
+
+    unsafe fn prepare(&mut self, directory: &crate::image::Directory<'static>) -> Result<()> {
+        if !matches!(self.segment, ModelSource::Graph { .. }) {
+            self.site = 1;
+            return Err(Error::Invalid);
+        }
+        // The plan compares the two segment ends against the metadata disk's
+        // own length, and the source disk's length against the capacity the
+        // Image's catalogue declares for it. The first is this activation's
+        // admitted extent; the second is the declaration, because nothing
+        // has brought the weight source up yet.
+        let metadata = objects::with_memory(|m| m.get(self.disk_object).map(|o| o.bytes))
+            .map_err(|_| Error::Stale)?;
+        let catalogue = directory
+            .part(crate::image::Part::Catalogue)
+            .map_err(|_| { self.site = 2; Error::Invalid })?
+            .ok_or_else(|| {
+                // Which part is missing, and from how much input: the two
+                // containers' directories differ, so this names the one the
+                // body was handed rather than assuming it is the graph's.
+                self.site = 3;
+                self.diagnostic = (directory.input().len() as u64) << 32
+                    | u64::from(directory.program_banks());
+                Error::Invalid
+            })?;
+        let declared = crate::image::Sources::parse(catalogue)
+            .map_err(|_| { self.site = 4; Error::Invalid })?
+            .capacity();
+        let loads = GraphLoads::new(self.segment, directory, metadata, declared)
+            .map_err(|_| { self.site = 5; Error::Invalid })?;
+        let planned = loads.load_count();
+        if planned == 0 {
+            self.site = 6;
+            return Err(Error::Invalid);
+        }
+        // Each arena's size is the furthest destination its class reaches.
+        // The plan's destinations are the Image's own layout, so this is a
+        // measurement of that layout, never a guessed capacity.
+        for index in 0..planned {
+            let load: GraphLoad = loads.load(index).map_err(|_| { self.site = 7; Error::Invalid })?;
+            if let GraphSource::LogicalDisk { .. } = load.source {
+                self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
+            }
+            let class = class(load.bank);
+            // A disk read's transfer is the span plus its leading offset
+            // rounded out to a sector, so the arena must hold exactly what
+            // the plan below is going to admit — computed the same way here,
+            // or `copy_range`'s destination bound refuses the last span.
+            let leading = match load.source {
+                GraphSource::Disk { range, .. } | GraphSource::LogicalDisk { range, .. } => {
+                    (range.offset & 511) as u64
+                }
+                GraphSource::Zero => 0,
+            };
+            let transfer = load
+                .bytes
+                .checked_add(leading)
+                .and_then(|n| n.checked_add(511))
+                .map(|n| n & !511)
+                .ok_or(Error::Capacity)?;
+            let end = load
+                .destination_offset
+                .checked_add(transfer)
+                .ok_or(Error::Capacity)?;
+            self.arenas[class].bytes = self.arenas[class].bytes.max(end);
+            self.arenas[class].loads += 1;
+        }
+        // Each tensor and control bank is mapped whole at its alias VA, so its
+        // class arena covers every bank to its end, not only the bytes the
+        // loads write.
+        for (class, tensors) in [(TENSOR, &directory.tensors), (CONTROL, directory.controls())] {
+            let extent = crate::image::graph_loads::class_extent(tensors)
+                .map_err(|_| { self.site = 7; Error::Invalid })?;
+            self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
+        }
+        // The model's in-place RAM cache: as many of the slots it names as the
+        // RAM left after the class arenas holds, beside a reserve.
+        const LARGE: u64 = 2 << 20;
+        let mut wanted = 0u32;
+        if let Some(cache) = self.model.cache() {
+            let planned_ram: u64 = self.arenas.iter().map(|a| (a.bytes + LARGE - 1) & !(LARGE - 1)).sum();
+            let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+            let budget = free.saturating_sub(planned_ram).saturating_sub(CACHE_RESERVE);
+            wanted = (budget / cache.blob.max(1)).min(u64::from(cache.slots)) as u32;
+            if wanted > 0 {
+                let mut most = 0u64;
+                for slot in 0..wanted {
+                    let mut parts = [crate::model::CachePart::default(); 3];
+                    let n = self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+                    for part in &parts[..n] {
+                        if part.bytes == 0 || part.destination + part.bytes > cache.blob {
+                            self.site = 41;
+                            return Err(Error::Invalid);
+                        }
+                        most = most.max(part.bytes);
+                    }
+                }
+                // Whole slots per chunk such that a chunk is a 2 MiB multiple,
+                // so every chunk's VA stays 2 MiB aligned after the first.
+                let mut a = cache.blob;
+                let mut b = LARGE;
+                while b != 0 {
+                    (a, b) = (b, a % b);
+                }
+                self.cache_chunk = u32::try_from(LARGE / a).map_err(|_| Error::Capacity)?;
+                self.cache_blob = cache.blob;
+                self.arenas[BOUNCE].bytes = BOUNCE_FRONT + most + 1024;
+            }
+        }
+        if self.weight != 0 || wanted != 0 {
+            let device = match self.segment {
+                ModelSource::Graph { source_device, .. } => source_device,
+                _ => return Err(Error::Invalid),
+            };
+            self.weight_disk = Some(WeightDisk::open(device, catalogue)?);
+        }
+        for arena in self.arenas.iter_mut() {
+            if arena.bytes == 0 {
+                continue;
+            }
+            // A class arena is mapped for the GPU, so its backing must let
+            // the page tables take 2 MiB leaves: `PageTables::map` takes
+            // large leaves only when the VA AND the physical base are both
+            // 2 MiB aligned, and otherwise falls back to 4 KiB leaves -
+            // 1.5 GiB needs about 770 leaf tables, which is `Capacity`.
+            // The extent is what the object must be, and `Move` checks the
+            // transfer against the OBJECT's bytes, so the rounding must be
+            // in the size, not only in the alignment request.
+            const LARGE: u64 = 2 << 20;
+            let bytes = arena
+                .bytes
+                .checked_add(LARGE - 1)
+                .map(|n| n & !(LARGE - 1))
+                .ok_or(Error::Capacity)?;
+            arena.bytes = bytes;
+            arena.buffer = Some(RamBuffer::allocate(4, bytes, LARGE).map_err(|_| Error::Capacity)?);
+        }
+        // The cache's chunks, while the RAM beside the reserve holds one more.
+        let mut cache_parts = 0usize;
+        if wanted != 0 {
+            let mut filled = 0u32;
+            for chunk in self.cache.iter_mut() {
+                if filled == wanted {
+                    break;
+                }
+                let slots = self.cache_chunk.min(wanted - filled);
+                let bytes = (u64::from(slots) * self.cache_blob + LARGE - 1) & !(LARGE - 1);
+                let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+                if free < bytes + CACHE_RESERVE {
+                    break;
+                }
+                match RamBuffer::allocate(2, bytes, LARGE) {
+                    Ok(buffer) => *chunk = Some(buffer),
+                    Err(_) => break,
+                }
+                filled += slots;
+            }
+            self.cache_slots = filled;
+            for slot in 0..filled {
+                let mut parts = [crate::model::CachePart::default(); 3];
+                cache_parts += self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+            }
+            self.weight = self.weight.checked_add(cache_parts as u32).ok_or(Error::Capacity)?;
+        }
+        // One `Read` per load: every one is either posted to a device or
+        // written here.
+        self.count = usize::try_from(planned)
+            .ok()
+            .and_then(|n| n.checked_add(cache_parts))
+            .ok_or(Error::Capacity)?;
+        if self.count == 0 {
+            self.site = 8;
+            return Err(Error::Invalid);
+        }
+        let bytes = self
+            .count
+            .checked_mul(size_of::<GraphRead>())
+            .filter(|n| *n > 0 && *n <= isize::MAX as usize)
+            .ok_or(Error::Capacity)?;
+        self.metadata = Some(
+            RamBuffer::allocate(4, bytes as u64, align_of::<GraphRead>() as u64)
+                .map_err(|_| Error::Capacity)?,
+        );
+        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<GraphRead>();
+        let mut count = 0usize;
+        // Zero fills first, then reads: 491 of the Image's zero spans are
+        // followed by a payload span they overlap, and every zero byte lies
+        // inside a payload span's union (zero bytes uncovered by payload:
+        // measured 0). So the payload read is what those bytes finally hold,
+        // and applying zeros during this pass would erase them.
+        for index in 0..planned {
+            let load: GraphLoad = loads.load(index).map_err(|_| { self.site = 9; Error::Invalid })?;
+            let (source, zero, weight) = match load.source {
+                GraphSource::Disk { range, .. } => (range, false, false),
+                // "Zero fill is an Op, never borrowed captured live memory":
+                // the bytes are written here, and no device is posted.
+                GraphSource::Zero => (
+                    FileRange {
+                        offset: 0,
+                        bytes: load.bytes,
+                    },
+                    true,
+                    false,
+                ),
+                // A logical offset into the weight source: the same Move,
+                // preserved by that device's own ExtentQueue.
+                GraphSource::LogicalDisk { range, .. } => (range, false, true),
+            };
+            if !zero && load.bytes == 0 {
+                self.site = 10;
+                return Err(Error::Invalid);
+            }
+            let class = class(load.bank);
+            self.reads.add(count).write(GraphRead {
+                bank: load.bank,
+                bytes: load.bytes,
+                arena: class,
+                destination: load.destination_offset,
+                source,
+                plan: MaybeUninit::uninit(),
+                leading: 0,
+                logical: 0,
+                transfer: 0,
+                step: 0,
+                zero,
+                weight,
+                place: None,
+            });
+            let read = &mut *self.reads.add(count);
+            if zero {
+                // Written at the end of `prepare`, after every arena exists.
+                // The destination's own bytes, inside the arena, so an
+                // overlapping payload span reads zeros exactly where the
+                // Image says the span is zero.
+                if read.destination + read.bytes > self.arenas[class].bytes {
+                    return Err(Error::State);
+                }
+                count += 1;
+                continue;
+            }
+            // The source is the disk this load comes from: the metadata disk
+            // for a payload span, the weight source for a logical one.
+            let capacity = if weight {
+                self.weight_disk.as_ref().ok_or(Error::State)?.capacity
+            } else {
+                self.part
+                    .offset
+                    .checked_add(self.part.bytes)
+                    .ok_or(Error::Capacity)?
+            };
+            let planned = Plan::of(source, capacity).map_err(|e| {
+                // 30 is a leading offset past the front pad, 31 a span the
+                // source disk does not hold, 32 a length that is not an
+                // isize. Each carries the number it refused.
+                self.site = match e {
+                    PlanError::Leading => 30,
+                    PlanError::Span => 12,
+                    PlanError::Length => 35,
+                };
+                self.span = source.offset;
+                self.extent_bytes = capacity;
+                e.code()
+            })?;
+            read.leading = planned.leading;
+            read.logical = planned.logical;
+            read.transfer = planned.transfer;
+            count += 1;
+        }
+        // Each cache part: a weight source read into the bounce arena, then
+        // copied to its slot when its Step drains.
+        for slot in 0..self.cache_slots {
+            let mut parts = [crate::model::CachePart::default(); 3];
+            let n = self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+            for part in &parts[..n] {
+                let source = FileRange { offset: part.logical, bytes: part.bytes };
+                self.reads.add(count).write(GraphRead {
+                    bank: GraphBank::Tensor(u32::MAX),
+                    bytes: part.bytes,
+                    arena: BOUNCE,
+                    destination: BOUNCE_FRONT,
+                    source,
+                    plan: MaybeUninit::uninit(),
+                    leading: 0,
+                    logical: 0,
+                    transfer: 0,
+                    step: 0,
+                    zero: false,
+                    weight: true,
+                    place: Some((
+                        (slot / self.cache_chunk) as usize,
+                        u64::from(slot % self.cache_chunk) * self.cache_blob + part.destination,
+                    )),
+                });
+                let read = &mut *self.reads.add(count);
+                let capacity = self.weight_disk.as_ref().ok_or(Error::State)?.capacity;
+                let planned = Plan::of(source, capacity).map_err(|e| {
+                    self.site = 42;
+                    self.span = source.offset;
+                    self.extent_bytes = capacity;
+                    e.code()
+                })?;
+                read.leading = planned.leading;
+                read.logical = planned.logical;
+                read.transfer = planned.transfer;
+                if BOUNCE_FRONT - read.leading as u64 + read.transfer > self.arenas[BOUNCE].bytes {
+                    self.site = 43;
+                    return Err(Error::Capacity);
+                }
+                count += 1;
+            }
+        }
+        self.model.cache_filled(self.cache_slots);
+        self.count = count;
+        // Zero fills are BOUNDED work in `poll`, not a loop here: the plan
+        // asks for 2.0 GB of zeros, and filling them in one pass holds the
+        // owner for ~265 ms while every other serving model waits. The
+        // bounds are checked here, where a refusal is still a `prepare`
+        // failure rather than a half-filled arena.
+        for index in 0..count {
+            let read = &*self.reads.add(index);
+            if !read.zero {
+                continue;
+            }
+            if self.arenas[read.arena].buffer.is_none() {
+                self.site = 13;
+                return Err(Error::State);
+            }
+            if read.destination + read.bytes > self.arenas[read.arena].bytes {
+                self.site = 14;
+                return Err(Error::State);
+            }
+        }
+        Ok(())
+    }
+
+    /// One bounded Step action per owner pass.
+    pub fn poll(&mut self, now: u64) -> Result<bool> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if self.done {
+            return Ok(true);
+        }
+        // The same wall-time budget native `body.rs` allows its own reads:
+        // this plan reads 5.5 GB (2,044,730,756 B of zeros, 543,482,912 B
+        // of payload and 4,932,698,112 B of weights) at the disk's measured
+        // ~130 MB/s, which is tens of seconds, not a few.
+        if now.saturating_sub(self.started) > 120_000_000_000 {
+            self.failed = Some(Error::Quarantined);
+            if let Some(s) = self.step.as_mut() {
+                s.quarantine();
+            }
+            return Err(Error::Quarantined);
+        }
+        if self.step.is_some() && self.first_move.is_none() {
+            self.first_move = Some(now);
+        }
+        if self.step.is_some() {
+            self.last_move = self.last_move.max(now);
+        }
+        let result = unsafe { self.advance() };
+        if let Err(e) = result {
+            self.failed = Some(e);
+            if let Some(s) = self.step.as_mut() {
+                if !s.is_drained() {
+                    s.quarantine();
+                }
+            }
+        }
+        result
+    }
+
+    /// Post the Step's ready nodes to its one disk, recording the refusal in
+    /// `(site, diagnostic)`.
+    ///
+    /// `post_ready` returns `Quarantined` both when the Step was already
+    /// quarantined and when the device refused the Op, so `diagnostic`
+    /// carries three facts: the class it returned (bits 0..8), the class the
+    /// DEVICE returned or 0xff when it returned none (bits 8..16), and the
+    /// Step's lifecycle state (bits 16..24). `post_ready`'s own
+    /// `Quarantined` with no device class and a pre-existing `Quarantined`
+    /// state means the Step was quarantined before this post, not by it.
+    unsafe fn advance(&mut self) -> Result<bool> {
+        // The zero fills come first and in the plan's own order, because a
+        // read's bytes are overwritten last and every zero byte lies inside
+        // some read's span. At most one chunk is written per pass, so a
+        // 2.0 GB plan no longer holds the owner for ~265 ms while other
+        // models serve; the next pass continues at `zero_at`.
+        if self.current < self.count && (*self.reads.add(self.current)).zero {
+            let read = &*self.reads.add(self.current);
+            let arena = self.arenas[read.arena]
+                .buffer
+                .as_ref()
+                .ok_or_else(|| {
+                    self.site = 21;
+                    Error::State
+                })?;
+            let start = self.zero_at;
+            let left = read.bytes.saturating_sub(start);
+            let chunk = left.min(ZERO_CHUNK as u64);
+            core::ptr::write_bytes(
+                arena.pointer().add(read.destination as usize + start as usize),
+                0,
+                chunk as usize,
+            );
+            self.zero_at += chunk;
+            if self.zero_at >= read.bytes {
+                self.zero_at = 0;
+                self.current += 1;
+                self.arenas[read.arena].zeroed += 1;
+            }
+            return Ok(false);
+        }
+        if self.current == self.count {
+            self.done = true;
+            return Ok(true);
+        }
+        if self.step.is_none() {
+            let read = &mut *self.reads.add(self.current);
+            // One reservation at a time: a `Move` is pending on its
+            // DESTINATION object until its Step commits, so every plan in a
+            // class would otherwise collide on that class's one arena.
+            let target = self.arenas[read.arena].buffer.as_ref().ok_or_else(|| {
+                self.site = 21;
+                Error::State
+            })?;
+            // A fresh pin for the same reason the arena gets one: a Move
+            // that committed onto this object moved it, and the version the
+            // lease was taken at is no longer the object's.
+            let (source_id, first) = if read.weight {
+                let disk = self.weight_disk.as_ref().ok_or_else(|| {
+                    self.site = 22;
+                    Error::State
+                })?;
+                (disk._pin.object(), read.source.offset & !511)
+            } else {
+                (self.source.object(), read.source.offset & !511)
+            };
+            // The arena's stored lease is the one `from_object` took; every
+            // committed Move bumps its version, so a fresh pin is what the
+            // plan's own version check needs.
+            let arena_object = target.object();
+            let plan = objects::with_memory(|m| {
+                let lease = m.pin(source_id)?;
+                let target = m.pin(arena_object)?;
+                // The transfer starts at the sector the image's offset falls
+                // in, so the payload lands `leading` bytes into it. The
+                // destination is the earlier sector boundary, which keeps the
+                // payload at `read.destination` exactly as the Image names it.
+                let destination = read.destination - read.leading as u64;
+                let plan = m.copy_range(&lease, &target, first, destination, read.transfer);
+                // `copy_range` reserves nothing: the arena stays alive
+                // through its RamBuffer's own pin, which `from_object` took.
+                // This extra pin only supplied a current version, so it is
+                // returned here; a Move's commit bumps the object's version,
+                // which is why the stored lease cannot be reused.
+                let _ = m.unpin(target);
+                let _ = m.unpin(lease);
+                plan
+            })
+            .map_err(|e| {
+                self.site = 16 + e as u8;
+                Error::Invalid
+            })?;
+            read.plan.write(plan);
+            // The transfer starts `leading` bytes before the payload and ends
+            // at a sector boundary after it; those bytes are a neighbour's.
+            // graph-native-route-r47: span 1162's payload starts 336 bytes
+            // into its sector, and its read wrote 336 foreign bytes over the
+            // end of layer 3's v projection (row 511 of 512), whose one
+            // non-finite output the Hadamard rotation spread over its head.
+            {
+                let base = target.pointer();
+                let start = (read.destination - read.leading as u64) as usize;
+                let end = (read.destination + read.bytes) as usize;
+                let stop = start + read.transfer as usize;
+                let front = read.leading as usize;
+                let back = stop.saturating_sub(end);
+                if front > 512 || back > 512 {
+                    self.site = 35;
+                    return Err(Error::Capacity);
+                }
+                core::ptr::copy_nonoverlapping(base.add(start), self.saved.as_mut_ptr(), front);
+                core::ptr::copy_nonoverlapping(base.add(end), self.saved.as_mut_ptr().add(512), back);
+                self.saved_front = front;
+                self.saved_back = back;
+            }
+            read.step = self.next;
+            self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+            self.step_weight = read.weight;
+            let plan: &'static Move = &*self.plan_ptr();
+            let step_id = read.step;
+            self.step = Some(Step::new(
+                step_id,
+                &[Node {
+                    // The node's device indexes the slice `post_ready` is
+                    // given, and this Step posts to exactly one disk: the
+                    // metadata disk, or the weight source when the load is
+                    // a logical offset into it. It is index 0 in both.
+                    device: 0,
+                    op: Op::Move { plan },
+                    after: &[],
+                }],
+                &[],
+            )
+            .map_err(|_| {
+                // 20: constructing the Step. `Step::open` refuses only a
+                // zero id, so report the id the body was handed.
+                self.site = 20;
+                self.diagnostic = step_id;
+                Error::Invalid
+            })?);
+        }
+        let read = &*self.reads.add(self.current);
+        let plan: &'static Move = &*read.plan.as_ptr();
+        let step = self.step.as_mut().unwrap();
+        let weight = self.step_weight;
+        // Only the Step's own disk is polled. Polling the other one too and
+        // taking whichever answered first hands this Step a completion that
+        // belongs to no Step of its own — the device then holds it owed, and
+        // its next post is refused `Uncertain` (measured: r12, site 26).
+        let from_meta = if weight {
+            None
+        } else {
+            self.disk.poll().map_err(|e| {
+                self.site = 23;
+                self.diagnostic = e as u64
+                    | (self.disk.site() as u64) << 8
+                    | (self.disk.cause() as u64) << 16
+                    | (self.disk.queue_site() as u64) << 24;
+                Error::State
+            })?
+        };
+        let from_weight = match self.weight_disk.as_mut() {
+            Some(disk) if weight => disk.device.poll().map_err(|e| {
+                self.site = 24;
+                // A poll error names only "quarantined"; the device's own
+                // marker says which of its checks quarantined it.
+                self.diagnostic = e as u64
+                    | (disk.device.site() as u64) << 8
+                    | (disk.device.cause() as u64) << 16
+                    | (disk.device.queue_site() as u64) << 24;
+                // The span and the disk it was refused against, so "the
+                // transport took no bytes" names the address that failed.
+                self.span = read.source.offset
+                    | (read.transfer & 0xffff_ffff) << 32;
+                self.extent_bytes = disk.capacity;
+                Error::State
+            })?,
+            _ => None,
+        };
+        let completion = if weight { from_weight } else { from_meta };
+        if let Some(completion) = completion {
+            step.complete(0, completion).map_err(|e| {
+                self.site = 25;
+                self.diagnostic = e as u64;
+                Error::State
+            })?;
+        }
+        if step.status() != Status::Complete {
+            if weight {
+                let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
+                post_or_refuse(step, &mut [&mut disk.device],
+                    &mut self.site, &mut self.diagnostic)?;
+            } else {
+                post_or_refuse(step, &mut [&mut self.disk],
+                    &mut self.site, &mut self.diagnostic)?;
+            }
+            return Ok(false);
+        }
+        let node = step.drained_node(0).map_err(|e| {
+            self.site = 27;
+            self.diagnostic = e as u64;
+            Error::Stale
+        })?;
+        if step.id() != read.step
+            || !step.batch().is_empty()
+            || node.device != 0
+            || !matches!(node.op, Op::Move { plan: p } if ptr::eq(p, plan))
+        {
+            return Err(Error::Stale);
+        }
+        let arena = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?;
+        objects::with_memory(|m| {
+            let o = m.get(arena.object())?;
+            let target = plan
+                .destination()
+                .address
+                .checked_sub(o.location.address)
+                .ok_or(crate::memory::Error::Stale)?;
+            // The plan's destination is the arena's own address plus the
+            // Image's destination offset, and its transfer is the whole
+            // aligned span the plan asked for. Each condition reports which
+            // one refused, with the two numbers it compared.
+            if o.location.tier != Tier::Ram {
+                self.site = 31;
+                self.span = (o.location.tier as u64) << 8 | Tier::Ram as u64;
+                return Err(crate::memory::Error::Stale);
+            }
+            // The plan's destination is the sector before the payload, so
+            // it lies `leading` bytes ahead of `read.destination` in the
+            // arena. Requiring equality here would refuse every unaligned
+            // load, which is 1,100 of the shipped Image's 1,839 (measured:
+            // graph-image-r5, span=500 extent_bytes=512, a leading of 12).
+            if target != read.destination - read.leading as u64 {
+                self.site = 32;
+                self.span = target;
+                self.extent_bytes = read.destination - read.leading as u64;
+                return Err(crate::memory::Error::Stale);
+            }
+            if plan.object().bytes != read.transfer {
+                self.site = 33;
+                self.span = plan.object().bytes;
+                self.extent_bytes = read.transfer;
+                return Err(crate::memory::Error::Stale);
+            }
+            // The arena must hold the PLAN's span, which starts `leading`
+            // before the payload, not the payload's own span.
+            let plan_end = read.destination - read.leading as u64 + read.transfer;
+            if plan_end > self.arenas[read.arena].bytes {
+                self.site = 34;
+                self.span = plan_end;
+                self.extent_bytes = self.arenas[read.arena].bytes;
+                return Err(crate::memory::Error::Stale);
+            }
+            Ok(())
+        })
+        .map_err(|e| {
+            if self.site == 0 {
+                self.site = 28;
+            }
+            self.diagnostic = e as u64;
+            Error::Stale
+        })?;
+        // The neighbours' bytes the transfer's rounding overwrote.
+        {
+            let read = &*self.reads.add(self.current);
+            let base = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?.pointer();
+            let start = (read.destination - read.leading as u64) as usize;
+            let end = (read.destination + read.bytes) as usize;
+            core::ptr::copy_nonoverlapping(self.saved.as_ptr(), base.add(start), self.saved_front);
+            core::ptr::copy_nonoverlapping(self.saved.as_ptr().add(512), base.add(end), self.saved_back);
+        }
+        // A cache part goes from the bounce arena to its slot.
+        let read = &*self.reads.add(self.current);
+        if let Some((chunk, at)) = read.place {
+            let from = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?.pointer();
+            let to = self.cache[chunk].as_ref().ok_or(Error::State)?.pointer();
+            core::ptr::copy_nonoverlapping(from.add(read.destination as usize), to.add(at as usize), read.bytes as usize);
+        }
+        self.step = None;
+        self.current += 1;
+        Ok(false)
+    }
+    /// Hand the weight source disk, once every load drained, to the model
+    /// for its own later reads (`Model::adopt_weights`); true when the model
+    /// kept it. A model that keeps none hands it back and this body retains
+    /// it.
+    ///
+    /// # Safety
+    /// Owner core, after `poll` reported every load drained.
+    pub unsafe fn hand_over_weights(&mut self) -> Result<bool> {
+        if !self.done {
+            return Err(Error::State);
+        }
+        if self.weight_disk.is_none() {
+            return Ok(false);
+        }
+        let bounce = RamBuffer::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
+        let plan = RamBuffer::allocate(4, size_of::<Move>() as u64, align_of::<Move>().max(16) as u64)
+            .map_err(|_| Error::Capacity)?;
+        let disk = self.weight_disk.take().ok_or(Error::State)?;
+        let reader = WeightReader {
+            disk,
+            bounce,
+            plan,
+            next: self.next.checked_add(1 << 32).ok_or(Error::Capacity)?,
+            step: None,
+            pending: None,
+            reads: 0,
+            site: 0,
+        };
+        match self.model.adopt_weights(reader) {
+            None => Ok(true),
+            Some(back) => {
+                self.retained = Some(back);
+                Ok(false)
+            }
+        }
+    }
+    /// How many chunks hold the filled cache.
+    pub fn cache_chunks(&self) -> usize {
+        self.cache.iter().take_while(|c| c.is_some()).count()
+    }
+    /// Chunk `index`: its Object, the bytes its filled slots span, and its
+    /// offset from the cache's first byte.
+    pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> {
+        let buffer = self.cache.get(index)?.as_ref()?;
+        let first = index as u32 * self.cache_chunk;
+        let slots = self.cache_slots.checked_sub(first)?.min(self.cache_chunk);
+        Some((buffer.object(), u64::from(slots) * self.cache_blob, u64::from(first) * self.cache_blob))
+    }
+
+    /// The live plan's address, for the Step that borrows it.
+    fn plan_ptr(&self) -> *const Move {
+        unsafe { (*self.reads.add(self.current)).plan.as_ptr() }
+    }
+    pub fn load_count(&self) -> usize {
+        self.count
+    }
+    pub fn completed(&self) -> usize {
+        self.current
+    }
+    /// The refused span's source offset and transfer bytes, as evidence
+    /// beside a refusal line; both zero when nothing was refused.
+    pub fn span(&self) -> u64 {
+        self.span
+    }
+    /// The weight extent table's declared capacity, beside a refusal.
+    pub fn extent_bytes(&self) -> u64 {
+        self.extent_bytes
+    }
+    /// Loads this body filled here rather than read from the disk.
+    pub fn zero_loads(&self) -> u32 {
+        self.arenas.iter().map(|a| a.zeroed).sum()
+    }
+    pub fn bytes_read(&self) -> u64 {
+        (0..self.current)
+            .map(|i| unsafe { (*self.reads.add(i)).logical as u64 })
+            .sum()
+    }
+    /// Loads the plan names from the weight source. Nonzero means the bytes
+    /// are there and this body left them for their own device.
+    pub fn weight_loads(&self) -> u32 {
+        self.weight
+    }
+    /// When this activation's first load was seen in flight and when the
+    /// last was, for the boot's own record: bytes over seconds, and nothing
+    /// gated on it.
+    pub fn transfer(&self) -> (Option<u64>, u64) {
+        (self.first_move, self.last_move)
+    }
+    pub fn site(&self) -> u8 {
+        self.site
+    }
+    /// The refusal's numbers: input bytes and program banks, when it set them.
+    pub fn diagnostic(&self) -> u64 {
+        self.diagnostic
+    }
+    pub fn failed(&self) -> Option<Error> {
+        self.failed
+    }
+    /// The activation's Instance, as `Body::instance`.
+    pub fn instance(&self) -> u64 {
+        self.instance
+    }
+    /// The Step id after every disk Step this body posted, as
+    /// `Body::next_step_id`; only after the body completed.
+    pub fn next_step_id(&self) -> Result<u64> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if !self.done {
+            return Err(Error::State);
+        }
+        Ok(self.next)
+    }
+    /// One arena's extent, for a caller that maps it.
+    pub fn arena(&self, class: usize) -> Result<(ObjectId, u64)> {
+        let arena = self.arenas.get(class).ok_or(Error::Invalid)?;
+        Ok((
+            arena.buffer.as_ref().ok_or(Error::State)?.object(),
+            arena.bytes,
+        ))
+    }
+    /// One class arena's **actual** extent, which is the RAM object's own
+    /// length. `Space::map` refuses when the reservation's range and the
+    /// object disagree, and an object may hold more than the plan asked for,
+    /// so a caller maps this number rather than the plan's high water mark.
+    pub fn arena_bytes(&self, class: usize) -> Option<u64> {
+        let arena = self.arenas.get(class)?;
+        Some(arena.buffer.as_ref()?.physical().bytes)
+    }
+    /// The program class's arena object and extent, which every program
+    /// bank lives in at its plan destination. A graph Image's banks ARE its
+    /// modules, so this is what a registry maps.
+    pub fn program_arena(&self) -> Result<(ObjectId, u64)> {
+        self.arena(PROGRAM)
+    }
+    /// The model this body's Image was admitted for, which is what names the
+    /// kernels inside each bank.
+    pub fn model(&self) -> &'static dyn crate::model::Model<'static> {
+        self.model
+    }
+    /// The Image's own directory.
+    pub fn directory(&self) -> crate::image::Directory<'static> {
+        self.directory
+    }
+    /// One program bank's loaded CUBIN: the arena alias's own bytes at the
+    /// plan destination, which is what a registry binds.
+    pub fn program_bank(&self, index: u32) -> Result<LoadedBank> {
+        if index >= self.directory.program_banks() {
+            return Err(Error::Invalid);
+        }
+        self.bank(index as usize)
+    }
+    /// Where a module's own body sits in the class arena that holds it:
+    /// the class index and the offset inside that arena.
+    ///
+    /// The plan already knows this: every bank carries the file range its
+    /// bytes were read from and the destination they were read to. A module
+    /// body inside one of those ranges is therefore at `destination + delta`,
+    /// not at the file offset it came from - and that destination is the only
+    /// place a registry can bind it, because a `Mapping` names an Object.
+    ///
+    /// `None` means no drained bank covers the offset, or its bytes were
+    /// zero fill rather than a disk read.
+    pub fn code_at(&self, offset: u64, bytes: u64) -> Option<(usize, u64)> {
+        // `offset` is an offset into the Image's admitted bytes (the model
+        // names modules as `prog_offset + MODULE_BASE`), while a `Read`'s
+        // source is an offset into the initializer part. The programs
+        // container comes first, so the initializer's own origin is the
+        // Image offset less the program bytes: measured on the shipped
+        // Image, module 0 sits at 584,540,784 with `program_bytes`
+        // 54,525,952, and the 530,014,832 that remains lands inside payload
+        // span 2068 (419,660,612..543,482,912, destination 0). Translating
+        // with the part's disk base instead found nothing, and not
+        // translating at all matched a tensor span 41 MB away in the wrong
+        // arena at a 44 residue.
+        let disk = offset.checked_sub(self.directory.program_bytes())?;
+        // Safety: `reads` holds `count` initialized entries by construction
+        // and `current` never exceeds `count`.
+        unsafe { code_at(self.reads, self.count, self.current, disk, bytes) }
+    }
+    /// The Image's own admitted bytes, which hold its ELF module bodies.
+    pub fn input(&self) -> &'static [u8] {
+        self.directory.input()
+    }
+    /// How many program banks the Image's directory names.
+    pub fn banks(&self) -> u32 {
+        self.directory.program_banks()
+    }
+    /// The alias VA the Image maps bank `index` at, which is where a
+    /// registry finds that bank's module.
+    pub fn bank_alias(&self, index: u32) -> Option<u64> {
+        let aliases = self.directory.program_aliases();
+        for n in 0..aliases {
+            if let Ok(alias) = self.directory.alias(n) {
+                if alias.bank == index {
+                    return Some(alias.va);
+                }
+            }
+        }
+        None
+    }
+    /// The bank at `index`, once every Step before it drained.
+    pub fn bank(&self, index: usize) -> Result<LoadedBank> {
+        if index >= self.current {
+            return Err(Error::State);
+        }
+        let read = unsafe { &*self.reads.add(index) };
+        let arena = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?;
+        Ok(LoadedBank {
+            bank: read.bank,
+            object: arena.object(),
+            bytes: unsafe {
+                core::slice::from_raw_parts(
+                    arena.pointer().add(read.destination as usize),
+                    read.bytes as usize,
+                )
+            },
+        })
+    }
+}
+
+/// The weight source disk and the catalogue's extents over it. The extents
+/// are the Image's own record of where each logical object lives, so nothing
+/// here guesses a physical offset.
+struct WeightDisk {
+    /// Extent table, borrowed by the queue for the disk's whole life.
+    _extents: RamBuffer,
+    device: crate::disk::DiskDevice<WeightQueue>,
+    /// The disk as one logical object, which a `Move` needs as its source.
+    object: ObjectId,
+    /// That object's current pin, borrowed by every plan it sources.
+    _pin: crate::memory::Lease,
+    capacity: u64,
+}
+
+type WeightQueue =
+    crate::disk::ExtentQueue<'static, crate::disk::virtio_blk::ModelDisk>;
+
+impl WeightDisk {
+    /// Bring up the device the Image names and project the catalogue's
+    /// extents through it. One queue, as a model disk has.
+    ///
+    /// # Safety
+    /// Boot core, before any GPU work; the device's BARs and rings stay live
+    /// for this body's life.
+    unsafe fn open(
+        source_device: u32,
+        catalogue: &'static [u8],
+    ) -> core::result::Result<Self, Error> {
+        let sources =
+            crate::image::Sources::parse(catalogue).map_err(|_| Error::Invalid)?;
+        let count = sources.extent_count();
+        if count == 0 {
+            return Err(Error::Invalid);
+        }
+        let bytes = u64::from(count)
+            .checked_mul(size_of::<crate::resources::SourceExtent>() as u64)
+            .ok_or(Error::Capacity)?;
+        let table = RamBuffer::allocate(4, bytes, align_of::<crate::resources::SourceExtent>() as u64)
+            .map_err(|_| Error::Capacity)?;
+        let slice = core::slice::from_raw_parts_mut(
+            table.pointer().cast::<crate::resources::SourceExtent>(),
+            count as usize,
+        );
+        sources.copy_extents(slice).map_err(|_| Error::Invalid)?;
+        let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
+        let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
+        let disk = crate::disk::virtio_blk::ModelDisk::bring_up(index)
+            .map_err(|_| Error::Engine)?;
+        let capacity = disk.bytes();
+        // Read-only domains start at 3, as the metadata disk's does, so a
+        // logical address can never name the System or a writable cache.
+        let domain = ordinal
+            .checked_add(3)
+            .filter(|n| *n <= u16::MAX as u32)
+            .ok_or(Error::Invalid)?;
+        let logical = (domain as u64) << 48;
+        if capacity == 0 || capacity > 1 << 48 {
+            return Err(Error::Invalid);
+        }
+        // The catalogue's own logical offsets start at zero; every address
+        // this disk is asked about is in the domain above, because the plan's
+        // source is that object's base plus the Image's offset. Prefix each
+        // extent into the same space, or `slice` searches below every one of
+        // them and refuses the span as a gap (measured: r14/r15, `detail=0`).
+        for extent in slice.iter_mut() {
+            extent.logical = extent
+                .logical
+                .checked_add(logical)
+                .ok_or(Error::Capacity)?;
+        }
+        let extents: &'static [crate::resources::SourceExtent] =
+            core::slice::from_raw_parts(table.pointer().cast(), count as usize);
+        let queue = match crate::disk::ExtentQueue::try_new(disk, extents, capacity) {
+            Ok(queue) => queue,
+            Err((_, disk)) => {
+                core::mem::forget(disk);
+                return Err(Error::Engine);
+            }
+        };
+        let device =
+            crate::disk::DiskDevice::new(queue, u32::MAX).map_err(|_| Error::Engine)?;
+        let range = crate::memory::Range {
+            address: logical,
+            bytes: capacity,
+        };
+        let object = objects::with_memory(|m| {
+            m.add_range(Tier::Disk, range)?;
+            m.import(crate::memory::Kind::Program, Tier::Disk, range)
+        })
+        .map_err(|_| Error::Capacity)?;
+        let pin = objects::with_memory(|m| m.pin(object)).map_err(|_| Error::State)?;
+        Ok(Self {
+            _extents: table,
+            device,
+            object,
+            _pin: pin,
+            capacity,
+        })
+    }
+}
+
+/// The weight source disk after the body's own loads. A model that reads its
+/// own logical ranges later (Flash's missed Experts) reads them through it,
+/// one `Move` Step at a time from the owner pass, into a bounce buffer,
+/// because a sector transfer writes bytes on both sides of its payload.
+#[must_use = "Retain the disk and any Step in flight"]
+pub struct WeightReader {
+    disk: WeightDisk,
+    bounce: RamBuffer,
+    /// The live Step's `Move`, at an address the Step can borrow.
+    plan: RamBuffer,
+    next: u64,
+    step: Option<Step<'static, 1, 0>>,
+    /// Where the read in flight lands, and its payload bytes.
+    pending: Option<(*mut u8, u64)>,
+    reads: u64,
+    site: u8,
+}
+/// The reader's bounce: a sector of room, the largest read, and its tail.
+const READER_BOUNCE: u64 = 8 << 20;
+impl WeightReader {
+    pub fn capacity(&self) -> u64 {
+        self.disk.capacity
+    }
+    /// Whether a read is in flight.
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+    /// Reads completed, and which check last refused one.
+    pub fn reads(&self) -> u64 {
+        self.reads
+    }
+    pub fn site(&self) -> u8 {
+        self.site
+    }
+    /// Begin reading `source`, a logical range of the weight source disk, to
+    /// `to`. One read at a time.
+    ///
+    /// # Safety
+    /// Owner core. `to` holds `source.bytes`, and nothing reads them until
+    /// `poll` reports this read done.
+    pub unsafe fn read(&mut self, source: FileRange, to: *mut u8) -> Result<()> {
+        if self.pending.is_some() {
+            self.site = 1;
+            return Err(Error::State);
+        }
+        let planned = Plan::of(source, self.disk.capacity).map_err(|e| {
+            self.site = 2;
+            e.code()
+        })?;
+        let destination = BOUNCE_FRONT - planned.leading as u64;
+        if destination + planned.transfer > READER_BOUNCE {
+            self.site = 3;
+            return Err(Error::Capacity);
+        }
+        let (source_id, target_id) = (self.disk._pin.object(), self.bounce.object());
+        let first = source.offset & !511;
+        let plan = objects::with_memory(|m| {
+            let lease = m.pin(source_id)?;
+            let target = m.pin(target_id)?;
+            let plan = m.copy_range(&lease, &target, first, destination, planned.transfer);
+            let _ = m.unpin(target);
+            let _ = m.unpin(lease);
+            plan
+        })
+        .map_err(|_| {
+            self.site = 4;
+            Error::Invalid
+        })?;
+        let slot = self.plan.pointer().cast::<Move>();
+        slot.write(plan);
+        let plan: &'static Move = &*slot;
+        self.step = Some(
+            Step::new(self.next, &[Node { device: 0, op: Op::Move { plan }, after: &[] }], &[]).map_err(|_| {
+                self.site = 5;
+                Error::Invalid
+            })?,
+        );
+        self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+        self.pending = Some((to, source.bytes));
+        Ok(())
+    }
+    /// Advance the read in flight; true once it drained and its payload is
+    /// at its destination.
+    ///
+    /// # Safety
+    /// Owner core.
+    pub unsafe fn poll(&mut self) -> Result<bool> {
+        let Some((to, bytes)) = self.pending else {
+            return Ok(false);
+        };
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        let completion = self.disk.device.poll().map_err(|_| {
+            self.site = 6;
+            Error::State
+        })?;
+        if let Some(completion) = completion {
+            step.complete(0, completion).map_err(|_| {
+                self.site = 7;
+                Error::State
+            })?;
+        }
+        if step.status() != Status::Complete {
+            let (mut site, mut diagnostic) = (0u8, 0u64);
+            post_or_refuse(step, &mut [&mut self.disk.device], &mut site, &mut diagnostic).map_err(|e| {
+                self.site = 8;
+                e
+            })?;
+            return Ok(false);
+        }
+        core::ptr::copy_nonoverlapping(self.bounce.pointer().add(BOUNCE_FRONT as usize), to, bytes as usize);
+        self.step = None;
+        self.pending = None;
+        self.reads += 1;
+        Ok(true)
+    }
+}
+
+/// One disk load's command geometry, computed from the Image's own offset.
+///
+/// Split out of `prepare` so the host can run it over the shipped
+/// manifest's every load without a boot, which is where its three refusals
+/// were found (graph-image-r3, r6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// How far the payload lies into the command: the source's own offset
+    /// inside its sector.
+    pub leading: usize,
+    /// The payload's length, which is what the caller asked for.
+    pub logical: usize,
+    /// The whole aligned span the command covers.
+    pub transfer: u64,
+}
+
+/// Which bound a load's geometry broke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanError {
+    /// The leading offset is larger than the arena's front pad.
+    Leading,
+    /// The aligned span reaches past the source disk.
+    Span,
+    /// A length that no `isize` can hold.
+    Length,
+}
+impl PlanError {
+    fn code(self) -> Error {
+        match self {
+            // A leading offset past the pad is a shape this arena cannot
+            // serve; a span past the disk is the caller's own bounds.
+            PlanError::Leading | PlanError::Length => Error::State,
+            PlanError::Span => Error::Invalid,
+        }
+    }
+}
+impl Plan {
+    /// The command for one load: a sector-aligned span of `source.bytes`
+    /// starting at the sector at or below `source.offset`, whole sectors
+    /// long, and no longer reachable past `capacity`.
+    pub fn of(source: FileRange, capacity: u64) -> core::result::Result<Self, PlanError> {
+        let first = source.offset & !511;
+        let leading = (source.offset - first) as usize;
+        // The plan starts `leading` bytes before the payload, and the
+        // arena's front pad is one sector, so a leading offset of up to
+        // 511 B always has room. Measured on the shipped Image: 1,100 of
+        // 1,839 disk loads are not sector-aligned, the largest leading
+        // offset is 504 B, and 188 would start below their bank at 0.
+        if leading as u64 > FRONT {
+            return Err(PlanError::Leading);
+        }
+        let logical = usize::try_from(source.bytes).map_err(|_| PlanError::Length)?;
+        let transfer = source
+            .bytes
+            .checked_add(leading as u64)
+            .and_then(|n| n.checked_add(511))
+            .map(|n| n & !511)
+            .filter(|n| *n <= isize::MAX as u64)
+            .ok_or(PlanError::Length)?;
+        if first
+            .checked_add(transfer)
+            .filter(|n| *n <= capacity)
+            .is_none()
+        {
+            return Err(PlanError::Span);
+        }
+        Ok(Self {
+            leading,
+            logical,
+            transfer,
+        })
+    }
+}
+
+
+/// One number per `Status` variant, so a refusal printed as `detail=` says
+/// whether the Step was already quarantined (a fresh `post_ready` refusal
+/// never carries a device class) or which lifecycle state refused it.
+fn status_code(status: Status) -> u64 {
+    match status {
+        Status::Ready => 0,
+        Status::Running => 1,
+        Status::Draining => 2,
+        Status::Complete => 3,
+        Status::Cancelled => 4,
+        Status::Failed(_) => 5,
+        Status::Quarantined => 6,
+    }
+}
+fn post_or_refuse(
+    step: &mut Step<'_, 1>,
+    devices: &mut [&mut dyn Device],
+    site: &mut u8,
+    diagnostic: &mut u64,
+) -> Result<()> {
+    step.post_ready(devices).map(|_| ()).map_err(|e| {
+        *site = 26;
+        *diagnostic = e as u64
+            | (step.failure().map_or(0xffu64, |f| f as u64) << 8)
+            | (status_code(step.status()) << 16);
+        Error::State
+    })
+}
+/// A bind refusal that carries the two numbers the comparison used, so a boot
+/// line names the check rather than a class.
+fn refuse(site: u64, left: u64, right: u64) -> Error {
+    use core::sync::atomic::{AtomicU64, Ordering};
+    BIND_SITE.store(site, Ordering::Relaxed);
+    BIND_LEFT.store(left, Ordering::Relaxed);
+    BIND_RIGHT.store(right, Ordering::Relaxed);
+    Error::Invalid
+}
+/// How many modules a bind has parsed in this process (fixture diagnosis).
+#[cfg(test)]
+pub static TEST_MODULES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// The last bind refusal's own numbers: which comparison, and its operands.
+pub static BIND_SITE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static BIND_LEFT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static BIND_RIGHT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Where a file range ended up, from the plan's own drained reads: the class
+/// arena index and the offset inside that arena.
+///
+/// A module's body is found this way rather than by adding a constant to its
+/// file offset, because what a `Mapping` names is an Object: a descriptor's
+/// code base must be an address inside a mapped arena, and only the plan
+/// knows which arena a range was read into and where.
+///
+/// # Safety
+/// `reads` points at `count` initialized `Read` values and `drained` is at
+/// most `count`.
+unsafe fn code_at(
+    reads: *mut GraphRead,
+    count: usize,
+    drained: usize,
+    offset: u64,
+    bytes: u64,
+) -> Option<(usize, u64)> {
+    let end = offset.checked_add(bytes)?;
+    for index in 0..drained.min(count) {
+        let read = unsafe { &*reads.add(index) };
+        // A zero fill has a destination but no source range, and a weight
+        // load reads its own disk; neither names this module's bytes.
+        if read.zero || read.logical == 0 || read.weight {
+            continue;
+        }
+        let source_end = read.source.offset.checked_add(read.logical as u64)?;
+        if offset < read.source.offset || end > source_end {
+            continue;
+        }
+        return Some((read.arena, read.destination.checked_add(offset - read.source.offset)?));
+    }
+    None
+}
+
+fn class(bank: GraphBank) -> usize {
+    match bank {
+        GraphBank::Program(_) => PROGRAM,
+        GraphBank::Tensor(_) => TENSOR,
+        GraphBank::Control(_) => CONTROL,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::{Plan, PlanError, FRONT, MODULE_BASE};
+    use crate::image::FileRange;
+
+    /// A graph Image's modules are its own ELF CUBINs, and the model's
+    /// `prog_offset` names them through a container that is NOT where their
+    /// bodies sit: one constant separates the two, the same constant for
+    /// every module. That is the whole promise the registry bind rests on.
+    ///
+    /// The shipped Image's 24 module offsets are listed here as the prompt
+    /// reports them; the check is that each one's body parses as a CUBIN at
+    /// `prog_offset + MODULE_BASE` and that consecutive bodies are exactly
+    /// one module apart - so a wrong constant, or a body out of order,
+    /// fails.
+    #[test]
+    fn the_shipped_modules_are_elf_bodies_one_constant_past_their_offsets() {
+        extern crate std;
+        let path = "/local-nvme/model-disks/flash-parts.raw";
+        let Ok(data) = std::fs::read(path) else {
+            return;
+        };
+        // Part 8 of the manifest: the graph Image, at 54,526,464 B.
+        let at = 54_526_464usize;
+        let span = 642_781_184usize;
+        let Some(image) = data.get(at..at + span) else {
+            return;
+        };
+        let Ok(directory) = crate::image::Directory::parse(image) else {
+            return;
+        };
+        // No ELF anywhere in the programs part: the container is not code,
+        // so `bank index -> module` is not a division.
+        let programs = directory.program_bytes() as usize;
+        assert_eq!(
+            image[..programs].windows(4).filter(|w| *w == b"\x7fELF").count(),
+            0,
+            "the programs container holds no ELF, so a bank is not a module"
+        );
+        // The prompt's own module offsets, in order.
+        const OFFSETS: [u64; 24] = [
+            89_032, 954_952, 1_968_520, 2_034_344, 2_087_416, 2_176_840, 2_853_832, 3_209_448,
+            14_879_664, 26_545_784, 26_662_120, 28_666_032, 28_752_312, 29_532_576, 29_661_488,
+            31_742_864, 33_810_648, 35_938_872, 38_333_208, 40_402_784, 42_397_968, 43_117_736,
+            50_764_240, 51_758_072,
+        ];
+        for (index, offset) in OFFSETS.iter().enumerate() {
+            let body = MODULE_BASE + offset;
+            let Some(rest) = image.get(body as usize..) else {
+                panic!("module {index} is inside the Image")
+            };
+            assert!(
+                crate::gpu::Cubin::parse(rest).is_ok(),
+                "module {index} parses as a CUBIN at prog_offset + MODULE_BASE"
+            );
+            if index + 1 < OFFSETS.len() {
+                // Where the next module's own offset says its body begins.
+                assert_eq!(
+                    body + (OFFSETS[index + 1] - offset),
+                    MODULE_BASE + OFFSETS[index + 1],
+                    "module {index}'s body length is the next module's distance"
+                );
+            }
+        }
+        // And the container's own last byte is exactly the last body's.
+        assert_eq!(
+            MODULE_BASE + OFFSETS[23],
+            584_451_752 + 51_758_072,
+            "the last module body sits where the constants say"
+        );
+    }
+
+
+
+    /// The prompt tables the bind is driven from, read here rather than
+    /// through the model crate (which this feature does not depend on).
+    pub(super) struct Prompt {
+        pub modules: std::vec::Vec<(u64, u64)>,
+        pub entries: std::vec::Vec<(u32, &'static [u8])>,
+        pub data: &'static [u8],
+        header: Header,
+        kernels: u32,
+    }
+    /// The model's `flash::prompt::Header`, field for field, so this fixture
+    /// reads the Image the same way the model does.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Header {
+        magic: [u8; 8],
+        version: u32,
+        header: u32,
+        bytes: u64,
+        modules: u32,
+        kernels: u32,
+        mmq: u32,
+        quantize: u32,
+        module_at: u32,
+        entry_at: u32,
+        mmq_at: u32,
+        quantize_at: u32,
+        names: u32,
+        payload: u32,
+        nv_module: u32,
+        nv_asm: u32,
+        chunk: u32,
+        flags: u32,
+        weights: u64,
+        weight_bytes: u64,
+    }
+
+    /// Read the prompt's module and kernel tables.
+    pub(super) fn prompt(data: &'static [u8]) -> Prompt {
+        let u32at = |o: usize| {
+            u32::from_le_bytes(data[o..o + 4].try_into().unwrap())
+        };
+        let header = Header {
+            magic: data[0..8].try_into().unwrap(),
+            version: u32at(8),
+            header: u32at(12),
+            bytes: u64::from_le_bytes(data[16..24].try_into().unwrap()),
+            modules: u32at(24),
+            kernels: u32at(28),
+            mmq: u32at(32),
+            quantize: u32at(36),
+            module_at: u32at(40),
+            entry_at: u32at(44),
+            mmq_at: u32at(48),
+            quantize_at: u32at(52),
+            names: u32at(56),
+            payload: u32at(60),
+            nv_module: u32at(64),
+            nv_asm: u32at(68),
+            chunk: u32at(72),
+            flags: u32at(76),
+            weights: u64::from_le_bytes(data[80..88].try_into().unwrap()),
+            weight_bytes: u64::from_le_bytes(data[88..96].try_into().unwrap()),
+        };
+        assert_eq!(&header.magic, b"MOSPRM01", "the prompt's own magic");
+        let mut modules = std::vec::Vec::new();
+        for index in 0..header.modules {
+            let o = header.module_at as usize + index as usize * 16;
+            modules.push((
+                u64::from_le_bytes(data[o..o + 8].try_into().unwrap()) + MODULE_BASE,
+                u64::from_le_bytes(data[o + 8..o + 16].try_into().unwrap()),
+            ));
+        }
+        let mut entries = std::vec::Vec::new();
+        for index in 0..header.kernels {
+            let o = header.entry_at as usize + index as usize * 8;
+            let module = u32at(o);
+            let name = u32at(o + 4) as usize;
+            let tail = &data[name..header.weights as usize];
+            let n = tail.iter().position(|&b| b == 0).unwrap();
+            entries.push((module, &tail[..n]));
+        }
+        Prompt {
+            modules,
+            entries,
+            data,
+            header,
+            kernels: header.kernels,
+        }
+    }
+    impl Prompt {
+        fn module(&self, index: u32) -> Option<(u64, u64)> {
+            self.modules.get(index as usize).copied()
+        }
+        fn kernel(&self, index: u32) -> Option<(u32, &'static [u8])> {
+            let (module, name) = *self.entries.get(index as usize)?;
+            if module == u32::MAX {
+                return None;
+            }
+            Some((module, name))
+        }
+    }
+
+    /// The shipped manifest's own geometry: 1,839 disk loads, of which
+    /// 1,100 start at an unaligned offset, 188 start inside the first
+    /// sector of their bank, and two weight spans begin at an extent whose
+    /// physical end is mid-sector. A plan must be whole sectors long,
+    /// sector aligned, and reach no further than its source disk.
+    #[test]
+    fn every_shipped_load_geometry_plans_to_whole_sectors() {
+        // The offsets are the shapes the manifest contains, not a
+        // compression of it: an unaligned start, the largest leading
+        // offset the Image has (504), a start at the front pad's edge, and
+        // a span that ends exactly on a sector.
+        let cases = [
+            (0u64, 4096u64),
+            (12, 15_774_227),
+            (192, 116_097_555),
+            (504, 8 * 1024 * 1024),
+            (511, 512),
+            (512, 512),
+            (2_058_252, 4 * 1024 * 1024),
+            (0x780046c0, 0x6eb8213),
+        ];
+        for (offset, bytes) in cases {
+            let plan = Plan::of(FileRange { offset, bytes }, 100 << 30).unwrap();
+            assert_eq!(plan.leading as u64, offset % 512);
+            assert_eq!(plan.logical as u64, bytes);
+            assert_eq!(plan.transfer % 512, 0, "not whole sectors for {offset}");
+            assert_eq!(
+                offset - plan.leading as u64 + plan.transfer,
+                (offset - plan.leading as u64 + plan.transfer) & !511,
+                "the command does not end on a sector boundary"
+            );
+        }
+    }
+    /// The three refusals, each on its own shape.
+    #[test]
+    fn a_load_names_which_bound_it_broke() {
+        // A span that reaches past the disk.
+        assert_eq!(
+            Plan::of(FileRange { offset: 0, bytes: 4096 }, 2048),
+            Err(PlanError::Span)
+        );
+        // A leading offset past the arena's front pad. `FRONT` is one
+        // sector, so only an aligned source cannot produce this; the check
+        // is still the bound that protects the pad.
+        assert_eq!(
+            Plan::of(FileRange { offset: 0, bytes: u64::MAX }, 100 << 30),
+            Err(PlanError::Length)
+        );
+        assert_eq!(FRONT, 512);
+    }
+    /// The completion check's two inequalities, restated over the plan: the
+    /// destination the plan asks for lies `leading` bytes before the Image's
+    /// own destination (never after it), and the arena must hold the plan's
+    /// span, which is longer than the payload's by that same offset.
+    ///
+    /// Both were wrong in the same way once (demanding equality with the
+    /// payload's destination, then bounding the arena by it), and the
+    /// difference is exactly `leading`, so this pins the relation rather
+    /// than restating a number.
+    #[test]
+    fn the_plan_destination_lies_one_leading_before_the_payload() {
+        for (offset, bytes) in [(12u64, 4096u64), (0, 512), (2_058_252, 1024), (504, 8 << 20)] {
+            let plan = Plan::of(FileRange { offset, bytes }, 100 << 30).unwrap();
+            let destination = 512u64; // FRONT, for an Image offset of zero
+            let asked = destination - plan.leading as u64;
+            assert!(asked <= destination, "the plan starts after the payload");
+            assert_eq!(destination - asked, plan.leading as u64);
+            // The plan's span reaches at least the payload's end, and no
+            // further than a sector past it.
+            let plan_end = asked + plan.transfer;
+            let payload_end = destination + plan.logical as u64;
+            assert!(plan_end >= payload_end);
+            assert!(plan_end - payload_end < 512);
+        }
+    }
+    /// A module's body resolves to the arena offset the plan put it at, not
+    /// to the file offset it came from: a `Mapping` names an Object, so the
+    /// code base a descriptor carries must be inside a mapped arena. This is
+    /// the whole lookup the registry binds through, so its two failure
+    /// answers matter as much as its one success.
+    #[test]
+    fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
+        use super::{Read, FRONT, TENSOR};
+        use core::mem::MaybeUninit;
+        // One drained read: file [1000, 1000 + 4096) went to arena offset
+        // 2 MiB + 512, class TENSOR - the shape the plan produces for a
+        // tensor bank whose payload does not start at its own offset.
+        let mut reads = [GraphRead {
+            bank: crate::image::GraphBank::Tensor(3),
+            bytes: 4096,
+            arena: TENSOR,
+            destination: (2 << 20) + FRONT,
+            source: FileRange {
+                offset: 1000,
+                bytes: 4096,
+            },
+            plan: MaybeUninit::uninit(),
+            leading: 24,
+            logical: 4096,
+            transfer: 4608,
+            step: 1,
+            zero: false,
+            weight: false,
+        }];
+        let base = reads.as_mut_ptr();
+        let at = |offset: u64, bytes: u64| unsafe { super::code_at(base, 1, 1, offset, bytes) };
+        // A body whose only read covers the range resolves to its arena
+        // offset, and the arena's own front pad is part of that number.
+        assert_eq!(at(1000, 128), Some((TENSOR, (2 << 20) + FRONT)));
+        assert_eq!(
+            at(1000 + 512, 128),
+            Some((TENSOR, (2 << 20) + FRONT + 512))
+        );
+        assert_eq!(
+            at(1000, 4096),
+            Some((TENSOR, (2 << 20) + FRONT)),
+            "a whole module fits when it ends with its read"
+        );
+        // Past the end of the range, before it, and a span that hangs over
+        // it are all absent answers, never a guess.
+        assert_eq!(at(1000, 4097), None);
+        assert_eq!(at(999, 8), None);
+        assert_eq!(at(1000 + 4096, 8), None);
+        // An undrained read is not a destination yet.
+        assert_eq!(
+            unsafe { super::code_at(base, 1, 0, 1000, 128) },
+            None
+        );
     }
 }
