@@ -584,7 +584,7 @@ impl Owner {
         let held=if graph {
             crate::engine::Completed::from_graph(image,
                 match self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)? {
-                    crate::image::activation::body::Body::Graph(body)=>body,
+                    body@crate::image::activation::body::Body::Graph(_)=>body,
                     crate::image::activation::body::Body::Native(_)=>return Err(crate::Error::State),
                 },
                 self.flash_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
@@ -593,7 +593,7 @@ impl Owner {
         } else {
             crate::engine::Completed::new(image,
                 match self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)? {
-                    crate::image::activation::body::Body::Native(body)=>body,
+                    body@crate::image::activation::body::Body::Native(_)=>body,
                     crate::image::activation::body::Body::Graph(_)=>return Err(crate::Error::State),
                 },
                 self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
@@ -662,12 +662,13 @@ impl Owner {
                                     puts(c"ROLE_FLASH_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);
                                     puts(c"; banks_pending\n");
-                                    self.body = Some(
-                                        crate::image::activation::body::GraphBody::new(
-                                            parts,
-                                            envelope::role_now_ns(),
-                                        ).map(crate::image::activation::body::Body::Graph),
-                                    );
+                                    self.body = Some(match crate::image::activation::body::GraphBody::new(
+                                        parts,
+                                        envelope::role_now_ns(),
+                                    ) {
+                                        Ok(body) => Ok(crate::image::activation::body::Body::Graph(body)),
+                                        Err((e, body)) => Err((e, crate::image::activation::body::Body::Graph(body))),
+                                    });
                                     self.flash_body = true;
                                 }
                                 Err(code) => {
@@ -707,12 +708,13 @@ impl Owner {
                                 puts(c"ROLE_NATIVE_INSTANCE registered id=");
                                 envelope::role_hex(parts.instance);
                                 puts(c"; activating\n");
-                                self.body = Some(
-                                    crate::image::activation::body::Placed::new(
-                                        parts,
-                                        envelope::role_now_ns(),
-                                    ).map(crate::image::activation::body::Body::Native),
-                                );
+                                self.body = Some(match crate::image::activation::body::Placed::new(
+                                    parts,
+                                    envelope::role_now_ns(),
+                                ) {
+                                    Ok(body) => Ok(crate::image::activation::body::Body::Native(body)),
+                                    Err((e, body)) => Err((e, crate::image::activation::body::Body::Native(body))),
+                                });
                                 self.flash_body = false;
                             }
                             Err(code) => {
@@ -849,7 +851,8 @@ impl Owner {
                     puts(c"; owners_retained\n");
                 }
             },
-            Some(Err((code, body))) => {
+            Some(Ok(crate::image::activation::body::Body::Native(_))) => {}
+            Some(Err((code, crate::image::activation::body::Body::Graph(body)))) => {
                 self.flash_body_done = true;
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_FLASH_BODY_ERROR prepare_code=");
@@ -862,6 +865,13 @@ impl Owner {
                 envelope::role_hex(body.diagnostic() >> 32);
                 puts(c" banks=");
                 envelope::role_hex(body.diagnostic() & 0xffff_ffff);
+                puts(c"; owners_retained\n");
+            }
+            Some(Err((code, _))) => {
+                self.flash_body_done = true;
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_FLASH_BODY_ERROR prepare_code=");
+                envelope::role_hex(*code as u64);
                 puts(c"; owners_retained\n");
             }
             None => {}
@@ -1185,7 +1195,7 @@ impl Owner {
         else {
             return Err(crate::Error::State);
         };
-        let Some(model) = body.model() else { return Err(crate::Error::State) };
+        let model = body.model();
         // The model's bindings, then the same list as Program records.
         let capacity = 512usize;
         let bindings_bytes = capacity * core::mem::size_of::<crate::image::KernelBinding<'static>>();

@@ -111,7 +111,9 @@ impl Placed {
     unsafe fn prepare(&mut self) -> Result<()> {
         // The one plan, not a second list: a native header's three extents are
         // three single-bank class loads, and this body reads that plan.
-        let plan = Loads::native(self.parts.header, self.parts.source, u64::MAX)
+        // The header's own extents are the plan; its declared disk is what
+        // bounds them, which the activation already admitted.
+        let plan = Loads::native(self.parts.header, self.parts.header.weights(), u64::MAX)
             .map_err(|_| Error::Invalid)?;
         let mut loads = [(NativePart::Weights, FileRange { offset: 0, bytes: 0 }); 3];
         for (index, kind) in [NativePart::Weights, NativePart::Rotary, NativePart::Programs]
@@ -845,7 +847,7 @@ impl GraphBody {
         // The plan's destinations are the Image's own layout, so this is a
         // measurement of that layout, never a guessed capacity.
         for index in 0..planned {
-            let load: GraphLoad = loads.load(index).map_err(|_| { self.site = 7; Error::Invalid })?;
+            let load: crate::image::loading::GraphLoad = loads.load(index).map_err(|_| { self.site = 7; Error::Invalid })?;
             if let GraphSource::LogicalDisk { .. } = load.source {
                 self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
             }
@@ -877,7 +879,7 @@ impl GraphBody {
         // class arena covers every bank to its end, not only the bytes the
         // loads write.
         for (class, tensors) in [(TENSOR, &directory.tensors), (CONTROL, directory.controls())] {
-            let extent = crate::image::graph_loads::class_extent(tensors)
+            let extent = crate::image::loading::class_extent(tensors)
                 .map_err(|_| { self.site = 7; Error::Invalid })?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
         }
@@ -997,7 +999,7 @@ impl GraphBody {
         // measured 0). So the payload read is what those bytes finally hold,
         // and applying zeros during this pass would erase them.
         for index in 0..planned {
-            let load: GraphLoad = loads.load(index).map_err(|_| { self.site = 9; Error::Invalid })?;
+            let load: crate::image::loading::GraphLoad = loads.load(index).map_err(|_| { self.site = 9; Error::Invalid })?;
             let (source, zero, weight) = match load.source {
                 GraphSource::Disk { range, .. } => (range, false, false),
                 // "Zero fill is an Op, never borrowed captured live memory":
@@ -2321,7 +2323,7 @@ mod tests {
     /// answers matter as much as its one success.
     #[test]
     fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
-        use super::{Read, FRONT, TENSOR};
+        use super::{GraphRead, FRONT, TENSOR};
         use core::mem::MaybeUninit;
         // One drained read: file [1000, 1000 + 4096) went to arena offset
         // 2 MiB + 512, class TENSOR - the shape the plan produces for a
@@ -2342,6 +2344,7 @@ mod tests {
             step: 1,
             zero: false,
             weight: false,
+            place: None,
         }];
         let base = reads.as_mut_ptr();
         let at = |offset: u64, bytes: u64| unsafe { super::code_at(base, 1, 1, offset, bytes) };
@@ -2404,6 +2407,45 @@ impl Body {
         match self {
             Self::Native(body) => body.failed_error(),
             Self::Graph(body) => body.failed(),
+        }
+    }
+    /// Retire the native body's staging one buffer at a time; a graph body's
+    /// arenas are its residency, so it is never shed here.
+    ///
+    /// # Safety
+    /// As `Placed::retire`.
+    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
+        match self {
+            Self::Native(body) => unsafe { body.retire() },
+            Self::Graph(_) => Ok(true),
+        }
+    }
+    /// The native parts after their staging retired; a graph body keeps its
+    /// banks in place and has no `Parts` to return.
+    pub(crate) fn into_parts(self, next: u64)
+        -> core::result::Result<Parts, (Error, Self)> {
+        match self {
+            Self::Native(body) => body.into_parts(next).map_err(|(e, body)| (e, Self::Native(body))),
+            graph @ Self::Graph(_) => Err((Error::State, graph)),
+        }
+    }
+    /// Actual charged immutable RAM, on a native body.
+    pub(crate) fn retained_ram(&self) -> Result<(usize, u64)> {
+        match self {
+            Self::Native(body) => body.retained_ram(),
+            Self::Graph(_) => Err(Error::State),
+        }
+    }
+    /// The failed backing admission waiting for RAM, on a native body.
+    pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
+        match self {
+            Self::Native(body) => body.ram_demand(),
+            Self::Graph(_) => None,
+        }
+    }
+    pub(crate) fn refuse_ram(&mut self) {
+        if let Self::Native(body) = self {
+            body.refuse_ram();
         }
     }
     /// The model this Image's parts declare, when the model is a graph's.

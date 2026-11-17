@@ -2,7 +2,7 @@
 //! Bind the actual tensor mappings, relocate the Image's original full modules
 //! with the one loader, then upload through the SAME GpuDevice and whole Step.
 use super::retirement::Allocation;
-use super::{body::Body, upload::Upload};
+use super::{body::Placed, upload::Upload};
 use crate::{
     engine::{Device, Status, Step},
     gpu::{
@@ -92,7 +92,7 @@ impl<'c> Code<'c> {
     /// Fresh private code/argument extents; no accepted model work or concurrent CPU
     /// writer. Retain Body, tensor owner, Space and this owner through all users.
     pub unsafe fn new(
-        body: &Body,
+        body: &Placed,
         tensors: &mut Upload<'c>,
         space: &mut Space<'_>,
         now: u64,

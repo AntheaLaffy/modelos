@@ -3,7 +3,7 @@
 //! These own data and pins only; the original boot/Engine pass progresses every
 //! disk, mapping, upload and binding through its existing stages.
 use crate::image::activation::{
-    acceptance::Acceptance, body::{Body, Placed}, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
+    acceptance::Acceptance, body::{Body, GraphBody, Placed}, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
     Activation, Parts,
 };
 use crate::{
@@ -50,16 +50,16 @@ impl Completed {
     /// Retain the same original owners, without copying or reconstructing them.
     pub fn new(image:Activation,body:Body,upload:Upload<'static>,code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
         let instance=body.instance();let state_tokens=resources.kv_tokens();
-        Self{image,body:Some(Body::Native(body)),upload:Some(upload),code:Some(code),graph:None,resources:Some(resources),acceptance:Some(acceptance),
+        Self{image,body:Some(body),upload:Some(upload),code:Some(code),graph:None,resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
     /// Retain a graph Image's owners: the same Code, Resources and
     /// Acceptance, over its body and in-place residency.
-    pub fn from_graph(image:Activation,body:GraphBody,residency:Residency,programs:crate::platform::objects::RamBuffer,
+    pub fn from_graph(image:Activation,body:Body,residency:Residency,programs:crate::platform::objects::RamBuffer,
         code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
         let instance=body.instance();let state_tokens=resources.kv_tokens();
         let list=code.programs();
-        Self{image,body:Some(Body::Graph(body)),upload:None,code:Some(code),graph:Some(Graph{residency,_programs:programs,programs:list}),
+        Self{image,body:Some(body),upload:None,code:Some(code),graph:Some(Graph{residency,_programs:programs,programs:list}),
             resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
@@ -163,7 +163,7 @@ impl Completed {
             instance.complete_model_park(request.ticket,self.last.as_ref().ok_or(Error::State)?.completed_step()?)?;
             self.operation=None;self.log(c"ROLE_IMAGE parked",space);Ok(true)
         }else{
-            if let Some(Body::Graph(body))=self.body.as_ref(){
+            if let (Some(Body::Graph(body)),Some(graph))=(self.body.as_ref(),self.graph.as_ref()){
                 // The banks stayed mapped in place: Code is rebuilt over the
                 // same residency, on the channel the park returned.
                 if self.code.is_none(){
@@ -177,7 +177,7 @@ impl Completed {
                         Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
             }else{
-                let body=self.body.as_mut().ok_or(Error::State)?;
+                let Body::Native(body)=self.body.as_mut().ok_or(Error::State)? else {return Err(Error::State)};
                 let body_done=body.poll(now)?;
                 if self.upload.is_none(){
                     let channel=self.channel.take().ok_or(Error::State)?;

@@ -567,6 +567,13 @@ impl<'a, 'image> Loads<'a, 'image> {
             Self::Native(native) => native.load(index),
         }
     }
+    /// The header extent load `index` covers, for a native plan.
+    pub fn covers(&self, index: u32) -> ImageResult<FileRange> {
+        match self {
+            Self::Native(native) => native.covers(index),
+            Self::Graph(_) => Err(ImageError::Invalid),
+        }
+    }
     /// The loads that read the weight source rather than the metadata disk.
     pub fn weight_loads(&self) -> u32 {
         (0..self.count())

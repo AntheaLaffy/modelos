@@ -2,7 +2,7 @@
 //! Original immutable tensor payloads -> real VRAM through the SAME private
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
 use super::retirement::Allocation;
-use super::body::{Body, LoadedPart};
+use super::body::{LoadedPart, Placed};
 use crate::{
     engine::{Device, Node, Op, Status, Step},
     gpu::device::{
@@ -86,7 +86,7 @@ impl<'c> Upload<'c> {
     /// No accepted user may access those ranges before their MMU/data fences.
     /// Retain Body, Space, prior mappings and this owner through all readers.
     pub unsafe fn new(
-        body: &Body,
+        body: &Placed,
         taken: Taken<'c>,
         space: &mut Space<'_>,
         now: u64,
@@ -170,7 +170,7 @@ impl<'c> Upload<'c> {
             }
         }
     }
-    unsafe fn prepare(&mut self, body: &Body, space: &mut Space<'_>) -> Result<()> {
+    unsafe fn prepare(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<()> {
         let mut count = 0usize;
         for kind in [NativePart::Weights, NativePart::Rotary] {
             let mut next = body.source(kind).offset;
@@ -298,7 +298,7 @@ impl<'c> Upload<'c> {
     }
     /// One new map, one pending MMU fence, or one original GPU Step action per
     /// existing owner pass. Busy retains its exact ticket; timeout is quarantine.
-    pub fn poll(&mut self, body: &Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
+    pub fn poll(&mut self, body: &Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
         if body.upload_identity()? != self.owner {
             return Err(Error::Stale);
         }
@@ -326,7 +326,7 @@ impl<'c> Upload<'c> {
         }
         result
     }
-    unsafe fn advance(&mut self, body: &Body, space: &mut Space<'_>, now: u64) -> Result<bool> {
+    unsafe fn advance(&mut self, body: &Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
         // Targets and command map first; each subsequent source is mapped only
         // after its own disk fence, independently of later Body reads.
         if self.mapped < 3 + self.copied + 1 {
