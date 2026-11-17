@@ -123,7 +123,7 @@ Steps:
     1. the Expert walks: the window's `doorbell_publish_res_kernel` publishes routing to the `x`, `ids` and `seq` ports, and the CPU computes the missing Experts into `ymiss` and advances the wait flags. The wait kernels are left out until then (`fbf3d9e0`).
     2. the PLE rows: `gather_batch` writes them into `h_ple_` on the CPU.
     3. the commit after the window (`h_commit_`: n_keep, n_keep - 1, then positions) and the draft (MTP) path for later tokens.
-  - Checked at 03:14 UTC, for (1):
+  - Checked at 03:11 UTC, for (1):
     - The design's rendezvous already exists in the OS. `Op::Cpu` waits on a `producer` word and stores its `release` word, and a GPU consumer in the same Program acquires that word in the pushbuffer (`Sequence::wait_external`, `launch::acquire_external_pushbuffer`). This is what the capture tool's "every window wait must lower to a device semaphore" means.
     - Nothing creates or publishes a CPU `Assignment` (`os/engine/cpu/dispatch.rs`), so no AP runs a CPU Op. A model round's Step is posted with the GPU device alone (`post_gpu`: `post_ready(&mut [native.device_mut()])`).
   - Next, in order:
