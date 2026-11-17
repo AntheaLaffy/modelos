@@ -396,7 +396,7 @@ split reduction, matching all 584 normalized bytes and both launches. Two
 new CPU cases pass in 0.09 s on the B1 bank; the same source-comparison case
 passes in 0.00 s on the B16 bank, rather than being counted as a third test.
 The split test checks actual partitions when requested splits differ and
-rejects a short owned workspace. Freestanding check passes in 0.90 s.
+rejects a short owned workspace. Freestanding check passes in 1.03 s.
 
 Inspection of the three retained GDN decode sources and their recorded
 constexpr sets finds no batch-size/BT specialization. Convolution takes a
@@ -406,3 +406,21 @@ sixteen rows require those runtime grids and sufficiently sized state, not
 a fresh batch-size kernel. The native producer must retain the compiled
 19-slot bound or compile unchanged upstream code for a different bound.
 This source fact does not qualify GPU math or native serving.
+
+
+`qwen3_5::transform` builds the original fused Q/K Gemma RMSNorm, partial
+MRoPE and gate-deinterleave packet (128 bytes), plus the original attention
+sigmoid gate (48 bytes). The original constexpr set fixes head dimensions,
+weight shift, epsilon and activation; token rows and seven strides are live
+arguments. Positions use three axes and a retained original axis map/cache.
+All 32 serving calls (2,816 parameter bytes) match arguments and launches.
+The 8,972-byte source bank joins every Q/K weight, cache and axis-map pointer
+to the static tensor export and checks each original ELF ABI.
+
+Three CPU cases pass in 0.06 s after 0.56 s compilation, including sixteen
+rows with strided packed projections and all ten short-view refusals, and a
+strided head gate with in-place output. A forward bounds addition preserves
+the original Q/K entry's signed-32-bit row-stride arithmetic; the repeated
+three-case result remains 0.06 s and is counted once. The freestanding check
+passes in 0.95 s. These are native packet/source-contract observations,
+without native GPU math, Image activation or inference qualification.
