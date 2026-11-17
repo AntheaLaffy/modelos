@@ -87,9 +87,9 @@ Steps:
     - The pushbuffer's tail (0x206a0ffb0) and counter 0 (0x206a3eedc, 4 bytes, fence value 6) are in the capturing process's own memory, outside every bank. The replay supplies or patches them.
     - The captured driver windows are local 0x7eff41000000 and shared 0x7f0000000000. Resources leases its windows elsewhere (0x4_0000_0000 and 0x5_0000_0000 for Flash in r8).
   - So the template compiler needs, in order:
-    1. program banks at 2 MiB-aligned bases (until `bf1b15fc` at `index * 2 MiB + 512`, which no page mapping can place), mapped in place at their alias VAs. In since `bf1b15fc`; `graph-native-route-r9` checks it on the GPU;
+    1. program banks at 2 MiB-aligned bases (until `bf1b15fc` at `index * 2 MiB + 512`, which no page mapping can place), mapped in place at their alias VAs. In since `bf1b15fc`. `graph-native-route-r9` passes (01:45 UTC): `ROLE_FLASH_RESIDENCY mapped parts=0x1a6`, so 26 program aliases and 396 tensor and control banks are all mapped at the VAs the Image declares;
     2. the captured windows reserved at their own VAs for a graph Image;
-    3. the QMDs placed so the pushbuffers' references hold, or the pushbuffers rebuilt from the QMD list through `Sequence`;
+    3. the QMDs placed so the pushbuffers' references hold, or the pushbuffers rebuilt from the QMD list through `Sequence`. `Sequence::kernel` encodes a QMD from an entry's `Prepared` and chains each run with its own release fields (`q[9]`, `q[17]`), so a captured QMD needs a `Sequence` entry that places its 96 words and overwrites those chaining and release fields with the Program's own;
     4. the counters and the tail given owned, mapped storage;
     5. then the commit template (23 QMDs) prepared on `FlashSlot`'s device and posted as the first Flash Op.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
