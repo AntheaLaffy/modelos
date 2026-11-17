@@ -74,7 +74,13 @@ Steps:
     3. `Residency` maps each RAM-tier bank in place at its alias VA.
     4. Code and Resources pass those mappings as the model's operands.
   - Steps 1 to 4 are in (`fe243482`), with the os lib (407), models lib (17), flash_program, flash_binding, qwen_native_program (16) and qwen_module_activation tests passing. `graph-native-route-r8` checks them on the GPU.
-  - Then M4b: `FlashSlot` compiles the first stage's Program and prepares it on its device.
+  - `graph-native-route-r8` passes (01:38 UTC): `ROLE_FLASH_RESIDENCY mapped parts=0x18c`, so all 396 banks are mapped at their alias VAs (about 116 ms), and the Flash Instance is bound and retained.
+- **M4b, checked at 01:45 UTC on the shipped Image:**
+  - The Image's graph part holds 10 captured templates in 4 kinds: kind 0 (rows 1, 6, 8; 1,948 to 2,093 QMDs), kind 1 (rows 8; 2,393 QMDs), kind 2 (rows 1, 6, 8; 23 to 37 QMDs) and kind 3 (rows 1, 4, 6; 280 to 292 QMDs, 5 pushbuffers). These are the window, prefill, commit and draft Programs the M4 line names.
+  - Each template carries its QMDs (a 256-aligned, increasing 384-byte record address `source` plus 96 words), its pushbuffers, counters, fences, waits and ranks (`os/image/graphs.rs`).
+  - No code compiles a template into a Program yet: `graphs` is read only for `execution_layout`'s counts. `FlashSlot::prepare` emits stage keys from `prompt_step`, which no device has a Program for.
+  - Live roles (shipped Image): `tok` 0x7ef18bc44800, `x` 0x7ef18bc59600, `out` 0x7ef18bc59200, `plan` 0x7ef18bd36400; plan staging 0x7ef6de166100, cap 80 rows, staging_cap 16.
+  - Next: read how the pushbuffers address the QMDs and how the QMD words address code and constants, then write the template compiler that records a template through `Sequence` with the bound registry, prepares it on `FlashSlot`'s device under the key `prepare` emits, and posts it.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
