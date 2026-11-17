@@ -191,6 +191,83 @@ impl<'a> FlashSlot<'a> {
         }
         Ok(rows)
     }
+    /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
+    /// mapped there in place, through its Object's direct-map alias.
+    fn port(&self, va: u64, bytes: u64) -> Result<*mut u8> {
+        let mapping = self
+            .mappings
+            .iter()
+            .find(|m| {
+                va >= m.virtual_address()
+                    && va - m.virtual_address() < m.bytes()
+                    && bytes <= m.bytes() - (va - m.virtual_address())
+            })
+            .ok_or(Error::Invalid)?;
+        let offset = mapping.object_offset() + (va - mapping.virtual_address());
+        let base = unsafe {
+            modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes)
+        };
+        if base.is_null() {
+            return Err(Error::Invalid);
+        }
+        Ok(unsafe { base.add(offset as usize) })
+    }
+    /// One window's inputs into the Live ports, exactly as the original
+    /// Verifier's `stage_inputs` writes them (`src/core/verify.cpp`): each
+    /// row's token; its QSA step (`qsa_step_fill`: pos, n_kv = pos + 1,
+    /// n_kv / idx_block, min(n_kv, idx_top_k + idx_block - 1)); its position
+    /// for every query, KV and indexer head; and the round's flags cleared.
+    /// A window runs one sequence, so a round carries one Work.
+    fn stage_inputs(&self, batch: &[Work]) -> Result<()> {
+        let [work] = batch else { return Err(Error::Capacity) };
+        let index = self.slot(*work)?;
+        let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        let live = self.model().live();
+        let roles = &live.roles;
+        let shape = live.shape;
+        let (heads, kv_heads, index_heads, block, top_k) = (shape[0], shape[1], shape[4], shape[6], shape[7]);
+        let max_t = roles.tok.bytes / 4;
+        let rows = u64::from(work.count);
+        if rows == 0 || rows > max_t || block == 0
+            || roles.step.bytes < max_t * 16
+            || roles.pos.bytes < max_t * (heads + kv_heads + index_heads) * 4
+        {
+            return Err(Error::Invalid);
+        }
+        let tok = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
+        let step = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
+        let pos = self.port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?.cast::<i32>();
+        for t in 0..rows {
+            let at = u64::from(work.position) + t;
+            let token = match request.prompt.get(at as usize) {
+                Some(&token) if (at as usize) < request.count => token,
+                _ => work.token,
+            };
+            let n_kv = at + 1;
+            unsafe {
+                tok.add(t as usize).write_volatile(token as i32);
+                for (k, value) in [at, n_kv, n_kv / block, n_kv.min(top_k + block - 1)].into_iter().enumerate() {
+                    step.add((t * 4) as usize + k).write_volatile(value as i32);
+                }
+                for h in 0..heads {
+                    pos.add((t * heads + h) as usize).write_volatile(at as i32);
+                }
+                let keys = pos.add((max_t * heads) as usize);
+                for h in 0..kv_heads {
+                    keys.add((t * kv_heads + h) as usize).write_volatile(at as i32);
+                }
+                let indexer = keys.add((max_t * kv_heads) as usize);
+                for h in 0..index_heads {
+                    indexer.add((t * index_heads + h) as usize).write_volatile(at as i32);
+                }
+            }
+        }
+        for role in [roles.seq, roles.flag, roles.flag_a, roles.flag_b] {
+            unsafe { self.port(role.va, 4)?.cast::<u32>().write_volatile(0) };
+        }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
     /// The `window` template with the fewest rows that holds `rows`.
     fn template_for(&self, rows: u32) -> Result<u32> {
         let graphs = &self.model().image().graphs;
@@ -225,6 +302,7 @@ impl<'a> FlashSlot<'a> {
             note(b"ROLE_FLASH_ROUND prepare_error site=", &[(b"", site), (b" code=", code), (b" rows=", u64::from(rows))]);
         };
         let index = self.template_for(rows).inspect_err(|e| refuse(1, *e as u64))?;
+        self.stage_inputs(batch).inspect_err(|e| refuse(7, *e as u64))?;
         let registry = self.registry.ok_or(Error::State).inspect_err(|e| refuse(2, *e as u64))?;
         let storage = self.storage.take().ok_or(Error::State).inspect_err(|e| refuse(3, *e as u64))?;
         let key = Key { program: u64::from(index) + 1, segment: 0, bindings: self.activation_id };
@@ -600,6 +678,22 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return Err(Error::Invalid);
         }
         if !publish {
+            return Ok(());
+        }
+        // A bound slot reads its window's tokens where the graph wrote them:
+        // the `out` port, one i64 per row, in the bank mapped at its VA. The
+        // round's one Work takes its last row's token.
+        if self.registry.is_some() {
+            let [work] = step.batch() else { return Err(Error::Capacity) };
+            let rows = u64::from(work.count);
+            let cells = self.port(self.output_address, rows * 8)?.cast::<i64>();
+            let token = unsafe { cells.add(rows as usize - 1).read_volatile() };
+            let vocab = self.model().image().description().vocab;
+            note(b"ROLE_FLASH_ROUND token=", &[(b"", token as u64), (b" rows=", rows), (b" serial=", self.serial)]);
+            if token < 0 || token as u64 >= u64::from(vocab) {
+                return Err(Error::Invalid);
+            }
+            *out.first_mut().ok_or(Error::Invalid)? = token as u32;
             return Ok(());
         }
         let readback = self.output.as_ref().ok_or(Error::State)?;
