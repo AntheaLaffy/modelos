@@ -166,8 +166,16 @@ Steps:
     7. **The first finite, plausible token, 05:25 UTC (`4efc30d9`, `graph-native-route-r48`).** A graph body's sector-rounded reads overwrote up to 511 bytes of the neighbouring spans on each side. Layer 3's v projection lost the end of its last row to a payload read that starts 336 bytes into its sector. Its one non-finite output then spread over the head through the Hadamard rotation, and every logit after it was non-finite. The body now saves those bytes before a read and puts them back after it. With the fix, the prompt [1, 2, 3] (`"#$`) returns token 4, `%`.
        - Found by boots r38 to r47: the first non-finite MoE input is at step 3 (the first QSA layer). A bank scan between steps 2 and 3 named the buffers. A watch of the Program's progress cell between launches showed launch 141 (v projection) leave one non-finite value, which launch 144 (fwht256) spread over the head.
        - Ruled out, one boot each: extra template rows, unzeroed arena bytes, the QMD rewrite, the skipped zero-grid QMDs, and the weight bytes themselves (checked in the guest against the file and the Image payload).
-    8. The comparison with Strata: `graph-image-strata` (`eval/strata/reference-c1.json`, from `core-flash-strata-o1`) sends Strata's 128-token reference prompt and sets the first output token beside the reference's (279, " the").
-    - Still open in this port: the commit graph (multi-token windows); the decode PLE history past the prompt (a predecessor that was generated reads as missing); the cache in VRAM; Expert reads one part at a time (about 1,000 a round).
+    8. The comparison with Strata (`6332bea3`, `3e3c88ce`, 05:50 to 05:56). `graph-image-strata` sends the 128-token prompt the packaged Strata worker answered in `core-flash-strata-o1` (`eval/strata/reference-c1.json`).
+       - The Image's batch, sequence and positions had come from the Live `max_tokens`, which is the window's 8 rows. That capped a prompt at 7 tokens, and the server retried the 128-token prompt until the client timed out (`r49`). They are now the Image's context, 8,192.
+       - `r50`: 128 one-token rounds, every logit finite. Each prompt round's pick predicts the next prompt token, and 59 of 127 match it.
+       - The first output token is 321; Strata's is 279. A one-off logits read (`r51`) shows our top two are 321 (20.588) and 279 (20.530), a margin of 0.058. Strata runs that prompt through its prefill Program and only the last token through the window; we run every token through the window.
+    9. Decode rounds (`3e3c88ce`): a round's token joins the Request's sequence, and later rounds' PLE rows read it as a predecessor. `r52`: `"#$` continues as `%&'` and one more token.
+    - Still open in this port:
+      - the prefill Program for prompts (Strata's path, and the design's: "Prompts run through the prefill Program in chunks");
+      - the commit graph, for multi-token windows;
+      - the cache in VRAM;
+      - Expert reads one part at a time (about 1,000 a round).
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
