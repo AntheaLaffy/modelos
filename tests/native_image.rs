@@ -108,3 +108,26 @@ fn opaque_inputs_keep_byte_extents_and_leave_arithmetic_shape_to_the_model() {
     data[at+24..at+28].copy_from_slice(&1u32.to_le_bytes());assert!(header.bind(&data).is_err());
     data[at+24..at+28].fill(0);data[at+32..at+36].copy_from_slice(&3u32.to_le_bytes());assert!(header.bind(&data).is_err());
 }
+
+#[test]
+fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
+    let (old,mut data)=current("0.6b");let tensor_at=old.bind(&data).unwrap().metadata().tensors as usize;
+    assert!(old.bind(&data).unwrap().tensor_inline(0).unwrap().is_none());
+    let payload=[0,0xff,b'H',b'O',b'S',b'T',0,0xfe];let inline=data.len() as u32;data.extend_from_slice(&payload);
+    let total=data.len() as u64;data[16..24].copy_from_slice(&total.to_le_bytes());
+    data[tensor_at+4..tensor_at+8].copy_from_slice(&1u32.to_le_bytes());
+    data[tensor_at+16..tensor_at+24].copy_from_slice(&(payload.len() as u64).to_le_bytes());
+    data[tensor_at+24..tensor_at+32].fill(0);data[tensor_at+32..tensor_at+36].copy_from_slice(&image::RAW_BYTES.to_le_bytes());
+    data[tensor_at+36..tensor_at+40].copy_from_slice(&inline.to_le_bytes());
+    let mut stream=File::open("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin").unwrap();let mut page=[0;4096];stream.read_exact(&mut page).unwrap();
+    let locator=page.windows(8).position(|s|s==b"MOSDESC1").unwrap();let bytes=(old.directory().offset+total+4095)&!4095;
+    page[16..24].copy_from_slice(&bytes.to_le_bytes());page[locator+16..locator+24].copy_from_slice(&total.to_le_bytes());
+    let header=NativeHeader::parse(&page,bytes).unwrap();let d=header.bind(&data).unwrap();
+    assert_eq!(d.tensor_inline(0).unwrap().unwrap(),payload);let name=d.tensor(0).unwrap().name;
+    let span=d.tensor_inline_named(name).unwrap().unwrap();assert_eq!(span.as_ptr(),data[inline as usize..].as_ptr());
+    assert!(d.tensor_inline(1).unwrap().is_none());
+    let mut bad=data.clone();bad[tensor_at..tensor_at+4].copy_from_slice(&(inline+1).to_le_bytes());assert!(header.bind(&bad).is_err(),"Opaque bytes cannot supply a tensor name");
+    let mut bad=data.clone();bad[tensor_at+36..tensor_at+40].copy_from_slice(&(inline+1).to_le_bytes());assert!(header.bind(&bad).is_err());
+    let mut bad=data.clone();bad[tensor_at+32..tensor_at+36].copy_from_slice(&0u32.to_le_bytes());assert!(header.bind(&bad).is_err());
+    let mut bad=data.clone();bad[tensor_at+4..tensor_at+8].copy_from_slice(&2u32.to_le_bytes());assert!(header.bind(&bad).is_err());
+}

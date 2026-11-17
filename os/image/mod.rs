@@ -45,6 +45,9 @@ pub type Result<T> = core::result::Result<T, Error>;
 /// Opaque immutable bytes. Arithmetic dtype, rank and strides belong to the
 /// model's own schema; the common directory carries only the exact extent.
 pub const RAW_BYTES:u32=2;
+/// RAW inputs may additionally retain a CPU-readable view inside the same
+/// immutable directory. Their original bank/file extent remains authoritative.
+const INLINE_BYTES:u32=1;
 
 #[repr(C, packed)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -315,13 +318,14 @@ pub struct NativeDirectory<'a> {
     header: Header,
     disk_bytes: u64,
     data: &'a [u8],
+    strings_end:usize,
 }
 impl<'a> NativeDirectory<'a> {
     fn string(&self, at: u32) -> Result<&'a [u8]> {
         if at == 0 || at < self.header.strings {
             return Err(INVALID);
         }
-        let data = self.data.get(at as usize..).ok_or(INVALID)?;
+        let data = self.data.get(at as usize..self.strings_end).ok_or(INVALID)?;
         let n = data.iter().position(|&b| b == 0).ok_or(INVALID)?;
         if n == 0 {
             return Err(INVALID);
@@ -380,10 +384,11 @@ impl<'a> NativeDirectory<'a> {
     }
     fn parse(data: &'a [u8], image: &ModelHeader) -> Result<Self> {
         let h: Header = record(data, 0)?;
-        let d = Self {
+        let mut d = Self {
             header: h,
             data,
             disk_bytes: image.bytes,
+            strings_end:data.len(),
         };
         let epsilon = h.epsilon_bits;
         let programs =
@@ -440,6 +445,19 @@ impl<'a> NativeDirectory<'a> {
         {
             return Err(INVALID);
         }
+        // Inline data follows every string. Derive the text boundary from
+        // declared spans before resolving names; a payload is never a name.
+        for i in 0..h.tensor_count {
+            let t=d.tensor_record(i)?;
+            if t.flags & !INLINE_BYTES != 0 || t.flags==0 && t.reserved!=0 {return Err(INVALID);}
+            if t.flags & INLINE_BYTES != 0 {
+                if t.dtype!=RAW_BYTES || t.reserved<=h.strings || t.bytes==0
+                    || (t.reserved as u64).checked_add(t.bytes).is_none_or(|end|end>data.len() as u64) {return Err(INVALID);}
+                d.strings_end=d.strings_end.min(t.reserved as usize);
+            }
+        }
+        // Recheck the catalogue name against the bounded text region too.
+        d.string(h.name)?;
         for i in 0..h.tensor_count {
             let t = d.tensor_record(i)?;
             let name = d.string(t.name)?;
@@ -456,9 +474,7 @@ impl<'a> NativeDirectory<'a> {
                 .checked_mul(u64::from(t.columns))
                 .and_then(|v| v.checked_mul(width))
                 .ok_or(INVALID)?};
-            if t.flags != 0
-                || t.reserved != 0
-                || t.dtype!=RAW_BYTES && (t.rows==0 || t.columns==0)
+            if t.dtype!=RAW_BYTES && (t.rows==0 || t.columns==0)
                 || t.bytes != bytes
                 || !(extent(
                     t.offset,
@@ -512,6 +528,19 @@ impl<'a> NativeDirectory<'a> {
                 return self.tensor(i);
             }
         }
+        Err(INVALID)
+    }
+    /// Optional CPU-readable RAW bytes retained by this SAME directory owner.
+    /// This neither maps the tensor nor initializes its bank or GPU view.
+    /// Model code alone interprets the opaque payload.
+    pub fn tensor_inline(&self,index:u32)->Result<Option<&'a[u8]>> {
+        let t=self.tensor_record(index)?;
+        if t.flags & INLINE_BYTES==0 {return Ok(None);}
+        let start=t.reserved as usize;let bytes=usize::try_from(t.bytes).map_err(|_|INVALID)?;
+        Ok(Some(self.data.get(start..start.checked_add(bytes).ok_or(INVALID)?).ok_or(INVALID)?))
+    }
+    pub fn tensor_inline_named(&self,name:&[u8])->Result<Option<&'a[u8]>> {
+        for i in 0..self.header.tensor_count {if self.string(self.tensor_record(i)?.name)?==name {return self.tensor_inline(i);}}
         Err(INVALID)
     }
 }

@@ -67,6 +67,7 @@ def encode(manifest):
         return at, size
 
     tensor_rows = []
+    inline_rows = []
     seen = set()
     for row in tensors:
         name = row['name']
@@ -87,6 +88,13 @@ def encode(manifest):
                 raise ValueError('Native tensor type/shape byte count differs')
         tensor_rows.append(TENSOR.pack(string(name), 0, *extent(row),
                                       _u32(rows), _u32(cols), dtype))
+        if 'inline_bytes' in row:
+            if dtype!=2 or not isinstance(row['inline_bytes'],str):
+                raise ValueError('Only RAW input bytes can have an inline CPU view')
+            raw=bytes.fromhex(row['inline_bytes'])
+            if len(raw)!=row['bytes']:
+                raise ValueError('Inline CPU view differs from its input byte extent')
+            inline_rows.append((len(tensor_rows)-1,raw))
     program_rows = []
     seen = set()
     for row in programs:
@@ -127,12 +135,19 @@ def encode(manifest):
             (values['epsilon_bits'] & 0x7f800000) == 0x7f800000 or
             not values['epsilon_bits'] or values['epsilon_bits'] >> 31):
         raise ValueError('Invalid native geometry or serving capacity')
-    total = strings_at + len(strings)
+    inline = bytearray()
+    for index,raw in inline_rows:
+        at=_u32(strings_at+len(strings)+len(inline))
+        row=bytearray(tensor_rows[index]);struct.pack_into('<I',row,4,1)
+        # Same 40-byte TensorRecord: the formerly reserved final word is an
+        # optional directory-relative offset. The bank extent is unchanged.
+        struct.pack_into('<I',row,36,at);tensor_rows[index]=bytes(row);inline+=raw
+    total = strings_at + len(strings) + len(inline)
     if total > 0xffffffff:
         raise ValueError('Native descriptor exceeds offset address space')
     return (HEADER.pack(MAGIC, 1, HEADER.size, total, key,
                         *(_u32(values[n]) for n in FIELDS)) +
-            b''.join(tensor_rows) + b''.join(program_rows) + strings)
+            b''.join(tensor_rows) + b''.join(program_rows) + strings + inline)
 
 
 def publication(manifest, original_header):

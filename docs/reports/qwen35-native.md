@@ -715,3 +715,23 @@ Visibility/data fences and backing bytes remain emulated. The freestanding
 kernel-feature check passes in 1.13 s. A complete original-module/common
 Sequence check including fresh-row initialization is prepared for a detached
 run; it has compiled, but its result is not yet known.
+
+Cold whole-wave common encoding also passes (`qwen35-cold-wave-record-r1`,
+10.17 s after 0.52 s compilation, 10.73 s frontend). B1 has 769 copies and
+17,722 push words; B16 has 1,281 copies and 31,290 words. Descriptor bytes
+stay 1,872,768 and 2,057,088, with two and 130 roots respectively. Kernels
+stay 998 and 1,046. Original module/entry work is real CPU work; upload,
+visibility, data and channel tails are emulated. No GPU request executes.
+
+The native directory now supports an optional CPU-readable view of opaque
+RAW bytes. It uses a flag and directory-relative offset in the existing
+40-byte tensor record; ordinary records retain flags zero. File/bank extents
+stay unchanged. The common parser bounds names before the inline payload
+and exposes borrowed bytes without interpreting any architecture content,
+allocating storage or granting GPU readiness.
+
+One new generic Rust case passes in 0.01 s after 1.47 s compilation. The
+four-case native-directory subset, including that overlapping case and three
+legacy mapping/schema cases, passes in 0.05 s. Two new Python cases check the
+RAW byte view, ordinary bank geometry and malformed inputs. No GPU kernel,
+architecture dispatch or runtime/owner changes are introduced.
