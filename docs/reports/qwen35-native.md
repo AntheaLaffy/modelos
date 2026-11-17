@@ -995,3 +995,13 @@ has a zero symbol-table link; the current common reader requires an explicit
 link. This observed format difference must be handled in that reader before
 native use; it is not a numerical mismatch or a reason to run a known-refusal
 GPU guest. Every source capture and refusal log is retained.
+
+The common CUBIN reader now accepts an absent global symbol-table link when
+the module contains exactly one SHT_SYMTAB. Explicit links retain their scope;
+an absent link with multiple tables remains ambiguous. The regression uses
+both retained original nvjet modules, compares absent and explicit links, and
+checks wrong-link/duplicate-table refusals. It passes, and all ten distinct
+large-row linear entries now pass common Entry template preparation with zero
+ABI differences. These modules report 255 registers and 640 parameter bytes.
+This is host parsing/resource evidence; nvjet argument binding, uploads and
+native execution remain pending.

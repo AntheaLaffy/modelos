@@ -1,0 +1,3 @@
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-prefill-inputs-r1/kernel-capture/module-298-42.cubin	nvjet_sm120_qqtst_mma_128x128x64_6_64x64x64_tmaAB_bz_TNNN
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-prefill-inputs-r1/kernel-capture/module-298-94.cubin	nvjet_sm120_qqtst_mma_128x64x64_8_64x32x64_tmaAB_bz_TNNN
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-prefill-inputs-r1/kernel-capture/module-298-45.cubin	nvjet_sm120_qqtst_mma_64x64x64_12_32x32x64_tmaAB_bz_TNNN

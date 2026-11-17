@@ -382,7 +382,16 @@ impl<'a> Cubin<'a> {
             }
         }
         if let Ok(global) = self.find(".nv.info") {
-            if global.link != symbol_table {
+            // Original nvjet SM120 modules leave this optional ELF link zero.
+            // Their global records still index the sole SHT_SYMTAB. Without a
+            // link, more than one symbol table has no unambiguous index scope.
+            if global.link == 0 {
+                let mut tables = 0;
+                for i in 0..self.count {
+                    if self.section(i)?.kind == 2 { tables += 1; }
+                }
+                if tables != 1 { return Err(Error::Unsupported); }
+            } else if global.link != symbol_table {
                 return Err(Error::Unsupported);
             }
             for a in (Attributes {

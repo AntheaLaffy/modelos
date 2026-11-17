@@ -45,3 +45,25 @@ fn original_materialization_module_passes_the_same_entry_reader() {
     let row=include_str!("fixtures/qwen35-prefill-qkv-module.txt").trim();let (path,name)=row.split_once('\t').unwrap();let raw=std::fs::read(path).unwrap();let r=modelos_core::gpu::entry::requirements(Cubin::parse(&raw).unwrap(),name).unwrap();
     assert_eq!(r.parameter_bytes,96);assert_eq!(r.local_bytes,0);
 }
+#[test]
+#[ignore="retained original nvjet modules; common ELF metadata only"]
+fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
+    use modelos_core::gpu::entry;
+    fn word(b:&[u8],at:usize)->u32{u32::from_le_bytes(b[at..at+4].try_into().unwrap())}
+    for row in include_str!("fixtures/qwen35-prefill-nvjet-modules.txt").lines() {
+        let(path,name)=row.split_once('\t').unwrap();let raw=std::fs::read(path).unwrap();let cubin=Cubin::parse(&raw).unwrap();
+        let original=entry::requirements(cubin,name).unwrap();assert_eq!((original.registers,original.parameter_base,original.parameter_bytes),(255,896,640));
+        let headers=u64::from_le_bytes(raw[40..48].try_into().unwrap()) as usize;let count=u16::from_le_bytes(raw[60..62].try_into().unwrap()) as usize;
+        let global=headers+cubin.find(".nv.info").unwrap().index*64;assert_eq!(word(&raw,global+40),0);
+        let table=(0..count).find(|i|word(&raw,headers+i*64+4)==2).unwrap();
+        let mut linked=raw.clone();linked[global+40..global+44].copy_from_slice(&(table as u32).to_le_bytes());
+        let explicit=entry::requirements(Cubin::parse(&linked).unwrap(),name).unwrap();
+        assert_eq!((explicit.registers,explicit.local_bytes,explicit.parameter_bytes),(original.registers,original.local_bytes,original.parameter_bytes));
+        linked[global+40..global+44].copy_from_slice(&1u32.to_le_bytes());assert_eq!(entry::requirements(Cubin::parse(&linked).unwrap(),name).err(),Some(Error::Unsupported));
+        // An absent link cannot choose between two index scopes. Duplicate the
+        // original header in memory only; no source/module/image copy on disk.
+        let mut ambiguous=raw.clone();let at=(raw.len()+7)&!7;ambiguous.resize(at,0);ambiguous.extend_from_slice(&raw[headers..headers+count*64]);ambiguous.extend_from_slice(&raw[headers+table*64..headers+(table+1)*64]);
+        ambiguous[40..48].copy_from_slice(&(at as u64).to_le_bytes());ambiguous[60..62].copy_from_slice(&((count+1) as u16).to_le_bytes());
+        assert_eq!(entry::requirements(Cubin::parse(&ambiguous).unwrap(),name).err(),Some(Error::Unsupported));
+    }
+}
