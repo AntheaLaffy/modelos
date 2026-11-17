@@ -131,6 +131,26 @@ Steps:
     2. `compile_template` lowers each wait to `wait_external` on the wait's flag and value (tensor bank 232, mapped in place) instead of leaving the wait kernel out. `FlashSlot::prepare` emits one CPU node per wait, concurrent with the GPU node: producer `seq` at the layer's count, release the wait's flag. Its first kernel is the zero walk, which computes nothing.
     3. The walk computes the missing Experts (`flash::cpu_layer`, `ProductionKernels` with the RAM-tier Expert weights registered) into `ymiss`. The PLE rows are gathered from the 28.8 GB PLE object into `ple`.
     4. Compare the first token against Strata for the same prompt (`eval/strata/oracle.py` through a GPU job).
+  - **The window's host protocol, read from Strata at 03:20 UTC** (`src/core/verify.cpp`, `src/core/expert_source.cpp`):
+    - For each step k (one per MoE layer here: 48 steps, so 144 waits = 48 x flag, flagA, flagB), the host does the following:
+      1. It waits until `seq` reaches k + 1 (the doorbell kernel published that layer's routing into `x`, `ids` and `w`).
+      2. The Expert pool writes the layer's plan and raises flagA:
+         - VRAM-resident Experts (residency table >= 0) go in groups: `ptr`, `start`, `dst`, `tok`.
+         - PCIe Experts go in `ptr2`, `start2`, `dst2`. With `pcie_mode` the GPU reads the blob from pinned host RAM; otherwise the copy engine fills staging.
+         - `counts` is groups, entries and fetches.
+      3. It computes the CPU Experts into `ymiss` and raises flagB.
+      4. At k = 0 it gathers the PLE rows.
+      5. It raises `flag` to k + 1.
+    - The eight Live `plan` arrays have exactly these sizes: counts, start, dst, tok, ptr, ptr2, start2 and staging.
+    - Strata's zero-doorbell window (`all_resident_`) applies only when every Expert of every layer is in VRAM. Flash's Experts are about 48 x 512 x 2.66 MB = 65 GB, more than the 5090's 32 GB, so on this GPU the window is the per-layer one the Image captured. Design B's "the device decides hits" is Strata's `device_plan_` (E-6) for layers whose routed Experts are all resident.
+    - Missed Experts' blobs live on the weight source disk (`Model::expert_parts`, logical ranges on device 11), which is larger than the guest's RAM. So the CPU walk needs them streamed from NVMe under a RAM limit, as item C says.
+  - The port, in order:
+    1. CPU device wiring (as above).
+    2. A plan writer with no PCIe share: resident Experts in groups, every miss on the CPU.
+    3. A RAM cache of Expert blobs filled from the weight source disk by `Move` Ops. A walk that misses waits on the fill, which needs the owner to post disk Ops inside the round's Step.
+    4. The CPU compute through `cpu_layer` (already bit-exact against Strata on one layer: `tests/flash_cpu_layer.rs`) into `ymiss`.
+    5. The PLE gather.
+    6. The comparison with Strata.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
