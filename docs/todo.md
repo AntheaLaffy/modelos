@@ -76,11 +76,13 @@ Steps:
   - Steps 1 to 4 are in (`fe243482`), with the os lib (407), models lib (17), flash_program, flash_binding, qwen_native_program (16) and qwen_module_activation tests passing. `graph-native-route-r8` checks them on the GPU.
   - `graph-native-route-r8` passes (01:38 UTC): `ROLE_FLASH_RESIDENCY mapped parts=0x18c`, so all 396 banks are mapped at their alias VAs (about 116 ms), and the Flash Instance is bound and retained.
 - **M4b, checked at 01:41 UTC on the shipped Image:**
-  - The Image's graph part holds 10 captured templates in 4 kinds: kind 0 (rows 1, 6, 8; 1,948 to 2,093 QMDs), kind 1 (rows 8; 2,393 QMDs), kind 2 (rows 1, 6, 8; 23 to 37 QMDs) and kind 3 (rows 1, 4, 6; 280 to 292 QMDs, 5 pushbuffers). These are the window, prefill, commit and draft Programs the M4 line names.
+  - The Image's graph part holds 10 captured templates in 4 kinds: kind 0 (rows 1, 6, 8; 1,948 to 2,093 QMDs), kind 1 (rows 8; 2,393 QMDs), kind 2 (rows 1, 6, 8; 23 to 37 QMDs) and kind 3 (rows 1, 4, 6; 280 to 292 QMDs, 5 pushbuffers).
+    - Correction at 01:51 UTC, from the capture tool (`kernels/capture/image/program_templates.py`, `KINDS`): kind 0 is `window`, 1 `window-slots`, 2 `draft-prompt` and 3 `draft`. The 01:41 line called them window, prefill, commit and draft, which was a guess and wrong.
+    - From the same tool: a template's counters are the release semaphore addresses its QMDs enable (words 15, 24 and 28, control bits in words 9 and 10), and each fence is the value observed there at completion. Each pushbuffer ends in a four-word completion release. A QMD's `source` is its own captured address.
   - Each template carries its QMDs (a 256-aligned, increasing 384-byte record address `source` plus 96 words), its pushbuffers, counters, fences, waits and ranks (`os/image/graphs.rs`).
   - No code compiles a template into a Program yet: `graphs` is read only for `execution_layout`'s counts. `FlashSlot::prepare` emits stage keys from `prompt_step`, which no device has a Program for.
   - Live roles (shipped Image): `tok` 0x7ef18bc44800, `x` 0x7ef18bc59600, `out` 0x7ef18bc59200, `plan` 0x7ef18bd36400; plan staging 0x7ef6de166100, cap 80 rows, staging_cap 16.
-  - **Addressing, decoded at 01:42 UTC from the commit template (kind 2, rows 1):**
+  - **Addressing, decoded at 01:42 UTC from template 4 (kind 2 `draft-prompt`, rows 1):**
     - QMD program addresses fall inside program banks at their alias VAs (QMD 1 to 4: bank 14 + 0x104400; QMD 5: bank 11 + 0xc1e00). So a replayed template needs each module's bytes in place at its program bank's alias VA, not Code's relocated upload.
     - Constant bank 0 addresses fall inside control bank 0 (+0x153040 onward, 0x800 apart). Control banks are already mapped at their alias VAs (r8).
     - QMD 0 has no program address.
@@ -92,8 +94,8 @@ Steps:
     3. the QMDs placed so the pushbuffers' references hold, or the pushbuffers rebuilt from the QMD list through `Sequence`. `Sequence::kernel` encodes a QMD from an entry's `Prepared` and chains each run with its own release fields (`q[9]`, `q[17]`), so a captured QMD needs a `Sequence` entry that places its 96 words and overwrites those chaining and release fields with the Program's own;
     4. the counters and the tail given owned, mapped storage;
     - Done at 01:48 UTC (`cbbe20a4`): `launch::captured` and `Sequence::captured` replay one captured QMD through the one recorder. They keep its code, constants and geometry and give it the Program's chain and release; a unit test covers it, and the os lib passes (408).
-    - **Checked at 01:48 UTC:** every captured QMD is version 5, and ranks are the QMD order (commit template: 0 to 22). Some QMDs have a zero grid (words 39 to 41): 2 in each commit template, 3 in prefill and the rows 6 and 8 windows, 15 in the rows 1 window and in every draft template. Commit QMD 0 is one of them; its program address is set only in words 59 and 60 (0x7eeb9e104400, inside the program banks). These grids are the templates' patch points, which the counters, fences and waits fill at run time. That semantics is decoded next, before a template is posted.
-    5. then the commit template (23 QMDs) prepared on `FlashSlot`'s device and posted as the first Flash Op.
+    - **Checked at 01:48 UTC:** every captured QMD is version 5, and ranks are the QMD order (template 4: 0 to 22). Some QMDs have a zero grid (words 39 to 41): 2 in each `draft-prompt` template, 3 in `window-slots` and the rows 6 and 8 windows, 15 in the rows 1 window and in every `draft` template. Template 4's QMD 0 is one of them; its program address is set only in words 59 and 60 (0x7eeb9e104400, inside the program banks). These grids are the templates' patch points, which the counters, fences and waits fill at run time. That semantics is decoded next, before a template is posted.
+    5. then template 4 (`draft-prompt`, rows 1, 23 QMDs, no waits) prepared on `FlashSlot`'s device and posted as the first Flash Op.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
