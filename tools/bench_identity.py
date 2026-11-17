@@ -3,6 +3,39 @@ import json
 from pathlib import Path
 
 
+def native_receipt(receipt):
+    """Read identities from the retained native disks/text catalogue.
+
+    Current builds attach self-describing disks and no longer publish the
+    former top-level catalog/native_model fields. Do not read mutable build
+    input paths to guess what an already built carrier selected.
+    """
+    if receipt.get('catalog') is not None:
+        return receipt
+    declared = {(r['catalog']['key'], r['catalog']['name']): r['catalog']
+                for r in receipt.get('native_text_catalog', [])}
+    rows = []
+    for disk in receipt.get('model_disks', []):
+        path = Path(disk['path']).resolve()
+        manifest = path.parent / 'image.json'
+        if not manifest.is_file():
+            continue
+        model = json.loads(manifest.read_text())
+        if model.get('format') != 'modelos-native-image-v1':
+            continue
+        catalog = model.get('catalog', {})
+        recorded = declared.get((catalog.get('key'), catalog.get('name')))
+        if recorded is None or any(catalog.get(k) != v for k, v in recorded.items()):
+            raise ValueError('Carrier native disk differs from its retained text catalogue')
+        payload = model['payload']
+        if (path.parent / payload['file']).resolve() != path or payload['bytes'] != disk['bytes']:
+            raise ValueError('Carrier native disk extent changed since its build')
+        rows.append(dict(device=disk['device'], directory=str(path.parent), catalog=recorded))
+    if not rows:
+        return receipt
+    return dict(receipt, catalog=rows[0]['catalog'], native_model=dict(directory=rows[0]['directory']), native_catalog=rows)
+
+
 def validate_closed_references(scene):
     """Closed ModelOS cases consume their own references, not the open pool."""
     if scene.get('engine') not in ('modelos', 'modelos-control'):
@@ -41,7 +74,7 @@ def validate_expected_model(scene, build_dir):
         raise ValueError('expected_model requires a ModelOS scene and explicit identity')
     if not expected.get('catalog') or not expected.get('configuration'):
         raise ValueError('Expected model needs catalog identity and checkpoint dimensions')
-    receipt=json.loads((Path(build_dir)/'build-done.json').read_text())
+    receipt=native_receipt(json.loads((Path(build_dir)/'build-done.json').read_text()))
     if receipt.get('pass_') is not True:raise ValueError('Canonical Image build did not pass')
     for key,value in expected['catalog'].items():
         if receipt.get('catalog',{}).get(key)!=value:

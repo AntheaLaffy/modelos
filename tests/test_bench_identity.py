@@ -7,6 +7,21 @@ from tools.bench_identity import validate_expected_model, validate_closed_refere
 
 
 class BenchmarkIdentity(unittest.TestCase):
+    def test_current_receipt_uses_attached_disk_and_retained_text_identity(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);directory=root/'model';directory.mkdir()
+            catalog=dict(name='native',key=4,source='original')
+            model=dict(format='modelos-native-image-v1',catalog=catalog,configuration=dict(hidden_size=5120),payload=dict(file='image.bin',bytes=512),layout=dict(programs=[]))
+            (directory/'image.json').write_text(json.dumps(model))
+            receipt=dict(pass_=True,native_text_catalog=[dict(catalog=catalog)],model_disks=[dict(path=str(directory/'image.bin'),device='vda',bytes=512)],image_inputs='/changed/or/missing/configuration')
+            (root/'build-done.json').write_text(json.dumps(receipt))
+            scene=dict(engine='modelos',expected_model=dict(catalog=catalog,configuration=dict(hidden_size=5120)))
+            validate_expected_model(scene,root)
+            model['catalog']=dict(catalog,key=5);(directory/'image.json').write_text(json.dumps(model))
+            with self.assertRaisesRegex(ValueError,'retained text catalogue'):validate_expected_model(scene,root)
+            model['catalog']=catalog;model['payload']['bytes']=1024;(directory/'image.json').write_text(json.dumps(model))
+            with self.assertRaisesRegex(ValueError,'extent changed'):validate_expected_model(scene,root)
+
     def test_closed_references_must_be_in_selected_cases_not_only_open_pool(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)

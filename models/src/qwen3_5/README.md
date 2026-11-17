@@ -352,4 +352,23 @@ row-budget division supplies quantum; the former per-Request one-token clamp
 is removed, with the total actual rows bounded by Image.rows. Sample selection
 and canonical Commit continue to use the original known prompt and retained
 Work, after the actual final Step fence. Full owner-lifecycle host confirmation
-is prepared; these component checks do not establish native GPU execution.
+passes for B1 2,048-token prompt, B16 128-token prompts, hidden continuation,
+tail sampling, decode and warm multi-token cancellation. Its data, activation,
+math and final fences remain emulated; this does not establish native GPU
+execution.
+
+`models/qwen3_5/boot.json` attaches the sole published model disk and its own
+tokenizer through the existing builder. `python3 -m tools.build --inputs
+models/qwen3_5/boot.json --debug-info --dry-run` checks those inputs without
+replacing the canonical boot Image. Physical boot also needs the executable
+composition root to delegate the checked inline schema to this factory.
+
+`models.qwen3_5.references` extracts original run7 floor references, preserving
+shape/batch-specific outputs and expected-versus-actual self-spread records.
+Its JSONL reader splits physical newlines, preserving Unicode paragraph
+separators inside JSON strings. Explicit input overrides are recorded when a
+transient frozen snapshot is absent. The selected short arrays remain in the
+original job; the long input comes from the retained corpus by case ID. Native
+request input uses `bench/corpora/qwen35-nvfp4/reference.json` with the existing
+`native-request` mode. The benchmark entries use the existing three isolated
+floor shapes and five repeats, without new boot/request machinery.

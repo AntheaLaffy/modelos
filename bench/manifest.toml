@@ -641,3 +641,21 @@ runtime = "~10 min"
 tolerance = "original helper and large-row method ABI; all numerical differences report-only"
 backs = "docs/todo.md G6 under quote 336"
 baseline = "Accepted stock 27B SGLang launcher and checkpoint; no HTTP timing requests"
+
+[experiment.qwen38-27b-nvfp4-vllm]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-vllm"
+runtime = "~25 min"
+tolerance = "first token and tpot within 15%"
+backs = "Qwen3.8-27B NVFP4 row (operator quote 332)"
+baseline = "same checkpoint as qwen38-27b-nvfp4-sglang; SM120 feasibility recorded"
+
+[experiment.qwen38-27b-nvfp4-modelos]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-modelos"
+runtime = "~25 min"
+tolerance = "first token and tpot within 15%"
+backs = "Qwen3.8-27B NVFP4 row (operator quote 332)"
+baseline = "qwen38-27b-nvfp4-sglang run7 and same-checkpoint vLLM; three standard shapes/five repeats"

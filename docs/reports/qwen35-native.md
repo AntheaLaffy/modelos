@@ -1209,3 +1209,58 @@ compilation passes in 0.37 s. Detached lifecycle verification is prepared for
 B1 2,048-token prompt, B16 128-token prompts, a hidden continuation followed
 by its tail/decode, and cancellation after a warm multi-token GDN write.
 Actual results and physical native GPU qualification remain pending.
+
+The owner lifecycle job now finishes with all three stages at status 0
+(`qwen35-parallel-owner-r1`, 22:13:02.408733–22:13:46.705647 UTC).
+The parallel stage takes 44.10 s. B1 consumes 2,048 known prompt tokens in one
+1,462-kernel Step, then decodes through 982 kernels. B16 consumes 128 known
+tokens per Request in one 1,462-kernel Step, commits all sixteen Versions,
+then decodes through 1,030 kernels. A 256-token B1 prompt consumes 128 tokens
+without sampling (1,458 kernels), reaches its tail with 1,462 kernels and
+decodes with 982 kernels. Canonical history records the consumed input spans,
+and output/release remain unavailable before the completion fence.
+
+The warm multi-token cancellation case passes in 14.97 s, preserving the
+current Program, writer and pins and refusing the old Version/output. One
+existing Qwen factory regression passes in 7.92 s. All three use actual Image
+metadata, original modules, Memory reservations and the same Engine/RuntimeSlot;
+their data, uploads, activation, math, MMU visibility and final releases are
+emulated. These are not physical Ready or timing claims.
+
+The single-disk 27B builder input and tokenizer pass catalog admission and
+the public canonical build dry run, including DWARF selection. No build or
+Image replacement is performed. The existing native-request client selects
+catalog key 4 and its retained 128-input/128-output reference through the same
+mode. Physical boot still needs the protected executable composition root's
+factory routing; the private factory and common owner path are complete.
+
+Original run7 closed observations supply eighteen shape/batch-specific floor
+rows and seventeen unique boot cases. All ninety expected-versus-actual
+original-worker observations compare 11,520 tokens with zero mismatches.
+Their batch effects and repeats are retained; this is not a same-batch
+determinism claim. The job's transient frozen input snapshots are absent.
+Short arrays come from its retained reference corpus; the long array is
+explicitly selected by case ID from the retained corpus. Both selections are
+recorded. An initial Python read split literal Unicode paragraph separators;
+the extractor now reads physical JSONL lines. No retokenization or new model
+inference contributes to the derived reference data.
+
+Seven scoped Python cases pass in 0.003 s. They cover original batch-specific
+reference pairing, nonzero spread, Unicode records and carrier identity. The
+identity reader now supports the current builder's attached model disks and
+retained text catalogue, alongside older receipts; it does not infer an old
+carrier's contents from a mutable build-input file. The vLLM scene's public
+dry run passes. The ModelOS scene retains the three accepted shapes/five
+repeats and requires a matching 27B canonical carrier before measurement.
+
+The installed second baseline is vLLM 0.32.0, Torch 2.13.0 and FlashInfer
+0.7.0.post1. Installed source registers Qwen3_5, ModelOpt mixed FP8/NVFP4 and
+the original FlashInfer CUTLASS route. This source inspection makes no device
+support claim. The new launch script preserves the established context 8,192,
+maximum sequences 128, memory fraction 0.85 and batched-token budget 8,192.
+It captures graphs through batch sixteen and disables image/video profiling
+for the text-only inputs. Cache variables leave HOME unchanged; all GPU math
+remains the installed original implementation. A detached stock run will
+record whether this checkpoint actually executes on SM120 and, if it does,
+the same floor measurements. This proceeds independently of the remaining
+protected native factory routing edit.

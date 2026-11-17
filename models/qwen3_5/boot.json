@@ -1,0 +1,28 @@
+{
+  "native_boot": {
+    "directory": "/local-nvme/assets/native-capacity-boot-r3/input",
+    "program": {
+      "directory": "/local-nvme/assets/native-capacity-boot-r3/bringup"
+    }
+  },
+  "boot_arenas": [
+    [
+      1073741824,
+      536870912,
+      4
+    ],
+    [
+      17179869184,
+      2147483648,
+      4
+    ]
+  ],
+  "native_models": [
+    {
+      "directory": "/local-nvme/model-disks/qwen3.8-27b-nvfp4",
+      "disk_device": "vda",
+      "tokenizer": "/local-nvme/models/qwen3.8-27b-nvfp4/tokenizer.json"
+    }
+  ],
+  "role_memory_mib": 32768
+}
