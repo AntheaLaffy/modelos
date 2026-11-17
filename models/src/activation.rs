@@ -541,11 +541,22 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 return Err(BindFailure::Channel(error, channel));
             }
         };
+        // `flash::program` records into coherent staging only: the descriptors
+        // are written where the GPU reads them, so the CPU-visible source
+        // stands as the descriptor range and nothing is uploaded.
+        let storage = Storage {
+            descriptors: storage.descriptor_source.unwrap_or(storage.descriptors),
+            descriptor_source: None,
+            ..storage
+        };
         *slot = Some(flash::runtime::FlashSlot::new(
             activation.activation_id(),
             &self.model,
             device,
             output,
+            registry,
+            storage,
+            mappings,
         ));
         // The activation id was checked nonzero above, so the binding
         // constructor cannot refuse.

@@ -9,9 +9,15 @@ use super::forward::{self, Expert, FlashRound, Forward};
 use super::prompt_step::{self, Stage};
 use crate::qwen3::execution::Readback;
 use super::Model;
+use super::program::{Program as Compiled, Registry};
 use modelos_core::{
     engine::prompt::{MAX_LAYERS, MAX_STAGES},
-    gpu::{channel::Channel, execution::GpuDevice},
+    gpu::{
+        channel::Channel,
+        execution::{GpuDevice, Key},
+        page_tables::Mapping,
+        program::Storage,
+    },
     step::ROUND_NODES,
     memory::state::Version,
     model::{self as os_model, DrainedStep, ProgramInfo, Runtime},
@@ -69,6 +75,15 @@ pub struct FlashSlot<'a> {
     /// most one Expert stage per layer.
     walks: [Expert; MAX_LAYERS],
     serial: u64,
+    /// The one recorder's inputs, bound at activation: the activation's
+    /// registry, its command and descriptor staging, and every mapping it
+    /// retains, the banks at their alias VAs among them. A bound slot's round
+    /// is the captured template for its rows, compiled from these.
+    registry: Option<Registry<'a>>,
+    storage: Option<Storage<'a>>,
+    mappings: &'a [&'a Mapping],
+    /// The round's compiled Program, held until its Step drains.
+    program: Option<Compiled<'a, 'a>>,
 }
 
 /// The node a round's `n`th Op waits on: the one before it.
@@ -107,6 +122,9 @@ impl<'a> FlashSlot<'a> {
         model: &'a Model<'a>,
         device: GpuDevice<'a, 'a>,
         output: Readback<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
     ) -> Self {
         Self {
             activation_id,
@@ -121,11 +139,71 @@ impl<'a> FlashSlot<'a> {
             stages: [Stage { layer: 0, program: 0, kind: super::Layer::Gdn }; MAX_STAGES],
             walks: [Expert::EMPTY; MAX_LAYERS],
             serial: 0,
+            registry: Some(registry),
+            storage: Some(storage),
+            mappings,
+            program: None,
         }
     }
     /// A slot with no device: the state a context holds before activation
     /// binds one, and the state a caller can drive requests through without a
     /// GPU. Only `device_mut` distinguishes it.
+    /// The `window` template with the fewest rows that holds `rows`.
+    fn template_for(&self, rows: u32) -> Result<u32> {
+        let graphs = &self.model().image().graphs;
+        let mut best: Option<(u32, u32)> = None;
+        for index in 0..graphs.count() {
+            let template = graphs.get(index).map_err(|_| Error::Invalid)?;
+            if template.kind() == 0
+                && template.rows() >= rows
+                && best.is_none_or(|(_, fewest)| template.rows() < fewest)
+            {
+                best = Some((index, template.rows()));
+            }
+        }
+        best.map(|(index, _)| index).ok_or(Error::Capacity)
+    }
+    /// A bound slot's round: the captured `window` template for the round's
+    /// rows, compiled through the one recorder and prepared on this slot's
+    /// device under the key its one node names.
+    fn prepare_template(&mut self, batch: &'a [Work], serial: u64, nodes: &mut [Node<'static>]) -> Result<usize> {
+        if batch.is_empty() {
+            return Err(Error::Invalid);
+        }
+        if self.program.is_some() {
+            return Err(Error::State);
+        }
+        let _ = self.prepared.take();
+        let rows = batch
+            .iter()
+            .try_fold(0u32, |n, w| n.checked_add(w.count))
+            .ok_or(Error::Capacity)?;
+        let index = self.template_for(rows)?;
+        let registry = self.registry.ok_or(Error::State)?;
+        let storage = self.storage.take().ok_or(Error::State)?;
+        let key = Key { program: u64::from(index) + 1, segment: 0, bindings: self.activation_id };
+        let model = self.model();
+        let program = model
+            .compile_template(index, registry, storage, key, batch, self.mappings)
+            .map_err(|_| Error::Invalid)?;
+        let submission = unsafe { program.owner_submission(self.mappings) }?;
+        self.program = Some(program);
+        let prepared = match self.device.as_mut() {
+            Some(device) => device.prepare(submission),
+            None => Err(Error::State),
+        };
+        if let Err(error) = prepared {
+            self.storage = self.program.take().map(Compiled::into_storage);
+            return Err(error);
+        }
+        self.serial = serial;
+        *nodes.first_mut().ok_or(Error::Capacity)? = Node {
+            device: 0,
+            op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
+            after: &[],
+        };
+        Ok(1)
+    }
     pub fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
         Self {
             activation_id,
@@ -140,6 +218,10 @@ impl<'a> FlashSlot<'a> {
             stages: [Stage { layer: 0, program: 0, kind: super::Layer::Gdn }; MAX_STAGES],
             walks: [Expert::EMPTY; MAX_LAYERS],
             serial: 0,
+            registry: None,
+            storage: None,
+            mappings: &[],
+            program: None,
         }
     }
     /// The round this slot builds itself, exactly as the queued one would
@@ -343,6 +425,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
+        // A slot bound at activation runs the captured template; one with
+        // no device (the host tests') still plans the stage list.
+        if self.registry.is_some() {
+            return self.prepare_template(batch, serial, nodes);
+        }
         let forward = match self.prepared.take() {
             Some(forward) => forward,
             None => self.build(crate::flash::forward::Phase::from(phase), batch)?,
@@ -420,6 +507,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if !step.is_drained() {
             return Err(Error::State);
         }
+        // The drained round's Program gives its staging back for the next.
+        if self.program.is_some() {
+            if let Some(device) = self.device.as_mut() {
+                device.clear_prepared()?;
+            }
+            self.storage = self.program.take().map(Compiled::into_storage);
+        }
         if out.len() != step.batch().len() {
             return Err(Error::Invalid);
         }
@@ -455,7 +549,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Err(Error::State)
     }
     fn is_idle(&self) -> bool {
-        self.prepared.is_none()
+        self.prepared.is_none() && self.program.is_none()
     }
 }
 

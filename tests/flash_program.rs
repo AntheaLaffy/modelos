@@ -734,8 +734,8 @@ fn actual() {
     let signal = UnsafeCell::new(0);
     // A captured template replays through the same recorder: template 4
     // (`draft-prompt`, rows 1) has 23 QMDs, 2 of them with a zero grid, and
-    // no device waits. A window template waits on device flags, which are
-    // not bound yet, so it is refused.
+    // no device waits. Template 0 (`window`, rows 1) has 1,948 QMDs, 15 with
+    // a zero grid, and 144 waits that its serial chain satisfies.
     {
         let operands = [&host, &device, &io];
         let program = model
@@ -752,7 +752,7 @@ fn actual() {
     }
     {
         let operands = [&host, &device, &io];
-        assert!(model
+        let program = model
             .compile_template(
                 0,
                 Registry { entries: &entries, functions: &functions },
@@ -761,7 +761,8 @@ fn actual() {
                 &work,
                 &operands,
             )
-            .is_err());
+            .unwrap();
+        assert_eq!(program.recording().kernels, 1933);
     }
     for sharing in [false, true] {
         rows.choice = u32::from(sharing);

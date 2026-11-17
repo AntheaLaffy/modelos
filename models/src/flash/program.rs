@@ -97,6 +97,28 @@ impl<'a, 'image> Program<'a, 'image> {
         &'b self,
         mappings: &'b [&'b Mapping],
     ) -> modelos_core::Result<Submission<'b>> {
+        self.submit(mappings)
+    }
+    /// The same submission for an owner that keeps this Program until its
+    /// Step drains: it borrows only the retained mappings and the staging's
+    /// own coherent signal, never this value.
+    /// # Safety
+    /// As `submission`; the owner retains this Program and every mapping
+    /// until the Step that posts it has drained.
+    pub unsafe fn owner_submission(
+        &self,
+        mappings: &'a [&'a Mapping],
+    ) -> modelos_core::Result<Submission<'a>> {
+        self.submit(mappings)
+    }
+    /// The staging this Program was recorded into, for the next round.
+    pub fn into_storage(self) -> Storage<'a> {
+        self.storage
+    }
+    unsafe fn submit<'b>(&self, mappings: &'b [&'b Mapping]) -> modelos_core::Result<Submission<'b>>
+    where
+        'a: 'b,
+    {
         for required in [
             self.storage.descriptors.mapping(),
             self.storage.push.mapping(),
@@ -422,8 +444,9 @@ impl<'image> Model<'image> {
     /// (`Sequence::captured`). Their code and constant banks are the Image's,
     /// at the alias VAs where the activation mapped every bank, so `operands`
     /// are those bank mappings. A QMD with a zero grid launches no blocks; in
-    /// this serial chain it is skipped. A template with device waits needs
-    /// their flags bound first, so it is refused until they are.
+    /// this serial chain it is skipped. Every device wait is between two of
+    /// the template's own QMDs with the producer ranked first (`graphs`
+    /// refuses any other), so the serial chain already satisfies it.
     pub fn compile_template<'a>(
         &'a self,
         index: u32,
@@ -434,9 +457,6 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
-        if template.waits() != 0 {
-            return Err(gpu::Error::Unsupported);
-        }
         let count = template.qmds();
         self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             for rank in 0..count {

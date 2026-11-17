@@ -72,6 +72,10 @@ fn slot() -> FlashSlot<'static> {
         stages: [Stage { layer: 0, program: 0, kind: crate::flash::Layer::Gdn }; MAX_STAGES],
         walks: [Expert::EMPTY; MAX_LAYERS],
         serial: 0,
+        registry: None,
+        storage: None,
+        mappings: &[],
+        program: None,
     }
 }
 
