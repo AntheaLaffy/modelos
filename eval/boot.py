@@ -159,20 +159,20 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
 
 
 def flash_request(vm, deadline, spec):
-    """One Flash request in the binary `/generate` body (`os/server/body.rs`):
-    magic, version 9, payload bytes, one Request (id, prompt length, budget,
-    prompt). Its HTTP status and the first bytes of the stream are evidence
-    only; the guest log says what the round did."""
+    """One Flash request in the JSON form the native request client sends
+    (input IDs, streamed, greedy), with no model name, so the text component
+    binds the Instance's own. Its frames carry the token IDs. The HTTP status
+    and the stream are evidence only; the guest log says what the round did."""
     import http.client
-    import struct
     prompt = list(spec['prompt'])
-    words = [0x31534f4d, 9, 4*(3+len(prompt)), 1, 1, len(prompt), spec['budget'], *prompt]
+    payload = dict(input_ids=prompt, stream=True,
+                   sampling_params=dict(temperature=0, max_new_tokens=spec['budget'], ignore_eos=True, stream_interval=1))
     record = dict(instance=spec['instance'], prompt=prompt, budget=spec['budget'], submitted=False)
     remaining = max(1.0, min(120.0, deadline-time.monotonic()))
     connection = http.client.HTTPConnection(vm.host, 8000, timeout=remaining)
     try:
-        connection.request('POST', '/generate/%d' % spec['instance'], body=struct.pack('<%dI' % len(words), *words),
-                           headers={'Content-Type': 'application/octet-stream', 'Connection': 'close'})
+        connection.request('POST', '/generate/%d' % spec['instance'], body=json.dumps(payload).encode(),
+                           headers={'Content-Type': 'application/json', 'Connection': 'close'})
         record['submitted'] = True
         response = connection.getresponse()
         record['status'] = response.status
