@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+//! Original Image weights over real ObjectMemory/MMU mappings, emulated fences.
+use modelos_core::image::{NativeHeader,NativeBinding,MappedPart};
+use modelos_models::qwen3_5::{Model,binding::{validate,Mixing},image::{Schema,Template}};
+#[path="support/gpu_program.rs"] mod support;
+fn input()->(Vec<u8>,Vec<u8>,Vec<u8>) {
+    let p=std::path::PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original source Image preview"));
+    (std::fs::read(p.join("header.bin")).unwrap(),std::fs::read(p.join("directory.bin")).unwrap(),std::fs::read(p.join("schema.bin")).unwrap())
+}
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW; run with --include-ignored"]
+fn original_semantics_reject_a_byte_valid_wrong_ba_orientation() {
+    let (page,directory,data)=input();let bytes=u64::from_le_bytes(page[16..24].try_into().unwrap());
+    let h=NativeHeader::parse(&page,bytes).unwrap();let d=h.bind(&directory).unwrap();let schema=Schema::parse(&data,d).unwrap();
+    validate(&schema).unwrap();
+    let ba=schema.named(b"model.layers.0.linear_attn.in_proj_ba.weight").unwrap();let at=88+ba.ordinal as usize*96;
+    let mut bad=data.clone();
+    // Swap shape and strides together: same dtype, span and physical extent.
+    // The common schema accepts this view, architecture semantics refuse it.
+    bad[at+32..at+40].copy_from_slice(&ba.shape[1].to_le_bytes());bad[at+40..at+48].copy_from_slice(&ba.shape[0].to_le_bytes());
+    bad[at+64..at+72].copy_from_slice(&ba.stride[1].to_le_bytes());bad[at+72..at+80].copy_from_slice(&ba.stride[0].to_le_bytes());
+    let wrong=Schema::parse(&bad,d).unwrap();assert!(validate(&wrong).is_err());
+}
+fn bind_all() {
+    let (page,directory,data)=input();let bytes=u64::from_le_bytes(page[16..24].try_into().unwrap());
+    let h=NativeHeader::parse(&page,bytes).unwrap();let d=h.bind(&directory).unwrap();
+    for (weight_va,rotary_va) in [(0x100000000,0x1000000000),(0x1800000000,0x2400000000)] {
+        let mut owner=support::Owner::new();let weights=owner.map(weight_va,h.weights().bytes);let rotary=owner.map(rotary_va,h.rotary().bytes);
+        let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];
+        let model=Model::bind(NativeBinding::new(d,&parts).unwrap(),&data).unwrap();
+        assert_eq!(model.embedding().unwrap().range().address(),weight_va+model.embedding().unwrap().view().offset-h.weights().offset);
+        assert_eq!(model.final_norm().unwrap().view().ordinal,model.schema().named(b"model.norm.gemma_weight").unwrap().ordinal);
+        assert_eq!(model.head().unwrap().weight.view().shape[..2],[248320,2560]);
+        let mut gdn=0;let mut full=0;let mut shared_rope=None;
+        for i in 0..model.facts().layers {
+            let layer=model.layer(i).unwrap();
+            assert_eq!(layer.input_norm.view().ordinal,model.schema().named(format!("model.layers.{i}.input_layernorm.gemma_weight").as_bytes()).unwrap().ordinal);
+            assert_eq!(layer.gate_up.weight_scale.view().shape[..2],[34816,320]);
+            match layer.mixing {
+                Mixing::GatedDelta(a)=>{
+                    gdn+=1;let alias=model.tensor(format!("model.layers.{i}.linear_attn.conv1d.weight").as_bytes()).unwrap();
+                    assert_eq!(a.convolution.range().address(),alias.range().address());
+                    assert_eq!(a.ba.view().shape[..2],[96,5120]);assert_eq!(a.qkvz.weight.view().stride[..2],[1,5120]);
+                },
+                Mixing::Attention(a)=>{
+                    full+=1;let raw=model.tensor(format!("model.layers.{i}.q_norm.weight").as_bytes()).unwrap();
+                    let shifted=model.tensor(format!("model.layers.{i}.q_norm.gemma_weight").as_bytes()).unwrap();
+                    assert_eq!(a.query_norm.view().ordinal,raw.view().ordinal);assert_ne!(raw.view().ordinal,shifted.view().ordinal);
+                    let address=a.rotary.range().address();assert_eq!(*shared_rope.get_or_insert(address),address);
+                    assert!(address>=rotary_va && address+a.rotary.range().bytes()<=rotary_va+rotary.bytes());
+                },
+            }
+        }
+        assert_eq!((gdn,full),(48,16));assert!(model.layer(64).is_err());assert!(model.tensor(b"missing").is_err());
+        for rows in [1,16] {for (n,k) in [(34816,5120),(5120,17408),(248320,5120)] {
+            let (program,t)=model.matrix(true,rows,n,k).unwrap();assert!(matches!(t,Template::Fp4(_)));assert!(!d.program(program).unwrap().function_only);
+        }}
+        for (n,k) in [(16384,5120),(5120,6144),(14336,5120)] {assert!(matches!(model.matrix(false,16,n,k).unwrap().1,Template::Fp8(_)));}
+        assert!(model.matrix(true,2,34816,5120).is_err());assert!(model.matrix(false,1,16384,5120).is_err());
+        println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates=9; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU");
+        drop(model);owner.retire(weights);owner.retire(rotary);
+    }
+}
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW; run with --include-ignored"]
+fn all_layers_and_original_matrix_shapes_follow_two_actual_mapping_layouts() {
+    std::thread::Builder::new().stack_size(16<<20).spawn(bind_all).unwrap().join().unwrap();
+}

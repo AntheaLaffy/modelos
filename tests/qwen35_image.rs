@@ -12,7 +12,7 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
     let span=h.directory();let mut directory=vec![0;span.bytes as usize];stream.seek(SeekFrom::Start(span.offset))?;stream.read_exact(&mut directory)?;
     let d=h.bind(&directory)?;let meta=d.tensor_named(b"modelos.qwen3_5")?;
     let mut data=vec![0;meta.bytes as usize];stream.seek(SeekFrom::Start(meta.offset))?;stream.read_exact(&mut data)?;
-    let schema=model(Schema::parse(&data,d))?;let mut linear=0;let mut full=0;
+    let schema=model(Schema::parse(&data,d))?;model(modelos_models::qwen3_5::binding::validate(&schema))?;let mut linear=0;let mut full=0;
     for i in 0..model(schema.layers())? {match model(schema.layer(i))? {Layer::GatedDelta=>linear+=1,Layer::Attention=>full+=1}}
     let source=h.programs();let mut code=vec![0;source.bytes as usize];stream.seek(SeekFrom::Start(source.offset))?;stream.read_exact(&mut code)?;
     let payload=ProgramPayload::new(source,&code)?;payload.validate(&d)?;let programs=Programs::Native(d);let layout=model(Layout::for_image(&programs,payload))?;

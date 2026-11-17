@@ -561,3 +561,26 @@ are emulated. The initial array/tuple fixture mistake and DmaCopy fixture
 construction error were fixed in tests; their logs remain. The freestanding
 kernel-feature check passes in 1.04 s. Native model composition and GPU state
 transfer remain pending.
+
+The direct check of the existing Image completes successfully in 1.28 s
+(`qwen35-image-check-r1`). The common loader relocates all 32 original
+containers and resolves both explicit libcuda callable functions. The
+20,325,814,272-byte artifact has 2,186 views, 34 program records and nine
+matrix templates; staging geometry is 67,982,336 bytes. Relocation uses
+diagnostic host addresses, without GPU mappings, upload or inference.
+
+The new architecture binding validates all 64 layers against Image geometry
+and borrows every tensor from the common NativeBinding. It selects Gemma
+preprocessed weights for CuTe RMSNorm, original unshifted Q/K weights for
+the fused rotation kernel, interleaved NVFP4 weight scales and the original
+FP8 scalar/alpha tensors. Exact template selection distinguishes B1/B16
+NVFP4 and B16 FP8; absent shapes return Unsupported to their caller.
+
+Two new CPU cases pass in 2.13 s after 3.16 s compilation. They bind all
+layers and nine original shapes at two different actual ObjectMemory/MMU
+layouts, preserve shared convolution and rotary aliases, and distinguish a
+byte-valid transposed gate projection from the required architecture shape.
+MMU fences and backing data are emulated. The freestanding kernel-feature
+check passes in 1.08 s. This binding allocates nothing and adds no state
+owner, activation or GPU execution. Non-template specialization metadata,
+Step composition and actual native requests remain pending.

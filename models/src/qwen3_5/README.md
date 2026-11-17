@@ -132,3 +132,10 @@ only the committed Version prefix and emits the shared opaque `Region` ABI.
 The caller retains the existing row lease and excludes writers until the
 common copy completion. The projector allocates nothing and grants no read
 lease, snapshot publication or GPU readiness.
+
+`binding::Model` owns architecture semantics over the existing NativeBinding.
+It validates the 64-layer tensor shapes and strides, selects Gemma weights
+according to the original norm entry's convention, and returns borrowed
+MappedRanges and exact original B1/B16 matrix templates. It does not allocate,
+upload, pad requests, own state or publish readiness. Non-template kernel
+specializations and Step/activation composition still need implementation.

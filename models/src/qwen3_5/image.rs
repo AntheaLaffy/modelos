@@ -51,6 +51,15 @@ impl<'a> Schema<'a> {
     pub fn layers(&self)->Result<u32> {self.field(2)}
     pub fn state_slots(&self)->Result<u32> {self.field(9)}
     pub fn linear_geometry(&self)->Result<[u32;5]> {Ok([self.field(4)?,self.field(5)?,self.field(6)?,self.field(7)?,self.field(8)?])}
+    pub fn rotary_geometry(&self)->Result<[u32;2]> {Ok([self.field(10)?,self.field(11)?])}
+    /// Names and ordinals belong to this same checked directory. Keep the
+    /// original dtype/strides even though the common directory owns raw spans.
+    pub fn named(&self,name:&[u8])->Result<View> {
+        for i in 0..self.count()? {
+            if self.directory.tensor(i).map_err(|_|Error::Invalid)?.name==name {return self.view(i);}
+        }
+        Err(Error::Invalid)
+    }
     pub fn layer(&self,index:u32)->Result<Layer> {
         if index>=self.layers()? {return Err(Error::Bounds);}
         match word(self.data,self.field(3)? as usize+index as usize*4)? {0=>Ok(Layer::GatedDelta),1=>Ok(Layer::Attention),_=>Err(Error::Unsupported)}

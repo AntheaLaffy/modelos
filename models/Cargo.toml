@@ -148,3 +148,7 @@ path = "../tests/qwen35_image.rs"
 [[test]]
 name = "qwen35_state"
 path = "../tests/qwen35_state.rs"
+
+[[test]]
+name = "qwen35_binding"
+path = "../tests/qwen35_binding.rs"
