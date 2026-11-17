@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import struct
 
-KINDS = ('window', 'window-slots', 'draft-prompt', 'draft')
+KINDS = ('window', 'window-slots', 'draft-prompt', 'draft', 'prefill')
 
 
 def prepare(config, header, programs=None):

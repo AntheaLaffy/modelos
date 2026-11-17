@@ -78,7 +78,7 @@ impl<'a> Graphs<'a> {
         let mut end = extent(data, u64::from(h.templates), u64::from(h.count), size_of::<Wire>() as u64)?;
         for i in 0..h.count {
             let w = g.template(i)?;
-            if w.kind > 3 || w.rows == 0 || w.counters == 0 || w.qmd_count == 0 || w.push_count == 0
+            if w.kind > 4 || w.rows == 0 || w.counters == 0 || w.qmd_count == 0 || w.push_count == 0
                 || w.reserved != 0 || w.padding != [0; 2] { return Err(Error::Invalid); }
             for k in 0..i {
                 let prior = g.template(k)?;

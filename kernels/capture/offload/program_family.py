@@ -17,7 +17,7 @@ from kernels.capture.offload.capture_frames import Checkpoint  # noqa: E402
 sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from kernels.capture.image.metadata import source_arguments
 
-KINDS = {'window': 'window', 'mtp-prefill': 'draft-prompt', 'mtp-draft': 'draft'}
+KINDS = {'window': 'window', 'mtp-prefill': 'draft-prompt', 'mtp-draft': 'draft', 'prefill': 'prefill'}
 
 
 def final_mappings(state):

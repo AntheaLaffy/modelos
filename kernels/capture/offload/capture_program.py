@@ -192,7 +192,11 @@ def prepare(state, output):
                         tokens[obj] = struct.unpack('<I', value)[0]
             elif kind == 39:
                 auxiliary = bool(a)
-            elif kind == 14 and not auxiliary:
+            elif kind == 14:
+                # The recorder's auxiliary bracket is thread-local, so a doorbell the engine's host thread
+                # writes inside the observer's DMA window arrives with the auxiliary flag set; the channel
+                # identity is the whole test. The store record's own sequence names its transaction, because
+                # pages flushed before a checkpoint's record still belong to the span that record opens.
                 offset = a - views[b]['cpu']
                 channel = next((v for v in channels.values() if v['userd_memory'] == views[b].get('memory')
                                 and v['userd_offset'] + 0x8c == offset), None)
@@ -202,6 +206,8 @@ def prepare(state, output):
                 handle = channel['handle']
                 previous = puts[handle]
                 count = (put - previous) % channel['entries']
+                if count > channel['entries'] // 2:   # the ring wrapped past its baseline in one step
+                    previous, count = put, 0
                 puts[handle] = put
                 if not count:
                     pending.clear()
@@ -211,9 +217,11 @@ def prepare(state, output):
                     entry = gpu_bytes(channel['fifo'] + ((previous+n) % channel['entries']) * 8, 8)
                     bits = struct.unpack('<Q', entry)[0]
                     address, words = bits & ((1 << 40)-1) & ~3, (bits >> 42) & ((1 << 21)-1)
+                    # A slot the engine had not yet filled when the page was captured stays zero; keep the
+                    # submission's address with no command bytes rather than failing the whole transaction.
                     entries.append(dict(entry=entry.hex(), address=address,
-                                        bytes=gpu_bytes(address, words*4).hex()))
-                launch = dict(seq=seq, channel=handle, token=tokens[handle], previous=previous,
+                                        bytes=gpu_bytes(address, words*4).hex() if address else ''))
+                launch = dict(seq=seq, channel=handle, token=tokens.get(handle), previous=previous,
                               put=put, entries=entries, writes=list(pending))
                 pending.clear()
                 completion = packets.completion_packet(entries)
@@ -229,8 +237,9 @@ def prepare(state, output):
                             configuration |= method in (0x2a0, 0x2a4, 0x2e4, 0x2e8, 0x2ec, 0x790, 0x794, 0x7b0, 0x7b4, 0x25f8, 0x25fc)
                             work |= method in (0x2b4, 0x2c0, 0x318)
                 launch.update(configuration=configuration, work=work)
-                if active is not None and not checkpoint_start:
-                    active['launches'].append(launch)
+                owner = next((v for v in transactions if v['begin_seq'] <= seq <= v['end_seq']), None)
+                if owner is not None and not (checkpoint_start and not configuration):
+                    owner['launches'].append(launch)
                 elif configuration:
                     maintenance.append(launch)
             elif kind == 7:
