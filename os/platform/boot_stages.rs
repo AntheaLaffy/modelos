@@ -871,23 +871,39 @@ impl Owner {
         }
         match self.flash_residency.as_mut() {
             None => {
-                let mut found: [Option<(crate::memory::ObjectId, u64)>; 2] = [None, None];
-                let mut count = 0;
-                for class in [1usize, 2] {
-                    if let (Ok((object, _)), Some(bytes)) = (body.arena(class), body.arena_bytes(class)) {
-                        if bytes != 0 {
-                            found[count] = Some((object, bytes));
-                            count += 1;
-                        }
+                // Every tensor and control bank, at each alias VA the Image
+                // declares for it; part `i` is the `i`-th alias in class
+                // order. A bank sits at its own base in its class arena.
+                let directory = body.directory();
+                let classes = [(1usize, &directory.tensors), (2usize, directory.controls())];
+                let arenas = [body.arena(1), body.arena(2)];
+                let mut count = 0usize;
+                for (_, tensors) in classes.iter() {
+                    for b in 0..tensors.banks() {
+                        count += tensors.bank(b).map_or(0, |bank| bank.aliases as usize);
                     }
                 }
-                self.flash_residency = Some(match (found[0], found[1]) {
-                    (Some(a), Some(b)) => {
-                        crate::image::activation::residency::Residency::new(&[a, b], space)
+                self.flash_residency = Some(crate::image::activation::residency::Residency::new(count, |index| {
+                    let mut i = index;
+                    for (n, (_, tensors)) in classes.iter().enumerate() {
+                        for b in 0..tensors.banks() {
+                            let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;
+                            if i < bank.aliases as usize {
+                                let (object, _) = arenas[n]?;
+                                let alias = tensors.alias(bank.alias + i as u32).map_err(|_| crate::Error::Invalid)?;
+                                return Ok(crate::image::activation::residency::Part {
+                                    object,
+                                    offset: crate::image::bank_base(tensors, b)
+                                        .map_err(|_| crate::Error::Invalid)?,
+                                    bytes: bank.bytes,
+                                    va: alias.va,
+                                });
+                            }
+                            i -= bank.aliases as usize;
+                        }
                     }
-                    (Some(a), None) => crate::image::activation::residency::Residency::new(&[a], space),
-                    _ => Err(crate::Error::Invalid),
-                });
+                    Err(crate::Error::Invalid)
+                }));
                 if let Some(Err(code)) = self.flash_residency.as_ref() {
                     self.flash_residency_done = true;
                     self.boot.fail(envelope::role_now_ns());
@@ -960,12 +976,7 @@ impl Owner {
             input,
         )
         .map_err(|_| crate::Error::Invalid)?;
-        let first = residency.mapping(0)?;
-        let second = if residency.count() > 1 { residency.mapping(1)? } else { first };
-        let parts = [
-            crate::image::MappedPart { source: crate::image::FileRange { offset: 0, bytes: first.bytes() }, mapping: first },
-            crate::image::MappedPart { source: crate::image::FileRange { offset: 0, bytes: second.bytes() }, mapping: second },
-        ];
+        let operands = residency.mappings()?;
         let id = body.next_step_id()?;
         let instance = body.instance();
         let (Some(Ok(space)), Some(Ok(channels))) = (self.gpu_space.as_mut(), self.native_channels.as_mut()) else {
@@ -976,7 +987,7 @@ impl Owner {
             crate::image::Programs::Bound { list: programs, key: model.facts().key },
             payload,
             model,
-            parts,
+            operands,
             taken,
             id,
             instance,

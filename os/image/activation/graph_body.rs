@@ -255,11 +255,19 @@ impl GraphBody {
                 .ok_or(Error::Capacity)?;
             let end = load
                 .destination_offset
-                .checked_add(FRONT)
+                .checked_add(front(load.bank))
                 .and_then(|n| n.checked_add(transfer))
                 .ok_or(Error::Capacity)?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(end);
             self.arenas[class].loads += 1;
+        }
+        // Each tensor and control bank is mapped whole at its alias VA, so its
+        // class arena covers every bank to its end, not only the bytes the
+        // loads write.
+        for (class, tensors) in [(TENSOR, &directory.tensors), (CONTROL, directory.controls())] {
+            let extent = crate::image::graph_loads::class_extent(tensors)
+                .map_err(|_| { self.site = 7; Error::Invalid })?;
+            self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
         }
         if self.weight != 0 {
             let device = match self.segment {
@@ -339,7 +347,7 @@ impl GraphBody {
                 bank: load.bank,
                 bytes: load.bytes,
                 arena: class,
-                destination: load.destination_offset + FRONT,
+                destination: load.destination_offset + front(load.bank),
                 source,
                 plan: MaybeUninit::uninit(),
                 leading: 0,
@@ -1127,6 +1135,15 @@ unsafe fn code_at(
     None
 }
 
+/// Room in front of a load's destination for its sector read's leading
+/// bytes. Tensor and control banks already start a `BANK_ALIGN` or a
+/// `BANK_GAP` past anything before them; program banks keep `FRONT`.
+fn front(bank: GraphBank) -> u64 {
+    match bank {
+        GraphBank::Program(_) => FRONT,
+        GraphBank::Tensor(_) | GraphBank::Control(_) => 0,
+    }
+}
 fn class(bank: GraphBank) -> usize {
     match bank {
         GraphBank::Program(_) => PROGRAM,

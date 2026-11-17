@@ -23,6 +23,44 @@ pub enum GraphSource {
         range: FileRange,
     },
 }
+/// Bank bases in a class arena are 2 MiB aligned, so a bank maps at its own
+/// alias VA with 2 MiB leaves.
+pub const BANK_ALIGN: u64 = 2 << 20;
+/// Bytes kept free after each bank. A disk read covers whole sectors, so up
+/// to 511 bytes past a span's end, and up to 504 before the next span's start,
+/// receive the source's neighbouring bytes.
+pub const BANK_GAP: u64 = 1024;
+/// Where bank `bank` of `tensors` starts in its class arena.
+///
+/// A bank's span offsets are relative to the bank itself (every bank of the
+/// shipped Image starts at 0), so banks sit one after another in index order:
+/// the first after one `BANK_ALIGN` of front room, each later one at the next
+/// `BANK_ALIGN` boundary at least `BANK_GAP` past the previous bank's end.
+pub fn bank_base(tensors: &super::Tensors<'_>, bank: u32) -> Result<u64> {
+    if bank >= tensors.banks() {
+        return Err(Error::Invalid);
+    }
+    let mut base = BANK_ALIGN;
+    for i in 0..bank {
+        base = base
+            .checked_add(tensors.bank(i)?.bytes)
+            .and_then(|n| n.checked_add(BANK_GAP + BANK_ALIGN - 1))
+            .map(|n| n & !(BANK_ALIGN - 1))
+            .ok_or(Error::Invalid)?;
+    }
+    Ok(base)
+}
+/// The class arena's extent: the last bank's end and its gap.
+pub fn class_extent(tensors: &super::Tensors<'_>) -> Result<u64> {
+    let banks = tensors.banks();
+    if banks == 0 {
+        return Ok(0);
+    }
+    bank_base(tensors, banks - 1)?
+        .checked_add(tensors.bank(banks - 1)?.bytes)
+        .and_then(|n| n.checked_add(BANK_GAP))
+        .ok_or(Error::Invalid)
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphLoad {
     pub bank: GraphBank,
@@ -174,7 +212,10 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
             } else {
                 GraphBank::Tensor(bank)
             },
-            destination_offset: span.offset,
+            // The span's offset is inside its own bank.
+            destination_offset: bank_base(tensors, bank)?
+                .checked_add(span.offset)
+                .ok_or(Error::Invalid)?,
             bytes: span.bytes,
             source,
         })

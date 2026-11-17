@@ -47,6 +47,11 @@ impl<const T: usize> PageTables<T> {
         if mapping.root != self.root {
             return Err((Error::Stale, mapping));
         }
+        // Relocation moves a whole Object under one mapping; a part mapping
+        // shares its Object with others.
+        if mapping.offset != 0 {
+            return Err((Error::Invalid, mapping));
+        }
         if let Err(error) = self
             .check(mapping.va, mapping.bytes)
             .and_then(|()| aperture(tier).map(|_| ()))
@@ -55,6 +60,7 @@ impl<const T: usize> PageTables<T> {
         }
         let Mapping {
             id,
+            offset: _,
             va,
             bytes,
             root,
@@ -67,6 +73,7 @@ impl<const T: usize> PageTables<T> {
                 return Err((
                     error,
                     Mapping {
+                        offset: 0,
                         id,
                         va,
                         bytes,
@@ -92,6 +99,7 @@ impl<const T: usize> PageTables<T> {
             return Err((
                 Error::Invalid,
                 Mapping {
+                    offset: 0,
                     id,
                     va,
                     bytes,
@@ -232,6 +240,7 @@ impl Relocation {
             .pin(object.id)
             .expect("cancelled relocation lease invariant");
         Ok(Mapping {
+            offset: 0,
             id: object.id,
             va,
             root,
@@ -464,6 +473,7 @@ impl<F> PendingRelocation<F> {
             .pin(object.id)
             .expect("rebound relocation lease invariant");
         Ok(Mapping {
+            offset: 0,
             id: object.id,
             va,
             root,

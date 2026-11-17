@@ -259,6 +259,49 @@ impl<'a> Space<'a> {
             Err(e) => Err((e, reservation)),
         }
     }
+    /// Map part of an Object: the reservation's bytes, starting `offset`
+    /// bytes into the Object (`PageTables::map_part`).
+    /// # Safety
+    /// As for `map`.
+    pub unsafe fn map_part(
+        &mut self,
+        id: ObjectId,
+        offset: u64,
+        reservation: Reservation,
+    ) -> core::result::Result<Pending, (memory::Error, Reservation)> {
+        if let Err(e) = self.live() {
+            return Err((e, reservation));
+        }
+        if reservation.owner != self.metadata.object() {
+            return Err((memory::Error::Stale, reservation));
+        }
+        let object = match objects::with_memory(|m| m.get(id)) {
+            Ok(o) => o,
+            Err(e) => return Err((e, reservation)),
+        };
+        if offset > object.bytes || reservation.lease.range.bytes > object.bytes - offset {
+            return Err((memory::Error::Invalid, reservation));
+        }
+        let s = &mut *self.state;
+        let quiet = Quiescent::after_work_fence();
+        match objects::with_memory(|m| {
+            s.tables.as_mut().unwrap().map_part(
+                m,
+                s.mmu.as_mut().unwrap(),
+                id,
+                offset,
+                reservation.lease.range.bytes,
+                reservation.lease.range.address,
+                &quiet,
+            )
+        }) {
+            Ok(mapping) => Ok(Pending {
+                mapping,
+                reservation,
+            }),
+            Err(e) => Err((e, reservation)),
+        }
+    }
 }
 /// One original VA ticket, bound to its original charged Space generation.
 /// Its private fields cannot be forged by an unrelated safe caller.

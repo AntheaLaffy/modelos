@@ -62,7 +62,11 @@ pub struct Code<'c> {
     uploaded: *mut Option<Uploaded<'static, 'static>>,
     flights: *mut Flight,
     payload: ProgramPayload<'static>,
-    parts: [MappedPart<'static>; 2],
+    /// A native Image's two uploaded parts, which its model binds.
+    parts: Option<[MappedPart<'static>; 2]>,
+    /// The model's tensor mappings: a native Image's two parts, or a graph
+    /// Image's banks at their alias VAs.
+    operands: &'static [&'static gpu::page_tables::Mapping],
     layout: Layout,
     mapped: usize,
     depth: usize,
@@ -125,7 +129,8 @@ impl<'c> Code<'c> {
             uploaded: ptr::null_mut(),
             flights: ptr::null_mut(),
             payload,
-            parts,
+            parts: Some(parts),
+            operands: &[],
             layout,
             mapped: 0,
             depth,
@@ -155,8 +160,8 @@ impl<'c> Code<'c> {
     /// A graph Image's modules through the same loader, registry and Step.
     /// `programs` is the list its model binds (`Model::kernel_bindings`),
     /// `payload` the admitted Image bytes those programs index, `model` the
-    /// model its body bound, and `parts` its arenas mapped for the GPU in
-    /// place (`Residency`). `taken` is a compute channel from the same pool
+    /// model its body bound, and `operands` its banks mapped for the GPU in
+    /// place at their alias VAs (`Residency`). `taken` is a compute channel from the same pool
     /// a native Upload takes from; `id` continues after the body's Steps.
     /// # Safety
     /// As `new`. The graph body, its arenas and their mappings are retained
@@ -166,7 +171,7 @@ impl<'c> Code<'c> {
         programs: crate::image::Programs<'static>,
         payload: ProgramPayload<'static>,
         model: &'static dyn Model<'static>,
-        parts: [MappedPart<'static>; 2],
+        operands: &'static [&'static gpu::page_tables::Mapping],
         taken: Taken<'c>,
         id: u64,
         instance: u64,
@@ -196,7 +201,8 @@ impl<'c> Code<'c> {
             uploaded: ptr::null_mut(),
             flights: ptr::null_mut(),
             payload,
-            parts,
+            parts: None,
+            operands,
             layout,
             mapped: 0,
             depth,
@@ -233,6 +239,12 @@ impl<'c> Code<'c> {
         };
         let (model,end)=region(0,1,model_layout.size(),model_layout.align())?;
         let (parts, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
+        let (operand_refs, end) = region(
+            end,
+            2,
+            size_of::<&gpu::page_tables::Mapping>(),
+            align_of::<&gpu::page_tables::Mapping>(),
+        )?;
         let (slots, end) = region(end, count, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(
             end,
@@ -268,21 +280,25 @@ impl<'c> Code<'c> {
         self.flights = base.add(flights).cast();
         // Immutable model and Mapping-reference arrays are disjoint from mutable
         // tickets/Flights/Prepared slots. Borrow no enclosing mutable frame.
-        let bound_parts = base.add(parts).cast::<MappedPart>();
-        for (i, p) in self.parts.iter().enumerate() {
-            bound_parts.add(i).write(MappedPart {
-                source: p.source,
-                mapping: p.mapping,
-            });
+        if let Some(own) = self.parts.as_ref() {
+            let bound_parts = base.add(parts).cast::<MappedPart>();
+            let refs = base.add(operand_refs).cast::<&'static gpu::page_tables::Mapping>();
+            for (i, p) in own.iter().enumerate() {
+                bound_parts.add(i).write(MappedPart {
+                    source: p.source,
+                    mapping: p.mapping,
+                });
+                refs.add(i).write(p.mapping);
+            }
+            self.operands = core::slice::from_raw_parts(refs, 2);
+            if let Some(directory) = self.native {
+                self.model = Some(self.factory.bind_native(
+                    NativeBinding::new(directory, core::slice::from_raw_parts(bound_parts, 2))
+                        .map_err(|_| Error::Invalid)?,
+                    core::slice::from_raw_parts_mut(base.add(model), model_layout.size()),
+                )?);
+            }
         }
-        let parts = core::slice::from_raw_parts(bound_parts, 2);
-        if let Some(directory) = self.native {
-            self.model=Some(self.factory.bind_native(
-                NativeBinding::new(directory,parts).map_err(|_|Error::Invalid)?,
-                core::slice::from_raw_parts_mut(base.add(model),model_layout.size()),
-            )?);
-        }
-        let _ = parts;
         self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
@@ -605,9 +621,10 @@ impl<'c> Code<'c> {
             ))
         }
     }
-    /// Exact original initialized tensor Mapping references, not new aliases.
-    pub fn tensors(&self) -> [&'static gpu::page_tables::Mapping; 2] {
-        [self.parts[0].mapping, self.parts[1].mapping]
+    /// Exact original initialized tensor Mapping references, not new aliases:
+    /// a native Image's two parts, or a graph Image's banks at their alias VAs.
+    pub fn tensors(&self) -> &'static [&'static gpu::page_tables::Mapping] {
+        self.operands
     }
     /// Same inherited queue, returned only after all upload work has drained.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {

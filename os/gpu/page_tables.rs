@@ -470,36 +470,61 @@ impl<const TABLES: usize> PageTables<TABLES> {
         hw: &mut H,
         id: ObjectId,
         va: u64,
+        quiescent: &Quiescent,
+    ) -> Result<PendingMap<H::Fence>, Error> {
+        let bytes = memory.get(id)?.bytes;
+        self.map_part(memory, hw, id, 0, bytes, va, quiescent)
+    }
+    /// Map `bytes` of an Object, starting `offset` bytes into it, at `va`.
+    /// A graph Image's banks share one class arena and each appears at its
+    /// own alias VA, so one Object carries several part mappings. The part
+    /// starts on a page inside the Object; the lease pins the whole Object.
+    #[allow(clippy::too_many_arguments)]
+    pub fn map_part<const O: usize, const R: usize, H: Hardware>(
+        &mut self,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+        id: ObjectId,
+        offset: u64,
+        bytes: u64,
+        va: u64,
         _quiescent: &Quiescent,
     ) -> Result<PendingMap<H::Fence>, Error> {
         let object = memory.get(id)?;
-        self.check(va, object.bytes)?;
-        if object.location.tier == Tier::Disk
-            || object.location.address & (PAGE - 1) != 0
-            || object
-                .location
+        if bytes == 0 || offset & (PAGE - 1) != 0 || offset > object.bytes || bytes > object.bytes - offset {
+            return Err(Error::Invalid);
+        }
+        self.check(va, bytes)?;
+        let location = Location {
+            tier: object.location.tier,
+            address: object.location.address.checked_add(offset).ok_or(Error::Invalid)?,
+        };
+        if location.tier == Tier::Disk
+            || location.address & (PAGE - 1) != 0
+            || location
                 .address
-                .checked_add(object.bytes)
+                .checked_add(bytes)
                 .ok_or(Error::Invalid)?
                 > (1 << 52)
         {
             return Err(Error::Invalid);
         }
         let mut granule = PAGE;
-        let body = object.bytes & !(LARGE - 1);
-        if body != 0 && (va | object.location.address) & (LARGE - 1) == 0 {
+        let body = bytes & !(LARGE - 1);
+        if body != 0 && (va | location.address) & (LARGE - 1) == 0 {
             if self.large_slots_available(memory, hw, va, body)? {
                 granule = LARGE;
             }
         }
         let lease = memory.pin(id)?;
-        let result = self.map_backing(memory, hw, object.location, object.bytes, va, granule);
+        let result = self.map_backing(memory, hw, location, bytes, va, granule);
         match result {
             Ok(fence) => Ok(PendingMap {
                 mapping: Mapping {
                     id,
+                    offset,
                     va,
-                    bytes: object.bytes,
+                    bytes,
                     granule,
                     root: self.root,
                     lease,
@@ -656,6 +681,8 @@ impl<const TABLES: usize> PageTables<TABLES> {
 #[must_use = "A mapping keeps its model object pinned until unmap completes"]
 pub struct Mapping {
     id: ObjectId,
+    /// Where `va` falls inside the Object: 0 for a whole-Object mapping.
+    offset: u64,
     va: u64,
     bytes: u64,
     granule: u64,
@@ -681,6 +708,7 @@ impl Mapping {
         let lease = memory.pin(id).expect("stand-in lease");
         Self {
             id,
+            offset: 0,
             va,
             bytes,
             granule,
@@ -693,6 +721,10 @@ impl Mapping {
     }
     pub fn object(&self) -> ObjectId {
         self.id
+    }
+    /// Where this mapping's first byte lies inside its Object.
+    pub fn object_offset(&self) -> u64 {
+        self.offset
     }
     pub fn virtual_address(&self) -> u64 {
         self.va

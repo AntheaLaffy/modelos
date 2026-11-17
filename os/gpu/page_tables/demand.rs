@@ -134,6 +134,7 @@ impl<const T: usize> PageTables<T> {
         };
         let result = self.map_backing(memory, hw, object.location, object.bytes, va, granule);
         let mapping = Mapping {
+            offset: 0,
             id: object.id,
             va,
             bytes: object.bytes,

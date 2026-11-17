@@ -456,13 +456,21 @@ fn actual() {
                 // so this load's extent ends at its own slot there.
                 u64::from(i + 1) * b.bytes
             }
+            // A tensor or control bank sits at its own base in its class
+            // arena, so its loads land between that base and its end.
             GraphBank::Tensor(i) => {
                 kinds[1] += 1;
-                model.image().tensors.bank(i).unwrap().bytes
+                let t = &model.image().tensors;
+                let base = modelos_core::image::bank_base(t, i).unwrap();
+                assert!(load.destination_offset >= base);
+                base + t.bank(i).unwrap().bytes
             }
             GraphBank::Control(i) => {
                 kinds[2] += 1;
-                model.image().controls().bank(i).unwrap().bytes
+                let t = model.image().controls();
+                let base = modelos_core::image::bank_base(t, i).unwrap();
+                assert!(load.destination_offset >= base);
+                base + t.bank(i).unwrap().bytes
             }
         };
         assert!(load.destination_offset <= bytes && load.bytes <= bytes - load.destination_offset);

@@ -22,7 +22,7 @@ impl<'a> MappedRange<'a>{
     pub fn address(&self)->u64{self.mapping.virtual_address()+self.offset}
     pub fn bytes(&self)->u64{self.bytes}
     pub fn mapping(&self)->&'a Mapping{self.mapping}
-    fn backing(&self)->Backing{Backing{object:self.mapping.object(),offset:self.offset,bytes:self.bytes}}
+    fn backing(&self)->Backing{Backing{object:self.mapping.object(),offset:self.mapping.object_offset()+self.offset,bytes:self.bytes}}
 }
 #[derive(Clone,Copy)]
 struct Backing{object:ObjectId,offset:u64,bytes:u64}
@@ -38,7 +38,7 @@ fn locate(mappings:&[&Mapping],address:u64,bytes:u64)->Result<Backing>{
         if address>=m.virtual_address() && address-m.virtual_address()<m.bytes()
             && bytes<=m.bytes()-(address-m.virtual_address()) {
             if found.is_some(){return Err(Error::Invalid);}
-            found=Some(Backing{object:m.object(),offset:address-m.virtual_address(),bytes});
+            found=Some(Backing{object:m.object(),offset:m.object_offset()+address-m.virtual_address(),bytes});
         }
     }
     found.ok_or(Error::Missing)

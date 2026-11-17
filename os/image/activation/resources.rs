@@ -102,7 +102,7 @@ pub struct Resources<'c> {
     model: &'static dyn Model<'static>,
     uploaded: &'static Uploaded<'static, 'static>,
     upstream: &'static [&'static Mapping],
-    tensors: [&'static Mapping; 2],
+    tensors: &'static [&'static Mapping],
     entry_count: usize,
     function_count: usize,
     templates_bytes: usize,
@@ -253,7 +253,8 @@ impl<'c> Resources<'c> {
         let retained = self
             .upstream
             .len()
-            .checked_add(2 + MAPS)
+            .checked_add(self.tensors.len())
+            .and_then(|n| n.checked_add(MAPS))
             .ok_or(Error::Capacity)?;
         let (slots, end) = region(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
@@ -454,7 +455,7 @@ impl<'c> Resources<'c> {
         Ok(())
     }
     fn own(&self) -> usize {
-        self.upstream.len() + 2
+        self.upstream.len() + self.tensors.len()
     }
     /// A slot the model declared no bytes for: the input arena (5), the
     /// native arena (6) and the native metadata destination (8).

@@ -629,7 +629,7 @@ pub mod activation;
 /// Pure source selection and logical staging composition for activation.
 pub mod loading;
 mod graph_loads;
-pub use graph_loads::{GraphLoads, GraphBank, GraphLoad, GraphSource};
+pub use graph_loads::{bank_base, class_extent, GraphLoads, GraphBank, GraphLoad, GraphSource, BANK_ALIGN, BANK_GAP};
 
 mod tensors;
 
