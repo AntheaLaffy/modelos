@@ -97,6 +97,11 @@ pub struct Fills {
     /// nonzero once a walk failed: the helpers' signals to stop.
     walked: AtomicU64,
     abort: AtomicU32,
+    /// Nanoseconds the walk spent this round planning (to flagA and flagB),
+    /// waiting for its fills, and computing its CPU share.
+    spent_plan: AtomicU64,
+    spent_fill: AtomicU64,
+    spent_compute: AtomicU64,
     /// Each pool chunk's CPU address (0: none), `POOL_CHUNK` slots of
     /// `stride` bytes.
     chunks: [AtomicU64; POOL_CHUNKS],
@@ -140,6 +145,10 @@ pub struct FillState {
     pub slots: u32,
     pub bad_x: u32,
     pub bad_y: u32,
+    /// This round's walk time: planning, waiting for fills, the CPU share.
+    pub spent_plan: u64,
+    pub spent_fill: u64,
+    pub spent_compute: u64,
 }
 
 /// The owner half: reads the requested blobs from the weight source disk into
@@ -206,6 +215,9 @@ impl Filler {
                 board_error: AtomicU32::new(0),
                 walked: AtomicU64::new(0),
                 abort: AtomicU32::new(0),
+                spent_plan: AtomicU64::new(0),
+                spent_fill: AtomicU64::new(0),
+                spent_compute: AtomicU64::new(0),
                 chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 filled: AtomicU32::new(0),
                 failed: AtomicU32::new(0),
@@ -346,6 +358,11 @@ impl Filler {
     fn slot_address(&self, slot: u32) -> Option<*mut u8> {
         let base = self.fills.chunks.get(slot as usize / POOL_CHUNK)?.load(Ordering::Acquire);
         (base != 0).then(|| (base + (slot as u64 % POOL_CHUNK as u64) * self.stride.get()) as *mut u8)
+    }
+    /// The last round a walk ran a step of (the round in `walked`): a new slot's
+    /// rounds go on from it.
+    pub fn last_round(&self) -> u32 {
+        (self.fills.walked.load(Ordering::Acquire) >> 16) as u32
     }
     /// Whether the cache's RAM copies are the tier's already.
     pub fn given(&self) -> bool {
@@ -495,6 +512,9 @@ impl Filler {
             slots: self.pool_slots.get(),
             bad_x: f.bad_x.load(Ordering::Relaxed),
             bad_y: f.bad_y.load(Ordering::Relaxed),
+            spent_plan: f.spent_plan.load(Ordering::Relaxed),
+            spent_fill: f.spent_fill.load(Ordering::Relaxed),
+            spent_compute: f.spent_compute.load(Ordering::Relaxed),
         }
     }
     /// One bounded action per owner pass: finish the read in flight, or post
@@ -945,6 +965,13 @@ impl Walk {
             return Err(Error::Invalid);
         }
         self.mark(step, 1, 0);
+        let started = super::runtime::now_ns();
+        if step == 0 {
+            let fills = unsafe { &*self.fills };
+            for spent in [&fills.spent_plan, &fills.spent_fill, &fills.spent_compute] {
+                spent.store(0, Ordering::Relaxed);
+            }
+        }
         let tokens = rows.count as usize;
         let n = rows.count.checked_mul(self.top_k).ok_or(Error::Capacity)?;
         if n > self.cap || tokens > MAX_ROWS {
@@ -1009,11 +1036,15 @@ impl Walk {
             (*self.flag_b).store(step + 1, Ordering::Release);
         }
         self.mark(step, 2, missed);
+        let planned = super::runtime::now_ns();
+        fills.spent_plan.fetch_add(planned.saturating_sub(started), Ordering::Relaxed);
         if missed != 0 {
             if fills.chunks[0].load(Ordering::Acquire) == 0 {
                 return Err(Error::Engine);
             }
             self.fill(step, &misses[..missed])?;
+            let filled = super::runtime::now_ns();
+            fills.spent_fill.fetch_add(filled.saturating_sub(planned), Ordering::Relaxed);
             if self.helpers > 0 && missed > 1 {
                 self.share(step, tokens, n, missed)?;
             } else {
@@ -1023,6 +1054,7 @@ impl Walk {
                     self.compute(step, slot, expert as i32, tokens, n)?;
                 }
             }
+            fills.spent_compute.fetch_add(super::runtime::now_ns().saturating_sub(filled), Ordering::Relaxed);
             if fills.bad_y.load(Ordering::Relaxed) == 0
                 && (0..n * self.width).any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())
             {

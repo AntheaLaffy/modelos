@@ -35,6 +35,11 @@ pub struct Program<'a, 'image> {
     batch: &'a [Work],
     operands: &'a [&'a Mapping],
 }
+/// A replayed window reports its progress every this many launches: often
+/// enough to name where a stuck round stopped, rarely enough that the reports'
+/// barriers stay off the window's time.
+const PROGRESS_EVERY: u32 = 32;
+
 impl<'a, 'image> Program<'a, 'image> {
     pub(super) fn with_exchange(
         mut self,
@@ -523,7 +528,14 @@ impl<'image> Model<'image> {
                     ordinal += 1;
                     // The launch before the rendezvous publishes `forward`
                     // through its second release, so it reports no ordinal.
-                    let progress = if split == Some(local + 1) { None } else { Some((cell_va, ordinal)) };
+                    // Every `PROGRESS_EVERY`th launch reports its ordinal, not
+                    // every one: each report is a release with a memory
+                    // barrier (03 UTC audit on 11-17, G9).
+                    let progress = if split == Some(local + 1) || ordinal % PROGRESS_EVERY != 0 {
+                        None
+                    } else {
+                        Some((cell_va, ordinal))
+                    };
                     sequence.captured(&words, progress)?;
                 }
             }
@@ -543,7 +555,8 @@ impl<'image> Model<'image> {
                             continue;
                         }
                         ordinal += 1;
-                        sequence.captured(&words, Some((cell_va, ordinal)))?;
+                        let progress = (ordinal % PROGRESS_EVERY == 0).then_some((cell_va, ordinal));
+                        sequence.captured(&words, progress)?;
                     }
                 }
             }

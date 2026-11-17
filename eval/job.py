@@ -546,7 +546,7 @@ def _run(job):
                 build = inputs["build"]
                 disks = [row["path"] for row in build.get("model_disks", [])]
                 root.mkdir(exist_ok=True)
-                with launch([], root, profile="small" if inputs["gpu"] else "cpu-only",
+                with launch([], root, profile=inputs.get("profile") or ("small" if inputs["gpu"] else "cpu-only"),
                             timing_disk=build["disk"], firmware_disk=build["disk"], nvme=True,
                             gpu=inputs["gpu"], role_memory_mib=inputs["role_memory_mib"],
                             data_disks=disks) as vm:

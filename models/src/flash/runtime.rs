@@ -323,6 +323,19 @@ fn in_vram(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64)
     ram_view(mappings, va, bytes).is_err() && staging_address(model, mappings, va, bytes).is_some()
 }
 
+/// The guest clock in nanoseconds, for a round's prepared and fenced lines
+/// (0 on the host).
+pub(super) fn now_ns() -> u64 {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    {
+        unsafe { modelos_core::platform::envelope::role_now_ns() }
+    }
+    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    {
+        0
+    }
+}
+
 /// One line to the serial log at once. A round's preparation, its refusal
 /// and its fence are rare events, not per-token output.
 pub(super) fn note(label: &[u8], values: &[(&[u8], u64)]) {
@@ -383,15 +396,18 @@ impl<'a> FlashSlot<'a> {
             cache_uploads: &[],
             round: None,
             cpu: cpu.map(CpuRings::new),
-            walk_round: 0,
+            // Rounds go on from the walk's last one: its helpers stop at a
+            // round's last step by that count, which a park does not reset.
+            walk_round: filler.map_or(0, |f| f.last_round()),
             filler,
         }
     }
     /// A helper's ring, beside the walk's.
     pub fn add_helper(&mut self, ring: modelos_core::engine::worker::CpuDevice<'a, 1>) -> Result<()> {
         let rings = self.cpu.as_mut().ok_or(Error::State)?;
-        let free = rings.rings.iter_mut().skip(1).find(|r| r.is_none()).ok_or(Error::Capacity)?;
+        let (index, free) = rings.rings.iter_mut().enumerate().skip(1).find(|(_, r)| r.is_none()).ok_or(Error::Capacity)?;
         *free = Some(ring);
+        note(b"ROLE_FLASH_HELPER ring=", &[(b"", index as u64), (b" round=", u64::from(self.walk_round))]);
         Ok(())
     }
     /// The cache's chunks the activation placed in VRAM; each is copied up
@@ -1281,7 +1297,7 @@ impl<'a> FlashSlot<'a> {
                 request.bank = Some(to);
             }
         }
-        note(b"ROLE_FLASH_ROUND prepared template=", &[(b"", u64::from(index)), (b" rows=", round.rows as u64),
+        note(b"ROLE_FLASH_ROUND prepared template=", &[(b"", u64::from(index)), (b" t=", now_ns()), (b" rows=", round.rows as u64),
             (b" kernels=", recording.kernels as u64), (b" words=", recording.words as u64), (b" serial=", serial),
             (b" copies=", copied as u64), (b" head=", round.head.map_or(0, |(_, i)| u64::from(i) + 1)),
             (b" split=", u64::from(split.unwrap_or(0))), (b" works=", batch.len() as u64)]);
@@ -1744,7 +1760,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 device.clear_prepared()?;
             }
             self.storage = self.program.take().map(Compiled::into_storage);
-            note(b"ROLE_FLASH_ROUND fenced serial=", &[(b"", self.serial)]);
+            note(b"ROLE_FLASH_ROUND fenced serial=", &[(b"", self.serial), (b" t=", now_ns())]);
             // Once a round's copies have put the cache's chunks in VRAM,
             // their RAM copies join the Expert bank's RAM tier, and no later
             // activation copies them up again: the VRAM chunks stay with the
@@ -1838,7 +1854,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 if let Some(filler) = self.filler {
                     let f = filler.state();
                     note(b"ROLE_FLASH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
-                        (b" reads=", f.reads), (b" refused=", u64::from(f.refused))]);
+                        (b" reads=", f.reads), (b" refused=", u64::from(f.refused)),
+                        (b" plan_us=", f.spent_plan / 1000), (b" fill_us=", f.spent_fill / 1000),
+                        (b" compute_us=", f.spent_compute / 1000)]);
                 }
                 // The drafts the head wrote for the window after this one.
                 let mut drafts = [0u32; MAX_WINDOW];

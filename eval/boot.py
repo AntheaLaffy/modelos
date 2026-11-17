@@ -105,6 +105,16 @@ MODES['graph-image-strata'] = dict(
     flash_request=dict(instance=2, prompt=tuple(_strata_reference()[0]), budget=1,
                        reference=tuple(_strata_reference()[1][:1]), timeout=600))
 
+# The same prompt on the offload guest of docs/osdi/plan.md (20 vCPUs, the
+# CPUs Strata's workers get), so Flash's CPU share runs on the plan's cores.
+# Built with kernels/capture/image/inputs-qwen3-0.6b-and-flash.json it is
+# Flash's own speed with its cache in VRAM; still diagnostic.
+MODES['graph-image-strata-offload'] = dict(
+    MODES['graph-image-strata'],
+    boundary='Actual graph Image and one Flash request with the Strata reference prompt on the offload guest '
+             '(20 vCPUs, docs/osdi/plan.md); the first output token beside the reference; no performance claim',
+    profile='offload')
+
 # The same prompt, then 64 decode tokens: the draft head's windows run, and
 # their tokens are what a one-token-a-round decode emits (a run's receipt sets
 # them beside such a run's).
@@ -146,6 +156,7 @@ FAILURES['native-placement'] = FAILURES['native-request']
 FAILURES['graph-image-strata'] = FAILURES['graph-image']
 FAILURES['graph-image-decode'] = FAILURES['graph-image']
 FAILURES['graph-image-concurrent'] = FAILURES['graph-image']
+FAILURES['graph-image-strata-offload'] = FAILURES['graph-image']
 
 def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None):
     if observe_owner and mode not in ('native-request','native-placement'):
@@ -187,6 +198,8 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
     if mode.get('native_placement'):result['native_placement']=True
     if mode.get('flash_request'):result['flash_request']=dict(mode['flash_request'])
     if mode.get('flash_placement'):result['flash_placement']=True
+    # The guest's CPU profile, when the mode names one (eval/guest.py PROFILES).
+    if mode.get('profile'):result['profile']=mode['profile']
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
         result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()), requests, request_file)

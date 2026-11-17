@@ -313,7 +313,7 @@ pub const MAX_CACHE_SLOTS: usize = 16384;
 pub const MAX_CACHE_CHUNKS: usize = 64;
 impl<'a> FlashContext<'a> {
     /// Bind the walk over the Live ports, give it a CPU ring and register the
-    /// ring on the last online AP, then wake it.
+    /// ring on AP 1, then wake it; the helpers take the other APs.
     unsafe fn start_walks(
         &'a self,
         mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
@@ -332,7 +332,9 @@ impl<'a> FlashContext<'a> {
             &self.filler,
             (*self.scratch.get()).as_mut_ptr(),
         )?);
-        // Every other AP takes the CPU share with the walk: a helper walk on a
+        // The walk runs on AP 1, the first core after the owner (a P-core in
+        // both guest profiles of docs/osdi/plan.md), and every other AP takes
+        // the CPU share with it: a helper walk on a
         // ring of its own, with its own scratch (the "every stage on every
         // core" rule, and the design's CPU workers).
         let helpers = (core as usize - 1).min(flash::walk::MAX_HELPERS);
@@ -351,12 +353,12 @@ impl<'a> FlashContext<'a> {
                 let Ok((device, assignment)) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
                     &mut *self.helper_queues[h].get(), helper) else { break };
                 let assignment = (*self.helper_assignments[h].get()).insert(assignment);
-                if assignment.publish(h as u32 + 1).is_err() {
+                if assignment.publish(h as u32 + 2).is_err() {
                     *self.helper_assignments[h].get() = None;
                     break;
                 }
                 #[cfg(all(feature = "kernel", target_os = "none"))]
-                if modelos_core::platform::processor::wake(h as u32 + 1).is_err() {
+                if modelos_core::platform::processor::wake(h as u32 + 2).is_err() {
                     break;
                 }
                 (*self.helper_devices.get())[h] = Some(device);
@@ -367,9 +369,9 @@ impl<'a> FlashContext<'a> {
         let (device, assignment) =
             modelos_core::engine::cpu::dispatch::Assignment::with_kernels(&mut *self.queue.get(), walk)?;
         let assignment = (*self.assignment.get()).insert(assignment);
-        assignment.publish(core)?;
+        assignment.publish(1)?;
         #[cfg(all(feature = "kernel", target_os = "none"))]
-        modelos_core::platform::processor::wake(core).map_err(|_| Error::Engine)?;
+        modelos_core::platform::processor::wake(1).map_err(|_| Error::Engine)?;
         Ok(device)
     }
 }
