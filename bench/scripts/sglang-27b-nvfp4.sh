@@ -10,6 +10,10 @@ set -eu
 # - --mem-fraction-static stays 0.85. SGLang's automatic fraction leaves no
 #   room for the hybrid state cache (max_mamba_cache_size -13;
 #   bench-qwen38-27b-nvfp4-sglang-1794874596733065479).
+# - --disable-prefill-cuda-graph: SGLang 0.5.23 also captures prefill graphs,
+#   and their capture ran out of GPU memory
+#   (bench-qwen38-27b-nvfp4-sglang-1794874886838746372). Decode keeps its
+#   graphs; prefill runs eagerly.
 # SGLang caps running requests at 3 here by its own state-cache sizing, and
 # that cap is kept.
 ulimit -c 0
@@ -34,4 +38,5 @@ exec /workspaces/venvs/perf-sglang/bin/python -m sglang.launch_server \
   --host 0.0.0.0 --port 8000 --dtype bfloat16 --quantization modelopt_fp4 \
   --context-length 8192 --mem-fraction-static 0.85 --max-running-requests 128 \
   --chunked-prefill-size 8192 --cuda-graph-max-bs-decode 16 \
+  --disable-prefill-cuda-graph \
   --enable-tokenizer-batch-encode
