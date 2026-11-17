@@ -27,6 +27,9 @@ pub struct Program<'a, 'image> {
     exchange: Option<(&'a CoherentFlag<'a>, &'a CoherentFlag<'a>)>,
     registry: Registry<'a>,
     storage: Storage<'a>,
+    /// A replayed template's progress cell: the ordinal of the last launch
+    /// that completed, written by the device (release1).
+    progress: Option<*const core::cell::UnsafeCell<u32>>,
     recording: Recording,
     key: Key,
     batch: &'a [Work],
@@ -110,6 +113,14 @@ impl<'a, 'image> Program<'a, 'image> {
         mappings: &'a [&'a Mapping],
     ) -> modelos_core::Result<Submission<'a>> {
         self.submit(mappings)
+    }
+    /// The ordinal of the last of this replayed template's launches that
+    /// completed (1-based, in recorded order), or `None` for a Program that
+    /// reports none.
+    pub fn progress(&self) -> Option<u32> {
+        // The cell is in this Program's own descriptor staging, retained
+        // with it; the device writes it with a SYS membar.
+        self.progress.map(|cell| unsafe { core::ptr::read_volatile((*cell).get()) })
     }
     /// The staging this Program was recorded into, for the next round.
     pub fn into_storage(self) -> Storage<'a> {
@@ -461,7 +472,18 @@ impl<'image> Model<'image> {
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
+        // The progress cell is the descriptor staging's last 64 bytes, which
+        // a recording that reaches them is refused for.
+        let mut storage = storage;
+        let length = storage.descriptor_bytes.len();
+        if length < 4096 {
+            return Err(gpu::Error::Bounds);
+        }
+        let cell_at = length - 64;
+        let cell = unsafe { storage.descriptor_bytes.as_mut_ptr().add(cell_at) }.cast::<core::cell::UnsafeCell<u32>>();
+        let cell_va = storage.descriptors.address() + cell_at as u64;
+        let mut ordinal = 0u32;
+        let mut program = self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             for rank in 0..count {
                 for q in 0..count {
                     if template.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {
@@ -475,11 +497,18 @@ impl<'image> Model<'image> {
                     if waits.any(|w| template.wait(w).is_ok_and(|w| w.consumer == q)) {
                         continue;
                     }
-                    sequence.captured(&words)?;
+                    ordinal += 1;
+                    sequence.captured(&words, Some((cell_va, ordinal)))?;
                 }
             }
             Ok(())
-        })
+        })?;
+        if program.recording.bytes > cell_at {
+            return Err(gpu::Error::Bounds);
+        }
+        unsafe { core::ptr::write_volatile((*cell).get(), 0) };
+        program.progress = Some(cell.cast_const());
+        Ok(program)
     }
     /// All architecture stages and ordered copies share this recorder and
     /// retained Program. There is no separate streaming graph or submit loop.
@@ -537,6 +566,7 @@ impl<'image> Model<'image> {
             exchange: None,
             registry,
             storage,
+            progress: None,
             recording,
             key,
             batch,

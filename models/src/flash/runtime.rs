@@ -84,6 +84,9 @@ pub struct FlashSlot<'a> {
     mappings: &'a [&'a Mapping],
     /// The round's compiled Program, held until its Step drains.
     program: Option<Compiled<'a, 'a>>,
+    /// Owner passes that found this round's Program still running; at a few
+    /// counts the slot names its last completed launch.
+    passes: u64,
 }
 
 /// The node a round's `n`th Op waits on: the one before it.
@@ -163,6 +166,7 @@ impl<'a> FlashSlot<'a> {
             storage: Some(storage),
             mappings,
             program: None,
+            passes: 0,
         }
     }
     /// A slot with no device: the state a context holds before activation
@@ -246,6 +250,7 @@ impl<'a> FlashSlot<'a> {
         note(b"ROLE_FLASH_ROUND prepared template=", &[(b"", u64::from(index)), (b" rows=", u64::from(rows)),
             (b" kernels=", recording.kernels as u64), (b" words=", recording.words as u64), (b" serial=", serial)]);
         self.serial = serial;
+        self.passes = 0;
         *nodes.first_mut().ok_or(Error::Capacity)? = Node {
             device: 0,
             op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
@@ -271,6 +276,7 @@ impl<'a> FlashSlot<'a> {
             storage: None,
             mappings: &[],
             program: None,
+            passes: 0,
         }
     }
     /// The round this slot builds itself, exactly as the queued one would
@@ -361,6 +367,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// that, asking for it is a state error the caller cannot express through
     /// this signature, so the message names what is missing.
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
+        // The owner polls this round's device once a pass. A round that runs
+        // for many passes names how far its launches got.
+        if let Some(program) = self.program.as_ref() {
+            self.passes += 1;
+            if matches!(self.passes, 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000) {
+                note(b"ROLE_FLASH_ROUND waiting serial=", &[(b"", self.serial), (b" passes=", self.passes),
+                    (b" completed=", u64::from(program.progress().unwrap_or(0))),
+                    (b" kernels=", program.recording().kernels as u64)]);
+            }
+        }
         self.device
             .as_mut()
             .expect("a Flash slot's GpuDevice is bound at activation")

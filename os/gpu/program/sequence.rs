@@ -122,7 +122,7 @@ fn encode_kernel(list: &mut Run, stage: &mut [u8], device_va: u64,
 /// Image's (already initialized at their alias VAs), so nothing is staged
 /// beside it.
 fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &[u32; 96],
-                   release_address: u64, release_value: u32) -> Result<()> {
+                   release_address: u64, release_value: u32, progress: Option<(u64, u32)>) -> Result<()> {
     if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
         return Err(Error::Invalid);
     }
@@ -144,7 +144,7 @@ fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &
         }
         Some(offset)
     };
-    let mut words = launch::captured(captured, release_address, release_value)?;
+    let mut words = launch::captured(captured, release_address, release_value, progress)?;
     if let Some(offset) = previous {
         let mut parent = read_qmd(&stage[offset..offset + 384]);
         launch::chain_dependent(&mut parent, qmd_va, &mut words, false)?;
@@ -427,24 +427,25 @@ impl<'a> Sequence<'a> {
     }
     /// Append one captured QMD (an Image's own launch) to the current
     /// dependent run. Its code, constants and geometry are the Image's; only
-    /// its chain and release are this Program's (`launch::captured`).
-    pub fn captured(&mut self, words: &[u32; 96]) -> Result<()> {
+    /// its chain and release are this Program's (`launch::captured`), and
+    /// with `progress` it reports its ordinal there when it completes.
+    pub fn captured(&mut self, words: &[u32; 96], progress: Option<(u64, u32)>) -> Result<()> {
         if self.failed {
             return Err(Error::Invalid);
         }
-        let result = self.captured_inner(words);
+        let result = self.captured_inner(words, progress);
         if result.is_err() {
             self.failed = true;
         }
         result
     }
-    fn captured_inner(&mut self, words: &[u32; 96]) -> Result<()> {
+    fn captured_inner(&mut self, words: &[u32; 96], progress: Option<(u64, u32)>) -> Result<()> {
         self.start_timing()?;
         if self.run_value == 0 {
             self.run_value = self.value()?;
         }
         let count = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
-        encode_captured(&mut self.list, self.stage, self.base, words, self.signal, self.run_value)?;
+        encode_captured(&mut self.list, self.stage, self.base, words, self.signal, self.run_value, progress)?;
         self.kernels = count;
         Ok(())
     }
@@ -672,8 +673,8 @@ mod encoding_tests {
         cfg[4]|=2|1<<30;cfg[6]=2;cfg[0]=1<<31;
         let mut stage=Stage([0;8192]);let mut push=[0u32;128];let base=0x500000000;
         let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
-        sequence.captured(&cfg).unwrap();
-        sequence.captured(&cfg).unwrap();
+        sequence.captured(&cfg, None).unwrap();
+        sequence.captured(&cfg, Some((0x600040000, 2))).unwrap();
         let done=sequence.finish().unwrap();
         assert_eq!((done.kernels,done.roots),(2,1));
         let first=read_qmd(&stage.0[0..384]);let second=read_qmd(&stage.0[512..896]);
@@ -682,9 +683,12 @@ mod encoding_tests {
         // The first QMD now depends on the second; the second ends the run
         // with this Program's final release, not the capture's.
         assert_eq!(first[12],((base+512)>>8) as u32);assert_eq!(second[12],0);
-        assert_eq!(second[9],11);assert_eq!(second[17],91);
+        assert_eq!(second[9]&0xffff,11);assert_eq!(second[17],91);
         assert_eq!(u64::from(second[15])|(u64::from(second[16]&0x1ffffff)<<32),op.release_address);
         assert_eq!(second[10],0);
+        // The second reports its ordinal through release1; the first has none.
+        assert_eq!((second[9]>>16,second[24],second[25],second[26]),(11,0x00040000,6,2));
+        assert_eq!(first[9]>>16,0);
         // Scheduling words are the OS encoder's: no dependence counter, no
         // PCAS requirement, group 63, type 2.
         let ours=launch::qmd_with_local(&config,&op.local).unwrap();
@@ -692,7 +696,7 @@ mod encoding_tests {
         // A QMD that is not version 5 is refused and ends the recording.
         let mut bad=cfg;bad[14]&=!(15<<20);
         let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
-        assert!(seq.captured(&bad).is_err());assert!(seq.finish().is_err());
+        assert!(seq.captured(&bad, None).is_err());assert!(seq.finish().is_err());
     }
     #[test]
     fn compute_copy_compute_is_one_recording_with_no_early_final_release() {

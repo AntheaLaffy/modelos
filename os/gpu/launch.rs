@@ -192,11 +192,17 @@ pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result
 /// and QMD_TYPE 2 stay. Word 10 (dependents, self copy) is the chain's. Its
 /// release becomes this Program's: release0 one word with a SYS membar to
 /// `release_address`, no release1 (`q[9] == 11`).
-pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32) -> Result<[u32; 96]> {
+///
+/// With `progress`, release1 writes the launch's ordinal (one word, SYS
+/// membar) to that address when it completes, so a stuck Program names the
+/// last launch that finished.
+pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32,
+                progress: Option<(u64, u32)>) -> Result<[u32; 96]> {
     if (q[14] >> 20) & 15 != 5
         || release_address == 0
         || release_address & 3 != 0
         || release_address >= 1 << 57
+        || progress.is_some_and(|(address, _)| address == 0 || address & 3 != 0 || address >= 1 << 57)
     {
         return Err(Error::Invalid);
     }
@@ -215,6 +221,16 @@ pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32) -> Resu
         set(&mut w, hi, lo, value)?;
     }
     w[9] = 11;
+    if let Some((address, ordinal)) = progress {
+        for (hi, lo, value) in [
+            (799, 768, address as u32 as u64),
+            (824, 800, address >> 32),
+            (863, 832, ordinal as u64),
+        ] {
+            set(&mut w, hi, lo, value)?;
+        }
+        w[9] |= 11 << 16;
+    }
     Ok(w)
 }
 /// Link two adjacent compute Ops at the producer's hardware completion.

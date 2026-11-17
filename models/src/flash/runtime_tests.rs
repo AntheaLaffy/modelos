@@ -76,6 +76,7 @@ fn slot() -> FlashSlot<'static> {
         storage: None,
         mappings: &[],
         program: None,
+        passes: 0,
     }
 }
 
