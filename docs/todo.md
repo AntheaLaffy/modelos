@@ -77,7 +77,7 @@ Steps:
   - `graph-native-route-r8` passes (01:38 UTC): `ROLE_FLASH_RESIDENCY mapped parts=0x18c`, so all 396 banks are mapped at their alias VAs (about 116 ms), and the Flash Instance is bound and retained.
 - **M4b, checked at 01:41 UTC on the shipped Image:**
   - The Image's graph part holds 10 captured templates in 4 kinds: kind 0 (rows 1, 6, 8; 1,948 to 2,093 QMDs), kind 1 (rows 8; 2,393 QMDs), kind 2 (rows 1, 6, 8; 23 to 37 QMDs) and kind 3 (rows 1, 4, 6; 280 to 292 QMDs, 5 pushbuffers).
-    - Correction at 01:51 UTC, from the capture tool (`kernels/capture/image/program_templates.py`, `KINDS`): kind 0 is `window`, 1 `window-slots`, 2 `draft-prompt` and 3 `draft`. The 01:41 line called them window, prefill, commit and draft, which was a guess and wrong.
+    - Correction at 01:50 UTC, from the capture tool (`kernels/capture/image/program_templates.py`, `KINDS`): kind 0 is `window`, 1 `window-slots`, 2 `draft-prompt` and 3 `draft`. The 01:41 line called them window, prefill, commit and draft, which was a guess and wrong.
     - From the same tool: a template's counters are the release semaphore addresses its QMDs enable (words 15, 24 and 28, control bits in words 9 and 10), and each fence is the value observed there at completion. Each pushbuffer ends in a four-word completion release. A QMD's `source` is its own captured address.
   - Each template carries its QMDs (a 256-aligned, increasing 384-byte record address `source` plus 96 words), its pushbuffers, counters, fences, waits and ranks (`os/image/graphs.rs`).
   - No code compiles a template into a Program yet: `graphs` is read only for `execution_layout`'s counts. `FlashSlot::prepare` emits stage keys from `prompt_step`, which no device has a Program for.
