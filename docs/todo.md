@@ -10,6 +10,26 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Dispatch after quote 336 (10:35 UTC on 11-17)
+The operator: "你让 codex / omp 也看看在里面能不能干啥. 给他们持续性几天的大任务, 免得你用完了停下来了. 让 omp 统筹 codex 或者自己做. 恢复omp集群定时任务".
+
+- The STOP files of `flash` (omp) and `codex` are moved aside (`STOP-quote333-20261116`), so the cluster keeper (`agent-duties/modelos-lane-keeper`, every 10 minutes) starts both loops again.
+- Both lanes start fresh sessions with tasks that last days: `ws/flash/brief.md` and `ws/codex/brief.md`. Their briefs and notes before this are kept as `brief-until-20261117.md` and `cont-until-20261117.md`. Neither writes STOP because a list is done.
+- The omp lane leads. It steers `codex` through `ws/codex/resume-msg.md`, or it does the work itself, and it may move an item between the two with one line of reason in COORDINATION.md.
+- The coordinator keeps developing. When it has written nothing in `ws/coordinator/` and in this file for three hours, its open items pass to the omp lane (its brief says how), and they come back when it writes again.
+
+The open design gaps (quote 335: the function complete and matching `docs/design.md`):
+
+| | Gap | Who |
+|---|---|---|
+| G1 | Several Requests in one Program (design piece B): a slot window runs one row of each Request, each in its own state slot | coordinator, in progress (item 13) |
+| G2 | Prompts through Strata's prefill Program in chunks: the Image has no prefill Program; capture it, add it as a template kind | omp, second |
+| G3 | The Expert bank across VRAM and RAM: the cache in VRAM after Code has a channel; a RAM tier keeps missed blobs | omp, third |
+| G4 | Device-side planning for layers whose routed Experts are all resident (Strata's `device_plan_`) | coordinator, after G1 |
+| G5 | M5 and M6: one `Body` reads every declared part; the native builder emits banks; `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go | omp, first |
+| G6 | Qwen3.8-27B NVFP4 as a native model: number 5 against SGLang and vLLM on the same checkpoint | codex |
+| G7 | Flash numbers 6 and 7 against Strata, and Strata with vLLM | after G1 to G4 |
+
 ## The coordinator's own work (quote 333, from 23:49 UTC on 11-16)
 The operator: "能不能你来? 为啥做了这么久这些东西还是没搞好? / 停下别的 lane." `flash` and `codex` are stopped, by STOP files and exact pids. The coordinator does the work itself in the Workspace and commits as it goes. AUDIT and REVIEW keep running.
 
