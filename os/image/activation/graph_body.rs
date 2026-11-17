@@ -58,7 +58,7 @@ struct Read {
     /// Read through the weight source disk rather than the metadata disk.
     weight: bool,
     /// A cache part lands in the bounce arena first (its sector transfer
-    /// writes bytes around it) and is copied to (arena, offset) when drained.
+    /// writes bytes around it) and is copied to (chunk, offset) when drained.
     place: Option<(usize, u64)>,
 }
 
@@ -80,10 +80,13 @@ pub struct GraphBody {
     disk_object: ObjectId,
     /// The initializer part, which bounds a payload read.
     part: FileRange,
-    arenas: [Arena; 5],
-    /// The model's cache slots this body fills, and their blob size.
+    arenas: [Arena; 4],
+    /// The model's cache slots this body fills, their blob size, and the
+    /// chunks holding them, `cache_chunk` slots each.
     cache_slots: u32,
     cache_blob: u64,
+    cache_chunk: u32,
+    cache: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
     /// The weight source device, brought up only when the plan names one.
     weight_disk: Option<WeightDisk>,
     reads: *mut Read,
@@ -145,10 +148,12 @@ const ZERO_CHUNK: u64 = 4 << 20;
 const PROGRAM: usize = 0;
 const TENSOR: usize = 1;
 const CONTROL: usize = 2;
-/// The model's in-place RAM cache (Flash's resident Experts).
-const CACHE: usize = 3;
 /// One cache part's sector transfer, before it is copied into its slot.
-const BOUNCE: usize = 4;
+const BOUNCE: usize = 3;
+/// The model's in-place RAM cache is chunks of whole slots, each a 2 MiB
+/// multiple at a 2 MiB-aligned VA, because one 16 GB extent is more than
+/// the guest's RAM has contiguous (`graph-native-route-r29`: `Capacity`).
+const MAX_CACHE_CHUNKS: usize = 64;
 /// Where a part's payload lands in the bounce arena: one sector in, so its
 /// leading bytes have room.
 const BOUNCE_FRONT: u64 = 512;
@@ -177,10 +182,11 @@ impl GraphBody {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
             cache_slots: 0,
             cache_blob: 0,
+            cache_chunk: 0,
+            cache: [const { None }; MAX_CACHE_CHUNKS],
             weight_disk: None,
             reads: ptr::null_mut(),
             count: 0,
@@ -289,16 +295,16 @@ impl GraphBody {
         }
         // The model's in-place RAM cache: as many of the slots it names as the
         // RAM left after the class arenas holds, beside a reserve.
-        let mut cache_parts = 0usize;
+        const LARGE: u64 = 2 << 20;
+        let mut wanted = 0u32;
         if let Some(cache) = self.model.cache() {
-            const LARGE: u64 = 2 << 20;
             let planned_ram: u64 = self.arenas.iter().map(|a| (a.bytes + LARGE - 1) & !(LARGE - 1)).sum();
             let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
             let budget = free.saturating_sub(planned_ram).saturating_sub(CACHE_RESERVE);
-            let slots = (budget / cache.blob.max(1)).min(u64::from(cache.slots)) as u32;
-            if slots > 0 {
+            wanted = (budget / cache.blob.max(1)).min(u64::from(cache.slots)) as u32;
+            if wanted > 0 {
                 let mut most = 0u64;
-                for slot in 0..slots {
+                for slot in 0..wanted {
                     let mut parts = [crate::model::CachePart::default(); 3];
                     let n = self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
                     for part in &parts[..n] {
@@ -308,16 +314,20 @@ impl GraphBody {
                         }
                         most = most.max(part.bytes);
                     }
-                    cache_parts += n;
                 }
-                self.cache_slots = slots;
+                // Whole slots per chunk such that a chunk is a 2 MiB multiple,
+                // so every chunk's VA stays 2 MiB aligned after the first.
+                let mut a = cache.blob;
+                let mut b = LARGE;
+                while b != 0 {
+                    (a, b) = (b, a % b);
+                }
+                self.cache_chunk = u32::try_from(LARGE / a).map_err(|_| Error::Capacity)?;
                 self.cache_blob = cache.blob;
-                self.arenas[CACHE].bytes = u64::from(slots) * cache.blob;
                 self.arenas[BOUNCE].bytes = BOUNCE_FRONT + most + 1024;
-                self.weight = self.weight.checked_add(cache_parts as u32).ok_or(Error::Capacity)?;
             }
         }
-        if self.weight != 0 {
+        if self.weight != 0 || wanted != 0 {
             let device = match self.segment {
                 ModelSource::Graph { source_device, .. } => source_device,
                 _ => return Err(Error::Invalid),
@@ -344,6 +354,33 @@ impl GraphBody {
                 .ok_or(Error::Capacity)?;
             arena.bytes = bytes;
             arena.buffer = Some(RamBuffer::allocate(4, bytes, LARGE).map_err(|_| Error::Capacity)?);
+        }
+        // The cache's chunks, while the RAM beside the reserve holds one more.
+        let mut cache_parts = 0usize;
+        if wanted != 0 {
+            let mut filled = 0u32;
+            for chunk in self.cache.iter_mut() {
+                if filled == wanted {
+                    break;
+                }
+                let slots = self.cache_chunk.min(wanted - filled);
+                let bytes = (u64::from(slots) * self.cache_blob + LARGE - 1) & !(LARGE - 1);
+                let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+                if free < bytes + CACHE_RESERVE {
+                    break;
+                }
+                match RamBuffer::allocate(2, bytes, LARGE) {
+                    Ok(buffer) => *chunk = Some(buffer),
+                    Err(_) => break,
+                }
+                filled += slots;
+            }
+            self.cache_slots = filled;
+            for slot in 0..filled {
+                let mut parts = [crate::model::CachePart::default(); 3];
+                cache_parts += self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+            }
+            self.weight = self.weight.checked_add(cache_parts as u32).ok_or(Error::Capacity)?;
         }
         // One `Read` per load: every one is either posted to a device or
         // written here.
@@ -469,7 +506,10 @@ impl GraphBody {
                     step: 0,
                     zero: false,
                     weight: true,
-                    place: Some((CACHE, u64::from(slot) * self.cache_blob + part.destination)),
+                    place: Some((
+                        (slot / self.cache_chunk) as usize,
+                        u64::from(slot % self.cache_chunk) * self.cache_blob + part.destination,
+                    )),
                 });
                 let read = &mut *self.reads.add(count);
                 let capacity = self.weight_disk.as_ref().ok_or(Error::State)?.capacity;
@@ -792,19 +832,26 @@ impl GraphBody {
         })?;
         // A cache part goes from the bounce arena to its slot.
         let read = &*self.reads.add(self.current);
-        if let Some((arena, at)) = read.place {
+        if let Some((chunk, at)) = read.place {
             let from = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?.pointer();
-            let to = self.arenas[arena].buffer.as_ref().ok_or(Error::State)?.pointer();
+            let to = self.cache[chunk].as_ref().ok_or(Error::State)?.pointer();
             core::ptr::copy_nonoverlapping(from.add(read.destination as usize), to.add(at as usize), read.bytes as usize);
         }
         self.step = None;
         self.current += 1;
         Ok(false)
     }
-    /// The filled cache: its Object and the bytes its filled slots span.
-    pub fn cache_extent(&self) -> Option<(ObjectId, u64)> {
-        let buffer = self.arenas[CACHE].buffer.as_ref()?;
-        (self.cache_slots != 0).then(|| (buffer.object(), u64::from(self.cache_slots) * self.cache_blob))
+    /// How many chunks hold the filled cache.
+    pub fn cache_chunks(&self) -> usize {
+        self.cache.iter().take_while(|c| c.is_some()).count()
+    }
+    /// Chunk `index`: its Object, the bytes its filled slots span, and its
+    /// offset from the cache's first byte.
+    pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> {
+        let buffer = self.cache.get(index)?.as_ref()?;
+        let first = index as u32 * self.cache_chunk;
+        let slots = self.cache_slots.checked_sub(first)?.min(self.cache_chunk);
+        Some((buffer.object(), u64::from(slots) * self.cache_blob, u64::from(first) * self.cache_blob))
     }
 
     /// The live plan's address, for the Step that borrows it.
