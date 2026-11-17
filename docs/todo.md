@@ -123,7 +123,14 @@ Steps:
     1. the Expert walks: the window's `doorbell_publish_res_kernel` publishes routing to the `x`, `ids` and `seq` ports, and the CPU computes the missing Experts into `ymiss` and advances the wait flags. The wait kernels are left out until then (`fbf3d9e0`).
     2. the PLE rows: `gather_batch` writes them into `h_ple_` on the CPU.
     3. the commit after the window (`h_commit_`: n_keep, n_keep - 1, then positions) and the draft (MTP) path for later tokens.
-  - Next: compare against Strata for the same three-token prompt (`/workspaces/modelos/baselines/strata`), then add (1) and (2) until the first token matches.
+  - Checked at 03:14 UTC, for (1):
+    - The design's rendezvous already exists in the OS. `Op::Cpu` waits on a `producer` word and stores its `release` word, and a GPU consumer in the same Program acquires that word in the pushbuffer (`Sequence::wait_external`, `launch::acquire_external_pushbuffer`). This is what the capture tool's "every window wait must lower to a device semaphore" means.
+    - Nothing creates or publishes a CPU `Assignment` (`os/engine/cpu/dispatch.rs`), so no AP runs a CPU Op. A model round's Step is posted with the GPU device alone (`post_gpu`: `post_ready(&mut [native.device_mut()])`).
+  - Next, in order:
+    1. At Flash activation, publish one CPU `Assignment` (queue plus `ProductionKernels`) on a dedicated AP. `Runtime` names its CPU device beside its GPU one, and `post_gpu` posts a round's Step to both.
+    2. `compile_template` lowers each wait to `wait_external` on the wait's flag and value (tensor bank 232, mapped in place) instead of leaving the wait kernel out. `FlashSlot::prepare` emits one CPU node per wait, concurrent with the GPU node: producer `seq` at the layer's count, release the wait's flag. Its first kernel is the zero walk, which computes nothing.
+    3. The walk computes the missing Experts (`flash::cpu_layer`, `ProductionKernels` with the RAM-tier Expert weights registered) into `ymiss`. The PLE rows are gathered from the 28.8 GB PLE object into `ple`.
+    4. Compare the first token against Strata for the same prompt (`eval/strata/oracle.py` through a GPU job).
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
