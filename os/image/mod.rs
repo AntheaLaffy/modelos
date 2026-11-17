@@ -183,6 +183,39 @@ pub struct Program<'a> {
     pub origin: Option<&'a [u8]>,
 }
 
+/// The programs one activation uploads. A native Image's directory names
+/// them itself; a graph Image's directory names only banks, so its model
+/// names them (`Model::kernel_bindings`) and the activation lends that list
+/// here. Both go through the same module loader, registry and Step.
+#[derive(Clone, Copy)]
+pub enum Programs<'a> {
+    Native(NativeDirectory<'a>),
+    Bound { list: &'a [Program<'a>], key: u64 },
+}
+impl<'a> Programs<'a> {
+    pub fn count(&self) -> u32 {
+        match self {
+            Self::Native(d) => d.metadata().program_count,
+            Self::Bound { list, .. } => list.len() as u32,
+        }
+    }
+    pub fn program(&self, index: u32) -> Result<Program<'a>> {
+        match self {
+            Self::Native(d) => d.program(index),
+            Self::Bound { list, .. } => list.get(index as usize).copied().ok_or(INVALID),
+        }
+    }
+    pub fn iter(&self) -> impl Iterator<Item = Result<Program<'a>>> + '_ {
+        (0..self.count()).map(move |i| self.program(i))
+    }
+    /// The Program identity a GPU Op carries.
+    pub fn key(&self) -> u64 {
+        match self {
+            Self::Native(d) => d.metadata().key,
+            Self::Bound { key, .. } => *key,
+        }
+    }
+}
 fn record<T: Copy>(bytes: &[u8], at: usize) -> Result<T> {
     let end = at.checked_add(size_of::<T>()).ok_or(INVALID)?;
     let data = bytes.get(at..end).ok_or(INVALID)?;

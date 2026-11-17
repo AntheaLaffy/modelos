@@ -94,7 +94,8 @@ impl<'c> Code<'c> {
         let parts = tensors.tensor_parts().map_err(|e| (e, None))?;
         let directory = body.directory().map_err(|e| (e, None))?;
         let payload = body.program_payload().map_err(|e| (e, None))?;
-        let layout = Layout::for_image(&directory, payload).map_err(|_| (Error::Invalid, None))?;
+        let layout = Layout::for_image(&crate::image::Programs::Native(directory), payload)
+            .map_err(|_| (Error::Invalid, None))?;
         let id = tensors
             .completed_step()
             .map_err(|e| (e, None))?
@@ -211,7 +212,7 @@ impl<'c> Code<'c> {
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
         }
-        let actual = Layout::for_image(&self.directory, self.payload).map_err(|e| {
+        let actual = Layout::for_image(&crate::image::Programs::Native(self.directory), self.payload).map_err(|e| {
             self.module_error = Some(e);
             Error::Invalid
         })?;
@@ -231,7 +232,13 @@ impl<'c> Code<'c> {
             .ok_or(Error::Capacity)?;
         self.command =
             Some(RamBuffer::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+        let programs = crate::image::Programs::Native(self.directory);
         for i in 0..count {
+            if i < self.layout.modules
+                && crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i
+            {
+                continue;
+            }
             let (id, bytes, alignment) = if i < self.layout.modules {
                 let source = self.directory
                     .programs()
@@ -311,6 +318,12 @@ impl<'c> Code<'c> {
         let count = self.layout.modules + 2;
         if self.mapped < count {
             let slot = &mut *self.slots.add(self.mapped);
+            // A shared module's slot holds nothing: it maps through its first
+            // program's slot, which an earlier pass already fenced.
+            if slot.id.is_none() && slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
+                self.mapped += 1;
+                return Ok(false);
+            }
             if let Some(p) = slot.pending.take() {
                 match p.finish(space) {
                     Ok(m) => {
@@ -368,8 +381,14 @@ impl<'c> Code<'c> {
     }
     unsafe fn prepare_step(&mut self) -> Result<()> {
         let count = self.layout.modules + 2;
+        let programs = crate::image::Programs::Native(self.directory);
         for i in 0..count {
-            let m: &'static gpu::page_tables::Mapping = (*self.slots.add(i))
+            let first = if i < self.layout.modules {
+                crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?
+            } else {
+                i
+            };
+            let m: &'static gpu::page_tables::Mapping = (*self.slots.add(first))
                 .mapped
                 .as_ref()
                 .ok_or(Error::State)?
@@ -379,7 +398,7 @@ impl<'c> Code<'c> {
         let maps: &'static [&'static gpu::page_tables::Mapping] =
             core::slice::from_raw_parts(self.refs, count);
         let code = core::slice::from_raw_parts(self.refs, self.layout.modules);
-        let modules = Modules::new(self.directory, self.payload, code).map_err(|e| {
+        let modules = Modules::new(crate::image::Programs::Native(self.directory), self.payload, code).map_err(|e| {
             self.module_error = Some(e);
             Error::Invalid
         })?;

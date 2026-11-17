@@ -13,7 +13,7 @@ use crate::{
         program::overlap,
         Cubin, Result,
     },
-    image::{NativeDirectory, Program, ProgramPayload},
+    image::{Program, ProgramPayload, Programs},
     step::{Node, Op, Status, Step},
 };
 use core::{
@@ -60,6 +60,20 @@ pub struct ModuleInfo<'a> {
     /// Actual original callable target; zero for a dispatchable kernel.
     pub function_address: u64,
 }
+/// The first program whose module is the same bytes as program `index`. A
+/// module that holds several entries (a graph Image's modules hold dozens)
+/// is staged, uploaded and mapped once; every entry of it binds against that
+/// one copy.
+pub fn owner(programs: &Programs<'_>, index: usize) -> Result<usize> {
+    let p = programs.program(index as u32).map_err(|_| gpu::Error::Invalid)?;
+    for j in 0..index {
+        let q = programs.program(j as u32).map_err(|_| gpu::Error::Invalid)?;
+        if q.offset == p.offset && q.bytes == p.bytes {
+            return Ok(j);
+        }
+    }
+    Ok(index)
+}
 fn describe<'a>(
     source: Program<'a>,
     payload: ProgramPayload<'_>,
@@ -88,7 +102,7 @@ fn describe<'a>(
 }
 impl Layout {
     /// Size only: reserve no Objects, invent no VA and publish no Ready state.
-    pub fn for_image(directory: &NativeDirectory<'_>, payload: ProgramPayload<'_>) -> Result<Self> {
+    pub fn for_image(directory: &Programs<'_>, payload: ProgramPayload<'_>) -> Result<Self> {
         let mut layout = Self {
             staging_bytes: 0,
             modules: 0,
@@ -99,9 +113,10 @@ impl Layout {
             local_bytes: 0,
             copy_offset: 0,
         };
-        for source in directory.programs() {
+        for (index, source) in directory.iter().enumerate() {
             let source = source.map_err(|_| gpu::Error::Invalid)?;
             let info = describe(source, payload, 0, 0)?;
+            let shared = owner(directory, index)? != index;
             layout.modules = layout.modules.checked_add(1).ok_or(gpu::Error::Bounds)?;
             if source.function_only {
                 layout.functions += 1;
@@ -116,6 +131,9 @@ impl Layout {
                 .local_bytes;
                 let local = local.checked_add(15).ok_or(gpu::Error::Bounds)? & !15;
                 layout.local_bytes = layout.local_bytes.max(local);
+            }
+            if shared {
+                continue;
             }
             layout.staging_bytes = aligned(layout.staging_bytes, 256)?
                 .checked_add(info.image_bytes)
@@ -150,7 +168,7 @@ impl Layout {
 /// Every code Mapping is an actual non-Copy MMU-fenced owner. The complete
 /// immutable source set and all external function targets stay borrowed.
 pub struct Modules<'a, 'image> {
-    directory: NativeDirectory<'image>,
+    directory: Programs<'image>,
     payload: ProgramPayload<'image>,
     code: &'a [&'a Mapping],
     layout: Layout,
@@ -158,7 +176,7 @@ pub struct Modules<'a, 'image> {
 impl<'a, 'image> Modules<'a, 'image> {
     /// Bind exact code Objects in Image order, after their mapping fences.
     pub fn new(
-        directory: NativeDirectory<'image>,
+        directory: Programs<'image>,
         payload: ProgramPayload<'image>,
         code: &'a [&'a Mapping],
     ) -> Result<Self> {
@@ -178,6 +196,14 @@ impl<'a, 'image> Modules<'a, 'image> {
             if range.address() & 4095 != 0 {
                 return Err(gpu::Error::Bounds);
             }
+            // A shared module binds through its first program's one mapping.
+            let first = owner(&directory, i)?;
+            if first != i {
+                if !core::ptr::eq(code[i], code[first]) {
+                    return Err(gpu::Error::Invalid);
+                }
+                continue;
+            }
             for previous in &code[..i] {
                 if overlap(
                     MappedRange::new(code[i], 0, code[i].bytes())?,
@@ -187,7 +213,7 @@ impl<'a, 'image> Modules<'a, 'image> {
                 }
             }
             if info.source.function_only {
-                for (j, previous) in directory.programs().take(i).enumerate() {
+                for (j, previous) in directory.iter().take(i).enumerate() {
                     let previous = previous.map_err(|_| gpu::Error::Invalid)?;
                     if previous.function_only && previous.entry == info.source.entry {
                         let target = describe(previous, payload, code[j].virtual_address(), 0)?
@@ -203,7 +229,7 @@ impl<'a, 'image> Modules<'a, 'image> {
     }
     /// Program identity from this SAME selected Image.
     pub fn image_key(&self) -> u64 {
-        self.directory.metadata().key
+        self.directory.key()
     }
     /// The same exact requirements used before allocation.
     pub fn layout(&self) -> Layout {
@@ -215,16 +241,25 @@ impl<'a, 'image> Modules<'a, 'image> {
     }
     /// Inspect one original module and its checked address/extent.
     pub fn module(&self, index: usize) -> Result<ModuleInfo<'image>> {
+        // A shared module's staging bytes are its first program's.
+        let first = owner(&self.directory, index)?;
         let mut offset = 0;
-        for (i, source) in self.directory.programs().enumerate() {
+        for (i, source) in self.directory.iter().enumerate() {
             let source = source.map_err(|_| gpu::Error::Invalid)?;
+            if owner(&self.directory, i)? != i {
+                continue;
+            }
             offset = aligned(offset, 256)?;
-            if i == index {
+            if i == first {
+                let target = self
+                    .directory
+                    .program(index as u32)
+                    .map_err(|_| gpu::Error::Invalid)?;
                 return describe(
-                    source,
+                    target,
                     self.payload,
                     self.code
-                        .get(i)
+                        .get(index)
                         .ok_or(gpu::Error::Bounds)?
                         .virtual_address(),
                     offset,
@@ -244,7 +279,7 @@ impl<'a, 'image> Modules<'a, 'image> {
         Err(gpu::Error::Bounds)
     }
     fn resolve(&self, name: &str) -> Option<u64> {
-        for (i, source) in self.directory.programs().enumerate() {
+        for (i, source) in self.directory.iter().enumerate() {
             let source = source.ok()?;
             if source.function_only && source.entry == name.as_bytes() {
                 // Resolve only this admitted callable module. Its exact target
@@ -273,7 +308,7 @@ impl<'a, 'image> Modules<'a, 'image> {
         key: Key,
     ) -> Result<Prepared<'a, 'image, 's>> {
         let l = self.layout;
-        if key.program != self.directory.metadata().key
+        if key.program != self.directory.key()
             || key.bindings == 0
             || storage.value == 0
             || storage.source_bytes.len() < l.staging_bytes
@@ -317,6 +352,9 @@ impl<'a, 'image> Modules<'a, 'image> {
         // All extents/identities are validated before the first private write.
         // Undefined functions resolve only to this Image's retained full modules.
         for i in 0..l.modules {
+            if owner(&self.directory, i)? != i {
+                continue;
+            }
             let info = self.module(i)?;
             let cubin = Cubin::parse(
                 self.payload
@@ -340,6 +378,9 @@ impl<'a, 'image> Modules<'a, 'image> {
         );
         let mut next = 0;
         for i in 0..l.modules {
+            if owner(&self.directory, i)? != i {
+                continue;
+            }
             let info = self.module(i)?;
             let mut offset = 0;
             while offset < info.image_bytes {
