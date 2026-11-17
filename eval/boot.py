@@ -83,6 +83,22 @@ MODES['graph-image'] = dict(
     # catalogue binds): a three-token prompt and one output token.
     flash_request=dict(instance=2, prompt=(1, 2, 3), budget=1))
 
+# The same Image and request path with the prompt the packaged Strata worker
+# answered in `core-flash-strata-o1` (eval/strata/reference-c1.json): 128
+# prompt tokens, consumed one token a round, then the first output token,
+# which the receipt sets beside the reference's.
+def _strata_reference():
+    reference = json.loads((Path(__file__).resolve().parent / 'strata' / 'reference-c1.json').read_text())
+    return reference['input_ids'], reference['output_ids']
+
+
+MODES['graph-image-strata'] = dict(
+    MODES['graph-image'],
+    boundary='Actual graph Image and one Flash request with the Strata reference prompt (core-flash-strata-o1); '
+             'the first output token beside the reference; no performance claim',
+    flash_request=dict(instance=2, prompt=tuple(_strata_reference()[0]), budget=1,
+                       reference=tuple(_strata_reference()[1][:1]), timeout=600))
+
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
 FAILURES = {
@@ -103,6 +119,7 @@ FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
     'ROLE_FLASH_RESIDENCY_ERROR',
     'ROLE_FLASH_CODE_ERROR')
 FAILURES['native-placement'] = FAILURES['native-request']
+FAILURES['graph-image-strata'] = FAILURES['graph-image']
 
 def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None):
     if observe_owner and mode not in ('native-request','native-placement'):
@@ -168,7 +185,9 @@ def flash_request(vm, deadline, spec):
     payload = dict(input_ids=prompt, stream=True,
                    sampling_params=dict(temperature=0, max_new_tokens=spec['budget'], ignore_eos=True, stream_interval=1))
     record = dict(instance=spec['instance'], prompt=prompt, budget=spec['budget'], submitted=False)
-    remaining = max(1.0, min(120.0, deadline-time.monotonic()))
+    if spec.get('reference'):
+        record['reference'] = list(spec['reference'])
+    remaining = max(1.0, min(float(spec.get('timeout', 120.0)), deadline-time.monotonic()))
     connection = http.client.HTTPConnection(vm.host, 8000, timeout=remaining)
     try:
         connection.request('POST', '/generate/%d' % spec['instance'], body=json.dumps(payload).encode(),
@@ -188,6 +207,15 @@ def flash_request(vm, deadline, spec):
         except Exception as error:
             record['read_error'] = repr(error)
         record['body'] = received.decode('latin-1')
+        # The stream's last data frame names every output token so far.
+        for line in record['body'].splitlines():
+            if line.startswith('data: {'):
+                try:
+                    record['output_ids'] = json.loads(line[6:]).get('output_ids', record.get('output_ids'))
+                except ValueError:
+                    pass
+        if 'reference' in record and 'output_ids' in record:
+            record['matches_reference'] = record['output_ids'][:len(record['reference'])] == record['reference']
     except Exception as error:
         record['error'] = repr(error)
     finally:

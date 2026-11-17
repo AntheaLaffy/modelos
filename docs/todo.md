@@ -156,13 +156,18 @@ Steps:
     3. The cache filled from the weight source disk at activation (`Model::expert_parts`).
     4. Then the walk's resident groups.
     5. Then the CPU share of misses (blobs streamed from NVMe under a RAM limit), the PLE gather, and the Strata comparison.
-  - The port, in order:
-    1. CPU device wiring (done, above).
-    2. A plan writer with no PCIe share: resident Experts in groups, every miss on the CPU.
-    3. A RAM cache of Expert blobs filled from the weight source disk by `Move` Ops. A walk that misses waits on the fill, which needs the owner to post disk Ops inside the round's Step.
-    4. The CPU compute through `cpu_layer` (already bit-exact against Strata on one layer: `tests/flash_cpu_layer.rs`) into `ymiss`.
-    5. The PLE gather.
-    6. The comparison with Strata.
+  - The port, in order, and where each stands (11-17, real UTC times):
+    1. CPU device wiring: done (`e84784f2`, 03:38).
+    2. The plan writer: done. Resident Experts in groups, every miss on the CPU, no PCIe share.
+    3. The Expert cache: a RAM cache the GPU reads in place at `cache_base`, filled at activation from the weight source disk (`367f05d4`, 03:49). One 16 GB extent is more than the guest has contiguous, so it is 256-slot chunks (`0638efb3`, 03:54). The Object table went from 341 to 682 records, because the chunks and their page-table pages exhausted it (`92dc4471`, 04:02). `graph-native-route-r32`: 5,888 slots in 23 chunks, filled in 15.4 s. Design item C still wants this cache in VRAM; the guest's RAM holds it for now.
+    4. The CPU share of misses: done (`7456adca`, 04:26). GraphBody hands the weight source disk to the model (`WeightReader`). The walk names its misses, the owner reads their blobs into an 80-slot pool from its own pass (`Runtime::service`), and the walk runs each pair through the production kernels into its `ymiss` row. A hit's row is zeroed. `r35`: all 48 walks fill and compute.
+    5. The PLE gather: done (`ce47ea15`, 04:51). Row numbers hash each token with its two predecessors (Strata's oracle cases pass as unit tests). Each row is one IQ4_NL row of the 28.8 GB table. At adoption the owner reads the original's probe row 12,345, and `r36` decoded it to the oracle's values.
+    6. One token a round: done (`ce47ea15`). A captured window runs exactly its rows, and only a one-token window advances the GDN and KV state in its own graph. Wider windows need the commit graph, which is not ported. `Runtime::round_rows` bounds the owner's prefill quantum.
+    7. **The first finite, plausible token, 05:25 UTC (`4efc30d9`, `graph-native-route-r48`).** A graph body's sector-rounded reads overwrote up to 511 bytes of the neighbouring spans on each side. Layer 3's v projection lost the end of its last row to a payload read that starts 336 bytes into its sector. Its one non-finite output then spread over the head through the Hadamard rotation, and every logit after it was non-finite. The body now saves those bytes before a read and puts them back after it. With the fix, the prompt [1, 2, 3] (`"#$`) returns token 4, `%`.
+       - Found by boots r38 to r47: the first non-finite MoE input is at step 3 (the first QSA layer). A bank scan between steps 2 and 3 named the buffers. A watch of the Program's progress cell between launches showed launch 141 (v projection) leave one non-finite value, which launch 144 (fwht256) spread over the head.
+       - Ruled out, one boot each: extra template rows, unzeroed arena bytes, the QMD rewrite, the skipped zero-grid QMDs, and the weight bytes themselves (checked in the guest against the file and the Image payload).
+    8. The comparison with Strata: `graph-image-strata` (`eval/strata/reference-c1.json`, from `core-flash-strata-o1`) sends Strata's 128-token reference prompt and sets the first output token beside the reference's (279, " the").
+    - Still open in this port: the commit graph (multi-token windows); the decode PLE history past the prompt (a predecessor that was generated reads as missing); the cache in VRAM; Expert reads one part at a time (about 1,000 a round).
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 

@@ -38,8 +38,7 @@ struct Request {
 }
 
 /// Storage for one request's prompt. This is an array's length, not a
-/// policy: the admitted limit is the Image's own `max_tokens`, read at
-/// `reserve`.
+/// policy: the admitted limit is the Image's own context, read at `load`.
 pub const MAX_PROMPT: usize = 4096;
 
 /// Flash's model-owned runtime, retained in the charged argument frame.
@@ -61,7 +60,7 @@ pub struct FlashSlot<'a> {
     device: Option<GpuDevice<'a, 'a>>,
     requests: [Option<Request>; MAX_REQUESTS],
     /// The longest prompt and the request count this slot admits. They come
-    /// from the Image (`max_tokens`, `plan.cap`) at `load`; before a model is
+    /// from the Image (its context, `plan.cap`) at `load`; before a model is
     /// bound they are the storage's own, which is what a device-less slot can
     /// honestly promise.
     longest_prompt: usize,
@@ -537,7 +536,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // less the one the next token needs, and the rows its Plan holds.
         // They are read once, here, so `reserve` needs no model.
         let live = self.model().live();
-        self.longest_prompt = (live.max_tokens as usize).saturating_sub(1).min(MAX_PROMPT);
+        let context = usize::try_from(self.model().image().description().context).unwrap_or(usize::MAX);
+        self.longest_prompt = context.saturating_sub(1).min(MAX_PROMPT);
         self.request_capacity = (live.plan.cap as usize).min(MAX_REQUESTS);
         Ok(())
     }
@@ -596,7 +596,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(())
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        // The limits were read from the Image at `load`: `max_tokens` is the
+        // The limits were read from the Image at `load`: its context is the
         // positions it declares, one of which the next token needs, which is
         // the same rule `Envelope::declared` applies to a native Image.
         // The array is the ceiling however the field was set: a limit larger
@@ -659,7 +659,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if quantum == 0 {
             return Err(Error::Invalid);
         }
-        let limit = self.model().live().max_tokens;
+        // Positions run to the Image's context, not the window's rows.
+        let limit = u32::try_from(self.model().image().description().context).unwrap_or(u32::MAX);
         for work in batch.iter() {
             if work.count == 0 || work.position >= limit || work.count > limit - work.position {
                 return Err(Error::Invalid);

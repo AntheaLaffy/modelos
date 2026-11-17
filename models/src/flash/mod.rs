@@ -164,9 +164,16 @@ impl<'a> Model<'a> {
             head_dim: g.head_dim,
             vocab: description.vocab,
             epsilon_bits: g.eps.to_bits(),
-            sequence: self.live.max_tokens,
-            output: self.live.max_tokens,
-            batch: self.live.max_tokens,
+            // A Request's positions are the Image's context: the QSA K/V pools
+            // hold 8,192 cells a layer (4 MiB of two 256-wide int8 heads). The
+            // Live `max_tokens` is the window's rows (Strata's kVerifyMaxT),
+            // not a sequence: as the sequence it capped a prompt at 7 tokens,
+            // and the server retried the 128-token reference prompt forever
+            // (`graph-native-route-r49`).
+            sequence: u32::try_from(description.context).unwrap_or(u32::MAX),
+            output: u32::try_from(description.context).unwrap_or(u32::MAX),
+            // One Request a round: a round stages exactly one Work.
+            batch: 1,
             rows: self.live.max_tokens,
             kv_slots: self.live.slots.count,
             attention_backend: g.attention_interval,
