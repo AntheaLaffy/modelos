@@ -243,3 +243,5 @@ pub mod prelude;
 /// CPU selection and existing queue Ops over original fenced MoE routing data.
 pub mod cpu_layer;
 pub mod walk;
+/// The window's PLE rows: n-gram row numbers and the IQ4_NL table rows.
+pub mod ple;

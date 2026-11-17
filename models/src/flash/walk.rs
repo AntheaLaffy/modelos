@@ -59,6 +59,18 @@ pub struct Fills {
     /// (`step << 16 | site << 8 | error`), for the owner's waiting line.
     progress: AtomicU32,
     refused: AtomicU32,
+    /// The round's PLE rows: staged (`ple_round`) and decoded into the
+    /// `ple` port (`ple_ready`). Layer 0's walk returns only once they
+    /// match, because its release lets layer 1 read the port.
+    ple_round: AtomicU32,
+    ple_ready: AtomicU32,
+    /// The table probe: 1 when row 12,345 decoded to the original's values,
+    /// 2 when it did not.
+    probe: AtomicU32,
+    /// The first step (+ 1) whose `x` rows the walk found non-finite, and
+    /// the first whose CPU `ymiss` rows were; 0 for none.
+    bad_x: AtomicU32,
+    bad_y: AtomicU32,
 }
 
 /// What the owner's waiting line prints about the walk and the fills.
@@ -74,6 +86,8 @@ pub struct FillState {
     pub cursor: u32,
     pub reads: u64,
     pub site: u32,
+    pub bad_x: u32,
+    pub bad_y: u32,
 }
 
 /// The owner half: reads the requested blobs from the weight source disk into
@@ -88,6 +102,20 @@ pub struct Filler {
     /// The request being served (step + 1), and the next part of it.
     serving: Cell<u32>,
     cursor: Cell<u32>,
+    /// The PLE table's logical offset on the weight source disk (0: none),
+    /// the round's rows, how many are decoded, and where they go.
+    ple_base: Cell<u64>,
+    ple_rows: UnsafeCell<[u32; MAX_ROWS * super::ple::HEADS]>,
+    ple_count: Cell<u32>,
+    ple_cursor: Cell<u32>,
+    ple_out: Cell<*mut f32>,
+    /// One row's bytes in flight, and the probe's decoded row.
+    ple_raw: UnsafeCell<[u8; 128]>,
+    probe_out: UnsafeCell<[f32; super::ple::HEAD_DIM]>,
+    probe_pending: Cell<bool>,
+    /// What the read in flight is for: 1 a round's PLE row, 2 an Expert
+    /// part, 3 the probe.
+    inflight: Cell<u8>,
 }
 
 impl Filler {
@@ -102,6 +130,11 @@ impl Filler {
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
                 refused: AtomicU32::new(0),
+                ple_round: AtomicU32::new(0),
+                ple_ready: AtomicU32::new(0),
+                probe: AtomicU32::new(0),
+                bad_x: AtomicU32::new(0),
+                bad_y: AtomicU32::new(0),
             },
             #[cfg(feature = "kernel")]
             reader: UnsafeCell::new(None),
@@ -109,7 +142,35 @@ impl Filler {
             stride: Cell::new(0),
             serving: Cell::new(0),
             cursor: Cell::new(0),
+            ple_base: Cell::new(0),
+            ple_rows: UnsafeCell::new([0; MAX_ROWS * super::ple::HEADS]),
+            ple_count: Cell::new(0),
+            ple_cursor: Cell::new(0),
+            ple_out: Cell::new(core::ptr::null_mut()),
+            ple_raw: UnsafeCell::new([0; 128]),
+            probe_out: UnsafeCell::new([0.; super::ple::HEAD_DIM]),
+            probe_pending: Cell::new(false),
+            inflight: Cell::new(0),
         }
+    }
+    /// Stage a round's PLE rows (`rows`, token-major, 16 a token) for the
+    /// owner to read and decode into `out`, the `ple` port.
+    pub fn begin_ple(&self, rows: &[u32], out: *mut f32) -> Result<()> {
+        let staged = unsafe { &mut *self.ple_rows.get() };
+        if rows.len() > staged.len() || self.inflight.get() == 1 {
+            return Err(Error::Capacity);
+        }
+        staged[..rows.len()].copy_from_slice(rows);
+        self.ple_out.set(out);
+        self.ple_cursor.set(0);
+        // No table: nothing to read, and the round is ready as staged.
+        self.ple_count.set(if self.ple_base.get() == 0 { 0 } else { rows.len() as u32 });
+        let round = self.fills.ple_round.load(Ordering::Relaxed).wrapping_add(1);
+        if self.ple_count.get() == 0 {
+            self.fills.ple_ready.store(round, Ordering::Release);
+        }
+        self.fills.ple_round.store(round, Ordering::Release);
+        Ok(())
     }
     /// Keep the weight source disk and allocate the pool: `MAX_MISSES` slots
     /// of the largest blob.
@@ -132,6 +193,11 @@ impl Filler {
         *self.pool.get() = Some(pool);
         *self.reader.get() = Some(reader);
         self.stride.set(stride);
+        // The PLE table, and its first read: the original's own probe row.
+        if let Ok(ple) = model.ple_object() {
+            self.ple_base.set(ple.logical);
+            self.probe_pending.set(true);
+        }
         Ok(())
     }
     pub fn ready(&self) -> bool {
@@ -154,6 +220,8 @@ impl Filler {
             cursor: self.cursor.get(),
             reads,
             site,
+            bad_x: f.bad_x.load(Ordering::Relaxed),
+            bad_y: f.bad_y.load(Ordering::Relaxed),
         }
     }
     /// One bounded action per owner pass: finish the read in flight, or post
@@ -174,11 +242,52 @@ impl Filler {
         };
         let fills = &self.fills;
         let result = (|| {
+            use super::ple;
             if reader.busy() {
                 if !unsafe { reader.poll() }? {
                     return Ok(());
                 }
-                self.cursor.set(self.cursor.get() + 1);
+                let raw = unsafe { &*self.ple_raw.get() };
+                match self.inflight.replace(0) {
+                    1 => {
+                        let at = self.ple_cursor.get() as usize;
+                        let out = unsafe {
+                            core::slice::from_raw_parts_mut(self.ple_out.get().add(at * ple::HEAD_DIM), ple::HEAD_DIM)
+                        };
+                        ple::dequant(raw, out);
+                        self.ple_cursor.set(at as u32 + 1);
+                    }
+                    3 => {
+                        let out = unsafe { &mut *self.probe_out.get() };
+                        ple::dequant(raw, out);
+                        let matches = out[..8] == ple::PROBE_HEAD[..] && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
+                        fills.probe.store(if matches { 1 } else { 2 }, Ordering::Relaxed);
+                        self.probe_pending.set(false);
+                        super::runtime::note(b"ROLE_FLASH_PLE_PROBE row=", &[(b"", u64::from(ple::PROBE_ROW)),
+                            (b" match=", u64::from(matches)), (b" first_bits=", u64::from(out[0].to_bits())),
+                            (b" last_bits=", u64::from(out[ple::HEAD_DIM - 1].to_bits()))]);
+                    }
+                    _ => self.cursor.set(self.cursor.get() + 1),
+                }
+            }
+            // The PLE rows first: layer 0's walk waits on them.
+            let table = self.ple_base.get();
+            let raw = unsafe { (*self.ple_raw.get()).as_mut_ptr() };
+            if self.probe_pending.get() {
+                self.inflight.set(3);
+                let offset = table + u64::from(ple::PROBE_ROW) * ple::ROW_BYTES;
+                return unsafe { reader.read(FileRange { offset, bytes: ple::ROW_BYTES }, raw) };
+            }
+            if self.ple_cursor.get() < self.ple_count.get() {
+                let row = unsafe { (*self.ple_rows.get())[self.ple_cursor.get() as usize] };
+                self.inflight.set(1);
+                let offset = table + u64::from(row) * ple::ROW_BYTES;
+                return unsafe { reader.read(FileRange { offset, bytes: ple::ROW_BYTES }, raw) };
+            }
+            let round = fills.ple_round.load(Ordering::Acquire);
+            if self.ple_count.get() != 0 && fills.ple_ready.load(Ordering::Relaxed) != round {
+                fence(Ordering::SeqCst);
+                fills.ple_ready.store(round, Ordering::Release);
             }
             if self.serving.get() == 0 {
                 let requested = fills.requested.load(Ordering::Acquire);
@@ -197,6 +306,7 @@ impl Filler {
                 let parts = model.expert_parts(layer, expert).map_err(|_| Error::Invalid)?;
                 let p = parts[part];
                 let to = unsafe { pool.pointer().add((u64::from(slot) * self.stride.get() + p.destination) as usize) };
+                self.inflight.set(2);
                 return unsafe { reader.read(FileRange { offset: p.logical, bytes: p.bytes }, to) };
             }
             fence(Ordering::SeqCst);
@@ -207,6 +317,7 @@ impl Filler {
         if result.is_err() {
             fills.failed.store(1, Ordering::Release);
             fills.filled.store(fills.requested.load(Ordering::Acquire), Ordering::Release);
+            fills.ple_ready.store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
         }
         result
     }
@@ -453,6 +564,17 @@ impl Walk {
             return Err(Error::Capacity);
         }
         let n = n as usize;
+        // Where non-finite values first appear: this layer's MoE input.
+        let fills = unsafe { &*self.fills };
+        if step == 0 {
+            fills.bad_x.store(0, Ordering::Relaxed);
+            fills.bad_y.store(0, Ordering::Relaxed);
+        }
+        if fills.bad_x.load(Ordering::Relaxed) == 0
+            && (0..tokens * self.width).any(|i| !unsafe { self.x.add(i).read_volatile() }.is_finite())
+        {
+            fills.bad_x.store(step + 1, Ordering::Relaxed);
+        }
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let (mut groups, mut entries) = (0usize, 0usize);
         let mut misses = [0u32; MAX_MISSES];
@@ -508,6 +630,23 @@ impl Walk {
             for (slot, &expert) in misses[..missed].iter().enumerate() {
                 self.mark(step, 4, slot);
                 self.compute(step, slot, expert as i32, tokens, n)?;
+            }
+            if fills.bad_y.load(Ordering::Relaxed) == 0
+                && (0..n * self.width).any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())
+            {
+                fills.bad_y.store(step + 1, Ordering::Relaxed);
+            }
+        }
+        // Layer 0's release lets layer 1 copy the `ple` port: its rows first.
+        if step == 0 {
+            self.mark(step, 6, 0);
+            let fills = unsafe { &*self.fills };
+            let want = fills.ple_round.load(Ordering::Acquire);
+            while fills.ple_ready.load(Ordering::Acquire) != want {
+                core::hint::spin_loop();
+            }
+            if fills.failed.load(Ordering::Acquire) != 0 {
+                return Err(Error::Engine);
             }
         }
         self.mark(step, 5, missed);

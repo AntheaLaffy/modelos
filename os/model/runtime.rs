@@ -151,6 +151,12 @@ pub trait Runtime<'a> {
     fn release(&mut self, work: Work) -> Result<()>;
     /// Bound current Work to actual input phase, causal prefix and quantum.
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()>;
+    /// The most prompt tokens one round of this model consumes. The owner's
+    /// prefill quantum, which is how far a prefill round advances a
+    /// Request, stays within it.
+    fn round_rows(&self) -> u32 {
+        u32::MAX
+    }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
     /// Prepare this round's complete original Programs for immutable
@@ -261,6 +267,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
         self.port.normalize(b, q)
+    }
+    pub(crate) fn round_rows(&self) -> u32 {
+        self.port.round_rows()
     }
     pub(crate) fn mixed(&self) -> bool {
         self.port.mixed()

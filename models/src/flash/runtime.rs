@@ -140,7 +140,7 @@ pub fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
 
 /// One line to the serial log at once. A round's preparation, its refusal
 /// and its fence are rare events, not per-token output.
-fn note(label: &[u8], values: &[(&[u8], u64)]) {
+pub(super) fn note(label: &[u8], values: &[(&[u8], u64)]) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {
         use modelos_core::log::{put, put_hex, ring};
@@ -310,6 +310,37 @@ impl<'a> FlashSlot<'a> {
         }
         // A missed Expert the walk does not compute contributes nothing.
         unsafe { core::ptr::write_bytes(self.port(roles.ymiss.va, roles.ymiss.bytes)?, 0, roles.ymiss.bytes as usize) };
+        // The window's PLE rows, each token with its two predecessors, for
+        // the owner to read into the `ple` port before layer 0's walk returns
+        // (Strata `Verifier::stage_batch`: `ngram_rows`, then `gather_batch`).
+        // A predecessor outside the prompt and this window reads as missing.
+        if let Some(filler) = self.filler {
+            use super::{ple, walk::MAX_ROWS};
+            let position = u64::from(work.position);
+            let token_at = |q: i64| -> i32 {
+                if q < 0 {
+                    -1
+                } else if (q as usize) < request.count {
+                    request.prompt[q as usize] as i32
+                } else if q as u64 >= position && (q as u64) < position + rows {
+                    work.token as i32
+                } else {
+                    -1
+                }
+            };
+            let bytes = rows * (ple::HEADS * ple::HEAD_DIM * 4) as u64;
+            if rows as usize > MAX_ROWS || roles.ple.bytes < bytes {
+                return Err(Error::Invalid);
+            }
+            let mut staged = [0u32; MAX_ROWS * ple::HEADS];
+            for t in 0..rows as usize {
+                let at = (position + t as u64) as i64;
+                let mut out = [0u32; ple::HEADS];
+                ple::rows(token_at(at), [token_at(at - 2), token_at(at - 1)], &mut out);
+                staged[t * ple::HEADS..(t + 1) * ple::HEADS].copy_from_slice(&out);
+            }
+            filler.begin_ple(&staged[..rows as usize * ple::HEADS], self.port(roles.ple.va, bytes)?.cast())?;
+        }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
@@ -620,6 +651,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Qwen's rounds read it), inside the Live port's own token count. One
     /// round runs one `window` template over its rows, so each Work is cut
     /// to the quantum and to the largest window, and the batch must fit it.
+    /// One token a round until the commit graph is ported (see ).
+    fn round_rows(&self) -> u32 {
+        1
+    }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         if quantum == 0 {
             return Err(Error::Invalid);
@@ -630,7 +665,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 return Err(Error::Invalid);
             }
         }
-        let window = self.largest_window()?;
+        // A captured window runs exactly its rows (Strata keys a graph by T
+        // and never runs one with fewer tokens), and only a one-token window
+        // advances the GDN and KV state inside its own graph (CUDA's default
+        // `one_token_self_commit`). A wider window needs the commit graph
+        // after it, which is not ported yet: until it is, a round is one
+        // token, so a prompt is consumed token by token
+        // (`graph-native-route-r38`: 3 tokens in the 6-row template left
+        // rows 3 to 5 at position 0, and every row's logits went non-finite
+        // from layer 3, the first QSA layer).
+        let window = self.largest_window()?.min(1);
         let mut total = 0u32;
         for work in batch.iter() {
             total = total
@@ -772,7 +816,29 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let cells = self.port(self.output_address, rows * 4)?.cast::<i32>();
             let token = unsafe { cells.add(rows as usize - 1).read_volatile() };
             let vocab = self.model().image().description().vocab;
-            note(b"ROLE_FLASH_ROUND token=", &[(b"", token as u64), (b" rows=", rows), (b" serial=", self.serial)]);
+            // Every row's pick, and which rows' logits the head found
+            // non-finite (the Verifier's `nf` blocks, 16 a row).
+            let live = &self.model().live().roles;
+            let blocks = live.nf.bytes / 4 / (live.tok.bytes / 4).max(1);
+            let nf = self.port(live.nf.va, live.nf.bytes)?.cast::<u32>();
+            let mut nonfinite = 0u64;
+            let mut picks = 0u64;
+            for t in 0..rows.min(4) {
+                let pick = unsafe { cells.add(t as usize).read_volatile() } as u32;
+                picks |= u64::from(pick & 0xffff) << (16 * t);
+            }
+            for t in 0..rows.min(64) {
+                if (0..blocks).any(|b| unsafe { nf.add((t * blocks + b) as usize).read_volatile() } != 0) {
+                    nonfinite |= 1 << t;
+                }
+            }
+            note(b"ROLE_FLASH_ROUND token=", &[(b"", token as u64), (b" rows=", rows), (b" serial=", self.serial),
+                (b" picks=", picks), (b" nonfinite=", nonfinite), (b" blocks=", blocks)]);
+            if let Some(filler) = self.filler {
+                let f = filler.state();
+                note(b"ROLE_FLASH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
+                    (b" reads=", f.reads), (b" refused=", u64::from(f.refused))]);
+            }
             if token < 0 || token as u64 >= u64::from(vocab) {
                 return Err(Error::Invalid);
             }

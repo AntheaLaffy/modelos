@@ -45,7 +45,11 @@ impl Engine for ModelGpu<'_> {
     fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
         // per Request; divide the remaining rows among the prompt Requests.
-        let rows = self.bounds.map(|b| b.prefill_quantum).unwrap_or(0);
+        // The runtime's own bound on a round's prompt rows comes first: a
+        // round advances a Request by the quantum, so it must be what the
+        // round consumes.
+        let rows = self.bounds.map(|b| b.prefill_quantum).unwrap_or(0)
+            .min(self.native.as_ref().map_or(u32::MAX, |n| n.round_rows()));
         let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
         let decodes = work.len() as u32 - prompts;
         let available = rows.checked_sub(decodes).ok_or(Error::Invalid)?;
