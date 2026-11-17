@@ -78,7 +78,10 @@ MODES['graph-image'] = dict(
         # into the native path the arenas are mapped in place, then the same
         # Code, Resources and Acceptance bind the Flash Instance.
         'ROLE_FLASH_RESIDENCY mapped',
-        'ROLE_FLASH_ACCEPTANCE bound'))
+        'ROLE_FLASH_ACCEPTANCE bound'),
+    # After the walk, one request to the Flash Instance (the second the
+    # catalogue binds): a three-token prompt and one output token.
+    flash_request=dict(instance=2, prompt=(1, 2, 3), budget=1))
 
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
@@ -139,6 +142,7 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
         request=dict(method='GET',path='/modelos_stats'),
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
     if mode.get('native_placement'):result['native_placement']=True
+    if mode.get('flash_request'):result['flash_request']=dict(mode['flash_request'])
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
         result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()), requests, request_file)
@@ -152,6 +156,32 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
                 boundary='Read-only debugger observation of original head/cast operands after original model retirement; no timing, reference gate or replacement sampler')
     result['observe_owner'] = observe_owner
     return result
+
+
+def flash_request(vm, deadline, spec):
+    """One Flash request in the binary `/generate` body (`os/server/body.rs`):
+    magic, version 9, payload bytes, one Request (id, prompt length, budget,
+    prompt). Its HTTP status and the first bytes of the stream are evidence
+    only; the guest log says what the round did."""
+    import http.client
+    import struct
+    prompt = list(spec['prompt'])
+    words = [0x31534f4d, 9, 4*(3+len(prompt)), 1, 1, len(prompt), spec['budget'], *prompt]
+    record = dict(instance=spec['instance'], prompt=prompt, budget=spec['budget'], submitted=False)
+    remaining = max(1.0, min(120.0, deadline-time.monotonic()))
+    connection = http.client.HTTPConnection(vm.host, 8000, timeout=remaining)
+    try:
+        connection.request('POST', '/generate/%d' % spec['instance'], body=struct.pack('<%dI' % len(words), *words),
+                           headers={'Content-Type': 'application/octet-stream', 'Connection': 'close'})
+        record['submitted'] = True
+        response = connection.getresponse()
+        record['status'] = response.status
+        record['body'] = response.read(4096).decode('latin-1')
+    except Exception as error:
+        record['error'] = repr(error)
+    finally:
+        connection.close()
+    return record
 
 
 def run(job, config, result, vm):
@@ -211,6 +241,10 @@ def run(job, config, result, vm):
             if target_ready:result['native_request_target']=target
         if observed is not None and all(marker in log for marker in config['requires']) and target_ready:break
         time.sleep(.05)
+    if config.get('flash_request') and all(marker in log for marker in config['requires']):
+        result['flash_request'] = flash_request(vm, deadline, config['flash_request'])
+        # Give the round's own lines time to reach the serial log.
+        time.sleep(3)
     if config.get('native_request'):
         if not all(marker in log for marker in config['requires']):
             result['registers']=vm.qmp('human-monitor-command',{'command-line':'info registers'})
