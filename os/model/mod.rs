@@ -8,6 +8,6 @@ pub mod activation;
 /// The architecture adapter presented by an Image's typed factory.
 pub use activation::{BindFailure, Cache, CachePart, ExecutionLayout, Factory, Model, StateLayout};
 #[cfg(feature = "kernel")]
-pub use crate::image::activation::graph_body::WeightReader;
+pub use crate::image::activation::body::WeightReader;
 /// Retained runtime borrowing and exact Step/round publication.
 pub use runtime::{Binding, CheckpointLayout, DrainedStep, ProgramInfo, Round, RoundSchema, Runtime, StateCopy};

@@ -225,8 +225,8 @@ pub trait Model<'a> {
     #[cfg(feature = "kernel")]
     fn adopt_weights(
         &self,
-        reader: crate::image::activation::graph_body::WeightReader,
-    ) -> Option<crate::image::activation::graph_body::WeightReader> {
+        reader: crate::image::activation::body::WeightReader,
+    ) -> Option<crate::image::activation::body::WeightReader> {
         Some(reader)
     }
     /// Transfer the same compiler/Channel into the OS runtime interface.

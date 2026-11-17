@@ -560,8 +560,6 @@ impl Activation {
 /// Original logical parts loaded through this SAME retained reader and Step.
 pub mod body;
 
-/// A graph Image's own banks, through that SAME reader and Step.
-pub mod graph_body;
 /// RAM-tier parts mapped for the GPU in place.
 pub mod residency;
 

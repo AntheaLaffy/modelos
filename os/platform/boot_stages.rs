@@ -145,10 +145,10 @@ pub struct Owner {
     native_body_done: bool,
     /// A graph Image's own banks, read through the same reader and Step.
     flash_body: Option<core::result::Result<
-        crate::image::activation::graph_body::GraphBody,
+        crate::image::activation::body::GraphBody,
         (
             crate::engine::objects::Error,
-            crate::image::activation::graph_body::GraphBody,
+            crate::image::activation::body::GraphBody,
         ),
     >>,
     flash_body_done: bool,
@@ -660,7 +660,7 @@ impl Owner {
                                     envelope::role_hex(parts.instance);
                                     puts(c"; banks_pending\n");
                                     self.flash_body = Some(
-                                        crate::image::activation::graph_body::GraphBody::new(
+                                        crate::image::activation::body::GraphBody::new(
                                             parts,
                                             envelope::role_now_ns(),
                                         ),
