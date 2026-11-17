@@ -271,8 +271,9 @@ ELF parameter layouts and explicit constexpr/scalar facts on the host.
 the Image contains them; existing decode operation IDs stay unchanged. The
 prefill norm is a separate original variant with three-dimensional Z and four
 rows per block. Dense Q/K/V inputs and live variable-length tables must come
-from the same model owner. These leaves do not yet replace single-token
-prompt waves or add entries/templates to the sole published Image.
+from the same model owner. These leaves do not themselves replace single-token
+prompt waves. The Image extension producer packages their original entries
+and address-free templates through the existing common directory.
 
 `prefill_qkv::Materialization` binds the installed original strided BF16 Q/K/V
 helper with fresh Mapping views and runtime token/head strides. Its three
@@ -286,5 +287,14 @@ observer decodes explicit quantizer/model/output roles and original SASS, then
 removes captured addresses, unused workspace and suffix padding. Each template
 retains the original two hardware descriptors and lane layout tables. The
 common entry binder publishes each invocation's CB0 base at 0x110 for original
-grid-constant TMA readers. This is host ABI/encoding work; the templates are not
-yet published as Image programs or used by the serving recipe.
+grid-constant TMA readers. Image template kind 3 selects this exact shape through
+the same projection recipe. Complete parallel prompt integration and native
+GPU qualification remain separate work.
+
+`models.qwen3_5.upgrade` extends the sole existing Image under both canonical
+writer leases. A bounded reverse move opens private-metadata space before the
+rotary/code tail, preserving all coalesced tensor aliases and Program IDs.
+Small metadata/source-path receipts and the preview reader permit full original
+CUBIN relocation before publication. The valid header is written last, with
+read-after-write byte differences recorded as numbers. No second Image or
+program-bank output is created.

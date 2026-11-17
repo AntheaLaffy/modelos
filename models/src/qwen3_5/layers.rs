@@ -31,9 +31,15 @@ pub fn fp8(model:&Model<'_>,s:&Scratch<'_>,w:&Fp8<'_>,input:MappedRange<'_>,outp
     if rows==1 {
         let (program,g)=table.fp8_vector(columns,inner)?;emit(program,&g.build(s.get(B::QuantFp8)?,w.weight.range(),w.alpha.range(),output)?,sink)
     }else {
-        let (program,Template::Fp8(t))=model.matrix(false,rows,columns,inner)? else {return Err(Error::Invalid);};
-        let call=t.bind(fp8_matrix::Operands{input:s.get(B::QuantFp8)?,weight:w.weight.range(),output,input_scale:w.input_scale.range(),weight_scale:w.weight_scale.range(),workspace:s.get(B::Fp8Workspace)?,zeros:s.get(B::Zeros)?})?;
-        sink(Command::Copy{source:call.reset.source,destination:call.reset.destination,bytes:call.reset.bytes})?;emit(program,&call.invocation,sink)
+        let(program,t)=model.matrix(false,rows,columns,inner)?;
+        match t {
+            Template::Fp8(t)=>{
+                let call=t.bind(fp8_matrix::Operands{input:s.get(B::QuantFp8)?,weight:w.weight.range(),output,input_scale:w.input_scale.range(),weight_scale:w.weight_scale.range(),workspace:s.get(B::Fp8Workspace)?,zeros:s.get(B::Zeros)?})?;
+                sink(Command::Copy{source:call.reset.source,destination:call.reset.destination,bytes:call.reset.bytes})?;emit(program,&call.invocation,sink)
+            },
+            Template::Nvjet(t)=>emit(program,&t.build([s.get(B::QuantFp8)?,w.weight.range(),output,w.weight_scale.range(),w.input_scale.range()])?,sink),
+            Template::Fp4(_)=>Err(Error::Invalid),
+        }
     }
 }
 fn fp4_multiply(model:&Model<'_>,s:&Scratch<'_>,w:&Nvfp4<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {

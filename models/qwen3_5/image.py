@@ -35,16 +35,17 @@ def tensor_layout(source,start,rotary):
 
 def template_inputs(path,kind):
     raw=Path(path).read_bytes();report=json.loads(Path(path).with_suffix('.json').read_text())
-    magic=b'MOSFP4B1' if kind==1 else b'MOSF8B01'
+    magic={1:b'MOSFP4B1',2:b'MOSF8B01',3:b'MOSNVJB1'}[kind]
     if raw[:8]!=magic:raise ValueError('Original template bank kind differs')
     count=struct.unpack_from('<I',raw,8)[0];at=12;result=[]
     if count!=len(report['cases']):raise ValueError('Original template report count differs')
     for case in report['cases']:
         n=struct.unpack_from('<I',raw,at)[0];at+=4;frame=raw[at:at+n];at+=n
-        if len(frame)!=n or struct.unpack_from('<I',frame,28)[0]!=n:raise ValueError('Truncated original shape template')
+        if len(frame)!=n or struct.unpack_from('<I',frame,12 if kind==3 else 28)[0]!=n:raise ValueError('Truncated original shape template')
         if kind==1:
             at+=6*16;size=struct.unpack_from('<I',raw,at)[0];at+=4+size
-        else:at+=28+8*16+28+56+736
+        elif kind==2:at+=28+8*16+28+56+736
+        else:at+=5*16+640
         result.append(dict(kind=kind,frame=frame,module=case['module'],entry=case['name'] if kind==1 else case['entry']))
     if at!=len(raw):raise ValueError('Trailing/truncated source template bank')
     return result
@@ -105,7 +106,7 @@ def metadata(source,extents,views,config,slots,templates,program_lookup):
             unique.append(dict(row,program=program))
     frames_at=templates_at+len(unique)*TEMPLATE.size;frames=bytearray();tpl=[]
     for row in unique:
-        frame=row['frame'];shape=struct.unpack_from('<3I',frame,32)
+        frame=row['frame'];shape=struct.unpack_from('<3I',frame,16 if row['kind']==3 else 32)
         tpl.append(TEMPLATE.pack(row['kind'],row['program'],*shape,frames_at+len(frames),len(frame)));frames+=frame
     vrows=[]
     for ordinal,t in enumerate(views):
@@ -204,10 +205,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--tensors',type=Path,required=True);p.add_argument('--inventory',type=Path,required=True)
     p.add_argument('--modules',type=Path,required=True);p.add_argument('--checkpoint',type=Path,required=True);p.add_argument('--catalog',type=Path,required=True)
     p.add_argument('--functions',type=Path,required=True,help='Existing original libcuda callable modules and their receipt')
-    p.add_argument('--fp4-bank',type=Path,action='append',default=[]);p.add_argument('--fp8-bank',type=Path,action='append',default=[])
+    p.add_argument('--fp4-bank',type=Path,action='append',default=[]);p.add_argument('--fp8-bank',type=Path,action='append',default=[]);p.add_argument('--nvjet-bank',type=Path,action='append',default=[])
     p.add_argument('--output',type=Path,required=True);p.add_argument('--plan',type=Path,help='Write a small plan without publishing the Image');a=p.parse_args()
     with build_locks(paths['build'],exclusive=a.plan is None):
-        prepared=plan(a.tensors,a.inventory,a.modules,a.checkpoint,a.catalog,[(v,1) for v in a.fp4_bank]+[(v,2) for v in a.fp8_bank],a.functions)
+        prepared=plan(a.tensors,a.inventory,a.modules,a.checkpoint,a.catalog,[(v,1) for v in a.fp4_bank]+[(v,2) for v in a.fp8_bank]+[(v,3) for v in a.nvjet_bank],a.functions)
         if a.plan:
             header,directory,publication=native_descriptor.publication(prepared[0],native_image.transport_header(prepared[0]))
             manifest=dict(prepared[0],publication=publication)

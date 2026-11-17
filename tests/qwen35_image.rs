@@ -2,21 +2,36 @@
 //! Host inspection of the common Image and its model-owned opaque metadata.
 use modelos_core::{image::{NativeHeader,ProgramPayload,Programs,modules::upload::{Layout,owner}},gpu::Cubin};
 use modelos_models::qwen3_5::image::{Schema,Layer};
-use std::{fs::File,io::{Read,Seek,SeekFrom}};
+use std::{fs::File,io::{Read,Seek,SeekFrom},path::PathBuf};
 fn model<T>(result:modelos_core::gpu::Result<T>)->Result<T,Box<dyn std::error::Error>> {
     result.map_err(|e|format!("qwen3_5 Image schema: {e:?}").into())
 }
 fn main()->Result<(),Box<dyn std::error::Error>> {
-    let path=std::env::args_os().nth(1).ok_or("native hybrid Image path")?;let mut stream=File::open(path)?;
-    let bytes=stream.metadata()?.len();let mut page=[0;4096];stream.read_exact(&mut page)?;let h=NativeHeader::parse(&page,bytes)?;
-    let span=h.directory();let mut directory=vec![0;span.bytes as usize];stream.seek(SeekFrom::Start(span.offset))?;stream.read_exact(&mut directory)?;
+    let mut args=std::env::args_os().skip(1);let path=args.next().ok_or("native hybrid Image path or --preview METADATA")?;
+    let (bytes,page,directory,data,code)=if path=="--preview" {
+        let root=PathBuf::from(args.next().ok_or("preview metadata directory")?);let page=std::fs::read(root.join("header.bin"))?;
+        let bytes=u64::from_le_bytes(page[16..24].try_into()?);let h=NativeHeader::parse(&page,bytes)?;let mut code=vec![0;h.programs().bytes as usize];
+        for row in std::fs::read_to_string(root.join("programs.tsv"))?.lines(){
+            let columns:Vec<_>=row.split('\t').collect();if columns.len()!=3{return Err("invalid source Program TSV".into());}
+            let at:usize=columns[0].parse()?;let size:usize=columns[1].parse()?;let raw=std::fs::read(columns[2])?;
+            if raw.len()!=size{return Err("original source Program size changed".into());}code.get_mut(at..at.checked_add(size).ok_or("Program range overflow")?).ok_or("Program outside source bank")?.copy_from_slice(&raw);
+        }
+        (bytes,page,std::fs::read(root.join("directory.bin"))?,std::fs::read(root.join("schema.bin"))?,code)
+    }else{
+        let mut stream=File::open(path)?;let bytes=stream.metadata()?.len();let mut page=vec![0;4096];stream.read_exact(&mut page)?;let h=NativeHeader::parse(&page,bytes)?;
+        let span=h.directory();let mut directory=vec![0;span.bytes as usize];stream.seek(SeekFrom::Start(span.offset))?;stream.read_exact(&mut directory)?;
+        let d=h.bind(&directory)?;let meta=d.tensor_named(b"modelos.qwen3_5")?;let mut data=vec![0;meta.bytes as usize];stream.seek(SeekFrom::Start(meta.offset))?;stream.read_exact(&mut data)?;
+        let source=h.programs();let mut code=vec![0;source.bytes as usize];stream.seek(SeekFrom::Start(source.offset))?;stream.read_exact(&mut code)?;
+        (bytes,page,directory,data,code)
+    };
+    let h=NativeHeader::parse(&page,bytes)?;
     let d=h.bind(&directory)?;let meta=d.tensor_named(b"modelos.qwen3_5")?;
-    let mut data=vec![0;meta.bytes as usize];stream.seek(SeekFrom::Start(meta.offset))?;stream.read_exact(&mut data)?;
+    if data.len() as u64!=meta.bytes{return Err("private schema size differs".into());}
     let inline=d.tensor_inline_named(b"modelos.qwen3_5")?;
     let mismatches=inline.map_or(0,|bytes|bytes.iter().zip(&data).filter(|(a,b)|a!=b).count());
     let schema=model(Schema::parse(inline.unwrap_or(&data),d))?;model(modelos_models::qwen3_5::binding::validate(&schema))?;let mut linear=0;let mut full=0;
     for i in 0..model(schema.layers())? {match model(schema.layer(i))? {Layer::GatedDelta=>linear+=1,Layer::Attention=>full+=1}}
-    let source=h.programs();let mut code=vec![0;source.bytes as usize];stream.seek(SeekFrom::Start(source.offset))?;stream.read_exact(&mut code)?;
+    let source=h.programs();
     let payload=ProgramPayload::new(source,&code)?;payload.validate(&d)?;let programs=Programs::Native(d);let layout=model(Layout::for_image(&programs,payload))?;
     let mut functions=Vec::new();
     for i in 0..programs.count() {

@@ -11,7 +11,7 @@ fn input()->(Vec<u8>,Vec<u8>,Vec<u8>,Vec<u8>) {
 #[ignore="set MODELOS_HYBRID_PREVIEW and MODELOS_QWEN35_SPECIALIZATIONS"]
 fn original_program_facts_construct_the_existing_leaf_specializations() {
     let (p,d,s,b)=input();let bytes=u64::from_le_bytes(p[16..24].try_into().unwrap());let h=NativeHeader::parse(&p,bytes).unwrap();
-    let directory=h.bind(&d).unwrap();let schema=Schema::parse(&s,directory).unwrap();let t=Table::parse(&b,directory).unwrap();assert_eq!(t.count(),32);
+    let directory=h.bind(&d).unwrap();let schema=Schema::parse(&s,directory).unwrap();let t=Table::parse(&b,directory).unwrap();assert_eq!(t.count() as usize,directory.programs().filter(|p|!p.as_ref().unwrap().function_only).count());assert!(t.count()>=32);
     let (programs,g)=t.gdn(&schema).unwrap();assert_eq!(programs,[12,13,14]);
     let actual=[g.key_heads,g.value_heads,g.key_dim,g.value_dim,g.conv_width,g.state_slots,g.conv_tile,g.recurrent_value_tile,
         g.conv_threads,g.recurrent_threads,g.norm_threads,g.recurrent_shared,g.scale_bits,g.epsilon_bits];
@@ -28,7 +28,7 @@ fn original_program_facts_construct_the_existing_leaf_specializations() {
     let (_,sigmoid)=t.sigmoid_gate().unwrap();assert_eq!((sigmoid.hidden,sigmoid.head_dim,sigmoid.tile),(6144,6144,1024));
     // Policy and sampling remain explicit identities, neither silently dropped.
     assert_eq!(t.unique(Op::ReferenceCacheTrack).unwrap().program,23);assert_eq!(t.unique(Op::ArgMax).unwrap().program,31);
-    println!("original_program_records=32 bank_bytes={} source_gdn_fields=14 differences=0; leaf factories only, no GPU",b.len());
+    println!("original_program_records={} bank_bytes={} source_gdn_fields=14 differences=0; leaf factories only, no GPU",t.count(),b.len());
 }
 #[test]
 #[ignore="set MODELOS_HYBRID_PREVIEW and MODELOS_QWEN35_SPECIALIZATIONS"]

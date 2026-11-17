@@ -62,7 +62,7 @@ fn bind_all() {
         }}
         for (n,k) in [(16384,5120),(5120,6144),(14336,5120)] {assert!(matches!(model.matrix(false,16,n,k).unwrap().1,Template::Fp8(_)));}
         assert!(model.matrix(true,2,34816,5120).is_err());assert!(model.matrix(false,1,16384,5120).is_err());
-        println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates=9; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU");
+        println!("weights_va={weight_va:#x} rotary_va={rotary_va:#x} layers=64 original_templates={}; actual Mapping geometry, EMULATED MMU fences, no data upload/GPU",model.schema().templates().unwrap());
         drop(model);owner.retire(weights);owner.retire(rotary);
     }
 }
@@ -80,13 +80,32 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
     // alone supplies model metadata, and MMU mappings supply GPU tensor views.
     let page=std::fs::read(p.join("header.bin")).unwrap();let bytes=u64::from_le_bytes(page[16..24].try_into().unwrap());let h=NativeHeader::parse(&page,bytes).unwrap();
     let raw=std::fs::read(p.join("directory.bin")).unwrap();let directory=h.bind(&raw).unwrap();
-    let inline=directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();assert_eq!(inline.len(),252896);
+    let inline=directory.tensor_inline_named(b"modelos.qwen3_5").unwrap().unwrap();assert_eq!(inline.len() as u64,directory.tensor_named(b"modelos.qwen3_5").unwrap().bytes);
     let mut owner=support::Owner::new();let weights=owner.map(0x100000000,h.weights().bytes);let rotary=owner.map(0x1000000000,h.rotary().bytes);
     let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];
     let model=Model::bind_inline(NativeBinding::new(directory,&parts).unwrap()).unwrap();
-    assert_eq!((model.facts().layers,model.schema().count().unwrap(),model.compiled().unwrap().count()),(64,2186,32));
+    let kernels=directory.programs().filter(|p|!p.as_ref().unwrap().function_only).count() as u32;
+    assert_eq!((model.facts().layers,model.schema().count().unwrap(),model.compiled().unwrap().count()),(64,2186,kernels));
     assert_eq!(model.embedding().unwrap().range().mapping().object(),weights.object());
     assert_eq!(model.head().unwrap().weight.view().shape[..2],[248320,2560]);
-    println!("inline_schema_bytes={} model_layers=64 original_program_facts=32; actual Mapping/EMULATED fences, no CPU weight alias/GPU upload",inline.len());
+    println!("inline_schema_bytes={} model_layers=64 original_program_facts={kernels}; actual Mapping/EMULATED fences, no CPU weight alias/GPU upload",inline.len());
+    drop(model);owner.retire(weights);owner.retire(rotary);
+}
+
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW to the original prefill extension preview"]
+fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model(){
+    let(page,raw,_)=input();let h=NativeHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();
+    let mut owner=support::Owner::new();let weights=owner.map(0x100000000,h.weights().bytes);let rotary=owner.map(0x1000000000,h.rotary().bytes);
+    let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];let model=Model::bind_inline(NativeBinding::new(d,&parts).unwrap()).unwrap();
+    let schema=model.schema();let table=model.compiled().unwrap();let(programs,p)=table.prefill(schema).unwrap();let(qkv,q)=table.prefill_qkv(schema).unwrap();
+    assert_eq!((p.key_heads,p.value_heads,p.key_dim,p.value_dim,p.chunk,p.state_slots),(16,48,128,128,64,19));assert_eq!((q.key_heads,q.value_heads,q.dimension,q.token_tile),(16,48,128,16));
+    for id in programs.into_iter().chain([qkv]){assert!(!d.program(id).unwrap().function_only);}
+    for (rows,n,k) in [(128,16384,5120),(128,5120,6144),(2048,16384,5120),(2048,5120,6144),(2048,14336,5120)]{assert!(matches!(model.matrix(false,rows,n,k).unwrap().1,Template::Nvjet(_)));}
+    assert!(matches!(model.matrix(false,128,14336,5120).unwrap().1,Template::Fp8(_)));
+    for rows in [128,2048]{for (n,k)in [(34816,5120),(5120,17408)]{assert!(matches!(model.matrix(true,rows,n,k).unwrap().1,Template::Fp4(_)));}}
+    for layer in 0..64{model.layer(layer).unwrap();}
+    let coalesced=model.tensor(b"model.layers.4.linear_attn.out_proj.weight").unwrap();assert_eq!(coalesced.range().mapping().object(),rotary.object());
+    println!("original_prefill_image views={} programs={} compiled={} templates={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",schema.count().unwrap(),d.metadata().program_count,table.count(),schema.templates().unwrap());
     drop(model);owner.retire(weights);owner.retire(rotary);
 }

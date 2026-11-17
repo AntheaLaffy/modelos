@@ -1041,3 +1041,46 @@ will remain emulated, with no GPU submission or completion claim. The sole
 published Image and serving recipe still contain the previous decode path;
 parallel prompt integration, Image additions and native numerical/performance
 measurements remain pending.
+
+The detached nvjet Sequence case now passes (`qwen35-nvjet-sequence-r1`): five
+original modules/calls encode into 10,112 descriptor bytes, 21 push words and
+one dependent root. All five CB0 self-pointers and inline descriptor addresses
+match their fresh banks. The case takes 0.01 s after 0.01 s compilation. The
+single existing Qwen factory regression also passes in 7.90 s. Uploads, data,
+MMU visibility and final releases remain emulated; neither case executes native
+GPU arithmetic.
+
+The private Image schema now supports nvjet template kind 3, and the shared
+projection recipe can emit that original call without an XMMA workspace reset.
+Exact template selection remains inside the model; no OS architecture branch
+or new owner is introduced. The existing single-token prompt recipe remains.
+
+The new same-file Image extension plans 48 Programs (46 kernels plus two
+original callables), 19 shape templates and 268,700 bytes of inline schema.
+It appends fourteen original kernel entries over thirteen new containers,
+retaining the original Program IDs. Existing primary weight-bank offsets stay
+fixed. The entire 200,548,352-byte rotary/code tail moves forward 16,384 bytes
+inside the same file to provide metadata space. All seventeen rotary-bank
+views move together, including the coalesced 31,457,280-byte layer-4 GDN output
+weight. The private view/extent rows and common tensor directory retain these
+aliases. The planned Image is 20,327,649,280 bytes, replacing the previous
+20,326,068,224-byte layout in the same inode.
+
+Three scoped Python cases cover overlapping reverse movement, coalesced aliases
+and address-free nvjet template extraction; they pass in 0.001 s. The new
+binding case passes in 1.19 s after 0.91 s compilation: all 64 layers, nine GDN
+prefill entries, materialization and ten added matrix shapes bind through the
+same Model/Mapping. It also checks that the coalesced weight still belongs to
+the rotary object. Two compiled-fact cases pass in 0.36 s, preserving original
+entry identities while admitting 46 records / 3,328 bytes. The freestanding
+check passes in 1.34 s. Tests now derive total record/schema sizes from the
+directory while retaining the original geometry and Program-ID assertions.
+
+The full proposed program bank also passes the common native reader and
+relocator before any Image write: 45 original containers, two original
+callables, 68,912,544 charged staging bytes and zero inline/schema byte
+differences. This preview reconstructs code only in CPU memory from retained
+original CUBIN files, with a small source-path table on disk. It creates no
+second Image or program-bank copy. The extension's official dry run succeeds.
+Publication and a single post-publication common-runtime confirmation are
+prepared for detached execution; their results are still pending.

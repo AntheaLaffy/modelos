@@ -180,6 +180,7 @@ impl<'a> Model<'a> {
             let matches=match &t {
                 Template::Fp4(t)=>{let s=t.shape();fp4 && [s.rows,s.columns,s.inner]==[rows,columns,inner]},
                 Template::Fp8(t)=>{let s=t.shape();!fp4 && [s.rows,s.columns,s.inner]==[rows,columns,inner]},
+                Template::Nvjet(t)=>!fp4 && [t.rows,t.columns,t.inner]==[rows,columns,inner],
             };if matches {return Ok((program,t));}
         }Err(Error::Unsupported)
     }
