@@ -10,3 +10,4 @@ pub mod linear;
 pub mod blockscaled;
 pub mod quantization;
 pub mod attention;
+pub mod plan;

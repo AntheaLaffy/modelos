@@ -241,3 +241,27 @@ and ALiBi fields; its unused source ALiBi pointer and host padding are
 omitted from normalized references. This is a typed argument builder, not
 a native plan writer or complete architecture runtime. Its original-bank
 comparisons and larger-row CPU checks are pending.
+
+The original attention bank contains all sixteen adjacent attention/merge
+pairs (14,988 bytes). Their source capacities are 103,708 KV tokens plus
+the source pool's guard page and an 8,192-token context. Each attention
+object has 349 selected bytes and 35 omitted bytes (11 padding, 24 disabled
+pointer bytes). All sixteen source ALiBi pointers are disabled by the
+actual compiled variant and absent from runtime packets.
+
+Four scoped CPU cases pass in 0.08 s after 0.25 s incremental compilation.
+All 7,104 normalized attention/merge parameter bytes and launch dimensions
+match. The other cases cover the source fast-divisor consumer at integer
+edges, relocated sixteen-row bounds, and direct output with optional plan
+arrays. The first test compile needed an explicit fixture index type;
+that failure is retained, and the production builder was unchanged.
+Conservative source spans and these CPU cases do not inspect GPU plan
+contents or qualify native inference.
+
+`qwen3_5::plan` now stages request, query/KV indptr, tile, split-output and
+merge tables from the model's retained sequences. Both direct and split-KV
+paths use the original kernel indexing. The owner supplies coherent mapped
+CPU aliases and retains each KV reservation; the planner allocates nothing
+and makes no scheduling or placement decision. All sequence and destination
+bounds are checked before any table changes. Its semantic CPU cases are
+pending.

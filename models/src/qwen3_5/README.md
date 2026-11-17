@@ -90,3 +90,11 @@ the conservative fixture spans do not inspect GPU plan contents. Set
 `MODELOS_ATTENTION_BINDINGS` to that bank for the original-packet cases in
 `qwen35_attention`. Geometry relocation and larger-row bounds are CPU checks;
 the owner still needs a complete native plan writer and inference validation.
+
+`plan::Configuration::stage` fills the attention tables from sequences whose
+pages are held by the model's Memory reservations. The caller supplies CPU
+aliases of its mapped table buffers. The returned row/index/block/partial
+counts feed the same typed attention and merge builders. Direct attention
+uses one KV tile; split attention uses the selected chunk size and a merge
+indptr for each real query row. Destination capacity or a bad later page
+leaves all old words intact. No allocation, admission or queue is added.
