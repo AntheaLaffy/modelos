@@ -192,6 +192,15 @@ def flash_request(vm, deadline, spec):
         record['error'] = repr(error)
     finally:
         connection.close()
+    # What the guest's owner says about its Instances and Requests after it.
+    stats = http.client.HTTPConnection(vm.host, 8000, timeout=10)
+    try:
+        stats.request('GET', '/modelos_stats', headers={'Connection': 'close'})
+        record['stats'] = stats.getresponse().read(65536).decode('latin-1')
+    except Exception as error:
+        record['stats_error'] = repr(error)
+    finally:
+        stats.close()
     return record
 
 
