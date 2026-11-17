@@ -518,22 +518,38 @@ impl Owner {
     /// Preserve every completed owner before progressing another Image. Static
     /// views target each owner's charged immovable frame, not these handles.
     unsafe fn continue_images(&mut self)->crate::Result<()> {
-        if self.retained_activations.is_none()
-            || !matches!(self.native_image,Some(Ok(_))) || !matches!(self.native_body,Some(Ok(_)))
-            || !matches!(self.native_upload,Some(Ok(_))) || !matches!(self.native_code,Some(Ok(_)))
+        // A graph Image's loaded parts are its body and in-place residency;
+        // a native Image's are its body and upload. Code, Resources and
+        // Acceptance are the same owners either way.
+        let graph=self.flash_residency_done;
+        let loaded=if graph {
+            matches!(self.flash_body,Some(Ok(_))) && matches!(self.flash_residency,Some(Ok(_))) && self.flash_programs.is_some()
+        } else {
+            matches!(self.native_body,Some(Ok(_))) && matches!(self.native_upload,Some(Ok(_)))
+        };
+        if self.retained_activations.is_none() || !loaded
+            || !matches!(self.native_image,Some(Ok(_))) || !matches!(self.native_code,Some(Ok(_)))
             || !matches!(self.native_resources,Some(Ok(_))) || !matches!(self.native_acceptance,Some(Ok(_))) {
             return Err(crate::Error::State);
         }
         let first_step=self.native_resources.as_ref().and_then(|r|r.as_ref().ok())
             .ok_or(crate::Error::State)?.completed_step()?.id().checked_add(1).ok_or(crate::Error::Capacity)?;
-        let held=crate::engine::Completed::new(
-            self.native_image.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-            self.native_body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-            self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-            self.native_code.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-            self.native_resources.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-            self.native_acceptance.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-        );
+        let image=self.native_image.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let code=self.native_code.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let resources=self.native_resources.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let acceptance=self.native_acceptance.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let held=if graph {
+            crate::engine::Completed::from_graph(image,
+                self.flash_body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+                self.flash_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+                self.flash_programs.take().ok_or(crate::Error::State)?,
+                code,resources,acceptance)
+        } else {
+            crate::engine::Completed::new(image,
+                self.native_body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+                self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+                code,resources,acceptance)
+        };
         match self.retained_activations.as_mut().ok_or(crate::Error::State)?.push(held){
             Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
         }
@@ -545,6 +561,7 @@ impl Owner {
             self.native_code_started=false;self.native_code_done=false;
             self.native_resources_started=false;self.native_resources_done=false;
             self.native_acceptance_started=false;self.native_acceptance_done=false;
+            self.flash_body_done=false;self.flash_residency_done=false;
         }
         Ok(())
     }

@@ -63,7 +63,7 @@ MODES['graph-image'] = dict(
     boundary='Actual graph Image (MOSFLS01) read and parse, its Instance registration and one Flash request; no performance claim',
     gpu=True, deadline=900, requires=(
         'ROLE_GPU_BOOTSTRAP fenced_complete',
-        'ROLE_NATIVE_CATALOGUE source_index=0000000000000002',
+        'ROLE_NATIVE_CATALOGUE exhausted',
         'ROLE_NATIVE_IMAGE graph_admitted',
         'ROLE_FLASH_INSTANCE registered',
         # The body stage is the one that reads the Image's own banks, so a

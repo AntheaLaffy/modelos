@@ -3,7 +3,7 @@
 //! These own data and pins only; the original boot/Engine pass progresses every
 //! disk, mapping, upload and binding through its existing stages.
 use crate::image::activation::{
-    acceptance::Acceptance, body::Body, code::Code, resources::{Resources,ReservedState}, upload::Upload,
+    acceptance::Acceptance, body::Body, graph_body::GraphBody, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
     Activation, Parts,
 };
 use crate::{
@@ -23,6 +23,7 @@ use core::{
 pub struct Completed {
     image:Activation,
     body:Option<Body>,upload:Option<Upload<'static>>,code:Option<Code<'static>>,
+    graph:Option<Graph>,
     resources:Option<Resources<'static>>,acceptance:Option<Acceptance>,
     channel:Option<crate::gpu::device::channels::Taken<'static>>,
     returned:Option<Parts>,
@@ -35,23 +36,47 @@ pub struct Completed {
     last:Option<crate::image::activation::retirement::Retirement>,
     next:u64,instance:u64,failed:Option<Error>,
 }
+/// A graph Image's loaded parts: its body, its arenas mapped for the GPU in
+/// place, and the program list its Code reads. They stand where a native
+/// Image's Body and Upload stand. Until `GraphBody` folds into `Body` (merge
+/// step M5) such an Instance is served but not parked or re-activated.
+struct Graph {
+    body: GraphBody,
+    residency: Residency,
+    _programs: crate::platform::objects::RamBuffer,
+}
 impl Completed {
     /// Retain the same original owners, without copying or reconstructing them.
     pub fn new(image:Activation,body:Body,upload:Upload<'static>,code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
         let instance=body.instance();let state_tokens=resources.kv_tokens();
-        Self{image,body:Some(body),upload:Some(upload),code:Some(code),resources:Some(resources),acceptance:Some(acceptance),
+        Self{image,body:Some(body),upload:Some(upload),code:Some(code),graph:None,resources:Some(resources),acceptance:Some(acceptance),
+            channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
+    }
+    /// Retain a graph Image's owners: the same Code, Resources and
+    /// Acceptance, over its body and in-place residency.
+    pub fn from_graph(image:Activation,body:GraphBody,residency:Residency,programs:crate::platform::objects::RamBuffer,
+        code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
+        let instance=body.instance();let state_tokens=resources.kv_tokens();
+        Self{image,body:None,upload:None,code:Some(code),graph:Some(Graph{body,residency,_programs:programs}),
+            resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
     fn validate(&self)->Result<()> {
-        let body=self.body.as_ref().ok_or(Error::State)?;
         let code=self.code.as_ref().ok_or(Error::State)?;
         let resources=self.resources.as_ref().ok_or(Error::State)?;
         let acceptance=self.acceptance.as_ref().ok_or(Error::State)?;
-        if self.instance==0||body.instance()!=self.instance||code.instance()!=self.instance||resources.instance()!=self.instance
+        // The loaded parts: a native body read from this Image and its
+        // completed upload, or a graph body and its mapped residency.
+        let loaded=match (self.body.as_ref(),self.graph.as_ref()){
+            (Some(body),None)=>body.instance()==self.instance
+                &&self.image.directory()?.metadata().key==body.directory()?.metadata().key
+                &&self.upload.as_ref().ok_or(Error::State)?.completed_step()?.status()==Status::Complete,
+            (None,Some(graph))=>graph.body.instance()==self.instance&&graph.residency.count()!=0,
+            _=>false,
+        };
+        if self.instance==0||!loaded||code.instance()!=self.instance||resources.instance()!=self.instance
             ||acceptance.instance()!=self.instance||!acceptance.is_prepared()
-            ||self.image.directory()?.metadata().key!=body.directory()?.metadata().key
             ||!core::ptr::eq(resources.model(),code.model()?)
-            ||self.upload.as_ref().ok_or(Error::State)?.completed_step()?.status()!=Status::Complete
             ||code.completed_step()?.status()!=Status::Complete||resources.completed_step()?.status()!=Status::Complete{return Err(Error::State)}
         Ok(())
     }
@@ -90,6 +115,9 @@ impl Completed {
             if instance.state()==crate::InstanceState::Retained{instance.activate()?;}
         }
         let Some(request)=instance.placement_request()else{return Ok(prefix_progress)};
+        // Parking and re-activation read a native Body and Upload; a graph
+        // Instance gets them when `GraphBody` folds into `Body` (M5).
+        if self.graph.is_some(){return Err(Error::State)}
         if self.operation.is_none(){
             self.operation=Some(request);self.next=request.ticket;self.last=None;
             if !request.resident{
