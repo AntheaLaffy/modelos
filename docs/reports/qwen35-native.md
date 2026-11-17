@@ -626,3 +626,36 @@ checks every norm selection at both Mapping layouts. These two existing CPU
 cases pass in 2.13 s after 1.46 s compilation, with emulated MMU/data fences.
 The earlier successful shape checks did not establish this weight convention.
 No Image weight bytes or original GPU kernel changes are needed.
+
+The complete one-token native wave now composes all 64 layers as original
+kernels and ordered copies, ending with the captured FP32 Torch ArgMax.
+A borrowed command recipe lowers directly to the common Sequence recorder;
+it adds no device queue, execution loop, allocator or state owner. Scratch
+geometry comes from the Image and original matrix workspace requirements.
+B1 needs 44,657,664 bytes and B16 needs 83,211,520 bytes, separate from state.
+
+The recipe preserves the source's two MLP conventions: GDN layers fuse
+SiLU/multiply into FP4 quantization; full-attention layers materialize the
+original BF16 SiLU/multiply result before quantization. It also preserves
+BF16 KV division before FP8 conversion, partial-attention merging, every
+XMMA workspace reset and the sampler semaphore reset. All 16 exported K/V
+scale pairs are 1.0; the original attention scalar specialization therefore
+applies to each full-attention layer of this actual checkpoint.
+
+SGLang's identified cache-tracking kernel copies selected GDN rows into its
+separate prefix cache. This native wave has no separate prefix-cache row;
+state snapshots and moves use its existing Memory Version/projector. The
+sampler is inside the native recipe rather than outside the reference graph.
+B1 has 998 kernels and one ordered copy; B16 has 1,046 kernels and 129 copies,
+including 128 XMMA resets. After those explicit policy/sampling placements
+and the original B16 matrix/gate substitutions, source kernel-class counts
+agree. This count comparison establishes recipe coverage, not numerical
+agreement or performance.
+
+One new whole-wave CPU case passes in 2.26 s after 1.30 s compilation. It uses
+actual Image views, Object/MMU mappings, source plan construction, all kernel
+serializers and dependency/reset checks at B1 and B16. A short state mapping
+refuses before emission; a short sampler partial buffer refuses. Data/MMU
+completion is emulated, so no kernel executes. The freestanding kernel-feature
+check also passes. Full common Sequence encoding, native activation ports,
+GPU initialization, request comparison and timing remain to be qualified.

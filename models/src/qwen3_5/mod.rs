@@ -23,3 +23,8 @@ pub mod state;
 pub mod binding;
 pub use binding::Model;
 pub mod specialization;
+pub mod workspace;
+pub mod commands;
+pub mod layers;
+pub mod sampling;
+pub mod forward;

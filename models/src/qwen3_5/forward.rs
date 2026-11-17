@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: MIT
+//! One native decode wave, expressed as original kernels and ordered copies.
+//! The sole owner stages tables from real KV reservations/row leases, retains
+//! every operand and publishes the Request Version only after Step completion.
+use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use super::{Model,Op,norm,tensor,pointwise,transform,attention,kv_store,state,plan,sampling,
+    binding::{Mixing,FullAttention},layers::{self,Scratch},workspace::Buffer as B,commands::{Command,emit}};
+#[derive(Clone,Copy)]
+pub struct Tables<'a> {
+    pub query_indptr:MappedRange<'a>,pub kv_indptr:MappedRange<'a>,pub indices:MappedRange<'a>,pub last_page:MappedRange<'a>,
+    pub requests:MappedRange<'a>,pub query_tiles:MappedRange<'a>,pub kv_tiles:MappedRange<'a>,pub merge_indptr:MappedRange<'a>,
+    pub output_indptr:MappedRange<'a>,pub valid:MappedRange<'a>,pub chunk_size:MappedRange<'a>,pub total_rows:MappedRange<'a>,
+}
+#[derive(Clone,Copy)]
+pub struct Inputs<'a> {
+    pub ids:MappedRange<'a>,pub positions:MappedRange<'a>,pub gdn_indices:MappedRange<'a>,pub store_indices:MappedRange<'a>,pub expert_mask:MappedRange<'a>,
+    pub tables:Tables<'a>,pub summary:plan::Summary,
+}
+pub struct Wave<'m,'a> {
+    pub model:&'m Model<'a>,pub scratch:Scratch<'a>,pub state_layout:state::Layout,pub state:MappedRange<'a>,pub inputs:Inputs<'a>,pub device:sampling::Device,
+}
+fn slice<'a>(v:MappedRange<'a>,offset:u64,bytes:u64)->Result<MappedRange<'a>> {
+    if offset>v.bytes() || bytes>v.bytes()-offset {return Err(Error::Bounds);}
+    let base=v.address()-v.mapping().virtual_address();MappedRange::new(v.mapping(),base.checked_add(offset).ok_or(Error::Bounds)?,bytes)
+}
+fn double(words:&[u32])->f64 {f64::from_bits(words[0] as u64|((words[1] as u64)<<32))}
+impl Wave<'_,'_> {
+    fn attention(&self,layer:u32,w:&FullAttention<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+        let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let h=f.head_dim;let q=f.query_heads.checked_mul(h).ok_or(Error::Bounds)?;let k=f.kv_heads.checked_mul(h).ok_or(Error::Bounds)?;
+        let packed=2*q+2*k;let table=m.schema().compiled()?;let t=self.inputs.tables;let summary=self.inputs.summary;
+        layers::fp8(m,s,&w.qkv,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
+        let (program,qk)=table.qk_rope()?;
+        let packed_view=s.get(B::Packed)?;let key=slice(packed_view,2*q as u64*2,((rows-1) as u64*packed as u64+k as u64)*2)?;
+        let value=slice(packed_view,(2*q+k) as u64*2,((rows-1) as u64*packed as u64+k as u64)*2)?;
+        let [_,positions]=m.schema().rotary_geometry()?;
+        emit(program,&qk.build(rows,positions,transform::QkStrides{query_gate:packed,key:packed,query_output:q,key_output:k,gate:q,cos_sin:m.schema().rotary_geometry()?[0],position_axis:rows},
+            transform::QkBuffers{query_gate:packed_view,key,query_output:s.get(B::Query)?,key_output:s.get(B::Key)?,gate:s.get(B::Gate)?,query_weight:w.query_norm.range(),key_weight:w.key_norm.range(),cos_sin:w.rotary.range(),positions:self.inputs.positions,axis_map:w.axis_map.range()})?,sink)?;
+        let division=table.unique(Op::KvDivide)?.program;let conversion=table.unique(Op::KvFloat8)?;let c=conversion.constants();
+        for (input,stride,scale,divided,fp8) in [
+            (s.get(B::Key)?,k,w.key_scale.range(),B::KeyDiv,B::KeyFp8),(value,packed,w.value_scale.range(),B::ValueDiv,B::ValueFp8),
+        ] {
+            emit(division,&pointwise::Divide{columns:k,input_stride:stride,output_stride:k}.build(rows,input,scale,s.get(divided)?)?,sink)?;
+            emit(conversion.program,&pointwise::Float8{threads:c[1],items_per_thread:c[2]}.build(rows.checked_mul(k).ok_or(Error::Bounds)?,s.get(divided)?,s.get(fp8)?)?,sink)?;
+        }
+        let (key_cache,value_cache)=self.state_layout.kv(m.schema(),layer,self.state)?;let store=table.unique(Op::KvStore)?;let c=store.constants();let (_,block,_)=store.launch_witness();
+        if c[3]!=1 || c[4]!=8 {return Err(Error::Unsupported);}
+        emit(store.program,&kv_store::Store{key_bytes:c[0],value_bytes:c[1],threads:c[2],block_warps:block[1],index:kv_store::Index::I64}.build(rows,self.state_layout.kv_tokens() as u64+1,0,
+            kv_store::Strides{key:k as u64,value:k as u64,key_cache:k as u64,value_cache:k as u64,indices:1},
+            kv_store::Buffers{key:s.get(B::KeyFp8)?,value:s.get(B::ValueFp8)?,key_cache,value_cache,indices:self.inputs.store_indices})?,sink)?;
+        let spec=table.unique(Op::PagedAttention)?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
+        let partial=if summary.partition {B::AttentionPartial}else {B::Attention};
+        let a=attention::Attention{rows,requests:rows,heads:f.query_heads,query_strides:[q,h],query_dim:c[0],output_dim:c[1],same_kv_strides:true,
+            cache:attention::CacheShape{pages:self.state_layout.kv_tokens()+1,page_size:1,heads:f.kv_heads,indices:summary.indices,key_strides:[k,k,h],value_strides:[k,k,h]},
+            plan:attention::PlanShape{blocks:summary.blocks,partial_rows:summary.partial_rows,partition:summary.partition},
+            launch:attention::Launch{grid:[summary.blocks,1,f.kv_heads],block,shared},sm_scale:double(&c[2..4]),rope_rcp_scale:double(&c[4..6]),rope_rcp_theta:double(&c[6..8]),window_left:c[8] as i32};
+        emit(spec.program,&a.build(attention::Buffers{query:s.get(B::Query)?,cache:attention::CacheBuffers{key:key_cache,value:value_cache,indices:t.indices,indptr:t.kv_indptr,last_page:t.last_page,rope_offsets:None},
+            query_indptr:t.query_indptr,output:s.get(partial)?,lse:if summary.partition {Some(s.get(B::AttentionLse)?)}else {None},
+            plan:attention::PlanBuffers{requests:t.requests,query_tiles:t.query_tiles,kv_tiles:t.kv_tiles,merge_indptr:t.merge_indptr,output_indptr:t.output_indptr,valid_mask:Some(t.valid),chunk_size:t.chunk_size,total_rows:Some(t.total_rows)}})?,sink)?;
+        if summary.partition {
+            let spec=table.unique(Op::AttentionMerge)?;let (_,block,shared)=spec.launch_witness();
+            emit(spec.program,&attention::Merge{rows,partial_rows:summary.partial_rows,heads:f.query_heads,head_dim:h,launch:attention::Launch{grid:[self.device.compute_units,1,1],block,shared}}.build(
+                attention::MergeBuffers{partial:s.get(B::AttentionPartial)?,lse:s.get(B::AttentionLse)?,indptr:t.merge_indptr,output:s.get(B::Attention)?,output_lse:None,total_rows:Some(t.total_rows)})?,sink)?;
+        }
+        let (program,gate)=table.sigmoid_gate()?;
+        emit(program,&gate.build(rows,q,q,s.get(B::Attention)?,s.get(B::Gate)?,s.get(B::Normalized)?)?,sink)?;
+        layers::fp8(m,s,&w.output,s.get(B::Normalized)?,s.get(B::Hidden)?,sink)
+    }
+    /// One token per live row. Inputs/tables must be CPU-staged from the exact
+    /// retained Request reservation; GDN row indices are exclusive row leases.
+    /// The owner initialized Zeros and every newly reserved state cell through
+    /// real data fences. A later build refusal discards this whole staged DAG.
+    /// There is no second prefix-cache row here. SGLang's explicitly identified
+    /// ReferenceCacheTrack copies only to that separate policy cache; native
+    /// checkpoint/move copies use the same Memory Version and state projector.
+    pub fn build(&self,mut sink:impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+        let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let table=m.schema().compiled()?;
+        s.validate(m)?;
+        if self.inputs.summary.rows!=rows || self.inputs.summary.partial_rows>rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
+            || self.device.compute_units==0 || self.state.bytes()<self.state_layout.bytes() {return Err(Error::Bounds);}
+        let spec=table.unique(Op::Embedding)?;let (grid,_,_)=spec.launch_witness();
+        emit(spec.program,&tensor::embedding(rows,f.hidden,f.vocab,grid[0],self.inputs.ids,m.embedding()?.range(),s.get(B::Residual)?)?,&mut sink)?;
+        for i in 0..f.layers {
+            let layer=m.layer(i)?;
+            let kind=if i==0 {norm::Kind::Rms}else {norm::Kind::Residual};let (program,n)=table.norm(kind)?;
+            let views=if i==0 {[s.get(B::Residual)?,layer.input_norm.range(),s.get(B::Hidden)?]}else {[s.get(B::Hidden)?,s.get(B::Residual)?,layer.input_norm.range()]};
+            emit(program,&n.build(rows,kind,views)?,&mut sink)?;
+            let activation=match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16};
+            match layer.mixing {
+                Mixing::GatedDelta(w)=>{let (conv,recurrent)=self.state_layout.gdn(m.schema(),i,self.state)?;layers::gated_delta(m,s,&w,[conv,recurrent],self.inputs.gdn_indices,&mut sink)?;},
+                Mixing::Attention(w)=>self.attention(i,&w,&mut sink)?,
+            }
+            let (program,n)=table.norm(norm::Kind::Residual)?;
+            emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,layer.output_norm.range()])?,&mut sink)?;
+            layers::mlp(m,s,&layer.gate_up,&layer.down,activation,self.inputs.expert_mask,&mut sink)?;
+        }
+        let (program,n)=table.norm(norm::Kind::Residual)?;
+        emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,m.final_norm()?.range()])?,&mut sink)?;
+        layers::fp4(m,s,&m.head()?,s.get(B::Hidden)?,s.get(B::Logits)?,&mut sink)?;
+        let spec=table.unique(Op::LogitsFloat32)?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
+        if c[1..3]!=[1,0] {return Err(Error::Unsupported);}
+        emit(spec.program,&pointwise::Logits{columns:f.vocab,tile:c[0],threads:block[0],shared}.build(rows,f.vocab,f.vocab,s.get(B::Logits)?,s.get(B::LogitsFloat)?)?,&mut sink)?;
+        let sample=sampling::build(rows,f.vocab,self.device,s.get(B::LogitsFloat)?,s.get(B::SamplePartial)?,s.get(B::Semaphores)?,s.get(B::Tokens)?,s.get(B::Zeros)?)?;
+        if let Some((source,destination,bytes))=sample.reset {sink(Command::Copy{source,destination,bytes})?;}
+        emit(table.unique(Op::ArgMax)?.program,&sample.call,&mut sink)
+    }
+}

@@ -157,3 +157,16 @@ The original CuTe norm entries are Gemma variants with internal weight bias
 norm bindings therefore select raw `.weight`; `.gemma_weight` remains an
 exported alternative for other original entry conventions. The source fixture
 `tests/fixtures/qwen35-norm-weights.txt` records all 129 norm operands.
+
+`workspace::Layout` describes one owner's scratch for the original 1/16-row
+matrix shapes. `forward::Wave` composes all 64 layers, head, FP32 casting and
+the original Torch ArgMax. It borrows caller-retained ids/positions, exclusive
+GDN row indices and attention tables staged from the same KV reservations.
+The owner initializes immutable zeros and fresh state cells through actual
+data fences. Every build refusal discards the complete staged DAG.
+`commands::Command::record` lowers to the common Sequence using the actual
+uploaded Image registry; this is a recipe, without a queue or runtime loop.
+Full-attention MLPs retain the source's BF16 activation materialization; GDN
+MLPs use the original fused SiLU quantizer. Native snapshots use the existing
+Memory projector; the recipe has no separate SGLang prefix-cache destination.
+Parallel prefill, 2..15-row padding and activation/runtime ports remain work.

@@ -1,0 +1,23 @@
+# Original source-r1 production-replayed B1 graph kernel classes; separate FP32 ArgMax is outside this graph.
+AttentionMerge 16
+Convolution 48
+Embedding 1
+Fp4Gemm 129
+Fp4Quant 81
+Fp4SiluQuant 48
+Fp8Gemv 128
+Fp8Quant 128
+GateVector 48
+GatedNorm 48
+KvDivide 32
+KvFloat8 32
+KvStore 16
+LogitsFloat32 1
+PagedAttention 16
+QkRopeGate 16
+Recurrence 48
+ReferenceCacheTrack 1
+ResidualNorm 128
+RmsNorm 1
+SigmoidGate 16
+SiluMul 16

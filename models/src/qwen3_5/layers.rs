@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MIT
+//! Native hybrid projection/GDN/MLP recipes over original entry serializers.
+//! Every mutable operand borrows caller-owned scratch/state through its fence.
+use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use super::{Model,Op,binding::{Fp8,Nvfp4,GatedDelta},image::Template,commands::{Command,emit},
+    workspace::{Layout,Buffer as B},quantization,blockscaled,fp8_matrix,gate,gdn};
+pub struct Scratch<'a> {layout:Layout,range:MappedRange<'a>}
+impl<'a> Scratch<'a> {
+    pub fn bind(model:&Model<'_>,rows:u32,range:MappedRange<'a>)->Result<Self> {
+        let layout=Layout::for_rows(model.schema(),rows)?;layout.view(range,B::Zeros)?;Ok(Self{layout,range})
+    }
+    pub fn rows(&self)->u32 {self.layout.rows()}
+    pub fn get(&self,b:B)->Result<MappedRange<'a>> {self.layout.view(self.range,b)}
+    pub fn layout(&self)->Layout {self.layout}
+    pub(super) fn validate(&self,model:&Model<'_>)->Result<()> {if self.layout.key()!=model.facts().key || self.rows()>model.facts().batch {return Err(Error::Invalid);}Ok(())}
+}
+pub fn fp8(model:&Model<'_>,s:&Scratch<'_>,w:&Fp8<'_>,input:MappedRange<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+    s.validate(model)?;
+    let rows=s.rows();let view=w.weight.view();let inner=u32::try_from(view.shape[0]).map_err(|_|Error::Bounds)?;let columns=u32::try_from(view.shape[1]).map_err(|_|Error::Bounds)?;
+    let table=model.schema().compiled()?;let (qp,q)=table.fp8_quant(inner,inner)?;
+    let quant=q.build(rows,input,s.get(B::QuantFp8)?,w.input_scale.range())?;emit(qp,&quant,sink)?;
+    if rows==1 {
+        let (program,g)=table.fp8_vector(columns,inner)?;emit(program,&g.build(s.get(B::QuantFp8)?,w.weight.range(),w.alpha.range(),output)?,sink)
+    }else {
+        let (program,Template::Fp8(t))=model.matrix(false,rows,columns,inner)? else {return Err(Error::Invalid);};
+        let call=t.bind(fp8_matrix::Operands{input:s.get(B::QuantFp8)?,weight:w.weight.range(),output,input_scale:w.input_scale.range(),weight_scale:w.weight_scale.range(),workspace:s.get(B::Fp8Workspace)?,zeros:s.get(B::Zeros)?})?;
+        sink(Command::Copy{source:call.reset.source,destination:call.reset.destination,bytes:call.reset.bytes})?;emit(program,&call.invocation,sink)
+    }
+}
+fn fp4_multiply(model:&Model<'_>,s:&Scratch<'_>,w:&Nvfp4<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+    let v=w.weight.view();let columns=u32::try_from(v.shape[0]).map_err(|_|Error::Bounds)?;let inner=u32::try_from(v.shape[1].checked_mul(2).ok_or(Error::Bounds)?).map_err(|_|Error::Bounds)?;
+    let (program,Template::Fp4(t))=model.matrix(true,s.rows(),columns,inner)? else {return Err(Error::Invalid);};
+    emit(program,&t.bind(blockscaled::Operands{input:s.get(B::QuantFp4)?,weight:w.weight.range(),input_scale:s.get(B::ScaleFp4)?,weight_scale:w.weight_scale.range(),alpha:w.alpha.range(),output})?,sink)
+}
+/// Plain W4A4 projection (gate/up or lm_head). The scale inverse is original
+/// post-load model data; the original quantizer performs all quantization.
+pub fn fp4(model:&Model<'_>,s:&Scratch<'_>,w:&Nvfp4<'_>,input:MappedRange<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+    s.validate(model)?;
+    let spec=model.schema().compiled()?.unique(Op::Fp4Quant)?;let (grid,block,_)=spec.launch_witness();
+    let layout=match spec.constants()[0] {0=>quantization::ScaleLayout::Swizzled128x4,1=>quantization::ScaleLayout::Swizzled8x4,2=>quantization::ScaleLayout::Linear,_=>return Err(Error::Unsupported)};
+    let columns=u32::try_from(w.weight.view().shape[1]*2).map_err(|_|Error::Bounds)?;
+    let q=quantization::Quantization{batches:1,rows:s.rows(),columns,padded_columns:columns,layout,launch:quantization::Launch{grid,block}};
+    emit(spec.program,&q.build(input,Some(w.input_scale_inv.range()),s.get(B::QuantFp4)?,s.get(B::ScaleFp4)?)?,sink)?;
+    fp4_multiply(model,s,w,output,sink)
+}
+/// Fused original SiLU/multiply/FP4 quantization then down projection.
+/// The owner stages the one dense expert's live row count in `mask`.
+#[derive(Clone,Copy)]
+pub enum Activation {FusedQuant,MaterializedBf16}
+pub fn mlp(model:&Model<'_>,s:&Scratch<'_>,gate_up:&Nvfp4<'_>,down:&Nvfp4<'_>,activation:Activation,mask:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+    fp4(model,s,gate_up,s.get(B::Hidden)?,s.get(B::GateUp)?,sink)?;
+    if let Activation::MaterializedBf16=activation {
+        emit(model.schema().compiled()?.unique(Op::SiluMul)?.program,&super::tensor::silu(s.rows(),model.facts().intermediate,s.get(B::GateUp)?,s.get(B::Activation)?)?,sink)?;
+        return fp4(model,s,down,s.get(B::Activation)?,s.get(B::Hidden)?,sink);
+    }
+    let spec=model.schema().compiled()?.unique(Op::Fp4SiluQuant)?;let (grid,block,_)=spec.launch_witness();
+    if spec.constants()[..2]!=[1,1] {return Err(Error::Unsupported);}
+    let q=quantization::SiluQuantization{rows:s.rows(),columns:model.facts().intermediate,experts:1,silu:true,launch:quantization::Launch{grid,block}};
+    emit(spec.program,&q.build(s.get(B::GateUp)?,Some(down.input_scale_inv.range()),s.get(B::QuantFp4)?,s.get(B::ScaleFp4)?,mask)?,sink)?;
+    fp4_multiply(model,s,down,s.get(B::Hidden)?,sink)
+}
+pub fn gated_delta(model:&Model<'_>,s:&Scratch<'_>,w:&GatedDelta<'_>,state:[MappedRange<'_>;2],indices:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+    let table=model.schema().compiled()?;
+    fp8(model,s,&w.qkvz,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
+    let projection=gate::Projection{columns:u32::try_from(w.ba.view().shape[0]).map_err(|_|Error::Bounds)?,inner:model.facts().hidden};
+    let b=gate::Buffers{input:s.get(B::Hidden)?,weight:w.ba.range(),output:s.get(B::GateBa)?};
+    if s.rows()==1 {emit(table.unique(Op::GateVector)?.program,&projection.vector(b)?,sink)?;}else {
+        let spec=table.unique(Op::GateMatrix)?;let c=spec.constants();if c[..2]!=[projection.columns,projection.inner] {return Err(Error::Invalid);}
+        let m=projection.matrix(s.rows(),c[2],b,s.get(B::GateWorkspace)?)?;
+        emit(spec.program,&m.multiply,sink)?;emit(table.unique(Op::GateReduction)?.program,&m.reduction,sink)?;
+    }
+    let (programs,spec)=table.gdn(model.schema())?;
+    spec.decode(s.rows(),&gdn::Buffers{
+        projected_qkvz:s.get(B::Packed)?,projected_ba:s.get(B::GateBa)?,conv_state:state[0],initial_state:state[1],final_state:state[1],state_indices:indices,
+        conv_weight:w.convolution.range(),a_log:w.a_log.range(),dt_bias:w.dt_bias.range(),norm_weight:w.norm.range(),
+        qkv:s.get(B::Qkv)?,z:s.get(B::Z)?,b:s.get(B::B)?,a:s.get(B::A)?,value:s.get(B::Value)?,normalized:s.get(B::Normalized)?,rstd:s.get(B::Rstd)?,
+    },|call|{let i=match call.op {Op::Convolution=>0,Op::Recurrence=>1,Op::GatedNorm=>2,_=>return Err(Error::Invalid)};emit(programs[i],&call,sink)})?;
+    fp8(model,s,&w.output,s.get(B::Normalized)?,s.get(B::Hidden)?,sink)
+}
