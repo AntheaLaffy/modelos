@@ -34,7 +34,13 @@ class GraphCapture(unittest.TestCase):
             raw=struct.pack('<QQIIQQ',0x7f0040004000,512,0xABCD,4,32,2)
             c.memmove(out,raw,len(raw))
             return 0
+        def address_range(base,size,address):
+            self.assertEqual(address,0x7f0040004000)
+            c.cast(base,c.POINTER(c.c_uint64))[0]=0x7f0040000000
+            c.cast(size,c.POINTER(c.c_size_t))[0]=1<<20
+            return 0
         driver.cuGraphGetNodes=Function(nodes);driver.cuGraphNodeGetType=Function(kind);driver.cuGraphMemsetNodeGetParams=Function(memset)
+        driver.cuMemGetAddressRange_v2=Function(address_range)
         hooks=[]
         def hook(callback):hooks.append(callback);return object()
         class Graph:
@@ -47,7 +53,8 @@ class GraphCapture(unittest.TestCase):
             graph=Graph();hooks[0](graph);hooks[1](graph)
             rows=[json.loads(line) for line in next(root.glob('graphs-*.jsonl')).read_text().splitlines()]
             self.assertEqual(rows[0]['event'],'graph_nodes')
-            self.assertEqual(rows[0]['nodes'][0]['memset'],dict(destination=0x7f0040004000,pitch=512,value=0xABCD,element_bytes=4,width=32,height=2,payload_bytes=256,span_bytes=640))
+            self.assertEqual(rows[0]['nodes'][0]['memset'],dict(destination=0x7f0040004000,pitch=512,value=0xABCD,element_bytes=4,width=32,height=2,payload_bytes=256,span_bytes=640,
+                allocation=dict(api='cuMemGetAddressRange_v2',status=0,base=0x7f0040000000,bytes=1<<20)))
             self.assertEqual(rows[1]['event'],'graph_replay')
         import torch
         self.assertFalse(torch.cuda.is_initialized())

@@ -32,6 +32,7 @@ def install(root,compiled_functions):
     get_info=api('cuFuncGetParamInfo',[ptr,size,c.POINTER(size),c.POINTER(size)])
     get_child=api('cuGraphChildGraphNodeGetGraph',[ptr,c.POINTER(ptr)])
     get_memset=api('cuGraphMemsetNodeGetParams',[ptr,c.POINTER(MemsetParams)])
+    get_range=api('cuMemGetAddressRange_v2',[c.POINTER(c.c_uint64),c.POINTER(size),c.c_uint64])
     kernel_function=api('cuKernelGetFunction',[c.POINTER(ptr),ptr])
     path=root/('graphs-%d.jsonl'%os.getpid())
     def write(row):
@@ -81,6 +82,8 @@ def install(root,compiled_functions):
                 row['memset']=dict(destination=p.dst,pitch=p.pitch,value=p.value,element_bytes=p.elementSize,
                     width=p.width,height=p.height,payload_bytes=row_bytes*p.height,
                     span_bytes=(p.height-1)*p.pitch+row_bytes if p.height else 0)
+                base=c.c_uint64();count=size();status=get_range(c.byref(base),c.byref(count),p.dst)
+                row['memset']['allocation']=dict(api='cuMemGetAddressRange_v2',status=status,base=base.value,bytes=count.value)
             elif kind.value==4:
                 child=ptr();check(get_child(node,c.byref(child)),'cuGraphChildGraphNodeGetGraph')
                 row['children']=walk(child.value)

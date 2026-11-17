@@ -338,3 +338,11 @@ GPU readout is pending. Original FP8 kernel disassembly and ELF metadata are
 retained in the extraction job: both used XMMA variants are SM120 code with
 parameter-bank base 896 and extent 736 bytes. No new kernel is written and
 unused host fields are not classified by scanning for pointer-like values.
+The observer also records the original driver's allocation-range lookup for
+that destination, including its status; a failed optional range lookup does
+not invent an allocation or alter the graph. Raw disassembly constant-load
+evidence names six operand fields (input, weight, two output references and
+two scales). Workspace/global-address def-use and native FP8 binding remain
+unqualified. Five observer CPU cases pass in 0.607 s; the targeted FP8 scene
+dry-run passes. The range-read extension still awaits its scoped check and
+the same targeted GPU readout.
