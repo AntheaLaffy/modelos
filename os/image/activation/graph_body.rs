@@ -7,7 +7,7 @@
 //! `destination_offset` into an address space the banks share, not a private
 //! buffer per bank. Its tensors also overlap each other — 1,439 of 2,073
 //! spans alias a neighbour, because packed quantization shares bytes — so a
-//! buffer per bank would both duplicate those bytes and exhaust the 341-slot
+//! buffer per bank would both duplicate those bytes and exhaust the 682-slot
 //! object table. Each bank class therefore gets ONE arena, and each load is
 //! one `Move` into it at the plan's own destination offset.
 //!

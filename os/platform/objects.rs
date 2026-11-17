@@ -13,12 +13,17 @@
 use crate::memory::{Kind, ObjectId, ObjectMemory, Tier};
 use crate::resources::Range;
 
-/// Eight physical pages of boot Object records. The kernel's static image
+/// Sixteen physical pages of boot Object records. The kernel's static image
 /// charges this storage before usable RAM is admitted. Full Entry size (pins,
 /// Move state and generations included) determines capacity, not a guess about
 /// the number of model allocations. Range records cover each Object's current
 /// and pending destination. Exhaustion is explicit admission failure.
-const OBJECT_RECORD_BYTES: usize = 8 * 4096;
+///
+/// Eight pages (341 Objects) ran out at Flash's code start once its Expert
+/// cache's 23 chunks and their page-table pages joined the 422 bank mappings
+/// (`graph-native-route-r31`: a small RAM allocation refused beside 4.5 GB
+/// free and 104 RAM Objects; page-table pages are Objects of this table too).
+const OBJECT_RECORD_BYTES: usize = 16 * 4096;
 /// One pool, one process: a test that allocates while another is mid-way
 /// sees the other's objects, or its free bytes, so only one runs at a time.
 /// Every test module that touches the pool takes this lock, not one of its

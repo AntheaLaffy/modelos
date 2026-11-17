@@ -946,6 +946,11 @@ impl Owner {
                     self.flash_residency_done = true;
                     puts(c"ROLE_FLASH_RESIDENCY mapped parts=");
                     envelope::role_hex(residency.count() as u64);
+                    // Every tier's Objects share one record table.
+                    puts(c" objects=");
+                    envelope::role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
+                    puts(c" capacity=");
+                    envelope::role_hex(crate::platform::objects::OBJECTS as u64);
                     puts(c"; graph_code_pending\n");
                 }
                 Ok(false) => {}
@@ -1127,6 +1132,8 @@ impl Owner {
                     envelope::role_hex(self.flash_code_site as u64);
                     let ram = crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Ram));
                     puts(c" objects=");
+                    envelope::role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
+                    puts(c" ram_objects=");
                     envelope::role_hex(ram.allocations as u64);
                     puts(c" ram_free=");
                     envelope::role_hex(ram.free_bytes);
