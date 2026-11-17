@@ -153,3 +153,23 @@ classes, with no unresolved identities, dump gaps or graph inspection errors.
 It selects 52 distinct replayed kernel launch classes at reference/production
 phases. This count groups repeated layer entries and is not the 998-node
 per-template count or a per-request GPU timing.
+
+The second host SDK layout probe completes successfully: the original
+blockscaled parameter ABI is 2,304 bytes, aligned to 128 bytes. Inspection
+against the captured symbols then identifies a type mismatch in that probe:
+its tile is 128/128/256 with swapped operands, whereas the actual B1 graph
+uses 128/32/128 swapped for gate-up, 128/32/256 swapped for down, and
+128/128/256 without swapping for the head. The preliminary probe has not
+been used in a native launch. A corrected observer instantiates all three
+actual types and reports primitive dynamic fields separately from padding.
+
+`qwen3_5::blockscaled` binds the six explicit input, weight, input-scale,
+weight-scale, alpha and output operands through the existing Mapping and
+Program interfaces. The source consumer selects the original type by its
+demangled specialization and joins model operands to the post-load tensor
+manifest. It preserves source-defined live parameter fields, removes host
+padding and unused source-C/workspace data, and normalizes the six addresses
+before Image use. Geometry remains the selected original specialization;
+this component does not establish an arbitrary-row or B16 GEMM. The corrected
+SDK compile and complete original bank comparisons are pending. No native
+27B Image, request or timing is qualified yet.

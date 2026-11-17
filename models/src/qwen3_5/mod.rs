@@ -7,3 +7,4 @@ pub mod gdn;
 mod program;
 pub use program::{Invocation,Op};
 pub mod linear;
+pub mod blockscaled;
