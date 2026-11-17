@@ -117,6 +117,24 @@ class CaptureProgram(unittest.TestCase):
             d = Path(t)
             second = capture_program.prepare(self.fixture(d), d / 'streams.json')['transactions'][1]
             self.assertEqual([(l['seq'], l['previous'], l['put']) for l in second['launches']], [(60, 3, 4)])
+    def test_a_prefill_span_names_its_chunk_from_the_record_that_opens_it(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            path = self.fixture(d)
+            state = json.loads(path.read_text())
+            state['windows'] = state['windows'][:2]
+            state['prefill_transactions'] = [
+                dict(seq=41, owner=0, phase=0, info=[1, 4, 400, 0, 48, 0, 6, 0], checkpoint='b'),
+                dict(seq=70, owner=0, phase=1, info=[1, 4, 400, 0, 48, 0, 6, 0], checkpoint='c')]
+            path.write_text(json.dumps(state))
+            first, prefill = capture_program.prepare(path, d / 'streams.json')['transactions']
+            self.assertEqual((prefill['name'], prefill['kind'], prefill['rows']),
+                             ('prefill-4-41', 'prefill', 4))
+            self.assertEqual((prefill['before'], prefill['after'], prefill['begin_seq'], prefill['end_seq']),
+                             ('b', 'c', 40, 70))
+            # The put the ring shows at the span's start wrapped, so it only re-baselines; the next
+            # submission is the chunk's first.
+            self.assertEqual([(l['seq'], l['previous'], l['put']) for l in prefill['launches']], [(60, 3, 4)])
 
 
 if __name__ == '__main__':
