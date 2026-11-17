@@ -78,6 +78,7 @@ fn slot() -> FlashSlot<'static> {
         program: None,
         passes: 0,
         cpu: None,
+        filler: None,
     }
 }
 

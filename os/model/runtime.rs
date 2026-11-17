@@ -131,6 +131,12 @@ pub trait Runtime<'a> {
     fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut crate::engine::worker::CpuDevice<'a, 1>>) {
         (self.device_mut(), None)
     }
+    /// Owner-pass work a round in flight depends on (Flash's missed Expert
+    /// blobs, read from the weight source disk while its walk waits), run
+    /// once a pass before the round's devices are posted and polled.
+    fn service(&mut self) -> Result<()> {
+        Ok(())
+    }
     /// # Safety
     /// Arguments refer to this model's initialized retained operands. No target
     /// changes or retires before all accepted readers drain, including failure.
@@ -234,6 +240,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut crate::engine::worker::CpuDevice<'a, 1>>) {
         self.port.devices_mut()
+    }
+    pub(crate) fn service(&mut self) -> Result<()> {
+        self.port.service()
     }
     pub(crate) unsafe fn queue(&mut self, round: Round<'_, 'a>) -> Result<()> {
         self.port.queue(round)

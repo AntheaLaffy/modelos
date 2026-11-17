@@ -6,25 +6,231 @@
 //! The round's CPU Op for step k waits (its producer) until the GPU's doorbell
 //! has published layer k's routing (`seq` reaches k + 1). The walk then writes
 //! the layer's plan into the Live `plan` arrays, in the pool's own layout
-//! (`counts | start | dst | tok | ptr | ptr2 | start2 | dst2`): the VRAM-resident
+//! (`counts | start | dst | tok | ptr | ptr2 | start2 | dst2`): the resident
 //! Experts the routing names, as groups of entries in routing order, each
-//! group's blob its residency slot in the VRAM cache. It raises flagA (plan
-//! published) and flagB (CPU share done); the Op's own release raises `flag`.
+//! group's blob its residency slot in the cache. It raises flagA (plan
+//! published) and flagB (no PCIe share), then computes the CPU share: every
+//! pair whose Expert missed gets that Expert's output for its token in its
+//! `ymiss` row, unweighted, and every hit's row is zeroed, because `ymiss` is
+//! reused from layer to layer (the pool's own rule). The Op's release then
+//! raises `flag`.
 //!
-//! Not yet: the CPU share of missed Experts (their blobs stream from the weight
-//! source disk) and the PCIe share. A missed Expert contributes nothing this
-//! round; its `ymiss` rows stay as `stage_inputs` cleared them.
+//! A missed Expert's blob is on the weight source disk. The walk names the
+//! misses in `Fills`; the owner reads their blobs into the pool from its own
+//! pass (`Filler::serve`), and the walk waits for them before it computes.
 //!
 //! The resident Experts are the cache slots the activation filled from the
 //! weight source disk (`Model::cache`), a RAM cache the GPU reads in place at
 //! `plan.cache_base`. The Image's residency table names 12,317 slots (the
 //! capturing 5090's 30.5 GiB); `bind` rewrites those past what was filled as
 //! misses, and with none filled every Expert is a miss.
-use modelos_core::{engine::worker::CpuKernels, gpu::page_tables::Mapping, resources::Rows, Error, Result};
-use core::sync::atomic::{fence, AtomicU32, Ordering};
+use modelos_core::{
+    engine::worker::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
+    Error, Result,
+};
+#[cfg(feature = "kernel")]
+use modelos_core::{image::FileRange, model::WeightReader};
+use core::{
+    cell::{Cell, UnsafeCell},
+    sync::atomic::{fence, AtomicU32, Ordering},
+};
 
 /// The walk's kernel id in its own CPU ring.
 pub const WALK: u64 = 0x464c_5357;
+/// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
+pub const MAX_MISSES: usize = 80;
+/// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
+pub const MAX_ROWS: usize = 8;
+
+/// The walk's request for missed Experts' blobs, and the owner's answer.
+pub struct Fills {
+    /// The walk's request number, its layer, and `entries[..count]`, the
+    /// layer's missed Experts. A number, not the step: two rounds' requests
+    /// for the same layer must not look answered.
+    requested: AtomicU32,
+    layer: AtomicU32,
+    count: AtomicU32,
+    entries: [AtomicU32; MAX_MISSES],
+    /// The request number once every requested blob is in the pool.
+    filled: AtomicU32,
+    /// Nonzero once the owner failed a read; `filled` is raised with it.
+    failed: AtomicU32,
+    /// Where the walk is (`step << 8 | phase`) and its last refusal
+    /// (`step << 16 | site << 8 | error`), for the owner's waiting line.
+    progress: AtomicU32,
+    refused: AtomicU32,
+}
+
+/// What the owner's waiting line prints about the walk and the fills.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FillState {
+    pub requested: u32,
+    pub filled: u32,
+    pub layer: u32,
+    pub count: u32,
+    pub failed: u32,
+    pub progress: u32,
+    pub refused: u32,
+    pub cursor: u32,
+    pub reads: u64,
+    pub site: u32,
+}
+
+/// The owner half: reads the requested blobs from the weight source disk into
+/// the pool, one part at a time, from the owner pass.
+pub struct Filler {
+    fills: Fills,
+    #[cfg(feature = "kernel")]
+    reader: UnsafeCell<Option<WeightReader>>,
+    pool: UnsafeCell<Option<RamBuffer>>,
+    /// Bytes between pool slots: the largest blob any layer has.
+    stride: Cell<u64>,
+    /// The request being served (step + 1), and the next part of it.
+    serving: Cell<u32>,
+    cursor: Cell<u32>,
+}
+
+impl Filler {
+    pub const fn new() -> Self {
+        Self {
+            fills: Fills {
+                requested: AtomicU32::new(0),
+                layer: AtomicU32::new(0),
+                count: AtomicU32::new(0),
+                entries: [const { AtomicU32::new(0) }; MAX_MISSES],
+                filled: AtomicU32::new(0),
+                failed: AtomicU32::new(0),
+                progress: AtomicU32::new(0),
+                refused: AtomicU32::new(0),
+            },
+            #[cfg(feature = "kernel")]
+            reader: UnsafeCell::new(None),
+            pool: UnsafeCell::new(None),
+            stride: Cell::new(0),
+            serving: Cell::new(0),
+            cursor: Cell::new(0),
+        }
+    }
+    /// Keep the weight source disk and allocate the pool: `MAX_MISSES` slots
+    /// of the largest blob.
+    ///
+    /// # Safety
+    /// Owner core; nothing reads the pool before this returns.
+    #[cfg(feature = "kernel")]
+    pub unsafe fn adopt(&self, model: &super::Model<'_>, reader: WeightReader) -> core::result::Result<(), WeightReader> {
+        let mut stride = 0u64;
+        for layer in 0..model.live().residency.layers {
+            match model.experts().format(layer) {
+                Ok(f) => stride = stride.max(f.bytes),
+                Err(_) => return Err(reader),
+            }
+        }
+        let stride = (stride + 4095) & !4095;
+        let Ok(pool) = RamBuffer::allocate(2, stride * MAX_MISSES as u64, 2 << 20) else {
+            return Err(reader);
+        };
+        *self.pool.get() = Some(pool);
+        *self.reader.get() = Some(reader);
+        self.stride.set(stride);
+        Ok(())
+    }
+    pub fn ready(&self) -> bool {
+        unsafe { (*self.pool.get()).is_some() }
+    }
+    pub fn state(&self) -> FillState {
+        let f = &self.fills;
+        #[cfg(feature = "kernel")]
+        let (reads, site) = unsafe { (*self.reader.get()).as_ref().map_or((0, 0), |r| (r.reads(), u32::from(r.site()))) };
+        #[cfg(not(feature = "kernel"))]
+        let (reads, site) = (0, 0);
+        FillState {
+            requested: f.requested.load(Ordering::Relaxed),
+            filled: f.filled.load(Ordering::Relaxed),
+            layer: f.layer.load(Ordering::Relaxed),
+            count: f.count.load(Ordering::Relaxed),
+            failed: f.failed.load(Ordering::Relaxed),
+            progress: f.progress.load(Ordering::Relaxed),
+            refused: f.refused.load(Ordering::Relaxed),
+            cursor: self.cursor.get(),
+            reads,
+            site,
+        }
+    }
+    /// One bounded action per owner pass: finish the read in flight, or post
+    /// the next part of the request, or publish the request filled.
+    ///
+    /// # Safety
+    /// Owner core.
+    #[cfg(not(feature = "kernel"))]
+    pub unsafe fn serve(&self, _model: &super::Model<'_>) -> Result<()> {
+        Ok(())
+    }
+    /// # Safety
+    /// Owner core.
+    #[cfg(feature = "kernel")]
+    pub unsafe fn serve(&self, model: &super::Model<'_>) -> Result<()> {
+        let (Some(reader), Some(pool)) = ((*self.reader.get()).as_mut(), (*self.pool.get()).as_ref()) else {
+            return Ok(());
+        };
+        let fills = &self.fills;
+        let result = (|| {
+            if reader.busy() {
+                if !unsafe { reader.poll() }? {
+                    return Ok(());
+                }
+                self.cursor.set(self.cursor.get() + 1);
+            }
+            if self.serving.get() == 0 {
+                let requested = fills.requested.load(Ordering::Acquire);
+                if requested == fills.filled.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                self.serving.set(requested);
+                self.cursor.set(0);
+            }
+            let layer = fills.layer.load(Ordering::Relaxed);
+            let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
+            let cursor = self.cursor.get();
+            if cursor < count * 3 {
+                let (slot, part) = (cursor / 3, (cursor % 3) as usize);
+                let expert = fills.entries[slot as usize].load(Ordering::Relaxed);
+                let parts = model.expert_parts(layer, expert).map_err(|_| Error::Invalid)?;
+                let p = parts[part];
+                let to = unsafe { pool.pointer().add((u64::from(slot) * self.stride.get() + p.destination) as usize) };
+                return unsafe { reader.read(FileRange { offset: p.logical, bytes: p.bytes }, to) };
+            }
+            fence(Ordering::SeqCst);
+            fills.filled.store(self.serving.get(), Ordering::Release);
+            self.serving.set(0);
+            Ok(())
+        })();
+        if result.is_err() {
+            fills.failed.store(1, Ordering::Release);
+            fills.filled.store(fills.requested.load(Ordering::Acquire), Ordering::Release);
+        }
+        result
+    }
+}
+
+/// One layer's Expert format, from the Image: what the CPU kernels need.
+#[derive(Clone, Copy, Default)]
+struct LayerFormat {
+    gate_up: u32,
+    down: u32,
+    bytes: u64,
+}
+
+/// The CPU kernels' per-token scratch for one Expert at a time. A Q2 down
+/// projection quantizes its hidden row to 7,424 bytes (the production ABI's
+/// `Q2_BYTES`; `graph-native-route-r34` refused layer 1 with 1 KiB a row), so
+/// each quantized row has 8 KiB.
+#[repr(C, align(64))]
+pub struct Scratch {
+    activation: [u8; MAX_ROWS * 4096],
+    quantized: [u8; MAX_ROWS * 8192],
+    hidden: [f32; MAX_ROWS * 1024],
+    output: [f32; MAX_ROWS * 4096],
+}
 
 pub struct Walk {
     ids: *const i32,
@@ -37,14 +243,26 @@ pub struct Walk {
     start2: *mut i32,
     flag_a: *const AtomicU32,
     flag_b: *const AtomicU32,
+    x: *const f32,
+    ymiss: *mut f32,
     top_k: u32,
     experts: u32,
     layers: u32,
     cap: u32,
     cache_base: u64,
     cache_blob: u64,
-    /// Whether the VRAM Expert cache the residency table names exists.
+    /// Whether the resident Expert cache exists.
     cache: bool,
+    /// The hidden width (`x` and `ymiss` rows) and the Experts' inner width.
+    width: usize,
+    inner: usize,
+    formats: [LayerFormat; 64],
+    fills: *const Fills,
+    pool: *const u8,
+    stride: u64,
+    scratch: *mut Scratch,
+    /// This walk's last fill request number.
+    ticket: u32,
 }
 
 impl Walk {
@@ -53,17 +271,45 @@ impl Walk {
     /// `filled` cache slots hold their Experts (the activation read them from
     /// the weight source disk); the residency table's larger slots are
     /// rewritten as misses, in its RAM bank, before the first round.
-    pub fn bind(model: &super::Model<'_>, mappings: &[&Mapping], filled: u32) -> Result<Self> {
+    pub fn bind(
+        model: &super::Model<'_>,
+        mappings: &[&Mapping],
+        filled: u32,
+        filler: &Filler,
+        scratch: *mut Scratch,
+    ) -> Result<Self> {
         let live = model.live();
         let roles = &live.roles;
         let plan = &live.plan;
         let residency = &live.residency;
         let cap = plan.cap;
-        if cap == 0 || live.top_k == 0 || residency.experts == 0 || residency.layers == 0
+        if cap == 0 || cap as usize > MAX_MISSES || live.top_k == 0 || cap / live.top_k > MAX_ROWS as u32
+            || residency.experts == 0 || residency.layers == 0 || residency.layers > 64
             || residency.bytes < u64::from(residency.layers) * u64::from(residency.experts) * 4
         {
             return Err(Error::Invalid);
         }
+        let mut formats = [LayerFormat::default(); 64];
+        let (mut width, mut inner) = (0usize, 0usize);
+        for layer in 0..residency.layers {
+            let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
+            if layer > 0 && (f.n as usize != width || f.ff as usize != inner) {
+                return Err(Error::Invalid);
+            }
+            (width, inner) = (f.n as usize, f.ff as usize);
+            if filler.ready() && f.bytes > filler.stride.get() {
+                return Err(Error::Invalid);
+            }
+            formats[layer as usize] = LayerFormat { gate_up: f.gu_type, down: f.down_type, bytes: f.bytes };
+        }
+        if width == 0 || inner == 0 || width > 4096 || inner > 1024
+            || roles.x.bytes < (MAX_ROWS * width * 4) as u64
+            || roles.ymiss.bytes < u64::from(cap) * width as u64 * 4
+        {
+            return Err(Error::Invalid);
+        }
+        // No pool (no weight source disk was adopted): a miss is refused.
+        let pool = unsafe { (*filler.pool.get()).as_ref().map_or(core::ptr::null_mut(), |p| p.pointer()) };
         let view = |va: u64, bytes: u64| super::runtime::ram_view(mappings, va, bytes);
         let array = |i: usize| view(plan.arrays[i], plan.sizes[i]);
         let table = view(residency.va, residency.bytes)?.cast::<i32>();
@@ -85,6 +331,8 @@ impl Walk {
             start2: array(6)?.cast(),
             flag_a: view(roles.flag_a.va, 4)?.cast(),
             flag_b: view(roles.flag_b.va, 4)?.cast(),
+            x: view(roles.x.va, roles.x.bytes)?.cast(),
+            ymiss: view(roles.ymiss.va, roles.ymiss.bytes)?.cast(),
             top_k: live.top_k,
             experts: residency.experts,
             layers: residency.layers,
@@ -92,13 +340,105 @@ impl Walk {
             cache_base: plan.cache_base,
             cache_blob: plan.cache_blob,
             cache: filled != 0,
+            width,
+            inner,
+            formats,
+            fills: &filler.fills,
+            pool,
+            stride: filler.stride.get(),
+            scratch,
+            ticket: filler.fills.requested.load(Ordering::Relaxed),
         })
+    }
+
+    /// Ask the owner for the missed blobs and wait until they are in the pool.
+    fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
+        let fills = unsafe { &*self.fills };
+        for (cell, &expert) in fills.entries.iter().zip(misses) {
+            cell.store(expert, Ordering::Relaxed);
+        }
+        fills.layer.store(step, Ordering::Relaxed);
+        fills.count.store(misses.len() as u32, Ordering::Relaxed);
+        self.ticket = self.ticket.wrapping_add(1);
+        self.mark(step, 3, misses.len());
+        fills.requested.store(self.ticket, Ordering::Release);
+        while fills.filled.load(Ordering::Acquire) != self.ticket {
+            core::hint::spin_loop();
+        }
+        if fills.failed.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        Ok(())
+    }
+
+    /// Expert `expert` (pool slot `slot`) for every pair that routes to it:
+    /// each pair's token through the production kernels, into its `ymiss` row.
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    fn compute(&self, step: u32, slot: usize, expert: i32, tokens: usize, pairs: usize) -> Result<()> {
+        use modelos_core::engine::cpu::{Expert, Format, Kernel, ProductionKernels};
+        let f = self.formats[step as usize];
+        let format = Format { input: self.width, hidden: self.inner, gate_up: f.gate_up, down: f.down };
+        let layout = format.layout()?;
+        if layout.blob_bytes as u64 != f.bytes {
+            return Err(Error::Invalid);
+        }
+        let scratch = unsafe { &mut *self.scratch };
+        let blob = unsafe {
+            core::slice::from_raw_parts(self.pool.add(slot * self.stride as usize), layout.blob_bytes)
+        };
+        let input = unsafe { core::slice::from_raw_parts(self.x, tokens * self.width) };
+        let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
+        let routed = (0..pairs).filter(|&i| id(i) == expert).count();
+        let job = Expert::new(
+            format,
+            blob,
+            input,
+            &mut scratch.output,
+            &mut scratch.activation,
+            &mut scratch.quantized,
+            &mut scratch.hidden,
+        )?
+        .with_routed_tokens(routed)?;
+        let mut jobs = [job];
+        for i in (0..pairs).filter(|&i| id(i) == expert) {
+            let token = i / self.top_k as usize;
+            ProductionKernels::new(&mut jobs).run(Kernel::Expert as u64, 0, Rows { first: token as u32, count: 1 })?;
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    jobs[0].output().as_ptr().add(token * self.width),
+                    self.ymiss.add(i * self.width),
+                    self.width,
+                );
+            }
+        }
+        Ok(())
+    }
+    /// The production CPU kernels link into the kernel image only.
+    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    fn compute(&self, _step: u32, _slot: usize, _expert: i32, _tokens: usize, _pairs: usize) -> Result<()> {
+        Err(Error::Engine)
     }
 }
 
 impl CpuKernels for Walk {
     /// `args` is the step (the MoE layer), `rows.count` the window's tokens.
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        let result = self.walk(kernel, args, rows);
+        if let Err(e) = result {
+            let fills = unsafe { &*self.fills };
+            let at = fills.progress.load(Ordering::Relaxed);
+            fills.refused.store(1 << 31 | (at & !0xff) | (e as u32 & 0xff), Ordering::Relaxed);
+        }
+        result
+    }
+}
+
+impl Walk {
+    /// Where the walk is: `step << 16 | phase << 8 | slot`.
+    fn mark(&self, step: u32, phase: u32, slot: usize) {
+        unsafe { &*self.fills }.progress.store(step << 16 | phase << 8 | (slot as u32 & 0xff), Ordering::Relaxed);
+    }
+    fn walk(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
         if kernel != WALK {
             return Err(Error::Invalid);
         }
@@ -106,22 +446,31 @@ impl CpuKernels for Walk {
         if step >= self.layers {
             return Err(Error::Invalid);
         }
+        self.mark(step, 1, 0);
+        let tokens = rows.count as usize;
         let n = rows.count.checked_mul(self.top_k).ok_or(Error::Capacity)?;
-        if n > self.cap {
+        if n > self.cap || tokens > MAX_ROWS {
             return Err(Error::Capacity);
         }
         let n = n as usize;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let (mut groups, mut entries) = (0usize, 0usize);
+        let mut misses = [0u32; MAX_MISSES];
+        let mut missed = 0usize;
         for first in 0..n {
             let expert = id(first);
-            if expert < 0 || expert as u32 >= self.experts || (0..first).any(|j| id(j) == expert) {
+            if expert < 0 || expert as u32 >= self.experts {
+                return Err(Error::Invalid);
+            }
+            if (0..first).any(|j| id(j) == expert) {
                 continue;
             }
             let at = step as usize * self.experts as usize + expert as usize;
             let slot = unsafe { self.residency.add(at).read_volatile() };
             if slot < 0 || !self.cache {
-                continue; // a miss: the CPU share, not computed yet
+                misses[missed] = expert as u32;
+                missed += 1;
+                continue;
             }
             unsafe {
                 self.ptr.add(groups).write_volatile(self.cache_base + slot as u64 * self.cache_blob);
@@ -130,6 +479,8 @@ impl CpuKernels for Walk {
                     if id(i) == expert {
                         self.dst.add(entries).write_volatile(i as i32);
                         self.tok.add(entries).write_volatile((i / self.top_k as usize) as i32);
+                        // A hit's row belongs to the GPU: zero, not stale.
+                        core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
                         entries += 1;
                     }
                 }
@@ -148,6 +499,19 @@ impl CpuKernels for Walk {
             (*self.flag_a).store(step + 1, Ordering::Release);
             (*self.flag_b).store(step + 1, Ordering::Release);
         }
+        self.mark(step, 2, missed);
+        if missed != 0 {
+            if self.pool.is_null() {
+                return Err(Error::Engine);
+            }
+            self.fill(step, &misses[..missed])?;
+            for (slot, &expert) in misses[..missed].iter().enumerate() {
+                self.mark(step, 4, slot);
+                self.compute(step, slot, expert as i32, tokens, n)?;
+            }
+        }
+        self.mark(step, 5, missed);
+        fence(Ordering::SeqCst);
         Ok(())
     }
 }

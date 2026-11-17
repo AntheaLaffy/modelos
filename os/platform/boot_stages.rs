@@ -769,6 +769,19 @@ impl Owner {
                     puts(c" bank_last=");
                     envelope::role_hex(body.bank_alias(banks.saturating_sub(1)).unwrap_or(0));
                     puts(c"; graph_upload_pending\n");
+                    // The weight source disk, to the model for its own reads.
+                    match body.hand_over_weights() {
+                        Ok(adopted) => {
+                            puts(c"ROLE_FLASH_WEIGHTS adopted=");
+                            envelope::role_hex(adopted as u64);
+                            puts(c"\n");
+                        }
+                        Err(code) => {
+                            puts(c"ROLE_FLASH_WEIGHTS_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c"\n");
+                        }
+                    }
                 }
                 Ok(false) => {}
                 Err(code) => {

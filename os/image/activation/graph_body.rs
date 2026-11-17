@@ -89,6 +89,8 @@ pub struct GraphBody {
     cache: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
     /// The weight source device, brought up only when the plan names one.
     weight_disk: Option<WeightDisk>,
+    /// The reader over it, when the model handed it back.
+    retained: Option<WeightReader>,
     reads: *mut Read,
     count: usize,
     current: usize,
@@ -188,6 +190,7 @@ impl GraphBody {
             cache_chunk: 0,
             cache: [const { None }; MAX_CACHE_CHUNKS],
             weight_disk: None,
+            retained: None,
             reads: ptr::null_mut(),
             count: 0,
             current: 0,
@@ -841,6 +844,42 @@ impl GraphBody {
         self.current += 1;
         Ok(false)
     }
+    /// Hand the weight source disk, once every load drained, to the model
+    /// for its own later reads (`Model::adopt_weights`); true when the model
+    /// kept it. A model that keeps none hands it back and this body retains
+    /// it.
+    ///
+    /// # Safety
+    /// Owner core, after `poll` reported every load drained.
+    pub unsafe fn hand_over_weights(&mut self) -> Result<bool> {
+        if !self.done {
+            return Err(Error::State);
+        }
+        if self.weight_disk.is_none() {
+            return Ok(false);
+        }
+        let bounce = RamBuffer::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
+        let plan = RamBuffer::allocate(4, size_of::<Move>() as u64, align_of::<Move>().max(16) as u64)
+            .map_err(|_| Error::Capacity)?;
+        let disk = self.weight_disk.take().ok_or(Error::State)?;
+        let reader = WeightReader {
+            disk,
+            bounce,
+            plan,
+            next: self.next.checked_add(1 << 32).ok_or(Error::Capacity)?,
+            step: None,
+            pending: None,
+            reads: 0,
+            site: 0,
+        };
+        match self.model.adopt_weights(reader) {
+            None => Ok(true),
+            Some(back) => {
+                self.retained = Some(back);
+                Ok(false)
+            }
+        }
+    }
     /// How many chunks hold the filled cache.
     pub fn cache_chunks(&self) -> usize {
         self.cache.iter().take_while(|c| c.is_some()).count()
@@ -1124,6 +1163,123 @@ impl WeightDisk {
             _pin: pin,
             capacity,
         })
+    }
+}
+
+/// The weight source disk after the body's own loads. A model that reads its
+/// own logical ranges later (Flash's missed Experts) reads them through it,
+/// one `Move` Step at a time from the owner pass, into a bounce buffer,
+/// because a sector transfer writes bytes on both sides of its payload.
+#[must_use = "Retain the disk and any Step in flight"]
+pub struct WeightReader {
+    disk: WeightDisk,
+    bounce: RamBuffer,
+    /// The live Step's `Move`, at an address the Step can borrow.
+    plan: RamBuffer,
+    next: u64,
+    step: Option<Step<'static, 1, 0>>,
+    /// Where the read in flight lands, and its payload bytes.
+    pending: Option<(*mut u8, u64)>,
+    reads: u64,
+    site: u8,
+}
+/// The reader's bounce: a sector of room, the largest read, and its tail.
+const READER_BOUNCE: u64 = 8 << 20;
+impl WeightReader {
+    pub fn capacity(&self) -> u64 {
+        self.disk.capacity
+    }
+    /// Whether a read is in flight.
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+    /// Reads completed, and which check last refused one.
+    pub fn reads(&self) -> u64 {
+        self.reads
+    }
+    pub fn site(&self) -> u8 {
+        self.site
+    }
+    /// Begin reading `source`, a logical range of the weight source disk, to
+    /// `to`. One read at a time.
+    ///
+    /// # Safety
+    /// Owner core. `to` holds `source.bytes`, and nothing reads them until
+    /// `poll` reports this read done.
+    pub unsafe fn read(&mut self, source: FileRange, to: *mut u8) -> Result<()> {
+        if self.pending.is_some() {
+            self.site = 1;
+            return Err(Error::State);
+        }
+        let planned = Plan::of(source, self.disk.capacity).map_err(|e| {
+            self.site = 2;
+            e.code()
+        })?;
+        let destination = BOUNCE_FRONT - planned.leading as u64;
+        if destination + planned.transfer > READER_BOUNCE {
+            self.site = 3;
+            return Err(Error::Capacity);
+        }
+        let (source_id, target_id) = (self.disk._pin.object(), self.bounce.object());
+        let first = source.offset & !511;
+        let plan = objects::with_memory(|m| {
+            let lease = m.pin(source_id)?;
+            let target = m.pin(target_id)?;
+            let plan = m.copy_range(&lease, &target, first, destination, planned.transfer);
+            let _ = m.unpin(target);
+            let _ = m.unpin(lease);
+            plan
+        })
+        .map_err(|_| {
+            self.site = 4;
+            Error::Invalid
+        })?;
+        let slot = self.plan.pointer().cast::<Move>();
+        slot.write(plan);
+        let plan: &'static Move = &*slot;
+        self.step = Some(
+            Step::new(self.next, &[Node { device: 0, op: Op::Move { plan }, after: &[] }], &[]).map_err(|_| {
+                self.site = 5;
+                Error::Invalid
+            })?,
+        );
+        self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+        self.pending = Some((to, source.bytes));
+        Ok(())
+    }
+    /// Advance the read in flight; true once it drained and its payload is
+    /// at its destination.
+    ///
+    /// # Safety
+    /// Owner core.
+    pub unsafe fn poll(&mut self) -> Result<bool> {
+        let Some((to, bytes)) = self.pending else {
+            return Ok(false);
+        };
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        let completion = self.disk.device.poll().map_err(|_| {
+            self.site = 6;
+            Error::State
+        })?;
+        if let Some(completion) = completion {
+            step.complete(0, completion).map_err(|_| {
+                self.site = 7;
+                Error::State
+            })?;
+        }
+        if step.status() != Status::Complete {
+            let (mut site, mut diagnostic) = (0u8, 0u64);
+            post_or_refuse(step, &mut [&mut self.disk.device], &mut site, &mut diagnostic).map_err(|e| {
+                self.site = 8;
+                e
+            })?;
+            return Ok(false);
+        }
+        core::ptr::copy_nonoverlapping(self.bounce.pointer().add(BOUNCE_FRONT as usize), to, bytes as usize);
+        self.step = None;
+        self.pending = None;
+        self.reads += 1;
+        Ok(true)
     }
 }
 

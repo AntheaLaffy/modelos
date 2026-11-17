@@ -213,6 +213,16 @@ pub trait Model<'a> {
     fn cache_filled(&self, filled: u32) {
         let _ = filled;
     }
+    /// The weight source disk after the activation's own loads, for a model
+    /// that reads its own logical ranges later (Flash's missed Experts). A
+    /// model that keeps none hands it back.
+    #[cfg(feature = "kernel")]
+    fn adopt_weights(
+        &self,
+        reader: crate::image::activation::graph_body::WeightReader,
+    ) -> Option<crate::image::activation::graph_body::WeightReader> {
+        Some(reader)
+    }
     /// Transfer the same compiler/Channel into the OS runtime interface.
     /// # Safety
     /// Original code, state and command aliases are initialized/fenced and kept

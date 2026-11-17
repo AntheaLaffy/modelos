@@ -548,6 +548,11 @@ impl<'a> Gpu<'a> {
         }
         let native = self.native.as_mut().ok_or(Error::State)?;
         let task = self.task.as_mut().ok_or(Error::State)?;
+        // Owner-pass work the round depends on, before its devices.
+        if native.service().is_err() {
+            task.quarantine();
+            return Err(Error::Quarantined);
+        }
         // The GPU is device 0 and a CPU ring, when the runtime has one, is
         // device 1: the indices its round's nodes name.
         let (gpu, mut cpu) = native.devices_mut();

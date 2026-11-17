@@ -90,6 +90,8 @@ pub struct FlashSlot<'a> {
     /// The CPU ring the activation gave this slot: each round's per-layer
     /// walks run there (`flash::walk`), device 1 of the round's Step.
     cpu: Option<modelos_core::engine::worker::CpuDevice<'a, 1>>,
+    /// The context's reader of missed Expert blobs, served once a pass.
+    filler: Option<&'a super::walk::Filler>,
 }
 
 /// The node a round's `n`th Op waits on: the one before it.
@@ -172,6 +174,7 @@ impl<'a> FlashSlot<'a> {
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
         cpu: Option<modelos_core::engine::worker::CpuDevice<'a, 1>>,
+        filler: Option<&'a super::walk::Filler>,
     ) -> Self {
         Self {
             activation_id,
@@ -192,6 +195,7 @@ impl<'a> FlashSlot<'a> {
             program: None,
             passes: 0,
             cpu,
+            filler,
         }
     }
     /// A slot with no device: the state a context holds before activation
@@ -215,6 +219,15 @@ impl<'a> FlashSlot<'a> {
                     (b" kernels=", program.recording().kernels as u64),
                     (b" seq=", word(roles.seq.va)), (b" flag=", word(roles.flag.va)),
                     (b" flag_a=", word(roles.flag_a.va)), (b" flag_b=", word(roles.flag_b.va))]);
+                // Where the walk is and what the owner has read for it.
+                if let Some(filler) = self.filler {
+                    let f = filler.state();
+                    note(b"ROLE_FLASH_FILLS requested=", &[(b"", u64::from(f.requested)),
+                        (b" filled=", u64::from(f.filled)), (b" layer=", u64::from(f.layer)),
+                        (b" count=", u64::from(f.count)), (b" failed=", u64::from(f.failed)),
+                        (b" progress=", u64::from(f.progress)), (b" refused=", u64::from(f.refused)),
+                        (b" cursor=", u64::from(f.cursor)), (b" reads=", f.reads), (b" site=", u64::from(f.site))]);
+                }
             }
         }
     }
@@ -418,6 +431,7 @@ impl<'a> FlashSlot<'a> {
             program: None,
             passes: 0,
             cpu: None,
+            filler: None,
         }
     }
     /// The round this slot builds itself, exactly as the queued one would
@@ -507,6 +521,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Flash's device is bound at activation, not at construction. Before
     /// that, asking for it is a state error the caller cannot express through
     /// this signature, so the message names what is missing.
+    /// The walk's missed Expert blobs, read while it waits.
+    fn service(&mut self) -> Result<()> {
+        match (self.filler, self.model) {
+            (Some(filler), Some(model)) => unsafe { filler.serve(model) },
+            _ => Ok(()),
+        }
+    }
     fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut modelos_core::engine::worker::CpuDevice<'a, 1>>) {
         self.note_waiting();
         (

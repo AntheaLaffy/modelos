@@ -290,6 +290,10 @@ pub struct FlashContext<'a> {
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
     cache_named: core::cell::Cell<u32>,
     cache_filled: core::cell::Cell<u32>,
+    /// The weight source disk and the missed-Expert pool the walk waits on,
+    /// and the walk's CPU kernel scratch.
+    filler: flash::walk::Filler,
+    scratch: UnsafeCell<core::mem::MaybeUninit<flash::walk::Scratch>>,
 }
 /// The cache slots a Flash context can name (the shipped Image names 12,317).
 pub const MAX_CACHE_SLOTS: usize = 16384;
@@ -307,7 +311,13 @@ impl<'a> FlashContext<'a> {
         if core == 0 {
             return Err(Error::Capacity);
         }
-        let walk = (*self.walk.get()).insert(flash::walk::Walk::bind(&self.model, mappings, self.cache_filled.get())?);
+        let walk = (*self.walk.get()).insert(flash::walk::Walk::bind(
+            &self.model,
+            mappings,
+            self.cache_filled.get(),
+            &self.filler,
+            (*self.scratch.get()).as_mut_ptr(),
+        )?);
         let (device, assignment) =
             modelos_core::engine::cpu::dispatch::Assignment::with_kernels(&mut *self.queue.get(), walk)?;
         let assignment = (*self.assignment.get()).insert(assignment);
@@ -356,6 +366,12 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     }
     fn cache_filled(&self, filled: u32) {
         self.cache_filled.set(filled.min(self.cache_named.get()));
+    }
+    /// Keep the weight source disk: the walk's missed Experts are read
+    /// through it into the pool.
+    #[cfg(feature = "kernel")]
+    fn adopt_weights(&self, reader: modelos_core::model::WeightReader) -> Option<modelos_core::model::WeightReader> {
+        unsafe { self.filler.adopt(&self.model, reader).err() }
     }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
         let context = self.model.image().graphs.context().ok()?;
@@ -663,6 +679,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             storage,
             mappings,
             Some(cpu),
+            Some(&self.filler),
         ));
         // The activation id was checked nonzero above, so the binding
         // constructor cannot refuse.
@@ -716,7 +733,10 @@ impl modelos_core::model::Factory for Models {
             cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
             cache_named: core::cell::Cell::new(0),
             cache_filled: core::cell::Cell::new(0),
+            filler: flash::walk::Filler::new(),
+            scratch: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
         });
+        core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);
         let named = (*context).model.cache_slots(&mut *(*context).cache_index.get())?;
         (*context).cache_named.set(named.min(MAX_CACHE_SLOTS as u32));
         Ok(&*context)
