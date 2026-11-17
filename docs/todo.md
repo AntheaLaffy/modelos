@@ -10,6 +10,30 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## The coordinator's own work (quote 333, from 23:49 UTC on 11-16)
+The operator: "能不能你来? 为啥做了这么久这些东西还是没搞好? / 停下别的 lane." `flash` and `codex` are stopped, by STOP files and exact pids. The coordinator does the work itself in the Workspace and commits as it goes. AUDIT and REVIEW keep running.
+
+**Flash's first Op on the native path:**
+1. Done: `98da2b56`.
+   - `image::Programs` is the program list an activation uploads. It is either a native directory, or the list a model binds for a graph Image.
+   - The module loader, resolver and Code take it.
+   - A module named by several entries is staged, uploaded and mapped once. Flash has 269 kernels in 24 modules.
+2. Next: `FlashContext::kernel_bindings` adds the three import providers as callable-only bindings. The prompt header names them: `vprintf` and `__assertfail` in `nv_module`, and `__cuda_syscall_asmFuncs` in `nv_asm`. The native resolver then binds the 9 modules that import them, which hold 196 of the 269 kernels.
+3. Next: a bound-source path for Code, Resources and Acceptance.
+   - It reads the program list from `kernel_bindings`, the bytes from `GraphBody::input`, the model from `GraphBody::model`, and a compute channel from the same pool.
+   - After `flash_body`, the boot stages route the graph Image through Code, Resources and Acceptance, and through the model's own `bind_execution`.
+   - Then the first Flash Op, then one Flash request against Strata.
+4. Then merge the graph body's weight-arena DMA into `body.rs` as parts the Image declares. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
+
+**Qwen3.8-27B NVFP4:**
+- The checkpoint is `RadixArk/Qwen3.8-27B-NVFP4`, 21.9 GB, at `/local-nvme/models/qwen3.8-27b-nvfp4`.
+  - Architecture `qwen3_5`: 64 layers, 48 Gated DeltaNet and 16 full attention, hidden 5120, dense MLP 17408.
+  - Quantization: NVFP4 W4A4 for the MLP and `lm_head`, FP8 for attention.
+- Stock baseline guests now mount the models root read-only (`584c81be`). Scene `qwen38-27b-nvfp4-sglang` runs on the 8B floor shapes.
+- **Run 1 failed.** SGLang loaded it (20.14 GB of weights in 28.4 s; 104,034 FP8 KV tokens; the Mamba state cache capped running requests at 3). Then FlashInfer's SM120 FP4 GEMM JIT build was OOM-killed in the 32 GiB guest (code 137), and the guest driver reported the GPU lost while the process exited. The host still sees the GPU at Gen5 x16, and no reboot was needed.
+- **Run 2 is running** with a persistent JIT home and two build jobs (`544fcc6b`).
+- Next: capture what SGLang runs, then a native `qwen3_5` model in `models/`, reusing Flash's GDN code where it fits.
+
 ## Weight on Qwen3.8-27B NVFP4 and Flash (23:44 UTC on 11-16, quote 332)
 The operator: "能不能更多看 27b nvfp4 和 flash? 小模型不太重要吧?" His earlier words on 27B: quotes 51 ("qwen 3.8 27b nvfp4 也可以试试?"), 151, 211 and 213.
 
