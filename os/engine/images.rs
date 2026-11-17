@@ -367,7 +367,12 @@ pub unsafe fn bind_image(
             // owner pass must not silently disable that Request's SAVE.
             let instance=crate::engine::owner::registry::get(acceptance.instance())?;
             let owner=crate::engine::owner::registry::object(acceptance.instance())?;
-            instance.engine.prefix.enable(owner,instance.engine.image_key,instance.image().identity())?;
+            // A graph Image's state is a running bank per slot, not KV pages:
+            // its model restores and saves no prefix (FlashSlot::restore), so
+            // its Instance publishes none and its output is never held for one.
+            if instance.engine.format!=crate::image::ImageFormat::Graph as u32{
+                instance.engine.prefix.enable(owner,instance.engine.image_key,instance.image().identity())?;
+            }
             Ok(())
         },
         Err((error, binding)) => {
