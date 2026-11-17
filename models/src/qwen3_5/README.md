@@ -59,3 +59,17 @@ reads metadata from the host-only original SDK layout observer. Set
 `qwen35_blockscaled` CPU cases. They cover every captured B1 MLP/head call,
 all three tile/stride variants, owned-view relocation and metadata bounds;
 they establish no GPU inference or B16 serving result.
+
+`quantization` emits the original BF16/E4M3 plain and fused SiLU/mul NVFP4
+ABIs. Quantized bytes cover actual rows, scale bytes include the source's
+128x4/8x4 padding, and the fused input retains both activation halves. Its
+per-expert mask and scale are named owner-retained data. A dense mask stores
+the live row count; the kernel, rather than this serializer, performs gating
+and quantization. Launch geometry comes from source shape/device selection.
+
+`python3 -m models.qwen3_5.quantization INVENTORY --fp4-bindings FP4_JSON
+--output BANK` joins every quantized output to the following FP4 GEMM in the
+actual graph order and resolves the original global scale tensor. It checks
+the actual ELF parameter layout. The `qwen35_quantization` CPU cases consume
+this bank with `MODELOS_FP4_QUANTIZATION`; they compare original calls and
+check real Mapping extents for sixteen rows and multiple expert masks/scales.

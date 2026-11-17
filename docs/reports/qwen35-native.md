@@ -196,3 +196,13 @@ and short views or malformed metadata are rejected before recording.
 Normalization deliberately excludes host padding and unused source-C and
 workspace fields; this is not a literal comparison of those uninitialized
 bytes. No GPU execution or native model result follows from these CPU cases.
+
+The original FlashInfer/TensorRT-LLM source defines the remaining NVFP4
+quantization arguments. The B1 graph has 81 plain BF16/E4M3 quantizers and
+48 fused SiLU/mul quantizers. The architecture now serializes both ABIs
+through its common call frame, with source padding and per-expert mask/scale
+extents. The fused input consumes both halves of the gate-up output; a dense
+mask stages the row count, as SGLang's Qwen2MoeMLP implementation does. A
+source decoder joins quantized values/scales to the immediately following
+GEMM and original global-scale tensor. Original-bank and larger-row CPU
+checks for these new calls are pending; no native inference is claimed.

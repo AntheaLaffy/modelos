@@ -8,3 +8,4 @@ mod program;
 pub use program::{Invocation,Op};
 pub mod linear;
 pub mod blockscaled;
+pub mod quantization;

@@ -2,7 +2,7 @@
 //! Architecture call frames over the one native Program recorder.
 use modelos_core::gpu::{program::{KernelBinding,Sequence},Error,Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Op { Convolution, Recurrence, GatedNorm, Fp8Quant, Fp8Gemv, Fp4Gemm }
+pub enum Op { Convolution, Recurrence, GatedNorm, Fp8Quant, Fp8Gemv, Fp4Gemm, Fp4Quant, Fp4SiluQuant }
 /// Exact by-value ABI payload, including Triton's two null scratch arguments.
 /// It contains no captured address or CUDA context; views provide every VA.
 pub struct Invocation<const N: usize = 96> {
