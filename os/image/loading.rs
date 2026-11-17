@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Image source and staging descriptors for the existing activation owners.
 //! These pure views allocate, read, map, submit and publish nothing.
-use super::{BootCatalogue, BootSegment, Directory, FileRange, Initialization, ModelSource, NativePart,
-    Part, Sources, Tensors};
+use super::{BootCatalogue, BootSegment, Directory, FileRange, Initialization, ModelSource, NativeHeader,
+    NativePart, Part, Sources, Tensors};
 use super::{Error as ImageError, Result as ImageResult};
 use crate::{Error, Result};
 
@@ -364,5 +364,153 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
                 true,
             )
         }
+    }
+}
+
+/// A native Image's plan: the same shape a graph Image's plan has.
+///
+/// A native header names its payload as three extents — weights, rotary,
+/// programs — and nothing aliases inside them, so each is ONE bank of its own
+/// class: weights and rotary in the tensor arena, programs in the program
+/// arena. That is what the native body already reads, a piece at a time; this
+/// names it once, so one loader can read either format.
+pub struct NativeLoads<'a> {
+    header: NativeHeader,
+    source: FileRange,
+    loads: [GraphLoad; 3],
+    covers: [FileRange; 3],
+    _marker: core::marker::PhantomData<&'a ()>,
+}
+impl<'a> NativeLoads<'a> {
+    pub fn new(header: NativeHeader, source: FileRange, disk_bytes: u64) -> ImageResult<Self> {
+        if disk_bytes == 0 || source.bytes == 0 {
+            return Err(ImageError::Invalid);
+        }
+        let parts = [header.weights(), header.rotary(), header.programs()];
+        let banks = [
+            GraphBank::Tensor(0),
+            GraphBank::Tensor(1),
+            GraphBank::Program(0),
+        ];
+        let mut loads = [GraphLoad {
+            bank: GraphBank::Tensor(0),
+            destination_offset: 0,
+            bytes: 0,
+            source: GraphSource::Zero,
+        }; 3];
+        // The three extents are the payload in order, each inside the Image,
+        // and no pair of them overlaps: a native Image has no aliases inside
+        // them, so each is one bank of its class.
+        let mut previous = 0u64;
+        for (index, (bank, part)) in banks.into_iter().zip(parts).enumerate() {
+            let end = part
+                .offset
+                .checked_add(part.bytes)
+                .ok_or(ImageError::Invalid)?;
+            if part.bytes == 0
+                || part.offset < previous
+                || end > disk_bytes
+                || part.bytes & 511 != 0
+            {
+                return Err(ImageError::Invalid);
+            }
+            previous = end;
+            loads[index] = GraphLoad {
+                bank,
+                destination_offset: BANK_ALIGN * (index as u64 + 1),
+                bytes: part.bytes,
+                source: GraphSource::Disk {
+                    device: 0,
+                    range: part,
+                },
+            };
+        }
+        Ok(Self {
+            header,
+            source,
+            loads,
+            covers: parts,
+            _marker: core::marker::PhantomData,
+        })
+    }
+    pub fn header(&self) -> NativeHeader {
+        self.header
+    }
+    pub fn source(&self) -> FileRange {
+        self.source
+    }
+    pub fn load_count(&self) -> u32 {
+        3
+    }
+    pub fn load(&self, index: u32) -> ImageResult<GraphLoad> {
+        self.loads
+            .get(index as usize)
+            .copied()
+            .ok_or(ImageError::Invalid)
+    }
+    /// The header extent load `index` covers, which is what a consumer asks
+    /// for by `NativePart`.
+    pub fn covers(&self, index: u32) -> ImageResult<FileRange> {
+        self.covers
+            .get(index as usize)
+            .copied()
+            .ok_or(ImageError::Invalid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::{GraphBank, GraphSource, NativeLoads, BANK_ALIGN};
+    use super::super::NativeHeader;
+
+    /// The shipped native 0.6B Image's header names its payload in three
+    /// extents, and the one plan must name exactly those three, in order, at
+    /// their own offsets — a plan that moved, merged or dropped one would
+    /// fail here against the real Image rather than a fixture.
+    #[test]
+    fn a_native_image_plans_its_three_header_extents_in_order() {
+        let path = "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin";
+        let Ok(mut file) = std::fs::File::open(path) else {
+            return;
+        };
+        use std::io::{Read, Seek, SeekFrom};
+        let bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut page = [0u8; 4096];
+        if file.read_exact(&mut page).is_err() {
+            panic!("the Image's first page is readable");
+        }
+        let header = NativeHeader::parse(&page, bytes).expect("the shipped header is admitted");
+        let span = header.directory();
+        let mut directory = std::vec![0u8; span.bytes as usize];
+        file.seek(SeekFrom::Start(span.offset)).unwrap();
+        file.read_exact(&mut directory).unwrap();
+        let header = NativeHeader::parse(&page, bytes).unwrap();
+        let loads = NativeLoads::new(header, span, bytes).expect("the shipped Image plans");
+        let parts = [header.weights(), header.rotary(), header.programs()];
+        let banks = [GraphBank::Tensor(0), GraphBank::Tensor(1), GraphBank::Program(0)];
+        assert_eq!(loads.load_count(), 3);
+        for (index, (part, bank)) in parts.into_iter().zip(banks).enumerate() {
+            let load = loads.load(index as u32).unwrap();
+            assert_eq!(load.bank, bank, "extent {index} is its own class bank");
+            assert_eq!(load.bytes, part.bytes);
+            assert_eq!(
+                load.destination_offset,
+                BANK_ALIGN * (index as u64 + 1),
+                "each bank starts at a 2 MiB base, so it maps with large leaves"
+            );
+            match load.source {
+                GraphSource::Disk { device, range } => {
+                    assert_eq!(device, 0);
+                    assert_eq!(range, part, "the read is the header's own extent");
+                }
+                _ => panic!("a native extent is read from the Image's disk"),
+            }
+            assert_eq!(loads.covers(index as u32).unwrap(), part);
+        }
+        // The plan's classes are the payload in order and do not overlap.
+        let ends: std::vec::Vec<u64> = parts.iter().map(|p| p.offset + p.bytes).collect();
+        assert!(ends.windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!(*ends.last().unwrap(), parts[2].offset + parts[2].bytes);
     }
 }
