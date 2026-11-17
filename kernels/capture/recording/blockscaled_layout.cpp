@@ -10,6 +10,9 @@
 #include <cutlass/gemm/collective/collective_builder.hpp>
 #include <cutlass/gemm/kernel/gemm_universal.hpp>
 #include <cutlass/gemm/kernel/tile_scheduler.hpp>
+#ifdef MODELOS_PAGED_CONFIG
+#include MODELOS_PAGED_CONFIG
+#endif
 
 template<int M,int N,int K,bool SwapAB> struct Original {
 using Tile = cute::Shape<cute::Int<M>,cute::Int<N>,cute::Int<K>>;
@@ -96,9 +99,43 @@ template<int M,int N,int K,bool SwapAB> void observe() {
     leaves(params.mainloop.layout_SFB.shape(),leaf);leaves(params.mainloop.layout_SFB.stride(),leaf);
     std::printf("]}");
 }
+#ifdef MODELOS_PAGED_CONFIG
+void observe_attention() {
+    PagedParams params{};
+    auto field=[&](char const* name,auto const& value) {
+        auto offset=reinterpret_cast<unsigned char const*>(&value)-reinterpret_cast<unsigned char const*>(&params);
+        using Value=std::remove_cv_t<std::remove_reference_t<decltype(value)>>;
+        std::printf(",\"%s\":{\"offset\":%zu,\"bytes\":%zu,\"pointer\":%s}",name,size_t(offset),sizeof(value),std::is_pointer_v<Value>?"true":"false");
+    };
+    std::printf("{\"parameter_bytes\":%zu,\"alignment\":%zu,\"head_dim_qk\":%d,\"head_dim_vo\":%d,\"kv_element_bytes\":%zu",
+        sizeof(params),alignof(PagedParams),HEAD_DIM_QK,HEAD_DIM_VO,sizeof(DTypeKV));
+#define FIELD(member) field(#member,params.member)
+    FIELD(q);FIELD(paged_kv.page_size);FIELD(paged_kv.num_heads);FIELD(paged_kv.head_dim);FIELD(paged_kv.batch_size);
+    FIELD(paged_kv.stride_page);FIELD(paged_kv.stride_n);FIELD(paged_kv.stride_h);
+    FIELD(paged_kv.v_stride_page);FIELD(paged_kv.v_stride_n);FIELD(paged_kv.v_stride_h);
+    FIELD(paged_kv.k_data);FIELD(paged_kv.v_data);FIELD(paged_kv.indices);FIELD(paged_kv.indptr);
+    FIELD(paged_kv.last_page_len);FIELD(paged_kv.rope_pos_offset);
+    FIELD(q_indptr);FIELD(o);FIELD(lse);FIELD(group_size);
+    FIELD(maybe_custom_mask);FIELD(maybe_mask_indptr);FIELD(maybe_alibi_slopes);FIELD(maybe_prefix_len_ptr);
+    FIELD(maybe_token_pos_in_items_ptr);FIELD(maybe_max_item_len_ptr);FIELD(maybe_k_cache_sf);FIELD(maybe_v_cache_sf);
+    FIELD(logits_soft_cap);FIELD(sm_scale);FIELD(rope_rcp_scale);FIELD(rope_rcp_theta);FIELD(token_pos_in_items_len);
+    FIELD(num_qo_heads);FIELD(q_stride_n);FIELD(q_stride_h);
+    FIELD(k_sf_stride_page);FIELD(k_sf_stride_n);FIELD(k_sf_stride_h);
+    FIELD(v_sf_stride_page);FIELD(v_sf_stride_n);FIELD(v_sf_stride_h);FIELD(window_left);
+    FIELD(request_indices);FIELD(qo_tile_indices);FIELD(kv_tile_indices);FIELD(merge_indptr);FIELD(o_indptr);
+    FIELD(block_valid_mask);FIELD(kv_chunk_size_ptr);FIELD(max_total_num_rows);FIELD(total_num_rows);
+    FIELD(padded_batch_size);FIELD(partition_kv);
+#undef FIELD
+    std::printf("}");
+}
+#endif
 int main() {
     std::printf("{\"format\":\"modelos-blockscaled-layouts-v1\",\"layouts\":[");
     observe<128,32,128,true>();std::printf(",");
     observe<128,32,256,true>();std::printf(",");
-    observe<128,128,256,false>();std::puts("]}");
+    observe<128,128,256,false>();std::printf("]");
+#ifdef MODELOS_PAGED_CONFIG
+    std::printf(",\"paged_attention\":");observe_attention();
+#endif
+    std::puts("}");
 }

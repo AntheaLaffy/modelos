@@ -54,6 +54,11 @@ it defines no device function and calls no CUDA initialization or launch API.
 The replaceable executable lives under the sole build; `--receipt` names a
 new raw evidence directory so later compilations preserve earlier logs and
 results. Dry-run its input plan before starting the detached host build.
+All type observation uses FlashInfer's original vendored CCCL include order.
+`--attention-config FILE` additionally includes the existing generated
+FlashInfer config and reports its full `PagedParams` pointer/scalar layout.
+This file is an explicit immutable source input; it is neither copied nor
+regenerated. Observing a type does not qualify its runtime argument binding.
 
 The inventory reads raw CUPTI JSONL incrementally, counting every event while
 retaining only the module/launch/graph records its report consumes. Activity

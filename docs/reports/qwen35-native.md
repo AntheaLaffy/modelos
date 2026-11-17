@@ -206,3 +206,20 @@ mask stages the row count, as SGLang's Qwen2MoeMLP implementation does. A
 source decoder joins quantized values/scales to the immediately following
 GEMM and original global-scale tensor. Original-bank and larger-row CPU
 checks for these new calls are pending; no native inference is claimed.
+
+All 129 quantizer outputs and scale buffers resolve to their following
+original FP4 GEMMs in graph order, and all non-null global scales resolve
+to exported text-model tensors. The retained source bank is 26,004 bytes.
+Three scoped CPU cases pass in 0.27 s after 1.44 s compilation, covering
+all 6,900 original parameter bytes and launch dimensions, sixteen-row plain
+quantization with padded columns, and fused gating with two expert masks and
+scales. Parameter differences are zero. The freestanding check passes in
+0.92 s. These are argument and Mapping-bound checks; they do not execute
+quantization arithmetic or qualify native B16 serving.
+
+The cached generated FlashInfer config for this model is available in the
+existing stock-engine cache. It defines the actual BF16-query, FP8-KV
+`PagedParams` used by all sixteen full-attention layers. The same host layout
+observer can now read that exact header and report each pointer and scalar
+member, without copying the generated source or writing a device kernel.
+The actual attention-layout compile is pending.
