@@ -176,7 +176,18 @@ def flash_request(vm, deadline, spec):
         record['submitted'] = True
         response = connection.getresponse()
         record['status'] = response.status
-        record['body'] = response.read(4096).decode('latin-1')
+        # The stream ends when the server closes it; keep whatever arrived
+        # before that or the deadline.
+        received = bytearray()
+        try:
+            while len(received) < 65536:
+                chunk = response.read1(4096)
+                if not chunk:
+                    break
+                received += chunk
+        except Exception as error:
+            record['read_error'] = repr(error)
+        record['body'] = received.decode('latin-1')
     except Exception as error:
         record['error'] = repr(error)
     finally:

@@ -681,12 +681,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return Ok(());
         }
         // A bound slot reads its window's tokens where the graph wrote them:
-        // the `out` port, one i64 per row, in the bank mapped at its VA. The
-        // round's one Work takes its last row's token.
+        // the `out` port, one int32 per row (the Verifier maps T * 4 + 16
+        // bytes for it), in the bank mapped at its VA. The round's one Work
+        // takes its last row's token.
         if self.registry.is_some() {
             let [work] = step.batch() else { return Err(Error::Capacity) };
             let rows = u64::from(work.count);
-            let cells = self.port(self.output_address, rows * 8)?.cast::<i64>();
+            let cells = self.port(self.output_address, rows * 4)?.cast::<i32>();
             let token = unsafe { cells.add(rows as usize - 1).read_volatile() };
             let vocab = self.model().image().description().vocab;
             note(b"ROLE_FLASH_ROUND token=", &[(b"", token as u64), (b" rows=", rows), (b" serial=", self.serial)]);
