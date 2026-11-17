@@ -89,7 +89,8 @@ capacities come from the retained stock-engine log and original pool shape;
 the conservative fixture spans do not inspect GPU plan contents. Set
 `MODELOS_ATTENTION_BINDINGS` to that bank for the original-packet cases in
 `qwen35_attention`. Geometry relocation and larger-row bounds are CPU checks;
-the owner still needs a complete native plan writer and inference validation.
+the owner still needs to wire staged tables and Versions into native rounds
+and validate inference.
 
 `plan::Configuration::stage` fills the attention tables from sequences whose
 pages are held by the model's Memory reservations. The caller supplies CPU

@@ -277,8 +277,13 @@ serving capped at three requests does not expose B16 FP8 GEMMs or B16 FP4
 TMA descriptors. An offline post-load producer now calls each distinct
 original loaded linear method at sixteen rows, captures its graph and
 retains the input and two output samples. It records current tensor names,
-shapes, strides and addresses, while reusing the existing static-weight
-export as input data. This defines no GPU arithmetic and changes no model
+shapes, strides and addresses. The existing static-weight export remains
+native Image input; this probe does not export those weights again. This
+defines no GPU arithmetic and changes no model
 method or baseline setting. The extraction scene serves no measured HTTP
 requests; stock initialization/readiness and the source manifest are distinct
-receipts. Host and GPU validation of this producer are pending.
+receipts. Seven scoped Python cases pass in 0.040 s (three producer cases
+and four existing tensor-export cases). They check original method selection,
+actual tensor strides and the loader-return callback, without a CUDA context.
+The official scene dry-run passes. The new architecture's freestanding
+check passes in 0.99 s. Actual B16 source extraction remains pending.

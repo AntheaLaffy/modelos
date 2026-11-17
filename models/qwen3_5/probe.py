@@ -56,6 +56,7 @@ def capture(model,root,*,rows,prefixes):
                 with torch.cuda.stream(stream):
                     for _ in range(3):result=method.apply(module,x,None)
                 torch.cuda.current_stream().wait_stream(stream);torch.cuda.synchronize()
+                del result
                 graph=torch.cuda.CUDAGraph();tag=f'linear-B{rows}-I{i}'
                 phase.write_text(tag+'-template')
                 with torch.cuda.graph(graph,stream=stream):result=method.apply(module,x,None)
