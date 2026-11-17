@@ -347,3 +347,33 @@ unqualified. Five observer CPU cases pass in 0.607 s; the targeted FP8 scene
 dry-run passes. The range-read extension's scoped case passes in 0.561 s;
 it overlaps that five-case observer run. The targeted GPU readout remains
 pending.
+
+
+The targeted FP8 source job `bench-qwen38-27b-nvfp4-fp8-graphs-r1`
+completes with three graphs and 573,440 output elements. Two original runs
+agree exactly, with no nonfinite values. All three memset descriptors and
+allocation lookups succeed. Their zero-fill footprints are 1,024, 960 and
+896 bytes within the original 40 MiB workspace allocation. Inventory records
+607,942 events and 90 modules (325,474,000 bytes), without unresolved
+identities or graph errors. Peak tree RSS is 36,055,973,888 bytes; enforcement
+remains the recorded RSS watchdog, with the same worker and host budgets.
+No measured HTTP loop or native inference ran.
+
+`qwen3_5::fp8_matrix` binds the two original SM120 XMMA specializations using
+736-byte model-private templates. Original SASS literal constant reads select
+295 live bytes; ELF parameter metadata agrees with the graph observer. Nine
+verified address sites bind current input, weight, output, scales and three
+workspace references. Integer strides and packed dimensions remain scalars;
+441 unread padding/unused bytes are zeroed. The source decoder retains each
+original SASS and command alongside its 6,084-byte bank. Original allocation
+bounds anchor all workspace addends. A retained immutable zero source and
+the common ordered Program copy reproduce each reset before the original
+GEMM. This adds no GPU kernel, allocator, queue or runtime.
+
+Three CPU cases pass in 0.01 s after 1.84 s compilation: all three matrix and
+quantizer packets (2,376 bytes) and launch geometries match with zero
+differences; relocated operands and reset spans match; malformed metadata
+and short operands refuse. The byte comparison normalizes unread padding
+on both sides. CPU copying of a guarded zero footprint checks only that data
+flow, not CUDA execution. The freestanding kernel-feature check passes in
+2.63 s. Native GPU execution and inference remain pending.
