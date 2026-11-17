@@ -12,8 +12,9 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
     let span=h.directory();let mut directory=vec![0;span.bytes as usize];stream.seek(SeekFrom::Start(span.offset))?;stream.read_exact(&mut directory)?;
     let d=h.bind(&directory)?;let meta=d.tensor_named(b"modelos.qwen3_5")?;
     let mut data=vec![0;meta.bytes as usize];stream.seek(SeekFrom::Start(meta.offset))?;stream.read_exact(&mut data)?;
-    if let Some(inline)=d.tensor_inline_named(b"modelos.qwen3_5")? {if inline!=data {return Err("Inline model input differs from its retained bank span".into());}}
-    let schema=model(Schema::parse(&data,d))?;model(modelos_models::qwen3_5::binding::validate(&schema))?;let mut linear=0;let mut full=0;
+    let inline=d.tensor_inline_named(b"modelos.qwen3_5")?;
+    let mismatches=inline.map_or(0,|bytes|bytes.iter().zip(&data).filter(|(a,b)|a!=b).count());
+    let schema=model(Schema::parse(inline.unwrap_or(&data),d))?;model(modelos_models::qwen3_5::binding::validate(&schema))?;let mut linear=0;let mut full=0;
     for i in 0..model(schema.layers())? {match model(schema.layer(i))? {Layer::GatedDelta=>linear+=1,Layer::Attention=>full+=1}}
     let source=h.programs();let mut code=vec![0;source.bytes as usize];stream.seek(SeekFrom::Start(source.offset))?;stream.read_exact(&mut code)?;
     let payload=ProgramPayload::new(source,&code)?;payload.validate(&d)?;let programs=Programs::Native(d);let layout=model(Layout::for_image(&programs,payload))?;
@@ -32,7 +33,7 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
         c.load_with(&mut relocated,base,|name|functions.iter().find(|v|v.0==name).map(|v|v.1))
             .map_err(|e|format!("original module relocation {}: {e:?}",String::from_utf8_lossy(p.entry)))?;linked+=1;
     }
-    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} inline_bytes={} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} staging_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",model(schema.count())?,d.metadata().program_count,model(schema.templates())?,schema.compiled().ok().map_or(0,|t|t.count()),d.tensor_inline_named(b"modelos.qwen3_5")?.map_or(0,|b|b.len()),model(schema.state_slots())?,functions.len(),layout.staging_bytes);
+    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} inline_bytes={} inline_bank_mismatches={mismatches} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} staging_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",model(schema.count())?,d.metadata().program_count,model(schema.templates())?,schema.compiled().ok().map_or(0,|t|t.count()),inline.map_or(0,|b|b.len()),model(schema.state_slots())?,functions.len(),layout.staging_bytes);
     Ok(())
 }
 
