@@ -1,0 +1,526 @@
+{
+  "format": "modelos-qwen35-gdn-source-v1",
+  "inventory": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-capture-r1/kernel-inventory.json",
+  "specialization": [
+    16,
+    48,
+    128,
+    128,
+    4,
+    19,
+    256,
+    32,
+    256,
+    32,
+    32,
+    128,
+    1035273459,
+    897988541
+  ],
+  "rows": 3,
+  "views": [
+    {
+      "name": "mixed_qkvz",
+      "pointer": 139851548668928,
+      "shape": [
+        3,
+        16384
+      ],
+      "stride": [
+        16384,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "mixed_ba",
+      "pointer": 139851548653568,
+      "shape": [
+        3,
+        96
+      ],
+      "stride": [
+        96,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "conv_state",
+      "pointer": 139858026692608,
+      "shape": [
+        19,
+        10240,
+        3
+      ],
+      "stride": [
+        30720,
+        3,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "h0",
+      "pointer": 139854604140544,
+      "shape": [
+        19,
+        48,
+        128,
+        128
+      ],
+      "stride": [
+        786432,
+        16384,
+        128,
+        1
+      ],
+      "dtype": "torch.float32"
+    },
+    {
+      "name": "ht",
+      "pointer": 139854604140544,
+      "shape": [
+        19,
+        48,
+        128,
+        128
+      ],
+      "stride": [
+        786432,
+        16384,
+        128,
+        1
+      ],
+      "dtype": "torch.float32"
+    },
+    {
+      "name": "ssm_state_indices",
+      "pointer": 139851548591104,
+      "shape": [
+        3
+      ],
+      "stride": [
+        1
+      ],
+      "dtype": "torch.int32"
+    },
+    {
+      "name": "conv_weight",
+      "pointer": 139886028738560,
+      "shape": [
+        10240,
+        4
+      ],
+      "stride": [
+        4,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "A_log",
+      "pointer": 139886029805056,
+      "shape": [
+        48
+      ],
+      "stride": [
+        1
+      ],
+      "dtype": "torch.float32"
+    },
+    {
+      "name": "dt_bias",
+      "pointer": 139886029804544,
+      "shape": [
+        48
+      ],
+      "stride": [
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "W",
+      "pointer": 139886029805568,
+      "shape": [
+        128
+      ],
+      "stride": [
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "mixed_qkv",
+      "pointer": 139851548767232,
+      "shape": [
+        3,
+        10240
+      ],
+      "stride": [
+        10240,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "z",
+      "pointer": 139851548828672,
+      "shape": [
+        3,
+        48,
+        128
+      ],
+      "stride": [
+        6144,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "b",
+      "pointer": 139851548654592,
+      "shape": [
+        3,
+        48
+      ],
+      "stride": [
+        48,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "a",
+      "pointer": 139851548655104,
+      "shape": [
+        3,
+        48
+      ],
+      "stride": [
+        48,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "o",
+      "pointer": 139851548865536,
+      "shape": [
+        3,
+        1,
+        48,
+        128
+      ],
+      "stride": [
+        6144,
+        6144,
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "Y",
+      "pointer": 139851548767232,
+      "shape": [
+        144,
+        128
+      ],
+      "stride": [
+        128,
+        1
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "Rstd",
+      "pointer": 139851548654592,
+      "shape": [
+        144
+      ],
+      "stride": [
+        1
+      ],
+      "dtype": "torch.float32"
+    }
+  ],
+  "entries": [
+    {
+      "name": "_fused_qkvzba_causal_conv1d_update_contiguous_kernel",
+      "module": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-capture-r1/kernel-capture/module-295-49.cubin",
+      "grid": [
+        3,
+        40,
+        1
+      ],
+      "block": [
+        256,
+        1,
+        1
+      ],
+      "shared": 0,
+      "parameters": [
+        {
+          "index": 0,
+          "offset": 0,
+          "size": 8,
+          "hex": "00b4e2b9317f0000"
+        },
+        {
+          "index": 1,
+          "offset": 8,
+          "size": 8,
+          "hex": "00a4e3b9317f0000"
+        },
+        {
+          "index": 2,
+          "offset": 16,
+          "size": 8,
+          "hex": "00fce0b9317f0000"
+        },
+        {
+          "index": 3,
+          "offset": 24,
+          "size": 8,
+          "hex": "00fee0b9317f0000"
+        },
+        {
+          "index": 4,
+          "offset": 32,
+          "size": 8,
+          "hex": "0034e1b9317f0000"
+        },
+        {
+          "index": 5,
+          "offset": 40,
+          "size": 8,
+          "hex": "00f8e0b9317f0000"
+        },
+        {
+          "index": 6,
+          "offset": 48,
+          "size": 8,
+          "hex": "0000003c337f0000"
+        },
+        {
+          "index": 7,
+          "offset": 56,
+          "size": 8,
+          "hex": "00500dc1397f0000"
+        },
+        {
+          "index": 8,
+          "offset": 64,
+          "size": 8,
+          "hex": "0004e0b9317f0000"
+        },
+        {
+          "index": 9,
+          "offset": 72,
+          "size": 8,
+          "hex": "0000000000000000"
+        },
+        {
+          "index": 10,
+          "offset": 80,
+          "size": 8,
+          "hex": "0000000000000000"
+        }
+      ]
+    },
+    {
+      "name": "fused_recurrent_gated_delta_rule_packed_decode_kernel",
+      "module": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-capture-r1/kernel-capture/module-295-50.cubin",
+      "grid": [
+        4,
+        144,
+        1
+      ],
+      "block": [
+        32,
+        1,
+        1
+      ],
+      "shared": 128,
+      "parameters": [
+        {
+          "index": 0,
+          "offset": 0,
+          "size": 8,
+          "hex": "00b4e2b9317f0000"
+        },
+        {
+          "index": 1,
+          "offset": 8,
+          "size": 8,
+          "hex": "00fee0b9317f0000"
+        },
+        {
+          "index": 2,
+          "offset": 16,
+          "size": 8,
+          "hex": "00fce0b9317f0000"
+        },
+        {
+          "index": 3,
+          "offset": 24,
+          "size": 8,
+          "hex": "00961dc1397f0000"
+        },
+        {
+          "index": 4,
+          "offset": 32,
+          "size": 8,
+          "hex": "00941dc1397f0000"
+        },
+        {
+          "index": 5,
+          "offset": 40,
+          "size": 8,
+          "hex": "0034e4b9317f0000"
+        },
+        {
+          "index": 6,
+          "offset": 48,
+          "size": 8,
+          "hex": "00000070327f0000"
+        },
+        {
+          "index": 7,
+          "offset": 56,
+          "size": 8,
+          "hex": "00000070327f0000"
+        },
+        {
+          "index": 8,
+          "offset": 64,
+          "size": 8,
+          "hex": "0004e0b9317f0000"
+        },
+        {
+          "index": 9,
+          "offset": 72,
+          "size": 4,
+          "hex": "f304b53d"
+        },
+        {
+          "index": 10,
+          "offset": 80,
+          "size": 8,
+          "hex": "0000000000000000"
+        },
+        {
+          "index": 11,
+          "offset": 88,
+          "size": 8,
+          "hex": "0000000000000000"
+        }
+      ]
+    },
+    {
+      "name": "_layer_norm_fwd_1pass_kernel",
+      "module": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-sglang-capture-r1/kernel-capture/module-295-51.cubin",
+      "grid": [
+        144,
+        1,
+        1
+      ],
+      "block": [
+        32,
+        1,
+        1
+      ],
+      "shared": 0,
+      "parameters": [
+        {
+          "index": 0,
+          "offset": 0,
+          "size": 8,
+          "hex": "0034e4b9317f0000"
+        },
+        {
+          "index": 1,
+          "offset": 8,
+          "size": 8,
+          "hex": "00b4e2b9317f0000"
+        },
+        {
+          "index": 2,
+          "offset": 16,
+          "size": 8,
+          "hex": "00981dc1397f0000"
+        },
+        {
+          "index": 3,
+          "offset": 24,
+          "size": 8,
+          "hex": "00a4e3b9317f0000"
+        },
+        {
+          "index": 4,
+          "offset": 32,
+          "size": 8,
+          "hex": "00fce0b9317f0000"
+        },
+        {
+          "index": 5,
+          "offset": 40,
+          "size": 4,
+          "hex": "80000000"
+        },
+        {
+          "index": 6,
+          "offset": 44,
+          "size": 4,
+          "hex": "80000000"
+        },
+        {
+          "index": 7,
+          "offset": 48,
+          "size": 4,
+          "hex": "80000000"
+        },
+        {
+          "index": 8,
+          "offset": 52,
+          "size": 4,
+          "hex": "00000000"
+        },
+        {
+          "index": 9,
+          "offset": 56,
+          "size": 4,
+          "hex": "00000000"
+        },
+        {
+          "index": 10,
+          "offset": 60,
+          "size": 4,
+          "hex": "90000000"
+        },
+        {
+          "index": 11,
+          "offset": 64,
+          "size": 4,
+          "hex": "bd378635"
+        },
+        {
+          "index": 12,
+          "offset": 72,
+          "size": 8,
+          "hex": "0000000000000000"
+        },
+        {
+          "index": 13,
+          "offset": 80,
+          "size": 8,
+          "hex": "0000000000000000"
+        }
+      ]
+    }
+  ],
+  "boundary": "Original tensor views joined to witnessed entry function and ELF ABI; no GPU, transformed weight export or native inference"
+}

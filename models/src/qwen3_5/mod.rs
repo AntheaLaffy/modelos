@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: MIT
+//! Qwen3.5 hybrid attention semantics over original SGLang kernels.
+//! Image metadata supplies geometry and specialization; the OS keeps all
+//! allocation, mapping, version publication and device submission ownership.
+pub mod gdn;

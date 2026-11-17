@@ -80,3 +80,7 @@ path = "../tests/flash_snapshot.rs"
 [[test]]
 name = "qwen_snapshot"
 path = "../tests/qwen_snapshot.rs"
+
+[[test]]
+name = "qwen35_gdn"
+path = "../tests/qwen35_gdn.rs"
