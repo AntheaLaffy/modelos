@@ -18,6 +18,35 @@ fn slice<'a>(range:MappedRange<'a>,offset:u64,bytes:u64)->Result<MappedRange<'a>
     let base=range.address()-range.mapping().virtual_address();MappedRange::new(range.mapping(),add(base,offset)?,bytes)
 }
 impl Layout {
+    /// Clear just the newly admitted exclusive GDN rows. Adjacent rows share
+    /// one clear run; CAB5 copies double an already zeroed prefix, with an
+    /// ordered acquire after every producer. No GPU kernel or extra owner.
+    /// The caller stages this after publishing immutable zero bytes and before
+    /// any state reader in the SAME Program. It publishes no Version/fence.
+    pub fn initialize_rows(&self,schema:&Schema<'_>,rows:&[u32],state:MappedRange<'_>,zeros:MappedRange<'_>,mut emit:impl FnMut(super::commands::Command<'_>)->Result<()>)->Result<()> {
+        use super::commands::Command;
+        if schema.facts().key!=self.key || state.bytes()<self.bytes || zeros.bytes()<4096
+            || modelos_core::gpu::program::overlap(state,zeros) || rows.len()>schema.facts().batch as usize {return Err(Error::Bounds);}
+        for (i,&row) in rows.iter().enumerate() {if row>=self.state_slots || rows[..i].contains(&row) {return Err(Error::Invalid);}}
+        if rows.is_empty() {return Ok(());}
+        for layer in 0..schema.layers()? {if schema.layer(layer)?==Layer::GatedDelta {
+            let (conv,recurrent)=self.gdn(schema,layer,state)?;
+            let mut start=0;while start<self.state_slots {
+                if !rows.contains(&start) {start+=1;continue;}
+                let mut end=start+1;while end<self.state_slots && rows.contains(&end) {end+=1;}
+                for (bank,cell) in [(conv,self.conv_cell),(recurrent,self.recurrent_cell)] {
+                    let destination=bank.address()+start as u64*cell;let bytes=(end-start) as u64*cell;
+                    let mut cleared=bytes.min(zeros.bytes()).min(u32::MAX as u64);
+                    emit(Command::Copy{source:zeros.address(),destination,bytes:cleared as u32})?;
+                    while cleared<bytes {
+                        let next=cleared.min(bytes-cleared).min(u32::MAX as u64);
+                        emit(Command::Copy{source:destination,destination:destination+cleared,bytes:next as u32})?;cleared+=next;
+                    }
+                }
+                start=end;
+            }
+        }}Ok(())
+    }
     /// Charge every admitted row/context from the Image's common capacity.
     pub fn for_image(schema:&Schema<'_>)->Result<Self> {Self::for_tokens(schema,schema.facts().kv_slots.checked_sub(1).ok_or(Error::Bounds)?)}
     /// GDN state is a fixed prefix. Changing KV capacity never changes its

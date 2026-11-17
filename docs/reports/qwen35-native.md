@@ -688,3 +688,30 @@ attention. The direct plan now supplies its positive maximum context length
 instead of zero. Three existing scoped plan cases pass (0.00 s timer
 resolution), including the direct divisor and unchanged split/alias bounds.
 No kernel, scene or benchmark setting changes.
+
+Hybrid metadata now reuses the common native Qwen serializer for known
+prompts, Request identity, Memory Version and KV write-conflict validation.
+It adds three-axis positions, stable GDN row indices, current-token store
+indices, dense-expert mask and the existing FlashInfer plan tables. A retained
+coherent metadata port emits the same Program's CE publication before compute;
+it creates no reservation, pending writer, Version, allocator or new owner.
+The wave can borrow that published immutable zero source and the existing
+owner's coherent token-output cells instead of its private scratch defaults.
+
+New Requests clear only their exclusive GDN rows before any reader. Adjacent
+rows coalesce; ordered CAB5 copies first take initialized zero bytes and then
+double each zeroed destination prefix. One row clears 153,944,064 bytes in
+768 copies; sixteen adjacent rows clear 2,463,105,024 bytes in 1,152 copies.
+A sparse four-row case clears 615,776,256 bytes in 2,400 copies. No other GDN
+row or FP8 KV plane is written. This is a byte/copy recipe, not GPU timing.
+
+Two new CPU cases pass: sixteen actual Memory reservations and cold/mixed
+metadata (0.35 s after 0.22 s compilation), and zero-source coverage with real
+MMU mappings (0.36 s after 0.23 s compilation). The metadata case's coherent
+port/CE-publication extension passes in 0.35 s after 0.50 s compilation and
+overlaps that case. Stale generation, active writer, short output and invalid
+or duplicate initial slots refuse without partial metadata/copy emission.
+Visibility/data fences and backing bytes remain emulated. The freestanding
+kernel-feature check passes in 1.13 s. A complete original-module/common
+Sequence check including fresh-row initialization is prepared for a detached
+run; it has compiled, but its result is not yet known.

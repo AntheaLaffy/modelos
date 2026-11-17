@@ -160,3 +160,7 @@ path = "../tests/qwen35_specialization.rs"
 [[test]]
 name = "qwen35_forward"
 path = "../tests/qwen35_forward.rs"
+
+[[test]]
+name = "qwen35_metadata"
+path = "../tests/qwen35_metadata.rs"

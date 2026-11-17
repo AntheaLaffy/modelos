@@ -18,6 +18,8 @@ pub struct Inputs<'a> {
 }
 pub struct Wave<'m,'a> {
     pub model:&'m Model<'a>,pub layers:&'m [Layer<'a>],pub scratch:Scratch<'a>,pub state_layout:state::Layout,pub state:MappedRange<'a>,pub inputs:Inputs<'a>,pub device:sampling::Device,
+    /// Only newly admitted Request slots from this exact retained metadata.
+    pub initialize_slots:&'m [u32],
 }
 fn slice<'a>(v:MappedRange<'a>,offset:u64,bytes:u64)->Result<MappedRange<'a>> {
     if offset>v.bytes() || bytes>v.bytes()-offset {return Err(Error::Bounds);}
@@ -77,6 +79,7 @@ impl Wave<'_,'_> {
         s.validate(m)?;
         if self.layers.len()!=f.layers as usize || self.inputs.summary.rows!=rows || self.inputs.summary.partial_rows>rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
             || self.device.compute_units==0 || self.state.bytes()<self.state_layout.bytes() {return Err(Error::Bounds);}
+        self.state_layout.initialize_rows(m.schema(),self.initialize_slots,self.state,s.get(B::Zeros)?,&mut sink)?;
         let spec=table.unique(Op::Embedding)?;let (grid,_,_)=spec.launch_witness();
         emit(spec.program,&tensor::embedding(rows,f.hidden,f.vocab,grid[0],self.inputs.ids,m.embedding()?.range(),s.get(B::Residual)?)?,&mut sink)?;
         for (i,layer) in self.layers.iter().enumerate() {

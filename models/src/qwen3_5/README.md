@@ -177,3 +177,15 @@ or whole-table validation. The frame and all mapped tensor owners remain
 retained through Step drainage. The common-recording host case additionally
 accepts `MODELOS_QWEN35_IMAGE` for the actual sole model disk; its original
 module relocation is real CPU work, with upload/data/tails emulated.
+
+`metadata::Round` extends the common Qwen known-input/Memory validator with
+hybrid operands and the existing FlashInfer plan serializer. `metadata::Port`
+retains coherent source/destination aliases and emits publication in the same
+Program. Its unsafe prepare contract retains all actual reservations/row
+leases and excludes writers through Step drainage. `state::Layout::initialize_rows`
+clears only newly admitted GDN rows, coalescing adjacent rows and doubling
+already initialized zero prefixes with the common CE recorder. The wave
+stages this before its first state reader; it does not publish a Version.
+`Scratch::with_auxiliary` borrows the published zero source and the owner's
+coherent sampled-output range. Neither constructor establishes initialization
+or device readiness. Larger activation/runtime binding work remains.

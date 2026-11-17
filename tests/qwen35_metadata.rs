@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MIT
+//! Actual Memory reservation/generation/Version and MMU, emulated data fences.
+use modelos_core::{image::NativeHeader,gpu::checkpoint::MappedRange,memory::{state::kv::KvPool,Tier},Handle,Work};
+use modelos_models::{qwen3::native::metadata::{KvAssignment,Metadata},qwen3_5::{image::Schema,state,metadata::{Layout,Round}}};
+#[path="support/gpu_program.rs"] mod support;
+fn input()->(Vec<u8>,Vec<u8>,Vec<u8>) {
+    let p=std::path::PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original Image metadata"));
+    (std::fs::read(p.join("header.bin")).unwrap(),std::fs::read(p.join("directory.bin")).unwrap(),std::fs::read(p.join("schema.bin")).unwrap())
+}
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW"]
+fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
+    let (p,d,s)=input();let bytes=u64::from_le_bytes(p[16..24].try_into().unwrap());let h=NativeHeader::parse(&p,bytes).unwrap();let schema=Schema::parse(&s,h.bind(&d).unwrap()).unwrap();
+    let state=state::Layout::for_tokens(&schema,256).unwrap();let layout=Layout::for_model(&schema,256).unwrap();
+    let mut owner=support::Owner::new();let mut pool=KvPool::<32>::allocate(&mut owner.memory,Tier::Vram,state.bytes(),4096,256,1).unwrap();let map=owner.map_object(pool.object(),0x400000000);
+    let mut work=Vec::new();let mut reservations=Vec::new();let mut prompts=vec![0;16*schema.facts().sequence as usize];let stride=schema.facts().sequence as usize;
+    for i in 0..16 {
+        let w=Work{handle:Handle{slot:i,generation:1},request:i+1,position:0,count:1,token:999};
+        let r=pool.reserve(&mut owner.memory,w.handle,w.request,if i<8 {2}else {3},if i<8 {5}else {4}).unwrap();unsafe{r.initialize_after_fence()}.unwrap();
+        prompts[i as usize*stride..i as usize*stride+3].copy_from_slice(&[101+i,201+i,301+i]);work.push(w);reservations.push(r);
+    }
+    let slots:Vec<Vec<u32>>=reservations.iter().map(|r|{let mut v=vec![0;r.capacity() as usize];r.write_slots(&mut v).unwrap();v}).collect();
+    let assignments:Vec<_>=reservations.iter().zip(&slots).map(|(r,s)|KvAssignment::from_memory(r,s,&map).unwrap()).collect();
+    let destination=owner.map(0x800000000,layout.bytes());let mut out=vec![0xa5;layout.bytes() as usize];
+    let round=|work,decode_rows|Round{common:Metadata{work,decode_rows,vocabulary:schema.facts().vocab,context:schema.facts().sequence,kv_slots:257,prompt_words:&prompts,prompt_stride:schema.facts().sequence,assignments:&assignments},pool:&map,chunk:Some(2)};
+    let written=round(&work,0).write(&layout,&mut out).unwrap();assert_eq!((written.summary.rows,written.summary.indices,written.summary.blocks,written.initial_count),(16,16,16,16));
+    let dest=MappedRange::new(&destination,0,layout.bytes()).unwrap();let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();
+    assert_eq!(bound.initial_slots,(0..16).collect::<Vec<_>>());
+    let word=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*4;u32::from_le_bytes(out[at..at+4].try_into().unwrap())};
+    let wide=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
+    for i in 0..16 {assert_eq!(wide(bound.inputs.ids,i),101+i as u64);assert_eq!(word(bound.inputs.gdn_indices,i),i as u32);assert_eq!(wide(bound.inputs.store_indices,i),slots[i][0] as u64);assert_eq!(word(bound.inputs.tables.indices,i),slots[i][0]);}
+    assert_eq!(word(bound.inputs.expert_mask,0),16);let zero=(bound.zeros.address()-dest.address()) as usize;assert!(out[zero..zero+4096].iter().all(|b|*b==0));
+    drop(bound);
+    // Explicit EMULATED first-two-token data fences, canonical Memory Commit.
+    let mut warm=work.clone();
+    for (i,r) in reservations.iter().enumerate() {r.begin_write(10+i as u64,0,2).unwrap();unsafe{r.commit_after_fence(10+i as u64,&[101+i as i32,201+i as i32],2)}.unwrap();warm[i].position=2;warm[i].token=901+i as u32;}
+    let work=warm;
+    let written=round(&work,8).write(&layout,&mut out).unwrap();assert_eq!((written.summary.indices,written.summary.blocks,written.summary.partial_rows,written.initial_count),(48,32,32,0));
+    let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();let wide=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
+    for i in 0..16 {assert_eq!(wide(bound.inputs.ids,i),if i<8 {901+i as u64}else {301+i as u64});for axis in 0..3 {assert_eq!(wide(bound.inputs.positions,axis*16+i),2);}}
+    drop(bound);let old=out.clone();let mut bad=work.clone();bad[15].handle.generation+=1;assert!(round(&bad,8).write(&layout,&mut out).is_err());assert_eq!(out,old);
+    reservations[15].begin_write(500,2,1).unwrap();assert!(round(&work,8).write(&layout,&mut out).is_err());assert_eq!(out,old);unsafe{reservations[15].abort_after_fence(500)}.unwrap();
+    let mut short=vec![0x77;layout.bytes() as usize-1];assert!(round(&work,8).write(&layout,&mut short).is_err());assert!(short.iter().all(|b|*b==0x77));
+    // Real Mapping identities and serializer; CPU alias/data visibility are
+    // EMULATED, as in the existing common native metadata-port fixture.
+    let source=owner.map_in(Tier::Ram,0xc00000000,layout.bytes());
+    let cells:Vec<_>=(0..layout.bytes()).map(|_|std::cell::UnsafeCell::new(0u8)).collect();
+    let port=unsafe{modelos_models::qwen3_5::metadata::Port::after_mapping(layout,MappedRange::new(&source,0,layout.bytes()).unwrap(),&cells,dest,&map)}.unwrap();
+    let prepared=unsafe{port.prepare(round(&work,8).common,Some(2))}.unwrap();
+    let modelos_models::qwen3_5::commands::Command::Copy{source:src,destination:dst,bytes:n}=prepared.publication.unwrap() else {panic!("Distinct destination requires the same Program's CE publication")};
+    assert_eq!((src,dst,n as u64),(source.virtual_address(),dest.address(),prepared.bytes));
+    assert!(prepared.bound.initial_slots.is_empty());assert_eq!(prepared.bound.inputs.ids.mapping().object(),destination.object());
+    println!("real_requests=16 cold_indices=16 warm_indices=48 blocks=32 metadata_capacity={} known_prompt/decode/MRoPE/GDN_slots agree; EMULATED data fences, no GPU",layout.bytes());
+}

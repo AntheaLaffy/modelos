@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: MIT
+//! Hybrid wave metadata from the same Qwen prompt arena/Memory reservations.
+//! The existing common serializer validates prompt identity, Version and KV
+//! write ownership; this module stages only the new architecture's operands.
+use modelos_core::gpu::{checkpoint::MappedRange,page_tables::Mapping,Error,Result};
+use crate::qwen3::native::metadata as common;
+use super::{image::Schema,state,plan,forward};
+use core::{mem::MaybeUninit,slice};
+#[derive(Clone,Copy,Debug)]
+#[repr(usize)]
+enum Field {Positions,Gdn,Initial,Expert,QueryIndptr,KvIndptr,Indices,LastPage,Requests,QueryTiles,KvTiles,OutputIndptr,MergeIndptr,Valid,Chunk,Total,Zeros}
+const FIELDS:usize=Field::Zeros as usize+1;
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+struct Span {offset:u64,bytes:u64}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Layout {bytes:u64,base:u64,spans:[Span;FIELDS],rows:u32,tokens:u32,context:u32,vocab:u32,heads:u32,kv_heads:u32,splits:u32,state_bytes:u64}
+impl Layout {
+    pub fn for_model(schema:&Schema<'_>,tokens:u32)->Result<Self> {
+        let f=schema.facts();let state=state::Layout::for_tokens(schema,tokens)?;
+        if f.batch==0 || f.batch>16 || f.query_heads==0 || f.kv_heads==0 || f.query_heads%f.kv_heads!=0 || f.attention_maximum==0 {return Err(Error::Unsupported);}
+        let blocks=(f.batch as u64).checked_mul(f.attention_maximum as u64).and_then(|n|n.checked_mul((f.query_heads/f.kv_heads).div_ceil(16) as u64)).ok_or(Error::Bounds)?;
+        if tokens>=i32::MAX as u32 || blocks>i32::MAX as u64 {return Err(Error::Bounds);}
+        let mut result=Self{bytes:0,base:0,spans:[Span::default();FIELDS],rows:f.batch,tokens,context:f.sequence,vocab:f.vocab,heads:f.query_heads,kv_heads:f.kv_heads,splits:f.attention_maximum,state_bytes:state.bytes()};
+        for (field,count,width) in [
+            (Field::Positions,f.batch as u64*3,8),(Field::Gdn,f.batch as u64,4),(Field::Initial,f.batch as u64,4),(Field::Expert,1,4),
+            (Field::QueryIndptr,f.batch as u64+1,4),(Field::KvIndptr,f.batch as u64+1,4),(Field::Indices,tokens as u64,4),(Field::LastPage,f.batch as u64,4),
+            (Field::Requests,blocks,4),(Field::QueryTiles,blocks,4),(Field::KvTiles,blocks,4),
+            (Field::OutputIndptr,f.batch as u64+1,4),(Field::MergeIndptr,f.batch as u64+1,4),(Field::Valid,blocks,1),
+            (Field::Chunk,1,4),(Field::Total,1,4),(Field::Zeros,4096,1),
+        ] {
+            let offset=result.bytes.checked_add(15).ok_or(Error::Bounds)?&!15;let bytes=count.checked_mul(width).ok_or(Error::Bounds)?;
+            result.spans[field as usize]=Span{offset,bytes};result.bytes=offset.checked_add(bytes).ok_or(Error::Bounds)?;
+        }
+        result.base=result.bytes.checked_add(15).ok_or(Error::Bounds)?&!15;
+        result.bytes=result.base.checked_add(common::Layout::capacity(f.batch,f.batch,tokens)?).ok_or(Error::Bounds)?;
+        Ok(result)
+    }
+    pub fn bytes(&self)->u64 {self.bytes}
+    fn view<'a>(&self,range:MappedRange<'a>,field:Field)->Result<MappedRange<'a>> {
+        let s=self.spans[field as usize];let base=range.address()-range.mapping().virtual_address();
+        MappedRange::new(range.mapping(),base.checked_add(s.offset).ok_or(Error::Bounds)?,s.bytes)
+    }
+}
+pub struct Round<'a> {
+    pub common:common::Metadata<'a>,pub pool:&'a Mapping,
+    /// None is direct attention; Some is the original split-KV chunk size.
+    pub chunk:Option<u32>,
+}
+#[derive(Clone,Copy)]
+pub struct Written {base:common::Layout,pub summary:plan::Summary,pub initial_count:u32,pub bytes:u64}
+fn put(out:&mut[u8],span:Span,index:usize,value:u32) {let at=span.offset as usize+index*4;out[at..at+4].copy_from_slice(&value.to_le_bytes());}
+unsafe fn words<'a>(out:*mut u8,span:Span)->&'a mut[u32] {slice::from_raw_parts_mut(out.add(span.offset as usize).cast(),span.bytes as usize/4)}
+impl Round<'_> {
+    /// Every validation that can refuse precedes writes. No allocation, GPU
+    /// publication, reservation, writer claim or Version change occurs here.
+    pub fn write(&self,l:&Layout,out:&mut[u8])->Result<Written> {
+        let b=&self.common;let rows=b.work.len();
+        if ![1,16].contains(&rows) || rows>l.rows as usize || b.work.len()!=b.assignments.len() || out.as_ptr() as usize%4!=0 || l.bytes>out.len() as u64
+            || b.context!=l.context || b.vocabulary!=l.vocab || b.kv_slots!=l.tokens as u64+1 || self.chunk==Some(0)
+            || self.pool.object_offset()!=0 || self.pool.bytes()<l.state_bytes {return Err(Error::Bounds);}
+        let mut seqs:[MaybeUninit<plan::Sequence<'_>>;16]=[const{MaybeUninit::uninit()};16];
+        let mut indices=0u64;
+        for (i,(w,a)) in b.work.iter().zip(b.assignments).enumerate() {
+            let end=w.position.checked_add(1).ok_or(Error::Bounds)?;
+            if w.count!=1 || w.handle.slot>=l.rows || end>l.context || !core::ptr::eq(a.pool(),self.pool)
+                || b.work[..i].iter().any(|previous|previous.handle.slot==w.handle.slot) {return Err(Error::Invalid);}
+            let pages=a.slots().get(..end as usize).ok_or(Error::Bounds)?;
+            if pages.is_empty() || pages.iter().any(|&p|p==0 || p>l.tokens) {return Err(Error::Bounds);}
+            let chunks=match self.chunk {Some(c)=>end.div_ceil(c),None=>1};if chunks>l.splits {return Err(Error::Bounds);}
+            indices=indices.checked_add(end as u64).ok_or(Error::Bounds)?;
+            seqs[i].write(plan::Sequence{queries:1,pages,last_page:1});
+        }
+        if indices>l.tokens as u64 {return Err(Error::Bounds);}
+        // Existing common code checks every generation/Version/prompt/token,
+        // cross-Request write alias and destination span before changing bytes.
+        let base=b.write(&mut out[l.base as usize..])?;
+        // All architecture-specific spans have canonical disjoint offsets.
+        let span=|f:Field|l.spans[f as usize];let ptr=out.as_mut_ptr();
+        let configuration=plan::Configuration{query_heads:l.heads,kv_heads:l.kv_heads,query_tile:16,page_size:1,cache_pages:l.tokens+1,kv_chunk:self.chunk};
+        let sequences=unsafe{slice::from_raw_parts(seqs.as_ptr().cast::<plan::Sequence<'_>>(),rows)};
+        let summary=unsafe {configuration.stage(sequences,plan::Tables{
+            query_indptr:words(ptr,span(Field::QueryIndptr)),kv_indptr:words(ptr,span(Field::KvIndptr)),indices:words(ptr,span(Field::Indices)),last_page:words(ptr,span(Field::LastPage)),
+            requests:words(ptr,span(Field::Requests)),query_tiles:words(ptr,span(Field::QueryTiles)),kv_tiles:words(ptr,span(Field::KvTiles)),output_indptr:words(ptr,span(Field::OutputIndptr)),merge_indptr:words(ptr,span(Field::MergeIndptr)),
+            valid:slice::from_raw_parts_mut(ptr.add(span(Field::Valid).offset as usize),span(Field::Valid).bytes as usize),chunk_size:&mut*ptr.add(span(Field::Chunk).offset as usize).cast(),total_rows:&mut*ptr.add(span(Field::Total).offset as usize).cast(),
+        })}?;
+        let mut initial_count=0;
+        for (i,w) in b.work.iter().enumerate() {
+            put(out,span(Field::Gdn),i,w.handle.slot);
+            if w.position==0 {put(out,span(Field::Initial),initial_count as usize,w.handle.slot);initial_count+=1;}
+            for axis in 0..3 {let at=span(Field::Positions).offset as usize+(axis*rows+i)*8;out[at..at+8].copy_from_slice(&(w.position as u64).to_le_bytes());}
+        }
+        put(out,span(Field::Expert),0,rows as u32);
+        let zero=span(Field::Zeros);out[zero.offset as usize..(zero.offset+zero.bytes) as usize].fill(0);
+        Ok(Written{base,summary,initial_count,bytes:l.base+base.bytes})
+    }
+}
+pub struct Bound<'a> {pub inputs:forward::Inputs<'a>,pub initial_slots:&'a[u32],pub zeros:MappedRange<'a>}
+impl Written {
+    /// # Safety
+    /// `cpu` is the exact initialized CPU alias written above, excluded from
+    /// other writers until every accepted Step drains. `range` is its retained
+    /// GPU destination, initialized by the same Program's CE copy before use.
+    /// No metadata writer/retirement may outlive the returned borrowed views.
+    pub unsafe fn bind<'a>(&self,l:&Layout,cpu:&'a[u8],range:MappedRange<'a>)->Result<Bound<'a>> {
+        if range.bytes()<l.bytes || (cpu.len() as u64)<self.bytes || self.initial_count>l.rows || cpu.as_ptr() as usize%4!=0 {return Err(Error::Bounds);}
+        let view=|f|l.view(range,f);let base=range.address()-range.mapping().virtual_address()+l.base;
+        let mapped=|at,bytes|MappedRange::new(range.mapping(),base+at,bytes);
+        let rows=self.summary.rows as u64;
+        let inputs=forward::Inputs{ids:mapped(self.base.ids,rows*8)?,positions:view(Field::Positions)?,gdn_indices:view(Field::Gdn)?,store_indices:mapped(self.base.slots,rows*8)?,expert_mask:view(Field::Expert)?,summary:self.summary,
+            tables:forward::Tables{query_indptr:view(Field::QueryIndptr)?,kv_indptr:view(Field::KvIndptr)?,indices:view(Field::Indices)?,last_page:view(Field::LastPage)?,requests:view(Field::Requests)?,query_tiles:view(Field::QueryTiles)?,kv_tiles:view(Field::KvTiles)?,merge_indptr:view(Field::MergeIndptr)?,output_indptr:view(Field::OutputIndptr)?,valid:view(Field::Valid)?,chunk_size:view(Field::Chunk)?,total_rows:view(Field::Total)?}};
+        let initial=l.spans[Field::Initial as usize];let initial_slots=slice::from_raw_parts(cpu.as_ptr().add(initial.offset as usize).cast(),self.initial_count as usize);
+        Ok(Bound{inputs,initial_slots,zeros:view(Field::Zeros)?})
+    }
+}
+/// Coherent metadata port retained by the same activation/round owner.
+pub struct Port<'a> {layout:Layout,source:MappedRange<'a>,destination:MappedRange<'a>,cpu:&'a[core::cell::UnsafeCell<u8>],pool:&'a Mapping}
+pub struct Prepared<'a> {pub bound:Bound<'a>,pub publication:Option<super::commands::Command<'a>>,pub bytes:u64}
+impl<'a> Port<'a> {
+    /// # Safety
+    /// `cpu` is the exact coherent RAM alias of source after its MMU fence.
+    /// The owner retains every allocation and excludes metadata writers until
+    /// the previous accepted Step drains, including recovery and retirement.
+    /// No data initialization of destination or pool follows from this call.
+    pub unsafe fn after_mapping(layout:Layout,source:MappedRange<'a>,cpu:&'a[core::cell::UnsafeCell<u8>],destination:MappedRange<'a>,pool:&'a Mapping)->Result<Self> {
+        let same=core::ptr::eq(source.mapping(),destination.mapping()) && source.address()==destination.address();
+        if (cpu.len() as u64)<layout.bytes || cpu.len() as u64>source.bytes() || destination.bytes()<layout.bytes || cpu.as_ptr() as usize%4!=0
+            || source.address()%16!=0 || destination.address()%16!=0 || (!same && modelos_core::gpu::program::overlap(source,destination))
+            || pool.bytes()<layout.state_bytes || pool.object_offset()!=0
+            || pool.object()==source.mapping().object() || pool.object()==destination.mapping().object() {return Err(Error::Bounds);}
+        Ok(Self{layout,source,destination,cpu,pool})
+    }
+    /// # Safety
+    /// This is the sole idle owner's metadata writer. Every old CPU/GPU reader
+    /// drained, and no other writer/retirement races the returned round. The
+    /// same Program records publication before state initialization/compute.
+    /// The caller retains these exact Memory reservations and GDN row leases
+    /// through that round's real fence; serialized indices do not retain pins.
+    pub unsafe fn prepare(&self,common:common::Metadata<'_>,chunk:Option<u32>)->Result<Prepared<'a>> {
+        let out=slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>().cast_mut(),self.cpu.len());
+        let written=Round{common,pool:self.pool,chunk}.write(&self.layout,out)?;
+        let bound=written.bind(&self.layout,out,self.destination)?;
+        core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+        let same=core::ptr::eq(self.source.mapping(),self.destination.mapping()) && self.source.address()==self.destination.address();
+        let publication=if same {None}else {Some(super::commands::Command::Copy{source:self.source.address(),destination:self.destination.address(),bytes:u32::try_from(written.bytes).map_err(|_|Error::Bounds)?})};
+        Ok(Prepared{bound,publication,bytes:written.bytes})
+    }
+}

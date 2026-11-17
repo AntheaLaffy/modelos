@@ -4,13 +4,21 @@
 use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
 use super::{Model,Op,binding::{Fp8,Nvfp4,GatedDelta},image::Template,commands::{Command,emit},
     workspace::{Layout,Buffer as B},quantization,blockscaled,fp8_matrix,gate,gdn};
-pub struct Scratch<'a> {layout:Layout,range:MappedRange<'a>}
+pub struct Scratch<'a> {layout:Layout,range:MappedRange<'a>,zeros:Option<MappedRange<'a>>,tokens:Option<MappedRange<'a>>}
 impl<'a> Scratch<'a> {
     pub fn bind(model:&Model<'_>,rows:u32,range:MappedRange<'a>)->Result<Self> {
-        let layout=Layout::for_rows(model.schema(),rows)?;layout.view(range,B::Zeros)?;Ok(Self{layout,range})
+        let layout=Layout::for_rows(model.schema(),rows)?;layout.view(range,B::Zeros)?;Ok(Self{layout,range,zeros:None,tokens:None})
     }
     pub fn rows(&self)->u32 {self.layout.rows()}
-    pub fn get(&self,b:B)->Result<MappedRange<'a>> {self.layout.view(self.range,b)}
+    pub fn get(&self,b:B)->Result<MappedRange<'a>> {match b {B::Zeros if self.zeros.is_some()=>Ok(self.zeros.unwrap()),B::Tokens if self.tokens.is_some()=>Ok(self.tokens.unwrap()),_=>self.layout.view(self.range,b)}}
+    /// Bind the same Program's published metadata zero source and the owner's
+    /// coherent sampled-output cells, without allocating or granting readiness.
+    pub fn with_auxiliary(mut self,zeros:MappedRange<'a>,tokens:MappedRange<'a>)->Result<Self> {
+        use modelos_core::gpu::program::overlap;
+        if zeros.bytes()<4096 || tokens.bytes()<self.rows() as u64*8 || zeros.address()%16!=0 || tokens.address()%8!=0
+            || overlap(zeros,tokens) || overlap(zeros,self.range) || overlap(tokens,self.range) {return Err(Error::Bounds);}
+        self.zeros=Some(zeros);self.tokens=Some(tokens);Ok(self)
+    }
     pub fn layout(&self)->Layout {self.layout}
     pub(super) fn validate(&self,model:&Model<'_>)->Result<()> {if self.layout.key()!=model.facts().key || self.rows()>model.facts().batch {return Err(Error::Invalid);}Ok(())}
 }

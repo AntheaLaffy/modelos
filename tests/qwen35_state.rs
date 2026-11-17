@@ -47,3 +47,36 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
     r.begin_write(10,3,1).unwrap();let mut unchanged=vec![empty;128];assert!(layout.checkpoint_regions(&schema,1,&assignment,&mut unchanged).is_err());assert!(unchanged.iter().all(|r|r.address==99));
     unsafe {r.commit_after_fence(10,&[13],0)}.unwrap();assert_eq!(r.version().position,3);
 }
+
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW; run with --include-ignored"]
+fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes() {
+    use modelos_models::qwen3_5::{commands::Command,image::Layer};
+    let (p,d,s)=input();let bytes=u64::from_le_bytes(p[16..24].try_into().unwrap());let h=NativeHeader::parse(&p,bytes).unwrap();
+    let schema=Schema::parse(&s,h.bind(&d).unwrap()).unwrap();let layout=Layout::for_tokens(&schema,64).unwrap();
+    let mut owner=support::Owner::new();let state=owner.map(0x400000000,layout.bytes());let zero=owner.map(0x800000000,4096);
+    let state=MappedRange::new(&state,0,layout.bytes()).unwrap();let zeros=MappedRange::new(&zero,0,4096).unwrap();
+    for rows in [vec![0],(0..16).collect(),vec![0,2,3,18]] {
+        let mut expected=Vec::new();
+        for layer in 0..schema.layers().unwrap() {if schema.layer(layer).unwrap()==Layer::GatedDelta {
+            let (conv,recurrent)=layout.gdn(&schema,layer,state).unwrap();for (bank,cell) in [(conv,layout.cell_bytes()[0]),(recurrent,layout.cell_bytes()[1])] {
+                for &row in &rows {expected.push((bank.address()+row as u64*cell,bank.address()+(row as u64+1)*cell));}
+            }
+        }}
+        expected.sort();let mut merged:Vec<(u64,u64)>=Vec::new();for (a,b) in expected {if let Some(last)=merged.last_mut() {if last.1==a {last.1=b;continue;}}merged.push((a,b));}
+        let mut known=vec![(zeros.address(),zeros.address()+zeros.bytes())];let mut bytes=0;let mut copies=0;
+        layout.initialize_rows(&schema,&rows,state,zeros,|command|{
+            let Command::Copy{source,destination,bytes:n}=command else {panic!("Only existing CE copies initialize state")};
+            assert!(known.iter().any(|&(a,b)|a<=source && source+n as u64<=b),"Every source is already initialized zero");
+            assert!(merged.iter().any(|&(a,b)|a<=destination && destination+n as u64<=b),"No other GDN row or FP8 KV plane is written");
+            assert!(source+n as u64<=destination || destination+n as u64<=source);
+            bytes+=n as u64;copies+=1;known.push((destination,destination+n as u64));known.sort();
+            let mut union:Vec<(u64,u64)>=Vec::new();for (a,b) in known.drain(..) {if let Some(last)=union.last_mut() {if a<=last.1 {last.1=last.1.max(b);continue;}}union.push((a,b));}known=union;Ok(())
+        }).unwrap();
+        assert_eq!(bytes,rows.len() as u64*48*(61440+3145728));
+        for &(a,b) in &merged {assert!(known.iter().any(|&(x,y)|x<=a && b<=y));}
+        println!("fresh_gdn_rows={} zero_bytes={bytes} ordered_copies={copies}; source coverage only, EMULATED data/no DMA",rows.len());
+    }
+    let mut calls=0;assert!(layout.initialize_rows(&schema,&[0,0],state,zeros,|_|{calls+=1;Ok(())}).is_err());assert_eq!(calls,0);
+    assert!(layout.initialize_rows(&schema,&[19],state,zeros,|_|{calls+=1;Ok(())}).is_err());assert_eq!(calls,0);
+}
