@@ -124,3 +124,7 @@ path = "../tests/qwen35_gate.rs"
 [[test]]
 name = "qwen35_transform"
 path = "../tests/qwen35_transform.rs"
+
+[[test]]
+name = "qwen35_norm"
+path = "../tests/qwen35_norm.rs"

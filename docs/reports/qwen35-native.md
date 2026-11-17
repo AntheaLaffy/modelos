@@ -436,3 +436,22 @@ CUDA constant-bank environment fields. It reports every named native refusal
 and ABI difference in one run. The scoped example compiles in 2.58 s;
 actual original-module preparation is pending. This does not resolve/link
 module imports or exercise mappings, GPU work or model activation.
+
+
+Host native entry preparation completes: all 36 witnessed entry/container
+pairs in 33 containers are accepted by the same `Cubin::kernel`,
+`entry::requirements` and `entry::template` used at runtime. All 15,964 declared
+parameter bytes agree with the observer ABI; there are zero native refusals
+and zero ABI-coordinate differences. The compiler takes 0.16 s. The result,
+per-entry resources and log remain under `qwen35-module-inputs-r1`. This checks
+constant-bank preparation, including the FP8 pre-parameter environment, and
+does not qualify import linking, actual mappings, module upload or GPU work.
+
+`qwen3_5::norm` reuses a factored shared 52-byte CuTe norm serializer. The
+existing Qwen helper keeps its prior launch policy. The hybrid architecture
+supplies the original specialization's two rows per CTA, 128 threads and
+20,496/40,976 shared bytes for RMS/residual norm. All 129 original calls
+(6,708 bytes) and launches match. Two CPU cases pass in 0.18 s after 1.23 s
+compilation, including sixteen and seventeen rows and short residual views.
+Four affected existing helper cases pass in 0.02 s after 0.58 s compilation.
+The source bank is 20,136 bytes; no norm arithmetic has run natively yet.

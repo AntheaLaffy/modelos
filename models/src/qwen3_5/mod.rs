@@ -15,3 +15,4 @@ pub mod fp8_matrix;
 pub mod kv_store;
 pub mod gate;
 pub mod transform;
+pub mod norm;

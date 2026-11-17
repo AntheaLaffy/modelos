@@ -70,6 +70,29 @@ fn pointer(address: u64, alignment: u64) -> Result<()> {
     }
     Ok(())
 }
+/// The shared 52-byte CuTe argument ABI. Launch tiling/shared storage belongs
+/// to the selected original specialization, not this tensor serializer.
+pub fn cute_norm_arguments(kind:u32,rows:u32,epsilon_bits:u32,bindings:[u64;3])->Result<HelperLaunch> {
+    let fused=match kind {RMS_NORM=>false,ADD_RMS_NORM=>true,_=>return Err(Error::Unsupported)};
+    let eps=f32::from_bits(epsilon_bits);
+    if rows==0 || !eps.is_finite() || eps<=0.0 {return Err(Error::Invalid);}
+    for (i,&address) in bindings.iter().enumerate() {
+        let writable=i==0 || (fused && i==1) || (!fused && i==2);
+        let alignment=if writable {128}else {16};
+        pointer(address,alignment)?;
+    }
+    let [a,b,c]=bindings;
+    let mut l=HelperLaunch {data:[0;104],ranges:[[0;2];5],count:5,grid:[rows,1,1],block:[128,1,1],dynamic_shared:0};
+    l.wide(0,a);l.wide(8,rows as u64);
+    if fused {
+        l.ranges=[[0,16],[16,16],[32,8],[40,8],[48,4]];
+        l.wide(16,b);l.wide(24,rows as u64);l.wide(32,c);
+    }else {
+        l.ranges=[[0,16],[16,8],[24,16],[40,8],[48,4]];
+        l.wide(16,b);l.wide(24,c);l.wide(32,rows as u64);
+    }
+    l.wide(40,rows as u64);l.word(48,epsilon_bits);Ok(l)
+}
 impl Helper {
     /// Retained Images carry FlashInfer's CuTe norm kernels; a source-compiled
     /// Image carries the vendored upstream SGLang ones.
@@ -155,32 +178,10 @@ impl Helper {
                 l.word(24, vectors);
                 l.word(28, self.epsilon_bits);
             }
-            // FlashInfer CuTe norm: (input rows, input, weight, output,
-            // rows) with dynamic shared for the staged hidden rows.
-            RMS_NORM => {
-                l.count = 5;
-                l.ranges = [[0, 16], [16, 8], [24, 16], [40, 8], [48, 4]];
-                l.wide(0, a);
-                l.wide(8, r as u64);
-                l.wide(16, b);
-                l.wide(24, c);
-                l.wide(32, r as u64);
-                l.wide(40, r as u64);
-                l.word(48, self.epsilon_bits);
-                l.dynamic_shared = self.hidden_size * 8 + 16;
-            }
-            // FlashInfer CuTe fused add: (rows, hidden, residual, weight).
-            ADD_RMS_NORM => {
-                l.count = 5;
-                l.ranges = [[0, 16], [16, 16], [32, 8], [40, 8], [48, 4]];
-                l.wide(0, a);
-                l.wide(8, r as u64);
-                l.wide(16, b);
-                l.wide(24, r as u64);
-                l.wide(32, c);
-                l.wide(40, r as u64);
-                l.word(48, self.epsilon_bits);
-                l.dynamic_shared = self.hidden_size * 16 + 16;
+            RMS_NORM | ADD_RMS_NORM => {
+                let args=cute_norm_arguments(self.kind,r,self.epsilon_bits,[a,b,c])?;
+                l.data=args.data;l.ranges=args.ranges;l.count=args.count;
+                l.dynamic_shared = self.hidden_size * (if self.kind==RMS_NORM {8}else {16}) + 16;
             }
             QK_NORM => {
                 l.ranges[0] = [0, 72];
