@@ -52,7 +52,7 @@ impl LoadedPart {
 /// One retained body activation. No automatic destructor releases the reader,
 /// source pin, current accepted Move, RAM or failed partial allocations.
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
-pub struct Body {
+pub struct Placed {
     parts: Parts,
     metadata: Option<RamBuffer>,
     reads: *mut Read,
@@ -72,7 +72,7 @@ pub struct Body {
     read_ns: u64,
     read_bytes: u64,
 }
-impl Body {
+impl Placed {
     /// Consume the metadata owner's SAME reader and namespace exactly once.
     /// # Safety
     /// Serialized owner after actual metadata reads/direct-map setup. Every
@@ -436,7 +436,7 @@ impl Body {
         Ok(p)
     }
     /// Identity of the stationary read records, pinned Image and registered
-    /// Instance. A movable Body handle does not change these owners.
+    /// Instance. A movable Placed handle does not change these owners.
     pub(super) fn upload_identity(&self) -> Result<(ObjectId, ObjectId, u64)> {
         Ok((
             self.metadata.as_ref().ok_or(Error::State)?.object(),
@@ -454,7 +454,7 @@ impl Body {
         StagingRanges::new(kind, self.source(kind))?.len()
     }
     /// One immutable source only after its exact Disk Step drained. Later
-    /// sources may still be device-writable, so no whole-Body view is returned.
+    /// sources may still be device-writable, so no whole-Placed view is returned.
     pub fn fenced_part(&self, kind: NativePart, index: usize) -> Result<Option<LoadedPart>> {
         if let Some(e) = self.failed {
             return Err(e);
@@ -534,6 +534,10 @@ impl Body {
     /// retained on failure; it never supplies a resource or Ready capability.
     pub fn instance(&self) -> u64 {
         self.parts.instance
+    }
+    /// The parked native body's own failure, as the enum reports it.
+    pub fn failed_error(&self) -> Option<Error> {
+        self.failed
     }
     /// Same admitted directory for the subsequent binding factory.
     pub fn directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
@@ -1554,12 +1558,12 @@ impl GraphBody {
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }
-    /// The activation's Instance, as `Body::instance`.
+    /// The activation's Instance, as `Placed::instance`.
     pub fn instance(&self) -> u64 {
         self.instance
     }
     /// The Step id after every disk Step this body posted, as
-    /// `Body::next_step_id`; only after the body completed.
+    /// `Placed::next_step_id`; only after the body completed.
     pub fn next_step_id(&self) -> Result<u64> {
         if let Some(e) = self.failed {
             return Err(e);
@@ -2363,5 +2367,60 @@ mod tests {
             unsafe { super::code_at(base, 1, 0, 1000, 128) },
             None
         );
+    }
+}
+
+/// The one body: whichever Image format the activation admitted, it reads the
+/// same `Loads` plan through the same reader. A native Image's body holds
+/// three extents; a graph Image's holds class arenas whose banks alias.
+///
+/// Both stand where `Completed` keeps its loaded parts, and both keep their
+/// own `poll`, `instance` and step-ID promises, so the caller asks one type.
+#[must_use = "Retain the loaded parts through their Steps and later GPU users"]
+pub enum Body {
+    Native(Placed),
+    Graph(GraphBody),
+}
+impl Body {
+    pub fn instance(&self) -> u64 {
+        match self {
+            Self::Native(body) => body.instance(),
+            Self::Graph(body) => body.instance(),
+        }
+    }
+    pub fn poll(&mut self, now: u64) -> Result<bool> {
+        match self {
+            Self::Native(body) => body.poll(now),
+            Self::Graph(body) => body.poll(now),
+        }
+    }
+    pub fn next_step_id(&self) -> Result<u64> {
+        match self {
+            Self::Native(body) => body.next_step_id(),
+            Self::Graph(body) => body.next_step_id(),
+        }
+    }
+    pub fn failed(&self) -> Option<Error> {
+        match self {
+            Self::Native(body) => body.failed_error(),
+            Self::Graph(body) => body.failed(),
+        }
+    }
+    /// The model this Image's parts declare, when the model is a graph's.
+    pub fn model(&self) -> Option<&'static dyn crate::model::Model<'static>> {
+        match self {
+            Self::Native(_) => None,
+            Self::Graph(body) => Some(body.model()),
+        }
+    }
+    /// The program container's own bytes, which Code parses as modules.
+    pub fn input(&self) -> Result<&'static [u8]> {
+        match self {
+            Self::Native(body) => {
+                let programs = body.part(NativePart::Programs)?;
+                Ok(programs.bytes())
+            }
+            Self::Graph(body) => Ok(body.input()),
+        }
     }
 }

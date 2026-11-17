@@ -138,19 +138,16 @@ pub struct Owner {
     >>,
     native_image_done: bool,
     native_tokenizer: Option<&'static [u8]>,
-    native_body: Option<core::result::Result<
+    /// The Image's loaded parts, whichever format it named itself in: both
+    /// read the same plan through the same reader and Step.
+    body: Option<core::result::Result<
         crate::image::activation::body::Body,
         (crate::engine::objects::Error, crate::image::activation::body::Body),
     >>,
-    native_body_done: bool,
-    /// A graph Image's own banks, read through the same reader and Step.
-    flash_body: Option<core::result::Result<
-        crate::image::activation::body::GraphBody,
-        (
-            crate::engine::objects::Error,
-            crate::image::activation::body::GraphBody,
-        ),
-    >>,
+    body_done: bool,
+    /// Whether that body was a graph Image's, which the residency and
+    /// programs stages below belong to.
+    flash_body: bool,
     flash_body_done: bool,
     /// The last step graph_code_start reached, beside its refusal.
     flash_code_site: u8,
@@ -217,9 +214,9 @@ impl Owner {
             native_image: None,
             native_image_done: false,
             native_tokenizer: None,
-            native_body: None,
-            flash_body: None,
-            native_body_done: false,
+            body: None,
+            body_done: false,
+            flash_body: false,
             flash_body_done: false,
             flash_code_site: 0,
             flash_residency: None,
@@ -274,7 +271,7 @@ impl Owner {
             self.payloads_done,
             self.restore_done,
             self.native_image_done,
-            self.native_body_done,
+            self.body_done,
             self.flash_body_done,
             self.flash_residency_done,
             self.native_upload_started,
@@ -569,9 +566,9 @@ impl Owner {
         // Acceptance are the same owners either way.
         let graph=self.flash_residency_done;
         let loaded=if graph {
-            matches!(self.flash_body,Some(Ok(_))) && matches!(self.flash_residency,Some(Ok(_))) && self.flash_programs.is_some()
+            matches!(self.body,Some(Ok(_))) && matches!(self.flash_residency,Some(Ok(_))) && self.flash_programs.is_some()
         } else {
-            matches!(self.native_body,Some(Ok(_))) && matches!(self.native_upload,Some(Ok(_)))
+            matches!(self.body,Some(Ok(_))) && matches!(self.native_upload,Some(Ok(_)))
         };
         if self.retained_activations.is_none() || !loaded
             || !matches!(self.native_image,Some(Ok(_))) || !matches!(self.native_code,Some(Ok(_)))
@@ -586,13 +583,19 @@ impl Owner {
         let acceptance=self.native_acceptance.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
         let held=if graph {
             crate::engine::Completed::from_graph(image,
-                self.flash_body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+                match self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)? {
+                    crate::image::activation::body::Body::Graph(body)=>body,
+                    crate::image::activation::body::Body::Native(_)=>return Err(crate::Error::State),
+                },
                 self.flash_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
                 self.flash_programs.take().ok_or(crate::Error::State)?,
                 code,resources,acceptance)
         } else {
             crate::engine::Completed::new(image,
-                self.native_body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+                match self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)? {
+                    crate::image::activation::body::Body::Native(body)=>body,
+                    crate::image::activation::body::Body::Graph(_)=>return Err(crate::Error::State),
+                },
                 self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
                 code,resources,acceptance)
         };
@@ -602,7 +605,7 @@ impl Owner {
         // The cursor, not a model/default ordinal, decides whether to continue.
         self.start_next_image(first_step)?;
         if !self.native_catalogue_done {
-            self.native_image_done=false;self.native_body_done=false;
+            self.native_image_done=false;self.body_done=false;
             self.native_upload_started=false;self.native_upload_done=false;
             self.native_code_started=false;self.native_code_done=false;
             self.native_resources_started=false;self.native_resources_done=false;
@@ -659,12 +662,13 @@ impl Owner {
                                     puts(c"ROLE_FLASH_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);
                                     puts(c"; banks_pending\n");
-                                    self.flash_body = Some(
+                                    self.body = Some(
                                         crate::image::activation::body::GraphBody::new(
                                             parts,
                                             envelope::role_now_ns(),
-                                        ),
+                                        ).map(crate::image::activation::body::Body::Graph),
                                     );
+                                    self.flash_body = true;
                                 }
                                 Err(code) => {
                                     self.boot.fail(envelope::role_now_ns());
@@ -703,14 +707,16 @@ impl Owner {
                                 puts(c"ROLE_NATIVE_INSTANCE registered id=");
                                 envelope::role_hex(parts.instance);
                                 puts(c"; activating\n");
-                                self.native_body =
-                                    Some(crate::image::activation::body::Body::new(
+                                self.body = Some(
+                                    crate::image::activation::body::Placed::new(
                                         parts,
                                         envelope::role_now_ns(),
-                                    ))
+                                    ).map(crate::image::activation::body::Body::Native),
+                                );
+                                self.flash_body = false;
                             }
                             Err(code) => {
-                                self.native_body_done = true;
+                                self.body_done = true;
                                 self.boot.fail(envelope::role_now_ns());
                                 puts(c"ROLE_NATIVE_BODY_ERROR handoff_code=");
                                 envelope::role_hex(code as u64);
@@ -764,8 +770,8 @@ impl Owner {
         if self.flash_body_done {
             return;
         }
-        match self.flash_body.as_mut() {
-            Some(Ok(body)) => match body.poll(envelope::role_now_ns()) {
+        match self.body.as_mut() {
+            Some(Ok(crate::image::activation::body::Body::Graph(body))) => match body.poll(envelope::role_now_ns()) {
                 Ok(true) => {
                     self.flash_body_done = true;
                     puts(c"ROLE_FLASH_BODY disk_steps_complete loads=");
@@ -864,11 +870,14 @@ impl Owner {
 
     /// Adopt the body's wire and report what it holds.
     unsafe fn native_body(&mut self) {
-        if !self.native_body_done {
-            match self.native_body.as_mut() {
-                Some(Ok(body)) => match body.poll(envelope::role_now_ns()) {
+        if !self.body_done {
+            match self.body.as_mut() {
+                // A graph body's own stage reports the rest; this one is the
+                // native Image's.
+                Some(Ok(crate::image::activation::body::Body::Graph(_))) => {}
+                Some(Ok(crate::image::activation::body::Body::Native(body))) => match body.poll(envelope::role_now_ns()) {
                     Ok(true) => {
-                        self.native_body_done = true;
+                        self.body_done = true;
                         puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
                         envelope::role_hex(
                             body.source(crate::image::NativePart::Weights).bytes,
@@ -891,7 +900,7 @@ impl Owner {
                         }
                     }
                     Err(code) => {
-                        self.native_body_done = true;
+                        self.body_done = true;
                         self.boot.fail(envelope::role_now_ns());
                         puts(c"ROLE_NATIVE_BODY_ERROR phase=");
                         for byte in body.phase().bytes() {
@@ -903,7 +912,7 @@ impl Owner {
                     }
                 },
                 Some(Err((code, _))) => {
-                    self.native_body_done = true;
+                    self.body_done = true;
                     self.boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_NATIVE_BODY_ERROR prepare_code=");
                     envelope::role_hex(*code as u64);
@@ -922,7 +931,9 @@ impl Owner {
         if self.flash_residency_done || !self.flash_body_done {
             return;
         }
-        let (Some(Ok(body)), Some(Ok(space))) = (self.flash_body.as_ref(), self.gpu_space.as_mut()) else {
+        let (Some(Ok(crate::image::activation::body::Body::Graph(body))), Some(Ok(space))) =
+            (self.body.as_ref(), self.gpu_space.as_mut())
+        else {
             return;
         };
         if body.failed().is_some() {
@@ -1169,10 +1180,12 @@ impl Owner {
     /// bytes, its arenas as the tensor parts, a compute channel from the
     /// same pool. Resources and Acceptance follow it unchanged.
     unsafe fn graph_code_start(&mut self) -> crate::Result<()> {
-        let (Some(Ok(body)), Some(Ok(residency))) = (self.flash_body.as_ref(), self.flash_residency.as_ref()) else {
+        let (Some(Ok(crate::image::activation::body::Body::Graph(body))), Some(Ok(residency))) =
+            (self.body.as_ref(), self.flash_residency.as_ref())
+        else {
             return Err(crate::Error::State);
         };
-        let model = body.model();
+        let Some(model) = body.model() else { return Err(crate::Error::State) };
         // The model's bindings, then the same list as Program records.
         let capacity = 512usize;
         let bindings_bytes = capacity * core::mem::size_of::<crate::image::KernelBinding<'static>>();
@@ -1236,10 +1249,11 @@ impl Owner {
     unsafe fn native_upload_start(&mut self) {
         if !self.native_upload_started {
             if let (Some(Ok(body)), Some(Ok(space)), Some(Ok(channels))) = (
-                self.native_body.as_ref(),
+                self.body.as_ref(),
                 self.gpu_space.as_mut(),
                 self.native_channels.as_mut(),
             ) {
+                let crate::image::activation::body::Body::Native(body) = body else { return };
                 self.native_upload_started = true;
                 match channels.take_compute() {
                     Ok(channel) => {
@@ -1267,8 +1281,9 @@ impl Owner {
     unsafe fn native_upload(&mut self) {
         if !self.native_upload_done {
             if let (Some(upload), Some(Ok(body)), Some(Ok(space))) =
-                (self.native_upload.as_mut(), self.native_body.as_ref(), self.gpu_space.as_mut())
+                (self.native_upload.as_mut(), self.body.as_ref(), self.gpu_space.as_mut())
             {
+                let crate::image::activation::body::Body::Native(body) = body else { return };
                 match upload {
                     Ok(upload) => match upload.poll(body, space, envelope::role_now_ns()) {
                         Ok(true) => {
@@ -1341,12 +1356,13 @@ impl Owner {
             }
             return;
         }
-        if self.native_body_done && self.native_upload_done && !self.native_code_started {
+        if self.body_done && self.native_upload_done && !self.native_code_started {
             if let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
-                self.native_body.as_ref(),
+                self.body.as_ref(),
                 self.native_upload.as_mut(),
                 self.gpu_space.as_mut(),
             ) {
+                let crate::image::activation::body::Body::Native(body) = body else { return };
                 self.native_code_started = true;
                 self.native_code = Some(crate::image::activation::code::Code::new(
                     body,

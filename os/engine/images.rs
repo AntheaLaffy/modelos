@@ -3,7 +3,7 @@
 //! These own data and pins only; the original boot/Engine pass progresses every
 //! disk, mapping, upload and binding through its existing stages.
 use crate::image::activation::{
-    acceptance::Acceptance, body::{Body, GraphBody}, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
+    acceptance::Acceptance, body::{Body, Placed}, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
     Activation, Parts,
 };
 use crate::{
@@ -42,7 +42,6 @@ pub struct Completed {
 /// banks stay mapped in place, and its Code, Resources and Acceptance are
 /// rebuilt from the same program list.
 struct Graph {
-    body: GraphBody,
     residency: Residency,
     _programs: crate::platform::objects::RamBuffer,
     programs: crate::image::Programs<'static>,
@@ -51,7 +50,7 @@ impl Completed {
     /// Retain the same original owners, without copying or reconstructing them.
     pub fn new(image:Activation,body:Body,upload:Upload<'static>,code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
         let instance=body.instance();let state_tokens=resources.kv_tokens();
-        Self{image,body:Some(body),upload:Some(upload),code:Some(code),graph:None,resources:Some(resources),acceptance:Some(acceptance),
+        Self{image,body:Some(Body::Native(body)),upload:Some(upload),code:Some(code),graph:None,resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
     /// Retain a graph Image's owners: the same Code, Resources and
@@ -60,7 +59,7 @@ impl Completed {
         code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
         let instance=body.instance();let state_tokens=resources.kv_tokens();
         let list=code.programs();
-        Self{image,body:None,upload:None,code:Some(code),graph:Some(Graph{body,residency,_programs:programs,programs:list}),
+        Self{image,body:Some(Body::Graph(body)),upload:None,code:Some(code),graph:Some(Graph{residency,_programs:programs,programs:list}),
             resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
@@ -70,12 +69,13 @@ impl Completed {
         let acceptance=self.acceptance.as_ref().ok_or(Error::State)?;
         // The loaded parts: a native body read from this Image and its
         // completed upload, or a graph body and its mapped residency.
-        let loaded=match (self.body.as_ref(),self.graph.as_ref()){
-            (Some(body),None)=>body.instance()==self.instance
+        let loaded=match self.body.as_ref(){
+            Some(Body::Native(body))=>body.instance()==self.instance
                 &&self.image.directory()?.metadata().key==body.directory()?.metadata().key
                 &&self.upload.as_ref().ok_or(Error::State)?.completed_step()?.status()==Status::Complete,
-            (None,Some(graph))=>graph.body.instance()==self.instance&&graph.residency.count()!=0,
-            _=>false,
+            Some(Body::Graph(body))=>body.instance()==self.instance
+                &&self.graph.as_ref().is_some_and(|g| g.residency.count()!=0),
+            None=>false,
         };
         if self.instance==0||!loaded||code.instance()!=self.instance||resources.instance()!=self.instance
             ||acceptance.instance()!=self.instance||!acceptance.is_prepared()
@@ -129,14 +129,12 @@ impl Completed {
                 let channel=instance.detach_placement_channel(request.ticket)?;
                 self.channel=Some(crate::gpu::device::channels::Taken{id,rm_handle,compute,channel});
                 self.code.as_ref().unwrap().model()?.retire();
-            }else if self.graph.is_none(){
-                if let Some(body) = self.body.as_mut() {
-                    body.resume_ram(self.next, now)?;
-                } else {
-                    let mut parts=self.image.take_parts(self.instance)?;
-                    parts.next_step=parts.next_step.max(request.ticket);
-                    self.body=Some(match Body::new(parts,now){Ok(body)=>body,Err((e,body))=>{self.body=Some(body);return Err(e)}});
-                }
+            }else if let Some(Body::Native(body)) = self.body.as_mut() {
+                body.resume_ram(self.next, now)?;
+            }else if self.body.is_none(){
+                let mut parts=self.image.take_parts(self.instance)?;
+                parts.next_step=parts.next_step.max(request.ticket);
+                self.body=Some(match Placed::new(parts,now){Ok(body)=>Body::Native(body),Err((e,body))=>{self.body=Some(Body::Native(body));return Err(e)}});
             }
             self.log(if request.resident{c"ROLE_IMAGE activate_begin"}else{c"ROLE_IMAGE park_begin"},space);
         }
@@ -161,21 +159,21 @@ impl Completed {
             // These immutable backings are already charged and pinned in
             // RAM. Parking releases GPU state, never spends the retained RAM
             // again, and sheds it only after actual allocation pressure.
-            if self.graph.is_none(){self.body.as_ref().ok_or(Error::State)?.retained_ram()?;}
+            if let Body::Native(body)=self.body.as_ref().ok_or(Error::State)?{body.retained_ram()?;}
             instance.complete_model_park(request.ticket,self.last.as_ref().ok_or(Error::State)?.completed_step()?)?;
             self.operation=None;self.log(c"ROLE_IMAGE parked",space);Ok(true)
         }else{
-            if let Some(graph)=self.graph.as_ref(){
+            if let Some(Body::Graph(body))=self.body.as_ref(){
                 // The banks stayed mapped in place: Code is rebuilt over the
                 // same residency, on the channel the park returned.
                 if self.code.is_none(){
                     let taken=self.channel.take().ok_or(Error::State)?;
-                    let input=graph.body.input();
+                    let input=body.input();
                     let payload=crate::image::ProgramPayload::new(
                         crate::image::FileRange{offset:0,bytes:input.len() as u64},input).map_err(|_|Error::Invalid)?;
                     let operands=graph.residency.mappings()?;
                     let id=self.next.max(request.ticket).checked_add(1).ok_or(Error::Capacity)?;
-                    match Code::new_graph(graph.programs,payload,graph.body.model(),operands,taken,id,self.instance,space,now,self.image.factory()){
+                    match Code::new_graph(graph.programs,payload,body.model(),operands,taken,id,self.instance,space,now,self.image.factory()){
                         Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
             }else{
