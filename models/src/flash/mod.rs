@@ -172,8 +172,9 @@ impl<'a> Model<'a> {
             // (`graph-native-route-r49`).
             sequence: u32::try_from(description.context).unwrap_or(u32::MAX),
             output: u32::try_from(description.context).unwrap_or(u32::MAX),
-            // One Request a round: a round stages exactly one Work.
-            batch: 1,
+            // One Request a single-sequence round, one a state slot in a slot
+            // window (`Live::slots`).
+            batch: self.live.slots.count.max(1),
             rows: self.live.max_tokens,
             kv_slots: self.live.slots.count,
             attention_backend: g.attention_interval,

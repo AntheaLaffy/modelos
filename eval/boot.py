@@ -114,6 +114,15 @@ MODES['graph-image-decode'] = dict(
              'no performance claim',
     flash_request=dict(instance=2, prompt=tuple(_strata_reference()[0]), budget=64, timeout=900))
 
+# Four clients at once, each the three-token request: Flash runs them in
+# slot windows, one state slot each; each client's tokens are set beside the
+# lone request's (`graph-image`).
+MODES['graph-image-concurrent'] = dict(
+    MODES['graph-image'],
+    boundary='Actual graph Image and four concurrent Flash requests in slot windows; no performance claim',
+    flash_request=dict(instance=2, prompt=(1, 2, 3), budget=8, clients=4, timeout=600),
+    flash_placement=False)
+
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
 FAILURES = {
@@ -136,6 +145,7 @@ FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
 FAILURES['native-placement'] = FAILURES['native-request']
 FAILURES['graph-image-strata'] = FAILURES['graph-image']
 FAILURES['graph-image-decode'] = FAILURES['graph-image']
+FAILURES['graph-image-concurrent'] = FAILURES['graph-image']
 
 def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None):
     if observe_owner and mode not in ('native-request','native-placement'):
@@ -359,7 +369,23 @@ def run(job, config, result, vm):
         bound = re.search(r'ROLE_FLASH_ACCEPTANCE bound instance=([0-9a-f]+)', log)
         if bound:
             spec['instance'] = int(bound.group(1), 16)
-        result['flash_request'] = flash_request(vm, deadline, spec)
+        if spec.get('clients', 1) > 1:
+            # Every client's own connection, sent together.
+            import threading
+            records = [None] * spec['clients']
+
+            def client(i):
+                records[i] = flash_request(vm, deadline, spec)
+            threads = [threading.Thread(target=client, args=(i,)) for i in range(spec['clients'])]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            outputs = [r.get('output_ids') if r else None for r in records]
+            result['flash_request'] = dict(records[0] or {}, clients=records,
+                                           same_tokens=all(o is not None and o == outputs[0] for o in outputs))
+        else:
+            result['flash_request'] = flash_request(vm, deadline, spec)
         if config.get('flash_placement') and result['flash_request'].get('status') == 200:
             result['flash_placement'] = flash_placement(vm, deadline, spec, result['flash_request'])
         # Give the round's own lines time to reach the serial log.

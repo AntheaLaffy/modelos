@@ -157,6 +157,10 @@ pub trait Runtime<'a> {
     fn round_rows(&self) -> u32 {
         u32::MAX
     }
+    /// The most prompt tokens one round consumes of each Request in it.
+    fn prompt_rows(&self) -> u32 {
+        u32::MAX
+    }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
     /// Prepare this round's complete original Programs for immutable
@@ -270,6 +274,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn round_rows(&self) -> u32 {
         self.port.round_rows()
+    }
+    pub(crate) fn prompt_rows(&self) -> u32 {
+        self.port.prompt_rows()
     }
     pub(crate) fn mixed(&self) -> bool {
         self.port.mixed()

@@ -54,6 +54,9 @@ impl Engine for ModelGpu<'_> {
         let decodes = work.len() as u32 - prompts;
         let available = rows.checked_sub(decodes).ok_or(Error::Invalid)?;
         let quantum = if prompts == 0 { available } else { available / prompts };
+        // A model may take fewer of each Request's prompt tokens a round
+        // than the rows divide to (one a Request in a slot window).
+        let quantum = quantum.min(self.native.as_ref().map_or(u32::MAX, |n| n.prompt_rows()));
         if requested == 0 || quantum == 0 { return Err(Error::Invalid); }
         self.quantum = requested.min(quantum);
         Ok(self.quantum)

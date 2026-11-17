@@ -22,11 +22,11 @@ The open design gaps (quote 335: the function complete and matching `docs/design
 
 | | Gap | Who |
 |---|---|---|
-| G1 | Several Requests in one Program (design piece B): a slot window runs one row of each Request, each in its own state slot | coordinator, in progress (item 13) |
-| G2 | Prompts through Strata's prefill Program in chunks: the Image has no prefill Program; capture it, add it as a template kind | omp, second |
-| G3 | The Expert bank across VRAM and RAM: the cache in VRAM after Code has a channel; a RAM tier keeps missed blobs | omp, third |
-| G4 | Device-side planning for layers whose routed Experts are all resident (Strata's `device_plan_`) | coordinator, after G1 |
-| G5 | M5 and M6: one `Body` reads every declared part; the native builder emits banks; `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go | omp, first |
+| G1 | Several Requests in one Program (design piece B): a slot window runs one row of each Request, each in its own state slot | coordinator, done (item 13) |
+| G2 | Prompts through Strata's prefill Program in chunks: the Image has no prefill Program; capture it (with `STRATA_VERIFY_DEVICE_PLAN=1`, for G4), add it as a template kind | omp, first (since 10:46) |
+| G3 | The Expert bank across VRAM and RAM: the cache in VRAM after Code has a channel; a RAM tier keeps missed blobs | coordinator, now (since 10:46: it edits the cache fill, the VRAM placement and the walk, which overlap G5) |
+| G4 | Device-side planning for layers whose routed Experts are all resident (Strata's `device_plan_`, E-6). Its kernels exist only in a window captured with `STRATA_VERIFY_DEVICE_PLAN=1`, so it comes with G2's recapture | coordinator wires it, omp captures it with G2 |
+| G5 | M5 and M6: one `Body` reads every declared part; the native builder emits banks; `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go | omp, second |
 | G6 | Qwen3.8-27B NVFP4 as a native model: number 5 against SGLang and vLLM on the same checkpoint | codex |
 | G7 | Flash numbers 6 and 7 against Strata, and Strata with vLLM | after G1 to G4 |
 
@@ -214,7 +214,17 @@ Steps:
        - A prompt round runs draft-prompt over its rows; the prompt's last row takes the first output as its next token. The first decode round runs window-1 and draft-1. Every later one runs window-6 over the last token and five drafts and keeps the first token plus every draft its row before predicted (Strata's rule). Then draft-6 runs over the six rows from the last kept row (Strata's catch-up over the window's cells).
        - The kept tokens after the first are queued, and the engine's rounds at their positions emit them and run nothing (one no-op CPU Op). The engine's one token a round stays as it is.
        - `graph-image-decode` (new mode): the Strata reference prompt, then 64 decode tokens. `r87` and `r90` (two boots): the same 64 tokens, the same after a park; over both requests 52 six-row windows kept 2.5 tokens each. `r89`, the same request with drafting off (one-row windows), has the same first 16 tokens and then another pick at token 16 (369 against 682: six-row and one-row windows run different kernels), with shared runs of tokens after it. `r84` (`graph-image`): `[4, 5, 6, 24218]` before and after a park. `r86` (`graph-image-strata`): every prompt pick equals `r73`'s.
-       - Still open: the prefill Program for prompts; eight-row decode windows (the Image has no eight-row draft template); several Requests in one window.
+       - Still open: the prefill Program for prompts; eight-row decode windows (the Image has no eight-row draft template).
+    13. **Several Requests in one window (design piece B, G1), 10:54 UTC on 11-17.** The design's "one Program runs a round of several Requests".
+       - A Request holds a state slot (the Image has 4, `slots.count`), so Flash admits up to 4 Requests at once.
+       - The runtime keeps each Request's sequence and its frontier, the position up to which its tokens are computed. The engine's Works are answered from that sequence: a Work gets the token after its rows.
+       - One live Request runs as before: 8-row prompt windows and draft-head decode, its state in slot 0. A Request that started in another slot is moved there by copies of its slot's ranges.
+       - Two or more live Requests run the window-slots template (kind 1, 2,393 QMDs). It runs one row a state slot, each row at its Request's frontier: the token, positions and step, the PLE rows from that Request's own history, and the slot's commit port. Its commit writes every slot's state. A free slot that a new Request takes is reset first: VRAM ranges from staging, RAM ranges in place with their captured tables.
+       - While several Requests are live, the engine's prefill quantum is one prompt token a Request (`Runtime::prompt_rows`), and a round holds four rows (`round_rows`).
+       - `graph-image-concurrent` (new mode): four clients send `[1, 2, 3]` for 8 tokens at once. In `graph-native-route-r93` all four get `[4, 5, 6, 24218, 10, 4838, 1665, 15]`.
+       - `r92` showed that a slot round runs ahead of the engine's Works: the round in flight held rows of two Requests the engine had just finished, and its retire failed (State, so the batch was quarantined). `release` now drops such rows.
+       - r93 (graph-image-concurrent) passes with the release fix. Regressions after the change: r91 (graph-image) Flash [4, 5, 6, 24218] before and after a park; r94 (graph-image-strata) every one of the 256 row picks of both prompt runs equals r73's; r95 (graph-image-decode) waits for the GPU behind another lane's job.
+       - Still open: a prompt of several live Requests goes one token a round; the window-slots template's rows beyond one a slot stay unused.
     - Still open in this port:
       - the prefill Program for prompts (Strata's path, and the design's: "Prompts run through the prefill Program in chunks");
       - the cache in VRAM;
