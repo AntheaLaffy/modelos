@@ -80,7 +80,18 @@ Steps:
   - Each template carries its QMDs (a 256-aligned, increasing 384-byte record address `source` plus 96 words), its pushbuffers, counters, fences, waits and ranks (`os/image/graphs.rs`).
   - No code compiles a template into a Program yet: `graphs` is read only for `execution_layout`'s counts. `FlashSlot::prepare` emits stage keys from `prompt_step`, which no device has a Program for.
   - Live roles (shipped Image): `tok` 0x7ef18bc44800, `x` 0x7ef18bc59600, `out` 0x7ef18bc59200, `plan` 0x7ef18bd36400; plan staging 0x7ef6de166100, cap 80 rows, staging_cap 16.
-  - Next: read how the pushbuffers address the QMDs and how the QMD words address code and constants, then write the template compiler that records a template through `Sequence` with the bound registry, prepares it on `FlashSlot`'s device under the key `prepare` emits, and posts it.
+  - **Addressing, decoded at 01:55 UTC from the commit template (kind 2, rows 1):**
+    - QMD program addresses fall inside program banks at their alias VAs (QMD 1 to 4: bank 14 + 0x104400; QMD 5: bank 11 + 0xc1e00). So a replayed template needs each module's bytes in place at its program bank's alias VA, not Code's relocated upload.
+    - Constant bank 0 addresses fall inside control bank 0 (+0x153040 onward, 0x800 apart). Control banks are already mapped at their alias VAs (r8).
+    - QMD 0 has no program address.
+    - The pushbuffer's tail (0x206a0ffb0) and counter 0 (0x206a3eedc, 4 bytes, fence value 6) are in the capturing process's own memory, outside every bank. The replay supplies or patches them.
+    - The captured driver windows are local 0x7eff41000000 and shared 0x7f0000000000. Resources leases its windows elsewhere (0x4_0000_0000 and 0x5_0000_0000 for Flash in r8).
+  - So the template compiler needs, in order:
+    1. program banks at 2 MiB-aligned bases (today `index * 2 MiB + 512`, which no page mapping can place), mapped in place at their alias VAs;
+    2. the captured windows reserved at their own VAs for a graph Image;
+    3. the QMDs placed so the pushbuffers' references hold, or the pushbuffers rebuilt from the QMD list through `Sequence`;
+    4. the counters and the tail given owned, mapped storage;
+    5. then the commit template (23 QMDs) prepared on `FlashSlot`'s device and posted as the first Flash Op.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
