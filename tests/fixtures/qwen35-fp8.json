@@ -1,0 +1,171 @@
+{
+  "format": "modelos-qwen35-fp8-source-v1",
+  "inventory": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-inventory.json",
+  "rows": 1,
+  "specialization": [
+    1,
+    5120,
+    5120,
+    8192,
+    256,
+    3286237184,
+    1138753536,
+    5120,
+    16384,
+    32,
+    256,
+    0
+  ],
+  "views": [
+    {
+      "address": 139751053076480,
+      "bytes": 10240
+    },
+    {
+      "address": 139751053086720,
+      "bytes": 5120
+    },
+    {
+      "address": 139762354128896,
+      "bytes": 4
+    },
+    {
+      "address": 139779106668544,
+      "bytes": 83886080
+    },
+    {
+      "address": 139762354129408,
+      "bytes": 4
+    },
+    {
+      "address": 139751053091840,
+      "bytes": 32768
+    }
+  ],
+  "entries": [
+    {
+      "name": "_static_quant_fp8",
+      "module": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-46.cubin",
+      "grid": [
+        1,
+        1,
+        1
+      ],
+      "block": [
+        256,
+        1,
+        1
+      ],
+      "shared": 0,
+      "parameters": [
+        {
+          "index": 0,
+          "offset": 0,
+          "size": 8,
+          "hex": "0028e0531a7f0000"
+        },
+        {
+          "index": 1,
+          "offset": 8,
+          "size": 8,
+          "hex": "0050e0531a7f0000"
+        },
+        {
+          "index": 2,
+          "offset": 16,
+          "size": 8,
+          "hex": "008878f51c7f0000"
+        },
+        {
+          "index": 3,
+          "offset": 24,
+          "size": 4,
+          "hex": "00140000"
+        },
+        {
+          "index": 4,
+          "offset": 28,
+          "size": 4,
+          "hex": "00140000"
+        },
+        {
+          "index": 5,
+          "offset": 32,
+          "size": 4,
+          "hex": "0000e0c3"
+        },
+        {
+          "index": 6,
+          "offset": 36,
+          "size": 4,
+          "hex": "0000e043"
+        },
+        {
+          "index": 7,
+          "offset": 40,
+          "size": 8,
+          "hex": "0000000000000000"
+        },
+        {
+          "index": 8,
+          "offset": 48,
+          "size": 8,
+          "hex": "0000000000000000"
+        }
+      ]
+    },
+    {
+      "name": "_ZN6sglang21sm120_fp8_gemv_kernelILj16384ELj5120ELj4ELj1ELj8ELb1EEEvP13__nv_bfloat16PKhS4_PKf",
+      "module": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-67.cubin",
+      "grid": [
+        512,
+        1,
+        1
+      ],
+      "block": [
+        256,
+        1,
+        1
+      ],
+      "shared": 0,
+      "parameters": [
+        {
+          "index": 0,
+          "offset": 0,
+          "size": 8,
+          "hex": "0064e0531a7f0000"
+        },
+        {
+          "index": 1,
+          "offset": 8,
+          "size": 8,
+          "hex": "0050e0531a7f0000"
+        },
+        {
+          "index": 2,
+          "offset": 16,
+          "size": 8,
+          "hex": "000000dc207f0000"
+        },
+        {
+          "index": 3,
+          "offset": 24,
+          "size": 8,
+          "hex": "008a78f51c7f0000"
+        }
+      ]
+    }
+  ],
+  "sources": {
+    "input_scale": [
+      "model.layers.0.linear_attn.in_proj_qkvz.input_scale"
+    ],
+    "weight": [
+      "model.layers.0.linear_attn.in_proj_qkvz.weight"
+    ],
+    "alpha": [
+      "model.layers.0.linear_attn.in_proj_qkvz.sm120_fp8_alpha"
+    ]
+  },
+  "boundary": "Original graph-instantiation parameters, used by a production B1 replay, joined to loaded tensor and original ELF metadata; no native inference"
+}

@@ -1,0 +1,2 @@
+module-296-46.cubin	_static_quant_fp8
+module-296-67.cubin	_ZN6sglang21sm120_fp8_gemv_kernelILj16384ELj5120ELj4ELj1ELj8ELb1EEEvP13__nv_bfloat16PKhS4_PKf

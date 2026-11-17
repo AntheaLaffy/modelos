@@ -3,3 +3,7 @@
 //! Image metadata supplies geometry and specialization; the OS keeps all
 //! allocation, mapping, version publication and device submission ownership.
 pub mod gdn;
+
+mod program;
+pub use program::{Invocation,Op};
+pub mod linear;

@@ -39,24 +39,8 @@ fn buffers<'a>(v: &[MappedRange<'a>]) -> Buffers<'a> {
         value:v[14],normalized:v[15],rstd:v[16],
     }
 }
-fn captured_maps(owner: &mut support::Owner, views:&[(u64,u64)]) -> Vec<modelos_core::gpu::page_tables::Mapping> {
-    let mut ranges:Vec<_>=views.iter().map(|&(va,n)|(va & !4095,(va+n+4095)&!4095)).collect();
-    ranges.sort_unstable();
-    let mut merged:Vec<(u64,u64)>=Vec::new();
-    for (lo,hi) in ranges {
-        if let Some(last)=merged.last_mut() {
-            if lo<=last.1 {last.1=last.1.max(hi);continue;}
-        }
-        merged.push((lo,hi));
-    }
-    merged.into_iter().map(|(lo,hi)|owner.map(lo,hi-lo)).collect()
-}
-fn capture_views<'a>(maps:&'a [modelos_core::gpu::page_tables::Mapping],views:&[(u64,u64)])->Vec<MappedRange<'a>> {
-    views.iter().map(|&(va,n)| {
-        let m=maps.iter().find(|m|m.virtual_address()<=va && va+n<=m.virtual_address()+m.bytes()).unwrap();
-        MappedRange::new(m,va-m.virtual_address(),n).unwrap()
-    }).collect()
-}
+#[path = "support/capture_views.rs"] mod views;
+use views::{captured_maps,capture_views};
 #[test]
 fn original_operand_views_reconstruct_all_three_parameter_banks() {
     let f=fixture();let mut owner=support::Owner::new();let maps=captured_maps(&mut owner,&f.views);

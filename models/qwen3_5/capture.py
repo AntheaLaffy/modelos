@@ -88,12 +88,54 @@ def decode(inventory):
     return bytes(raw), report
 
 
+def decode_fp8(inventory):
+    data=json.loads(Path(inventory).read_text())
+    root=Path(data['run'])
+    tensors=json.loads(next((root/'tensors').glob('*.json')).read_text())
+    events=[json.loads(line) for path in root.glob('graphs-*.jsonl') for line in path.open()]
+    replayed={(r['pid'],r['executable']) for r in events if r['event']=='graph_replay' and r['phase'].startswith('production-')}
+    graph=next(r for r in events if r['event']=='graph_nodes' and (r['pid'],r['executable']) in replayed)
+    index=next(i for i,n in enumerate(graph['nodes']) if 'sm120_fp8_gemv_kernel' in n.get('name',''))
+    gemv=graph['nodes'][index];quant=graph['nodes'][index-1]
+    if quant.get('name')!='_static_quant_fp8':raise ValueError('Original GEMV has no adjacent static quant producer')
+    q,g=packed(quant['parameters']),packed(gemv['parameters'])
+    qp=struct.unpack_from('<3Q',q);gp=struct.unpack_from('<4Q',g)
+    # Source entry order is output, input, weight, alpha.
+    if qp[1]!=gp[1]:raise ValueError('Original quant/GEMV producer-consumer views differ')
+    stride,columns,minimum,maximum=struct.unpack_from('<4I',q,24)
+    weight=next(t for t in tensors['tensors'] if t['address']==gp[2] and t['dtype']=='torch.float8_e4m3fn' and len(t['shape'])==2)
+    n=__import__('math').prod(weight['shape'])//columns
+    triton=next(t for t in data['triton'] if t['name']==quant['name'] and t['function']==quant['function'] and t['pid']==graph['pid'])
+    words=[quant['grid'][0],columns,stride,triton['arguments']['BLOCK'],quant['block'][0],minimum,maximum,
+           columns,n,n//gemv['grid'][0],gemv['block'][0],gemv['dynamic_shared']]
+    elements=(words[0]-1)*stride+columns
+    views=[(qp[0],elements*2),(qp[1],elements),(qp[2],4),(gp[2],weight['bytes']),(gp[3],4),(gp[0],n*2)]
+    raw=bytearray(struct.pack('<8s12I',b'MOSFP801',*words))
+    for address,size in views:raw+=struct.pack('<QQ',address,size)
+    entries=[]
+    for node in [quant,gemv]:
+        source=next(r for r in data['launches'] if r.get('function')==node['function'] and r['pid']==graph['pid'] and r['name']==node['name'] and r['parameters'])
+        module=Path(source['module_paths'][0])
+        layout=parameter_layout(elf_sections(module)[0],node['name'])
+        if layout!=[(p['index'],p['offset'],p['size']) for p in node['parameters']]:raise ValueError('Original FP8 node differs from ELF parameter table')
+        parameters=packed(node['parameters'])
+        raw+=struct.pack('<8I',*node['grid'],*node['block'],node['dynamic_shared'],len(parameters))+parameters
+        entries.append(dict(name=node['name'],module=str(module),grid=node['grid'],block=node['block'],shared=node['dynamic_shared'],parameters=node['parameters']))
+    report=dict(format='modelos-qwen35-fp8-source-v1',inventory=str(Path(inventory).resolve()),rows=words[0],specialization=words,
+                views=[dict(address=a,bytes=n) for a,n in views],entries=entries,
+                sources={role:[t['name'] for t in tensors['tensors'] if t['address']==pointer] for role,pointer in
+                         [('input_scale',qp[2]),('weight',gp[2]),('alpha',gp[3])]},
+                boundary='Original graph-instantiation parameters, used by a production B1 replay, joined to loaded tensor and original ELF metadata; no native inference')
+    return bytes(raw),report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inventory', type=Path)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--kind', choices=['gdn','fp8'], default='gdn')
     args = parser.parse_args()
-    raw, report = decode(args.inventory)
+    raw, report = (decode_fp8 if args.kind=='fp8' else decode)(args.inventory)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(raw)
     args.output.with_suffix('.json').write_text(json.dumps(report, indent=2)+'\n')

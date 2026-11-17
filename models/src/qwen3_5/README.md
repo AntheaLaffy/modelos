@@ -26,3 +26,13 @@ Set `MODELOS_GDN_CAPTURE` to the original kernel-capture directory and include
 the ignored original-ELF case to inspect the retained binaries. All cases are
 CPU checks of parameter construction and actual Mapping bounds. They do not
 establish GPU execution, state initialization, numeric agreement or B16 serving.
+
+`linear::Quantization` constructs the original static FP8 call over real
+Mapping views, including the same row stride on input and output and null
+Triton scratch arguments. `linear::Gemv` builds the source single-row SM120
+entry using the original post-load alpha tensor. Batched linears require their
+own selected original GEMM; this interface does not loop GEMV over requests.
+Both emit the architecture's same `Invocation` into the common recorder.
+`qwen35_linear` checks all original B1 parameter bytes and launch dimensions,
+strided B16 quantization bounds and the actual captured CUBIN layouts.
+These are CPU argument checks, not serving results.
