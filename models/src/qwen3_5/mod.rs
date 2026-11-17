@@ -30,3 +30,5 @@ pub mod sampling;
 pub mod forward;
 pub mod metadata;
 mod compile;
+pub mod rounds;
+pub mod activation;

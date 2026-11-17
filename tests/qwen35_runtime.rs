@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+//! Actual original Image/Memory/MMU and the one Engine runtime. Data, aliases,
+//! activation visibility, kernel math and final GPU releases are EMULATED.
+use modelos_core::{gpu::{channel::{Aliases,Channel,Pending},checkpoint::MappedRange,entry::DriverWindows,execution::Flight,launch::LocalStorage,program::Storage},image::{modules::Registry,MappedPart,NativeBinding,ProgramPayload},memory::{self,state::kv::{KvPool,PoolSource}},model::{Factory as _,BindFailure},engine::ModelGpu,Engine,Error,Handle,Image,Phase,Work};
+use modelos_models::qwen3_5::activation::FACTORY;
+use std::cell::UnsafeCell;
+#[path="support/gpu_program.rs"] mod support;
+#[path="support/model_modules.rs"] mod model_modules;
+#[path="support/model_owner.rs"] mod model_owner;
+fn drive(rows:u32,cancel:bool) {
+    let path=std::env::var("MODELOS_QWEN35_IMAGE").expect("sole native Image");
+    let (h,d,data)=support::current(&path);let directory=h.bind(&d).unwrap();let facts=directory.metadata();
+    let mut owner=support::Owner::new();let weights=owner.map(0x100000000,h.weights().bytes);let rotary=owner.map(0x1000000000,h.rotary().bytes);
+    let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];
+    let context_layout=FACTORY.native_layout(&directory).unwrap();let mut context_words=vec![0u64;context_layout.size().div_ceil(8)];
+    assert!(context_layout.align()<=8);
+    let context_bytes=unsafe{std::slice::from_raw_parts_mut(context_words.as_mut_ptr().cast(),context_layout.size())};
+    let model=unsafe{FACTORY.bind_native(NativeBinding::new(directory,&parts).unwrap(),context_bytes)}.unwrap();
+    let sources:Vec<_>=directory.programs().map(Result::unwrap).collect();let programs=modelos_core::image::Programs::Native(directory);
+    let payload=ProgramPayload::new(h.programs(),&data).unwrap();let mut code=Vec::new();let mut slots=Vec::new();let mut templates=Vec::new();let mut max_local=16;let mut va=0x8000000000;
+    for (i,s) in sources.iter().enumerate() {
+        let c=modelos_core::gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
+        let bank=if s.function_only{0}else{let p=modelos_core::gpu::entry::requirements(c,std::str::from_utf8(s.entry).unwrap()).unwrap();max_local=max_local.max(p.local_bytes.div_ceil(16)*16);p.constant0_bytes};templates.push(vec![0;bank]);
+        let first=modelos_core::image::modules::upload::owner(&programs,i).unwrap();
+        if first==i {let m=owner.map(va,c.image_bytes().unwrap() as u64);va+=(m.bytes()+(2<<20)-1)&!((2<<20)-1);slots.push(code.len());code.push(m);}else{slots.push(slots[first]);}
+    }
+    let code_refs:Vec<_>=slots.iter().map(|&i|&code[i]).collect();
+    let uploaded=model_modules::upload(&mut owner,modelos_core::image::modules::upload::Modules::new(programs,payload,&code_refs).unwrap());
+    let template_frame=owner.map_in(memory::Tier::Ram,0x6500000000,1<<20);let windows=DriverWindows{shared:0x5000000000,local:0x5800000000};
+    let functions:Vec<_>=sources.iter().enumerate().filter(|(_,s)|s.function_only).map(|(i,_)|uploaded.function(i).unwrap()).collect();
+    let entries:Vec<_>=sources.iter().zip(templates.iter_mut()).enumerate().filter(|(_, (s,_))|!s.function_only).map(|(i,(_,t))|uploaded.entry(i,t,template_frame.virtual_address(),&windows).unwrap()).collect();
+    let registry=Registry{entries:&entries,functions:&functions};model.validate_registry(registry).unwrap();
+    let execution=model.execution_layout(registry).unwrap();let state=model.state_layout_for_tokens(256).unwrap();
+    let ceiling=model.state_layout_for_tokens(u32::MAX).unwrap();assert_eq!(ceiling.kv_tokens,facts.kv_slots-1);
+    assert_eq!(ceiling.kv_bytes,7219937280);assert!(model.state_layout_for_tokens(0).is_err());
+    let mut pool=KvPool::<32>::allocate(&mut owner.memory,memory::Tier::Vram,state.kv_bytes,2<<20,state.kv_tokens,1).unwrap();let kv=owner.map_object(pool.object(),0x2000000000);
+    let metadata_source=owner.map_in(memory::Tier::Ram,0x3000000000,state.metadata_bytes);let metadata_dest=owner.map(0x3100000000,state.metadata_bytes);
+    let cells:Vec<_>=(0..state.metadata_bytes).map(|_|UnsafeCell::new(0xa5u8)).collect();
+    let workspace=owner.map(0x4000000000,execution.workspace_bytes);let local_map=owner.map(0x6000000000,LocalStorage::requirements(max_local,512).unwrap().1);
+    let prompt=owner.map_in(memory::Tier::Ram,0x6200000000,state.input_bytes as u64);let mut prompt_words=vec![0u64;state.input_bytes.div_ceil(8)];
+    let output=owner.map_in(memory::Tier::Ram,0x6300000000,facts.batch as u64*8);let token_cells:Vec<_>=(0..facts.batch).map(|_|UnsafeCell::new(-1i64)).collect();
+    let l=execution.staging;let descriptors=owner.map(0x7000000000,l.descriptors as u64);let push_offset=(l.descriptors as u64+255)&!255;let signal_offset=push_offset+l.push_words as u64*4;
+    let cpu_frame=owner.map_in(memory::Tier::Ram,0x7100000000,signal_offset+4);let signal=UnsafeCell::new(0u32);let mut descriptor_bytes=vec![0;l.descriptors];let mut push=vec![0;l.push_words];
+    let mut arguments=vec![0xa5a5_a5a5_a5a5_a5a5u64;execution.frame.size().div_ceil(8)];let argument_bytes=unsafe{std::slice::from_raw_parts_mut(arguments.as_mut_ptr().cast(),execution.frame.size())};
+    let mut mappings=vec![&weights,&rotary,&kv,&metadata_source,&metadata_dest,&workspace,&local_map,&prompt,&output,&descriptors,&cpu_frame,&template_frame];mappings.extend(code_refs.iter().copied());
+    let mut source=unsafe{PoolSource::after_pool_init(&mut owner.memory,&mut pool)}.unwrap();
+    // Preserve the production Resources -> Acceptance initialization order.
+    unsafe{
+        model.initialize_inputs(MappedRange::new(&prompt,0,state.input_bytes as u64).unwrap(),&mut prompt_words,&mut source).unwrap();
+        model.initialize_metadata(MappedRange::new(&metadata_source,0,state.metadata_bytes).unwrap(),&cells,MappedRange::new(&metadata_dest,0,state.metadata_bytes).unwrap(),&kv).unwrap();
+        model.initialize_output(MappedRange::new(&output,0,facts.batch as u64*8).unwrap(),&token_cells).unwrap();
+        model.initialize_arguments(registry,argument_bytes,MappedRange::new(&kv,0,state.kv_bytes).unwrap(),state.kv_stride).unwrap();
+    }
+    let storage=Storage{descriptors:MappedRange::new(&descriptors,0,l.descriptors as u64).unwrap(),descriptor_source:Some(MappedRange::new(&cpu_frame,0,l.descriptors as u64).unwrap()),descriptor_bytes:&mut descriptor_bytes,
+        push:MappedRange::new(&cpu_frame,push_offset,l.push_words as u64*4).unwrap(),push_words:&mut push,signal:MappedRange::new(&cpu_frame,signal_offset,4).unwrap(),signal_cpu:&signal,value:91,
+        windows,local:LocalStorage{address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:max_local,tpc_slots:512},timing:None,initialize_context:true};
+    let mut fifo=[0u64;4];let mut userd=[0u32;36];let mut bell=[0u32;37];let mut pending=[Pending::FREE;3];let mut flights=[Flight::FREE;3];
+    let channel=unsafe{Channel::inherit_fenced(Aliases{fifo:fifo.as_mut_ptr(),entries:4,userd:userd.as_mut_ptr(),userd_bytes:144,doorbell:bell.as_mut_ptr(),doorbell_bytes:148,token:9},memory::table::Table::from_raw_parts(pending.as_mut_ptr(),3))}.unwrap();
+    let binding=unsafe{model.bind_execution(&model_owner::activation(),channel,37,&mut flights,registry,storage,&mappings,MappedRange::new(&workspace,0,execution.workspace_bytes).unwrap(),state.kv_tokens+1,170)}
+        .unwrap_or_else(|e|match e{BindFailure::Channel(e,_)|BindFailure::Binding(e,_)=>panic!("bind_execution: {e:?}")});
+    let mut image=Image::native(&directory.envelope().unwrap(),h.weights().bytes).unwrap().named(directory.name().unwrap()).unwrap();image.validate(image.identity()).unwrap();
+    let mut gpu=ModelGpu::with_binding(binding);let mut arena=vec![Work{handle:Handle{slot:0,generation:1},request:1,position:0,count:2,token:999};facts.batch as usize];
+    Engine::load(&mut gpu,&image).unwrap();unsafe{Engine::bind_batch_storage(&mut gpu,arena.as_mut_ptr(),arena.len())};
+    let mut work:Vec<_>=(0..rows).map(|i|Work{handle:Handle{slot:i,generation:1},request:i+1,position:0,count:2,token:999}).collect();
+    for w in &work {gpu.reserve(*w,&[101,201],2).unwrap();}
+    assert_eq!(gpu.prefill_quantum(128,image.bounds().prefill_quantum,&work),Ok(1));
+    for position in 0..if cancel{2}else{3} {
+        for w in &mut work {w.position=position;if position>=2{w.token=17;}}
+        let mut out=vec![u32::MAX;rows as usize];let phase=if position<2{Phase::Prefill}else{Phase::Decode};
+        assert_eq!(gpu.submit_batch(phase,&work,&mut out),Ok(false));let info=gpu.current_program().unwrap();assert_eq!(info.key.program,facts.key);
+        assert_eq!(info.kernels,if rows==1{982}else{1030}-if position==0{4}else{0});assert!(!info.encoding_reused);
+        assert_eq!(gpu.poll_batch(&mut out),Ok(false));assert!(out.iter().all(|&v|v==u32::MAX));assert_eq!(gpu.release(work[0]),Err(Error::State));
+        for w in &work {assert_eq!(gpu.request_version(*w).unwrap().position,position as u64);}
+        if cancel && position==1 {gpu.cancel_step().unwrap();}
+        for cell in &token_cells {unsafe{core::ptr::write_volatile(cell.get(),17)}}
+        unsafe{core::ptr::write_volatile(signal.get(),91)};
+        if cancel && position==1 {
+            assert_eq!(gpu.poll_batch(&mut out),Err(Error::Quarantined));assert!(out.iter().all(|&v|v==u32::MAX));
+            assert!(gpu.current_program().is_some());assert_eq!(gpu.request_version(work[0]),Err(Error::Quarantined));assert_eq!(gpu.release(work[0]),Err(Error::State));assert_eq!(Engine::unload(&mut gpu),Err(Error::State));
+            println!("rows={rows} cancelled_after_warm_gdn_write retains current Program/writer/pins; no old Version/Commit/output exposed, EMULATED data/tail");return;
+        }
+        assert_eq!(gpu.poll_batch(&mut out),Ok(true));assert!(gpu.current_program().is_none());
+        assert!(out.iter().all(|&v|v==if position==0{0}else{17}));
+        for w in &work {let v=gpu.request_version(*w).unwrap();assert_eq!(v.position,position as u64+1);assert_eq!(v.history[1],if position==0{101}else if position==1{201}else{17});}
+        println!("rows={rows} consumed_position={position} kernels={} commits={rows} SAME Engine/RuntimeSlot/Memory/Step, EMULATED math/MMU/activation/tail",info.kernels);
+    }
+    for w in &work {gpu.release(*w).unwrap();}
+    Engine::unload(&mut gpu).unwrap();
+    // These emulated arenas end with the fixture. Actual backing retirement
+    // requires the placement owner's Runtime::detach and model.retire scope;
+    // Engine::unload alone supplies no such physical teardown receipt.
+
+}
+#[test]
+#[ignore="set MODELOS_QWEN35_IMAGE; actual Image/one runtime, EMULATED visibility/math"]
+fn native_runtime_commits_known_inputs_through_the_same_owner() {
+    std::thread::Builder::new().stack_size(16<<20).spawn(||{drive(1,false);drive(16,false)}).unwrap().join().unwrap();
+}
+#[test]
+#[ignore="set MODELOS_QWEN35_IMAGE; actual Memory pins, EMULATED in-place GDN/tail"]
+fn native_runtime_retains_failed_in_place_gdn_state_for_recovery() {
+    std::thread::Builder::new().stack_size(16<<20).spawn(||drive(1,true)).unwrap().join().unwrap();
+}

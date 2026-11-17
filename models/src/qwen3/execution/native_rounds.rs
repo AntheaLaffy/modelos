@@ -84,7 +84,7 @@ impl<'a> NativeRounds<'a> {
         phase: Phase,
         work: &'a [Work],
     ) -> Result<Round<'a>> {
-        if !core::ptr::eq(self.model, c.model) || work.is_empty() || work.len() > self.count {
+        if !c.model.same_qwen(self.model) || work.is_empty() || work.len() > self.count {
             return Err(Error::Invalid);
         }
         let mut leading = 0;
@@ -110,7 +110,7 @@ impl<'a> NativeRounds<'a> {
         let forward = self
             .layout
             .forward(
-                c.model,
+                self.model,
                 self.layers,
                 work,
                 self.workspace.address(),
@@ -145,8 +145,8 @@ impl<'a> Binding<'a> {
         rounds: NativeRounds<'a>,
     ) -> core::result::Result<Self, (Error, Self)> {
         let result = (|| {
-            if self.compiler.automatic.is_some()
-                || !core::ptr::eq(rounds.model, self.compiler.model)
+            if self.compiler.automatic.is_some() || self.compiler.hybrid.is_some()
+                || !self.compiler.model.same_qwen(rounds.model)
             {
                 return Err(Error::State);
             }

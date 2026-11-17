@@ -169,7 +169,7 @@ uploaded Image registry; this is a recipe, without a queue or runtime loop.
 Full-attention MLPs retain the source's BF16 activation materialization; GDN
 MLPs use the original fused SiLU quantizer. Native snapshots use the existing
 Memory projector; the recipe has no separate SGLang prefix-cache destination.
-Parallel prefill, 2..15-row padding and activation/runtime ports remain work.
+Parallel prefill and 2..15-row padding remain work.
 
 The wave borrows the owner's prebound `binding::Layer` frame. Model retains
 its once-parsed compiled table; per-token recipes perform no layer-name scan
@@ -188,7 +188,7 @@ already initialized zero prefixes with the common CE recorder. The wave
 stages this before its first state reader; it does not publish a Version.
 `Scratch::with_auxiliary` borrows the published zero source and the owner's
 coherent sampled-output range. Neither constructor establishes initialization
-or device readiness. Larger activation/runtime binding work remains.
+or device readiness. The shared activation/runtime binding is described below.
 
 `Model::bind_inline` reads the explicit CPU-readable RAW view inside the
 retained native directory. It never derives a CPU pointer from a GPU tensor
@@ -198,5 +198,29 @@ small preview receipts, and omitting `--dry-run` publishes the same-Image tail
 under both canonical writer leases. The original model banks stay fixed and
 the valid common header is written last. Later `extend` updates the private
 bank schema and its inline view together. No architecture content is parsed
-by the common OS directory, and the model's live binding still needs its
-shared runtime/activation integration before it can execute requests.
+by the common OS directory. The shared binding below still requires actual
+GPU initialization before it can execute requests.
+
+`activation::FACTORY` supplies the existing OS model ports over one charged
+context and parameter frame. It borrows directory metadata, keeps the owner's
+actual state stride, and retains prebound layers beside the common native
+`RuntimeSlot`. The executable factory can delegate this checked schema to it;
+the OS selects no architecture by model name. Metadata alias initialization
+precedes parameter initialization in the actual Resources/Acceptance path,
+so the context constructs its serializer once the actual token count is known.
+
+`rounds::Rounds` holds architecture operands only. The existing native compiler
+selects that recipe and uses the same Inputs, Readback, Memory assignments,
+Compiled, Submission, Step and Commit. Initial prompt continuation consumes
+one known token per live row and omits head/sampling. Direct attention uses
+the original paged entry without split merging. The currently available
+physical matrix shapes remain one and sixteen rows. General partial batches
+and parallel prefill still need original-entry support and padding proofs.
+
+GDN state mutates in place. A cancelled/failed accepted Step retains its
+current Program, writer and pins for recovery, and blocks old-Version exposure;
+an append-only KV abort is insufficient. Runtime checkpoint requests report
+no hybrid codec until the full state projection has its own serializer. CPU
+owner tests exercise prompt/decode Commit and warm cancellation with real
+Memory/MMU metadata and emulated aliases, activation, math and final releases.
+No CPU check grants actual GPU initialization, numerical or timing evidence.

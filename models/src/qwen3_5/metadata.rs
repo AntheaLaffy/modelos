@@ -116,6 +116,10 @@ impl Written {
 pub struct Port<'a> {layout:Layout,source:MappedRange<'a>,destination:MappedRange<'a>,cpu:&'a[core::cell::UnsafeCell<u8>],pool:&'a Mapping}
 pub struct Prepared<'a> {pub bound:Bound<'a>,pub publication:Option<super::commands::Command<'a>>,pub bytes:u64}
 impl<'a> Port<'a> {
+    pub(crate) fn source(&self)->MappedRange<'a> {self.source}
+    pub(crate) fn destination(&self)->MappedRange<'a> {self.destination}
+    pub(crate) fn pool(&self)->&'a Mapping {self.pool}
+    pub(crate) fn tokens(&self)->u32 {self.layout.tokens}
     /// # Safety
     /// `cpu` is the exact coherent RAM alias of source after its MMU fence.
     /// The owner retains every allocation and excludes metadata writers until

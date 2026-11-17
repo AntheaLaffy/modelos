@@ -784,3 +784,52 @@ its B1/B16 sampled/hidden execution is prepared for a detached host run.
 Those submissions use emulated MMU/data/uploads and a simulated final SYS
 tail. Live activation integration and actual numerical/timing results remain
 the next work.
+
+The complete shared-Compiled case passes (`qwen35-shared-compiled-r1`,
+10.13 s after 0.06 s compilation). Each row below is one actual common
+Submission/Step with an emulated final release:
+
+| Rows | Product | Kernels | Copies | Descriptor bytes | Roots |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Tokens | 998 | 770 | 1,872,768 | 2 |
+| 1 | Hidden | 994 | 769 | 1,863,296 | 1 |
+| 16 | Tokens | 1,046 | 1,282 | 2,057,088 | 130 |
+| 16 | Hidden | 1,042 | 1,281 | 2,047,616 | 129 |
+
+The hybrid activation context now implements the existing OS model ports in
+caller-charged storage. Its immutable schema comes from the native directory;
+the parameter frame holds prebound layers and the same native `RuntimeSlot`.
+State geometry includes the fixed GDN prefix and owner-selected FP8 KV planes.
+Metadata aliases bind in Resources order; the serializer is constructed after
+Acceptance supplies the exact KV stride. Inputs, Readback, reservations,
+writer claims, channel preparation, Step drainage and batch Commit use the
+existing Qwen runtime. No second owner or execution loop is introduced.
+
+The new runtime CPU cases pass in 22.85 s after 0.24 s compilation. B1 and
+B16 each consume two known prompt tokens and one decode token, checking the
+committed positions/history after every Step. Hidden rounds have 978/1,026
+kernels, sampled rounds 982/1,030. This initial recipe uses direct attention,
+so it omits the sixteen split-merge calls of the preceding split-plan fixture.
+The prefill quantum is one known token per Request. These are diagnostic
+kernel counts, without native speed or numerical qualification.
+
+A second case cancels an accepted warm-state Step after its previous committed
+token. After its emulated final fence, the same current Program, writer and
+pins remain retained for recovery. Output and the previous Version cannot be
+published/reused. Append-only KV abort cannot restore GDN's in-place state.
+Ordinary pending Version observations retain their existing metadata semantics.
+
+The first runtime run refused with page-table Capacity: its fixture used
+4 KiB alignment for the multi-gigabyte state allocation. Using production's
+2 MiB alignment fixes that fixture; the original failure log remains. The
+existing native factory/128-token prompt regression passes in 7.86 s after
+0.47 s compilation, and the freestanding check passes in 1.19 s. All data,
+aliases, activation visibility, math and GPU releases are still emulated.
+These fixtures establish no physical teardown or GPU initialization receipt.
+
+The protected executable factory still needs to delegate checked hybrid
+directories to the private architecture factory. General 2..15-row waves,
+parallel GDN prefill and the runtime checkpoint codec remain pending. The
+hybrid checkpoint layout currently reports no codec instead of reusing the
+append-only Qwen schema. Actual native GPU requests, numerical comparison
+and B1/B16 first-token/time-per-token measurements remain pending.

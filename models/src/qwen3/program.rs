@@ -32,7 +32,19 @@ pub(crate) enum Source<'a,'image> {
     Hybrid(&'a crate::qwen3_5::Model<'image>),
 }
 impl Source<'_,'_> {
-    fn same_qwen(&self,model:&Model<'_>)->bool {matches!(self,Self::Qwen(m) if core::ptr::eq(*m,model))}
+    pub(crate) fn same_qwen(&self,model:&Model<'_>)->bool {matches!(self,Self::Qwen(m) if core::ptr::eq(*m,model))}
+    pub(crate) fn same_hybrid(&self,model:&crate::qwen3_5::Model<'_>)->bool {matches!(self,Self::Hybrid(m) if core::ptr::eq(*m,model))}
+    pub(crate) fn hybrid(&self)->bool {matches!(self,Self::Hybrid(_))}
+    pub(crate) fn facts(&self)->modelos_core::image::Header {match self {Self::Qwen(m)=>m.facts(),Self::Hybrid(m)=>m.facts()}}
+    pub(crate) fn envelope(&self)->modelos_core::image::Result<modelos_core::image::Envelope> {match self {Self::Qwen(m)=>m.envelope(),Self::Hybrid(m)=>m.envelope()}}
+    pub(crate) fn name(&self)->modelos_core::image::Result<&[u8]> {match self {Self::Qwen(m)=>m.name(),Self::Hybrid(m)=>m.name()}}
+    pub(crate) fn validate_registry(&self,r:Registry<'_>)->Result<()> {match self {Self::Qwen(m)=>m.validate_registry(r),Self::Hybrid(m)=>m.validate_registry(r)}}
+}
+impl<'a,'image> Source<'a,'image> {
+    pub(crate) fn mappings(self)->impl Iterator<Item=&'image Mapping>+'a where 'image:'a {
+        let (q,h)=match self {Self::Qwen(m)=>(Some(m),None),Self::Hybrid(m)=>(None,Some(m))};
+        q.into_iter().flat_map(|m|m.mappings()).chain(h.into_iter().flat_map(|m|m.mappings()))
+    }
 }
 /// Retains the admitted Image, all code/template entries and staging borrows.
 /// It describes a complete Program, not a chain of per-layer host submissions.

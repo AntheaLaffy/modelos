@@ -111,6 +111,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
         self.native().normalize(b, q)
     }
+    fn prompt_rows(&self)->u32 {self.native().prompt_rows()}
     fn mixed(&self) -> bool {
         self.native().mixed()
     }
