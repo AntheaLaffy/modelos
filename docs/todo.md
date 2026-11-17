@@ -46,7 +46,11 @@ Steps:
   - For Flash, M2 is therefore: map the graph body's RAM class arenas for the GPU, and pass those mappings as the tensor parts.
   - The first Op runs from pinned RAM. Moving hot banks into VRAM is the placement policy's job later (design item 6).
 - **M3.** `Code`, `Resources` and `Acceptance` take that view. A graph Image passes `Programs::Bound` and its pre-bound model.
-- **M4.** One registry type. `flash::program`'s `Entry` and `Function` give way to `image::modules`'s. `FlashSlot` compiles its Programs from the bound registry and posts the first Flash Op.
+- **M4.** One registry type: `flash::program`'s `Entry` and `Function` give way to `image::modules`'s.
+  - Checked at 00:35: `FlashSlot::prepare` already emits a round's Ops (GPU program keys, CPU Expert walks), but no GPU Program is prepared on its `GpuDevice` for those keys. `build` still makes the zero walk (`models/src/flash/runtime.rs:150`).
+  - M4 therefore compiles Flash's Programs (`flash::program` window, commit, draft and prefill) from the bound registry, prepares them on the slot's device under the keys `prepare` emits, and resolves the walks.
+  - Then the first Flash Op runs.
+- Also checked: `Resources` asks a model only for `state_layout` and its uploaded modules, so Flash goes through it unchanged. M3 is a graph constructor for `Code` plus the boot route.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
