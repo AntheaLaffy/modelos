@@ -51,7 +51,7 @@ pub struct FullAttention<'a> {
 }
 pub enum Mixing<'a> {GatedDelta(GatedDelta<'a>),Attention(FullAttention<'a>)}
 pub struct Layer<'a> {
-    /// CuTe RMSNorm consumes preprocessed (weight + 1) Gemma weights.
+    /// These original CuTe Gemma entries apply +1 internally and consume raw weights.
     pub input_norm:Tensor<'a>,pub output_norm:Tensor<'a>,
     pub gate_up:Nvfp4<'a>,pub down:Nvfp4<'a>,pub mixing:Mixing<'a>,
 }
@@ -69,13 +69,13 @@ pub fn validate(schema:&Schema<'_>)->Result<()> {
         || rotary%2!=0 || rotary>=h.head_dim as u64 || h.sequence as u64>positions {return Err(Error::Invalid);}
     let get=|name:&str|schema.named(name.as_bytes());
     exact(get("model.embed_tokens.weight")?,BF16,&[h.vocab as u64,hidden],&[hidden,1])?;
-    exact(get("model.norm.gemma_weight")?,BF16,&[hidden],&[1])?;
+    exact(get("model.norm.weight")?,BF16,&[hidden],&[1])?;
     validate_fp4(&get,"lm_head",hidden,h.vocab as u64)?;
     for layer in 0..schema.layers()? {
         let mut name=prefix(layer)?;let start=name.used;
         let mut get=|suffix:&str| {name.used=start;name.write_str(suffix).map_err(|_|Error::Bounds)?;schema.named(&name.data[..name.used])};
-        exact(get("input_layernorm.gemma_weight")?,BF16,&[hidden],&[1])?;
-        exact(get("post_attention_layernorm.gemma_weight")?,BF16,&[hidden],&[1])?;
+        exact(get("input_layernorm.weight")?,BF16,&[hidden],&[1])?;
+        exact(get("post_attention_layernorm.weight")?,BF16,&[hidden],&[1])?;
         validate_fp4(&mut get,"mlp.gate_up_proj",hidden,2*intermediate)?;
         validate_fp4(&mut get,"mlp.down_proj",intermediate,hidden)?;
         match schema.layer(layer)? {
@@ -130,7 +130,7 @@ impl<'a> Model<'a> {
         let view=self.schema.named(name)?;let range=self.schema.mapped(view.ordinal,&self.binding)?;Ok(Tensor{view,range})
     }
     pub fn embedding(&self)->Result<Tensor<'a>> {self.tensor(b"model.embed_tokens.weight")}
-    pub fn final_norm(&self)->Result<Tensor<'a>> {self.tensor(b"model.norm.gemma_weight")}
+    pub fn final_norm(&self)->Result<Tensor<'a>> {self.tensor(b"model.norm.weight")}
     fn fp4(&self,base:&str)->Result<Nvfp4<'a>> {self.fp4_with(&mut |n|self.tensor(n.as_bytes()),base)}
     fn fp4_with(&self,get:&mut impl FnMut(&str)->Result<Tensor<'a>>,base:&str)->Result<Nvfp4<'a>> {
         let mut t=|end|{let n=suffix(base,end)?;get(core::str::from_utf8(&n.data[..n.used]).map_err(|_|Error::Invalid)?)};
@@ -144,7 +144,7 @@ impl<'a> Model<'a> {
     pub fn layer(&self,index:u32)->Result<Layer<'a>> {
         let kind=self.schema.layer(index)?;let mut n=prefix(index)?;let start=n.used;
         let mut get=|suffix:&str| {n.used=start;n.write_str(suffix).map_err(|_|Error::Bounds)?;self.tensor(&n.data[..n.used])};
-        let input_norm=get("input_layernorm.gemma_weight")?;let output_norm=get("post_attention_layernorm.gemma_weight")?;
+        let input_norm=get("input_layernorm.weight")?;let output_norm=get("post_attention_layernorm.weight")?;
         let gate_up=self.fp4_with(&mut get,"mlp.gate_up_proj")?;let down=self.fp4_with(&mut get,"mlp.down_proj")?;
         let mixing=match kind {
             Kind::GatedDelta=>Mixing::GatedDelta(GatedDelta{

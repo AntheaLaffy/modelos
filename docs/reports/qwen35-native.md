@@ -570,9 +570,8 @@ matrix templates; staging geometry is 67,982,336 bytes. Relocation uses
 diagnostic host addresses, without GPU mappings, upload or inference.
 
 The new architecture binding validates all 64 layers against Image geometry
-and borrows every tensor from the common NativeBinding. It selects Gemma
-preprocessed weights for CuTe RMSNorm, original unshifted Q/K weights for
-the fused rotation kernel, interleaved NVFP4 weight scales and the original
+and borrows every tensor from the common NativeBinding. It selects original raw Gemma weights for CuTe RMSNorm and the fused Q/K
+rotation kernel, interleaved NVFP4 weight scales and the original
 FP8 scalar/alpha tensors. Exact template selection distinguishes B1/B16
 NVFP4 and B16 FP8; absent shapes return Unsupported to their caller.
 
@@ -611,3 +610,19 @@ and data remain emulated. Publication will replace metadata in the sole
 Image under both canonical writer leases, retain small preparation receipts,
 invalidate the header before writes and publish the valid header last.
 No GPU activation, numerical request or timing result is qualified yet.
+
+The metadata extension is published and checked (`qwen35-compiled-image-r1`,
+all three stages return 0, 1.64 s). Actual disk inspection reports 2,186 views,
+34 programs, nine templates and 32 compiled records, with 32 linked original
+containers and two resolved callables. Size stays 20,325,814,272 bytes.
+This remains host preparation, without upload or native inference.
+
+Forward composition exposed a binding mistake in the earlier description:
+the captured CuTe kernels are the Gemma variants and add one internally.
+Their 129 actual norm operands all name raw `.weight`, including final norm.
+The binding now follows those original operands. The raw Q/K selection was
+already correct. A retained list from the original norm capture independently
+checks every norm selection at both Mapping layouts. These two existing CPU
+cases pass in 2.13 s after 1.46 s compilation, with emulated MMU/data fences.
+The earlier successful shape checks did not establish this weight convention.
+No Image weight bytes or original GPU kernel changes are needed.

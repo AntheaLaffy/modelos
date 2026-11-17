@@ -29,12 +29,14 @@ fn bind_all() {
         let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];
         let model=Model::bind(NativeBinding::new(d,&parts).unwrap(),&data).unwrap();
         assert_eq!(model.embedding().unwrap().range().address(),weight_va+model.embedding().unwrap().view().offset-h.weights().offset);
-        assert_eq!(model.final_norm().unwrap().view().ordinal,model.schema().named(b"model.norm.gemma_weight").unwrap().ordinal);
+        assert_eq!(model.final_norm().unwrap().view().ordinal,model.schema().named(b"model.norm.weight").unwrap().ordinal);
         assert_eq!(model.head().unwrap().weight.view().shape[..2],[248320,2560]);
         let mut gdn=0;let mut full=0;let mut shared_rope=None;
+        let mut actual_norms=Vec::new();
         for i in 0..model.facts().layers {
             let layer=model.layer(i).unwrap();
-            assert_eq!(layer.input_norm.view().ordinal,model.schema().named(format!("model.layers.{i}.input_layernorm.gemma_weight").as_bytes()).unwrap().ordinal);
+            for tensor in [&layer.input_norm,&layer.output_norm] {actual_norms.push(String::from_utf8(d.tensor(tensor.view().ordinal).unwrap().name.to_vec()).unwrap());}
+            assert_eq!(layer.input_norm.view().ordinal,model.schema().named(format!("model.layers.{i}.input_layernorm.weight").as_bytes()).unwrap().ordinal);
             assert_eq!(layer.gate_up.weight_scale.view().shape[..2],[34816,320]);
             match layer.mixing {
                 Mixing::GatedDelta(a)=>{
@@ -51,6 +53,9 @@ fn bind_all() {
                 },
             }
         }
+        actual_norms.push(String::from_utf8(d.tensor(model.final_norm().unwrap().view().ordinal).unwrap().name.to_vec()).unwrap());
+        let source:Vec<_>=include_str!("fixtures/qwen35-norm-weights.txt").lines().filter(|s|!s.starts_with('#')).collect();
+        assert_eq!(actual_norms,source,"Every native norm weight follows the actual original operand, not a naming convention");
         assert_eq!((gdn,full),(48,16));assert!(model.layer(64).is_err());assert!(model.tensor(b"missing").is_err());
         for rows in [1,16] {for (n,k) in [(34816,5120),(5120,17408),(248320,5120)] {
             let (program,t)=model.matrix(true,rows,n,k).unwrap();assert!(matches!(t,Template::Fp4(_)));assert!(!d.program(program).unwrap().function_only);

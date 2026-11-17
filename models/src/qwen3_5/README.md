@@ -151,3 +151,9 @@ both canonical writer leases, changes no model weight/program bank, and
 publishes the valid common header last. The cache-tracking identity describes
 SGLang's reference cache policy; native state publication still belongs to
 the one Memory owner and needs Step composition.
+
+The original CuTe norm entries are Gemma variants with internal weight bias
++1, as confirmed by their captured operands and installed source. All native
+norm bindings therefore select raw `.weight`; `.gemma_weight` remains an
+exported alternative for other original entry conventions. The source fixture
+`tests/fixtures/qwen35-norm-weights.txt` records all 129 norm operands.
