@@ -163,6 +163,8 @@ pub struct Owner {
     flash_residency_done: bool,
     /// The VRAM that holds a graph Image's VRAM-tier banks (`vram_groups`).
     flash_vram: [Option<crate::memory::ObjectId>; 16],
+    /// The cache's chunks the activation placed in VRAM, in slot order.
+    flash_cache_vram: [Option<crate::memory::ObjectId>; 64],
     /// The program list the graph model binds, in charged RAM that
     /// outlives the Code reading it.
     flash_programs: Option<crate::platform::objects::RamBuffer>,
@@ -223,6 +225,7 @@ impl Owner {
             flash_residency: None,
             flash_residency_done: false,
             flash_vram: [None; 16],
+            flash_cache_vram: [None; 64],
             flash_programs: None,
             native_upload: None,
             native_upload_started: false,
@@ -992,6 +995,46 @@ impl Owner {
                     puts(c"\n");
                     groups
                 });
+                // Then the cache's chunks, in slot order, while VRAM still
+                // holds the same reserve (design: "The Expert bank is resident
+                // across VRAM and RAM from activation"). A chunk in VRAM keeps
+                // its filled RAM chunk, mapped as staging: the model copies it
+                // up before its first round reads the cache, and again after a
+                // park. A chunk that does not fit stays in RAM, mapped in
+                // place at its VA, as before.
+                let mut cache_vram = [None; 64];
+                let mut staged = 0usize;
+                let mut staged_bytes = 0u64;
+                if groups.is_ok() {
+                    for (c, cell) in cache_vram.iter_mut().enumerate().take(chunks) {
+                        let Some((_, filled, _)) = body.cache_chunk(c) else { break };
+                        let bytes = (filled + (2 << 20) - 1) & !((2 << 20) - 1);
+                        let (free, largest) = crate::platform::objects::with_memory(|m| {
+                            (m.stats(crate::memory::Tier::Vram).free_bytes,
+                             m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
+                        });
+                        if largest < bytes || free < bytes + reserve {
+                            break;
+                        }
+                        match space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
+                            Ok(id) => {
+                                *cell = Some(id);
+                                staged += 1;
+                                staged_bytes += bytes;
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    puts(c"ROLE_FLASH_CACHE_VRAM chunks=");
+                    envelope::role_hex(staged as u64);
+                    puts(c" of=");
+                    envelope::role_hex(chunks as u64);
+                    puts(c" bytes=");
+                    envelope::role_hex(staged_bytes);
+                    puts(c"\n");
+                }
+                self.flash_cache_vram = cache_vram;
+                let count = count + staged;
                 let vram = self.flash_vram;
                 self.flash_residency = Some(groups.and_then(|_| crate::image::activation::residency::Residency::new(count, |index| {
                     if index + STAGING >= count {
@@ -1000,10 +1043,17 @@ impl Owner {
                         let bytes = body.arena_bytes(class + 1).ok_or(crate::Error::State)?;
                         return Ok(crate::image::activation::residency::Part { object, offset: 0, bytes, va: 0 });
                     }
+                    // A VRAM chunk's filled RAM chunk, as its staging.
+                    if index + STAGING + staged >= count {
+                        let (object, bytes, _) =
+                            body.cache_chunk(index + STAGING + staged - count).ok_or(crate::Error::Invalid)?;
+                        return Ok(crate::image::activation::residency::Part { object, offset: 0, bytes, va: 0 });
+                    }
                     if let Some(declared) = cache {
-                        if index + chunks + STAGING >= count {
-                            let (object, bytes, at) =
-                                body.cache_chunk(index + chunks + STAGING - count).ok_or(crate::Error::Invalid)?;
+                        if index + chunks + staged + STAGING >= count {
+                            let c = index + chunks + staged + STAGING - count;
+                            let (object, bytes, at) = body.cache_chunk(c).ok_or(crate::Error::Invalid)?;
+                            let object = cache_vram.get(c).copied().flatten().unwrap_or(object);
                             return Ok(crate::image::activation::residency::Part { object, offset: 0, bytes, va: declared.va + at });
                         }
                     }
@@ -1066,6 +1116,31 @@ impl Owner {
             Some(Ok(residency)) => match residency.poll(space) {
                 Ok(true) => {
                     self.flash_residency_done = true;
+                    // Each VRAM chunk and its staging, to the model that
+                    // copies it up.
+                    let staged = self.flash_cache_vram.iter().take_while(|c| c.is_some()).count();
+                    let mut placed = Ok(());
+                    if let (Some(declared), Some(first)) =
+                        (body.model().cache(), residency.count().checked_sub(STAGING + staged))
+                    {
+                        for c in 0..staged {
+                            match (body.cache_chunk(c), residency.mapping(first + c)) {
+                                (Some((_, bytes, at)), Ok(m)) => {
+                                    body.model().cache_placed(declared.va + at, bytes, m.virtual_address())
+                                }
+                                _ => placed = Err(crate::Error::Invalid),
+                            }
+                        }
+                    } else if staged != 0 {
+                        placed = Err(crate::Error::Invalid);
+                    }
+                    if let Err(code) = placed {
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_FLASH_RESIDENCY_ERROR code=");
+                        envelope::role_hex(code as u64);
+                        puts(c" cache_staging; owners_retained\n");
+                        return;
+                    }
                     puts(c"ROLE_FLASH_RESIDENCY mapped parts=");
                     envelope::role_hex(residency.count() as u64);
                     // Every tier's Objects share one record table.

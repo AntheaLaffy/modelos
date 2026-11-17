@@ -149,6 +149,9 @@ pub struct FlashSlot<'a> {
     /// Whether this activation's VRAM-tier banks hold their initial content
     /// yet (`round_copies`).
     uploaded: core::cell::Cell<bool>,
+    /// The cache's chunks the activation placed in VRAM, (va, bytes,
+    /// staging): uploaded with the VRAM-tier banks.
+    cache_uploads: &'a [(u64, u64, u64)],
     /// The round in flight, from `prepare_template` to `retire`.
     round: Option<Round>,
 }
@@ -330,10 +333,16 @@ impl<'a> FlashSlot<'a> {
             program: None,
             passes: 0,
             uploaded: core::cell::Cell::new(false),
+            cache_uploads: &[],
             round: None,
             cpu,
             filler,
         }
+    }
+    /// The cache's chunks the activation placed in VRAM; each is copied up
+    /// from its staging with the VRAM-tier banks.
+    pub fn cache_uploads(&mut self, chunks: &'a [(u64, u64, u64)]) {
+        self.cache_uploads = chunks;
     }
     /// A slot with no device: the state a context holds before activation
     /// binds one, and the state a caller can drive requests through without a
@@ -363,7 +372,8 @@ impl<'a> FlashSlot<'a> {
                         (b" filled=", u64::from(f.filled)), (b" layer=", u64::from(f.layer)),
                         (b" count=", u64::from(f.count)), (b" failed=", u64::from(f.failed)),
                         (b" progress=", u64::from(f.progress)), (b" refused=", u64::from(f.refused)),
-                        (b" cursor=", u64::from(f.cursor)), (b" reads=", f.reads), (b" site=", u64::from(f.site))]);
+                        (b" cursor=", u64::from(f.cursor)), (b" reads=", f.reads), (b" site=", u64::from(f.site)),
+                        (b" held=", f.held), (b" tier=", u64::from(f.slots))]);
                 }
             }
         }
@@ -549,6 +559,9 @@ impl<'a> FlashSlot<'a> {
         let uploading = !self.uploaded.get();
         if uploading {
             self.keep_tables()?;
+            for &(va, bytes, staging) in self.cache_uploads {
+                push(Some(staging), va, bytes)?;
+            }
             let image = model.image();
             for tensors in [&image.tensors, image.controls()] {
                 for b in 0..tensors.banks() {
@@ -1279,6 +1292,7 @@ impl<'a> FlashSlot<'a> {
             program: None,
             passes: 0,
             uploaded: core::cell::Cell::new(false),
+            cache_uploads: &[],
             round: None,
             cpu: None,
             filler: None,
@@ -1653,6 +1667,26 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
             self.storage = self.program.take().map(Compiled::into_storage);
             note(b"ROLE_FLASH_ROUND fenced serial=", &[(b"", self.serial)]);
+            // Once a round's copies have put the cache's chunks in VRAM,
+            // their RAM copies join the Expert bank's RAM tier, and no later
+            // activation copies them up again: the VRAM chunks stay with the
+            // residency across a park.
+            if self.uploaded.get() && !self.cache_uploads.is_empty() {
+                if let Some(filler) = self.filler {
+                    if !filler.given() {
+                        let mut ranges = [(core::ptr::null_mut::<u8>(), 0u64); 64];
+                        let mut n = 0usize;
+                        for &(_, bytes, staging) in self.cache_uploads.iter().take(ranges.len()) {
+                            if let Ok(at) = ram_view(self.mappings, staging, bytes) {
+                                ranges[n] = (at, bytes);
+                                n += 1;
+                            }
+                        }
+                        unsafe { filler.give(&ranges[..n]) };
+                    }
+                }
+                self.cache_uploads = &[];
+            }
         }
         if out.len() != step.batch().len() {
             return Err(Error::Invalid);

@@ -290,6 +290,10 @@ pub struct FlashContext<'a> {
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
     cache_named: core::cell::Cell<u32>,
     cache_filled: core::cell::Cell<u32>,
+    /// The cache's chunks the activation placed in VRAM, (va, bytes,
+    /// staging), and how many: uploaded with the VRAM-tier banks.
+    cache_vram: UnsafeCell<[(u64, u64, u64); MAX_CACHE_CHUNKS]>,
+    cache_vram_count: core::cell::Cell<usize>,
     /// The weight source disk and the missed-Expert pool the walk waits on,
     /// and the walk's CPU kernel scratch.
     filler: flash::walk::Filler,
@@ -297,6 +301,9 @@ pub struct FlashContext<'a> {
 }
 /// The cache slots a Flash context can name (the shipped Image names 12,317).
 pub const MAX_CACHE_SLOTS: usize = 16384;
+/// The cache chunks an activation can place in VRAM (its RAM chunks hold 256
+/// slots each; the graph body has at most 64).
+pub const MAX_CACHE_CHUNKS: usize = 64;
 impl<'a> FlashContext<'a> {
     /// Bind the walk over the Live ports, give it a CPU ring and register the
     /// ring on the last online AP, then wake it.
@@ -366,6 +373,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     }
     fn cache_filled(&self, filled: u32) {
         self.cache_filled.set(filled.min(self.cache_named.get()));
+    }
+    fn cache_placed(&self, va: u64, bytes: u64, staging: u64) {
+        let n = self.cache_vram_count.get();
+        if n < MAX_CACHE_CHUNKS {
+            unsafe { (*self.cache_vram.get())[n] = (va, bytes, staging) };
+            self.cache_vram_count.set(n + 1);
+        }
     }
     /// Keep the weight source disk: the walk's missed Experts are read
     /// through it into the pool.
@@ -689,6 +703,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             Some(cpu),
             Some(&self.filler),
         ));
+        // The cache's VRAM chunks are copied up once: after that their RAM
+        // copies are the RAM tier's (`Filler::give`).
+        if let Some(bound) = slot.as_mut().filter(|_| !self.filler.given()) {
+            bound.cache_uploads(&(&*self.cache_vram.get())[..self.cache_vram_count.get()]);
+        }
         // The activation id was checked nonzero above, so the binding
         // constructor cannot refuse.
         Ok(slot
@@ -741,6 +760,8 @@ impl modelos_core::model::Factory for Models {
             cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
             cache_named: core::cell::Cell::new(0),
             cache_filled: core::cell::Cell::new(0),
+            cache_vram: UnsafeCell::new([(0, 0, 0); MAX_CACHE_CHUNKS]),
+            cache_vram_count: core::cell::Cell::new(0),
             filler: flash::walk::Filler::new(),
             scratch: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
         });

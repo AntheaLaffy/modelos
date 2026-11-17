@@ -213,6 +213,12 @@ pub trait Model<'a> {
     fn cache_filled(&self, filled: u32) {
         let _ = filled;
     }
+    /// `bytes` of the cache at `va` are in VRAM; their filled content stays
+    /// in RAM, mapped for the GPU at `staging`. The model copies it up before
+    /// its first round reads the cache, and after each later activation.
+    fn cache_placed(&self, va: u64, bytes: u64, staging: u64) {
+        let _ = (va, bytes, staging);
+    }
     /// The weight source disk after the activation's own loads, for a model
     /// that reads its own logical ranges later (Flash's missed Experts). A
     /// model that keeps none hands it back.

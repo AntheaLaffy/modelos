@@ -18,10 +18,17 @@
 //! A missed Expert's blob is on the weight source disk. The walk names the
 //! misses in `Fills`; the owner reads their blobs into the pool from its own
 //! pass (`Filler::serve`), and the walk waits for them before it computes.
+//! The pool is the Expert bank's RAM tier: as many blobs as the RAM beside
+//! `POOL_RESERVE` holds, kept between rounds by (layer, Expert), so the owner
+//! reads only the ones the pool does not hold. A slot the round needs is
+//! pinned until its walk has computed; the others are taken back in clock
+//! order. Once the first round has copied the cache's VRAM chunks up, their
+//! RAM copies join the tier (`Filler::give`).
 //!
 //! The resident Experts are the cache slots the activation filled from the
-//! weight source disk (`Model::cache`), a RAM cache the GPU reads in place at
-//! `plan.cache_base`. The Image's residency table names 12,317 slots (the
+//! weight source disk (`Model::cache`) at `plan.cache_base`: in VRAM as far as
+//! VRAM goes after the banks (copied up from their RAM chunks in the first
+//! round), the rest a RAM cache the GPU reads in place. The Image's residency table names 12,317 slots (the
 //! capturing 5090's 30.5 GiB); `bind` rewrites those past what was filled as
 //! misses, and with none filled every Expert is a miss.
 use modelos_core::{
@@ -32,7 +39,7 @@ use modelos_core::{
 use modelos_core::{image::FileRange, model::WeightReader};
 use core::{
     cell::{Cell, UnsafeCell},
-    sync::atomic::{fence, AtomicU32, Ordering},
+    sync::atomic::{fence, AtomicU32, AtomicU64, Ordering},
 };
 
 /// The walk's kernel id in its own CPU ring.
@@ -44,6 +51,18 @@ pub const HELD: u64 = 0x464c_4844;
 pub const MAX_MISSES: usize = 80;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
 pub const MAX_ROWS: usize = 8;
+/// The RAM tier: slots a pool chunk holds, the chunks, and the slots in all.
+const POOL_CHUNK: usize = 256;
+const POOL_CHUNKS: usize = 64;
+/// The chunks the adoption allocates itself; given chunks come after them.
+#[cfg(feature = "kernel")]
+const OWN_CHUNKS: usize = 16;
+const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
+/// (layer, Expert) keys the tier can name: 64 layers of 512 Experts.
+const MAX_KEYS: usize = 64 * 512;
+/// RAM the tier leaves free for the other Instances' activations.
+#[cfg(feature = "kernel")]
+const POOL_RESERVE: u64 = 2 << 30;
 
 /// The walk's request for missed Experts' blobs, and the owner's answer.
 pub struct Fills {
@@ -54,6 +73,11 @@ pub struct Fills {
     layer: AtomicU32,
     count: AtomicU32,
     entries: [AtomicU32; MAX_MISSES],
+    /// The pool slot that holds each entry's blob, once filled.
+    slots: [AtomicU32; MAX_MISSES],
+    /// Each pool chunk's CPU address (0: none), `POOL_CHUNK` slots of
+    /// `stride` bytes.
+    chunks: [AtomicU64; POOL_CHUNKS],
     /// The request number once every requested blob is in the pool.
     filled: AtomicU32,
     /// Nonzero once the owner failed a read; `filled` is raised with it.
@@ -89,6 +113,9 @@ pub struct FillState {
     pub cursor: u32,
     pub reads: u64,
     pub site: u32,
+    /// Missed Experts the RAM tier held (no read), and its slots.
+    pub held: u64,
+    pub slots: u32,
     pub bad_x: u32,
     pub bad_y: u32,
 }
@@ -99,9 +126,23 @@ pub struct Filler {
     fills: Fills,
     #[cfg(feature = "kernel")]
     reader: UnsafeCell<Option<WeightReader>>,
-    pool: UnsafeCell<Option<RamBuffer>>,
+    pool: UnsafeCell<[Option<RamBuffer>; POOL_CHUNKS]>,
     /// Bytes between pool slots: the largest blob any layer has.
     stride: Cell<u64>,
+    /// The RAM tier's slots, the slot (+ 1) that holds each key, the key
+    /// (+ 1) each slot holds, each slot's clock state (0 free to take, 1
+    /// referenced, 2 pinned by the request being served), and the hand.
+    pool_slots: Cell<u32>,
+    experts: Cell<u32>,
+    /// `map`, `keys` and `clock`, in one RAM buffer the adoption allocates.
+    tier_tables: UnsafeCell<Option<RamBuffer>>,
+    hand: Cell<u32>,
+    held: Cell<u64>,
+    /// Whether the cache's VRAM chunks gave their RAM copies to the tier.
+    given: Cell<bool>,
+    /// The entries of the request being served that need a read.
+    need: UnsafeCell<[u8; MAX_MISSES]>,
+    need_count: Cell<u32>,
     /// The request being served (step + 1), and the next part of it.
     serving: Cell<u32>,
     cursor: Cell<u32>,
@@ -133,6 +174,8 @@ impl Filler {
                 layer: AtomicU32::new(0),
                 count: AtomicU32::new(0),
                 entries: [const { AtomicU32::new(0) }; MAX_MISSES],
+                slots: [const { AtomicU32::new(0) }; MAX_MISSES],
+                chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 filled: AtomicU32::new(0),
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
@@ -145,8 +188,16 @@ impl Filler {
             },
             #[cfg(feature = "kernel")]
             reader: UnsafeCell::new(None),
-            pool: UnsafeCell::new(None),
+            pool: UnsafeCell::new([const { None }; POOL_CHUNKS]),
             stride: Cell::new(0),
+            pool_slots: Cell::new(0),
+            experts: Cell::new(0),
+            tier_tables: UnsafeCell::new(None),
+            hand: Cell::new(0),
+            held: Cell::new(0),
+            given: Cell::new(false),
+            need: UnsafeCell::new([0; MAX_MISSES]),
+            need_count: Cell::new(0),
             serving: Cell::new(0),
             cursor: Cell::new(0),
             ple_base: Cell::new(0),
@@ -181,8 +232,9 @@ impl Filler {
         self.fills.ple_round.store(round, Ordering::Release);
         Ok(())
     }
-    /// Keep the weight source disk and allocate the pool: `MAX_MISSES` slots
-    /// of the largest blob.
+    /// Keep the weight source disk and allocate the pool: as many slots of
+    /// the largest blob as the RAM beside `POOL_RESERVE` holds, at least
+    /// `MAX_MISSES` and at most `MAX_POOL`, in chunks of `POOL_CHUNK`.
     ///
     /// # Safety
     /// Owner core; nothing reads the pool before this returns.
@@ -196,12 +248,59 @@ impl Filler {
             }
         }
         let stride = (stride + 4095) & !4095;
-        let Ok(pool) = RamBuffer::allocate(2, stride * MAX_MISSES as u64, 2 << 20) else {
+        let experts = model.live().residency.experts;
+        if experts == 0 || (model.live().residency.layers as usize) * (experts as usize) > MAX_KEYS {
             return Err(reader);
-        };
-        *self.pool.get() = Some(pool);
+        }
+        let free = modelos_core::platform::objects::with_memory(|m| {
+            m.stats(modelos_core::memory::Tier::Ram).free_bytes
+        });
+        let want = ((free.saturating_sub(POOL_RESERVE) / stride) as usize).clamp(MAX_MISSES, OWN_CHUNKS * POOL_CHUNK);
+        let chunks = &mut *self.pool.get();
+        let mut have = 0usize;
+        for chunk in chunks.iter_mut() {
+            if have >= want {
+                break;
+            }
+            let slots = (want - have).min(POOL_CHUNK);
+            match RamBuffer::allocate(2, stride * slots as u64, 2 << 20) {
+                Ok(buffer) => *chunk = Some(buffer),
+                Err(_) => break,
+            }
+            have += slots;
+        }
+        let table_bytes = (MAX_KEYS * 2 + MAX_POOL * 3) as u64;
+        let tables = RamBuffer::allocate(2, (table_bytes + 4095) & !4095, 4096);
+        if have < MAX_MISSES || tables.is_err() {
+            for chunk in chunks.iter_mut() {
+                *chunk = None;
+            }
+            return Err(reader);
+        }
+        if let Ok(tables) = tables {
+            core::ptr::write_bytes(tables.pointer(), 0, table_bytes as usize);
+            *self.tier_tables.get() = Some(tables);
+        }
+        // Slot `s` is in chunk `s / POOL_CHUNK`; the last chunk's slots past
+        // what it holds are never taken.
+        let used = chunks.iter().take_while(|c| c.is_some()).count();
+        for (c, chunk) in chunks.iter().enumerate().take(used) {
+            if let Some(chunk) = chunk {
+                self.fills.chunks[c].store(chunk.pointer() as u64, Ordering::Release);
+            }
+        }
+        if let Some((_, _, clock)) = self.tier() {
+            for state in &mut clock[have..used * POOL_CHUNK] {
+                *state = 3;
+            }
+        }
+        let have = used * POOL_CHUNK;
+        self.pool_slots.set(have as u32);
+        self.experts.set(experts);
         *self.reader.get() = Some(reader);
         self.stride.set(stride);
+        super::runtime::note(b"ROLE_FLASH_RAM_TIER slots=", &[(b"", have as u64), (b" stride=", stride),
+            (b" free=", free)]);
         // The PLE table, and its first read: the original's own probe row.
         if let Ok(ple) = model.ple_object() {
             self.ple_base.set(ple.logical);
@@ -210,7 +309,139 @@ impl Filler {
         Ok(())
     }
     pub fn ready(&self) -> bool {
-        unsafe { (*self.pool.get()).is_some() }
+        unsafe { (*self.pool.get())[0].is_some() }
+    }
+    /// The CPU address of pool slot `slot`.
+    fn slot_address(&self, slot: u32) -> Option<*mut u8> {
+        let base = self.fills.chunks.get(slot as usize / POOL_CHUNK)?.load(Ordering::Acquire);
+        (base != 0).then(|| (base + (slot as u64 % POOL_CHUNK as u64) * self.stride.get()) as *mut u8)
+    }
+    /// Whether the cache's RAM copies are the tier's already.
+    pub fn given(&self) -> bool {
+        self.given.get()
+    }
+    /// The RAM copies of the cache's VRAM chunks, `(address, bytes)`, join
+    /// the tier as chunks of their own: each that holds `POOL_CHUNK` blobs.
+    ///
+    /// # Safety
+    /// Owner core. Each range is RAM nothing else reads or writes again.
+    pub unsafe fn give(&self, ranges: &[(*mut u8, u64)]) -> u32 {
+        self.given.set(true);
+        let stride = self.stride.get();
+        if stride == 0 || !self.ready() {
+            return 0;
+        }
+        let mut added = 0u32;
+        for &(at, bytes) in ranges {
+            if at.is_null() || bytes < stride * POOL_CHUNK as u64 {
+                continue;
+            }
+            let c = self.pool_slots.get() as usize / POOL_CHUNK;
+            if c >= POOL_CHUNKS {
+                break;
+            }
+            self.fills.chunks[c].store(at as u64, Ordering::Release);
+            if let Some((_, _, clock)) = self.tier() {
+                for state in &mut clock[c * POOL_CHUNK..(c + 1) * POOL_CHUNK] {
+                    *state = 0;
+                }
+            }
+            self.pool_slots.set(((c + 1) * POOL_CHUNK) as u32);
+            added += POOL_CHUNK as u32;
+        }
+        super::runtime::note(b"ROLE_FLASH_RAM_TIER given=", &[(b"", u64::from(added)),
+            (b" slots=", u64::from(self.pool_slots.get())), (b" ranges=", ranges.len() as u64)]);
+        added
+    }
+    /// The tier's tables: the slot (+ 1) each key is in, the key (+ 1) each
+    /// slot holds, and each slot's clock state.
+    #[allow(clippy::mut_from_ref)]
+    fn tier(&self) -> Option<(&mut [u16], &mut [u16], &mut [u8])> {
+        let base = unsafe { (*self.tier_tables.get()).as_ref()? }.pointer();
+        unsafe {
+            Some((
+                core::slice::from_raw_parts_mut(base.cast::<u16>(), MAX_KEYS),
+                core::slice::from_raw_parts_mut(base.add(MAX_KEYS * 2).cast::<u16>(), MAX_POOL),
+                core::slice::from_raw_parts_mut(base.add(MAX_KEYS * 2 + MAX_POOL * 2), MAX_POOL),
+            ))
+        }
+    }
+    /// A slot to take for a blob the tier does not hold: the next one in
+    /// clock order that is neither pinned nor referenced since the hand last
+    /// passed it.
+    fn victim(&self, clock: &mut [u8]) -> Option<u32> {
+        let slots = self.pool_slots.get();
+        for _ in 0..2 * slots + 1 {
+            let h = self.hand.get();
+            self.hand.set((h + 1) % slots);
+            match clock[h as usize] {
+                0 => return Some(h),
+                1 => clock[h as usize] = 0,
+                _ => {}
+            }
+        }
+        None
+    }
+    /// Give each entry of the request its slot: the one that holds its blob
+    /// already, or one the clock frees, which then needs a read.
+    fn assign(&self, layer: u32, count: u32) -> Result<()> {
+        let (map, keys, clock) = self.tier().ok_or(Error::State)?;
+        let need = unsafe { &mut *self.need.get() };
+        let mut needed = 0usize;
+        for k in 0..count as usize {
+            let expert = self.fills.entries[k].load(Ordering::Relaxed);
+            if expert >= self.experts.get() {
+                return Err(Error::Invalid);
+            }
+            let key = (layer * self.experts.get() + expert) as usize;
+            if key >= MAX_KEYS {
+                return Err(Error::Invalid);
+            }
+            let slot = if map[key] != 0 {
+                self.held.set(self.held.get() + 1);
+                u32::from(map[key] - 1)
+            } else {
+                let slot = self.victim(clock).ok_or(Error::Capacity)?;
+                let old = keys[slot as usize];
+                if old != 0 {
+                    map[old as usize - 1] = 0;
+                }
+                keys[slot as usize] = key as u16 + 1;
+                map[key] = slot as u16 + 1;
+                need[needed] = k as u8;
+                needed += 1;
+                // Counted at once: a refusal later in this request still
+                // clears every slot it named.
+                self.need_count.set(needed as u32);
+                slot
+            };
+            clock[slot as usize] = 2;
+            self.fills.slots[k].store(slot, Ordering::Relaxed);
+        }
+        self.need_count.set(needed as u32);
+        Ok(())
+    }
+    /// The request is served: its slots stay as referenced, or, after a
+    /// failed read, the slots it was reading hold nothing.
+    fn release(&self, count: u32, failed: bool) {
+        let Some((map, keys, clock)) = self.tier() else { return };
+        let need = unsafe { &*self.need.get() };
+        for k in 0..(count as usize).min(MAX_MISSES) {
+            let slot = self.fills.slots[k].load(Ordering::Relaxed) as usize;
+            if slot < MAX_POOL {
+                clock[slot] = 1;
+            }
+        }
+        if failed {
+            for &k in &need[..self.need_count.get() as usize] {
+                let slot = self.fills.slots[k as usize].load(Ordering::Relaxed) as usize;
+                if slot < MAX_POOL && keys[slot] != 0 {
+                    map[keys[slot] as usize - 1] = 0;
+                    keys[slot] = 0;
+                    clock[slot] = 0;
+                }
+            }
+        }
     }
     pub fn state(&self) -> FillState {
         let f = &self.fills;
@@ -229,6 +460,8 @@ impl Filler {
             cursor: self.cursor.get(),
             reads,
             site,
+            held: self.held.get(),
+            slots: self.pool_slots.get(),
             bad_x: f.bad_x.load(Ordering::Relaxed),
             bad_y: f.bad_y.load(Ordering::Relaxed),
         }
@@ -246,9 +479,12 @@ impl Filler {
     /// Owner core.
     #[cfg(feature = "kernel")]
     pub unsafe fn serve(&self, model: &super::Model<'_>) -> Result<()> {
-        let (Some(reader), Some(pool)) = ((*self.reader.get()).as_mut(), (*self.pool.get()).as_ref()) else {
+        let Some(reader) = (*self.reader.get()).as_mut() else {
             return Ok(());
         };
+        if !self.ready() {
+            return Ok(());
+        }
         let fills = &self.fills;
         let result = (|| {
             use super::ple;
@@ -305,25 +541,35 @@ impl Filler {
                 }
                 self.serving.set(requested);
                 self.cursor.set(0);
+                self.need_count.set(0);
+                let layer = fills.layer.load(Ordering::Relaxed);
+                let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
+                self.assign(layer, count)?;
             }
             let layer = fills.layer.load(Ordering::Relaxed);
-            let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
             let cursor = self.cursor.get();
-            if cursor < count * 3 {
-                let (slot, part) = (cursor / 3, (cursor % 3) as usize);
-                let expert = fills.entries[slot as usize].load(Ordering::Relaxed);
+            if cursor < self.need_count.get() * 3 {
+                let (i, part) = (cursor / 3, (cursor % 3) as usize);
+                let k = unsafe { (*self.need.get())[i as usize] } as usize;
+                let expert = fills.entries[k].load(Ordering::Relaxed);
+                let slot = fills.slots[k].load(Ordering::Relaxed);
                 let parts = model.expert_parts(layer, expert).map_err(|_| Error::Invalid)?;
                 let p = parts[part];
-                let to = unsafe { pool.pointer().add((u64::from(slot) * self.stride.get() + p.destination) as usize) };
+                let to = unsafe { self.slot_address(slot).ok_or(Error::Invalid)?.add(p.destination as usize) };
                 self.inflight.set(2);
                 return unsafe { reader.read(FileRange { offset: p.logical, bytes: p.bytes }, to) };
             }
+            self.release(fills.count.load(Ordering::Relaxed), false);
             fence(Ordering::SeqCst);
             fills.filled.store(self.serving.get(), Ordering::Release);
             self.serving.set(0);
             Ok(())
         })();
         if result.is_err() {
+            if self.serving.get() != 0 {
+                self.release(fills.count.load(Ordering::Relaxed), true);
+                self.serving.set(0);
+            }
             fills.failed.store(1, Ordering::Release);
             fills.filled.store(fills.requested.load(Ordering::Acquire), Ordering::Release);
             fills.ple_ready.store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
@@ -378,7 +624,7 @@ pub struct Walk {
     inner: usize,
     formats: [LayerFormat; 64],
     fills: *const Fills,
-    pool: *const u8,
+    /// Bytes between the RAM tier's slots (`Fills::chunks`).
     stride: u64,
     scratch: *mut Scratch,
     /// This walk's last fill request number.
@@ -429,7 +675,7 @@ impl Walk {
             return Err(Error::Invalid);
         }
         // No pool (no weight source disk was adopted): a miss is refused.
-        let pool = unsafe { (*filler.pool.get()).as_ref().map_or(core::ptr::null_mut(), |p| p.pointer()) };
+
         // The residency table is a VRAM-tier bank: the walk reads and
         // rewrites its RAM copy, which the first round uploads.
         let view = |va: u64, bytes: u64| super::runtime::host_view(model, mappings, va, bytes);
@@ -466,7 +712,6 @@ impl Walk {
             inner,
             formats,
             fills: &filler.fills,
-            pool,
             stride: filler.stride.get(),
             scratch,
             ticket: filler.fills.requested.load(Ordering::Relaxed),
@@ -506,7 +751,12 @@ impl Walk {
         }
         let scratch = unsafe { &mut *self.scratch };
         let blob = unsafe {
-            core::slice::from_raw_parts(self.pool.add(slot * self.stride as usize), layout.blob_bytes)
+            let fills = &*self.fills;
+            let chunk = fills.chunks.get(slot / POOL_CHUNK).ok_or(Error::Invalid)?.load(Ordering::Acquire) as *const u8;
+            if chunk.is_null() {
+                return Err(Error::Invalid);
+            }
+            core::slice::from_raw_parts(chunk.add((slot % POOL_CHUNK) * self.stride as usize), layout.blob_bytes)
         };
         let input = unsafe { core::slice::from_raw_parts(self.x, tokens * self.width) };
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
@@ -637,12 +887,13 @@ impl Walk {
         }
         self.mark(step, 2, missed);
         if missed != 0 {
-            if self.pool.is_null() {
+            if fills.chunks[0].load(Ordering::Acquire) == 0 {
                 return Err(Error::Engine);
             }
             self.fill(step, &misses[..missed])?;
-            for (slot, &expert) in misses[..missed].iter().enumerate() {
-                self.mark(step, 4, slot);
+            for (k, &expert) in misses[..missed].iter().enumerate() {
+                self.mark(step, 4, k);
+                let slot = fills.slots[k].load(Ordering::Acquire) as usize;
                 self.compute(step, slot, expert as i32, tokens, n)?;
             }
             if fills.bad_y.load(Ordering::Relaxed) == 0
