@@ -26,7 +26,25 @@ The operator: "能不能你来? 为啥做了这么久这些东西还是没搞好
 3a. **Found at 00:15:** the graph body's arenas are pinned RAM buffers, and nothing maps them into the GPU address space. That code was in the deleted registry stage. In the native path, `Upload` copies a `Body`'s RAM parts into VRAM.
     - So the order becomes: make the one `Body` read the parts a graph Image declares (the merge in item 4), then run `Upload`, `Code`, `Resources` and `Acceptance` unchanged with `Programs::Bound`.
     - `FlashSlot` holds no registry and compiles no Programs yet. `flash::program` has its own `Entry` and `Function` beside `image::modules`. The first Flash Op needs `FlashSlot` to compile its Programs from the bound registry.
-4. Then merge the graph body's weight-arena DMA into `body.rs` as parts the Image declares. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
+**Merge design (coordinator's decision, quotes 191 and 335).**
+
+*What the Image declares.* A graph Image declares tensor banks; each has spans, a tier and alias VAs (`image/tensors.rs`).
+- Flash's captured QMDs and pushbuffers carry absolute addresses, and `BankBinding` requires each mapping at its bank's selected VA. So placement at a declared VA is part of the format.
+- Native Images patch their addresses at bind time and take allocator VAs.
+
+*The one Image format is the bank model.* Native Images are emitted in it as banks with no alias. `ImageFormat` then keeps one kind.
+
+Steps:
+- **M1.** One loaded-parts view, implemented by both bodies. It exposes:
+  - each part's RAM pieces, tier and optional alias VA;
+  - the program list (`Programs`) and payload;
+  - the instance and the next Step id;
+  - a model the body already bound, if any.
+- **M2.** `Upload` copies every VRAM-tier part to VRAM, at its alias (`Space::reserve_at`) or an allocator VA. It maps RAM-tier parts in place at their alias.
+- **M3.** `Code`, `Resources` and `Acceptance` take that view. A graph Image passes `Programs::Bound` and its pre-bound model.
+- **M4.** One registry type. `flash::program`'s `Entry` and `Function` give way to `image::modules`'s. `FlashSlot` compiles its Programs from the bound registry and posts the first Flash Op.
+- **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
+- **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
 **Qwen3.8-27B NVFP4:**
 - The checkpoint is `RadixArk/Qwen3.8-27B-NVFP4`, 21.9 GB, at `/local-nvme/models/qwen3.8-27b-nvfp4`.
