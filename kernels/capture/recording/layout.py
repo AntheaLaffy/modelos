@@ -17,14 +17,16 @@ def plan(output,receipt):
     source = Path(__file__).with_name('blockscaled_layout.cpp')
     includes = [site/'flashinfer/data/cutlass/include', paths['cuda']/'include']
     compiler = paths['cuda']/'bin/nvcc'
-    for path in [source, compiler, *includes]:
+    runtime = site/'nvidia/cu13/lib/libcudart.so.13'
+    for path in [source, compiler, runtime, *includes]:
         if not path.exists():
             raise FileNotFoundError('Original layout input missing: '+str(path))
     command = [str(compiler),'-x','cu','-std=c++17','-arch=sm_120a',
                '--expt-relaxed-constexpr','--cudart=none','--cudadevrt=none','-O0',
-               *['-I'+str(path) for path in includes],str(source),'-o',str(output/'blockscaled-layout')]
+               *['-I'+str(path) for path in includes],str(source),'-L'+str(runtime.parent),'-l:libcudart.so.13',
+               '-Xlinker','-rpath','-Xlinker',str(runtime.parent),'-o',str(output/'blockscaled-layout')]
     return dict(command=command,source=str(source),includes=list(map(str,includes)),output=str(output),receipt=str(Path(receipt).resolve()),
-                source_commit=producer_commit(),
+                source_commit=producer_commit(),runtime=str(runtime),
                 boundary='Host type sizes and member offsets only; no GPU context, device function, launch or Image build')
 
 
@@ -45,6 +47,8 @@ def main():
     with (evidence/'compile.log').open('w') as log:
         result=subprocess.run(receipt['command'],stdout=log,stderr=subprocess.STDOUT)
     if result.returncode:
+        receipt.update(compiler_returncode=result.returncode,error='Original CUTLASS host layout link/compile failed')
+        (evidence/'result.json').write_text(json.dumps(receipt,indent=2)+'\n')
         raise RuntimeError('Original CUTLASS host layout compile failed; see '+str(evidence/'compile.log'))
     result=subprocess.run([str(output/'blockscaled-layout')],capture_output=True,text=True,check=True)
     layout=json.loads(result.stdout)
