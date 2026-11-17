@@ -940,3 +940,21 @@ larger-row FP8/NVFP4 templates, admitted variable-length tables and complete
 prefill/attention/MLP integration remain necessary. The installed SGLang source
 contains an original Q/K/V materialization helper suitable for a subsequent
 diagnostic capture. No handwritten GPU kernel or new baseline setting is used.
+
+All nine retained prefill modules also pass the common native Entry template
+preparation on the host (`qwen35-prefill-host-r3/templates.log`): zero named
+refusals, zero ABI mismatches, 704 declared parameter bytes. This checks common
+constant-bank/resource preparation, without module upload, GPU linkage or a
+launch. It adds no new Image entries by itself.
+
+The next diagnostic source producer calls the installed original
+`gdn_prefill_qkv_prepare_fwd` on strided Q/K/V at 128 and 2,048 rows, followed
+by six original loaded projection/MLP methods at each row count. It records
+the helper's two-replay spread and its comparison to the original dense
+materialization plus L2 path as numbers. Sample output uses streamed CPU
+memoryviews instead of another full-size Python byte copy. Five scoped CPU
+tests pass in 0.030 s, covering loaded geometry, exact noncontiguous Q/K/V
+views, BF16 sample serialization and the existing post-loader hook. CUDA is
+not initialized by these tests. The new diagnostic scene's official dry run
+passes. GPU source extraction and numerical sample results are still pending;
+there are no measured HTTP requests and accepted baseline settings are unchanged.

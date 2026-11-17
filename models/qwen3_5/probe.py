@@ -32,19 +32,26 @@ def tensor_view(name,tensor):
                 shape=list(tensor.shape),stride=list(tensor.stride()),dtype=str(tensor.dtype))
 
 
-def capture(model,root,*,rows,prefixes):
+def payload(path,tensor,*,chunk_bytes=8<<20):
+    """Write logical sample bytes without a second full-size Python copy."""
+    import torch
+    if chunk_bytes<=0:raise ValueError('Sample chunk size must be positive')
+    value=tensor.detach().to(device='cpu').contiguous()
+    raw=memoryview(value.view(torch.uint8).numpy()).cast('B')
+    with Path(path).open('xb') as stream:
+        for at in range(0,len(raw),chunk_bytes):stream.write(raw[at:at+chunk_bytes])
+    return value
+
+
+def capture(model,root,*,rows,prefixes,phase_file=None):
     import torch
     if rows<=0:raise ValueError('Source row count must be positive')
     root=Path(root);root.mkdir(parents=True,exist_ok=False)
-    phase=root.parent/'phase';previous=phase.read_text();cases=[]
+    phase=Path(phase_file) if phase_file is not None else root.parent/'phase';previous=phase.read_text();cases=[]
     report=dict(format='modelos-original-linear-variants-v1',complete=False,rows=rows,cases=cases,
         boundary='Original loaded quant_method.apply, captured at selected row count; input/output samples and tensor identities only, no second weight export or native inference')
     manifest=root/'linears.json'
     def save():manifest.write_text(json.dumps(report,indent=2)+'\n')
-    def payload(path,tensor):
-        value=tensor.detach().to(device='cpu').contiguous()
-        with path.open('xb') as stream:stream.write(value.view(torch.uint8).numpy().tobytes())
-        return value
     save()
     try:
         with torch.inference_mode():

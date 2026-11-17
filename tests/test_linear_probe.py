@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import torch
-from models.qwen3_5.probe import selection,tensor_view
+from models.qwen3_5.probe import selection,tensor_view,payload
 from kernels.capture.recording.tensors import install
 
 
@@ -17,6 +17,15 @@ class Loaded(torch.nn.Module):
 
 
 class Probe(unittest.TestCase):
+    def test_streamed_sample_keeps_strided_bfloat16_logical_bytes(self):
+        value=torch.arange(24,dtype=torch.bfloat16).reshape(4,6).T
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'sample.bin';cpu=payload(path,value,chunk_bytes=7)
+            self.assertTrue(torch.equal(cpu,value));self.assertTrue(cpu.is_contiguous())
+            self.assertEqual(path.read_bytes(),value.contiguous().view(torch.uint8).numpy().tobytes())
+            with self.assertRaises(FileExistsError):payload(path,value)
+        self.assertFalse(torch.cuda.is_initialized())
+
     def test_selection_retains_equivalent_names_and_reads_the_original_input_size(self):
         model=torch.nn.Module();model.a=Loaded(4,8);model.b=Loaded(4,8);model.c=Loaded(3,8);model.other=Loaded(4,16)
         rows=selection(model,['a','b','c']);self.assertEqual(len(rows),2)
