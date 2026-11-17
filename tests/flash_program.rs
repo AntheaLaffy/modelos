@@ -756,6 +756,7 @@ fn actual() {
                 Key { program: 40, segment: 0, bindings: 7 },
                 &work,
                 &operands,
+                &[],
             )
             .unwrap();
         assert_eq!(program.recording().kernels, 21);
@@ -770,6 +771,7 @@ fn actual() {
                 Key { program: 41, segment: 0, bindings: 7 },
                 &work,
                 &operands,
+                &[],
             )
             .unwrap();
         assert_eq!(program.recording().kernels, 1933);

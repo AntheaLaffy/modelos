@@ -91,7 +91,14 @@ pub struct FlashSlot<'a> {
     cpu: Option<modelos_core::engine::worker::CpuDevice<'a, 1>>,
     /// The context's reader of missed Expert blobs, served once a pass.
     filler: Option<&'a super::walk::Filler>,
+    /// Whether this activation's VRAM-tier banks hold their initial content
+    /// yet (`round_copies`).
+    uploaded: core::cell::Cell<bool>,
 }
+
+/// The copies a round can start with: one per VRAM-tier bank (the Image has
+/// 258), or one per slot state range.
+pub const MAX_COPIES: usize = 512;
 
 /// The node a round's `n`th Op waits on: the one before it.
 ///
@@ -135,6 +142,78 @@ pub fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
         return Err(Error::Invalid);
     }
     Ok(unsafe { base.add(offset as usize) })
+}
+
+/// The two staging mappings: the graph body's tensor and control arenas,
+/// mapped whole (`flash_residency`), which hold the VRAM-tier banks' initial
+/// content in RAM. Each is the mapping of its class arena's own Object (the
+/// one a RAM-tier bank's mapping names) from offset 0 over the whole class;
+/// a bank's own mapping starts at its bank base instead.
+fn staging<'m>(model: &super::Model<'_>, mappings: &[&'m Mapping]) -> Option<[&'m Mapping; 2]> {
+    let image = model.image();
+    let mut found = [None, None];
+    for (c, class) in [&image.tensors, image.controls()].into_iter().enumerate() {
+        let mut arena = None;
+        for b in 0..class.banks() {
+            let bank = class.bank(b).ok()?;
+            if bank.tier != 0 {
+                continue;
+            }
+            let va = class.alias(bank.alias).ok()?.va;
+            if let Some(m) = mappings.iter().find(|m| m.virtual_address() == va) {
+                arena = Some(m.object());
+                break;
+            }
+        }
+        let arena = arena?;
+        let last = class.banks().checked_sub(1)?;
+        let end = modelos_core::image::bank_base(class, last).ok()? + class.bank(last).ok()?.bytes;
+        found[c] = mappings
+            .iter()
+            .copied()
+            .find(|m| m.object() == arena && m.object_offset() == 0 && m.bytes() >= end);
+    }
+    Some([found[0]?, found[1]?])
+}
+
+/// For `bytes` at `va` inside a VRAM-tier bank (`tier` 1), the GPU address of
+/// that bank's initial content in its staging arena; `None` for any other VA.
+pub fn staging_address(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64) -> Option<u64> {
+    let arenas = staging(model, mappings)?;
+    let image = model.image();
+    for (class, tensors) in [&image.tensors, image.controls()].into_iter().enumerate() {
+        for b in 0..tensors.banks() {
+            let bank = tensors.bank(b).ok()?;
+            if bank.tier != 1 {
+                continue;
+            }
+            for a in 0..bank.aliases {
+                let alias = tensors.alias(bank.alias + a).ok()?;
+                if va >= alias.va && bytes <= bank.bytes && va - alias.va <= bank.bytes - bytes {
+                    let base = modelos_core::image::bank_base(tensors, b).ok()?;
+                    return Some(arenas[class].virtual_address() + base + (va - alias.va));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// A CPU pointer to `bytes` at `va`: the bank itself where it is in RAM, the
+/// RAM copy of a bank the activation placed in VRAM. Only the walk's
+/// residency table is written through a copy, before the first round
+/// uploads it.
+pub fn host_view(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
+    ram_view(mappings, va, bytes).or_else(|_| {
+        let at = staging_address(model, mappings, va, bytes).ok_or(Error::Invalid)?;
+        ram_view(mappings, at, bytes)
+    })
+}
+
+/// Whether `bytes` at `va` lie in a VRAM-tier bank the activation placed in
+/// VRAM (its alias maps VRAM, which no CPU view reaches).
+fn in_vram(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64) -> bool {
+    ram_view(mappings, va, bytes).is_err() && staging_address(model, mappings, va, bytes).is_some()
 }
 
 /// One line to the serial log at once. A round's preparation, its refusal
@@ -193,6 +272,7 @@ impl<'a> FlashSlot<'a> {
             mappings,
             program: None,
             passes: 0,
+            uploaded: core::cell::Cell::new(false),
             cpu,
             filler,
         }
@@ -252,7 +332,7 @@ impl<'a> FlashSlot<'a> {
     /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
     /// mapped there in place, through its Object's direct-map alias.
     fn port(&self, va: u64, bytes: u64) -> Result<*mut u8> {
-        ram_view(self.mappings, va, bytes)
+        host_view(self.model(), self.mappings, va, bytes)
     }
     /// One window's inputs into the Live ports, exactly as the original
     /// Verifier's `stage_inputs` writes them (`src/core/verify.cpp`): each
@@ -391,53 +471,104 @@ impl<'a> FlashSlot<'a> {
         }
         Ok(())
     }
-    /// Put slot 0's state ranges, which the window reads and writes in
-    /// place, back to the Image's initial state: zero, except the payload
-    /// spans the Image declares inside them (2.4 MiB of captured tables in
-    /// ranges 1 to 3, such as the `[0, 1, 2, ...]` map at the start of range
-    /// 1), kept from the first Request's start. Zeroing those too made two
-    /// runs of one prompt differ from the first QSA layer on, in every 8-row
-    /// round (`graph-native-route-r63` to `r72`); with them put back, `r73`
-    /// ran the 128-token prompt twice with every row's pick and every layer's
-    /// MoE input equal.
-    fn reset_state(&self) -> Result<()> {
-        #[cfg(feature = "kernel")]
-        let initial = {
-            use modelos_core::platform::objects::RamBuffer;
-            let filler = self.filler.ok_or(Error::State)?;
-            let initial = unsafe { &mut *filler.initial.get() };
-            if initial.is_none() {
-                let mut total = 0u64;
-                self.slot_payload(|_, bytes| {
-                    total += bytes;
-                    Ok(())
-                })?;
-                let buffer = unsafe { RamBuffer::allocate(2, total.max(1).next_multiple_of(4096), 4096) }
-                    .map_err(|_| Error::Capacity)?;
-                let mut at = 0u64;
-                self.slot_payload(|va, bytes| {
-                    let from = self.port(va, bytes)?;
-                    unsafe { core::ptr::copy_nonoverlapping(from, buffer.pointer().add(at as usize), bytes as usize) };
-                    at += bytes;
-                    Ok(())
-                })?;
-                *initial = Some(buffer);
-            }
-            initial.as_ref().ok_or(Error::State)?.pointer()
+    /// The copies a round starts with, into `copies`, and how many.
+    ///
+    /// The first round of an activation uploads the VRAM-tier banks the
+    /// activation placed in VRAM (tier 1: the capture's device allocations,
+    /// 6.5 GiB in all) from their initial content in the staging arena. A
+    /// Request's first round puts slot 0's state ranges, which the window
+    /// reads and writes in place, back to that initial content: zero, plus
+    /// the captured tables inside them (ranges 1 to 3 hold 2.4 MiB, such as
+    /// the `[0, 1, 2, ...]` map at the start of range 1). A range in VRAM is
+    /// copied from the staging arena; a range in RAM is zeroed and gets its
+    /// tables back from the copy the first round kept. Zeroing those tables
+    /// too made two runs of one prompt differ from the first QSA layer on
+    /// (`graph-native-route-r63` to `r72`).
+    fn round_copies(&self, batch: &[Work], copies: &mut [(u64, u64, u64)]) -> Result<usize> {
+        let mut n = 0usize;
+        let mut push = |source: Option<u64>, to: u64, bytes: u64| -> Result<()> {
+            let from = source.ok_or(Error::Invalid)?;
+            *copies.get_mut(n).ok_or(Error::Capacity)? = (from, to, bytes);
+            n += 1;
+            Ok(())
         };
-        let bank = self.model().slot_schema(0)?;
-        for r in 0..bank.ranges() {
-            let range = bank.range(r).map_err(|_| Error::Invalid)?;
-            let at = self.port(range.canonical, range.bytes)?;
-            unsafe { core::ptr::write_bytes(at, 0, range.bytes as usize) };
+        let model = self.model();
+        let uploading = !self.uploaded.get();
+        if uploading {
+            self.keep_tables()?;
+            let image = model.image();
+            for tensors in [&image.tensors, image.controls()] {
+                for b in 0..tensors.banks() {
+                    let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
+                    let alias = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
+                    if bank.tier == 1 && in_vram(model, self.mappings, alias, bank.bytes) {
+                        push(staging_address(model, self.mappings, alias, bank.bytes), alias, bank.bytes)?;
+                    }
+                }
+            }
         }
+        // A range in VRAM that this round uploads whole needs no copy of its
+        // own; a range in RAM is reset in place at every Request's start,
+        // a re-activation's first round among them.
+        if batch.iter().any(|w| w.position == 0) {
+            let slot = model.slot_schema(0)?;
+            for r in 0..slot.ranges() {
+                let range = slot.range(r).map_err(|_| Error::Invalid)?;
+                if in_vram(model, self.mappings, range.canonical, range.bytes) {
+                    if !uploading {
+                        push(staging_address(model, self.mappings, range.canonical, range.bytes), range.canonical, range.bytes)?;
+                    }
+                } else {
+                    self.reset_in_place(range.canonical, range.bytes)?;
+                }
+            }
+        }
+        Ok(n)
+    }
+    /// Keep the captured tables inside slot 0's ranges, before any round
+    /// writes them, for the ranges a Request's start resets in place.
+    fn keep_tables(&self) -> Result<()> {
         #[cfg(feature = "kernel")]
         {
+            use modelos_core::platform::objects::RamBuffer;
+            let filler = self.filler.ok_or(Error::State)?;
+            let tables = unsafe { &mut *filler.tables.get() };
+            if tables.is_some() {
+                return Ok(());
+            }
+            let mut total = 0u64;
+            self.slot_payload(|_, bytes| {
+                total += bytes;
+                Ok(())
+            })?;
+            let buffer = unsafe { RamBuffer::allocate(2, total.max(1).next_multiple_of(4096), 4096) }
+                .map_err(|_| Error::Capacity)?;
             let mut at = 0u64;
             self.slot_payload(|va, bytes| {
-                let to = self.port(va, bytes)?;
-                unsafe { core::ptr::copy_nonoverlapping(initial.add(at as usize), to, bytes as usize) };
+                let from = self.port(va, bytes)?;
+                unsafe { core::ptr::copy_nonoverlapping(from, buffer.pointer().add(at as usize), bytes as usize) };
                 at += bytes;
+                Ok(())
+            })?;
+            *tables = Some(buffer);
+        }
+        Ok(())
+    }
+    /// Zero one of slot 0's ranges in RAM and put its captured tables back.
+    fn reset_in_place(&self, va: u64, bytes: u64) -> Result<()> {
+        let at = self.port(va, bytes)?;
+        unsafe { core::ptr::write_bytes(at, 0, bytes as usize) };
+        #[cfg(feature = "kernel")]
+        {
+            let filler = self.filler.ok_or(Error::State)?;
+            let tables = unsafe { &*filler.tables.get() }.as_ref().ok_or(Error::State)?.pointer();
+            let mut kept = 0u64;
+            self.slot_payload(|span, n| {
+                if span >= va && span + n <= va + bytes {
+                    let to = self.port(span, n)?;
+                    unsafe { core::ptr::copy_nonoverlapping(tables.add(kept as usize), to, n as usize) };
+                }
+                kept += n;
                 Ok(())
             })?;
         }
@@ -478,12 +609,12 @@ impl<'a> FlashSlot<'a> {
             note(b"ROLE_FLASH_ROUND prepare_error site=", &[(b"", site), (b" code=", code), (b" rows=", u64::from(rows))]);
         };
         let index = self.template_for(rows).inspect_err(|e| refuse(1, *e as u64))?;
-        // A Request's first round starts from a pristine session: the
+        // The activation's upload, or a Request's pristine session: the
         // window's state ranges (GDN states, convolution and PLE histories,
         // K/V) are slot 0's, and the last Request left its own there.
-        if batch.iter().any(|w| w.position == 0) {
-            self.reset_state().inspect_err(|e| refuse(8, *e as u64))?;
-        }
+        let mut copies = [(0u64, 0u64, 0u64); MAX_COPIES];
+        let copied = self.round_copies(batch, &mut copies).inspect_err(|e| refuse(8, *e as u64))?;
+        let uploading = !self.uploaded.get();
         // A decode round's token is the one the last round emitted: it joins
         // the Request's own sequence, where a later round's PLE rows read it
         // as a predecessor.
@@ -503,7 +634,7 @@ impl<'a> FlashSlot<'a> {
         let key = Key { program: u64::from(index) + 1, segment: 0, bindings: self.activation_id };
         let model = self.model();
         let program = model
-            .compile_template(index, registry, storage, key, batch, self.mappings)
+            .compile_template(index, registry, storage, key, batch, self.mappings, &copies[..copied])
             .map_err(|e| {
                 refuse(4, e as u64);
                 Error::Invalid
@@ -520,8 +651,12 @@ impl<'a> FlashSlot<'a> {
             self.storage = self.program.take().map(Compiled::into_storage);
             return Err(error);
         }
+        if uploading {
+            self.uploaded.set(true);
+        }
         note(b"ROLE_FLASH_ROUND prepared template=", &[(b"", u64::from(index)), (b" rows=", u64::from(rows)),
-            (b" kernels=", recording.kernels as u64), (b" words=", recording.words as u64), (b" serial=", serial)]);
+            (b" kernels=", recording.kernels as u64), (b" words=", recording.words as u64), (b" serial=", serial),
+            (b" copies=", copied as u64)]);
         self.serial = serial;
         self.passes = 0;
         *nodes.first_mut().ok_or(Error::Capacity)? = Node {
@@ -580,6 +715,7 @@ impl<'a> FlashSlot<'a> {
             mappings: &[],
             program: None,
             passes: 0,
+            uploaded: core::cell::Cell::new(false),
             cpu: None,
             filler: None,
         }

@@ -181,6 +181,13 @@ Steps:
        - Ruled out before that, one boot each: Expert misses all on the CPU (`r72`), PCI Express AtomicOp requests enabled through the GPU's config mirror (`r71`; reverted), and the window scratch outside the slot (`r62`, `r66`).
        - `r73`: the prompt twice in one boot, every row's pick and every layer's MoE input equal. `r75`, a second boot, has the same 128 picks. 59 of 127 prompt picks predict the next prompt token, as the one-token rounds did (`r50`); 121 of 128 picks are the one-token rounds' own. The first output token is still 321.
        - `r74` (`graph-image`): Flash `[4, 5, 6, 24218]` before and after a park, and the 0.6B request passes.
+    11. **Flash's VRAM-tier banks in VRAM (08:39 UTC on 11-17).** Every bank declares a tier: tier 1 is a capture's device allocation (133 tensor banks are tier 0, 902 MiB, the host-mapped ones such as the Live ports; 256 are tier 1, 6.5 GiB). Until now the GPU read all of them from the body's RAM arena.
+       - The activation packs the tier-1 banks into groups of at most 1 GiB and gives a group VRAM while VRAM keeps what this Instance asks for next (its Resources' local memory, sized from its own launches, plus 256 MiB). A group that does not fit stays in the arena, mapped in place. Both class arenas are also mapped whole, as staging: they hold the VRAM banks' initial content.
+       - The model's first round copies every bank it finds in VRAM up from staging (234 copies), before the window's kernels. A Request's first round copies slot 0's ranges in VRAM back from staging; a range left in RAM is zeroed and gets its captured tables back from the copy the first round kept. CPU views of a VRAM bank (the walk's residency table) read its staging copy.
+       - Flash's `state_layout` declared the Image's `State` schema over 8 tokens, 3.65 GiB of VRAM that nothing read (`bind_execution` takes no state range). With it, the tier-1 banks did not fit beside 0.6B and 8B (`r76`). It now declares 8 bytes.
+       - `r82` (`graph-image`): 4 of 7 groups in VRAM (4.3 GiB) with 0.6B and 8B resident; Flash `[4, 5, 6, 24218]` before and after a park; the 0.6B request passes. Every pick equals `r74`'s, which ran from RAM.
+       - `r83` (`graph-image-strata`): every pick of both runs of the 128-token prompt equals `r73`'s.
+       - Still open: which banks earn the VRAM (the groups go in Image order, not by how often a round reads them), and the Expert cache, which stays in RAM.
     - Still open in this port:
       - the prefill Program for prompts (Strata's path, and the design's: "Prompts run through the prefill Program in chunks");
       - the cache in VRAM;

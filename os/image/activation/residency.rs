@@ -16,7 +16,8 @@ use crate::{
 use core::mem::{align_of, size_of};
 
 /// One part: `bytes` of `object`, starting `offset` bytes into it, to appear
-/// at `va`.
+/// at `va`. A part with `va` 0 has no declared address: the broker places it
+/// (a staging view, such as the RAM copy of a graph Image's VRAM-tier banks).
 #[derive(Clone, Copy)]
 pub struct Part {
     pub object: ObjectId,
@@ -114,9 +115,14 @@ impl Residency {
             return Ok(self.mapped == self.count);
         }
         // The part appears at the VA the Image declares, not one the broker
-        // picks: its launches address it there.
-        let align = if part.va & ((2 << 20) - 1) == 0 { 2 << 20 } else { 4096 };
-        let reservation = match space.reserve_at(memory::Range { address: part.va, bytes: part.bytes }, align) {
+        // picks: its launches address it there. A staging part has none.
+        let align = if part.va & ((2 << 20) - 1) == 0 && part.bytes & ((2 << 20) - 1) == 0 { 2 << 20 } else { 4096 };
+        let reserved = if part.va == 0 {
+            space.reserve(part.bytes, align)
+        } else {
+            space.reserve_at(memory::Range { address: part.va, bytes: part.bytes }, align)
+        };
+        let reservation = match reserved {
             Ok(r) => r,
             Err(e) => return Err(self.fail(e)),
         };

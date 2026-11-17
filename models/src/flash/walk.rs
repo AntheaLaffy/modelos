@@ -116,11 +116,10 @@ pub struct Filler {
     /// What the read in flight is for: 1 a round's PLE row, 2 an Expert
     /// part, 3 the probe.
     inflight: Cell<u8>,
-    /// Slot 0's state as the Image initializes it, kept at the first
-    /// Request's start (before any round wrote it): the payload spans inside
-    /// its ranges, which a later Request's start puts back (`reset_state`).
+    /// The captured tables inside slot 0's ranges, kept by the first round
+    /// for the ranges a Request's start resets in RAM (`reset_in_place`).
     #[cfg(feature = "kernel")]
-    pub(super) initial: UnsafeCell<Option<RamBuffer>>,
+    pub(super) tables: UnsafeCell<Option<RamBuffer>>,
 }
 
 impl Filler {
@@ -154,7 +153,7 @@ impl Filler {
             ple_out: Cell::new(core::ptr::null_mut()),
             ple_raw: UnsafeCell::new([0; 128]),
             #[cfg(feature = "kernel")]
-            initial: UnsafeCell::new(None),
+            tables: UnsafeCell::new(None),
             probe_out: UnsafeCell::new([0.; super::ple::HEAD_DIM]),
             probe_pending: Cell::new(false),
             inflight: Cell::new(0),
@@ -428,7 +427,9 @@ impl Walk {
         }
         // No pool (no weight source disk was adopted): a miss is refused.
         let pool = unsafe { (*filler.pool.get()).as_ref().map_or(core::ptr::null_mut(), |p| p.pointer()) };
-        let view = |va: u64, bytes: u64| super::runtime::ram_view(mappings, va, bytes);
+        // The residency table is a VRAM-tier bank: the walk reads and
+        // rewrites its RAM copy, which the first round uploads.
+        let view = |va: u64, bytes: u64| super::runtime::host_view(model, mappings, va, bytes);
         let array = |i: usize| view(plan.arrays[i], plan.sizes[i]);
         let table = view(residency.va, residency.bytes)?.cast::<i32>();
         for entry in 0..(residency.layers * residency.experts) as usize {

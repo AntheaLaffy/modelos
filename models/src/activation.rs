@@ -462,27 +462,19 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         Ok(())
     }
-    /// Flash's state is one running bank over the Image's own `State` schema,
-    /// not a KV cache: the bytes are the schema's total over the Live port's
-    /// token count, and the bank has the Live port's slot count. There are no
-    /// KV pages, so a page is one token.
+    /// Flash's session state is the Image's own slot banks (`slot_schema`):
+    /// the window reads and writes them at their captured VAs, and
+    /// `bind_execution` takes no state range. The OS's state pool therefore
+    /// only carries the Live port's token count, one byte a token (`KvPool`
+    /// needs at least that). It was the Image's `State` schema over those
+    /// tokens, 3.65 GiB of VRAM that nothing read, which left Flash's own
+    /// VRAM-tier banks no room beside 0.6B and 8B (`graph-native-route-r76`).
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
-        let state = self
-            .model
-            .image()
-            .part(modelos_core::image::Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Invalid)?;
-        let live = self.model.live();
-        let kv_tokens = live.max_tokens;
-        let (layer_bytes, bytes) =
-            flash::state::running_extents(state, u64::from(kv_tokens))
-                .map_err(|_| Error::Invalid)?;
+        let kv_tokens = self.model.live().max_tokens;
         Ok(modelos_core::model::StateLayout {
             kv_tokens,
-            // One running layer's state extent, the field's own meaning.
-            kv_stride: layer_bytes,
-            kv_bytes: bytes,
+            kv_stride: 1,
+            kv_bytes: u64::from(kv_tokens),
             input_bytes: 0,
             metadata_bytes: 0,
             page_tokens: 1,
@@ -526,7 +518,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .max()
             .ok_or(Error::Invalid)?;
         Ok(modelos_core::model::ExecutionLayout {
-            staging: StagingLayout::for_launches(bank, kernels, round, 0)
+            // A round's copies: the activation's upload of every VRAM-tier
+            // bank, or a Request's slot state (`FlashSlot::round_copies`).
+            staging: StagingLayout::for_launches(bank, kernels, round, flash::runtime::MAX_COPIES)
                 .map_err(|_| Error::Capacity)?,
             // Flash's argument views are the Live port's own declared
             // arrays: `plan.arrays[n]` names each one's virtual address and

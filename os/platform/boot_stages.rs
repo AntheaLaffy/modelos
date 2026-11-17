@@ -8,6 +8,43 @@
 
 use crate::platform::envelope;
 
+/// A graph Image's class arenas, mapped whole after its banks and cache:
+/// tensors, then controls. The model finds each as its arena Object's
+/// mapping from offset 0 (`flash::runtime::staging`).
+const STAGING: usize = 2;
+
+/// Where a graph Image's VRAM-tier banks go: packed in class and bank order,
+/// each at a 2 MiB multiple, into groups of at most 1 GiB, so no single VRAM
+/// extent is larger than that. `each(class, bank, group, offset)` sees every
+/// placed bank; the result is each group's bytes and the group count.
+fn vram_groups(
+    classes: &[(usize, &crate::image::Tensors<'_>); 2],
+    mut each: impl FnMut(usize, u32, usize, u64),
+) -> crate::Result<([u64; 16], usize)> {
+    const GROUP: u64 = 1 << 30;
+    const ALIGN: u64 = 2 << 20;
+    let mut sizes = [0u64; 16];
+    let mut groups = 0usize;
+    for (n, (_, tensors)) in classes.iter().enumerate() {
+        for b in 0..tensors.banks() {
+            let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;
+            if bank.tier != 1 {
+                continue;
+            }
+            let bytes = bank.bytes.checked_add(ALIGN - 1).ok_or(crate::Error::Capacity)? & !(ALIGN - 1);
+            if groups == 0 || (sizes[groups - 1] != 0 && sizes[groups - 1] + bytes > GROUP) {
+                if groups == sizes.len() {
+                    return Err(crate::Error::Capacity);
+                }
+                groups += 1;
+            }
+            each(n, b, groups - 1, sizes[groups - 1]);
+            sizes[groups - 1] += bytes;
+        }
+    }
+    Ok((sizes, groups))
+}
+
 /// Print one NUL-terminated static to the serial line.
 fn puts(text: &core::ffi::CStr) {
     // Safety: `text` is a static, terminated string; the envelope reads it.
@@ -124,6 +161,8 @@ pub struct Owner {
         crate::Error,
     >>,
     flash_residency_done: bool,
+    /// The VRAM that holds a graph Image's VRAM-tier banks (`vram_groups`).
+    flash_vram: [Option<crate::memory::ObjectId>; 16],
     /// The program list the graph model binds, in charged RAM that
     /// outlives the Code reading it.
     flash_programs: Option<crate::platform::objects::RamBuffer>,
@@ -183,6 +222,7 @@ impl Owner {
             flash_code_site: 0,
             flash_residency: None,
             flash_residency_done: false,
+            flash_vram: [None; 16],
             flash_programs: None,
             native_upload: None,
             native_upload_started: false,
@@ -897,21 +937,73 @@ impl Owner {
                 // at their alias VAs, so each is mapped there in place.
                 let programs = directory.program_aliases() as usize;
                 let program_arena = body.arena(0);
-                // The model's in-place cache, last, chunk by chunk from the VA
-                // its code reads.
+                // The model's in-place cache, chunk by chunk from the VA its
+                // code reads; then the two class arenas whole, as staging.
                 let cache = body.model().cache();
                 let chunks = if cache.is_some() { body.cache_chunks() } else { 0 };
-                let mut count = programs + chunks;
+                let mut count = programs + chunks + STAGING;
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
                         count += tensors.bank(b).map_or(0, |bank| bank.aliases as usize);
                     }
                 }
-                self.flash_residency = Some(crate::image::activation::residency::Residency::new(count, |index| {
+                // The VRAM-tier banks (tier 1, the capture's device
+                // allocations) go to VRAM, group by group, as far as VRAM
+                // goes while it still holds what this Instance asks for next
+                // (its Code and its Resources' local memory, which its own
+                // launches size). A group that does not fit stays in the
+                // arena, mapped in place, like the RAM-tier banks (tier 0, the
+                // capture's host-mapped memory such as the Live ports). The
+                // arenas stay whole as the VRAM banks' initial content: the
+                // model copies it up in its first round and puts its session
+                // state back from it at each Request's start.
+                let per_thread = (body.model().local_bytes_per_thread().max(16) + 15) & !15;
+                let reserve = crate::gpu::launch::LocalStorage::requirements(per_thread, 512)
+                    .map_or(0, |(_, bytes)| bytes)
+                    + (256 << 20);
+                let groups = vram_groups(&classes, |_, _, _, _| {}).map(|(sizes, groups)| {
+                    let mut placed = 0usize;
+                    let mut bytes_placed = 0u64;
+                    for (g, &bytes) in sizes.iter().enumerate().take(groups) {
+                        let (free, largest) = crate::platform::objects::with_memory(|m| {
+                            (m.stats(crate::memory::Tier::Vram).free_bytes,
+                             m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
+                        });
+                        if largest < bytes || free < bytes + reserve {
+                            break;
+                        }
+                        match space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
+                            Ok(id) => {
+                                self.flash_vram[g] = Some(id);
+                                placed += 1;
+                                bytes_placed += bytes;
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    puts(c"ROLE_FLASH_VRAM groups=");
+                    envelope::role_hex(placed as u64);
+                    puts(c" of=");
+                    envelope::role_hex(groups as u64);
+                    puts(c" bytes=");
+                    envelope::role_hex(bytes_placed);
+                    puts(c" reserve=");
+                    envelope::role_hex(reserve);
+                    puts(c"\n");
+                    groups
+                });
+                let vram = self.flash_vram;
+                self.flash_residency = Some(groups.and_then(|_| crate::image::activation::residency::Residency::new(count, |index| {
+                    if index + STAGING >= count {
+                        let class = index + STAGING - count;
+                        let (object, _) = arenas[class]?;
+                        let bytes = body.arena_bytes(class + 1).ok_or(crate::Error::State)?;
+                        return Ok(crate::image::activation::residency::Part { object, offset: 0, bytes, va: 0 });
+                    }
                     if let Some(declared) = cache {
-                        if index + chunks >= count {
+                        if index + chunks + STAGING >= count {
                             let (object, bytes, at) =
-                                body.cache_chunk(index + chunks - count).ok_or(crate::Error::Invalid)?;
+                                body.cache_chunk(index + chunks + STAGING - count).ok_or(crate::Error::Invalid)?;
                             return Ok(crate::image::activation::residency::Part { object, offset: 0, bytes, va: declared.va + at });
                         }
                     }
@@ -931,8 +1023,25 @@ impl Owner {
                         for b in 0..tensors.banks() {
                             let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;
                             if i < bank.aliases as usize {
-                                let (object, _) = arenas[n]?;
                                 let alias = tensors.alias(bank.alias + i as u32).map_err(|_| crate::Error::Invalid)?;
+                                if bank.tier == 1 {
+                                    let mut at = None;
+                                    vram_groups(&classes, |c, k, group, offset| {
+                                        if c == n && k == b {
+                                            at = Some((group, offset));
+                                        }
+                                    })?;
+                                    let (group, offset) = at.ok_or(crate::Error::Invalid)?;
+                                    if let Some(object) = vram[group] {
+                                        return Ok(crate::image::activation::residency::Part {
+                                            object,
+                                            offset,
+                                            bytes: bank.bytes,
+                                            va: alias.va,
+                                        });
+                                    }
+                                }
+                                let (object, _) = arenas[n]?;
                                 return Ok(crate::image::activation::residency::Part {
                                     object,
                                     offset: crate::image::bank_base(tensors, b)
@@ -945,7 +1054,7 @@ impl Owner {
                         }
                     }
                     Err(crate::Error::Invalid)
-                }));
+                })));
                 if let Some(Err(code)) = self.flash_residency.as_ref() {
                     self.flash_residency_done = true;
                     self.boot.fail(envelope::role_now_ns());

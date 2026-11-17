@@ -458,7 +458,9 @@ impl<'image> Model<'image> {
     /// this serial chain it is skipped. A wait's consumer is the original
     /// wait kernel, which spins until its flag (`flag`, `flag_a` or `flag_b`)
     /// reaches the wait's value; the round's CPU walk for that step raises it
-    /// (`flash::walk`).
+    /// (`flash::walk`). `copies` (source, destination, bytes) run first, each
+    /// finished before the next command, as the round's own data moves.
+    #[allow(clippy::too_many_arguments)]
     pub fn compile_template<'a>(
         &'a self,
         index: u32,
@@ -467,6 +469,7 @@ impl<'image> Model<'image> {
         key: Key,
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
+        copies: &[(u64, u64, u64)],
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
@@ -482,6 +485,9 @@ impl<'image> Model<'image> {
         let cell_va = storage.descriptors.address() + cell_at as u64;
         let mut ordinal = 0u32;
         let mut program = self.record_sequence(registry, storage, key, batch, operands, |sequence| {
+            for &(source, destination, bytes) in copies {
+                sequence.copy(source, destination, u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?)?;
+            }
             for rank in 0..count {
                 for q in 0..count {
                     if template.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {

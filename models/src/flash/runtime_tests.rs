@@ -77,6 +77,7 @@ fn slot() -> FlashSlot<'static> {
         mappings: &[],
         program: None,
         passes: 0,
+        uploaded: core::cell::Cell::new(false),
         cpu: None,
         filler: None,
     }
