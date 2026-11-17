@@ -326,6 +326,33 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             };
             count += 1;
         }
+        // The prompt header names the two modules that define the Image's
+        // undefined imports: `vprintf` and `__assertfail` in the first,
+        // `__cuda_syscall_asmFuncs` in the second. 9 of the 24 modules call
+        // them (196 of the 269 kernels). They bind as callable-only programs,
+        // so the one module loader resolves each import to its definition,
+        // as it does for a native Image's callable modules.
+        let (printf_module, asm_module) = prompt.symbol_modules();
+        for (module, name) in [
+            (printf_module, "vprintf"),
+            (printf_module, "__assertfail"),
+            (asm_module, "__cuda_syscall_asmFuncs"),
+        ] {
+            let source = prompt
+                .module_source(module)
+                .map_err(|_| modelos_core::Error::Invalid)?;
+            let Some(slot) = out.get_mut(count) else {
+                return Err(modelos_core::Error::Capacity);
+            };
+            *slot = modelos_core::image::KernelBinding {
+                bank: module,
+                offset: source.offset + modelos_core::image::MODULE_BASE,
+                bytes: source.bytes,
+                function_only: true,
+                symbol: name.as_bytes(),
+            };
+            count += 1;
+        }
         Ok(count)
     }
     fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
