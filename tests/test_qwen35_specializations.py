@@ -4,6 +4,17 @@ import unittest
 from models.qwen3_5.specializations import facts,pack_record,RECORD,OPS
 
 class Specializations(unittest.TestCase):
+    def test_prefill_norm_keeps_a_distinct_original_variant_from_decode(self):
+        node=dict(name='_layer_norm_fwd_1pass_kernel',parameters=[dict(offset=0,size=88,hex=bytes(88).hex())])
+        a=dict(BLOCK_N=128,ROWS_PER_BLOCK=1,eps=1e-6,N=128,Z_HEADS=1,
+               HAS_BIAS=False,HAS_Z=True,Z_IS_3D=False,NORM_BEFORE_GATE=True,IS_RMS_NORM=True,QUANT=False)
+        decode=facts(node,a,[])
+        a.update(ROWS_PER_BLOCK=4,Z_IS_3D=True,Z_HEADS=48,stride_z_token=16384,stride_z_head=128,stride_z_row=0)
+        prefill=facts(node,a,[])
+        self.assertEqual((decode[0],decode[1][5]),('GatedNorm',26))
+        self.assertEqual((prefill[0],prefill[1][5:]),('PrefillNorm',[30,16384,128,0]))
+        self.assertNotEqual(OPS.index(decode[0]),OPS.index(prefill[0]))
+
     def test_source_quant_pointers_do_not_enter_compiled_facts(self):
         a=dict(BLOCK=8192,fp8_min=-448.,fp8_max=448.,REPEAT_SCALE=False,USE_PDL=True)
         result=[]

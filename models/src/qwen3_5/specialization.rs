@@ -3,7 +3,7 @@
 //! Launch geometry is a source witness. Runtime shapes still use the model's
 //! checked leaf builders and the sole owner's admitted buffers/resources.
 use modelos_core::{image::NativeDirectory,gpu::{Error,Result}};
-use super::{Op,gdn,linear,norm,transform,image::Schema};
+use super::{Op,gdn,linear,norm,transform,prefill,image::Schema};
 const HEADER:usize=16;const RECORD:usize=72;
 fn word(data:&[u8],at:usize)->Result<u32> {
     Ok(u32::from_le_bytes(data.get(at..at.checked_add(4).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?.try_into().map_err(|_|Error::Bounds)?))
@@ -62,6 +62,21 @@ impl<'a> Table<'a> {
     pub fn fp8_quant(&self,columns:u32,input_stride:u32)->Result<(u32,linear::Quantization)> {
         let s=self.unique(Op::Fp8Quant)?;let c=s.constants();if c[3..5]!=[0,1] {return Err(Error::Unsupported);}
         Ok((s.program,linear::Quantization{columns,input_stride,block_columns:c[0],threads:s.facts[3],minimum_bits:c[1],maximum_bits:c[2]}))
+    }
+    /// Bind the nine unchanged original prefill entry variants. These are leaf
+    /// ABIs only; the owner still provides dense QKV, actual varlen tables and
+    /// its complete layer/MLP/attention recipe before any executable Step.
+    pub fn prefill(&self,schema:&Schema<'_>)->Result<([u32;9],prefill::Specialization)> {
+        let ops=[Op::PrefillConvolution,Op::PrefillGating,Op::PrefillL2,Op::PrefillCumsum,Op::PrefillKkt,Op::PrefillRecompute,Op::PrefillState,Op::PrefillOutput,Op::PrefillNorm];
+        let mut specs=[self.unique(ops[0])?;9];for(i,op)in ops.into_iter().enumerate(){specs[i]=self.unique(op)?;}
+        let [kh,vh,kd,vd,cw]=schema.linear_geometry()?;let packed=kh.checked_mul(kd).and_then(|n|n.checked_mul(2)).and_then(|n|n.checked_add(vh.checked_mul(vd)?.checked_mul(2)?)).ok_or(Error::Bounds)?;
+        let c=specs[0].constants();let g=specs[1].constants();let l=specs[2].constants();let u=specs[3].constants();let k=specs[4].constants();let r=specs[5].constants();let h=specs[6].constants();let o=specs[7].constants();let n=specs[8].constants();
+        let chunk=k[3];let stride=vh.checked_mul(kd).and_then(|n|n.checked_mul(vd)).ok_or(Error::Bounds)?;
+        if c[2..6]!=[packed-vh*vd,schema.state_slots()?,cw,packed] || g[0]!=vh || g[2..7]!=[1,1f32.to_bits(),20f32.to_bits(),2*vh,2*vh]
+            || l[0]!=kd || l[2]!=kd || u[..3]!=[vh,chunk,4] || k[..7]!=[vh,kh,kd,chunk,16,64,3]
+            || r[..8]!=[vh,kh,kd,vd,chunk,64,64,1] || h[..9]!=[vh,kh,kd,vd,chunk,32,61,stride,0]
+            || o[..7]!=[vh,kh,kd,vd,chunk,kd,64] || o[8]!=3 || n[0]!=vd || n[2]!=l[3] || n[3..9]!=[vd,vh,30,packed,vd,0] {return Err(Error::Unsupported);}
+        Ok((specs.map(|s|s.program),prefill::Specialization{key_heads:kh,value_heads:vh,key_dim:kd,value_dim:vd,conv_width:cw,state_slots:schema.state_slots()?,conv_tokens:c[0],conv_features:c[1],gating_heads:g[1],l2_rows:l[1],chunk,norm_rows:n[1],epsilon_bits:l[3],scale_bits:o[7],resources:specs.map(|s|prefill::Resources{threads:s.facts[3],shared:s.facts[6]})}))
     }
     pub fn fp8_vector(&self,columns:u32,inner:u32)->Result<(u32,linear::Gemv)> {
         let s=self.select(Op::Fp8Gemv,|c|c[..2]==[columns,inner])?;let c=s.constants();

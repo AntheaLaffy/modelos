@@ -903,3 +903,40 @@ the freestanding check passes in 1.24 s. Full 154 MB payload simulation through 
 runtime's checkpoint/restore-target port have compiled for a detached run;
 their results are pending. This is metadata and emulated copy evidence,
 without actual RAM/disk transfers, GPU inference, cache hits or performance.
+
+The detached checkpoint run now completes (`qwen35-checkpoint-ports-r1`,
+both stages return 0). Full Snapshot/CopyPlan simulation reports zero CPU
+byte mismatches over 154,042,368 bytes in 2.00 s. The bound runtime case takes
+11.12 s: consumed positions one and two expose 128 regions and payloads of
+153,976,832 and 154,009,600 bytes. A fresh target keeps Version zero after
+projection. An older SavePrefix produces no runtime projection. Copy fences,
+aliases, activation, math and data remain emulated; these are not physical
+RAM/disk transfers, cache hits, GPU inference or serving timings.
+
+The existing source capture also supplies nine original parallel GDN prefill
+entry variants: convolution, gating, L2 normalization, chunk cumsum, KKT solve,
+W/U recomputation, recurrent state, output and gated normalization. Their
+native leaf serializers reconstruct 704 parameter bytes, grids, thread counts
+and dynamic shared memory with zero ABI differences. Three scoped CPU cases
+pass in 0.01 s after 2.06 s compilation, including actual retained CUBIN
+parameter-extent inspection and dynamic 2,048-token / sixteen-sequence metadata.
+The freestanding kernel-feature check passes in 1.33 s. A Python regression
+keeps the original prefill gated norm distinct from its decode variant despite
+their shared symbol name; both scoped Python cases pass. Its first fixture
+used an empty parameter list, refused before specialization decoding, and was
+corrected to an 88-byte parameter bank. The failure log is retained.
+
+The production observation has 125 uncached tokens, one sequence and two
+64-token chunks; it is not a new 128-token benchmark result. The stock source
+had reused three cached prefix tokens. The inventory retains representative
+launch classes per symbol, geometry and phase, rather than every pointer
+variant or the complete execution order. In particular, one L2 observation
+does not establish both Q and K materialization/normalization launches.
+
+The new address-free compiled facts and private typed builders are leaves,
+not a second owner or runtime. They do not yet extend the sole Image or replace
+the serving recipe's single-token prompt waves. Dense Q/K/V materialization,
+larger-row FP8/NVFP4 templates, admitted variable-length tables and complete
+prefill/attention/MLP integration remain necessary. The installed SGLang source
+contains an original Q/K/V materialization helper suitable for a subsequent
+diagnostic capture. No handwritten GPU kernel or new baseline setting is used.

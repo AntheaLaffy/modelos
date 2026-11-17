@@ -16,19 +16,24 @@ from models.qwen3_5.norm import threads_per_row
 from models.qwen3_5.attention import signature
 from models.qwen3_5.blockscaled import arguments
 from kernels.capture.recording.inventory import elf_sections,parameter_layout
+from models.qwen3_5.prefill import STAGES as PREFILL_STAGES,facts as prefill_facts
 
 HEADER=struct.Struct('<8sII')
 RECORD=struct.Struct('<18I')
 OPS=('Convolution','Recurrence','GatedNorm','Fp8Quant','Fp8Gemv','Fp4Gemm','Fp4Quant','Fp4SiluQuant',
      'PagedAttention','AttentionMerge','Fp8Gemm','KvStore','GateVector','GateMatrix','GateReduction',
      'QkRopeGate','SigmoidGate','RmsNorm','ResidualNorm','KvDivide','KvFloat8','LogitsFloat32','SiluMul',
-     'Embedding','ArgMax','ReferenceCacheTrack')
+     'Embedding','ArgMax','ReferenceCacheTrack','PrefillConvolution','PrefillGating','PrefillL2','PrefillCumsum',
+     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm')
 def bits(value):return struct.unpack('<I',struct.pack('<f',value))[0]
 def u32(p,at):return struct.unpack_from('<I',p,at)[0]
 
 def facts(node,logical,tensors):
     name=node['name'];p=packed(node['parameters']);a=logical or {}
     words=lambda *keys:[a[k] for k in keys]
+    for stage,entry,_ in PREFILL_STAGES:
+        if name==entry and (stage!='Norm' or a.get('Z_IS_3D')):
+            return 'Prefill'+stage,prefill_facts(stage,a)
     if name=='_fused_qkvzba_causal_conv1d_update_contiguous_kernel':
         return 'Convolution',words('BLOCK_SIZE','NUM_STATE_SLOTS','KERNEL_WIDTH','QKV_DIM','V_DIM','NUM_V_HEADS')+[int(a['SILU_ACTIVATION']),int(a['HAS_BIAS'])]
     if name=='fused_recurrent_gated_delta_rule_packed_decode_kernel':
@@ -90,6 +95,8 @@ def decode(manifest,module_plan,serving,inventories,functions):
         data,tensors,events=fp8_context(inventory,linear_variants=linear)
         nodes=[(graph['pid'],graph['phase'],n) for graph in source_graphs(events,linear_variants=linear) for n in graph['nodes'] if n['type']==0]
         nodes += [(n['pid'],n['phase'],n) for n in data['launches'] if 'ArgMaxOpsIf' in n['name'] and n['parameters'] and n['phase'].startswith('production-')]
+        prefill_names={entry for _,entry,_ in PREFILL_STAGES}
+        nodes += [(n['pid'],n['phase'],n) for n in data['launches'] if n['name'] in prefill_names and n['parameters'] and n['phase'].startswith('production-')]
         launches={(n['pid'],n['function'],n['name']):n for n in data['launches'] if n.get('module_paths')}
         triton={(n['pid'],n['function'],n['name']):n['arguments'] for n in data['triton']}
         for pid,phase,node in nodes:

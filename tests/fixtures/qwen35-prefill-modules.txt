@@ -1,0 +1,9 @@
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-90.cubin	_causal_conv1d_fwd_kernel
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-91.cubin	fused_gdn_gating_kernel
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-92.cubin	l2norm_fwd_kernel
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-93.cubin	chunk_local_cumsum_scalar_kernel
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-94.cubin	chunk_gated_delta_rule_fwd_kkt_solve_kernel
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-95.cubin	recompute_w_u_fwd_kernel
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-96.cubin	chunk_gated_delta_rule_fwd_kernel_h_blockdim64
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-97.cubin	chunk_fwd_kernel_o
+/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-source-r1/kernel-capture/module-296-98.cubin	_layer_norm_fwd_1pass_kernel

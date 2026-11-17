@@ -262,3 +262,14 @@ writers or stale/short encodings cannot change the caller's output. Current
 single-token prefill waves can expose interior prompt checkpoints before the
 next wave mutates the state. Parallel prefill must preserve that boundary or
 supply original captured state-tracking support.
+
+`prefill::Specialization` reconstructs nine original parallel GDN entry ABIs,
+including variable token/sequence/chunk grids and the original in-place state
+stride. `models.qwen3_5.prefill` decodes witnessed production tensor views,
+ELF parameter layouts and explicit constexpr/scalar facts on the host.
+`specialization::Table::prefill` can bind these distinct compiled entries when
+the Image contains them; existing decode operation IDs stay unchanged. The
+prefill norm is a separate original variant with three-dimensional Z and four
+rows per block. Dense Q/K/V inputs and live variable-length tables must come
+from the same model owner. These leaves do not yet replace single-token
+prompt waves or add entries/templates to the sole published Image.

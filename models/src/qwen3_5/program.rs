@@ -3,10 +3,10 @@
 use modelos_core::gpu::{program::{KernelBinding,Sequence},Error,Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-pub enum Op { Convolution=0, Recurrence=1, GatedNorm=2, Fp8Quant=3, Fp8Gemv=4, Fp4Gemm=5, Fp4Quant=6, Fp4SiluQuant=7, PagedAttention=8, AttentionMerge=9, Fp8Gemm=10, KvStore=11, GateVector=12, GateMatrix=13, GateReduction=14, QkRopeGate=15, SigmoidGate=16, RmsNorm=17, ResidualNorm=18, KvDivide=19, KvFloat8=20, LogitsFloat32=21, SiluMul=22, Embedding=23, ArgMax=24, ReferenceCacheTrack=25 }
+pub enum Op { Convolution=0, Recurrence=1, GatedNorm=2, Fp8Quant=3, Fp8Gemv=4, Fp4Gemm=5, Fp4Quant=6, Fp4SiluQuant=7, PagedAttention=8, AttentionMerge=9, Fp8Gemm=10, KvStore=11, GateVector=12, GateMatrix=13, GateReduction=14, QkRopeGate=15, SigmoidGate=16, RmsNorm=17, ResidualNorm=18, KvDivide=19, KvFloat8=20, LogitsFloat32=21, SiluMul=22, Embedding=23, ArgMax=24, ReferenceCacheTrack=25, PrefillConvolution=26, PrefillGating=27, PrefillL2=28, PrefillCumsum=29, PrefillKkt=30, PrefillRecompute=31, PrefillState=32, PrefillOutput=33, PrefillNorm=34 }
 impl Op {
     pub(super) fn from_word(word:u32)->Result<Self> {
-        const OPS:[Op;26]=[Op::Convolution,Op::Recurrence,Op::GatedNorm,Op::Fp8Quant,Op::Fp8Gemv,Op::Fp4Gemm,Op::Fp4Quant,Op::Fp4SiluQuant,Op::PagedAttention,Op::AttentionMerge,Op::Fp8Gemm,Op::KvStore,Op::GateVector,Op::GateMatrix,Op::GateReduction,Op::QkRopeGate,Op::SigmoidGate,Op::RmsNorm,Op::ResidualNorm,Op::KvDivide,Op::KvFloat8,Op::LogitsFloat32,Op::SiluMul,Op::Embedding,Op::ArgMax,Op::ReferenceCacheTrack];
+        const OPS:[Op;35]=[Op::Convolution,Op::Recurrence,Op::GatedNorm,Op::Fp8Quant,Op::Fp8Gemv,Op::Fp4Gemm,Op::Fp4Quant,Op::Fp4SiluQuant,Op::PagedAttention,Op::AttentionMerge,Op::Fp8Gemm,Op::KvStore,Op::GateVector,Op::GateMatrix,Op::GateReduction,Op::QkRopeGate,Op::SigmoidGate,Op::RmsNorm,Op::ResidualNorm,Op::KvDivide,Op::KvFloat8,Op::LogitsFloat32,Op::SiluMul,Op::Embedding,Op::ArgMax,Op::ReferenceCacheTrack,Op::PrefillConvolution,Op::PrefillGating,Op::PrefillL2,Op::PrefillCumsum,Op::PrefillKkt,Op::PrefillRecompute,Op::PrefillState,Op::PrefillOutput,Op::PrefillNorm];
         OPS.get(word as usize).copied().ok_or(Error::Unsupported)
     }
 }
