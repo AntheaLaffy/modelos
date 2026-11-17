@@ -83,8 +83,10 @@ MODES['graph-image'] = dict(
     # catalogue binds): a three-token prompt and four output tokens, so the
     # decode rounds after the prompt run too.
     flash_request=dict(instance=2, prompt=(1, 2, 3), budget=4),
-    # Then one original request to the first native Instance, while Flash is
-    # bound beside it on a shared compute channel.
+    # Then Flash is parked, activated again on the same Instance, and asked
+    # the same request; then one original request to the first native
+    # Instance, while Flash is bound beside it on a shared compute channel.
+    flash_placement=True,
     native_request=True)
 
 # The same Image and request path with the prompt the packaged Strata worker
@@ -164,6 +166,7 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
     if mode.get('native_placement'):result['native_placement']=True
     if mode.get('flash_request'):result['flash_request']=dict(mode['flash_request'])
+    if mode.get('flash_placement'):result['flash_placement']=True
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
         result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()), requests, request_file)
@@ -177,6 +180,51 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
                 boundary='Read-only debugger observation of original head/cast operands after original model retirement; no timing, reference gate or replacement sampler')
     result['observe_owner'] = observe_owner
     return result
+
+
+def flash_placement(vm, deadline, spec, before):
+    """Park the Flash Instance, activate it again from its retained body, and
+    send the same request: the same Image and Instance, with the tokens
+    compared. The lifecycle controls are the native placement check's."""
+    import http.client
+    identity = spec['instance']
+    record = dict(instance=identity, controls=[])
+
+    def control(action, method='GET'):
+        connection = http.client.HTTPConnection(vm.host, 8000, timeout=max(1.0, deadline-time.monotonic()))
+        try:
+            connection.request(method, '/modelos/control/%s/%d' % (action, identity), headers={'Content-Length': '0'})
+            response = connection.getresponse()
+            value = json.loads(response.read())
+        finally:
+            connection.close()
+        record['controls'].append(dict(action=action, status=response.status, response=value))
+        if response.status != 200 or not value.get('accepted'):
+            raise RuntimeError('Lifecycle command refused: ' + str(value))
+        return value
+
+    def until(state):
+        while time.monotonic() < deadline:
+            value = control('state')
+            if value.get('state') == state:
+                return value
+            if value.get('state') == 4:
+                raise RuntimeError('Flash placement failed with owners retained')
+            time.sleep(.05)
+        raise TimeoutError('Flash placement did not complete before the boot deadline')
+
+    try:
+        record['park'] = control('park', 'POST')
+        record['parked'] = until(5)
+        record['activate'] = control('activate', 'POST')
+        record['ready'] = until(1)
+        after = flash_request(vm, deadline, spec)
+        record['after_output_ids'] = after.get('output_ids')
+        record['after_status'] = after.get('status')
+        record['same_tokens'] = after.get('output_ids') is not None and after.get('output_ids') == before.get('output_ids')
+    except Exception as error:
+        record['error'] = repr(error)
+    return record
 
 
 def flash_request(vm, deadline, spec):
@@ -302,6 +350,8 @@ def run(job, config, result, vm):
         if bound:
             spec['instance'] = int(bound.group(1), 16)
         result['flash_request'] = flash_request(vm, deadline, spec)
+        if config.get('flash_placement') and result['flash_request'].get('status') == 200:
+            result['flash_placement'] = flash_placement(vm, deadline, spec, result['flash_request'])
         # Give the round's own lines time to reach the serial log.
         time.sleep(3)
     if config.get('native_request'):

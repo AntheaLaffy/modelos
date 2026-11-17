@@ -345,6 +345,17 @@ impl<'a> FlashSlot<'a> {
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
+    /// Zero slot 0's state ranges, which the window reads and writes in place.
+    fn reset_state(&self) -> Result<()> {
+        let bank = self.model().slot_schema(0)?;
+        for r in 0..bank.ranges() {
+            let range = bank.range(r).map_err(|_| Error::Invalid)?;
+            let at = self.port(range.canonical, range.bytes)?;
+            unsafe { core::ptr::write_bytes(at, 0, range.bytes as usize) };
+        }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
     /// The `window` template with the fewest rows that holds `rows`.
     fn template_for(&self, rows: u32) -> Result<u32> {
         let graphs = &self.model().image().graphs;
@@ -379,6 +390,12 @@ impl<'a> FlashSlot<'a> {
             note(b"ROLE_FLASH_ROUND prepare_error site=", &[(b"", site), (b" code=", code), (b" rows=", u64::from(rows))]);
         };
         let index = self.template_for(rows).inspect_err(|e| refuse(1, *e as u64))?;
+        // A Request's first round starts from a pristine session: the
+        // window's state ranges (GDN states, convolution and PLE histories,
+        // K/V) are slot 0's, and the last Request left its own there.
+        if batch.iter().any(|w| w.position == 0) {
+            self.reset_state().inspect_err(|e| refuse(8, *e as u64))?;
+        }
         // A decode round's token is the one the last round emitted: it joins
         // the Request's own sequence, where a later round's PLE rows read it
         // as a predecessor.
@@ -552,7 +569,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let live = self.model().live();
         let context = usize::try_from(self.model().image().description().context).unwrap_or(usize::MAX);
         self.longest_prompt = context.saturating_sub(1).min(MAX_PROMPT);
-        self.request_capacity = (live.plan.cap as usize).min(MAX_REQUESTS);
+        // Every Request's rounds run on slot 0's state, so one is admitted at
+        // a time until Requests are given slots of their own.
+        let _ = live.plan.cap;
+        self.request_capacity = 1;
         Ok(())
     }
     fn retain_binding(&mut self, activation_id: u64) {
@@ -885,8 +905,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn descriptors(&self) -> Option<&[u8]> {
         None
     }
+    /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
-        Err(Error::State)
+        if self.program.is_some() || self.prepared.is_some() || self.requests.iter().any(Option::is_some) {
+            return Err(Error::State);
+        }
+        let device = self.device.take().ok_or(Error::State)?;
+        match device.into_channel() {
+            Ok(channel) => Ok(channel),
+            Err(device) => {
+                self.device = Some(device);
+                Err(Error::State)
+            }
+        }
     }
     fn is_idle(&self) -> bool {
         self.prepared.is_none() && self.program.is_none()

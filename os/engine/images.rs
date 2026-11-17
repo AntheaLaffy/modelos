@@ -38,12 +38,14 @@ pub struct Completed {
 }
 /// A graph Image's loaded parts: its body, its arenas mapped for the GPU in
 /// place, and the program list its Code reads. They stand where a native
-/// Image's Body and Upload stand. Until `GraphBody` folds into `Body` (merge
-/// step M5) such an Instance is served but not parked or re-activated.
+/// Image's Body and Upload stand. It parks and re-activates over them: its
+/// banks stay mapped in place, and its Code, Resources and Acceptance are
+/// rebuilt from the same program list.
 struct Graph {
     body: GraphBody,
     residency: Residency,
     _programs: crate::platform::objects::RamBuffer,
+    programs: crate::image::Programs<'static>,
 }
 impl Completed {
     /// Retain the same original owners, without copying or reconstructing them.
@@ -57,7 +59,8 @@ impl Completed {
     pub fn from_graph(image:Activation,body:GraphBody,residency:Residency,programs:crate::platform::objects::RamBuffer,
         code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
         let instance=body.instance();let state_tokens=resources.kv_tokens();
-        Self{image,body:None,upload:None,code:Some(code),graph:Some(Graph{body,residency,_programs:programs}),
+        let list=code.programs();
+        Self{image,body:None,upload:None,code:Some(code),graph:Some(Graph{body,residency,_programs:programs,programs:list}),
             resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
@@ -115,9 +118,9 @@ impl Completed {
             if instance.state()==crate::InstanceState::Retained{instance.activate()?;}
         }
         let Some(request)=instance.placement_request()else{return Ok(prefix_progress)};
-        // Parking and re-activation read a native Body and Upload; a graph
-        // Instance gets them when `GraphBody` folds into `Body` (M5).
-        if self.graph.is_some(){return Err(Error::State)}
+        // A graph Instance parks and re-activates over its retained GraphBody
+        // and residency: no Body or Upload, the same Code, Resources and
+        // Acceptance retired and rebuilt.
         if self.operation.is_none(){
             self.operation=Some(request);self.next=request.ticket;self.last=None;
             if !request.resident{
@@ -126,7 +129,7 @@ impl Completed {
                 let channel=instance.detach_placement_channel(request.ticket)?;
                 self.channel=Some(crate::gpu::device::channels::Taken{id,rm_handle,compute,channel});
                 self.code.as_ref().unwrap().model()?.retire();
-            }else{
+            }else if self.graph.is_none(){
                 if let Some(body) = self.body.as_mut() {
                     body.resume_ram(self.next, now)?;
                 } else {
@@ -158,20 +161,35 @@ impl Completed {
             // These immutable backings are already charged and pinned in
             // RAM. Parking releases GPU state, never spends the retained RAM
             // again, and sheds it only after actual allocation pressure.
-            self.body.as_ref().ok_or(Error::State)?.retained_ram()?;
+            if self.graph.is_none(){self.body.as_ref().ok_or(Error::State)?.retained_ram()?;}
             instance.complete_model_park(request.ticket,self.last.as_ref().ok_or(Error::State)?.completed_step()?)?;
             self.operation=None;self.log(c"ROLE_IMAGE parked",space);Ok(true)
         }else{
-            let body=self.body.as_mut().ok_or(Error::State)?;
-            let body_done=body.poll(now)?;
-            if self.upload.is_none(){
-                let channel=self.channel.take().ok_or(Error::State)?;
-                match Upload::new(body,channel,space,now){Ok(owner)=>self.upload=Some(owner),Err((e,owner,channel))=>{self.upload=owner;self.channel=channel;return Err(e)}}
-            }
-            let upload=self.upload.as_mut().unwrap();
-            if !upload.poll(body,space,now)? || !body_done {return Ok(true)}
-            if self.code.is_none(){
-                match Code::new(body,upload,space,now,self.image.factory()){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
+            if let Some(graph)=self.graph.as_ref(){
+                // The banks stayed mapped in place: Code is rebuilt over the
+                // same residency, on the channel the park returned.
+                if self.code.is_none(){
+                    let taken=self.channel.take().ok_or(Error::State)?;
+                    let input=graph.body.input();
+                    let payload=crate::image::ProgramPayload::new(
+                        crate::image::FileRange{offset:0,bytes:input.len() as u64},input).map_err(|_|Error::Invalid)?;
+                    let operands=graph.residency.mappings()?;
+                    let id=self.next.max(request.ticket).checked_add(1).ok_or(Error::Capacity)?;
+                    match Code::new_graph(graph.programs,payload,graph.body.model(),operands,taken,id,self.instance,space,now,self.image.factory()){
+                        Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
+                }
+            }else{
+                let body=self.body.as_mut().ok_or(Error::State)?;
+                let body_done=body.poll(now)?;
+                if self.upload.is_none(){
+                    let channel=self.channel.take().ok_or(Error::State)?;
+                    match Upload::new(body,channel,space,now){Ok(owner)=>self.upload=Some(owner),Err((e,owner,channel))=>{self.upload=owner;self.channel=channel;return Err(e)}}
+                }
+                let upload=self.upload.as_mut().unwrap();
+                if !upload.poll(body,space,now)? || !body_done {return Ok(true)}
+                if self.code.is_none(){
+                    match Code::new(body,upload,space,now,self.image.factory()){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
+                }
             }
             let code=self.code.as_mut().unwrap();
             if !code.poll(space,now)?{return Ok(true)}

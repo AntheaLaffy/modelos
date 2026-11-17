@@ -179,6 +179,11 @@ Steps:
       - the commit graph, for multi-token windows;
       - the cache in VRAM;
       - Expert reads one part at a time (about 1,000 a round).
+- **Flash parks and re-activates (design piece A), 06:21 UTC on 11-17.**
+  - Park: the slot hands its channel back, the walks' AP gives its ring back, and Acceptance, Resources and Code retire as a native Instance's do. The GraphBody (its banks in RAM) and its in-place residency stay.
+  - Activation: Code is rebuilt over the same residency and program list on the returned channel; then Resources, Acceptance and the binding run as for a native Instance.
+  - A Request's first round now zeroes slot 0's state ranges (262 MiB: GDN states, convolution and PLE histories, K/V). Before this, a second Request ran on the first one's GDN state (`r59`: `[4, 5, 1, 46474]` after a park). Every Request uses slot 0, so Flash admits one at a time until Requests get slots of their own.
+  - `graph-native-route-r60`: Flash `[4, 5, 6, 24218]`, park (state 5), activate (state 1), the same request again `[4, 5, 6, 24218]`. The 0.6B request then matched its reference on all 128 tokens.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 

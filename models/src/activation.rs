@@ -578,9 +578,23 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> Result<()> {
         Err(Error::Invalid)
     }
+    /// Park: the walks' AP gives its ring back before the ring, the walk and
+    /// the slot are cleared, so a re-activation registers them again.
     unsafe fn retire(&self) {
-        *self.output.get() = None;
+        if let Some(assignment) = (*self.assignment.get()).as_ref() {
+            if assignment.stop().is_ok() {
+                let mut spins = 0u64;
+                while !assignment.is_stopped() && spins < 1_000_000_000 {
+                    spins += 1;
+                    core::hint::spin_loop();
+                }
+            }
+        }
         *self.slot.get() = None;
+        *self.assignment.get() = None;
+        *self.walk.get() = None;
+        *self.queue.get() = modelos_core::engine::worker::CpuQueue::new();
+        *self.output.get() = None;
     }
     /// The graph device is the one the activation already took: same channel,
     /// same queue, same flights. Flash's programs are the Image's own, so no

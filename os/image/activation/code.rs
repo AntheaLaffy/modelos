@@ -570,6 +570,8 @@ impl<'c> Code<'c> {
         Ok(())
     }
     pub(crate) fn channel_metadata(&self)->(u32,u32,Option<crate::gpu::bootstrap::topology::Compute>){(self.queue,self.rm_handle,self.compute)}
+    /// The program list this Code was built over, for a rebuild after park.
+    pub(crate) fn programs(&self)->crate::image::Programs<'static>{self.programs}
     /// Exact source model over tensor mappings qualified by their prior CE Step.
     /// The immutable Model lives in the original retained charged metadata frame.
     pub fn model(&self) -> Result<&'static dyn Model<'static>> {
