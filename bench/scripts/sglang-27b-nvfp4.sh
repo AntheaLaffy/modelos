@@ -4,8 +4,13 @@ set -eu
 # flags from the frozen setup (docs/osdi/plan.md section 1); only the model
 # path and the port are ours.
 ulimit -c 0
-# The guest root is a read-only image, and every cache keys on HOME.
-export HOME=/tmp/baseline-home TMPDIR=/tmp
+# The guest root is a read-only image, and every cache keys on HOME. This
+# model's NVFP4 GEMMs are JIT-built by FlashInfer for SM120 on first use; 18
+# CUTLASS units built at once were OOM-killed (code 137) in the 32 GiB guest
+# (bench-qwen38-27b-nvfp4-sglang-1794873320237003673). HOME is therefore a
+# persistent build cache on /workspaces, built once with two jobs at a time.
+# The serving flags below stay stock.
+export HOME=/workspaces/build/perf/sglang-27b-home TMPDIR=/tmp MAX_JOBS=2
 mkdir -p "$HOME"
 export TRITON_CACHE_DIR="$HOME/.cache/triton" TORCHINDUCTOR_CACHE_DIR="$HOME/.cache/inductor"
 # deep_gemm (which SGLang 0.5.23 loads for SM120) asserts on a missing CUDA
