@@ -1241,6 +1241,16 @@ impl Owner {
                                 puts(c" entry_code=");
                                 envelope::role_hex(e as u64);
                             }
+                            // Every size it computed, at once, so one boot
+                            // names which allocation was too large.
+                            let names: [&core::ffi::CStr; 7] = [c" kv_bytes=", c" kv_tokens=", c" local_bytes=",
+                                c" local_thread=", c" templates_bytes=", c" input_bytes=", c" native_bytes="];
+                            for (name, value) in names.iter().zip(resources.sizes()) {
+                                puts(name);
+                                envelope::role_hex(value);
+                            }
+                        } else {
+                            puts(c" owner=none");
                         }
                         puts(c"; owners_retained\n");
                     }

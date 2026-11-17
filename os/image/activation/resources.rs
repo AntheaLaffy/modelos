@@ -825,6 +825,13 @@ impl<'c> Resources<'c> {
     pub fn local_bytes(&self) -> u64 {
         self.local_bytes
     }
+    /// Every size this owner computed before allocating: KV state bytes and
+    /// tokens, shader-local bytes and per-thread bytes, constant templates,
+    /// input and native metadata backings. For a refusal's diagnostic.
+    pub fn sizes(&self) -> [u64; 7] {
+        [self.kv_bytes, u64::from(self.kv_tokens), self.local_bytes, u64::from(self.local_thread),
+         self.templates_bytes as u64, self.input_bytes as u64, self.native_bytes]
+    }
     /// Exact retained admission/map diagnostics.
     pub fn errors(&self) -> (usize, Option<memory::Error>, Option<gpu::Error>) {
         (self.mapped, self.mmu_error, self.entry_error)
