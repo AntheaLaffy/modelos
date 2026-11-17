@@ -115,6 +115,8 @@ pub struct Owner {
         ),
     >>,
     flash_body_done: bool,
+    /// The last step graph_code_start reached, beside its refusal.
+    flash_code_site: u8,
     /// The graph body's tensor and control arenas, mapped for the GPU in
     /// place; they stand where a native Image's uploaded parts stand.
     flash_residency: Option<core::result::Result<
@@ -178,6 +180,7 @@ impl Owner {
             flash_body: None,
             native_body_done: false,
             flash_body_done: false,
+            flash_code_site: 0,
             flash_residency: None,
             flash_residency_done: false,
             flash_programs: None,
@@ -972,12 +975,14 @@ impl Owner {
         let capacity = 512usize;
         let bindings_bytes = capacity * core::mem::size_of::<crate::image::KernelBinding<'static>>();
         let programs_bytes = capacity * core::mem::size_of::<crate::image::Program<'static>>();
+        self.flash_code_site = 1;
         let storage = crate::platform::objects::RamBuffer::allocate(
             4,
             (bindings_bytes + programs_bytes) as u64,
             16,
         )
         .map_err(|_| crate::Error::Capacity)?;
+        self.flash_code_site = 2;
         let base = storage.pointer();
         let bindings = core::slice::from_raw_parts_mut(
             base.cast::<crate::image::KernelBinding<'static>>(),
@@ -1008,7 +1013,9 @@ impl Owner {
         let (Some(Ok(space)), Some(Ok(channels))) = (self.gpu_space.as_mut(), self.native_channels.as_mut()) else {
             return Err(crate::Error::State);
         };
+        self.flash_code_site = 3;
         let taken = channels.take_compute().map_err(|_| crate::Error::Capacity)?;
+        self.flash_code_site = 4;
         self.native_code = Some(crate::image::activation::code::Code::new_graph(
             crate::image::Programs::Bound { list: programs, key: model.facts().key },
             payload,
@@ -1116,6 +1123,15 @@ impl Owner {
                     self.boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_FLASH_CODE_ERROR start_code=");
                     envelope::role_hex(code as u64);
+                    puts(c" site=");
+                    envelope::role_hex(self.flash_code_site as u64);
+                    let ram = crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Ram));
+                    puts(c" objects=");
+                    envelope::role_hex(ram.allocations as u64);
+                    puts(c" ram_free=");
+                    envelope::role_hex(ram.free_bytes);
+                    puts(c" ram_largest=");
+                    envelope::role_hex(ram.largest_free);
                     puts(c"; owners_retained\n");
                 }
             }
