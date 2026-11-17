@@ -13,6 +13,11 @@ class KernelParams(c.Structure):
               ('params',c.POINTER(c.c_void_p)),('extra',c.POINTER(c.c_void_p)),
               ('kernel',c.c_void_p),('context',c.c_void_p)]
 
+class MemsetParams(c.Structure):
+    # CUDA_MEMSET_NODE_PARAMS_v1 from the matching installed driver header.
+    _fields_=[('dst',c.c_uint64),('pitch',c.c_size_t),('value',c.c_uint),
+              ('elementSize',c.c_uint),('width',c.c_size_t),('height',c.c_size_t)]
+
 def install(root,compiled_functions):
     import torch.cuda.graphs as graphs
     driver=c.CDLL('libcuda.so.1')
@@ -26,6 +31,7 @@ def install(root,compiled_functions):
     get_attr=api('cuFuncGetAttribute',[c.POINTER(c.c_int),c.c_int,ptr])
     get_info=api('cuFuncGetParamInfo',[ptr,size,c.POINTER(size),c.POINTER(size)])
     get_child=api('cuGraphChildGraphNodeGetGraph',[ptr,c.POINTER(ptr)])
+    get_memset=api('cuGraphMemsetNodeGetParams',[ptr,c.POINTER(MemsetParams)])
     kernel_function=api('cuKernelGetFunction',[c.POINTER(ptr),ptr])
     path=root/('graphs-%d.jsonl'%os.getpid())
     def write(row):
@@ -69,6 +75,12 @@ def install(root,compiled_functions):
                     address=p.params[arg] if p.params else packed+off.value if packed and off.value+width.value<=packed_bytes else None
                     row['parameters'].append({'index':arg,'offset':off.value,'size':width.value,
                         'hex':c.string_at(address,width.value).hex() if address and width.value<=4096 else None})
+            elif kind.value==2:
+                p=MemsetParams();check(get_memset(node,c.byref(p)),'cuGraphMemsetNodeGetParams')
+                row_bytes=p.width*p.elementSize
+                row['memset']=dict(destination=p.dst,pitch=p.pitch,value=p.value,element_bytes=p.elementSize,
+                    width=p.width,height=p.height,payload_bytes=row_bytes*p.height,
+                    span_bytes=(p.height-1)*p.pitch+row_bytes if p.height else 0)
             elif kind.value==4:
                 child=ptr();check(get_child(node,c.byref(child)),'cuGraphChildGraphNodeGetGraph')
                 row['children']=walk(child.value)

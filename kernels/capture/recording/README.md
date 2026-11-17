@@ -68,6 +68,9 @@ and capture one graph per distinct loaded storage/geometry at the requested
 row count. The retained inputs, two output samples and tensor identities are
 source evidence. An observer error is still recorded explicitly while the
 stock engine continues; a successful frontend alone does not prove extraction.
+Graph memset nodes retain the original driver descriptor, including pitch
+and element width. Logical payload and the full pitched address span are
+reported independently; inspection changes neither graph nor memory.
 
 The inventory reads raw CUPTI JSONL incrementally, counting every event while
 retaining only the module/launch/graph records its report consumes. Activity

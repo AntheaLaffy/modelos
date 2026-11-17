@@ -1,0 +1,107 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+ "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+ "measurement_policy": "INSTRUMENTED FP8 B16 graph extraction: original memset descriptors and XMMA arguments; no measured HTTP requests or floor change.",
+ "closed_repeats": 1,
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "sglang-stock",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "closed_shapes": [],
+ "oracle_provenance": {
+  "engine": "sglang-stock",
+  "diagnostic": true,
+  "boundary": "Only the three original FP8 linear geometries are targeted to recover the previously omitted graph memset parameters. Kernel methods, checkpoint and stock launcher are unchanged; no measured HTTP timing or native inference."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/kernel-capture.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:vllm8b_capture_hook}",
+   "directory": true,
+   "immutable": true
+  },
+  {
+   "path": "kernels/capture/recording/sitecustomize.py",
+   "immutable": true
+  },
+  {
+   "path": "kernels/capture/recording/graph-capture.py",
+   "immutable": true
+  },
+  {
+   "path": "kernels/capture/recording/tensors.py",
+   "immutable": true
+  },
+  {
+   "path": "models/qwen3_5/probe.py",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/kernel-capture.sh",
+ "disk": "{data:strata_pack}",
+ "timeline_capture": {
+  "library": "{data:vllm8b_capture_hook}/capture.so",
+  "baseline_script": "bench/scripts/sglang-27b-nvfp4.sh",
+  "python_hooks": true,
+  "coherent_share": true,
+  "tensors": {
+   "method": "sglang.srt.model_executor.model_runner.ModelRunner.load_model",
+   "attribute": "model",
+   "producer": "models.qwen3_5.probe.capture",
+   "directory": "linears",
+   "arguments": {
+    "rows": 16,
+    "prefixes": [
+     "model.layers.0.linear_attn.in_proj_qkvz",
+     "model.layers.0.linear_attn.out_proj",
+     "model.layers.3.qkv_proj"
+    ]
+   }
+  }
+ },
+ "open_shapes": []
+}

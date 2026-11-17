@@ -623,3 +623,12 @@ runtime = "~10 min"
 tolerance = "original method graphs and output samples; no HTTP timing requests"
 backs = "docs/todo.md G6 under quote 336"
 baseline = "Accepted stock 27B SGLang launcher and checkpoint, original quantization methods"
+
+[experiment.qwen38-27b-nvfp4-fp8-graphs]
+claim = "Diagnostic: native 27B FP8 graph inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-fp8-graphs"
+runtime = "~10 min"
+tolerance = "original graph memory descriptors and argument ABI; differences report-only"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "Accepted stock 27B SGLang launcher; only three FP8 linear methods targeted"

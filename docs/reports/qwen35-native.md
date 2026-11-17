@@ -323,3 +323,18 @@ records its node type but no destination, value or extent. This is an
 identified capture gap despite the absence of graph API errors. Those three
 nodes need their original parameters before the native FP8 program is
 composed; no unknown node is treated as a no-op.
+
+The same native FP4 binder reconstructs all three B16 packets (6,912
+normalized bytes) and plain quantizers (156 bytes), without differences in
+arguments or launch geometry. Three FP4 CPU cases pass in 0.01 s and the
+one affected quantizer case passes in 0.01 s. Fresh in-memory reconstruction
+of the old B1 banks still equals their retained 631,596-byte FP4 and
+26,004-byte quantization files, with zero byte differences; none is rewritten.
+
+The graph observer now reads `CUDA_MEMSET_NODE_PARAMS_v1` from the original
+driver API: destination, pitch, value, element width, row width and height.
+It retains logical payload bytes and pitched span separately. The actual
+GPU readout is pending. Original FP8 kernel disassembly and ELF metadata are
+retained in the extraction job: both used XMMA variants are SM120 code with
+parameter-bank base 896 and extent 736 bytes. No new kernel is written and
+unused host fields are not classified by scanning for pointer-like values.
