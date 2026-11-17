@@ -173,3 +173,12 @@ before Image use. Geometry remains the selected original specialization;
 this component does not establish an arbitrary-row or B16 GEMM. The corrected
 SDK compile and complete original bank comparisons are pending. No native
 27B Image, request or timing is qualified yet.
+
+The source symbol decoder observes 64 gate-up entries with seven stages,
+64 down entries with three stages, and one head entry with two stages.
+Two scoped host metadata cases pass; the Rust original-bank test target
+compiles in 3.62 s. The actual freestanding check with the canonical kernel
+flags, build-std and `kernel` feature passes in 0.99 s. Two preliminary
+commands omitted build-std and then the kernel feature; their failures are
+retained in the lane logs, and no source change was made for them. The three
+original-bank CPU cases await the corrected SDK layouts and decoded bank.
