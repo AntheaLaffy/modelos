@@ -59,6 +59,9 @@ reads metadata from the host-only original SDK layout observer. Set
 `qwen35_blockscaled` CPU cases. They cover every captured B1 MLP/head call,
 all three tile/stride variants, owned-view relocation and metadata bounds;
 they establish no GPU inference or B16 serving result.
+`--linear-variants` on both FP4 source decoders selects the post-load
+representative graphs and their current tensor identities. The same runtime
+template binder handles those row geometries; no serving process is added.
 
 `quantization` emits the original BF16/E4M3 plain and fused SiLU/mul NVFP4
 ABIs. Quantized bytes cover actual rows, scale bytes include the source's

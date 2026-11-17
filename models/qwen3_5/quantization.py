@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import struct
 import subprocess
-from models.qwen3_5.capture import fp8_context,packed
+from models.qwen3_5.capture import fp8_context,packed,source_graphs
 from models.qwen3_5.blockscaled import arguments
 from kernels.capture.recording.inventory import elf_sections,parameter_layout
 
@@ -14,16 +14,17 @@ from kernels.capture.recording.inventory import elf_sections,parameter_layout
 def pad(n,a):return (n+a-1)//a*a
 
 
-def decode(inventory,fp4_bindings):
-    data,tensors,events=fp8_context(inventory)
+def decode(inventory,fp4_bindings,*,linear_variants=False):
+    data,tensors,events=fp8_context(inventory,linear_variants=linear_variants)
     gems=json.loads(Path(fp4_bindings).read_text())['cases']
-    replayed={(r['pid'],r['executable']) for r in events if r['event']=='graph_replay' and r['phase'].startswith('production-')}
-    graph=next(r for r in events if r['event']=='graph_nodes' and (r['pid'],r['executable']) in replayed)
+    graphs=source_graphs(events,linear_variants=linear_variants)
+    nodes=[(g['pid'],n) for g in graphs for n in g['nodes']]
+    graph=dict(nodes=[n for _,n in nodes])
     gem_positions=[i for i,n in enumerate(graph['nodes']) if 'MainloopSm120TmaWarpSpecializedBlockScaled' in n.get('name','')]
     if len(gem_positions)!=len(gems):raise ValueError('FP4 operand bank belongs to another graph')
     indexed_gems=list(zip(gem_positions,gems))
     raw=bytearray(struct.pack('<8sI',b'MOSFP4Q1',0));reports=[]
-    for index,node in enumerate(graph['nodes']):
+    for index,(pid,node) in enumerate(nodes):
         name=node.get('name','')
         if 'quantize_with_block_size' in name:kind=0
         elif 'cvt_fp16_to_fp4_expert' in name:kind=1
@@ -51,7 +52,7 @@ def decode(inventory,fp4_bindings):
         gem=next(g for at,g in indexed_gems if at>index)
         if not (gem['patches'][0]['source_address']==y and gem['patches'][2]['source_address']==sf
                 and gem['inner']==pk and gem['rows']==b*m):raise ValueError('Original quantized outputs differ from following GEMM operands')
-        launch=next(r for r in data['launches'] if r.get('function')==node['function'] and r['pid']==graph['pid'] and r['name']==name and r['parameters'])
+        launch=next(r for r in data['launches'] if r.get('function')==node['function'] and r['pid']==pid and r['name']==name and r['parameters'])
         module=Path(launch['module_paths'][0]);actual=parameter_layout(elf_sections(module)[0],name)
         if actual!=[(p['index'],p['offset'],p['size']) for p in node['parameters']]:raise ValueError('Original FP4 quantization ELF ABI differs')
         frame=struct.pack('<16I',kind,b,m,k,pk,layout,silu,e,*node['grid'],*node['block'],node['dynamic_shared'],len(original))
@@ -69,8 +70,9 @@ def decode(inventory,fp4_bindings):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('inventory',type=Path)
-    p.add_argument('--fp4-bindings',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
-    raw,report=decode(a.inventory,a.fp4_bindings)
+    p.add_argument('--fp4-bindings',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--linear-variants',action='store_true');a=p.parse_args()
+    raw,report=decode(a.inventory,a.fp4_bindings,linear_variants=a.linear_variants)
     a.output.write_bytes(raw);a.output.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(dict(cases=len(report['cases']),bytes=len(raw),kinds=report['kinds'],boundary=report['boundary'])))
 

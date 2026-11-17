@@ -311,3 +311,15 @@ Peak tree RSS is 36,059,389,952 bytes against the unchanged worker budget
 framework records RSS-watchdog enforcement after its cgroup operation
 reports busy, rather than a kernel-enforced memory limit. Frontend,
 inventory and the explicit source manifest all complete successfully.
+
+The three B16 FP4 linears all select the original normal-operand
+128/128/256 tile, stage count two. Their operand decoder now shares the
+existing source-layout serializer, using the post-load representative graph
+and current tensor identities. The native template binder is unchanged;
+original-bank comparisons at sixteen rows are pending.
+
+Each B16 FP8 graph also contains one CUDA memset node. The observer currently
+records its node type but no destination, value or extent. This is an
+identified capture gap despite the absence of graph API errors. Those three
+nodes need their original parameters before the native FP8 program is
+composed; no unknown node is treated as a no-op.

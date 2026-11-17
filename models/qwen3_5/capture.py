@@ -98,12 +98,26 @@ def gemv_specialization(name):
     return tuple(int(value.strip().removesuffix('u')) for value in fields[:5])
 
 
-def fp8_context(inventory):
+def fp8_context(inventory,*,linear_variants=False):
     data=json.loads(Path(inventory).read_text())
     root=Path(data['run'])
-    tensors=json.loads(next((root/'tensors').glob('*.json')).read_text())
+    if linear_variants:
+        source=json.loads((root/'linears/linears.json').read_text())
+        if not source.get('complete'):raise ValueError('Original linear source manifest is incomplete')
+        tensors=dict(tensors=[t for case in source['cases'] for t in case['tensors']])
+    else:
+        tensors=json.loads(next((root/'tensors').glob('*.json')).read_text())
     events=[json.loads(line) for path in root.glob('graphs-*.jsonl') for line in path.open()]
     return data,tensors,events
+
+
+def source_graphs(events,*,linear_variants=False):
+    prefix='linear-' if linear_variants else 'production-'
+    replayed={(r['pid'],r['executable']) for r in events if r['event']=='graph_replay' and r['phase'].startswith(prefix)}
+    graphs=[r for r in events if r['event']=='graph_nodes' and (r['pid'],r['executable']) in replayed
+            and (not linear_variants or r['phase'].startswith('linear-'))]
+    if not graphs:raise ValueError('No original replayed source graph')
+    return graphs if linear_variants else graphs[:1]
 
 
 def decode_fp8(inventory,projection=0,*,context=None):

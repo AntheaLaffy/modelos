@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 import subprocess
 
-from models.qwen3_5.capture import fp8_context, packed
+from models.qwen3_5.capture import fp8_context,packed,source_graphs
 from kernels.capture.recording.inventory import elf_sections, parameter_layout
 
 HEADER=struct.Struct('<8s20I')
@@ -65,15 +65,14 @@ def ranges(layout):
     return result
 
 
-def decode(inventory,layouts):
-    data,tensors,events=fp8_context(inventory)
+def decode(inventory,layouts,*,linear_variants=False):
+    data,tensors,events=fp8_context(inventory,linear_variants=linear_variants)
     schema=json.loads(Path(layouts).read_text())
     if schema['format']!='modelos-blockscaled-layouts-v1':raise ValueError('Actual original variant layouts are required')
-    replayed={(r['pid'],r['executable']) for r in events if r['event']=='graph_replay' and r['phase'].startswith('production-')}
-    graph=next(r for r in events if r['event']=='graph_nodes' and (r['pid'],r['executable']) in replayed)
-    nodes=[n for n in graph['nodes'] if 'MainloopSm120TmaWarpSpecializedBlockScaled' in n.get('name','')]
+    graphs=source_graphs(events,linear_variants=linear_variants)
+    nodes=[(g['pid'],n) for g in graphs for n in g['nodes'] if 'MainloopSm120TmaWarpSpecializedBlockScaled' in n.get('name','')]
     frames=[];reports=[]
-    for node in nodes:
+    for pid,node in nodes:
         tile,swap,stages=specialization(node['name'])
         layout=next(row for row in schema['layouts'] if row['tile']==tile and row['swap_ab']==swap)
         original=packed(node['parameters'])
@@ -106,7 +105,7 @@ def decode(inventory,layouts):
         patch_at=HEADER.size;parameters_at=patch_at+len(patches)*PATCH.size;total=parameters_at+len(clean)
         frame=HEADER.pack(b'MOSFP4P1',1,len(clean),len(patches),patch_at,parameters_at,total,rows,columns,k,
                           *tile,int(swap),*node['grid'],*node['block'],node['dynamic_shared'])+b''.join(patches)+clean
-        source=next(r for r in data['launches'] if r.get('function')==node['function'] and r['pid']==graph['pid'] and r['name']==node['name'] and r['parameters'])
+        source=next(r for r in data['launches'] if r.get('function')==node['function'] and r['pid']==pid and r['name']==node['name'] and r['parameters'])
         module=Path(source['module_paths'][0])
         actual=parameter_layout(elf_sections(module)[0],node['name'])
         if actual!=[(p['index'],p['offset'],p['size']) for p in node['parameters']]:raise ValueError('Original blockscaled ELF ABI differs from graph node')
@@ -128,8 +127,9 @@ def decode(inventory,layouts):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('inventory',type=Path)
-    p.add_argument('--layouts',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
-    raw,report=decode(a.inventory,a.layouts);a.output.parent.mkdir(parents=True,exist_ok=True)
+    p.add_argument('--layouts',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--linear-variants',action='store_true',help='Use post-load linear graph and tensor identities instead of a serving replay')
+    a=p.parse_args();raw,report=decode(a.inventory,a.layouts,linear_variants=a.linear_variants);a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_bytes(raw);a.output.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(dict(cases=len(report['cases']),bytes=len(raw),boundary=report['boundary'])))
 
