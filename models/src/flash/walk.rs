@@ -15,12 +15,11 @@
 //! source disk) and the PCIe share. A missed Expert contributes nothing this
 //! round; its `ymiss` rows stay as `stage_inputs` cleared them.
 //!
-//! Nor the VRAM Expert cache itself. The Image's residency table names 12,317
-//! resident Experts in a 30.5 GiB cache at `plan.cache_base` (the capturing
-//! 5090's, filled from the weight source disk by Strata at load) that no bank
-//! carries. Until the activation builds a cache that fits this GPU and rewrites
-//! the table to it, every Expert is planned as a miss (`cache: false`), so no
-//! group sends the GPU to the absent cache.
+//! The resident Experts are the cache slots the activation filled from the
+//! weight source disk (`Model::cache`), a RAM cache the GPU reads in place at
+//! `plan.cache_base`. The Image's residency table names 12,317 slots (the
+//! capturing 5090's 30.5 GiB); `bind` rewrites those past what was filled as
+//! misses, and with none filled every Expert is a miss.
 use modelos_core::{engine::worker::CpuKernels, gpu::page_tables::Mapping, resources::Rows, Error, Result};
 use core::sync::atomic::{fence, AtomicU32, Ordering};
 
@@ -51,7 +50,10 @@ pub struct Walk {
 impl Walk {
     /// The walk over the Live ports of `model`, each a RAM bank the
     /// activation mapped in place (`mappings`).
-    pub fn bind(model: &super::Model<'_>, mappings: &[&Mapping]) -> Result<Self> {
+    /// `filled` cache slots hold their Experts (the activation read them from
+    /// the weight source disk); the residency table's larger slots are
+    /// rewritten as misses, in its RAM bank, before the first round.
+    pub fn bind(model: &super::Model<'_>, mappings: &[&Mapping], filled: u32) -> Result<Self> {
         let live = model.live();
         let roles = &live.roles;
         let plan = &live.plan;
@@ -64,6 +66,14 @@ impl Walk {
         }
         let view = |va: u64, bytes: u64| super::runtime::ram_view(mappings, va, bytes);
         let array = |i: usize| view(plan.arrays[i], plan.sizes[i]);
+        let table = view(residency.va, residency.bytes)?.cast::<i32>();
+        for entry in 0..(residency.layers * residency.experts) as usize {
+            unsafe {
+                if table.add(entry).read_volatile() >= filled as i32 {
+                    table.add(entry).write_volatile(-1);
+                }
+            }
+        }
         Ok(Self {
             ids: view(roles.ids.va, u64::from(cap) * 4)?.cast(),
             residency: view(residency.va, residency.bytes)?.cast(),
@@ -81,7 +91,7 @@ impl Walk {
             cap,
             cache_base: plan.cache_base,
             cache_blob: plan.cache_blob,
-            cache: false,
+            cache: filled != 0,
         })
     }
 }

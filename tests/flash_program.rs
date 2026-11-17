@@ -729,6 +729,15 @@ fn actual() {
             count: 5,
         },
     ];
+    // The residency table names 12,317 cache slots, each one (layer, Expert)
+    // once, read from the Image's own initializer bytes.
+    let mut slots = vec![u32::MAX; 16384];
+    let named = model.cache_slots(&mut slots).unwrap();
+    assert_eq!(named, 12317);
+    let mut seen = std::collections::BTreeSet::new();
+    for &entry in &slots[..named as usize] {
+        assert!(entry < 48 * 512 && seen.insert(entry), "slot entry {entry}");
+    }
     let mut stage = vec![0; 1 << 20];
     let mut push = [0u32; 1024];
     let signal = UnsafeCell::new(0);

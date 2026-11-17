@@ -285,7 +285,14 @@ pub struct FlashContext<'a> {
     queue: UnsafeCell<modelos_core::engine::worker::CpuQueue<1>>,
     walk: UnsafeCell<Option<flash::walk::Walk>>,
     assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
+    /// `layer * experts + expert` per cache slot the residency table names,
+    /// how many it names, and how many the activation filled.
+    cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
+    cache_named: core::cell::Cell<u32>,
+    cache_filled: core::cell::Cell<u32>,
 }
+/// The cache slots a Flash context can name (the shipped Image names 12,317).
+pub const MAX_CACHE_SLOTS: usize = 16384;
 impl<'a> FlashContext<'a> {
     /// Bind the walk over the Live ports, give it a CPU ring and register the
     /// ring on the last online AP, then wake it.
@@ -300,7 +307,7 @@ impl<'a> FlashContext<'a> {
         if core == 0 {
             return Err(Error::Capacity);
         }
-        let walk = (*self.walk.get()).insert(flash::walk::Walk::bind(&self.model, mappings)?);
+        let walk = (*self.walk.get()).insert(flash::walk::Walk::bind(&self.model, mappings, self.cache_filled.get())?);
         let (device, assignment) =
             modelos_core::engine::cpu::dispatch::Assignment::with_kernels(&mut *self.queue.get(), walk)?;
         let assignment = (*self.assignment.get()).insert(assignment);
@@ -318,6 +325,38 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// 0 holds them (0x2f0 shared, 0x2f8 local; checked on the shipped Image,
     /// local 0x7eff41000000, shared 0x7f0000000000), and its kernels form
     /// generic addresses from them.
+    /// The resident Expert cache the residency table names: its slots at
+    /// `plan.cache_base`, `plan.cache_blob` bytes apart.
+    fn cache(&self) -> Option<modelos_core::model::Cache> {
+        let plan = &self.model.live().plan;
+        (self.cache_named.get() != 0).then(|| modelos_core::model::Cache {
+            va: plan.cache_base,
+            blob: plan.cache_blob,
+            slots: self.cache_named.get(),
+        })
+    }
+    fn cache_parts(&self, slot: u32, out: &mut [modelos_core::model::CachePart; 3]) -> Result<usize> {
+        if slot >= self.cache_named.get() {
+            return Err(Error::Invalid);
+        }
+        let entry = unsafe { (*self.cache_index.get())[slot as usize] };
+        let experts = self.model.live().residency.experts;
+        if entry == u32::MAX || experts == 0 {
+            return Err(Error::Invalid);
+        }
+        let parts = self.model.expert_parts(entry / experts, entry % experts).map_err(|_| Error::Invalid)?;
+        for (cell, part) in out.iter_mut().zip(parts) {
+            *cell = modelos_core::model::CachePart {
+                logical: part.logical,
+                bytes: part.bytes,
+                destination: part.destination,
+            };
+        }
+        Ok(3)
+    }
+    fn cache_filled(&self, filled: u32) {
+        self.cache_filled.set(filled.min(self.cache_named.get()));
+    }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
         let context = self.model.image().graphs.context().ok()?;
         Some(modelos_core::gpu::entry::DriverWindows {
@@ -674,7 +713,12 @@ impl modelos_core::model::Factory for Models {
             queue: UnsafeCell::new(modelos_core::engine::worker::CpuQueue::new()),
             walk: UnsafeCell::new(None),
             assignment: UnsafeCell::new(None),
+            cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
+            cache_named: core::cell::Cell::new(0),
+            cache_filled: core::cell::Cell::new(0),
         });
+        let named = (*context).model.cache_slots(&mut *(*context).cache_index.get())?;
+        (*context).cache_named.set(named.min(MAX_CACHE_SLOTS as u32));
         Ok(&*context)
     }
     unsafe fn bind_native<'a>(

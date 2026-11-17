@@ -198,6 +198,48 @@ pub struct ExpertPart {
     pub destination: u64,
 }
 impl super::Model<'_> {
+    /// The VRAM-cache slots the Image's residency table names: `out[slot]` is
+    /// `layer * experts + expert` for every slot below `out.len()`; returns
+    /// one past the largest slot. The table is initialized from a payload
+    /// span of its tensor bank, which this Model's own input holds.
+    pub fn cache_slots(&self, out: &mut [u32]) -> Result<u32> {
+        let residency = self.live().residency;
+        let entries = u64::from(residency.layers) * u64::from(residency.experts);
+        let tensors = &self.image().tensors;
+        let (bank, offset) = (0..tensors.banks())
+            .find_map(|b| {
+                let bank = tensors.bank(b).ok()?;
+                let alias = tensors.alias(bank.alias).ok()?;
+                (residency.va >= alias.va && residency.va - alias.va + entries * 4 <= bank.bytes)
+                    .then(|| (bank, residency.va - alias.va))
+            })
+            .ok_or(Error::Invalid)?;
+        let span = (bank.first..bank.first + bank.count)
+            .filter_map(|s| tensors.initialization(s).ok())
+            .find(|s| offset >= s.offset && offset + entries * 4 <= s.offset + s.bytes)
+            .ok_or(Error::Invalid)?;
+        let modelos_core::image::Initialization::Payload(at) = span.source else {
+            return Err(Error::Invalid);
+        };
+        let start = usize::try_from(at + (offset - span.offset)).map_err(|_| Error::Invalid)?;
+        let table = self
+            .image()
+            .input()
+            .get(start..start + entries as usize * 4)
+            .ok_or(Error::Invalid)?;
+        let mut named = 0u32;
+        for (entry, word) in table.chunks_exact(4).enumerate() {
+            let slot = i32::from_le_bytes(word.try_into().unwrap());
+            if slot < 0 {
+                continue;
+            }
+            named = named.max(slot as u32 + 1);
+            if let Some(cell) = out.get_mut(slot as usize) {
+                *cell = entry as u32;
+            }
+        }
+        Ok(named)
+    }
     /// Frozen Image keys resolve through the ONE source catalogue. Retain this
     /// Model and the selected read-only source binding through transfer fences.
     /// The recipe does not fetch, map, allocate or make an ExpertBlob ready.

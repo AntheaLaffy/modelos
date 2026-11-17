@@ -45,6 +45,23 @@ impl ExecutionLayout {
         self.workspace_bytes
     }
 }
+/// A RAM cache a graph model's code reads in place at `va`: `slots` blobs of
+/// `blob` bytes, each filled from the weight source disk (Flash's resident
+/// Expert cache, which its residency table names and no bank carries).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cache {
+    pub va: u64,
+    pub blob: u64,
+    pub slots: u32,
+}
+/// One part of a cache blob: `bytes` at `logical` on the weight source disk,
+/// placed `destination` bytes into the blob.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CachePart {
+    pub logical: u64,
+    pub bytes: u64,
+    pub destination: u64,
+}
 /// A refusal retains the same actual Channel or already constructed Binding.
 /// Neither variant grants completion, retirement or permission to free backing.
 pub enum BindFailure<'a> {
@@ -180,6 +197,21 @@ pub trait Model<'a> {
     /// launches the OS encodes from its entries.
     fn local_bytes_per_thread(&self) -> u32 {
         0
+    }
+    /// The RAM cache this model's code reads in place, if any.
+    fn cache(&self) -> Option<Cache> {
+        None
+    }
+    /// Slot `slot`'s parts on the weight source disk; returns how many of
+    /// `out` it wrote.
+    fn cache_parts(&self, slot: u32, out: &mut [CachePart; 3]) -> Result<usize> {
+        let _ = (slot, out);
+        Err(Error::Invalid)
+    }
+    /// The activation filled slots `0..filled` of the cache; the model treats
+    /// the rest as absent.
+    fn cache_filled(&self, filled: u32) {
+        let _ = filled;
     }
     /// Transfer the same compiler/Channel into the OS runtime interface.
     /// # Safety
