@@ -1,104 +1,19 @@
-# Qwen3.5 native architecture
+# Hybrid Qwen architecture
 
-`gdn::Specialization` describes the original SGLang entries selected for the
-Image. Its decode tail takes owner-retained mappings for the projections,
-state, slot indices, weights and scratch. It emits convolution/unpack,
-recurrence and gated RMSNorm into the common `gpu::program::Sequence` through
-`Invocation::record`. Triton's specialization and the checkpoint supply all
-dimensions; no allocation, scheduling, state commit or device arithmetic lives
-here. Input and output recurrence Version banks may differ. The final norm
-may reuse dead projection scratch, as the original worker does.
+The module composes original SGLang, PyTorch, FlashInfer and cuBLAS entries
+through the common `KernelBinding`/`Sequence`. Leaf builders borrow actual
+`MappedRange`s; callers retain their owners, exclude conflicting aliases and
+publish state at the common completion fence. GPU arithmetic stays in the
+original binaries.
 
-The full tensor binding, attention, NVFP4 MLP/head and Runtime integration are
-still being implemented. This module alone is not a servable model.
-Flash's Strata-specific GDN ABI remains separate; both use the common cubin
-loader, KernelBinding, Mapping and Program recorder.
+`image::Schema` interprets the model's opaque `modelos.qwen3_5` Image input:
+scalar/strided tensor views, shared physical extents, hybrid layer kinds,
+Gated DeltaNet dimensions and original FP4/FP8 shape templates. The common
+native directory carries byte extents and original modules. The model owns
+all arithmetic dtype, packing and specialization facts. Its source producer
+is `models/qwen3_5/image.py`, using the same native v3 header, descriptor,
+binding and module loader as the existing Qwen path.
 
-`python3 -m models.qwen3_5.capture INVENTORY --output OUTPUT` reconstructs the
-source specialization and operand fixture from a retained inventory. It joins
-Triton tensor metadata to the witnessed function and checks the entry's actual
-ELF parameter layout. It neither initializes CUDA nor changes kernel bytes.
-The small fixture records original B3 operands and three complete parameter
-banks; their source provenance is in `tests/fixtures/qwen35-gdn.json`.
-
-Run `qwen35_gdn` through `models/Cargo.toml` with the canonical Cargo target.
-Set `MODELOS_GDN_CAPTURE` to the original kernel-capture directory and include
-the ignored original-ELF case to inspect the retained binaries. All cases are
-CPU checks of parameter construction and actual Mapping bounds. They do not
-establish GPU execution, state initialization, numeric agreement or B16 serving.
-
-`linear::Quantization` constructs the original static FP8 call over real
-Mapping views, including the same row stride on input and output and null
-Triton scratch arguments. `linear::Gemv` builds the source single-row SM120
-entry using the original post-load alpha tensor. Batched linears require their
-own selected original GEMM; this interface does not loop GEMV over requests.
-Both emit the architecture's same `Invocation` into the common recorder.
-`qwen35_linear` checks all original B1 parameter bytes and launch dimensions,
-strided B16 quantization bounds and the actual captured CUBIN layouts.
-These are CPU argument checks, not serving results.
-
-`--kind fp8-bank` on the source decoder emits every FP8 projection in the
-production-replayed B1 template, with named source weight/input-scale/alpha
-bindings. GEMV dimensions and tile sizes come from the original demangled
-template specialization. Set `MODELOS_FP8_BINDINGS` to this binary when
-including the complete-bank case in `qwen35_linear`; set `MODELOS_FP8_CAPTURE`
-to its raw module directory for the original-CUBIN case.
-
-`blockscaled::Template` consumes the original CUTLASS specialization's live
-parameter bytes and six declared input/weight/input-SF/weight-SF/alpha/output
-patches. `bind` replaces them with borrowed Mapping views and uses the same
-Program recorder as the other calls. The producer reads actual SDK types for
-each tile and operand stride, omits host padding and unused workspace/source-C
-fields, and joins weight operands to the original transformed tensors. It
-does not copy captured VAs into a runtime template. Geometry stays with the
-selected specialization; a different batch needs its own original entry.
-
-`python3 -m models.qwen3_5.blockscaled INVENTORY --layouts LAYOUTS --output BANK`
-reads metadata from the host-only original SDK layout observer. Set
-`MODELOS_FP4_BINDINGS` to this retained bank when including the three scoped
-`qwen35_blockscaled` CPU cases. They cover every captured B1 MLP/head call,
-all three tile/stride variants, owned-view relocation and metadata bounds;
-they establish no GPU inference or B16 serving result.
-`--linear-variants` on both FP4 source decoders selects the post-load
-representative graphs and their current tensor identities. The same runtime
-template binder handles those row geometries; no serving process is added.
-
-`quantization` emits the original BF16/E4M3 plain and fused SiLU/mul NVFP4
-ABIs. Quantized bytes cover actual rows, scale bytes include the source's
-128x4/8x4 padding, and the fused input retains both activation halves. Its
-per-expert mask and scale are named owner-retained data. A dense mask stores
-the live row count; the kernel, rather than this serializer, performs gating
-and quantization. Launch geometry comes from source shape/device selection.
-
-`python3 -m models.qwen3_5.quantization INVENTORY --fp4-bindings FP4_JSON
---output BANK` joins every quantized output to the following FP4 GEMM in the
-actual graph order and resolves the original global scale tensor. It checks
-the actual ELF parameter layout. The `qwen35_quantization` CPU cases consume
-this bank with `MODELOS_FP4_QUANTIZATION`; they compare original calls and
-check real Mapping extents for sixteen rows and multiple expert masks/scales.
-
-`attention::Attention` serializes the original FlashInfer BF16-query/FP8-KV
-paged entry from model geometry and named Mapping views. KV page and query
-group divisors use the original vendored CCCL host calculation. The typed
-plan inputs carry request/tile/indptr/chunk/mask data from the model; their
-contents and Memory reservations remain retained through the enclosing Step.
-`attention::Merge` uses that same plan and the original base-two LSE partials.
-Source padding and disabled mask/ALiBi pointers are absent from these packets.
-
-`python3 -m models.qwen3_5.attention INVENTORY --layouts LAYOUTS --output BANK`
-reads the actual generated SDK layout and both entries' original ELF tables.
-It pairs attention and merge operands in graph order. Source KV/context
-capacities come from the retained stock-engine log and original pool shape;
-the conservative fixture spans do not inspect GPU plan contents. Set
-`MODELOS_ATTENTION_BINDINGS` to that bank for the original-packet cases in
-`qwen35_attention`. Geometry relocation and larger-row bounds are CPU checks;
-the owner still needs to wire staged tables and Versions into native rounds
-and validate inference.
-
-`plan::Configuration::stage` fills the attention tables from sequences whose
-pages are held by the model's Memory reservations. The caller supplies CPU
-aliases of its mapped table buffers. The returned row/index/block/partial
-counts feed the same typed attention and merge builders. Direct attention
-uses one KV tile; split attention uses the selected chunk size and a merge
-indptr for each real query row. Destination capacity or a bad later page
-leaves all old words intact. No allocation, admission or queue is added.
+The current constructors and Image metadata have CPU source comparisons.
+Complete architecture composition, activation and native inference remain
+under implementation; Image publication alone establishes none of those.

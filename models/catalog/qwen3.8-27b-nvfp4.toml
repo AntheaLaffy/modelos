@@ -1,0 +1,13 @@
+name = "Qwen3.8-27B-NVFP4"
+key = 4
+architecture = "qwen3_5"
+source = "RadixArk/Qwen3.8-27B-NVFP4"
+
+[serving]
+batch = 16
+context = 8192
+kv_tokens = 131072
+prefill_rows = 2048
+
+[execution]
+max_kv_splits = 64

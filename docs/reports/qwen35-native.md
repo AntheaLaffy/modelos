@@ -488,3 +488,39 @@ be interpreted by the old Qwen tensor schema, and unknown kinds refuse.
 An initial fixture borrow error was fixed by retaining scalar coordinates
 rather than the borrowed Tensor; its compiler log remains. This is a generic
 Image interface change announced before editing `os/image/mod.rs`.
+
+
+The hybrid Image producer now packages original static data with the common
+native v3 header/directory and module path. Model-private `MOSHYB01` metadata
+carries 2,186 scalar/strided views, 1,379 physical extents, 48 Gated DeltaNet
+and 16 full-attention layers, the original 19-slot convolution bound and nine
+address-free FP4/FP8 templates. Within-page alignment and original aliases
+are retained. The original export coalesces its shared 64 MiB RoPE cache with
+a neighbouring FP8 weight; the producer moves that entire 98,566,144-byte
+physical interval to the second constant bank. No tensor data is duplicated.
+The first plan incorrectly assumed an exact cache-sized extent and failed
+before writing an Image; the coalesced-interval layout fixes that assumption.
+
+Identical original containers are compared as bytes and shared. The plan has
+32 kernel entries and the two existing original libcuda callable modules,
+using 32 distinct containers. The driver functions are explicitly separate
+producer inputs from the witnessed SGLang kernels. Native module relocation
+is still pending. Catalogue key 4 names this checkpoint and charges sixteen
+rows, 131,072 KV tokens and the model's stated 8,192-token context; these are
+native capacity choices, without a change to baseline settings.
+
+Two scoped producer/publication CPU cases pass in 0.001 s: aliases, scalar
+rank and strided spans retain their coordinates, coalesced input bytes survive
+the actual common-header writer, and it publishes exactly one model Image.
+The original-source metadata case passes in 0.35 s after 1.17 s compilation:
+all 2,186 views, 64 layer kinds and nine template bounds parse through the
+same native Rust interfaces, with zero coordinate differences. Truncated or
+malformed metadata refuses. The freestanding kernel-feature check passes in
+2.73 s. An initial host decoder compile error converting the GPU error type
+was fixed by formatting its named class; its log remains.
+
+The sole planned disk is 20,325,814,272 bytes, at the configured model-disk
+root's `qwen3.8-27b-nvfp4` directory. Publication and host relocation checks
+will run detached. No complete architecture activation or native request is
+qualified yet; the model still needs its Step/state composition and the
+common activation ports before numerical and timing measurements.

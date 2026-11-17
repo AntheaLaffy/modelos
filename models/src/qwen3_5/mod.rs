@@ -18,3 +18,4 @@ pub mod transform;
 pub mod norm;
 pub mod pointwise;
 pub mod tensor;
+pub mod image;

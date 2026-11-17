@@ -40,6 +40,10 @@ path = "../tests/native_decode.rs"
 name = "qwen35-module-inputs"
 path = "../tests/qwen35_modules.rs"
 
+[[example]]
+name = "qwen35-image"
+path = "../tests/qwen35_image.rs"
+
 [[test]]
 name = "flash_binding"
 path = "../tests/flash_binding.rs"
@@ -136,3 +140,7 @@ path = "../tests/qwen35_pointwise.rs"
 [[test]]
 name = "qwen35_tensor"
 path = "../tests/qwen35_tensor.rs"
+
+[[test]]
+name = "qwen35_image_metadata"
+path = "../tests/qwen35_image.rs"
