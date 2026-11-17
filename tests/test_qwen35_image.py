@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from models.qwen3_5.image import metadata,tensor_layout,publish,HEADER,VIEW,META_NAME
+from models.qwen3_5.image import metadata,tensor_layout,publish,summary,HEADER,VIEW,META_NAME
 from kernels.capture.image import native_image,native_descriptor
 
 
@@ -38,11 +38,12 @@ class HybridImage(unittest.TestCase):
             tensors=tensors,programs=[dict(role='metadata',entry='not_executable',offset=16384,bytes=len(blob))])
         manifest=dict(layout=layout,configuration=dict(config,vocab_size=16,num_hidden_layers=2,hidden_size=16,intermediate_size=32,num_attention_heads=2,num_key_value_heads=1),
             catalog=dict(key=4,name='host metadata'),serving=dict(context=8,batch=1,kv_tokens=16,prefill_rows=8),
-            numerical=dict(max_kv_splits=1),payload=dict(file='image.bin',bytes=20480),hybrid_metadata=dict(offset=meta_at,bytes=len(data)))
+            numerical=dict(max_kv_splits=1),payload=dict(file='image.bin',bytes=20480),hybrid_metadata=dict(offset=meta_at,bytes=len(data)),boundary='inert host records')
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);payload=root/'source.bin';raw=bytes(range(128));payload.write_bytes(raw)
             out=root/'model';m=publish(out,(manifest,payload,extents,[dict(offset=0,blob=blob)],data))
             image=(out/'image.bin').read_bytes();self.assertEqual(len(image),m['payload']['bytes']);self.assertEqual(image[4100:4164],raw[:64])
+            report=summary(m,out/'image.bin');self.assertEqual(report['image_bytes'],len(image));self.assertEqual(report['bytes'],len(data))
             self.assertEqual(image[12288:12352],raw[64:]);self.assertEqual(image[meta_at:meta_at+len(data)],data)
             self.assertEqual(image[16384:16384+len(blob)],blob);self.assertEqual(len(list(out.glob('image*.bin'))),1)
             with (out/'image.bin').open('rb') as stream:native_descriptor.read_published(m,stream)

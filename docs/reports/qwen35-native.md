@@ -524,3 +524,15 @@ root's `qwen3.8-27b-nvfp4` directory. Publication and host relocation checks
 will run detached. No complete architecture activation or native request is
 qualified yet; the model still needs its Step/state composition and the
 common activation ports before numerical and timing measurements.
+
+
+The sole 20,325,814,272-byte Image and its manifest are now on disk. The
+publisher frontend exits with a `TypeError` after publication because its
+completion summary supplied two `bytes` keywords: full Image and private
+metadata size. The Image has the expected v3 directory (195,755 bytes),
+2,186 model views, nine templates and 34 program records. Its data copy and
+manifest publication completed; module relocation did not run in that job.
+The original failure receipt remains unchanged. The summary now uses
+`image_bytes` alongside the metadata's `bytes`. The existing two publisher
+CPU cases pass in 0.001 s with both fields checked. The completed Image is
+retained and will be checked directly, without copying its tensor bank again.

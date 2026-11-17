@@ -195,6 +195,11 @@ def publish(output,prepared):
     return manifest
 
 
+def summary(manifest,path):
+    return dict(image=str(path),image_bytes=manifest['payload']['bytes'],
+        **manifest['hybrid_metadata'],boundary=manifest['boundary'])
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--tensors',type=Path,required=True);p.add_argument('--inventory',type=Path,required=True)
     p.add_argument('--modules',type=Path,required=True);p.add_argument('--checkpoint',type=Path,required=True);p.add_argument('--catalog',type=Path,required=True)
@@ -211,7 +216,7 @@ def main():
             (preview/'header.bin').write_bytes(header);(preview/'directory.bin').write_bytes(directory);(preview/'schema.bin').write_bytes(prepared[4])
             print(json.dumps(dict(image_bytes=publication['image_bytes'],preview=str(preview),**manifest['hybrid_metadata'],boundary=manifest['boundary'])))
         else:
-            manifest=publish(a.output,prepared);print(json.dumps(dict(image=str(a.output/'image.bin'),bytes=manifest['payload']['bytes'],**manifest['hybrid_metadata'],boundary=manifest['boundary'])))
+            manifest=publish(a.output,prepared);print(json.dumps(summary(manifest,a.output/'image.bin')))
 
 
 if __name__=='__main__':main()
