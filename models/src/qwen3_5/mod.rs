@@ -35,3 +35,4 @@ pub mod activation;
 pub mod checkpoint;
 pub mod prefill;
 pub mod prefill_qkv;
+pub mod nvjet;

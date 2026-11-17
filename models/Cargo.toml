@@ -180,3 +180,7 @@ path = "../tests/qwen35_prefill.rs"
 [[test]]
 name = "qwen35_prefill_qkv"
 path = "../tests/qwen35_prefill_qkv.rs"
+
+[[test]]
+name = "qwen35_nvjet"
+path = "../tests/qwen35_nvjet.rs"

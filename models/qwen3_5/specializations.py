@@ -25,7 +25,7 @@ OPS=('Convolution','Recurrence','GatedNorm','Fp8Quant','Fp8Gemv','Fp4Gemm','Fp4Q
      'PagedAttention','AttentionMerge','Fp8Gemm','KvStore','GateVector','GateMatrix','GateReduction',
      'QkRopeGate','SigmoidGate','RmsNorm','ResidualNorm','KvDivide','KvFloat8','LogitsFloat32','SiluMul',
      'Embedding','ArgMax','ReferenceCacheTrack','PrefillConvolution','PrefillGating','PrefillL2','PrefillCumsum',
-     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv')
+     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet')
 def bits(value):return struct.unpack('<I',struct.pack('<f',value))[0]
 def u32(p,at):return struct.unpack_from('<I',p,at)[0]
 
@@ -56,6 +56,7 @@ def facts(node,logical,tensors):
     if 'PersistentVariableLengthMergeStatesKernel' in name:
         t=arguments(signature(name),'flashinfer::PersistentVariableLengthMergeStatesKernel');n=lambda i:int(t[i].removesuffix('u'))
         return 'AttentionMerge',[n(0),n(1),n(2),n(3)]
+    if name.startswith('nvjet_sm120_qqtst_'):return 'Fp8Nvjet',[] # Exact shape templates retain TMA descriptors.
     if name.startswith('sm89_xmma_gemm_e4m3'):return 'Fp8Gemm',[] # Shape templates own all descriptors.
     if 'store_kvcache_kernel' in name:
         t=arguments(signature(name),'sglang::store_kvcache_kernel');return 'KvStore',[int(v.rstrip('lu')) for v in t[:3]]+[int(t[3]=='true'),8 if t[4]=='long' else 4]

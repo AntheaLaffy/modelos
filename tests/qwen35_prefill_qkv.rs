@@ -53,6 +53,12 @@ fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
     for row in include_str!("fixtures/qwen35-prefill-nvjet-modules.txt").lines() {
         let(path,name)=row.split_once('\t').unwrap();let raw=std::fs::read(path).unwrap();let cubin=Cubin::parse(&raw).unwrap();
         let original=entry::requirements(cubin,name).unwrap();assert_eq!((original.registers,original.parameter_base,original.parameter_bytes),(255,896,640));
+        let mut bank=vec![0;original.constant0_bytes];let windows=entry::DriverWindows{shared:0x700000000,local:0x800000000};
+        let prepared=entry::template(cubin,name,0x400000000,0x500000000,&mut bank,&windows).unwrap();
+        assert_eq!(&bank[0x110..0x118],&0x500000000u64.to_le_bytes());
+        let args=vec![0;640];let rebound=entry::rebind(&prepared,0x600000000,&mut bank,&args,&windows).unwrap();
+        assert_eq!(&bank[0x110..0x118],&rebound.constants[0].address.to_le_bytes());
+        assert_eq!(&bank[0x348..0x350],&(0x600000000u64+896).to_le_bytes());
         let headers=u64::from_le_bytes(raw[40..48].try_into().unwrap()) as usize;let count=u16::from_le_bytes(raw[60..62].try_into().unwrap()) as usize;
         let global=headers+cubin.find(".nv.info").unwrap().index*64;assert_eq!(word(&raw,global+40),0);
         let table=(0..count).find(|i|word(&raw,headers+i*64+4)==2).unwrap();

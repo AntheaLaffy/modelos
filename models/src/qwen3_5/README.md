@@ -280,3 +280,11 @@ dense outputs feed the original Q/K L2 entries and dense V input of the chunk
 recipe. The source observer follows both actual L2 pointer flows and exact
 module-loaded identities at 128/2,048 rows. Original-library sample comparisons
 and native host ABI comparisons remain distinct from native GPU validation.
+
+`nvjet::Template` binds the exact original large-row FP8 TMA shapes. The source
+observer decodes explicit quantizer/model/output roles and original SASS, then
+removes captured addresses, unused workspace and suffix padding. Each template
+retains the original two hardware descriptors and lane layout tables. The
+common entry binder publishes each invocation's CB0 base at 0x110 for original
+grid-constant TMA readers. This is host ABI/encoding work; the templates are not
+yet published as Image programs or used by the serving recipe.

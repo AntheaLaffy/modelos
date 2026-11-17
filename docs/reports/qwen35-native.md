@@ -999,9 +999,45 @@ GPU guest. Every source capture and refusal log is retained.
 The common CUBIN reader now accepts an absent global symbol-table link when
 the module contains exactly one SHT_SYMTAB. Explicit links retain their scope;
 an absent link with multiple tables remains ambiguous. The regression uses
-both retained original nvjet modules, compares absent and explicit links, and
+the two replayed nvjet variants plus one warmup-only variant, compares absent and explicit links, and
 checks wrong-link/duplicate-table refusals. It passes, and all ten distinct
 large-row linear entries now pass common Entry template preparation with zero
 ABI differences. These modules report 255 registers and 640 parameter bytes.
 This is host parsing/resource evidence; nvjet argument binding, uploads and
 native execution remain pending.
+
+Five replayed nvjet projections now have exact shape templates. The source
+observer joins their quantizer outputs, inline 64-byte TMA descriptors, original
+weights, both per-tensor scales and BF16 outputs. Eight explicit pointer sites
+are rebound from five admitted tensor views. Two CPU cases pass (0.00 s timer
+resolution after 0.22 s compilation): 3,200 parameter bytes match the original
+semantic frame, with unused workspace/padding zeroed; a relocated layout replaces
+every address. The first fixture compile called unwrap on a conversion whose
+error type lacks Debug; using the existing optional-conversion idiom fixes that
+fixture. Its log remains. No kernel arithmetic runs in these tests.
+
+Original SASS loads the workspace word into UR6, then overwrites UR6 from the
+K-loop index before any consumer. It does not require a separate workspace
+allocation for these variants. Two indirect constant reads use `lane * 4`
+through IMAD.SHL's multiplier, selecting two 32-word layout tables at parameter
+offsets 256 and 384. The prototype retains those semantic tables and hardware
+descriptors, without captured CUDA addresses or unrelated suffix padding.
+Exact shapes remain 128/2,048 rows; templates are not interpolated.
+
+The same SASS loads a driver pointer at C0[0x110], adds 0x400 and 0x440, and
+issues UTMALDG against the two inline descriptors. Their offsets are the
+896-byte argument base plus 128/192 bytes. The common entry binder now supplies
+its own global CB0 address at 0x110 for template creation and each rebind. This
+requirement is inferred from original instructions and payload placement; the
+original driver's header value was not directly captured. The scoped metadata
+case verifies a changed CB0 base and argument span after relocation. All ten
+source linear entries still pass common preparation; the freestanding check
+passes in 3.16 s. Physical nvjet execution remains unqualified.
+
+A further common Sequence case has compiled in 0.19 s. It will load the original
+modules, encode all five argument banks and dependent QMDs, and inspect every
+fresh CB0 self-pointer and inline descriptor. Its upload/data/MMU visibility
+will remain emulated, with no GPU submission or completion claim. The sole
+published Image and serving recipe still contain the previous decode path;
+parallel prompt integration, Image additions and native numerical/performance
+measurements remain pending.

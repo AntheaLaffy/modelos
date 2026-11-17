@@ -108,6 +108,10 @@ fn driver_bank(
     if parameter_end >= 1 << 57 {
         return Err(Error::Bounds);
     }
+    // SM120 grid-constant TMA readers take the global CB0 address here.
+    // Original nvjet loads this pointer then adds its inline descriptor's
+    // absolute constant-bank offset (0x400/0x440). Rebinding moves both.
+    bank[0x110..0x118].copy_from_slice(&constant_va.to_le_bytes());
     bank[0x348..0x350].copy_from_slice(&parameter_begin.to_le_bytes());
     bank[0x350..0x358].copy_from_slice(&parameter_end.to_le_bytes());
     bank[0x358..0x360].fill(0); // witnessed flat global-memory descriptor
