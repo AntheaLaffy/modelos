@@ -96,6 +96,22 @@ Steps:
     - Done at 01:48 UTC (`cbbe20a4`): `launch::captured` and `Sequence::captured` replay one captured QMD through the one recorder. They keep its code, constants and geometry and give it the Program's chain and release; a unit test covers it, and the os lib passes (408).
     - **Checked at 01:48 UTC:** every captured QMD is version 5, and ranks are the QMD order (template 4: 0 to 22). Some QMDs have a zero grid (words 39 to 41): 2 in each `draft-prompt` template, 3 in `window-slots` and the rows 6 and 8 windows, 15 in the rows 1 window and in every `draft` template. Template 4's QMD 0 is one of them; its program address is set only in words 59 and 60 (0x7eeb9e104400, inside the program banks). These grids are the templates' patch points, which the counters, fences and waits fill at run time. That semantics is decoded next, before a template is posted.
     5. then template 4 (`draft-prompt`, rows 1, 23 QMDs, no waits) prepared on `FlashSlot`'s device and posted as the first Flash Op.
+- **First Flash Op, 01:54 to 02:50 UTC on 11-17 (each step committed and checked on the GPU):**
+  - `2be14f06` `compile_template`; `114070f2` `FlashSlot` compiles the window template for a round's rows and prepares it on its device; `da7a046b` the graph-image boot sends one Flash request (binary `/generate` body, 3 prompt tokens, 1 output token).
+  - r12: the request was refused before `prepare`, because Flash's `normalize` read `position` as a Work's last token. Qwen reads it as the first. Fixed in `2cef74a1`.
+  - r13: the first Flash Program was prepared and posted (`ROLE_FLASH_ROUND prepared template=1 rows=3 kernels=0x81a`) and never fenced. The fixes below came one per boot:
+    - `fbf3d9e0`: the 144 window waits all have the original wait kernel as consumer (one block, spinning on a tensor bank 232 flag that the CPU Expert walk advances). They are left out until the walks run in the same Step.
+    - `64c3a8a9`: every captured constant bank 0 holds the captured driver windows (local 0x7eff41000000, shared 0x7f0000000000), so a graph model names them (`Model::driver_windows`) and Resources reserves them in place.
+    - `68371a18`: every captured QMD asks for 1,824 bytes a thread of local memory (`SHADER_LOCAL_MEMORY_HIGH_SIZE` 0x72, from NVIDIA's `clcec0qmd.h`). The pool was sized from entry metadata (96 bytes). `Model::local_bytes_per_thread`; Flash's pool is now 3.56 GiB.
+    - `0eb2eddf`: captured QMDs carry a dependence counter (2 on a join) and REQUIRE_SCHEDULING_PCAS. Words 0 to 8 are now the OS encoder's.
+    - `d07eb911`: each replayed launch reports its ordinal through release1, and a stuck round names the last that finished.
+  - r18 (02:43 UTC): 171 of the 1,930 launches complete. Launch 172 never does. It is `strata::kernels::block_topk_cluster_kernel` (qsa_select.cu; grid 1x6x1, block 1024), right after `block_scores_multi_kernel`. The 171 before it are the first layers, from `gdn_conv_kernel` on, which shows the replay itself runs on the GPU.
+  - Not done: the round writes none of its inputs. The Live ports (`tok`, `pos`, `step`, `seq`, `plan`, flags) still hold the Image's initial bytes, and no Expert walk runs: the window's `doorbell_publish_res_kernel` publishes routing to the `x`, `ids` and `seq` host ports for the CPU walk. A top-k selection over scores from unset inputs can fail to converge, which fits the stall; this is not yet verified.
+  - Next, in order:
+    1. Decode the host side of the Live ports from the capture tools (`kernels/capture/image/initializers.py` `live_roles`, `kernels/capture/offload/live_bindings.py`, `prefill_state.py`): what a round writes before its Program, and what it reads after.
+    2. Give `FlashSlot` the CPU view of the RAM banks and write a round's inputs into the ports before the post.
+    3. Run the Expert walks as CPU Ops in the same Step, releasing the wait flags, and put the wait kernels back.
+    4. Read the `out` cells from the bank they live in, not the Resources readback Object at another VA.
 - **M5.** `GraphBody` folds into `Body`, so the one body reads any declared part.
 - **M6.** The native Image builder emits banks. Then `graph_body.rs`, `graph_loads.rs`, the `flash_body` stage and the second `ImageFormat` kind go. After that `ImageFormat` keeps one kind, and `graph_body.rs`, `graph_loads.rs` and the `flash_body` stage go.
 
