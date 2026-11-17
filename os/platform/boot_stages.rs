@@ -1282,6 +1282,11 @@ impl Owner {
                             puts(c" push_words=");
                             envelope::role_hex(a.layout().push_words as u64);
                             puts(c"; context_and_model_execution_pending\n");
+                            if self.flash_residency_done {
+                                puts(c"ROLE_FLASH_ACCEPTANCE bound instance=");
+                                envelope::role_hex(a.instance());
+                                puts(c"; flash_execution_pending\n");
+                            }
                             puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
                             envelope::role_hex(a.instance());
                             puts(c" image=");envelope::role_hex(a.image_key());
