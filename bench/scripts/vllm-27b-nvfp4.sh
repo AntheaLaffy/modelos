@@ -15,11 +15,13 @@ export VLLM_SERVER_DEV_MODE=1 VLLM_NO_USAGE_STATS=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1
 mkdir -p "$VLLM_CACHE_ROOT" "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" "$TORCH_EXTENSIONS_DIR" "$FLASHINFER_WORKSPACE_BASE"
-# Keep the established 8B floor's context, admission, token budget and memory
-# fraction. Graph capture stops at the scene's largest batch16. Text-only
+# Keep the established 8B floor's context, token budget and memory
+# fraction. max-num-seqs120 follows the original r2 refusal: only120 Mamba
+# cache blocks are available; the largest measured batch remains16.
+# Graph capture stops at the scene's largest batch16. Text-only
 # prompts need no speculative multimodal encoder profiling/cache.
 exec /workspaces/venvs/perf-vllm/bin/python -m vllm.entrypoints.openai.api_server \
   --model /local-nvme/models/qwen3.8-27b-nvfp4 --served-model-name perf \
   --host 0.0.0.0 --port 8000 --dtype bfloat16 --max-model-len 8192 \
-  --max-num-seqs 128 --gpu-memory-utilization 0.85 --max-num-batched-tokens 8192 \
+  --max-num-seqs 120 --gpu-memory-utilization 0.85 --max-num-batched-tokens 8192 \
   --max-cudagraph-capture-size 16 --limit-mm-per-prompt '{"image":0,"video":0}'

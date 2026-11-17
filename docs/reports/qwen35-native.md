@@ -1281,3 +1281,24 @@ Its three shapes, repeats, request settings, engine flags and caches remain
 the same. The public dry run passes. A single new detached attempt will reuse
 completed original-library compilation and allow the remaining startup work
 to finish before deciding whether this baseline can execute.
+
+The second attempt completes original-library profiling but is refused by
+vLLM's own cache-capacity check (`bench-qwen38-27b-nvfp4-vllm-r2`, status 1).
+Initial profiling/warmup takes 709.86 s. Graph memory profiling finishes in
+48 s and reports 0.17 GiB; available KV cache memory is 5.75 GiB, with 81,920
+token capacity and reported full-context concurrency of 10.00 at 8,192 tokens.
+The subsequent initialization raises ValueError because max_num_seqs 128
+exceeds the 120 available Mamba cache blocks. The outer adapter reports HTTP
+readiness failure after the engine exits. No HTTP request completes and no
+TTFT/TPOT value is produced. Peak process-tree RSS is 36,007,432,192 bytes;
+the watchdog budget remains 36,507,222,016 bytes without kernel enforcement.
+
+The installed original guard at compilation.py:1510 reproduces that named
+refusal on the host with metadata alone: 128 requests/120 blocks refuses,
+120 requests/120 blocks does not. No Torch import or CUDA context is used
+for this reproduction. Following the error's explicit suggestion, the launch
+admission bound is now 120. The three measured shapes, largest batch sixteen,
+five repeats, 0.85 memory fraction, context, graph cap and original quantized
+implementation remain unchanged. The public dry run passes; one cached
+confirmation will test initialization and the original requests with this
+supported admission bound. Raw attempts and both failed results remain.

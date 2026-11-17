@@ -37,7 +37,7 @@
  "oracle_provenance": {
   "engine": "vllm",
   "diagnostic": true,
-  "boundary": "Same RadixArk Qwen3.8-27B NVFP4 checkpoint, stock vLLM 0.32.0 on SM120; the existing three floor shapes/five repeats. Same context8192/max-seqs128/memory0.85/batched-tokens8192 as 8B; graphs through batch16, multimodal input limits0 for text traffic. Feasibility and all actual scheduler/kernel settings retained in original logs."
+  "boundary": "Same RadixArk Qwen3.8-27B NVFP4 checkpoint, stock vLLM 0.32.0 on SM120; the existing three floor shapes/five repeats. Context8192/memory0.85/batched-tokens8192/graphs16, text-only multimodal limits0. max-num-seqs120 follows original r2 error with120 available Mamba cache blocks; measured largest batch stays16. Actual scheduler/kernel settings retained in original logs."
  },
  "artifacts": [
   {
