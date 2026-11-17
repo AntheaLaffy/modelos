@@ -131,7 +131,7 @@ Steps:
     2. `compile_template` lowers each wait to `wait_external` on the wait's flag and value (tensor bank 232, mapped in place) instead of leaving the wait kernel out. `FlashSlot::prepare` emits one CPU node per wait, concurrent with the GPU node: producer `seq` at the layer's count, release the wait's flag. Its first kernel is the zero walk, which computes nothing.
     3. The walk computes the missing Experts (`flash::cpu_layer`, `ProductionKernels` with the RAM-tier Expert weights registered) into `ymiss`. The PLE rows are gathered from the 28.8 GB PLE object into `ple`.
     4. Compare the first token against Strata for the same prompt (`eval/strata/oracle.py` through a GPU job).
-  - **The window's host protocol, read from Strata at 03:20 UTC** (`src/core/verify.cpp`, `src/core/expert_source.cpp`):
+  - **The window's host protocol, read from Strata at 03:17 UTC** (`src/core/verify.cpp`, `src/core/expert_source.cpp`):
     - For each step k (one per MoE layer here: 48 steps, so 144 waits = 48 x flag, flagA, flagB), the host does the following:
       1. It waits until `seq` reaches k + 1 (the doorbell kernel published that layer's routing into `x`, `ids` and `w`).
       2. The Expert pool writes the layer's plan and raises flagA:
