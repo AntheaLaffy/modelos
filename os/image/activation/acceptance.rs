@@ -141,12 +141,16 @@ impl Acceptance {
         self.slots = cpu.add(slots).cast();
         self.refs = cpu.add(refs).cast();
         self.flights = cpu.add(flights).cast();
-        resources.model().initialize_arguments(
-            resources.registry()?,
-            core::slice::from_raw_parts_mut(cpu.add(arguments), self.execution.frame().size()),
-            resources.kv_range()?,
-            resources.kv_stride(),
-        )?;
+        // A zero-sized frame is a model with no argument block of its own
+        // (Flash: its views are the Live port's arrays), so nothing to fill.
+        if self.execution.frame().size() != 0 {
+            resources.model().initialize_arguments(
+                resources.registry()?,
+                core::slice::from_raw_parts_mut(cpu.add(arguments), self.execution.frame().size()),
+                resources.kv_range()?,
+                resources.kv_stride(),
+            )?;
+        }
         for i in 0..MAPS {
             self.slots.add(i).write(Allocation::new());
         }

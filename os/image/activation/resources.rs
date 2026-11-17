@@ -350,31 +350,38 @@ impl<'c> Resources<'c> {
             .checked_add(ZERO_BYTES as usize - 1)
             .map(|n| n & !(ZERO_BYTES as usize - 1))
             .ok_or(Error::Capacity)?;
-        self.input_arena = Some(
-            RamBuffer::allocate(4, input_backing as u64, ZERO_BYTES)
-                .map_err(|_| Error::Capacity)?,
-        );
+        // A model that declares no native inputs or metadata (Flash: its
+        // argument views are its Live port's own arrays) gets no backing,
+        // mapping or initialization for them; only declared parts exist.
+        if input_backing != 0 {
+            self.input_arena = Some(
+                RamBuffer::allocate(4, input_backing as u64, ZERO_BYTES)
+                    .map_err(|_| Error::Capacity)?,
+            );
+        }
         let native_backing = self
             .native_bytes
             .checked_add(ZERO_BYTES - 1)
             .map(|n| n & !(ZERO_BYTES - 1))
             .ok_or(Error::Capacity)?;
-        self.native_arena =
-            Some(RamBuffer::allocate(4, native_backing, ZERO_BYTES).map_err(|_| Error::Capacity)?);
+        if native_backing != 0 {
+            self.native_arena =
+                Some(RamBuffer::allocate(4, native_backing, ZERO_BYTES).map_err(|_| Error::Capacity)?);
+        }
         self.readback_arena = Some(
             RamBuffer::allocate(4, page(u64::from(self.model.facts().batch) * 8)?, 4096)
                 .map_err(|_| Error::Capacity)?,
         );
-        ptr::write_bytes(
-            self.input_arena.as_ref().unwrap().pointer(),
-            0,
-            self.input_bytes,
-        );
-        ptr::write_bytes(
-            self.native_arena.as_ref().unwrap().pointer(),
-            0,
-            self.native_bytes as usize,
-        );
+        if let Some(arena) = self.input_arena.as_ref() {
+            ptr::write_bytes(arena.pointer(), 0, self.input_bytes);
+        }
+        if let Some(arena) = self.native_arena.as_ref() {
+            ptr::write_bytes(
+                arena.pointer(),
+                0,
+                self.native_bytes as usize,
+            );
+        }
         for i in 0..self.model.facts().batch as usize {
             self.readback_arena
                 .as_ref()
@@ -396,6 +403,9 @@ impl<'c> Resources<'c> {
         };
         self.pool.write(Some(pool));
         for i in 0..MAPS {
+            if self.absent(i) {
+                continue;
+            }
             let (id, bytes, align) = if i == 4 {
                 (
                     (&*self.pool).as_ref().unwrap().object(),
@@ -445,6 +455,11 @@ impl<'c> Resources<'c> {
     }
     fn own(&self) -> usize {
         self.upstream.len() + 2
+    }
+    /// A slot the model declared no bytes for: the input arena (5), the
+    /// native arena (6) and the native metadata destination (8).
+    fn absent(&self, i: usize) -> bool {
+        (i == 5 && self.input_bytes == 0) || ((i == 6 || i == 8) && self.native_bytes == 0)
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
         (*self.slots.add(i))
@@ -508,6 +523,10 @@ impl<'c> Resources<'c> {
     }
     unsafe fn advance(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if self.mapped < MAPS {
+            if self.absent(self.mapped) {
+                self.mapped += 1;
+                return Ok(false);
+            }
             let slot = &mut *self.slots.add(self.mapped);
             if let Some(p) = slot.pending.take() {
                 match p.finish(space) {
@@ -565,7 +584,7 @@ impl<'c> Resources<'c> {
         })?;
         self.source.write(Some(source));
         let broker: &'static mut Source = (&mut *self.source).as_mut().unwrap();
-        let arena = self.input_arena.as_ref().unwrap();
+        if let Some(arena) = self.input_arena.as_ref() {
         self.model.initialize_inputs(
             MappedRange::new(self.mapping(5)?, 0, self.input_bytes as u64)
                 .map_err(|_| Error::Invalid)?,
@@ -575,7 +594,8 @@ impl<'c> Resources<'c> {
             ),
             broker,
         )?;
-        let native = self.native_arena.as_ref().unwrap();
+        }
+        if let Some(native) = self.native_arena.as_ref() {
         self.model.initialize_metadata(
             MappedRange::new(self.mapping(6)?, 0, self.native_bytes).map_err(|_| Error::Invalid)?,
             core::slice::from_raw_parts(
@@ -585,6 +605,7 @@ impl<'c> Resources<'c> {
             MappedRange::new(self.mapping(8)?, 0, self.native_bytes).map_err(|_| Error::Invalid)?,
             self.mapping(4)?,
         )?;
+        }
         let readback = self.readback_arena.as_ref().unwrap();
         self.model.initialize_output(
             MappedRange::new(self.mapping(7)?, 0, u64::from(self.model.facts().batch) * 8)
@@ -606,7 +627,10 @@ impl<'c> Resources<'c> {
             self.refs.add(self.upstream.len() + i).write(*m);
         }
         for i in 0..MAPS {
-            self.refs.add(own + i).write(self.mapping(i)?);
+            // Positions are fixed (`maps[own]` is the templates); an absent
+            // slot repeats the templates mapping, which is retained anyway.
+            let m = if self.absent(i) { self.mapping(0)? } else { self.mapping(i)? };
+            self.refs.add(own + i).write(m);
         }
         let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(self.refs, own + MAPS);
         let windows = self.windows()?;
