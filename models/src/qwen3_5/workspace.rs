@@ -11,6 +11,9 @@ pub enum Buffer {
     AttentionPartial,AttentionLse,Logits,LogitsFloat,SamplePartial,Semaphores,Tokens,Zeros,
 }
 const COUNT:usize=Buffer::Zeros as usize+1;
+/// Original available matrix shapes. Padded rows own no Request/state slot;
+/// metadata supplies the source kernels' negative GDN index and KV sink0.
+pub fn padded_rows(live:u32)->Result<u32> {match live {1=>Ok(1),2..=16=>Ok(16),_=>Err(Error::Bounds)}}
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 struct Span {offset:u64,bytes:u64}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

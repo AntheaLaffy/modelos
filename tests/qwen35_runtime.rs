@@ -32,7 +32,7 @@ fn drive(rows:u32,cancel:bool) {
     let registry=Registry{entries:&entries,functions:&functions};model.validate_registry(registry).unwrap();
     let execution=model.execution_layout(registry).unwrap();let state=model.state_layout_for_tokens(256).unwrap();
     let ceiling=model.state_layout_for_tokens(u32::MAX).unwrap();assert_eq!(ceiling.kv_tokens,facts.kv_slots-1);
-    assert_eq!(ceiling.kv_bytes,7219937280);assert!(model.state_layout_for_tokens(0).is_err());
+    assert_eq!(ceiling.kv_bytes,7219937280);assert_eq!(model.state_layout().unwrap().kv_tokens,ceiling.kv_tokens);assert!(model.state_layout_for_tokens(0).is_err());
     let mut pool=KvPool::<32>::allocate(&mut owner.memory,memory::Tier::Vram,state.kv_bytes,2<<20,state.kv_tokens,1).unwrap();let kv=owner.map_object(pool.object(),0x2000000000);
     let metadata_source=owner.map_in(memory::Tier::Ram,0x3000000000,state.metadata_bytes);let metadata_dest=owner.map(0x3100000000,state.metadata_bytes);
     let cells:Vec<_>=(0..state.metadata_bytes).map(|_|UnsafeCell::new(0xa5u8)).collect();
@@ -100,4 +100,9 @@ fn native_runtime_commits_known_inputs_through_the_same_owner() {
 #[ignore="set MODELOS_QWEN35_IMAGE; actual Memory pins, EMULATED in-place GDN/tail"]
 fn native_runtime_retains_failed_in_place_gdn_state_for_recovery() {
     std::thread::Builder::new().stack_size(16<<20).spawn(||drive(1,true)).unwrap().join().unwrap();
+}
+#[test]
+#[ignore="set MODELOS_QWEN35_IMAGE; live Work/pins only, original padded entries, EMULATED math"]
+fn partial_runtime_batches_keep_only_live_work_and_commit_records() {
+    std::thread::Builder::new().stack_size(16<<20).spawn(||{drive(2,false);drive(15,false)}).unwrap().join().unwrap();
 }

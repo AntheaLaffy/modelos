@@ -36,7 +36,7 @@ impl<'a> Rounds<'a> {
         // Direct attention is valid at every admitted context. The original
         // split/parallel-prefill policies can replace this data plan later.
         let prepared=self.metadata.prepare(common,None)?;
-        let scratch=Scratch::bind(self.model,work.len() as u32,self.workspace)?.with_auxiliary(prepared.bound.zeros,output)?;
+        let scratch=Scratch::bind(self.model,prepared.bound.inputs.summary.rows,self.workspace)?.with_auxiliary(prepared.bound.zeros,output)?;
         let upload=prepared.publication.map(|_|InputUpload{source:self.metadata.source(),destination:self.metadata.destination(),bytes:prepared.bytes as u32});
         Ok(Prepared{wave:Wave{model:self.model,layers:self.layers,scratch,state_layout:self.layout,state:self.state,inputs:prepared.bound.inputs,device:self.device,initialize_slots:prepared.bound.initial_slots},upload})
     }

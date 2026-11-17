@@ -62,7 +62,9 @@ impl<'a> Context<'a> {
 impl<'a> port::Model<'a> for Context<'a> {
     fn facts(&self)->Header {self.facts}
     fn validate_registry(&self,r:Registry<'_>)->modelos_core::gpu::Result<()> {self.live().map_err(|_|modelos_core::gpu::Error::Invalid)?.validate_registry(r)}
-    fn state_layout(&self)->Result<port::StateLayout> {self.state_layout_for_tokens(self.facts.sequence)}
+    // This Image declares KV for every admitted B16 context. Request it once
+    // through the one owner; no cache-policy cap on the number of live rows.
+    fn state_layout(&self)->Result<port::StateLayout> {self.state_layout_for_tokens(self.facts.kv_slots.saturating_sub(1))}
     fn state_layout_for_tokens(&self,tokens:u32)->Result<port::StateLayout> {
         let m=self.live()?;let f=m.facts();let tokens=tokens.min(f.kv_slots.saturating_sub(1));let s=state::Layout::for_tokens(m.schema(),tokens).map_err(invalid)?;
         Ok(port::StateLayout{kv_tokens:s.kv_tokens(),kv_stride:s.kv_plane_bytes(),kv_bytes:s.bytes(),input_bytes:InputsLayout::new(f.sequence,f.batch as usize)?.bytes,

@@ -67,7 +67,7 @@ template binder handles those row geometries; no serving process is added.
 ABIs. Quantized bytes cover actual rows, scale bytes include the source's
 128x4/8x4 padding, and the fused input retains both activation halves. Its
 per-expert mask and scale are named owner-retained data. A dense mask stores
-the live row count; the kernel, rather than this serializer, performs gating
+the physical row count; the kernel, rather than this serializer, performs gating
 and quantization. Launch geometry comes from source shape/device selection.
 
 `python3 -m models.qwen3_5.quantization INVENTORY --fp4-bindings FP4_JSON
@@ -214,8 +214,8 @@ selects that recipe and uses the same Inputs, Readback, Memory assignments,
 Compiled, Submission, Step and Commit. Initial prompt continuation consumes
 one known token per live row and omits head/sampling. Direct attention uses
 the original paged entry without split merging. The currently available
-physical matrix shapes remain one and sixteen rows. General partial batches
-and parallel prefill still need original-entry support and padding proofs.
+physical matrix shapes remain one and sixteen rows. Partial live batches use
+the padding contract below; parallel prefill still needs original-entry support.
 
 GDN state mutates in place. A cancelled/failed accepted Step retains its
 current Program, writer and pins for recovery, and blocks old-Version exposure;
@@ -224,3 +224,23 @@ no hybrid codec until the full state projection has its own serializer. CPU
 owner tests exercise prompt/decode Commit and warm cancellation with real
 Memory/MMU metadata and emulated aliases, activation, math and final releases.
 No CPU check grants actual GPU initialization, numerical or timing evidence.
+
+For two through fifteen live rows, metadata stages sixteen physical rows.
+Padded rows use token/position/store index0, GDN index-1 and an attention
+sequence reading immutable KV page0. They own no reservation, Version or GDN
+row lease. Only live Work reaches the common Step and batch Commit; only its
+output cells are read back. Extra index capacity includes repeated sink-page
+entries even when every real KV token is reserved. All physical quantizer
+rows are initialized through the dense-expert mask, preserving independent
+matrix/norm/gate/scale rows without stale scratch.
+
+This follows the installed original convolution's `valid_slot` masks in
+`sglang/kernels/ops/attention/triton_gdn_fused_proj.py`, the packed GDN
+recurrence's negative-index zero/return in `attention/fla/fused_recurrent.py`,
+and StoreKV's `reserved_skip_index` in `kernels/jit/csrc/elementwise/kvcache.cuh`.
+The actual captured recurrence PTX branches before state loads, and captured
+convolution arguments select PAD_SLOT_ID=-1/NUM_STATE_SLOTS=19. Original
+FlashInfer `quantize_with_block_size` and `cvt_fp16_to_fp4_expert` index scales
+within each row in `nv_internal/tensorrt_llm/kernels/quantization.cuh`.
+The default activation requests all KV tokens declared by the Image for B16;
+it uses the same one Memory owner and fixed GDN prefix.

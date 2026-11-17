@@ -46,7 +46,7 @@ impl<'image> Model<'image> {
     }
     #[allow(clippy::too_many_arguments)]
     fn compile_mode<'a>(&'a self,wave:&Wave<'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>> {
-        if !core::ptr::eq(self,wave.model) || key.program!=self.facts().key || batch.len()!=wave.scratch.rows() as usize || batch.is_empty()
+        if !core::ptr::eq(self,wave.model) || key.program!=self.facts().key || super::workspace::padded_rows(u32::try_from(batch.len()).map_err(|_|Error::Bounds)?)?!=wave.scratch.rows()
             || batch.iter().any(|w|w.count!=1 || w.handle.generation==0 || w.request==0 || w.position>=self.facts().sequence)
             || wave.initialize_slots.len()!=batch.iter().filter(|w|w.position==0).count()
             || batch.iter().filter(|w|w.position==0).any(|w|!wave.initialize_slots.contains(&w.handle.slot)) {return Err(Error::Invalid);}

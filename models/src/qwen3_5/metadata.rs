@@ -8,7 +8,7 @@ use super::{image::Schema,state,plan,forward};
 use core::{mem::MaybeUninit,slice};
 #[derive(Clone,Copy,Debug)]
 #[repr(usize)]
-enum Field {Positions,Gdn,Initial,Expert,QueryIndptr,KvIndptr,Indices,LastPage,Requests,QueryTiles,KvTiles,OutputIndptr,MergeIndptr,Valid,Chunk,Total,Zeros}
+enum Field {Ids,Store,Positions,Gdn,Initial,Expert,QueryIndptr,KvIndptr,Indices,LastPage,Requests,QueryTiles,KvTiles,OutputIndptr,MergeIndptr,Valid,Chunk,Total,Zeros}
 const FIELDS:usize=Field::Zeros as usize+1;
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 struct Span {offset:u64,bytes:u64}
@@ -22,8 +22,9 @@ impl Layout {
         if tokens>=i32::MAX as u32 || blocks>i32::MAX as u64 {return Err(Error::Bounds);}
         let mut result=Self{bytes:0,base:0,spans:[Span::default();FIELDS],rows:f.batch,tokens,context:f.sequence,vocab:f.vocab,heads:f.query_heads,kv_heads:f.kv_heads,splits:f.attention_maximum,state_bytes:state.bytes()};
         for (field,count,width) in [
+            (Field::Ids,f.batch as u64,8),(Field::Store,f.batch as u64,8),
             (Field::Positions,f.batch as u64*3,8),(Field::Gdn,f.batch as u64,4),(Field::Initial,f.batch as u64,4),(Field::Expert,1,4),
-            (Field::QueryIndptr,f.batch as u64+1,4),(Field::KvIndptr,f.batch as u64+1,4),(Field::Indices,tokens as u64,4),(Field::LastPage,f.batch as u64,4),
+            (Field::QueryIndptr,f.batch as u64+1,4),(Field::KvIndptr,f.batch as u64+1,4),(Field::Indices,tokens as u64+f.batch as u64-1,4),(Field::LastPage,f.batch as u64,4),
             (Field::Requests,blocks,4),(Field::QueryTiles,blocks,4),(Field::KvTiles,blocks,4),
             (Field::OutputIndptr,f.batch as u64+1,4),(Field::MergeIndptr,f.batch as u64+1,4),(Field::Valid,blocks,1),
             (Field::Chunk,1,4),(Field::Total,1,4),(Field::Zeros,4096,1),
@@ -47,15 +48,15 @@ pub struct Round<'a> {
     pub chunk:Option<u32>,
 }
 #[derive(Clone,Copy)]
-pub struct Written {base:common::Layout,pub summary:plan::Summary,pub initial_count:u32,pub bytes:u64}
+pub struct Written {pub summary:plan::Summary,pub initial_count:u32,pub bytes:u64}
 fn put(out:&mut[u8],span:Span,index:usize,value:u32) {let at=span.offset as usize+index*4;out[at..at+4].copy_from_slice(&value.to_le_bytes());}
 unsafe fn words<'a>(out:*mut u8,span:Span)->&'a mut[u32] {slice::from_raw_parts_mut(out.add(span.offset as usize).cast(),span.bytes as usize/4)}
 impl Round<'_> {
     /// Every validation that can refuse precedes writes. No allocation, GPU
     /// publication, reservation, writer claim or Version change occurs here.
     pub fn write(&self,l:&Layout,out:&mut[u8])->Result<Written> {
-        let b=&self.common;let rows=b.work.len();
-        if ![1,16].contains(&rows) || rows>l.rows as usize || b.work.len()!=b.assignments.len() || out.as_ptr() as usize%4!=0 || l.bytes>out.len() as u64
+        let b=&self.common;let live=b.work.len();let rows=super::workspace::padded_rows(u32::try_from(live).map_err(|_|Error::Bounds)?)? as usize;
+        if rows>l.rows as usize || b.work.len()!=b.assignments.len() || out.as_ptr() as usize%4!=0 || l.bytes>out.len() as u64
             || b.context!=l.context || b.vocabulary!=l.vocab || b.kv_slots!=l.tokens as u64+1 || self.chunk==Some(0)
             || self.pool.object_offset()!=0 || self.pool.bytes()<l.state_bytes {return Err(Error::Bounds);}
         let mut seqs:[MaybeUninit<plan::Sequence<'_>>;16]=[const{MaybeUninit::uninit()};16];
@@ -71,6 +72,10 @@ impl Round<'_> {
             seqs[i].write(plan::Sequence{queries:1,pages,last_page:1});
         }
         if indices>l.tokens as u64 {return Err(Error::Bounds);}
+        // Immutable reserved page0 is initialized by the same owner. StoreKV
+        // skips it; these rows have no Request, reservation or GDN state lease.
+        let sink_page=[0u32];
+        for seq in seqs.iter_mut().take(rows).skip(live) {seq.write(plan::Sequence{queries:1,pages:&sink_page,last_page:1});}
         // Existing common code checks every generation/Version/prompt/token,
         // cross-Request write alias and destination span before changing bytes.
         let base=b.write(&mut out[l.base as usize..])?;
@@ -83,15 +88,23 @@ impl Round<'_> {
             requests:words(ptr,span(Field::Requests)),query_tiles:words(ptr,span(Field::QueryTiles)),kv_tiles:words(ptr,span(Field::KvTiles)),output_indptr:words(ptr,span(Field::OutputIndptr)),merge_indptr:words(ptr,span(Field::MergeIndptr)),
             valid:slice::from_raw_parts_mut(ptr.add(span(Field::Valid).offset as usize),span(Field::Valid).bytes as usize),chunk_size:&mut*ptr.add(span(Field::Chunk).offset as usize).cast(),total_rows:&mut*ptr.add(span(Field::Total).offset as usize).cast(),
         })}?;
+        for field in [Field::Ids,Field::Store,Field::Positions] {let s=span(field);out[s.offset as usize..(s.offset+s.bytes) as usize].fill(0);}
+        // The original convolution masks state for -1; the original packed
+        // recurrence writes zero output then returns before its state loads.
+        for i in 0..rows {put(out,span(Field::Gdn),i,u32::MAX);}
         let mut initial_count=0;
         for (i,w) in b.work.iter().enumerate() {
+            for (field,offset) in [(Field::Ids,base.ids),(Field::Store,base.slots)] {
+                let source=l.base as usize+offset as usize+i*8;let value=u64::from_le_bytes(out[source..source+8].try_into().unwrap());
+                let at=span(field).offset as usize+i*8;out[at..at+8].copy_from_slice(&value.to_le_bytes());
+            }
             put(out,span(Field::Gdn),i,w.handle.slot);
             if w.position==0 {put(out,span(Field::Initial),initial_count as usize,w.handle.slot);initial_count+=1;}
             for axis in 0..3 {let at=span(Field::Positions).offset as usize+(axis*rows+i)*8;out[at..at+8].copy_from_slice(&(w.position as u64).to_le_bytes());}
         }
         put(out,span(Field::Expert),0,rows as u32);
         let zero=span(Field::Zeros);out[zero.offset as usize..(zero.offset+zero.bytes) as usize].fill(0);
-        Ok(Written{base,summary,initial_count,bytes:l.base+base.bytes})
+        Ok(Written{summary,initial_count,bytes:l.base+base.bytes})
     }
 }
 pub struct Bound<'a> {pub inputs:forward::Inputs<'a>,pub initial_slots:&'a[u32],pub zeros:MappedRange<'a>}
@@ -103,10 +116,8 @@ impl Written {
     /// No metadata writer/retirement may outlive the returned borrowed views.
     pub unsafe fn bind<'a>(&self,l:&Layout,cpu:&'a[u8],range:MappedRange<'a>)->Result<Bound<'a>> {
         if range.bytes()<l.bytes || (cpu.len() as u64)<self.bytes || self.initial_count>l.rows || cpu.as_ptr() as usize%4!=0 {return Err(Error::Bounds);}
-        let view=|f|l.view(range,f);let base=range.address()-range.mapping().virtual_address()+l.base;
-        let mapped=|at,bytes|MappedRange::new(range.mapping(),base+at,bytes);
-        let rows=self.summary.rows as u64;
-        let inputs=forward::Inputs{ids:mapped(self.base.ids,rows*8)?,positions:view(Field::Positions)?,gdn_indices:view(Field::Gdn)?,store_indices:mapped(self.base.slots,rows*8)?,expert_mask:view(Field::Expert)?,summary:self.summary,
+        let view=|f|l.view(range,f);
+        let inputs=forward::Inputs{ids:view(Field::Ids)?,positions:view(Field::Positions)?,gdn_indices:view(Field::Gdn)?,store_indices:view(Field::Store)?,expert_mask:view(Field::Expert)?,summary:self.summary,
             tables:forward::Tables{query_indptr:view(Field::QueryIndptr)?,kv_indptr:view(Field::KvIndptr)?,indices:view(Field::Indices)?,last_page:view(Field::LastPage)?,requests:view(Field::Requests)?,query_tiles:view(Field::QueryTiles)?,kv_tiles:view(Field::KvTiles)?,merge_indptr:view(Field::MergeIndptr)?,output_indptr:view(Field::OutputIndptr)?,valid:view(Field::Valid)?,chunk_size:view(Field::Chunk)?,total_rows:view(Field::Total)?}};
         let initial=l.spans[Field::Initial as usize];let initial_slots=slice::from_raw_parts(cpu.as_ptr().add(initial.offset as usize).cast(),self.initial_count as usize);
         Ok(Bound{inputs,initial_slots,zeros:view(Field::Zeros)?})

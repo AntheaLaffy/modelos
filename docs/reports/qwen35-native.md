@@ -833,3 +833,36 @@ parallel GDN prefill and the runtime checkpoint codec remain pending. The
 hybrid checkpoint layout currently reports no codec instead of reusing the
 append-only Qwen schema. Actual native GPU requests, numerical comparison
 and B1/B16 first-token/time-per-token measurements remain pending.
+
+Partial batches now retain only live Work/reservations while using the
+original sixteen-row matrix shape. Captured convolution arguments declare
+PAD_SLOT_ID=-1 and NUM_STATE_SLOTS=19. Its source masks invalid state loads
+and stores. The original packed recurrence's captured PTX branches on a
+negative state index before state loads; that branch writes zero output.
+The original StoreKV kernel reads each row then skips the configured
+reserved index, so padding can use immutable page 0 without a dummy writer.
+
+Private metadata gives padded rows token/position/store index zero, GDN index
+-1 and a one-query page-0 attention sequence. Matrix, norm, gate and quantizer
+rows are independent. The dense-expert mask covers all sixteen physical rows,
+so the original fused quantizer initializes their inputs/scales before GEMM.
+Only live coherent output cells are validated/read back, and the same Step
+and Commit retain only live Work. No extra GDN row or Memory reservation is
+created. Metadata reserves room for repeated sink indices even when real KV
+capacity is fully reserved.
+
+One new CPU case uses two sparse live handles (slots 2 and 15) and a completely
+reserved four-token KV pool. It stages sixteen physical rows, fourteen negative
+GDN indices and fourteen page-0 references, with only two reservations and
+fresh-row initializers. The existing sixteen-request cold/warm case also
+passes: two cases in 0.36 s after 0.97 s compilation. The larger 256-token
+metadata capacity is now 26,512 bytes. Full partial-batch runtime checks at
+two and fifteen live rows have compiled in 0.29 s and will run detached;
+their result is not yet known. Data visibility and math remain emulated.
+
+Default activation state now requests the Image's complete declared B16 KV
+capacity through the same owner: 131,072 tokens and 7,219,937,280 bytes including
+the fixed GDN prefix. Owner-selected smaller-capacity queries still work.
+This avoids relying on growth of an initially single-context pool for the
+long B16 scene. No actual allocation, GPU initialization or inference result
+is established by the geometry query.
