@@ -14,6 +14,13 @@
 //! Not yet: the CPU share of missed Experts (their blobs stream from the weight
 //! source disk) and the PCIe share. A missed Expert contributes nothing this
 //! round; its `ymiss` rows stay as `stage_inputs` cleared them.
+//!
+//! Nor the VRAM Expert cache itself. The Image's residency table names 12,317
+//! resident Experts in a 30.5 GiB cache at `plan.cache_base` (the capturing
+//! 5090's, filled from the weight source disk by Strata at load) that no bank
+//! carries. Until the activation builds a cache that fits this GPU and rewrites
+//! the table to it, every Expert is planned as a miss (`cache: false`), so no
+//! group sends the GPU to the absent cache.
 use modelos_core::{engine::worker::CpuKernels, gpu::page_tables::Mapping, resources::Rows, Error, Result};
 use core::sync::atomic::{fence, AtomicU32, Ordering};
 
@@ -37,6 +44,8 @@ pub struct Walk {
     cap: u32,
     cache_base: u64,
     cache_blob: u64,
+    /// Whether the VRAM Expert cache the residency table names exists.
+    cache: bool,
 }
 
 impl Walk {
@@ -72,6 +81,7 @@ impl Walk {
             cap,
             cache_base: plan.cache_base,
             cache_blob: plan.cache_blob,
+            cache: false,
         })
     }
 }
@@ -100,7 +110,7 @@ impl CpuKernels for Walk {
             }
             let at = step as usize * self.experts as usize + expert as usize;
             let slot = unsafe { self.residency.add(at).read_volatile() };
-            if slot < 0 {
+            if slot < 0 || !self.cache {
                 continue; // a miss: the CPU share, not computed yet
             }
             unsafe {
