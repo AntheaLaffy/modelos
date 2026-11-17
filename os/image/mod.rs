@@ -662,10 +662,10 @@ mod directory;
 /// The sole retained runtime activation over original devices and Steps.
 #[cfg(feature="kernel")]
 pub mod activation;
-/// Pure source selection and logical staging composition for activation.
+/// Pure source selection and logical staging composition for activation: one
+/// checked load plan behind both Image formats.
 pub mod loading;
-mod graph_loads;
-pub use graph_loads::{bank_base, class_extent, program_base, GraphLoads, GraphBank, GraphLoad, GraphSource, BANK_ALIGN, BANK_GAP};
+pub use loading::{bank_base, class_extent, program_base, GraphLoads, GraphBank, GraphLoad, GraphSource, BANK_ALIGN, BANK_GAP};
 
 mod tensors;
 
