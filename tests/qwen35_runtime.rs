@@ -8,7 +8,10 @@ use std::cell::UnsafeCell;
 #[path="support/model_modules.rs"] mod model_modules;
 #[path="support/model_owner.rs"] mod model_owner;
 fn drive(rows:u32,cancel:bool) {drive_project(rows,cancel,false)}
-fn drive_project(rows:u32,cancel:bool,project:bool) {
+fn drive_project(rows:u32,cancel:bool,project:bool) {drive_case(rows,cancel,project,None)}
+fn drive_case(rows:u32,cancel:bool,project:bool,parallel:Option<(u32,u32)>) {
+    let (prompt_len,quantum)=parallel.unwrap_or((2,1));let warm_position=if parallel.is_some(){quantum}else{1};
+    let input_tokens:Vec<u32>=if parallel.is_some(){(0..prompt_len).map(|n|101+n).collect()}else{vec![101,201]};
     let path=std::env::var("MODELOS_QWEN35_IMAGE").expect("sole native Image");
     let (h,d,data)=support::current(&path);let directory=h.bind(&d).unwrap();let facts=directory.metadata();
     let mut owner=support::Owner::new();let weights=owner.map(0x100000000,h.weights().bytes);let rotary=owner.map(0x1000000000,h.rotary().bytes);
@@ -31,7 +34,7 @@ fn drive_project(rows:u32,cancel:bool,project:bool) {
     let functions:Vec<_>=sources.iter().enumerate().filter(|(_,s)|s.function_only).map(|(i,_)|uploaded.function(i).unwrap()).collect();
     let entries:Vec<_>=sources.iter().zip(templates.iter_mut()).enumerate().filter(|(_, (s,_))|!s.function_only).map(|(i,(_,t))|uploaded.entry(i,t,template_frame.virtual_address(),&windows).unwrap()).collect();
     let registry=Registry{entries:&entries,functions:&functions};model.validate_registry(registry).unwrap();
-    let execution=model.execution_layout(registry).unwrap();let state=model.state_layout_for_tokens(256).unwrap();
+    let execution=model.execution_layout(registry).unwrap();let state=model.state_layout_for_tokens(if parallel.is_some(){8192}else{256}).unwrap();
     let ceiling=model.state_layout_for_tokens(u32::MAX).unwrap();assert_eq!(ceiling.kv_tokens,facts.kv_slots-1);
     assert_eq!(ceiling.kv_bytes,7219937280);assert_eq!(model.state_layout().unwrap().kv_tokens,ceiling.kv_tokens);assert!(model.state_layout_for_tokens(0).is_err());
     let mut pool=KvPool::<32>::allocate(&mut owner.memory,memory::Tier::Vram,state.kv_bytes,2<<20,state.kv_tokens,1).unwrap();let kv=owner.map_object(pool.object(),0x2000000000);
@@ -62,27 +65,29 @@ fn drive_project(rows:u32,cancel:bool,project:bool) {
     let mut image=Image::native(&directory.envelope().unwrap(),h.weights().bytes).unwrap().named(directory.name().unwrap()).unwrap();image.validate(image.identity()).unwrap();
     let mut gpu=ModelGpu::with_binding(binding);let mut arena=vec![Work{handle:Handle{slot:0,generation:1},request:1,position:0,count:2,token:999};facts.batch as usize];
     Engine::load(&mut gpu,&image).unwrap();unsafe{Engine::bind_batch_storage(&mut gpu,arena.as_mut_ptr(),arena.len())};
-    let mut work:Vec<_>=(0..rows).map(|i|Work{handle:Handle{slot:i,generation:1},request:i+1,position:0,count:2,token:999}).collect();
-    for w in &work {gpu.reserve(*w,&[101,201],2).unwrap();}
-    assert_eq!(gpu.prefill_quantum(128,image.bounds().prefill_quantum,&work),Ok(1));
-    for position in 0..if cancel{2}else{3} {
-        for w in &mut work {w.position=position;if position>=2{w.token=17;}}
-        let mut out=vec![u32::MAX;rows as usize];let phase=if position<2{Phase::Prefill}else{Phase::Decode};
+    let mut work:Vec<_>=(0..rows).map(|i|Work{handle:Handle{slot:i,generation:1},request:i+1,position:0,count:prompt_len,token:999}).collect();
+    for w in &work {gpu.reserve(*w,&input_tokens,2).unwrap();}
+    assert_eq!(gpu.prefill_quantum(quantum,image.bounds().prefill_quantum,&work),Ok(quantum));
+    let positions:Vec<u32>=if parallel.is_some(){(0..prompt_len).step_by(quantum as usize).chain(std::iter::once(prompt_len)).collect()}else{(0..if cancel{2}else{3}).collect()};
+    for position in positions {
+        for w in &mut work {w.position=position;if position>=prompt_len{w.token=17;}}
+        let consumed=if position<prompt_len{quantum.min(prompt_len-position)}else{1};let sampled=position+consumed>=prompt_len;
+        let mut out=vec![u32::MAX;rows as usize];let phase=if position<prompt_len{Phase::Prefill}else{Phase::Decode};
         assert_eq!(gpu.submit_batch(phase,&work,&mut out),Ok(false));let info=gpu.current_program().unwrap();assert_eq!(info.key.program,facts.key);
-        assert_eq!(info.kernels,if rows==1{982}else{1030}-if position==0{4}else{0});assert!(!info.encoding_reused);
+        assert_eq!(info.kernels,if consumed>1{1462}else if rows==1{982}else{1030}-if sampled{0}else{4});assert!(!info.encoding_reused);
         assert_eq!(gpu.poll_batch(&mut out),Ok(false));assert!(out.iter().all(|&v|v==u32::MAX));assert_eq!(gpu.release(work[0]),Err(Error::State));
         for w in &work {assert_eq!(gpu.request_version(*w).unwrap().position,position as u64);}
-        if cancel && position==1 {gpu.cancel_step().unwrap();}
+        if cancel && position==warm_position {gpu.cancel_step().unwrap();}
         for cell in &token_cells {unsafe{core::ptr::write_volatile(cell.get(),17)}}
         unsafe{core::ptr::write_volatile(signal.get(),91)};
-        if cancel && position==1 {
+        if cancel && position==warm_position {
             assert_eq!(gpu.poll_batch(&mut out),Err(Error::Quarantined));assert!(out.iter().all(|&v|v==u32::MAX));
             assert!(gpu.current_program().is_some());assert_eq!(gpu.request_version(work[0]),Err(Error::Quarantined));assert_eq!(gpu.release(work[0]),Err(Error::State));assert_eq!(Engine::unload(&mut gpu),Err(Error::State));
             println!("rows={rows} cancelled_after_warm_gdn_write retains current Program/writer/pins; no old Version/Commit/output exposed, EMULATED data/tail");return;
         }
         assert_eq!(gpu.poll_batch(&mut out),Ok(true));assert!(gpu.current_program().is_none());
-        assert!(out.iter().all(|&v|v==if position==0{0}else{17}));
-        for w in &work {let v=gpu.request_version(*w).unwrap();assert_eq!(v.position,position as u64+1);assert_eq!(v.history[1],if position==0{101}else if position==1{201}else{17});}
+        assert!(out.iter().all(|&v|v==if sampled{17}else{0}));
+        for w in &work {let v=gpu.request_version(*w).unwrap();assert_eq!(v.position,(position+consumed) as u64);assert_eq!(v.history[1],if position<prompt_len{input_tokens[(position+consumed-1) as usize] as i32}else{17});}
         if project && position<2 {
             use modelos_core::{model::StateCopy,memory::state::Region};
             let saved=gpu.request_checkpoint_layout(work[0],StateCopy::Save).unwrap().unwrap();
@@ -107,7 +112,7 @@ fn drive_project(rows:u32,cancel:bool,project:bool) {
             assert_eq!(gpu.request_version(target).unwrap(),target_version);gpu.release(target).unwrap();
             println!("bound hybrid codec: consumed={} regions=128 payload={} source/target schema agree; projections only, NO copy/restore/Version publication",saved.version.position,bytes);
         }
-        println!("rows={rows} consumed_position={position} kernels={} commits={rows} SAME Engine/RuntimeSlot/Memory/Step, EMULATED math/MMU/activation/tail",info.kernels);
+        println!("rows={rows} position_before={position} consumed_per_request={consumed} sampled={sampled} kernels={} commits={rows} SAME Engine/RuntimeSlot/Memory/Step, EMULATED math/MMU/activation/tail",info.kernels);
     }
     for w in &work {gpu.release(*w).unwrap();}
     Engine::unload(&mut gpu).unwrap();
@@ -136,4 +141,15 @@ fn partial_runtime_batches_keep_only_live_work_and_commit_records() {
 #[ignore="set MODELOS_QWEN35_IMAGE; actual bound codec/Memory, EMULATED math/activation/tail"]
 fn bound_runtime_projects_current_hybrid_state_and_fresh_restore_targets() {
     std::thread::Builder::new().stack_size(16<<20).spawn(||drive_project(1,false,true)).unwrap().join().unwrap();
+}
+
+#[test]
+#[ignore="actual sole Image/common owner; EMULATED data/activation/math/tails"]
+fn native_parallel_prompts_commit_known_spans_and_decode_with_one_owner(){
+    std::thread::Builder::new().stack_size(16<<20).spawn(||{drive_case(1,false,false,Some((2048,2048)));drive_case(16,false,false,Some((128,128)));drive_case(1,false,false,Some((256,128)));}).unwrap().join().unwrap();
+}
+#[test]
+#[ignore="actual Memory pins/common owner; EMULATED in-place GDN and cancellation tail"]
+fn native_parallel_prompt_cancel_retains_in_place_writer(){
+    std::thread::Builder::new().stack_size(16<<20).spawn(||drive_case(1,true,false,Some((256,128)))).unwrap().join().unwrap();
 }

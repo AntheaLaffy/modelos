@@ -84,3 +84,52 @@ fn partial_batch_uses_no_dummy_reservation_or_mutable_gdn_slot() {
     println!("live_requests=2 physical_rows=16 real_KV_capacity=4/full, fresh_GDN_slots=[2,15],14negative_indices/immutable_sink0; no dummy pins/Versions, EMULATED data");
     drop(bound);drop(assignments);for r in reservations {pool.release(&mut owner.memory,r).ok().unwrap();}owner.unmap(map);pool.retire(&mut owner.memory).ok().unwrap();owner.retire(destination);
 }
+
+#[test]
+#[ignore="published original Image; actual Memory reservations, EMULATED metadata/data fences"]
+fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_padding(){
+    let (p,d,s)=input();let bytes=u64::from_le_bytes(p[16..24].try_into().unwrap());let h=NativeHeader::parse(&p,bytes).unwrap();let schema=Schema::parse(&s,h.bind(&d).unwrap()).unwrap();
+    for full in [false,true]{
+        let geometry=state::Layout::for_tokens(&schema,4096).unwrap();let layout=Layout::for_model(&schema,4096).unwrap();let mut owner=support::Owner::new();
+        let mut pool=KvPool::<32>::allocate(&mut owner.memory,Tier::Vram,geometry.bytes(),2<<20,4096,1).unwrap();let map=owner.map_object(pool.object(),0x400000000);
+        let work:Vec<_>=if full{(0..16).map(|slot|Work{handle:Handle{slot,generation:1},request:slot+1,position:0,count:128,token:999}).collect()}else{[(15,1,1),(2,3,65),(3,0,127)].into_iter().map(|(slot,position,count)|Work{handle:Handle{slot,generation:1},request:slot+1,position,count,token:9001}).collect()};
+        let leading=if full{0}else{1};let stride=schema.facts().sequence as usize;let mut prompts=vec![0;16*stride];let mut reservations=Vec::new();
+        for (i,w)in work.iter().enumerate(){
+            let end=w.position+w.count;let begin=w.handle.slot as usize*stride;
+            for n in 0..end{prompts[begin+n as usize]=100+w.handle.slot*100+n;}
+            let r=pool.reserve(&mut owner.memory,w.handle,w.request,if i<leading{w.position}else{end},if i<leading{2}else{1}).unwrap();unsafe{r.initialize_after_fence()}.unwrap();
+            if w.position!=0{r.begin_write(100+i as u64,0,w.position).unwrap();let prefix:Vec<_>=prompts[begin..begin+w.position as usize].iter().map(|&t|t as i32).collect();unsafe{r.commit_after_fence(100+i as u64,&prefix,w.position)}.unwrap();}
+            reservations.push(r);
+        }
+        let slots:Vec<Vec<u32>>=reservations.iter().map(|r|{let mut p=vec![0;r.capacity() as usize];r.write_slots(&mut p).unwrap();p}).collect();let assignments:Vec<_>=reservations.iter().zip(&slots).map(|(r,p)|KvAssignment::from_memory(r,p,&map).unwrap()).collect();
+        let destination=owner.map(0x800000000,layout.bytes());let dest=MappedRange::new(&destination,0,layout.bytes()).unwrap();let mut out=vec![0xa5;layout.bytes() as usize];
+        let common=|work|Metadata{work,decode_rows:leading as u32,vocabulary:schema.facts().vocab,context:schema.facts().sequence,kv_slots:4097,prompt_words:&prompts,prompt_stride:schema.facts().sequence,assignments:&assignments};
+        let written=Round{common:common(&work),pool:&map,chunk:None}.write(&layout,&mut out).unwrap();let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();let prompt=bound.prompt.as_ref().unwrap();
+        let tokens=work.iter().map(|w|w.count).sum::<u32>();assert_eq!(written.physical_rows,2048);assert_eq!((written.summary.rows,prompt.plan.shape().tokens,prompt.plan.shape().sequences),(tokens,tokens,work.len() as u32));
+        assert_eq!(written.summary.blocks,if full{768}else{74});assert!(!written.summary.partition);assert_eq!(prompt.plan.shape().chunks,if full{32}else{5});
+        assert_eq!(bound.initial_slots,work.iter().filter(|w|w.position==0).map(|w|w.handle.slot).collect::<Vec<_>>());
+        let wide=|r:MappedRange<'_>,i:usize|{let at=(r.address()-dest.address()) as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
+        let word=|r:MappedRange<'_>,i:usize|{let at=(r.address()-dest.address()) as usize+i*4;u32::from_le_bytes(out[at..at+4].try_into().unwrap())};
+        let mut row=0;let mut chunks=0;let mut page=0;
+        for(i,w)in work.iter().enumerate(){
+            assert_eq!(word(prompt.tables.indices,i),w.handle.slot);let at=(prompt.tables.has_initial.address()-dest.address()) as usize+i;assert_eq!(out[at],u8::from(w.position!=0));
+            assert_eq!(word(prompt.tables.indptr,i),row);assert_eq!(word(bound.inputs.tables.query_indptr,i),row);assert_eq!(wide(prompt.tables.chunk_offsets,i),chunks as u64);
+            for j in 0..w.count.div_ceil(64){assert_eq!(word(prompt.tables.chunk_indices,chunks*2),i as u32);assert_eq!(word(prompt.tables.chunk_indices,chunks*2+1),j);chunks+=1;}
+            for p in w.position..w.position+w.count{
+                assert_eq!(wide(bound.inputs.ids,row as usize),if i<leading{w.token as u64}else{prompts[w.handle.slot as usize*stride+p as usize] as u64});
+                assert_eq!(wide(bound.inputs.store_indices,row as usize),slots[i][p as usize] as u64);
+                for axis in 0..3{assert_eq!(wide(bound.inputs.positions,axis*2048+row as usize),p as u64);}row+=1;
+            }
+            assert_eq!(prompt.plan.last_row(i as u32).unwrap(),row-1);
+            for &slot in &slots[i][..(w.position+w.count) as usize]{assert_eq!(word(bound.inputs.tables.indices,page),slot);page+=1;}
+        }
+        assert_eq!(word(prompt.tables.indptr,work.len()),tokens);assert_eq!(wide(prompt.tables.chunk_offsets,work.len()),chunks as u64);assert_eq!(written.summary.indices,page as u32);
+        for row in tokens as usize..2048{assert_eq!(wide(bound.inputs.ids,row),0);assert_eq!(wide(bound.inputs.store_indices,row),0);for axis in 0..3{assert_eq!(wide(bound.inputs.positions,axis*2048+row),0);}}
+        assert_eq!(word(bound.inputs.expert_mask,0),2048);for (r,w)in reservations.iter().zip(&work){assert_eq!(r.version().position,w.position as u64);assert!(r.writer().is_none());}
+        println!("live_requests={} logical_tokens={tokens} physical_rows=2048 chunks={chunks} real_context_indices={page} blocks={} metadata_bytes={}; canonical Memory ownership, data/fences EMULATED",work.len(),written.summary.blocks,layout.bytes());
+        drop(bound);let before=out.clone();let mut wrong=work.clone();wrong.last_mut().unwrap().handle.generation+=1;assert!(Round{common:common(&wrong),pool:&map,chunk:None}.write(&layout,&mut out).is_err());assert_eq!(out,before);
+        reservations[0].begin_write(999,work[0].position,work[0].count).unwrap();assert!(Round{common:common(&work),pool:&map,chunk:None}.write(&layout,&mut out).is_err());assert_eq!(out,before);unsafe{reservations[0].abort_after_fence(999)}.unwrap();
+        assert!(Round{common:common(&work),pool:&map,chunk:Some(64)}.write(&layout,&mut out).is_err());assert_eq!(out,before);
+        drop(assignments);for r in reservations{pool.release(&mut owner.memory,r).ok().unwrap();}owner.unmap(map);pool.retire(&mut owner.memory).ok().unwrap();owner.retire(destination);
+    }
+}

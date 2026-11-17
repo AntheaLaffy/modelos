@@ -37,10 +37,7 @@ impl Configuration {
         let chunks=match self.kv_chunk {Some(k)=>ceil(len,k) as u32,None=>1};
         Ok((tiles,chunks))
     }
-    /// Validate all source sequences and every destination capacity before
-    /// changing any word. Physical index ownership/Version checks remain
-    /// with the caller's retained Memory reservation, as for the call builder.
-    pub fn stage(&self,sequences:&[Sequence<'_>],t:Tables<'_>)->Result<Summary> {
+    fn shape(&self,sequences:&[Sequence<'_>])->Result<(Summary,u32)> {
         if self.query_heads==0 || self.kv_heads==0 || self.query_heads%self.kv_heads!=0 || self.query_tile==0
             || self.page_size==0 || self.cache_pages==0 || self.cache_pages>i32::MAX as u32 || self.kv_chunk==Some(0)
             || sequences.is_empty() || sequences.len()>i32::MAX as usize {return Err(Error::Invalid);}
@@ -55,6 +52,16 @@ impl Configuration {
         }
         // Original query/KV/partial indptr entries have signed 32-bit type.
         if [rows,indices,blocks,partials].iter().any(|&n|n>i32::MAX as u64) {return Err(Error::Bounds);}
+        Ok((Summary{rows:rows as u32,indices:indices as u32,blocks:blocks as u32,partial_rows:partials as u32,partition:self.kv_chunk.is_some()},maximum as u32))
+    }
+    /// Validate source geometry without touching output. Ownership and data
+    /// visibility remain with the same retained reservations and Step.
+    pub fn requirements(&self,sequences:&[Sequence<'_>])->Result<Summary>{Ok(self.shape(sequences)?.0)}
+    /// Validate all source sequences and every destination capacity before
+    /// changing any word. No reservation or Version is created by this plan.
+    pub fn stage(&self,sequences:&[Sequence<'_>],t:Tables<'_>)->Result<Summary>{
+        let (summary,maximum)=self.shape(sequences)?;
+        let(rows,indices,blocks)=(summary.rows,summary.indices,summary.blocks);
         let batch=sequences.len();let r=rows as usize;let i=indices as usize;let b=blocks as usize;
         if t.query_indptr.len()<batch+1 || t.kv_indptr.len()<batch+1 || t.indices.len()<i || t.last_page.len()<batch
             || t.requests.len()<b || t.query_tiles.len()<b || t.kv_tiles.len()<b || t.valid.len()<b
@@ -79,6 +86,6 @@ impl Configuration {
         // direct path. Keep its divisor positive: direct attention is one
         // complete-context chunk rather than a zero chunk-size sentinel.
         *t.chunk_size=self.kv_chunk.unwrap_or(maximum as u32);*t.total_rows=rows as u32;
-        Ok(Summary {rows:rows as u32,indices:indices as u32,blocks:blocks as u32,partial_rows:partials as u32,partition:self.kv_chunk.is_some()})
+        Ok(summary)
     }
 }

@@ -63,6 +63,10 @@ impl<'image> Model<'image> {
         self.compile_mode(Recipe::Prompt(wave),registry,storage,key,batch,operands,sample,None)
     }
     #[allow(clippy::too_many_arguments)]
+    pub(crate) fn prepare_prompt<'a>(&'a self,wave:&prompt::Wave<'_,'a>,registry:Registry<'a>,idle:Idle<'a,'image>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>>{
+        self.compile_mode(Recipe::Prompt(wave),registry,idle.into_storage(),key,batch,operands,sample,upload)
+    }
+    #[allow(clippy::too_many_arguments)]
     fn compile_mode<'a>(&'a self,recipe:Recipe<'_,'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>> {
         let wave=recipe.wave();let prompt=recipe.prompt();
         if let Some(p)=prompt {

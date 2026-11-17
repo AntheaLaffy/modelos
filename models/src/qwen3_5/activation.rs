@@ -72,7 +72,7 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     fn execution_layout(&self,r:Registry<'_>)->Result<port::ExecutionLayout> {
         let m=self.live()?;Ok(port::ExecutionLayout{staging:m.staging_layout(r).map_err(invalid)?,frame:Frame::for_model(m)?.layout,
-            workspace_bytes:workspace::Layout::for_rows(m.schema(),m.facts().batch).map_err(invalid)?.bytes()})
+            workspace_bytes:workspace::Layout::maximum(m.schema()).map_err(invalid)?.bytes()})
     }
     unsafe fn initialize_inputs(&self,range:MappedRange<'a>,words:&'a mut[u64],source:&'a mut dyn ReservationSource)->Result<()> {
         if (*self.inputs.get()).is_some(){return Err(Error::State);}

@@ -1167,3 +1167,45 @@ whole-prompt common compilation and a single existing decode compilation
 regression are prepared for detached verification. Service metadata and
 RuntimeSlot still consume one token per Request; prompt arena activation,
 native GPU numerical comparisons and benchmarks remain pending.
+
+The whole-prompt common compilation now passes
+(`qwen35-prompt-wave-compiled-r1`, terminal 0, 14.35 s). Sampled/hidden programs
+contain 1,462/1,458 kernels. For 125-token/B1 they encode 2,667,392/2,657,920
+descriptor bytes and 83/81 dependent roots; for 2,048-token/B16 they encode
+2,663,296/2,653,824 bytes and 3/1 roots. Copies include descriptor publication,
+cold-state initialization where selected, matrix padding, head gathering and
+sampler reset. The single existing decode compilation regression passes in
+13.93 s. These exercise the same Compiled/Submission/Step and emulated final
+SYS tail; they do not execute GPU math.
+
+The metadata port now accepts multi-token Work while reusing the existing
+common serializer's exact generation, consumed Version, prompt-token and KV
+write-alias checks. Source geometry and output capacities are checked before
+common serialization, which itself validates the whole batch before writing.
+Architecture tables follow only after that validation. The complete metadata
+prefix is initialized, including padding and the immutable zero source, and
+the same Program's CE copy publishes it before readers. GDN chunk offsets use
+aligned 64-bit values; matrix padding creates no state row or reservation.
+
+Three scoped metadata cases pass in 0.41 s initially. The new actual-Memory
+case covers 193 logical tokens over three live Requests, with a decode prefix,
+known prompt continuation and a fresh row. It has five chunks, 197 context
+indices, 74 attention blocks and 2,048 physical matrix rows. The second shape
+has 2,048 logical tokens/B16, 32 chunks and 768 blocks. Both allocate 219,520
+metadata bytes for a 4,096-token KV pool. Stale generations, an active writer
+and an unsupported partitioned prompt leave all prior bytes unchanged. Existing
+single-token and sparse-slot metadata cases still pass. Actual Memory ownership
+and slot assignments are checked; initialization/data visibility are emulated.
+
+Private activation now requests the 903,835,904-byte maximum scratch arena
+once. Per-round scratch layouts take views of that one Mapping. Rounds and
+the same Compiler/RuntimeSlot select the parallel prompt recipe when any Work
+count exceeds one. The existing owner's total row-budget division determines
+quantum; the old hybrid one-token clamp is removed. Normalization checks the
+whole logical row total against Image.rows before changing Work. Known prompt
+commit, sampled-output selection and in-place failure quarantine remain in
+the same owner. The freestanding check passes in 1.26 s and lifecycle test
+compilation passes in 0.37 s. Detached lifecycle verification is prepared for
+B1 2,048-token prompt, B16 128-token prompts, a hidden continuation followed
+by its tail/decode, and cancellation after a warm multi-token GDN write.
+Actual results and physical native GPU qualification remain pending.

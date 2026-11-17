@@ -448,12 +448,12 @@ impl<'a> Native<'a> {
     }
 
     pub(crate) fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
-        // A hybrid decode wave currently consumes one known token per row.
-        let quantum=if self.compiler.model.hybrid(){quantum.min(1)}else{quantum};
         // Validate the whole scheduler batch before changing even private rows.
+        let mut rows=0u32;
         for w in batch.iter() {
-            self.compiler.inputs.round_rows(*w, quantum)?;
+            rows=rows.checked_add(self.compiler.inputs.round_rows(*w, quantum)?).ok_or(Error::Capacity)?;
         }
+        if self.compiler.model.hybrid()&&rows>self.compiler.model.facts().rows{return Err(Error::Capacity);}
         for w in batch {
             w.count = self.compiler.inputs.round_rows(*w, quantum)?;
         }
@@ -462,7 +462,7 @@ impl<'a> Native<'a> {
     pub(crate) fn mixed(&self) -> bool {
         self.compiler.model.facts().family == 0
     }
-    pub(crate) fn prompt_rows(&self)->u32 {if self.compiler.model.hybrid(){1}else{u32::MAX}}
+    pub(crate) fn prompt_rows(&self)->u32 {if self.compiler.model.hybrid(){self.compiler.model.facts().rows}else{u32::MAX}}
     /// # Safety
     /// All model operands, KV reservations and existing KV state are real,
     /// initialized and fenced. NativeInputs prepares native token/causal bytes
@@ -573,7 +573,6 @@ impl<'a> Native<'a> {
             let mut decode_rows=0;let mut extend=false;let mut sample=false;
             for w in batch {
                 self.compiler.inputs.validate_work(*w)?;
-                if w.count!=1 {return Err(Error::Invalid);}
                 if (w.position as usize)<self.compiler.inputs.prompt(*w)?.len(){extend=true;}
                 else {if extend{return Err(Error::Invalid);}decode_rows+=1;}
                 sample|=self.compiler.inputs.needs_sample(*w)?;
@@ -584,7 +583,11 @@ impl<'a> Native<'a> {
             let mut idle=self.compiler.idle.take().ok_or(Error::State)?;
             if self.device.channel().views()>1 {idle.storage.initialize_context=true;}
             let c=&self.compiler;
-            let compiled=rounds.model.prepare_wave(&prepared.wave,c.registry,idle,key,batch,c.mappings,sample,prepared.upload).map_err(|_|Error::Invalid)?;
+            use crate::qwen3_5::rounds::Recipe;
+            let compiled=match &prepared.wave{
+                Recipe::Decode(wave)=>rounds.model.prepare_wave(wave,c.registry,idle,key,batch,c.mappings,sample,prepared.upload),
+                Recipe::Prompt(wave)=>rounds.model.prepare_prompt(wave,c.registry,idle,key,batch,c.mappings,sample,prepared.upload),
+            }.map_err(|_|Error::Invalid)?;
             (compiled,assignments)
         }else{
             let round = match self.compiler.queued.take() {

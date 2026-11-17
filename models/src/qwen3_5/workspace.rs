@@ -24,6 +24,12 @@ pub struct Layout {key:u64,rows:u32,sample_rows:u32,requests:u32,chunks:u32,prom
 fn mul(a:u64,b:u64)->Result<u64> {a.checked_mul(b).ok_or(Error::Bounds)}
 fn align(a:u64)->Result<u64> {a.checked_add(255).map(|v|v&!255).ok_or(Error::Bounds)}
 impl Layout {
+    /// One owner reserves the maximum arena once. Row/chunk views for a
+    /// particular drained round never create another Mapping or allocation.
+    pub fn maximum(schema:&Schema<'_>)->Result<Self>{
+        let f=schema.facts();let chunk=schema.compiled()?.prefill(schema)?.1.chunk;
+        Self::for_prompt(schema,f.rows,f.batch,f.rows.div_ceil(chunk).checked_add(f.batch-1).ok_or(Error::Bounds)?)
+    }
     /// These are the original available matrix shapes, not Request admission
     /// or padding policy. Prefill may compose waves; parallel prefill needs
     /// its own original specializations before selecting larger row counts.

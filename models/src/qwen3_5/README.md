@@ -310,8 +310,9 @@ Q/K/V, chunk intermediates and BF16 history blocks share the owner's one
 scratch Mapping. Logits and sampler storage scale with head rows. The current
 prompt layout reserves direct-attention intermediates only; a partitioned
 attention plan must obtain its actual larger layout before use. A maximum
-2,048-token/16-Request/47-chunk arena is 903,835,904 bytes; serving still
-allocates its existing decode arena until prompt integration is complete.
+2,048-token/16-Request/47-chunk arena is 903,835,904 bytes. Activation requests
+this maximum once through its existing workspace port; each round takes views
+inside that same Mapping.
 
 `prompt::Gdn` composes seventeen original kernels: projection, BA multiply and
 reduction, convolution, QKV materialization, two L2 calls, gating, cumulative
@@ -337,6 +338,18 @@ small CPU value records, with no allocation or state ownership; Work counts,
 slots, initial-state flags and retained table mappings must agree. The staging
 bound covers both recipes, cold clears and padded matrix/head rows.
 
-Prompt metadata/Work serialization, RuntimeSlot selection and activation arena
-sizing remain unfinished; the serving quantum is still one token per live
-Request. Whole-prompt host recipe checks do not establish native GPU execution.
+The coherent metadata port now serializes multi-token Work through the same
+common reservation/Version/token/write-alias validation. It then stages actual
+GDN chunks, initial-state flags and varlen attention tables, filling only
+matrix ID/position padding with zero. Logical query rows and padded physical
+rows remain distinct. All refusals precede architecture writes. Chunk-offset
+CPU aliases require eight-byte alignment, and the same Program publishes the
+whole metadata prefix before state initialization or compute.
+
+The SAME Rounds/Compiler/RuntimeSlot selects decode when every Work count is
+one, and parallel prompt when any count exceeds one. The owner's existing
+row-budget division supplies quantum; the former per-Request one-token clamp
+is removed, with the total actual rows bounded by Image.rows. Sample selection
+and canonical Commit continue to use the original known prompt and retained
+Work, after the actual final Step fence. Full owner-lifecycle host confirmation
+is prepared; these component checks do not establish native GPU execution.

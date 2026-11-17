@@ -2,7 +2,7 @@
 //! Hybrid live operands for the existing native compiler. No execution owner.
 use modelos_core::{gpu::{checkpoint::MappedRange,page_tables::Mapping,Error,Result},Work};
 use crate::qwen3::{native::metadata::{Metadata,KvAssignment},program::InputUpload};
-use super::{Model,binding::Layer,metadata::Port,layers::Scratch,state,forward::Wave,sampling};
+use super::{Model,binding::Layer,metadata::Port,layers::Scratch,state,forward::Wave,prompt,sampling,workspace};
 #[derive(Clone,Copy)]
 pub struct Rounds<'a> {
     pub(crate) model:&'a Model<'a>,
@@ -11,7 +11,8 @@ pub struct Rounds<'a> {
     pub(crate) metadata:&'a Port<'a>,
     layers:&'a[Layer<'a>],layout:state::Layout,device:sampling::Device,
 }
-pub(crate) struct Prepared<'a> {pub wave:Wave<'a,'a>,pub upload:Option<InputUpload<'a>>}
+pub(crate) enum Recipe<'a>{Decode(Wave<'a,'a>),Prompt(prompt::Wave<'a,'a>)}
+pub(crate) struct Prepared<'a> {pub wave:Recipe<'a>,pub upload:Option<InputUpload<'a>>}
 impl<'a> Rounds<'a> {
     /// # Safety
     /// All mappings/aliases and original code/data are initialized/fenced.
@@ -23,7 +24,7 @@ impl<'a> Rounds<'a> {
         if layers.len()!=model.facts().layers as usize || state.bytes()<layout.bytes() || state.address()!=state.mapping().virtual_address()
             || !core::ptr::eq(state.mapping(),metadata.pool()) || metadata.tokens()!=layout.kv_tokens() || device.compute_units==0
             || device.max_threads_per_sm==0 {return Err(Error::Invalid);}
-        Scratch::bind(model,model.facts().batch,workspace)?;
+        workspace::Layout::maximum(model.schema())?.view(workspace,workspace::Buffer::Zeros)?;
         Ok(Self{model,layers,workspace,state,metadata,layout,device})
     }
     pub(crate) fn pool(&self)->&'a Mapping {self.state.mapping()}
@@ -34,11 +35,17 @@ impl<'a> Rounds<'a> {
     pub(crate) unsafe fn prepare(&self,work:&[Work],prompt_words:&[u32],assignments:&[KvAssignment<'a>],decode_rows:u32,output:MappedRange<'a>)->Result<Prepared<'a>> {
         let f=self.model.facts();
         let common=Metadata{work,decode_rows,vocabulary:f.vocab,context:f.sequence,kv_slots:self.layout.kv_tokens() as u64+1,prompt_words,prompt_stride:f.sequence,assignments};
-        // Direct attention is valid at every admitted context. The original
-        // split/parallel-prefill policies can replace this data plan later.
+        // Both recipes use the original direct varlen attention plan.
+        // A partitioned prompt plan needs its actual larger scratch first.
         let prepared=self.metadata.prepare(common,None)?;
-        let scratch=Scratch::bind(self.model,prepared.bound.inputs.summary.rows,self.workspace)?.with_auxiliary(prepared.bound.zeros,output)?;
+        let b=prepared.bound;
+        let scratch=match b.prompt.as_ref(){
+            Some(p)=>Scratch::bind_prompt(self.model,b.physical_rows,p.plan.shape().sequences,p.plan.shape().chunks,self.workspace)?,
+            None=>Scratch::bind(self.model,b.physical_rows,self.workspace)?,
+        }.with_auxiliary(b.zeros,output)?;
         let upload=prepared.publication.map(|_|InputUpload{source:self.metadata.source(),destination:self.metadata.destination(),bytes:prepared.bytes as u32});
-        Ok(Prepared{wave:Wave{model:self.model,layers:self.layers,scratch,state_layout:self.layout,state:self.state,inputs:prepared.bound.inputs,device:self.device,initialize_slots:prepared.bound.initial_slots},upload})
+        let wave=Wave{model:self.model,layers:self.layers,scratch,state_layout:self.layout,state:self.state,inputs:b.inputs,device:self.device,initialize_slots:b.initial_slots};
+        let wave=match b.prompt{Some(p)=>Recipe::Prompt(prompt::Wave{wave,plan:p.plan,tables:p.tables}),None=>Recipe::Decode(wave)};
+        Ok(Prepared{wave,upload})
     }
 }
