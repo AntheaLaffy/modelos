@@ -562,6 +562,8 @@ pub mod body;
 
 /// A graph Image's own banks, through that SAME reader and Step.
 pub mod graph_body;
+/// RAM-tier parts mapped for the GPU in place.
+pub mod residency;
 
 /// Real mapped tensor upload on the original GPU transport.
 pub mod upload;

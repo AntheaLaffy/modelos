@@ -743,6 +743,21 @@ impl GraphBody {
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }
+    /// The activation's Instance, as `Body::instance`.
+    pub fn instance(&self) -> u64 {
+        self.instance
+    }
+    /// The Step id after every disk Step this body posted, as
+    /// `Body::next_step_id`; only after the body completed.
+    pub fn next_step_id(&self) -> Result<u64> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if !self.done {
+            return Err(Error::State);
+        }
+        Ok(self.next)
+    }
     /// One arena's extent, for a caller that maps it.
     /// The front pad every arena carries: a payload the Image places at
     /// offset `n` of its bank sits at `n + front()` of the arena.

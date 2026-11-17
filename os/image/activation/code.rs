@@ -52,7 +52,10 @@ pub struct Code<'c> {
     command: Option<RamBuffer>,
     model: Option<&'static dyn Model<'static>>,
     factory: &'static dyn Factory,
-    directory: NativeDirectory<'static>,
+    /// The programs this Code uploads, and the native directory when the
+    /// Image is native (its model is bound here from it).
+    programs: crate::image::Programs<'static>,
+    native: Option<NativeDirectory<'static>>,
     slots: *mut Allocation,
     refs: *mut &'static gpu::page_tables::Mapping,
     prepared: *mut Option<Prepared<'static, 'static, 'static>>,
@@ -114,7 +117,8 @@ impl<'c> Code<'c> {
             command: None,
             model: None,
             factory,
-            directory,
+            programs: crate::image::Programs::Native(directory),
+            native: Some(directory),
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             prepared: ptr::null_mut(),
@@ -140,7 +144,7 @@ impl<'c> Code<'c> {
             started: now,
             done: false,
         };
-        match code.prepare(directory, space) {
+        match code.prepare(space) {
             Ok(()) => Ok(code),
             Err(e) => {
                 code.failed = Some(e);
@@ -148,13 +152,85 @@ impl<'c> Code<'c> {
             }
         }
     }
-    unsafe fn prepare(
-        &mut self,
-        directory: crate::image::NativeDirectory<'static>,
+    /// A graph Image's modules through the same loader, registry and Step.
+    /// `programs` is the list its model binds (`Model::kernel_bindings`),
+    /// `payload` the admitted Image bytes those programs index, `model` the
+    /// model its body bound, and `parts` its arenas mapped for the GPU in
+    /// place (`Residency`). `taken` is a compute channel from the same pool
+    /// a native Upload takes from; `id` continues after the body's Steps.
+    /// # Safety
+    /// As `new`. The graph body, its arenas and their mappings are retained
+    /// through every user of this Code.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn new_graph(
+        programs: crate::image::Programs<'static>,
+        payload: ProgramPayload<'static>,
+        model: &'static dyn Model<'static>,
+        parts: [MappedPart<'static>; 2],
+        taken: Taken<'c>,
+        id: u64,
+        instance: u64,
         space: &mut Space<'_>,
-    ) -> Result<()> {
+        now: u64,
+        factory: &'static dyn Factory,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
+        if id == 0 || id == u64::MAX {
+            return Err((Error::Invalid, None));
+        }
+        let depth = taken.channel.depth();
+        let queue = taken.id;
+        let rm_handle = taken.rm_handle;
+        let compute = taken.compute;
+        let mut code = Self {
+            metadata: None,
+            source: None,
+            command: None,
+            model: Some(model),
+            factory,
+            programs,
+            native: None,
+            slots: ptr::null_mut(),
+            refs: ptr::null_mut(),
+            prepared: ptr::null_mut(),
+            uploaded: ptr::null_mut(),
+            flights: ptr::null_mut(),
+            payload,
+            parts,
+            layout,
+            mapped: 0,
+            depth,
+            id,
+            queue,
+            instance,
+            rm_handle,
+            compute,
+            taken: Some(taken),
+            device: None,
+            step: None,
+            storage: None,
+            failed: None,
+            mmu_error: None,
+            module_error: None,
+            started: now,
+            done: false,
+        };
+        match code.prepare(space) {
+            Ok(()) => Ok(code),
+            Err(e) => {
+                code.failed = Some(e);
+                Err((e, Some(code)))
+            }
+        }
+    }
+    unsafe fn prepare(&mut self, space: &mut Space<'_>) -> Result<()> {
         let count = self.layout.modules.checked_add(2).ok_or(Error::Capacity)?;
-        let model_layout=self.factory.native_layout(&directory)?;
+        // A graph Image's model was bound by its body; only a native one is
+        // bound here, into this frame.
+        let model_layout = match self.native {
+            Some(directory) => self.factory.native_layout(&directory)?,
+            None => core::alloc::Layout::new::<u8>(),
+        };
         let (model,end)=region(0,1,model_layout.size(),model_layout.align())?;
         let (parts, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
         let (slots, end) = region(end, count, size_of::<Allocation>(), align_of::<Allocation>())?;
@@ -200,10 +276,13 @@ impl<'c> Code<'c> {
             });
         }
         let parts = core::slice::from_raw_parts(bound_parts, 2);
-        self.model=Some(self.factory.bind_native(
-            NativeBinding::new(directory,parts).map_err(|_|Error::Invalid)?,
-            core::slice::from_raw_parts_mut(base.add(model),model_layout.size()),
-        )?);
+        if let Some(directory) = self.native {
+            self.model=Some(self.factory.bind_native(
+                NativeBinding::new(directory,parts).map_err(|_|Error::Invalid)?,
+                core::slice::from_raw_parts_mut(base.add(model),model_layout.size()),
+            )?);
+        }
+        let _ = parts;
         self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
@@ -212,7 +291,7 @@ impl<'c> Code<'c> {
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
         }
-        let actual = Layout::for_image(&crate::image::Programs::Native(self.directory), self.payload).map_err(|e| {
+        let actual = Layout::for_image(&self.programs, self.payload).map_err(|e| {
             self.module_error = Some(e);
             Error::Invalid
         })?;
@@ -232,7 +311,7 @@ impl<'c> Code<'c> {
             .ok_or(Error::Capacity)?;
         self.command =
             Some(RamBuffer::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
-        let programs = crate::image::Programs::Native(self.directory);
+        let programs = self.programs;
         for i in 0..count {
             if i < self.layout.modules
                 && crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i
@@ -240,10 +319,9 @@ impl<'c> Code<'c> {
                 continue;
             }
             let (id, bytes, alignment) = if i < self.layout.modules {
-                let source = self.directory
-                    .programs()
-                    .nth(i)
-                    .ok_or(Error::State)?
+                let source = self
+                    .programs
+                    .program(i as u32)
                     .map_err(|_| Error::Invalid)?;
                 let cubin =
                     gpu::Cubin::parse(self.payload.module(source).map_err(|_| Error::Invalid)?)
@@ -381,7 +459,7 @@ impl<'c> Code<'c> {
     }
     unsafe fn prepare_step(&mut self) -> Result<()> {
         let count = self.layout.modules + 2;
-        let programs = crate::image::Programs::Native(self.directory);
+        let programs = self.programs;
         for i in 0..count {
             let first = if i < self.layout.modules {
                 crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?
@@ -398,7 +476,7 @@ impl<'c> Code<'c> {
         let maps: &'static [&'static gpu::page_tables::Mapping] =
             core::slice::from_raw_parts(self.refs, count);
         let code = core::slice::from_raw_parts(self.refs, self.layout.modules);
-        let modules = Modules::new(crate::image::Programs::Native(self.directory), self.payload, code).map_err(|e| {
+        let modules = Modules::new(self.programs, self.payload, code).map_err(|e| {
             self.module_error = Some(e);
             Error::Invalid
         })?;
@@ -437,7 +515,7 @@ impl<'c> Code<'c> {
             value: 1,
         };
         let key = Key {
-            program: self.directory.metadata().key,
+            program: self.programs.key(),
             segment: 0,
             bindings: self.id,
         };
