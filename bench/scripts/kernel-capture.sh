@@ -10,11 +10,18 @@ print(cfg['library'])
 print(cfg['baseline_script'])
 print(cfg.get('cache_collector',''))
 print(str(__import__('pathlib').Path(cfg['baseline_script']).resolve().parents[2] / 'kernels/capture/recording') if cfg.get('python_hooks') else '')
+print('1' if cfg.get('coherent_share') else '0')
+print(json.dumps(cfg.get('tensors')) if cfg.get('tensors') else '')
 CONFIG
 )
 # The stock root has no /dev/fd; Bash process substitution cannot run there.
 # Assignment also propagates a config parser failure through set -e.
 mapfile -t capture_paths <<< "$capture_config_paths"
+if [[ "${capture_paths[4]:-0}" == 1 ]]; then
+  # The dedicated existing job export must reflect host phase publications.
+  # The workspace share's loose cache otherwise retains the startup contents.
+  mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=none job "$capture_job_dir"
+fi
 mkdir -p "$capture_job_dir/kernel-capture"
 printf %s startup > "$capture_job_dir/kernel-capture/phase"
 if [[ -n "${capture_paths[2]:-}" ]]; then
@@ -26,6 +33,7 @@ export MODELOS_KERNEL_CAPTURE="$capture_job_dir/kernel-capture"
 export MODELOS_CAPTURE_TIMELINE=1
 export LD_PRELOAD="${capture_paths[0]}"
 export MODELOS_CAPTURE_LIBRARY="${capture_paths[0]}"
+export MODELOS_TENSOR_CAPTURE_CONFIG="${capture_paths[5]:-}"
 if [[ -n "${capture_paths[3]:-}" ]]; then
   export PYTHONPATH="${capture_paths[3]}${PYTHONPATH:+:$PYTHONPATH}"
   export MODELOS_GRAPH_CAPTURE=1

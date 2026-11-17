@@ -605,3 +605,12 @@ runtime = "~10 min"
 tolerance = "capture evidence only; token differences report-only"
 backs = "docs/todo.md G6 under quote 336"
 baseline = "qwen38-27b-nvfp4-sglang run 7, same checkpoint and launcher settings"
+
+[experiment.qwen38-27b-nvfp4-source]
+claim = "Diagnostic: native 27B tensor and program inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-source"
+runtime = "~10 min"
+tolerance = "source bytes and ABI observations; timings diagnostic"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "Accepted stock 27B SGLang launcher; captures its original post-load storage"

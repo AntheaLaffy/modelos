@@ -37,3 +37,13 @@ reports unresolved identities and graph observation errors. Parameters from
 graph templates are observed at instantiation; graph-exec updates and DAG
 edges require the observer's separate raw records. A dump is a program input,
 not evidence that a native ModelOS request completed.
+
+The `qwen38-27b-nvfp4-source` scene observes the original model loader after
+post-processing. It streams named text-model tensors in physical storage
+order, preserving shape, strides, original VAs and aliases. Only a chunk is
+copied to CPU at a time; vision parameters are outside the selected prefixes.
+The resulting payload is raw source evidence, not a native model Image.
+Failures are named in `tensor-error-*.json` while the stock engine continues.
+The scene mounts the guest's existing dedicated job export with `cache=none`
+so host phase publications are visible to the observers. This does not change
+the baseline launcher or its timing scene.

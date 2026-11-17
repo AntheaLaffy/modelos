@@ -26,15 +26,23 @@ class KernelCapture(unittest.TestCase):
             job = root / 'job'
             job.mkdir()
             shutil.copyfile(ROOT / 'bench/scripts/kernel-capture.sh', job / 'guest.sh')
-            config = dict(library='/existing/observer.so', baseline_script=str(baseline), python_hooks=True)
+            config = dict(library='/existing/observer.so', baseline_script=str(baseline), python_hooks=True, coherent_share=True)
+            bin_dir = root / 'bin'
+            bin_dir.mkdir()
+            mount = bin_dir / 'mount'
+            mount.write_text('#!/bin/bash\nprintf \'%s\\n\' "$@" > "$CAPTURE_TEST_MOUNT"\n')
+            mount.chmod(0o755)
             (job / 'inputs.json').write_text(json.dumps(dict(perf=dict(timeline_capture=config))))
             destination = root / 'environment'
             # No loader sees the fake library: only shell builtins run after
             # preloading is selected, until the stock shell is executed.
             result = subprocess.run(['bash', str(job / 'guest.sh')], env={**os.environ,
-                'CAPTURE_TEST_ENV': str(destination)}, capture_output=True, text=True)
+                'CAPTURE_TEST_ENV': str(destination), 'CAPTURE_TEST_MOUNT': str(root / 'mount-arguments'),
+                'PATH': str(bin_dir)+':'+os.environ['PATH']}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             environment = dict(line.split('=', 1) for line in destination.read_text().splitlines() if '=' in line)
+            self.assertEqual((root / 'mount-arguments').read_text().splitlines(),
+                             ['-t', '9p', '-o', 'trans=virtio,version=9p2000.L,msize=512000,cache=none', 'job', str(job)])
             self.assertEqual(environment['MODELOS_CAPTURE_LIBRARY'], config['library'])
             self.assertEqual(environment['MODELOS_GRAPH_CAPTURE'], '1')
             self.assertEqual(environment['MODELOS_KERNEL_CAPTURE'], str(job / 'kernel-capture'))

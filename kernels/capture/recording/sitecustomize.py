@@ -77,3 +77,7 @@ if os.getenv('MODELOS_KERNEL_CAPTURE'):
         spec=importlib.util.spec_from_file_location('modelos_graph_capture',Path(__file__).with_name('graph-capture.py'))
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         graph_handles=module.install(root,compiled_functions)
+
+    if os.getenv('MODELOS_TENSOR_CAPTURE_CONFIG'):
+        from kernels.capture.recording.tensors import install as install_tensor_capture
+        tensor_observer = install_tensor_capture(root, json.loads(os.environ['MODELOS_TENSOR_CAPTURE_CONFIG']))
