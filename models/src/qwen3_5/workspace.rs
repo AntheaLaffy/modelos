@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Geometry of one owner-charged decode-wave scratch Mapping. No allocator.
+//! Geometry of one owner-charged decode/prompt scratch Mapping. No allocator.
 use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
 use super::image::{Schema,Template};
 #[derive(Clone,Copy,Debug)]
@@ -9,15 +9,18 @@ pub enum Buffer {
     Query,Key,Gate,KeyDiv,ValueDiv,KeyFp8,ValueFp8,Attention,
     GateUp,Activation,QuantFp4,ScaleFp4,Fp8Workspace,GateWorkspace,
     AttentionPartial,AttentionLse,Logits,LogitsFloat,SamplePartial,Semaphores,Tokens,Zeros,
+    PromptQ,PromptK,PromptV,PromptQNorm,PromptKNorm,PromptG,PromptBeta,PromptCumulative,
+    PromptA,PromptW,PromptU,PromptVNew,PromptH,HeadHidden,
 }
-const COUNT:usize=Buffer::Zeros as usize+1;
+const COUNT:usize=Buffer::HeadHidden as usize+1;
 /// Original available matrix shapes. Padded rows own no Request/state slot;
 /// metadata supplies the source kernels' negative GDN index and KV sink0.
 pub fn padded_rows(live:u32)->Result<u32> {match live {1=>Ok(1),2..=16=>Ok(16),_=>Err(Error::Bounds)}}
+pub fn prompt_rows(tokens:u32)->Result<u32> {match tokens {1..=128=>Ok(128),129..=2048=>Ok(2048),_=>Err(Error::Bounds)}}
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 struct Span {offset:u64,bytes:u64}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct Layout {key:u64,rows:u32,bytes:u64,spans:[Span;COUNT]}
+pub struct Layout {key:u64,rows:u32,sample_rows:u32,requests:u32,chunks:u32,prompt:bool,bytes:u64,spans:[Span;COUNT]}
 fn mul(a:u64,b:u64)->Result<u64> {a.checked_mul(b).ok_or(Error::Bounds)}
 fn align(a:u64)->Result<u64> {a.checked_add(255).map(|v|v&!255).ok_or(Error::Bounds)}
 impl Layout {
@@ -26,6 +29,18 @@ impl Layout {
     /// its own original specializations before selecting larger row counts.
     pub fn for_rows(schema:&Schema<'_>,rows:u32)->Result<Self> {
         let f=schema.facts();if ![1,16].contains(&rows) || rows>f.batch || f.attention_maximum==0 {return Err(Error::Unsupported);}
+        Self::build(schema,rows,rows,0,false)
+    }
+    /// Physical token rows use exact original matrix shapes. Only live
+    /// Requests own state rows; head buffers use their padded1/16-row shape.
+    pub fn for_prompt(schema:&Schema<'_>,rows:u32,requests:u32,chunks:u32)->Result<Self>{
+        let f=schema.facts();let spec=schema.compiled()?.prefill(schema)?.1;
+        if ![128,2048].contains(&rows)||rows>f.rows||requests==0||requests>f.batch||requests>rows||f.attention_maximum==0
+            ||chunks<requests||chunks>rows.div_ceil(spec.chunk).checked_add(requests-1).ok_or(Error::Bounds)? {return Err(Error::Unsupported);}
+        Self::build(schema,rows,requests,chunks,true)
+    }
+    fn build(schema:&Schema<'_>,rows:u32,requests:u32,chunks:u32,prompt:bool)->Result<Self>{
+        let f=schema.facts();let sample_rows=if prompt{padded_rows(requests)?}else{rows};
         let r=rows as u64;let h=f.hidden as u64;let i=f.intermediate as u64;
         let q=mul(f.query_heads as u64,f.head_dim as u64)?;let k=mul(f.kv_heads as u64,f.head_dim as u64)?;
         let [kh,vh,kd,vd,_]=schema.linear_geometry()?.map(u64::from);let v=mul(vh,vd)?;let channels=2*mul(kh,kd)?+v;
@@ -36,7 +51,7 @@ impl Layout {
         // Actual SM/thread geometry still selects the live call's split count.
         let max_sample_splits=(f.vocab as u64).div_ceil(512).div_ceil(16);
         let sf_rows=r.div_ceil(128)*128;let sf_columns=h.max(i).div_ceil(64)*4;
-        let mut result=Self{key:f.key,rows,bytes:0,spans:[Span::default();COUNT]};
+        let mut result=Self{key:f.key,rows,sample_rows,requests,chunks,prompt,bytes:0,spans:[Span::default();COUNT]};
         let mut take=|b:Buffer,elements:u64,width:u64|->Result<()> {
             let start=align(result.bytes)?;let bytes=mul(elements,width)?;
             if bytes==0 {return Err(Error::Bounds);}
@@ -49,23 +64,46 @@ impl Layout {
             (Buffer::Query,q,2),(Buffer::Key,k,2),(Buffer::Gate,q,2),(Buffer::KeyDiv,k,2),(Buffer::ValueDiv,k,2),
             (Buffer::KeyFp8,k,1),(Buffer::ValueFp8,k,1),(Buffer::Attention,q,2),
             (Buffer::GateUp,2*i,2),(Buffer::Activation,i,2),(Buffer::QuantFp4,h.max(i),1),
-            (Buffer::Logits,f.vocab as u64,2),(Buffer::LogitsFloat,f.vocab as u64,4),
         ] {take(b,mul(r,columns)?,width)?;}
+        take(Buffer::Logits,mul(sample_rows as u64,f.vocab as u64)?,2)?;take(Buffer::LogitsFloat,mul(sample_rows as u64,f.vocab as u64)?,4)?;
         take(Buffer::ScaleFp4,mul(sf_rows,sf_columns)?,1)?;
         take(Buffer::Fp8Workspace,workspace,1)?;take(Buffer::GateWorkspace,mul(mul(r,2*vh)?,16)?,2)?;
-        let partial_rows=mul(r,f.attention_maximum as u64)?;
+        // Prompt planning currently uses the original direct attention path.
+        // Do not reserve every decode split's large prompt intermediates.
+        let partial_rows=mul(r,if prompt{1}else{f.attention_maximum as u64})?;
         take(Buffer::AttentionPartial,mul(partial_rows,q)?,2)?;take(Buffer::AttentionLse,mul(partial_rows,f.query_heads as u64)?,4)?;
-        take(Buffer::SamplePartial,mul(r,max_sample_splits)?,16)?;take(Buffer::Semaphores,r,4)?;take(Buffer::Tokens,r,8)?;
+        let sampled=sample_rows as u64;
+        take(Buffer::SamplePartial,mul(sampled,max_sample_splits)?,16)?;take(Buffer::Semaphores,sampled,4)?;take(Buffer::Tokens,sampled,8)?;
         // The owner initializes this separate immutable source once, before
         // any accepted Step: original XMMA resets and sampler semaphores.
-        take(Buffer::Zeros,4096,1)?;result.bytes=align(result.bytes)?;Ok(result)
+        take(Buffer::Zeros,4096,1)?;
+        if prompt{
+            let chunk=schema.compiled()?.prefill(schema)?.1.chunk as u64;
+            for(b,columns,width)in [
+                (Buffer::PromptQ,mul(kh,kd)?,2),(Buffer::PromptK,mul(kh,kd)?,2),(Buffer::PromptV,v,2),
+                (Buffer::PromptQNorm,mul(kh,kd)?,2),(Buffer::PromptKNorm,mul(kh,kd)?,2),
+                (Buffer::PromptG,vh,4),(Buffer::PromptBeta,vh,4),(Buffer::PromptCumulative,vh,4),
+                (Buffer::PromptA,mul(vh,chunk)?,2),(Buffer::PromptW,mul(vh,kd)?,2),(Buffer::PromptU,v,2),(Buffer::PromptVNew,v,2),
+            ]{take(b,mul(r,columns)?,width)?;}
+            take(Buffer::PromptH,mul(mul(mul(chunks as u64,vh)?,vd)?,kd)?,2)?;
+            take(Buffer::HeadHidden,mul(sampled,h)?,2)?;
+        }
+        result.bytes=align(result.bytes)?;Ok(result)
     }
     pub fn rows(&self)->u32 {self.rows}
+    pub fn sample_rows(&self)->u32 {self.sample_rows}
+    pub fn requests(&self)->u32 {self.requests}
+    pub fn chunks(&self)->u32 {self.chunks}
+    pub fn is_prompt(&self)->bool {self.prompt}
+    pub(super) fn sample_layout(&self)->Result<Self>{
+        if !self.prompt{return Err(Error::Invalid);}
+        let mut result=*self;result.rows=self.sample_rows;result.prompt=false;result.spans[Buffer::Hidden as usize]=self.spans[Buffer::HeadHidden as usize];Ok(result)
+    }
     pub(super) fn key(&self)->u64 {self.key}
     pub fn bytes(&self)->u64 {self.bytes}
     pub fn view<'a>(&self,range:MappedRange<'a>,buffer:Buffer)->Result<MappedRange<'a>> {
         if range.bytes()<self.bytes || range.address()%256!=0 {return Err(Error::Bounds);}
-        let s=self.spans[buffer as usize];let base=range.address()-range.mapping().virtual_address();
+        let s=self.spans[buffer as usize];if s.bytes==0{return Err(Error::Missing);}let base=range.address()-range.mapping().virtual_address();
         MappedRange::new(range.mapping(),base.checked_add(s.offset).ok_or(Error::Bounds)?,s.bytes)
     }
 }

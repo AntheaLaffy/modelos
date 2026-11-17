@@ -298,3 +298,30 @@ Small metadata/source-path receipts and the preview reader permit full original
 CUBIN relocation before publication. The valid header is written last, with
 read-after-write byte differences recorded as numbers. No second Image or
 program-bank output is created.
+
+`prompt_tables::Plan` stages cumulative token offsets, exclusive state-row
+indices, initial-state flags, per-sequence chunk pairs and 64-bit chunk offsets
+from retained Requests. It validates all output capacities before writing.
+These bytes grant no row lease, state visibility or Version publication.
+
+`workspace::Layout::for_prompt` separates physical matrix rows (128/2,048),
+live Requests and padded head rows (1/16). FP32 gating/cumulative values, dense
+Q/K/V, chunk intermediates and BF16 history blocks share the owner's one
+scratch Mapping. Logits and sampler storage scale with head rows. The current
+prompt layout reserves direct-attention intermediates only; a partitioned
+attention plan must obtain its actual larger layout before use. A maximum
+2,048-token/16-Request/47-chunk arena is 903,835,904 bytes; serving still
+allocates its existing decode arena until prompt integration is complete.
+
+`prompt::Gdn` composes seventeen original kernels: projection, BA multiply and
+reduction, convolution, QKV materialization, two L2 calls, gating, cumulative
+sum, KKT, recomputation, recurrent state, output, gated normalization and output
+projection. The source BA order is `[b,a]`. Physical matrix padding creates no
+Request or state row; ordered CE copies clear unused normalized rows before
+quantization. `prompt::gather_head` copies each actual final token's normalized
+hidden row into the existing head view and zeros unused head lanes. The caller
+must put these copies after final normalization and before the head in the
+same Step. Scratch views and recipes perform no allocation, admission or
+completion publication. Full prompt metadata, attention, all-layer compilation
+and native GPU execution remain unfinished; the serving quantum is still one
+token per live Request.

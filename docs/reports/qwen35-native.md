@@ -1084,3 +1084,49 @@ original CUBIN files, with a small source-path table on disk. It creates no
 second Image or program-bank copy. The extension's official dry run succeeds.
 Publication and a single post-publication common-runtime confirmation are
 prepared for detached execution; their results are still pending.
+
+That publication now completes with all four stages at status 0
+(`qwen35-prefill-image-publish-r1`, 21:11:59.706936–21:12:31.900896 UTC).
+The sole Image is 20,327,649,280 bytes, with unchanged inode 4,884,232.
+Moving the 200,548,352-byte tail forward 16,384 bytes records zero
+read-after-write byte differences. The actual disk then passes the common
+reader/relocator: 48 Programs, 46 kernels, two callables, 45 containers,
+19 templates and zero inline-bank differences. The new typed binding takes
+1.20 s. A single common-runtime confirmation takes 30.01 s for B1 and B16,
+each consuming two known prompt tokens and one decode token. Data, upload,
+MMU visibility, math and completion fences in that fixture are emulated.
+This Image maintenance is not a physical prefix-tier transfer measurement.
+
+The new prompt component separates logical token count, physical matrix rows,
+live state rows and head rows. Original variable-length GDN tables preserve
+exclusive slots and each sequence's chunk boundaries. One ragged example has
+lengths 65/1/127, token offsets 0/65/66/193, chunk offsets 0/2/3/5 and actual
+head source rows 64/65/192. All output lengths are checked before staging
+changes; duplicate slots are refused as invalid metadata. No table operation
+admits a Request or publishes a Version.
+
+The composed GDN layer emits seventeen original kernels, using the existing
+WMMA BA projection/reduction and plain projection quantizers with the new exact
+matrix shapes. The original `[b,a]` order is retained, along with strided Z
+and dense normalized Q/K. At 125 logical tokens and 128 physical rows, five
+ordered CE copies clear the 36,864-byte normalized matrix tail; these padded
+rows own no state. The B1 scratch is 94,341,120 bytes. At 2,048 logical tokens,
+16 Requests and 32 chunks, scratch is 880,242,944 bytes and no tail clear is
+needed. The maximum supported layout reserves 903,835,904 bytes for 47 chunks.
+Prompt attention currently reserves only direct-plan intermediates. Serving
+still reserves its existing decode arena; the new layout is not activated yet.
+
+Head gather uses ordinary ordered CE copies after final normalization, with
+1/16-row head buffers and no extra kernel or Request. The ragged three-Request
+case checks all three source tails and clears 133,120 bytes for thirteen unused
+head rows. The two scoped host cases pass in 0.69 s after 0.55 s compilation;
+the freestanding library check passes in 1.31 s. An initial fixture hit page-table
+capacity while replacing a small arena at the same virtual address; reserving
+the owner's maximum arena once fixes that fixture. Both failure and success
+logs remain. This is CPU metadata and recipe evidence, without GPU arithmetic.
+
+The original-module common Sequence case is compiled and ready for detached
+execution. Full prompt metadata/Work integration, all-layer prompt compilation,
+variable-length full attention and runtime sizing remain pending. Serving
+still uses one-token prompt waves; no native numerical or timing result is
+claimed by these new components.
