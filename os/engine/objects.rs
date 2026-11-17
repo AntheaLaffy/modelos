@@ -1664,7 +1664,7 @@ impl<E: Engine> Instance<E> {
             Ok(complete) => self.flight.as_mut().unwrap().complete = complete,
             Err(error) => {
                 #[cfg(all(feature="kernel",target_os="none",not(test)))]
-                {
+                unsafe {
                     crate::platform::envelope::write_str(c"ROLE_ENGINE_SUBMIT_ERROR code=".as_ptr().cast());
                     crate::platform::envelope::role_hex(error as u64);
                     crate::platform::envelope::write_str(c"; batch_quarantined\n".as_ptr().cast());
