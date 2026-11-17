@@ -265,3 +265,20 @@ CPU aliases and retains each KV reservation; the planner allocates nothing
 and makes no scheduling or placement decision. All sequence and destination
 bounds are checked before any table changes. Its semantic CPU cases are
 pending.
+
+Three planner CPU cases pass in 0.00 s after 1.17 s compilation. Uneven
+requests produce the exact expected query/KV/tile/partial/merge tables for
+direct and split paths. A bad page in the later request, short destination
+or zero chunk size leaves every old word unchanged. No GPU plan has yet
+executed natively.
+
+The remaining B16 linear ABI gap needs original source observations: stock
+serving capped at three requests does not expose B16 FP8 GEMMs or B16 FP4
+TMA descriptors. An offline post-load producer now calls each distinct
+original loaded linear method at sixteen rows, captures its graph and
+retains the input and two output samples. It records current tensor names,
+shapes, strides and addresses, while reusing the existing static-weight
+export as input data. This defines no GPU arithmetic and changes no model
+method or baseline setting. The extraction scene serves no measured HTTP
+requests; stock initialization/readiness and the source manifest are distinct
+receipts. Host and GPU validation of this producer are pending.

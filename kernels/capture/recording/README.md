@@ -60,6 +60,15 @@ FlashInfer config and reports its full `PagedParams` pointer/scalar layout.
 This file is an explicit immutable source input; it is neither copied nor
 regenerated. Observing a type does not qualify its runtime argument binding.
 
+The post-load observer can select an explicit offline `producer` callable,
+`directory` and `arguments` instead of the full tensor export. This uses the
+same original-loader return hook and restores its profiler before observing.
+For `models.qwen3_5.probe.capture`, the stock model's own linear methods warm
+and capture one graph per distinct loaded storage/geometry at the requested
+row count. The retained inputs, two output samples and tensor identities are
+source evidence. An observer error is still recorded explicitly while the
+stock engine continues; a successful frontend alone does not prove extraction.
+
 The inventory reads raw CUPTI JSONL incrementally, counting every event while
 retaining only the module/launch/graph records its report consumes. Activity
 and API timeline rows remain in the original raw files. Their volume does

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Stream the original loaded model's physical tensor spans as builder inputs."""
 import json
+import importlib
 import os
 from pathlib import Path
 import sys
@@ -91,9 +92,14 @@ def install(root, configuration):
                     model = owner
                     for field in configuration['attribute'].split('.'):
                         model = getattr(model, field)
-                    report = capture(model, Path(root)/'tensors', configuration['prefixes'])
-                    print('MODELOS_TENSOR_CAPTURE complete tensors=%d bytes=%d' %
-                          (len(report['tensors']), report['payload']['bytes']), flush=True)
+                    if configuration.get('producer'):
+                        module,function=configuration['producer'].rsplit('.',1)
+                        report=getattr(importlib.import_module(module),function)(model,Path(root)/configuration['directory'],
+                            **configuration.get('arguments',{}))
+                    else:
+                        report = capture(model, Path(root)/'tensors', configuration['prefixes'])
+                        print('MODELOS_TENSOR_CAPTURE complete tensors=%d bytes=%d' %
+                              (len(report['tensors']), report['payload']['bytes']), flush=True)
                 except Exception as error:
                     # Observation failure stays explicit; the original engine
                     # continues and partial raw evidence is never deleted.

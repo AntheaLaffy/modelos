@@ -614,3 +614,12 @@ runtime = "~10 min"
 tolerance = "source bytes and ABI observations; timings diagnostic"
 backs = "docs/todo.md G6 under quote 336"
 baseline = "Accepted stock 27B SGLang launcher; captures its original post-load storage"
+
+[experiment.qwen38-27b-nvfp4-linears]
+claim = "Diagnostic: native 27B B16 linear inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-linears"
+runtime = "~10 min"
+tolerance = "original method graphs and output samples; no HTTP timing requests"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "Accepted stock 27B SGLang launcher and checkpoint, original quantization methods"
