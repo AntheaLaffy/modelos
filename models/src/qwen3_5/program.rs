@@ -2,7 +2,14 @@
 //! Architecture call frames over the one native Program recorder.
 use modelos_core::gpu::{program::{KernelBinding,Sequence},Error,Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Op { Convolution, Recurrence, GatedNorm, Fp8Quant, Fp8Gemv, Fp4Gemm, Fp4Quant, Fp4SiluQuant, PagedAttention, AttentionMerge, Fp8Gemm, KvStore, GateVector, GateMatrix, GateReduction, QkRopeGate, SigmoidGate, RmsNorm, ResidualNorm, KvDivide, KvFloat8, LogitsFloat32, SiluMul, Embedding }
+#[repr(u32)]
+pub enum Op { Convolution=0, Recurrence=1, GatedNorm=2, Fp8Quant=3, Fp8Gemv=4, Fp4Gemm=5, Fp4Quant=6, Fp4SiluQuant=7, PagedAttention=8, AttentionMerge=9, Fp8Gemm=10, KvStore=11, GateVector=12, GateMatrix=13, GateReduction=14, QkRopeGate=15, SigmoidGate=16, RmsNorm=17, ResidualNorm=18, KvDivide=19, KvFloat8=20, LogitsFloat32=21, SiluMul=22, Embedding=23, ArgMax=24, ReferenceCacheTrack=25 }
+impl Op {
+    pub(super) fn from_word(word:u32)->Result<Self> {
+        const OPS:[Op;26]=[Op::Convolution,Op::Recurrence,Op::GatedNorm,Op::Fp8Quant,Op::Fp8Gemv,Op::Fp4Gemm,Op::Fp4Quant,Op::Fp4SiluQuant,Op::PagedAttention,Op::AttentionMerge,Op::Fp8Gemm,Op::KvStore,Op::GateVector,Op::GateMatrix,Op::GateReduction,Op::QkRopeGate,Op::SigmoidGate,Op::RmsNorm,Op::ResidualNorm,Op::KvDivide,Op::KvFloat8,Op::LogitsFloat32,Op::SiluMul,Op::Embedding,Op::ArgMax,Op::ReferenceCacheTrack];
+        OPS.get(word as usize).copied().ok_or(Error::Unsupported)
+    }
+}
 /// Exact by-value ABI payload, including Triton's two null scratch arguments.
 /// It contains no captured address or CUDA context; views provide every VA.
 pub struct Invocation<const N: usize = 96> {

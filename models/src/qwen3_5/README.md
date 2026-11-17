@@ -139,3 +139,15 @@ according to the original norm entry's convention, and returns borrowed
 MappedRanges and exact original B1/B16 matrix templates. It does not allocate,
 upload, pad requests, own state or publish readiness. Non-template kernel
 specializations and Step/activation composition still need implementation.
+
+`specialization::Table` reads the version-two private metadata tail. Each
+original kernel has an explicit operation, common program ordinal, launch
+witness and nine scalar/constexpr words. Source addresses and raw argument
+blocks stay outside the bank. `python3 -m models.qwen3_5.specializations`
+decodes retained captures; `python3 -m models.qwen3_5.extend --help` plans or
+publishes the metadata extension inside the sole existing Image's padding.
+Its dry run writes small header/directory/schema receipts. Publication holds
+both canonical writer leases, changes no model weight/program bank, and
+publishes the valid common header last. The cache-tracking identity describes
+SGLang's reference cache policy; native state publication still belongs to
+the one Memory owner and needs Step composition.

@@ -22,3 +22,4 @@ pub mod image;
 pub mod state;
 pub mod binding;
 pub use binding::Model;
+pub mod specialization;

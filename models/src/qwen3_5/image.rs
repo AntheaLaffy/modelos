@@ -18,7 +18,7 @@ pub enum Template<'a> { Fp4(blockscaled::Template<'a>),Fp8(fp8_matrix::Template<
 pub struct Schema<'a> {data:&'a [u8],directory:NativeDirectory<'a>}
 impl<'a> Schema<'a> {
     pub fn parse(data:&'a [u8],directory:NativeDirectory<'a>)->Result<Self> {
-        if data.get(..8)!=Some(&b"MOSHYB01"[..]) || word(data,8)?!=1 || word(data,12)? as usize!=HEADER
+        if data.get(..8)!=Some(&b"MOSHYB01"[..]) || ![1,2].contains(&word(data,8)?) || word(data,12)? as usize!=HEADER
             || wide(data,16)?!=data.len() as u64 {return Err(Error::Invalid);}
         let s=Self {data,directory};let views=s.count()? as u64;let layers=s.layers()? as u64;let extents=s.field(12)? as u64;let templates=s.templates()? as u64;
         let view_at=HEADER as u64;let layer_at=view_at+views*VIEW as u64;let extent_at=layer_at+layers*4;let template_at=extent_at+extents*16;
@@ -43,6 +43,7 @@ impl<'a> Schema<'a> {
         let meta=s.directory.tensor(s.count()?).map_err(|_|Error::Invalid)?;
         if meta.name!=b"modelos.qwen3_5" || meta.dtype!=RAW_BYTES || meta.bytes!=data.len() as u64 {return Err(Error::Invalid);}
         for i in 0..s.templates()? {s.template(i)?;}
+        if word(data,8)?==2 {s.compiled()?;}
         Ok(s)
     }
     fn field(&self,index:usize)->Result<u32> {word(self.data,24+index*4)}
@@ -72,6 +73,17 @@ impl<'a> Schema<'a> {
         Ok(View {ordinal:word(p,0)?,dtype:word(p,4)?,rank:word(p,8)?,physical:word(p,12)?,offset:wide(p,16)?,bytes:wide(p,24)?,shape,stride})
     }
     pub fn templates(&self)->Result<u32> {self.field(14)}
+    /// Version two appends only address-free compiled facts after the original
+    /// shape frames. Version one inputs stay readable as metadata previews.
+    pub fn compiled(&self)->Result<super::specialization::Table<'a>> {
+        if word(self.data,8)?!=2 {return Err(Error::Unsupported);}
+        let mut end=self.field(15)? as usize+self.templates()? as usize*28;
+        for i in 0..self.templates()? {
+            let at=self.field(15)? as usize+i as usize*28;
+            end=end.max((word(self.data,at+20)? as usize).checked_add(word(self.data,at+24)? as usize).ok_or(Error::Bounds)?);
+        }
+        super::specialization::Table::parse(self.data.get(end..).ok_or(Error::Bounds)?,self.directory)
+    }
     pub fn template(&self,index:u32)->Result<(u32,Template<'a>)> {
         if index>=self.templates()? {return Err(Error::Bounds);}
         let at=self.field(15)? as usize+index as usize*28;let program=word(self.data,at+4)?;

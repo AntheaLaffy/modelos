@@ -584,3 +584,30 @@ MMU fences and backing data are emulated. The freestanding kernel-feature
 check passes in 1.08 s. This binding allocates nothing and adds no state
 owner, activation or GPU execution. Non-template specialization metadata,
 Step composition and actual native requests remain pending.
+
+The address-free specialization bank now covers all 32 original kernel
+records in published program order (2,320 bytes). Original ELF parameter
+layouts, graph identities and Triton constexpr fields supply the facts;
+no captured pointer, function handle or raw argument block enters this bank.
+Launch geometry is retained as a witness, separately from shape-dependent
+runtime scheduling. GDN, FP8 quantization/GEMV, norm and Q/K/gating factories
+now construct their existing leaf specializations from this metadata.
+SGLang's prefix-cache state tracking has an explicit policy identity;
+this work does not treat it as an unknown no-op or add a cache owner.
+
+Two new source-bank CPU cases pass in 0.35 s after 1.38 s compilation,
+including all 14 GDN fields matching the earlier independent source fixture.
+One Python case confirms that changing captured pointers changes no emitted
+quantization fact. The freestanding kernel-feature check passes in 1.08 s.
+
+A dry plan appends these facts inside existing metadata padding. Private
+metadata grows from 250,576 to 252,896 bytes with 1,056 bytes still free;
+all model weight/program bytes, bank offsets and total Image size stay fixed.
+The common directory's metadata span changes with it. Five scoped CPU cases
+accept the prepared version-two schema: all 64 layers and nine templates at
+two actual MMU layouts (2.12 s), schema/alias geometry (0.36 s), and the
+specialization cases (0.36 s). These overlap earlier cases. Hardware fences
+and data remain emulated. Publication will replace metadata in the sole
+Image under both canonical writer leases, retain small preparation receipts,
+invalidate the header before writes and publish the valid header last.
+No GPU activation, numerical request or timing result is qualified yet.

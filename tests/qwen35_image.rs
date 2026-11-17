@@ -31,7 +31,7 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
         c.load_with(&mut relocated,base,|name|functions.iter().find(|v|v.0==name).map(|v|v.1))
             .map_err(|e|format!("original module relocation {}: {e:?}",String::from_utf8_lossy(p.entry)))?;linked+=1;
     }
-    println!("native_image_bytes={bytes} views={} programs={} templates={} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} staging_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",model(schema.count())?,d.metadata().program_count,model(schema.templates())?,model(schema.state_slots())?,functions.len(),layout.staging_bytes);
+    println!("native_image_bytes={bytes} views={} programs={} templates={} compiled_records={} gdn_layers={linear} attention_layers={full} state_slots={} linked_modules={linked} callable_functions={} staging_bytes={}; host metadata/relocation over diagnostic aliases only, no Mapping/upload/activation/GPU/inference",model(schema.count())?,d.metadata().program_count,model(schema.templates())?,schema.compiled().ok().map_or(0,|t|t.count()),model(schema.state_slots())?,functions.len(),layout.staging_bytes);
     Ok(())
 }
 
