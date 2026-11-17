@@ -43,3 +43,19 @@ bindings. GEMV dimensions and tile sizes come from the original demangled
 template specialization. Set `MODELOS_FP8_BINDINGS` to this binary when
 including the complete-bank case in `qwen35_linear`; set `MODELOS_FP8_CAPTURE`
 to its raw module directory for the original-CUBIN case.
+
+`blockscaled::Template` consumes the original CUTLASS specialization's live
+parameter bytes and six declared input/weight/input-SF/weight-SF/alpha/output
+patches. `bind` replaces them with borrowed Mapping views and uses the same
+Program recorder as the other calls. The producer reads actual SDK types for
+each tile and operand stride, omits host padding and unused workspace/source-C
+fields, and joins weight operands to the original transformed tensors. It
+does not copy captured VAs into a runtime template. Geometry stays with the
+selected specialization; a different batch needs its own original entry.
+
+`python3 -m models.qwen3_5.blockscaled INVENTORY --layouts LAYOUTS --output BANK`
+reads metadata from the host-only original SDK layout observer. Set
+`MODELOS_FP4_BINDINGS` to this retained bank when including the three scoped
+`qwen35_blockscaled` CPU cases. They cover every captured B1 MLP/head call,
+all three tile/stride variants, owned-view relocation and metadata bounds;
+they establish no GPU inference or B16 serving result.

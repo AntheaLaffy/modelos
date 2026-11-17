@@ -182,3 +182,17 @@ flags, build-std and `kernel` feature passes in 0.99 s. Two preliminary
 commands omitted build-std and then the kernel feature; their failures are
 retained in the lane logs, and no source change was made for them. The three
 original-bank CPU cases await the corrected SDK layouts and decoded bank.
+
+The corrected third SDK probe completes successfully. All three compiled
+types match their captured stage counts and shared-memory sizes. Each type
+has 900 source-defined live bytes and 1,404 omitted padding/unused bytes in
+its 2,304-byte parameter object. The retained source bank is 631,596 bytes,
+covering every 129 B1 FP4 call and 387 named weight/scale/alpha joins.
+
+Three CPU cases pass in 0.47 s after 0.65 s incremental compilation: all
+297,216 normalized original parameter bytes and launch dimensions match,
+every specialization relocates its six operands through real Mapping views,
+and short views or malformed metadata are rejected before recording.
+Normalization deliberately excludes host padding and unused source-C and
+workspace fields; this is not a literal comparison of those uninitialized
+bytes. No GPU execution or native model result follows from these CPU cases.
