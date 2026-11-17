@@ -177,8 +177,15 @@ def recover(transaction, image, payload, packets, decoder):
                 continue
 
             def descriptor(address):
-                memory, offset = pre.gpu_binding(address, 384)
-                data = bytearray(pre.read(memory, offset, 384))
+                # A chunk whose Program the engine builds inside the span has its QMD slots, and their
+                # mapping, only at the after-checkpoint; everywhere else the before-state is the source.
+                try:
+                    memory, offset = pre.gpu_binding(address, 384)
+                    data = pre.read(memory, offset, 384)
+                except ValueError:
+                    memory, offset = post.gpu_binding(address, 384)
+                    data = post.read(memory, offset, 384)
+                data = bytearray(data)
                 changed = {}
                 for page in range(offset // 4096, (offset + 383) // 4096 + 1):
                     for write in writes.get((memory, page), []):
@@ -191,6 +198,9 @@ def recover(transaction, image, payload, packets, decoder):
                         if len(block) != hi-lo:
                             raise ValueError('Truncated publication journal')
                         data[lo-offset:hi-offset] = block
+                if not any(data):
+                    memory, offset = post.gpu_binding(address, 384)
+                    data = post.read(memory, offset, 384)
                 return bytes(data)
 
             todo, inline, seen, counters, programs, constants = [], {}, {}, {}, set(), set()
