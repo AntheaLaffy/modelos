@@ -8,8 +8,8 @@ struct Fixture {
     rows:u32,quant:Quantization,gemv:Gemv,views:Vec<(u64,u64)>,
     launches:Vec<([u32;3],[u32;3],u32,Vec<u8>)>,
 }
-fn fixture()->Fixture {
-    let mut data:&[u8]=include_bytes!("fixtures/qwen35-fp8.bin");
+fn fixture()->Fixture {read_fixture(include_bytes!("fixtures/qwen35-fp8.bin"))}
+fn read_fixture(mut data:&[u8])->Fixture {
     assert_eq!(&data[..8],b"MOSFP801");data=&data[8..];
     fn word(p:&mut &[u8])->u32 {let v=u32::from_le_bytes(p[..4].try_into().unwrap());*p=&p[4..];v}
     fn wide(p:&mut &[u8])->u64 {let v=u64::from_le_bytes(p[..8].try_into().unwrap());*p=&p[8..];v}
@@ -60,4 +60,21 @@ fn original_cubins_admit_both_source_parameter_layouts() {
         let kernel=Cubin::parse(&bytes).unwrap().kernel(name).unwrap();assert_eq!(kernel.parameter_bytes as usize,data.len());
         assert_eq!(kernel.parameters().map(|p|p.unwrap()).count(),if name=="_static_quant_fp8" {9} else {4});
     }
+}
+
+#[test]
+#[ignore="set MODELOS_FP8_BINDINGS to the original complete FP8 bank; run with --include-ignored"]
+fn every_original_b1_fp8_projection_reconstructs_its_argument_banks() {
+    let bytes=std::fs::read(std::env::var_os("MODELOS_FP8_BINDINGS").expect("original complete FP8 bank")).unwrap();
+    assert_eq!(&bytes[..8],b"MOSFP8B1");let count=u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    let mut raw=&bytes[12..];assert!(count>0);
+    for _ in 0..count {
+        let size=u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;let f=read_fixture(&raw[4..4+size]);raw=&raw[4+size..];
+        let mut owner=support::Owner::new();let maps=views::captured_maps(&mut owner,&f.views);let v=views::capture_views(&maps,&f.views);
+        let calls=[f.quant.build(f.rows,v[0],v[1],v[2]).unwrap(),f.gemv.build(v[1],v[3],v[4],v[5]).unwrap()];
+        for (call,(grid,block,shared,reference)) in calls.iter().zip(&f.launches) {
+            assert_eq!((&call.grid,&call.block,call.shared),(grid,block,*shared));assert_eq!(call.parameters(),reference);
+        }
+    }
+    assert!(raw.is_empty());
 }

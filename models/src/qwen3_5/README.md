@@ -36,3 +36,10 @@ Both emit the architecture's same `Invocation` into the common recorder.
 `qwen35_linear` checks all original B1 parameter bytes and launch dimensions,
 strided B16 quantization bounds and the actual captured CUBIN layouts.
 These are CPU argument checks, not serving results.
+
+`--kind fp8-bank` on the source decoder emits every FP8 projection in the
+production-replayed B1 template, with named source weight/input-scale/alpha
+bindings. GEMV dimensions and tile sizes come from the original demangled
+template specialization. Set `MODELOS_FP8_BINDINGS` to this binary when
+including the complete-bank case in `qwen35_linear`; set `MODELOS_FP8_CAPTURE`
+to its raw module directory for the original-CUBIN case.

@@ -4,6 +4,8 @@ import argparse
 import json
 from pathlib import Path
 import struct
+import functools
+import subprocess
 
 from kernels.capture.recording.inventory import elf_sections, parameter_layout
 
@@ -88,14 +90,28 @@ def decode(inventory):
     return bytes(raw), report
 
 
-def decode_fp8(inventory):
+@functools.cache
+def gemv_specialization(name):
+    text=subprocess.check_output(['c++filt',name],text=True).strip()
+    fields=text.split('sm120_fp8_gemv_kernel<',1)[1].split('>',1)[0].split(',')
+    # The original declaration is N,K,rows_per_warp,K_unroll,num_warps,PDL.
+    return tuple(int(value.strip().removesuffix('u')) for value in fields[:5])
+
+
+def fp8_context(inventory):
     data=json.loads(Path(inventory).read_text())
     root=Path(data['run'])
     tensors=json.loads(next((root/'tensors').glob('*.json')).read_text())
     events=[json.loads(line) for path in root.glob('graphs-*.jsonl') for line in path.open()]
+    return data,tensors,events
+
+
+def decode_fp8(inventory,projection=0,*,context=None):
+    data,tensors,events=context or fp8_context(inventory)
     replayed={(r['pid'],r['executable']) for r in events if r['event']=='graph_replay' and r['phase'].startswith('production-')}
     graph=next(r for r in events if r['event']=='graph_nodes' and (r['pid'],r['executable']) in replayed)
-    index=next(i for i,n in enumerate(graph['nodes']) if 'sm120_fp8_gemv_kernel' in n.get('name',''))
+    indices=[i for i,n in enumerate(graph['nodes']) if 'sm120_fp8_gemv_kernel' in n.get('name','')]
+    index=indices[projection]
     gemv=graph['nodes'][index];quant=graph['nodes'][index-1]
     if quant.get('name')!='_static_quant_fp8':raise ValueError('Original GEMV has no adjacent static quant producer')
     q,g=packed(quant['parameters']),packed(gemv['parameters'])
@@ -104,10 +120,11 @@ def decode_fp8(inventory):
     if qp[1]!=gp[1]:raise ValueError('Original quant/GEMV producer-consumer views differ')
     stride,columns,minimum,maximum=struct.unpack_from('<4I',q,24)
     weight=next(t for t in tensors['tensors'] if t['address']==gp[2] and t['dtype']=='torch.float8_e4m3fn' and len(t['shape'])==2)
-    n=__import__('math').prod(weight['shape'])//columns
+    n,inner,rows_per_warp,unroll,warps=gemv_specialization(gemv['name'])
+    if inner!=columns or n*inner!=__import__('math').prod(weight['shape']):raise ValueError('Original GEMV specialization differs from its producer/weight view')
     triton=next(t for t in data['triton'] if t['name']==quant['name'] and t['function']==quant['function'] and t['pid']==graph['pid'])
     words=[quant['grid'][0],columns,stride,triton['arguments']['BLOCK'],quant['block'][0],minimum,maximum,
-           columns,n,n//gemv['grid'][0],gemv['block'][0],gemv['dynamic_shared']]
+           inner,n,rows_per_warp*warps,gemv['block'][0],gemv['dynamic_shared']]
     elements=(words[0]-1)*stride+columns
     views=[(qp[0],elements*2),(qp[1],elements),(qp[2],4),(gp[2],weight['bytes']),(gp[3],4),(gp[0],n*2)]
     raw=bytearray(struct.pack('<8s12I',b'MOSFP801',*words))
@@ -129,13 +146,29 @@ def decode_fp8(inventory):
     return bytes(raw),report
 
 
+def decode_fp8_bank(inventory):
+    context=fp8_context(inventory)
+    data,tensors,events=context
+    replayed={(r['pid'],r['executable']) for r in events if r['event']=='graph_replay' and r['phase'].startswith('production-')}
+    graph=next(r for r in events if r['event']=='graph_nodes' and (r['pid'],r['executable']) in replayed)
+    count=sum('sm120_fp8_gemv_kernel' in n.get('name','') for n in graph['nodes'])
+    raw=bytearray(struct.pack('<8sI',b'MOSFP8B1',count));cases=[]
+    for index in range(count):
+        packet,report=decode_fp8(inventory,index,context=context)
+        raw+=struct.pack('<I',len(packet))+packet
+        cases.append(report)
+    return bytes(raw),dict(format='modelos-qwen35-fp8-bindings-v1',inventory=str(Path(inventory).resolve()),
+                           rows=1,cases=cases,entries=[entry for case in cases for entry in case['entries']],
+                           boundary='Every original single-row FP8 projection of the production-replayed decode template; source tensor/scale/alpha bindings and parameter banks, no native inference')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('inventory', type=Path)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--kind', choices=['gdn','fp8'], default='gdn')
+    parser.add_argument('--kind', choices=['gdn','fp8','fp8-bank'], default='gdn')
     args = parser.parse_args()
-    raw, report = (decode_fp8 if args.kind=='fp8' else decode)(args.inventory)
+    raw, report = {'gdn':decode,'fp8':decode_fp8,'fp8-bank':decode_fp8_bank}[args.kind](args.inventory)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(raw)
     args.output.with_suffix('.json').write_text(json.dumps(report, indent=2)+'\n')
