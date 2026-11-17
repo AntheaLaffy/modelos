@@ -116,6 +116,11 @@ pub struct Filler {
     /// What the read in flight is for: 1 a round's PLE row, 2 an Expert
     /// part, 3 the probe.
     inflight: Cell<u8>,
+    /// Slot 0's state as the Image initializes it, kept at the first
+    /// Request's start (before any round wrote it): the payload spans inside
+    /// its ranges, which a later Request's start puts back (`reset_state`).
+    #[cfg(feature = "kernel")]
+    pub(super) initial: UnsafeCell<Option<RamBuffer>>,
 }
 
 impl Filler {
@@ -148,6 +153,8 @@ impl Filler {
             ple_cursor: Cell::new(0),
             ple_out: Cell::new(core::ptr::null_mut()),
             ple_raw: UnsafeCell::new([0; 128]),
+            #[cfg(feature = "kernel")]
+            initial: UnsafeCell::new(None),
             probe_out: UnsafeCell::new([0.; super::ple::HEAD_DIM]),
             probe_pending: Cell::new(false),
             inflight: Cell::new(0),

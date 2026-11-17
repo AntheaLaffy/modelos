@@ -259,8 +259,14 @@ impl<'a> FlashSlot<'a> {
     /// row's token; its QSA step (`qsa_step_fill`: pos, n_kv = pos + 1,
     /// n_kv / idx_block, min(n_kv, idx_top_k + idx_block - 1)); its position
     /// for every query, KV and indexer head; and the round's flags cleared.
-    /// A window runs one sequence, so a round carries one Work.
-    fn stage_inputs(&self, batch: &[Work]) -> Result<()> {
+    /// A window runs one sequence, so a round carries one Work. The template
+    /// runs `span` rows: the Work's own, then padding rows that continue its
+    /// positions with its last token. The commit port keeps the Work's rows
+    /// only: the window's own commit kernels (the 6- and 8-row templates end
+    /// with them, after copying this port) advance the GDN states, indexer
+    /// tails and PLE histories to the last kept row, and a padding row's K/V
+    /// cells are written again by the round that reaches them.
+    fn stage_inputs(&self, batch: &[Work], span: u64) -> Result<()> {
         let [work] = batch else { return Err(Error::Capacity) };
         let index = self.slot(*work)?;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
@@ -270,7 +276,8 @@ impl<'a> FlashSlot<'a> {
         let (heads, kv_heads, index_heads, block, top_k) = (shape[0], shape[1], shape[4], shape[6], shape[7]);
         let max_t = roles.tok.bytes / 4;
         let rows = u64::from(work.count);
-        if rows == 0 || rows > max_t || block == 0
+        if rows == 0 || rows > span || span > max_t || block == 0
+            || roles.commit.bytes < 40
             || roles.step.bytes < max_t * 16
             || roles.pos.bytes < max_t * (heads + kv_heads + index_heads) * 4
         {
@@ -279,12 +286,14 @@ impl<'a> FlashSlot<'a> {
         let tok = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
         let step = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
         let pos = self.port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?.cast::<i32>();
-        for t in 0..rows {
+        let token_of = |at: u64| match request.prompt.get(at as usize) {
+            Some(&token) if (at as usize) < request.count => token,
+            _ => work.token,
+        };
+        let last = token_of(u64::from(work.position) + rows - 1);
+        for t in 0..span {
             let at = u64::from(work.position) + t;
-            let token = match request.prompt.get(at as usize) {
-                Some(&token) if (at as usize) < request.count => token,
-                _ => work.token,
-            };
+            let token = if t < rows { token_of(at) } else { last };
             let n_kv = at + 1;
             unsafe {
                 tok.add(t as usize).write_volatile(token as i32);
@@ -302,6 +311,17 @@ impl<'a> FlashSlot<'a> {
                 for h in 0..index_heads {
                     indexer.add((t * index_heads + h) as usize).write_volatile(at as i32);
                 }
+            }
+        }
+        // {n_keep, n_keep - 1, positions[8]}: the kept rows' positions, -1
+        // past them (Strata's `commit`).
+        let commit = self.port(roles.commit.va, 40)?.cast::<i32>();
+        unsafe {
+            commit.write_volatile(rows as i32);
+            commit.add(1).write_volatile(rows as i32 - 1);
+            for t in 0..8u64 {
+                let at = if t < rows { (u64::from(work.position) + t) as i32 } else { -1 };
+                commit.add(2 + t as usize).write_volatile(at);
             }
         }
         for role in [roles.seq, roles.flag, roles.flag_a, roles.flag_b, roles.plan_err] {
@@ -345,13 +365,81 @@ impl<'a> FlashSlot<'a> {
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
-    /// Zero slot 0's state ranges, which the window reads and writes in place.
+    /// The Image's payload spans inside slot 0's state ranges, each as its
+    /// VA and length, in one fixed order (bank, span, range).
+    fn slot_payload(&self, mut each: impl FnMut(u64, u64) -> Result<()>) -> Result<()> {
+        use modelos_core::image::Initialization;
+        let slot = self.model().slot_schema(0)?;
+        let tensors = &self.model().image().tensors;
+        for b in 0..tensors.banks() {
+            let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
+            let base = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
+            for s in bank.first..bank.first + bank.count {
+                let span = tensors.initialization(s).map_err(|_| Error::Invalid)?;
+                if !matches!(span.source, Initialization::Payload(_)) {
+                    continue;
+                }
+                for r in 0..slot.ranges() {
+                    let range = slot.range(r).map_err(|_| Error::Invalid)?;
+                    let lo = (base + span.offset).max(range.canonical);
+                    let hi = (base + span.offset + span.bytes).min(range.canonical + range.bytes);
+                    if lo < hi {
+                        each(lo, hi - lo)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Put slot 0's state ranges, which the window reads and writes in
+    /// place, back to the Image's initial state: zero, except the payload
+    /// spans the Image declares inside them (2.4 MiB of captured tables in
+    /// ranges 1 to 3, such as the `[0, 1, 2, ...]` map at the start of range
+    /// 1), kept from the first Request's start. Zeroing those too made two
+    /// runs of one prompt differ from the first QSA layer on, in every 8-row
+    /// round (`graph-native-route-r63` to `r72`); with them put back, `r73`
+    /// ran the 128-token prompt twice with every row's pick and every layer's
+    /// MoE input equal.
     fn reset_state(&self) -> Result<()> {
+        #[cfg(feature = "kernel")]
+        let initial = {
+            use modelos_core::platform::objects::RamBuffer;
+            let filler = self.filler.ok_or(Error::State)?;
+            let initial = unsafe { &mut *filler.initial.get() };
+            if initial.is_none() {
+                let mut total = 0u64;
+                self.slot_payload(|_, bytes| {
+                    total += bytes;
+                    Ok(())
+                })?;
+                let buffer = unsafe { RamBuffer::allocate(2, total.max(1).next_multiple_of(4096), 4096) }
+                    .map_err(|_| Error::Capacity)?;
+                let mut at = 0u64;
+                self.slot_payload(|va, bytes| {
+                    let from = self.port(va, bytes)?;
+                    unsafe { core::ptr::copy_nonoverlapping(from, buffer.pointer().add(at as usize), bytes as usize) };
+                    at += bytes;
+                    Ok(())
+                })?;
+                *initial = Some(buffer);
+            }
+            initial.as_ref().ok_or(Error::State)?.pointer()
+        };
         let bank = self.model().slot_schema(0)?;
         for r in 0..bank.ranges() {
             let range = bank.range(r).map_err(|_| Error::Invalid)?;
             let at = self.port(range.canonical, range.bytes)?;
             unsafe { core::ptr::write_bytes(at, 0, range.bytes as usize) };
+        }
+        #[cfg(feature = "kernel")]
+        {
+            let mut at = 0u64;
+            self.slot_payload(|va, bytes| {
+                let to = self.port(va, bytes)?;
+                unsafe { core::ptr::copy_nonoverlapping(initial.add(at as usize), to, bytes as usize) };
+                at += bytes;
+                Ok(())
+            })?;
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(())
@@ -408,7 +496,8 @@ impl<'a> FlashSlot<'a> {
                 }
             }
         }
-        self.stage_inputs(batch).inspect_err(|e| refuse(7, *e as u64))?;
+        let span = u64::from(self.model().image().graphs.get(index).map_err(|_| Error::Invalid)?.rows());
+        self.stage_inputs(batch, span).inspect_err(|e| refuse(7, *e as u64))?;
         let registry = self.registry.ok_or(Error::State).inspect_err(|e| refuse(2, *e as u64))?;
         let storage = self.storage.take().ok_or(Error::State).inspect_err(|e| refuse(3, *e as u64))?;
         let key = Key { program: u64::from(index) + 1, segment: 0, bindings: self.activation_id };
@@ -685,9 +774,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Qwen's rounds read it), inside the Live port's own token count. One
     /// round runs one `window` template over its rows, so each Work is cut
     /// to the quantum and to the largest window, and the batch must fit it.
-    /// One token a round until the commit graph is ported (see ).
+    /// A round takes up to the largest window's rows (see `normalize`).
     fn round_rows(&self) -> u32 {
-        1
+        self.largest_window().unwrap_or(1)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         if quantum == 0 {
@@ -695,32 +784,33 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
         // Positions run to the Image's context, not the window's rows.
         let limit = u32::try_from(self.model().image().description().context).unwrap_or(u32::MAX);
-        for work in batch.iter() {
-            if work.count == 0 || work.position >= limit || work.count > limit - work.position {
+        // A prompt round takes up to the largest window's rows: the 6- and
+        // 8-row templates commit their kept rows themselves (the commit
+        // port), and the 1-row template advances its state inside its own
+        // graph. A decode round is one token, as Qwen's `round_rows`: the
+        // engine hands the prompt's length as the Work's count every round.
+        let window = self.largest_window()?;
+        let rows = |work: &Work| -> Result<u32> {
+            if work.count == 0 || work.position >= limit {
                 return Err(Error::Invalid);
             }
-        }
-        // A captured window runs exactly its rows (Strata keys a graph by T
-        // and never runs one with fewer tokens), and only a one-token window
-        // advances the GDN and KV state inside its own graph (CUDA's default
-        // `one_token_self_commit`). A wider window needs the commit graph
-        // after it, which is not ported yet: until it is, a round is one
-        // token, so a prompt is consumed token by token
-        // (`graph-native-route-r38`: 3 tokens in the 6-row template left
-        // rows 3 to 5 at position 0, and every row's logits went non-finite
-        // from layer 3, the first QSA layer).
-        let window = self.largest_window()?.min(1);
+            let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
+            let prompt = u32::try_from(request.count).map_err(|_| Error::Invalid)?;
+            Ok(if work.position < prompt {
+                quantum.min(prompt - work.position).min(window).min(limit - work.position)
+            } else {
+                1
+            })
+        };
         let mut total = 0u32;
         for work in batch.iter() {
-            total = total
-                .checked_add(work.count.min(quantum).min(window))
-                .ok_or(Error::Capacity)?;
+            total = total.checked_add(rows(work)?).ok_or(Error::Capacity)?;
         }
         if total > window {
             return Err(Error::Capacity);
         }
         for work in batch.iter_mut() {
-            work.count = work.count.min(quantum).min(window);
+            work.count = rows(work)?;
         }
         Ok(())
     }
@@ -858,9 +948,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let nf = self.port(live.nf.va, live.nf.bytes)?.cast::<u32>();
             let mut nonfinite = 0u64;
             let mut picks = 0u64;
-            for t in 0..rows.min(4) {
+            let mut picks_hi = 0u64;
+            for t in 0..rows.min(8) {
                 let pick = unsafe { cells.add(t as usize).read_volatile() } as u32;
-                picks |= u64::from(pick & 0xffff) << (16 * t);
+                if t < 4 {
+                    picks |= u64::from(pick & 0xffff) << (16 * t);
+                } else {
+                    picks_hi |= u64::from(pick & 0xffff) << (16 * (t - 4));
+                }
             }
             for t in 0..rows.min(64) {
                 if (0..blocks).any(|b| unsafe { nf.add((t * blocks + b) as usize).read_volatile() } != 0) {
@@ -868,7 +963,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 }
             }
             note(b"ROLE_FLASH_ROUND token=", &[(b"", token as u64), (b" rows=", rows), (b" serial=", self.serial),
-                (b" picks=", picks), (b" nonfinite=", nonfinite), (b" blocks=", blocks)]);
+                (b" picks=", picks), (b" picks_hi=", picks_hi), (b" nonfinite=", nonfinite), (b" blocks=", blocks)]);
             if let Some(filler) = self.filler {
                 let f = filler.state();
                 note(b"ROLE_FLASH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
