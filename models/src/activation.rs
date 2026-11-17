@@ -301,29 +301,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> modelos_core::Result<usize> {
         let prompt = self.model.prompt();
         let mut count = 0;
+        // The prompt names only dispatchable kernels, so each binds as an
+        // `Entry`; its slots are the prompt's, in the prompt's order.
         for index in 0..prompt.kernels() {
-            let Some(kernel) = prompt.kernel(index).map_err(|_| modelos_core::Error::Invalid)?
-            else {
+            let Some(binding) = self.model.kernel_binding(index)? else {
                 continue;
             };
-            let Some(slot) = out.get_mut(count) else {
-                return Err(modelos_core::Error::Capacity);
-            };
-            let module = prompt
-                .module_source(kernel.module)
-                .map_err(|_| modelos_core::Error::Invalid)?;
-            *slot = modelos_core::image::KernelBinding {
-                bank: kernel.module,
-                // The module's own ELF body inside the Image's admitted
-                // bytes: the runtime's `programs` container indexes modules
-                // from its own origin, one constant before the bodies.
-                offset: module.offset + modelos_core::image::MODULE_BASE,
-                bytes: module.bytes,
-                // The prompt names only dispatchable kernels, so every one
-                // of them binds as an `Entry`, not a `Function`.
-                function_only: false,
-                symbol: kernel.name.as_bytes(),
-            };
+            let slot = out.get_mut(count).ok_or(modelos_core::Error::Capacity)?;
+            *slot = binding;
             count += 1;
         }
         // The prompt header names the two modules that define the Image's
@@ -338,19 +323,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             (printf_module, "__assertfail"),
             (asm_module, "__cuda_syscall_asmFuncs"),
         ] {
-            let source = prompt
-                .module_source(module)
-                .map_err(|_| modelos_core::Error::Invalid)?;
-            let Some(slot) = out.get_mut(count) else {
-                return Err(modelos_core::Error::Capacity);
-            };
-            *slot = modelos_core::image::KernelBinding {
-                bank: module,
-                offset: source.offset + modelos_core::image::MODULE_BASE,
-                bytes: source.bytes,
-                function_only: true,
-                symbol: name.as_bytes(),
-            };
+            let slot = out.get_mut(count).ok_or(modelos_core::Error::Capacity)?;
+            *slot = self.model.import_binding(module, name)?;
             count += 1;
         }
         Ok(count)

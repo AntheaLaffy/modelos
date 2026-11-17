@@ -200,11 +200,11 @@ impl<'image> Model<'image> {
                 p.h,
             )?;
             self.shared_calls(s, &protected, batch, operands, &mut |call: Call<'_>| {
-                Self::record_call(registry, sequence, call)
+                self.record_call(registry, sequence, call)
             })?;
             sequence.wait_external(p.x)?;
             self.combine_calls(c, &protected, batch, operands, &mut |call: Call<'_>| {
-                Self::record_call(registry, sequence, call)
+                self.record_call(registry, sequence, call)
             })
         })
         .map(|program| program.with_exchange(p.h, p.x))
@@ -650,7 +650,7 @@ impl<'image> Model<'image> {
                 gate_up: p.gate_up,
                 down: p.down,
             };
-            let mut sink = |call: Call<'_>| Self::record_call(registry, sequence, call);
+            let mut sink = |call: Call<'_>| self.record_call(registry, sequence, call);
             self.gather_calls(&gather, &private, operands, &mut sink)?;
             self.mmq_calls(&p.product, &private, batch, operands, &mut sink)
         })

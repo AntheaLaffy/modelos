@@ -29,25 +29,39 @@ fn actual() {
         ];
         let model = Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
-        let layout = Layout::for_image(&directory, payload).unwrap();
+        let layout = Layout::for_image(&modelos_core::image::Programs::Native(directory), payload).unwrap();
         assert!(layout.entries > 0);
         assert_eq!(layout.modules, layout.entries + layout.functions);
+        // A module named by several programs is mapped once, by its first
+        // program (`upload::owner`); the others name that same mapping.
+        let programs = modelos_core::image::Programs::Native(directory);
+        let owners: Vec<_> = (0..layout.modules)
+            .map(|i| modelos_core::image::modules::upload::owner(&programs, i).unwrap())
+            .collect();
         let mut code = Vec::new();
+        let mut slot = vec![usize::MAX; layout.modules];
         let mut va = 0x2000000000;
-        for source in model.programs() {
+        for (i, source) in model.programs().enumerate() {
             let source = source.unwrap();
+            if owners[i] != i {
+                slot[i] = slot[owners[i]];
+                continue;
+            }
             let c = modelos_core::gpu::Cubin::parse(payload.module(source).unwrap()).unwrap();
             let map = owner.map(va, c.image_bytes().unwrap() as u64);
             va += (map.bytes() + (2 << 20) - 1) & !((2 << 20) - 1);
+            slot[i] = code.len();
             code.push(map);
         }
-        let refs: Vec<_> = code.iter().collect();
-        assert!(Modules::new(directory, payload, &refs[..refs.len() - 1]).is_err());
+        let refs: Vec<_> = slot.iter().map(|&k| &code[k]).collect();
+        assert!(Modules::new(programs, payload, &refs[..refs.len() - 1]).is_err());
+        // Two distinct modules may not share one mapping.
+        let distinct: Vec<_> = (0..layout.modules).filter(|&i| owners[i] == i).collect();
         let mut duplicate = refs.clone();
-        duplicate[1] = duplicate[0];
-        assert!(Modules::new(directory, payload, &duplicate).is_err());
+        duplicate[distinct[1]] = duplicate[distinct[0]];
+        assert!(Modules::new(programs, payload, &duplicate).is_err());
         drop(duplicate);
-        let modules = Modules::new(directory, payload, &refs).unwrap();
+        let modules = Modules::new(programs, payload, &refs).unwrap();
         assert_eq!(modules.layout(), layout);
         assert_eq!(modules.image_key(), model.facts().key);
         for i in 0..layout.modules {

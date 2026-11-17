@@ -950,16 +950,7 @@ impl Owner {
             count,
         );
         for (i, b) in bindings[..count].iter().enumerate() {
-            core::ptr::write(&mut programs[i], crate::image::Program {
-                role: b"graph",
-                entry: b.symbol,
-                offset: b.offset,
-                bytes: b.bytes,
-                max_sequences: 0,
-                dynamic_shared: 0,
-                function_only: b.function_only,
-                origin: None,
-            });
+            core::ptr::write(&mut programs[i], b.program());
         }
         let programs: &'static [crate::image::Program<'static>] = programs;
         self.flash_programs = Some(storage);

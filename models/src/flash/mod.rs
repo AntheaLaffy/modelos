@@ -43,6 +43,66 @@ pub struct Model<'a> {
     sources: modelos_core::image::Sources<'a>,
 }
 impl<'a> Model<'a> {
+    /// Prompt kernel `index` as the OS binds it: its module's own ELF body
+    /// inside this Image's bytes and its original symbol, or `None` for a
+    /// slot the prompt leaves empty. The activation's program list and the
+    /// recorder's entry lookup both name a Flash kernel through this.
+    pub fn kernel_binding(
+        &self,
+        index: u32,
+    ) -> Result<Option<modelos_core::image::KernelBinding<'a>>> {
+        let Some(kernel) = self.prompt.kernel(index).map_err(|_| Error::Invalid)? else {
+            return Ok(None);
+        };
+        let module = self.prompt.module_source(kernel.module).map_err(|_| Error::Invalid)?;
+        Ok(Some(modelos_core::image::KernelBinding {
+            bank: kernel.module,
+            // The runtime's `programs` container indexes modules from its own
+            // origin, one constant before the bodies.
+            offset: module
+                .offset
+                .checked_add(modelos_core::image::MODULE_BASE)
+                .ok_or(Error::Invalid)?,
+            bytes: module.bytes,
+            function_only: false,
+            symbol: kernel.name.as_bytes(),
+        }))
+    }
+    /// One of the import providers the prompt header names (`vprintf` and
+    /// `__assertfail` in its first module, `__cuda_syscall_asmFuncs` in its
+    /// second), bound callable-only.
+    pub fn import_binding(
+        &self,
+        module: u32,
+        name: &'static str,
+    ) -> Result<modelos_core::image::KernelBinding<'a>> {
+        let (a, b) = self.prompt.symbol_modules();
+        if !((module == a && matches!(name, "vprintf" | "__assertfail"))
+            || (module == b && name == "__cuda_syscall_asmFuncs"))
+        {
+            return Err(Error::Invalid);
+        }
+        let source = self.prompt.module_source(module).map_err(|_| Error::Invalid)?;
+        Ok(modelos_core::image::KernelBinding {
+            bank: module,
+            offset: source
+                .offset
+                .checked_add(modelos_core::image::MODULE_BASE)
+                .ok_or(Error::Invalid)?,
+            bytes: source.bytes,
+            function_only: true,
+            symbol: name.as_bytes(),
+        })
+    }
+    /// The Image bytes every binding's offset is relative to.
+    pub fn payload(&self) -> Result<modelos_core::image::ProgramPayload<'a>> {
+        let input = self.image.input();
+        modelos_core::image::ProgramPayload::new(
+            modelos_core::image::FileRange { offset: 0, bytes: input.len() as u64 },
+            input,
+        )
+        .map_err(|_| Error::Invalid)
+    }
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         use modelos_core::image::{Directory, Part};
         let image = Directory::parse(data).map_err(|_| Error::Invalid)?;

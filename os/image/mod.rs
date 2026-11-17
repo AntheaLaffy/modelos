@@ -170,6 +170,24 @@ pub struct KernelBinding<'a> {
     pub function_only: bool,
     pub symbol: &'a [u8],
 }
+impl<'a> KernelBinding<'a> {
+    /// The program record an activation loads for this binding. A graph
+    /// Image's model names its programs this way, so the role is `graph`,
+    /// with no per-sequence limit, dynamic shared memory or origin. The boot
+    /// route and the model's own recorder use this one record.
+    pub fn program(&self) -> Program<'a> {
+        Program {
+            role: b"graph",
+            entry: self.symbol,
+            offset: self.offset,
+            bytes: self.bytes,
+            max_sequences: 0,
+            dynamic_shared: 0,
+            function_only: self.function_only,
+            origin: None,
+        }
+    }
+}
 /// Original module and entry point, with an explicit source identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Program<'a> {

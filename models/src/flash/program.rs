@@ -15,99 +15,10 @@ use modelos_core::{engine::{Node, Op, Step},gpu::{
         program::{overlap, CoherentFlag, KernelBinding, Recording, Sequence, Storage},
     },Work};
 type Result<T> = gpu::Result<T>;
-/// Exact original entry from this model's admitted Prompt, with its actual
-/// full-module upload and constant template. The Prompt borrow prevents a
-/// different Image with equal symbol/index metadata replacing its source.
-pub struct Entry<'a> {
-    prompt: &'a Prompt<'a>,
-    index: u32,
-    kernel: KernelBinding<'a>,
-}
-impl<'a> Entry<'a> {
-    /// # Safety
-    /// The owner loaded the exact full Prompt module with the sole Cubin loader,
-    /// completed its upload to `code`, and retains code/windows/template owners.
-    pub unsafe fn after_module_upload(
-        prompt: &'a Prompt<'a>,
-        index: u32,
-        code: &'a Mapping,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-    ) -> Result<Self> {
-        let source = prompt
-            .kernel(index)
-            .map_err(|_| gpu::Error::Invalid)?
-            .ok_or(gpu::Error::Missing)?;
-        let bytes = prompt.module(source.module).map_err(|_| gpu::Error::Invalid)?;
-        let kernel = KernelBinding::after_module_upload(bytes, source.name, code, template, template_va, windows)?;
-        Ok(Self { prompt, index, kernel })
-    }
-    pub fn index(&self) -> u32 {
-        self.index
-    }
-    pub fn code(&self) -> &'a Mapping {
-        self.kernel.code()
-    }
-    pub fn resources(&self) -> Prepared {
-        self.kernel.resources()
-    }
-}
-/// External device-call dependencies, never dispatched as kernels.
-pub struct Function<'a> {
-    prompt: &'a Prompt<'a>,
-    module: u32,
-    code: &'a Mapping,
-    address: u64,
-    name: &'static str,
-}
-impl<'a> Function<'a> {
-    /// # Safety
-    /// This exact full module is uploaded/fenced and remains retained through
-    /// all linked entries. Names are the original runtime's callable symbols.
-    pub unsafe fn after_module_upload(
-        prompt: &'a Prompt<'a>,
-        module: u32,
-        name: &'static str,
-        code: &'a Mapping,
-    ) -> Result<Self> {
-        let (a, b) = prompt.symbol_modules();
-        if !((module == a && matches!(name, "vprintf" | "__assertfail"))
-            || (module == b && name == "__cuda_syscall_asmFuncs"))
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        let cubin = gpu::Cubin::parse(prompt.module(module).map_err(|_| gpu::Error::Invalid)?)?;
-        if cubin.image_bytes()? as u64 > code.bytes() {
-            return Err(gpu::Error::Bounds);
-        }
-        let address = code
-            .virtual_address()
-            .checked_add(cubin.function_offset(name)? as u64)
-            .ok_or(gpu::Error::Bounds)?;
-        Ok(Self {
-            prompt,
-            module,
-            code,
-            address,
-            name,
-        })
-    }
-    pub fn address(&self) -> u64 {
-        self.address
-    }
-    pub fn name(&self) -> &'static str {
-        self.name
-    }
-    pub fn code(&self) -> &'a Mapping {
-        self.code
-    }
-}
-#[derive(Clone, Copy)]
-pub struct Registry<'a> {
-    pub entries: &'a [Entry<'a>],
-    pub functions: &'a [Function<'a>],
-}
+/// The one registry the activation built: `image::modules`'s entries and
+/// functions over this Image's uploaded modules. A Flash kernel's entry is the
+/// one whose source is `Model::kernel_binding`'s record for it.
+pub use modelos_core::image::modules::{Entry, Function, Registry};
 
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
@@ -475,22 +386,31 @@ impl<'image> Model<'image> {
         encode: impl FnOnce(&mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
         self.record_sequence(registry, storage, key, batch, operands, |sequence| {
-            encode(&mut |call| Self::record_call(registry, sequence, call))
+            encode(&mut |call| self.record_call(registry, sequence, call))
         })
     }
+    /// One invocation of prompt kernel `call.index`: the entry is the one
+    /// whose source is that kernel's own binding record. The prompt's
+    /// symbols are distinct, so exactly one entry matches.
     pub(super) fn record_call(
+        &self,
         registry: Registry<'_>,
         sequence: &mut Sequence<'_>,
         call: Call<'_>,
     ) -> Result<()> {
-        let mut found = registry.entries.iter().filter(|e| e.index == call.index);
+        let source = self
+            .kernel_binding(call.index)
+            .map_err(|_| gpu::Error::Invalid)?
+            .ok_or(gpu::Error::Missing)?
+            .program();
+        let mut found = registry.entries.iter().filter(|e| e.source() == source);
         let e = found.next().ok_or(gpu::Error::Missing)?;
         if found.next().is_some() || call.parameters.len() != e.resources().parameter_bytes as usize {
             return Err(gpu::Error::Arguments);
         }
         sequence.kernel(
             &e.resources(),
-            e.kernel.template(),
+            e.template(),
             call.parameters,
             call.grid,
             call.block,
@@ -510,34 +430,23 @@ impl<'image> Model<'image> {
         encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
         self.validate_work(batch)?;
-        for entry in registry.entries {
-            if !core::ptr::eq(entry.prompt, self.prompt()) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
+        // The functions are exactly this Image's three import providers, each
+        // once, as `Model::import_binding` names them.
         let (a, b) = self.prompt().symbol_modules();
         for (module, name) in [
             (a, "vprintf"),
             (a, "__assertfail"),
             (b, "__cuda_syscall_asmFuncs"),
         ] {
-            if registry
-                .functions
-                .iter()
-                .filter(|f| {
-                    core::ptr::eq(f.prompt, self.prompt()) && f.module == module && f.name == name
-                })
-                .count()
-                != 1
-            {
+            let source = self
+                .import_binding(module, name)
+                .map_err(|_| gpu::Error::Invalid)?
+                .program();
+            if registry.functions.iter().filter(|f| f.source() == source).count() != 1 {
                 return Err(gpu::Error::Missing);
             }
         }
-        if registry
-            .functions
-            .iter()
-            .any(|f| !core::ptr::eq(f.prompt, self.prompt()))
-        {
+        if registry.functions.len() != 3 {
             return Err(gpu::Error::Invalid);
         }
 

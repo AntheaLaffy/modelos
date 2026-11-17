@@ -61,10 +61,18 @@ fn staging<'a>(
 // Inspect what the actual QMD chain consumes, not stale alignment holes
 // in a private staging object reused after a previous Program drained.
 fn active_arguments<'a>(
+    model: &flash::Model<'_>,
     compiled: &'a flash::program::Program<'_, '_>,
     frame: &Mapping,
     entries: &[Entry<'_>],
 ) -> Vec<(u32, &'a [u8])> {
+    // The prompt kernel an entry binds: the one whose binding record is its
+    // source.
+    let kernel_index = |entry: &Entry<'_>| {
+        (0..model.prompt().kernels())
+            .find(|&i| model.kernel_binding(i).unwrap().map(|b| b.program()) == Some(entry.source()))
+            .unwrap()
+    };
     let bytes = compiled.descriptor_bytes();
     let mut roots = Vec::new();
     let mut cursor = 0;
@@ -103,7 +111,7 @@ fn active_arguments<'a>(
                 u64::from_le_bytes(bytes[header + 0x348..header + 0x350].try_into().unwrap()),
                 frame.virtual_address() + start as u64
             );
-            result.push((entry.index(), &bytes[start..end]));
+            result.push((kernel_index(entry), &bytes[start..end]));
             if words[10] & (1 << 16) == 0 {
                 assert_eq!(words[9] & 1, 1);
                 if index + 1 == roots.len() {
@@ -433,7 +441,7 @@ fn actual() {
             GraphBank::Program(i) => {
                 kinds[0] += 1;
                 let b = model.image().bank(i).unwrap();
-                assert_eq!(load.destination_offset, 0);
+                assert_eq!(load.destination_offset, u64::from(i) * b.bytes);
                 assert_eq!(
                     load.source,
                     GraphSource::Disk {
@@ -444,7 +452,9 @@ fn actual() {
                         }
                     }
                 );
-                b.bytes
+                // Program banks sit one after another in their class arena,
+                // so this load's extent ends at its own slot there.
+                u64::from(i + 1) * b.bytes
             }
             GraphBank::Tensor(i) => {
                 kinds[1] += 1;
@@ -607,7 +617,14 @@ fn actual() {
     ]
     .iter()
     .map(|&(module, name)| {
-        unsafe { Function::after_module_upload(prompt, module, name, map(module)) }.unwrap()
+        unsafe {
+            Function::after_module_upload(
+                model.import_binding(module, name).unwrap().program(),
+                model.payload().unwrap(),
+                map(module),
+            )
+        }
+        .unwrap()
     })
     .collect();
     let mut templates = Vec::new();
@@ -634,8 +651,8 @@ fn actual() {
             let e = prompt.kernel(i).unwrap().unwrap();
             unsafe {
                 Entry::after_module_upload(
-                    prompt,
-                    i,
+                    model.kernel_binding(i).unwrap().unwrap().program(),
+                    model.payload().unwrap(),
                     map(e.module),
                     t,
                     frame.virtual_address(),
@@ -748,7 +765,8 @@ fn actual() {
         // behind the command compiler's generic error.
         let mut count = 0;
         let mut sink = |op: &decision::ChoiceOp| {
-            let e = entries.iter().find(|e| e.index() == op.role).unwrap();
+            let source = model.kernel_binding(op.role).unwrap().unwrap().program();
+            let e = entries.iter().find(|e| e.source() == source).unwrap();
             assert_eq!(
                 op.used,
                 e.resources().parameter_bytes,
@@ -1831,7 +1849,7 @@ fn actual() {
                     u64::from(qsa.pool.logical_pages) * 4,
                 )
                 .unwrap();
-            let args = active_arguments(&compiled, &frame, &entries);
+            let args = active_arguments(&model, &compiled, &frame, &entries);
             for (index, offset) in [(36, 24), (43, 72)] {
                 let matching: Vec<_> = args.iter().filter(|(i, _)| *i == index).collect();
                 assert_eq!(matching.len(), 1);
@@ -2109,7 +2127,7 @@ fn actual() {
                 ),
                 (1, 1, 21)
             );
-            let args = active_arguments(&compiled, &frame, &entries);
+            let args = active_arguments(&model, &compiled, &frame, &entries);
             assert_eq!(args[0].1.len(), 76);
             assert_eq!(
                 u32::from_le_bytes(args[0].1[64..68].try_into().unwrap()),
@@ -2170,7 +2188,7 @@ fn actual() {
                 ),
                 (2 + u32::from(plan.fixup), 1, 21)
             );
-            let args = active_arguments(&compiled, &frame, &entries);
+            let args = active_arguments(&model, &compiled, &frame, &entries);
             assert_eq!((args[0].0, args[0].1.len()), (48, 224));
             assert_eq!(
                 u32::from_le_bytes(args[0].1[172..176].try_into().unwrap()),
@@ -2229,7 +2247,7 @@ fn actual() {
                     21 + 23 * copies as usize
                 )
             );
-            let args = active_arguments(&compiled, &frame, &entries);
+            let args = active_arguments(&model, &compiled, &frame, &entries);
             for i in 0..n as usize {
                 assert_eq!(
                     u64::from_le_bytes(args[0].1[i * 8..i * 8 + 8].try_into().unwrap()),
@@ -2454,7 +2472,7 @@ fn actual() {
             (compiled.recording().kernels, compiled.recording().roots),
             (2, 1)
         );
-        let args = active_arguments(&compiled, &frame, &entries);
+        let args = active_arguments(&model, &compiled, &frame, &entries);
         assert_eq!(args[0].0, 49);
         assert_eq!(args[0].1[32], 0);
         drain_program(&compiled, &retained, &signal);
@@ -2571,7 +2589,7 @@ fn actual() {
             ),
             (7 + m.div_ceil(8), 1, 21)
         );
-        let args = active_arguments(&compiled, &frame, &entries);
+        let args = active_arguments(&model, &compiled, &frame, &entries);
         let gates: Vec<_> = args.iter().filter(|(i, _)| *i == 57).collect();
         assert_eq!(gates.len(), m.div_ceil(8) as usize);
         assert_eq!(gates.last().unwrap().1.len(), 48);
@@ -2653,7 +2671,7 @@ fn actual() {
             (9 + m.div_ceil(8), 2, 1, 64)
         );
         assert!(compiled.step(2049, 0).is_err());
-        let args = active_arguments(&compiled, &frame, &entries);
+        let args = active_arguments(&model, &compiled, &frame, &entries);
         assert_eq!((args[args.len() - 2].0, args.last().unwrap().0), (23, 4));
         let packet = gpu::dma::DmaCopy {
             source: p.input.address(),
@@ -2819,7 +2837,7 @@ fn actual() {
                 ),
                 (if fused { 1 } else { 2 }, 1, 21)
             );
-            let args = active_arguments(&compiled, &frame, &entries);
+            let args = active_arguments(&model, &compiled, &frame, &entries);
             assert_eq!(args[0].0, if fused { 22 } else { 23 });
             assert_eq!(args[0].1.len(), if fused { 124 } else { 64 });
             let mut retained = operands.to_vec();
@@ -2930,7 +2948,7 @@ fn actual() {
             ),
             (rows + 1, 1, 21)
         );
-        let args = active_arguments(&compiled, &frame, &entries);
+        let args = active_arguments(&model, &compiled, &frame, &entries);
         for t in 0..rows as usize {
             assert_eq!((args[t].0, args[t].1.len()), (25, 56));
             let expected = [
@@ -3134,7 +3152,7 @@ fn actual() {
                     ),
                     (rows.div_ceil(128) * if extra_low { 12 } else { 10 }, 1, 21)
                 );
-                let args = active_arguments(&compiled, &frame, &entries);
+                let args = active_arguments(&model, &compiled, &frame, &entries);
                 for (i, a) in &args {
                     if *i == 29 || *i == 30 {
                         assert_eq!(

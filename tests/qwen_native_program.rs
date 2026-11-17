@@ -112,7 +112,11 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     let mut templates = Vec::new();
     let mut max_local = 16;
     let mut va = 0x2000000000;
-    for s in &sources {
+    // A module named by several programs is mapped once, by its first
+    // program (`upload::owner`); the others name that same mapping.
+    let programs = modelos_core::image::Programs::Native(directory);
+    let mut slot = Vec::new();
+    for (i, s) in sources.iter().enumerate() {
         let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();
         let bytes = if s.function_only {
             module
@@ -130,13 +134,19 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
             max_local = max_local.max(p.local_bytes.div_ceil(16) * 16);
             p.constant0_bytes
         };
-        let mapping = owner.map(va, module.image_bytes().unwrap() as u64);
-        va += (mapping.bytes() + ((2 << 20) - 1)) & !((2 << 20) - 1);
-        code.push(mapping);
+        let first = modelos_core::image::modules::upload::owner(&programs, i).unwrap();
+        if first == i {
+            let mapping = owner.map(va, module.image_bytes().unwrap() as u64);
+            va += (mapping.bytes() + ((2 << 20) - 1)) & !((2 << 20) - 1);
+            slot.push(code.len());
+            code.push(mapping);
+        } else {
+            slot.push(slot[first]);
+        }
         templates.push(vec![0; bytes]);
     }
-    let code_refs: Vec<_> = code.iter().collect();
-    let modules = modelos_core::image::modules::upload::Modules::new(directory, payload, &code_refs).unwrap();
+    let code_refs: Vec<_> = slot.iter().map(|&k| &code[k]).collect();
+    let modules = modelos_core::image::modules::upload::Modules::new(programs, payload, &code_refs).unwrap();
     let uploaded = model_modules::upload(&mut owner, modules);
     let functions: Vec<_> = sources
         .iter()
