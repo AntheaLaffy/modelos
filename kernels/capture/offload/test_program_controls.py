@@ -32,9 +32,12 @@ class ProgramControls(unittest.TestCase):
             self.assertEqual(template["constant_buffers"][0]["offset"],256)
             self.assertEqual(template["checkpoint"],"strata-done-2")
             self.assertEqual(template["versions"],[dict(allocation=7,source_offset=0,bytes=8192)])
-            with self.assertRaises(ValueError):
-                controls(state,programs,d/"forbidden","run","pack",[(0x10000,8192)])
-            self.assertFalse((d/"forbidden/controls.bin").exists())
+            # A parameter block inside a copied bank is the bank's own bytes, so it is not copied twice:
+            # the count is reported and the control payload stays empty.
+            skipped=controls(state,programs,d/"forbidden","run","pack",[(0x10000,8192)])
+            self.assertEqual(skipped["constant_buffers_in_program_banks"],1)
+            self.assertEqual(skipped["objects"],[])
+            self.assertEqual(skipped["payload_bytes"],0)
 
 if __name__ == "__main__":
     unittest.main()

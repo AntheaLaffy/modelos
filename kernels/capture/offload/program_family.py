@@ -73,13 +73,18 @@ def controls(state, programs, output, source_run, source_pack, forbidden=()):
                                        'rev-parse', 'HEAD'], text=True).strip()
     def inside(va, ranges):
         return any(a <= va < a + n for a, n in ranges)
-    controls, buffers = {}, {}
+    controls, buffers, in_bank = {}, {}, 0
     for p in programs['programs']:
         for pub in p['publications']:
             for cb in pub['constant_buffers']:
                 m = next(m for m in mappings if m['va'] <= cb['va'] < m['va'] + m['bytes'])
                 if inside(cb['va'], forbidden):
-                    raise ValueError('Constant buffer %x lies in model data or a program bank' % cb['va'])
+                    # capture_banks already copies the whole allocation, so this buffer's bytes are the
+                    # bank's: a second copy under a second allocation would be the same bytes twice.
+                    # A prefill capture's parameter blocks live in its program banks (1,200 such buffers
+                    # in r7), and capture_banks records their version mismatches as numbers.
+                    in_bank += 1
+                    continue
                 controls[m['va']] = m
                 buffers[(cb['slot'], cb['va'])] = dict(cb=cb['slot'], allocation=m['memory'],
                                                        offset=cb['va'] - m['va'], bytes=cb['bytes'], va=cb['va'])
@@ -104,6 +109,7 @@ def controls(state, programs, output, source_run, source_pack, forbidden=()):
         payload='controls.bin', payload_bytes=cursor, objects=objects,
         templates=[dict(name='programs', checkpoint=final, constant_buffers=sorted(buffers.values(), key=lambda b: (b['va'], b['cb'])),
                         versions=versions)],
+        constant_buffers_in_program_banks=in_bank,
         boundary='Driver control mappings at the capture\'s final checkpoint: every Program parameter block '
                  'is written by then and none changes afterwards')
     (out / 'image.json').write_text(json.dumps(result, indent=1) + '\n')

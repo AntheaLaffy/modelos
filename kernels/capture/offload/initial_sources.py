@@ -72,7 +72,13 @@ class Initial:
         self.image=state
         if state.get("format")!="modelos-strata-state-v1":raise ValueError("Unsupported source checkpoint format")
         if state.get("gaps"):raise ValueError("Source checkpoint has observation gaps")
+        # `strata-model-initial` is written by the first one-token Verify::run at position 0. A capture whose
+        # prompt goes entirely through the batched Prefill (--short-read 0) has no such call, so it falls back
+        # to the load-complete `strata-ready` checkpoint: in the retained capture that has both, the two
+        # carry identical model_memory rows (672 each, equal as sets), so the owned bytes are the same.
         rows=[c for c in state["checkpoints"] if c["label"].startswith("strata-model-initial")]
+        if not rows:
+            rows=[c for c in state["checkpoints"] if c["label"].startswith("strata-ready")]
         if len(rows)!=1:raise ValueError("One exact initialization checkpoint is required")
         self.cp=rows[0];self.cover={c["mapping"]:c for c in self.cp["coverage"]}
         self.views={int(k):v for k,v in state["cpu_mappings"].items() if int(k) in self.cover}
@@ -86,12 +92,17 @@ class Initial:
             memory,offset=found
             self.owned.setdefault(memory,[]).append((offset,offset+row["bytes"]))
         self.owned={m:union(rs) for m,rs in self.owned.items()}
-        latest={}
+        # A layer's placement is its last observation at or before this checkpoint. Residency is published
+        # by the first Expert dispatch, so a load-complete checkpoint -- one a batched prompt leaves with no
+        # one-token Verify::run at position 0, hence no `strata-model-initial` -- precedes every map; that
+        # layer keeps its earliest observation, which is the placement the load produced.
+        if not state["tier_maps"]:raise ValueError("Source initialization lacks Expert residency observations")
+        first,latest={},{}
         for t in state["tier_maps"]:
+            first.setdefault(t["layer"],t)
             if t["seq"]<=self.cp["seq"]:latest[t["layer"]]=t
-        if not latest:raise ValueError("Source initialization lacks Expert residency observations")
         self.experts=set()
-        for t in latest.values():
+        for layer,t in {**first,**latest}.items():
             for row in t["experts"]:
                 for name in ("ram","gpu"):
                     if row[name]:
