@@ -63,3 +63,29 @@ Raw evidence and inventory remain under the job directory. The next steps
 are typed native argument construction, the architecture's tensor/state
 binding and Image production, followed by one original-output comparison.
 No native 27B Image or completed native request is qualified yet.
+
+## Native GDN decode construction
+
+The new `models/src/qwen3_5` module builds the original SGLang convolution,
+packed recurrence and gated RMSNorm calls over owner-provided Mapping views.
+The source decoder joins the recorded Triton function and tensor views to
+its witnessed launch and actual ELF parameter table. A 708-byte fixture
+retains the original B3 inputs and all three parameter banks.
+
+Five scoped CPU cases pass, including the original-ELF case: the builder
+reconstructs all 272 parameter bytes, grids, blocks and dynamic shared sizes
+exactly; relocated B16 inputs produce the expected row grids and distinct
+recurrence Version pointers; short state fails before any call is appended;
+a recorder refusal is propagated. These cases emulate mappings and establish
+no device execution or B16 serving. The initial host compile found a fixture
+using the wrong error enum member; a forward commit fixes that test.
+
+Image production also needs the original loader's transformed weights and
+scale layouts. The source-export observer streams named text-model tensor
+storage after `ModelRunner.load_model` returns, preserving physical bytes,
+strides, source addresses and aliases. Four CPU export cases cover transpose,
+slices, aliasing, disjoint payload spans, empty selections and the actual
+loader-return observer seam without initializing CUDA. Together with the
+existing capture cases, nine Python cases pass in 0.084 s. The source scene
+passes its official dry-run. No transformed tensor export or native model
+Image is qualified until its guest receipt is read.
