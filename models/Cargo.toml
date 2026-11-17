@@ -144,3 +144,7 @@ path = "../tests/qwen35_tensor.rs"
 [[test]]
 name = "qwen35_image_metadata"
 path = "../tests/qwen35_image.rs"
+
+[[test]]
+name = "qwen35_state"
+path = "../tests/qwen35_state.rs"

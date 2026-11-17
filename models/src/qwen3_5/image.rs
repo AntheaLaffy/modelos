@@ -46,6 +46,7 @@ impl<'a> Schema<'a> {
         Ok(s)
     }
     fn field(&self,index:usize)->Result<u32> {word(self.data,24+index*4)}
+    pub fn facts(&self)->modelos_core::image::Header {self.directory.metadata()}
     pub fn count(&self)->Result<u32> {self.field(0)}
     pub fn layers(&self)->Result<u32> {self.field(2)}
     pub fn state_slots(&self)->Result<u32> {self.field(9)}

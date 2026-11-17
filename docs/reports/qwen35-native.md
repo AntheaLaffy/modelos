@@ -536,3 +536,28 @@ The original failure receipt remains unchanged. The summary now uses
 `image_bytes` alongside the metadata's `bytes`. The existing two publisher
 CPU cases pass in 0.001 s with both fields checked. The completed Image is
 retained and will be checked directly, without copying its tensor bank again.
+
+
+The hybrid state layout now derives all state from the Image: 48 GDN layers,
+16 FP8 attention layers and 19 compiled state slots. Sixteen full 8K contexts
+need 7,219,937,280 bytes of state, including a 2,924,937,216-byte fixed GDN
+prefix. Each GDN row holds 61,440 convolution bytes and 3,145,728 recurrent
+bytes per layer. KV growth changes the K/V plane layout while keeping the
+GDN prefix's relative addresses stable. These are calculated byte charges,
+not measured GPU allocation or throughput.
+
+Checkpoint projection reuses the common Memory reservation and Version,
+coalesces its committed KV indices and emits the existing opaque Region ABI.
+It projects one caller-retained GDN row and only committed token positions;
+an unfinished writer or short destination leaves old metadata intact. The
+caller still holds row ownership and excludes new writes through the actual
+copy fence. No allocator, slot policy or Version publisher is introduced.
+
+Two new CPU cases pass in 0.36 s after 0.20 s compilation. The checkpoint case
+also feeds its 128 regions and 154,042,368-byte three-token payload through
+the common CopyPlan/CE encoder; that scoped extension passes in 0.35 s after
+0.16 s compilation and overlaps the two-case run. Hardware fences and data
+are emulated. The initial array/tuple fixture mistake and DmaCopy fixture
+construction error were fixed in tests; their logs remain. The freestanding
+kernel-feature check passes in 1.04 s. Native model composition and GPU state
+transfer remain pending.
