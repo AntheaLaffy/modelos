@@ -117,6 +117,46 @@ fn encode_kernel(list: &mut Run, stage: &mut [u8], device_va: u64,
     Ok(())
 }
 
+/// Place one captured QMD in the run, chained after the previous one exactly
+/// as `encode_kernel` chains its own. The QMD's constant banks are the
+/// Image's (already initialized at their alias VAs), so nothing is staged
+/// beside it.
+fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &[u32; 96],
+                   release_address: u64, release_value: u32) -> Result<()> {
+    if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
+        return Err(Error::Invalid);
+    }
+    let used = usize::try_from(list.used).map_err(|_| Error::Bounds)?;
+    let qmd = align(used, 256)?;
+    let end = qmd.checked_add(384).ok_or(Error::Bounds)?;
+    let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
+    let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
+    if used > stage.len() || end > stage.len() || qmd_va >= 1 << 40 {
+        return Err(Error::Bounds);
+    }
+    let previous = if list.count == 0 {
+        if list.last.is_some() || list.root != 0 { return Err(Error::Invalid); }
+        None
+    } else {
+        let offset = usize::try_from(list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+        if offset & 255 != 0 || offset.checked_add(384).is_none_or(|n| n > used) {
+            return Err(Error::Invalid);
+        }
+        Some(offset)
+    };
+    let mut words = launch::captured(captured, release_address, release_value)?;
+    if let Some(offset) = previous {
+        let mut parent = read_qmd(&stage[offset..offset + 384]);
+        launch::chain_dependent(&mut parent, qmd_va, &mut words, false)?;
+        write_qmd(&mut stage[offset..offset + 384], &parent);
+    }
+    write_qmd(&mut stage[qmd..end], &words);
+    list.used = end as u64;
+    if previous.is_none() { list.root = qmd_va; }
+    list.count = count;
+    list.last = Some(qmd as u64);
+    Ok(())
+}
 
 /// Counters and extents of a completely recorded unpublished Program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -385,6 +425,29 @@ impl<'a> Sequence<'a> {
         self.kernels = count;
         Ok(())
     }
+    /// Append one captured QMD (an Image's own launch) to the current
+    /// dependent run. Its code, constants and geometry are the Image's; only
+    /// its chain and release are this Program's (`launch::captured`).
+    pub fn captured(&mut self, words: &[u32; 96]) -> Result<()> {
+        if self.failed {
+            return Err(Error::Invalid);
+        }
+        let result = self.captured_inner(words);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+    fn captured_inner(&mut self, words: &[u32; 96]) -> Result<()> {
+        self.start_timing()?;
+        if self.run_value == 0 {
+            self.run_value = self.value()?;
+        }
+        let count = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
+        encode_captured(&mut self.list, self.stage, self.base, words, self.signal, self.run_value)?;
+        self.kernels = count;
+        Ok(())
+    }
     /// Source/destination must be retained actual mappings; callers must also
     /// exclude physical aliases and all command/release storage. This method
     /// encodes virtual copies only, through the one CAB5 encoder.
@@ -593,6 +656,36 @@ mod encoding_tests {
         let before=stage.0;let state=list;
         assert!(encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).is_err());
         assert_eq!(list,state);assert_eq!(stage.0,before);
+    }
+    #[test]
+    fn captured_qmds_keep_their_code_and_take_this_programs_chain_and_release() {
+        // A captured QMD: an OS-encoded one with a foreign release and a
+        // dependent pointer, as a capture leaves them.
+        let p=prototype();let op=op();let mut cfg=[0u32;96];
+        let config=launch::Launch{program:p.program,code_bytes:p.code_bytes,registers:p.registers,
+            shared_bytes:p.shared_section_bytes,local_bytes:0,grid:op.grid,block:op.block,constants:p.constants,
+            release_address:0x206a3eedc,release_value:6};
+        cfg.copy_from_slice(&launch::qmd_with_local(&config,&op.local).unwrap());
+        cfg[12]=0x1234;cfg[10]|=1<<16|1<<24;
+        let mut stage=Stage([0;8192]);let mut push=[0u32;128];let base=0x500000000;
+        let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
+        sequence.captured(&cfg).unwrap();
+        sequence.captured(&cfg).unwrap();
+        let done=sequence.finish().unwrap();
+        assert_eq!((done.kernels,done.roots),(2,1));
+        let first=read_qmd(&stage.0[0..384]);let second=read_qmd(&stage.0[512..896]);
+        // Code, constants and geometry are the captured ones.
+        for i in [32,33,34,35,39,40,41,42,43] {assert_eq!(first[i],cfg[i]);assert_eq!(second[i],cfg[i]);}
+        // The first QMD now depends on the second; the second ends the run
+        // with this Program's final release, not the capture's.
+        assert_eq!(first[12],((base+512)>>8) as u32);assert_eq!(second[12],0);
+        assert_eq!(second[9],11);assert_eq!(second[17],91);
+        assert_eq!(u64::from(second[15])|(u64::from(second[16]&0x1ffffff)<<32),op.release_address);
+        assert_eq!(second[10]&(1<<24),0);
+        // A QMD that is not version 5 is refused and ends the recording.
+        let mut bad=cfg;bad[14]&=!(15<<20);
+        let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
+        assert!(seq.captured(&bad).is_err());assert!(seq.finish().is_err());
     }
     #[test]
     fn compute_copy_compute_is_one_recording_with_no_early_final_release() {

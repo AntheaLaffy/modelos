@@ -182,6 +182,35 @@ pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result
     write_geometry(bank, block, grid)?;
     Ok(words)
 }
+/// A captured QMD (an Image's own) as one launch of this Program. Its program,
+/// constant banks, geometry and resources stay as captured: they address code
+/// and constants at the alias VAs the Image declares. Its dependency and
+/// release fields become this Program's: no dependent QMD yet, release0 one
+/// word with a SYS membar to `release_address`, no release1 (`q[9] == 11`, as
+/// `qmd_with_local` writes it).
+pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32) -> Result<[u32; 96]> {
+    if (q[14] >> 20) & 15 != 5
+        || release_address == 0
+        || release_address & 3 != 0
+        || release_address >= 1 << 57
+    {
+        return Err(Error::Invalid);
+    }
+    let mut w = *q;
+    for (hi, lo, value) in [
+        (415, 384, 0),
+        (340, 336, 0),
+        (625, 624, 1),
+        (511, 480, release_address as u32 as u64),
+        (536, 512, release_address >> 32),
+        (575, 544, release_value as u64),
+    ] {
+        set(&mut w, hi, lo, value)?;
+    }
+    w[9] = 11;
+    w[10] &= !(1 << 24);
+    Ok(w)
+}
 /// Link two adjacent compute Ops at the producer's hardware completion.
 /// NVIDIA clcec0qmd.h QMDv5 dependent0 INVALIDATE_COPY_SCHEDULE refreshes
 /// the newly uploaded consumer descriptor. Only a chain tail publishes the
