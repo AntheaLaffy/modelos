@@ -1302,3 +1302,20 @@ five repeats, 0.85 memory fraction, context, graph cap and original quantized
 implementation remain unchanged. The public dry run passes; one cached
 confirmation will test initialization and the original requests with this
 supported admission bound. Raw attempts and both failed results remain.
+
+The third attempt is also refused before HTTP readiness
+(`bench-qwen38-27b-nvfp4-vllm-r3`). Original profiling/warmup completes in
+717.12 s and graph memory profiling takes 48 s / 0.17 GiB. Available KV memory
+is now 4.35 GiB, with 62,122 reported tokens and 7.58 full-context concurrency.
+The original check reports 91 available Mamba blocks, so max_num_seqs 120
+still exceeds this run's capacity. No request completes. Peak tree RSS is
+35,995,754,496 bytes under the same watchdog budget. All failure records remain.
+
+The admission bound is now sixteen, the largest batch actually requested by
+these floor scenes. This avoids treating an earlier profile's available-block
+count as a fixed capacity for later initialization. The original host guard
+reproduces 120/91 refusing and 16/91 or 16/16 admitting that precondition.
+Shapes, repeats, graph cap, memory fraction and original quantized code stay
+the same. The public dry run passes; a single new attempt will test the
+resource bound needed by the offered workload. No request performance is yet
+available, and the actual startup cache capacity will be recorded again.
