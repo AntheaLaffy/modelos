@@ -693,6 +693,10 @@ mod encoding_tests {
         // PCAS requirement, group 63, type 2.
         let ours=launch::qmd_with_local(&config,&op.local).unwrap();
         for i in 0..9 {assert_eq!(second[i],ours[i]);assert_eq!(first[i],ours[i]);}
+        // A cluster launch keeps its QMD_TYPE (3, GPC CGA).
+        let mut cluster=cfg;cluster[4]=(cluster[4]&!(7<<23))|3<<23;
+        let kept=launch::captured(&cluster,op.release_address,5,None).unwrap();
+        assert_eq!(kept[4]>>23&7,3);assert_eq!(kept[4]&0xffff,0);assert_eq!(kept[4]>>30&1,0);
         // A QMD that is not version 5 is refused and ends the recording.
         let mut bad=cfg;bad[14]&=!(15<<20);
         let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();

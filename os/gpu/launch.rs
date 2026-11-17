@@ -188,8 +188,10 @@ pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result
 /// become what `qmd_with_local` writes (clcec0qmd.h QMDV05_00): words 0 to 8
 /// hold the capture's dependence counter (2 on a join), its hardware copies,
 /// REQUIRE_SCHEDULING_PCAS and queue/resume state, any of which keeps a QMD
-/// this Program's chain schedules from ever starting; only QMD_GROUP_ID 63
-/// and QMD_TYPE 2 stay. Word 10 (dependents, self copy) is the chain's. Its
+/// this Program's chain schedules from ever starting. QMD_GROUP_ID is 63 and
+/// QMD_TYPE and NUM_SUB_TASKS_PER_TASK stay the capture's: a thread block
+/// cluster launch is QMD_TYPE 3 to 5 with its CGA sizes in word 64, and as
+/// type 2 its cluster barriers never complete. Word 10 (dependents, self copy) is the chain's. Its
 /// release becomes this Program's: release0 one word with a SYS membar to
 /// `release_address`, no release1 (`q[9] == 11`).
 ///
@@ -209,9 +211,9 @@ pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32,
     let mut w = *q;
     w[..9].fill(0);
     w[10] = 0;
+    w[4] = q[4] & (0x7f << 23);
     for (hi, lo, value) in [
         (149, 144, 63),
-        (153, 151, 2),
         (415, 384, 0),
         (625, 624, 1),
         (511, 480, release_address as u32 as u64),
