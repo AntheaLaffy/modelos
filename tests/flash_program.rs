@@ -732,6 +732,37 @@ fn actual() {
     let mut stage = vec![0; 1 << 20];
     let mut push = [0u32; 1024];
     let signal = UnsafeCell::new(0);
+    // A captured template replays through the same recorder: template 4
+    // (`draft-prompt`, rows 1) has 23 QMDs, 2 of them with a zero grid, and
+    // no device waits. A window template waits on device flags, which are
+    // not bound yet, so it is refused.
+    {
+        let operands = [&host, &device, &io];
+        let program = model
+            .compile_template(
+                4,
+                Registry { entries: &entries, functions: &functions },
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                Key { program: 40, segment: 0, bindings: 7 },
+                &work,
+                &operands,
+            )
+            .unwrap();
+        assert_eq!(program.recording().kernels, 21);
+    }
+    {
+        let operands = [&host, &device, &io];
+        assert!(model
+            .compile_template(
+                0,
+                Registry { entries: &entries, functions: &functions },
+                staging(&frame, &mut stage, &mut push, &signal, local),
+                Key { program: 41, segment: 0, bindings: 7 },
+                &work,
+                &operands,
+            )
+            .is_err());
+    }
     for sharing in [false, true] {
         rows.choice = u32::from(sharing);
         let operands = [&host, &device, &io];

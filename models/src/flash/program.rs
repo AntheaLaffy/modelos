@@ -417,6 +417,43 @@ impl<'image> Model<'image> {
             call.shared,
         )
     }
+    /// Template `index` of the Image's graph part as one Program: its captured
+    /// QMDs in rank order (ties by index) through the one recorder
+    /// (`Sequence::captured`). Their code and constant banks are the Image's,
+    /// at the alias VAs where the activation mapped every bank, so `operands`
+    /// are those bank mappings. A QMD with a zero grid launches no blocks; in
+    /// this serial chain it is skipped. A template with device waits needs
+    /// their flags bound first, so it is refused until they are.
+    pub fn compile_template<'a>(
+        &'a self,
+        index: u32,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
+        if template.waits() != 0 {
+            return Err(gpu::Error::Unsupported);
+        }
+        let count = template.qmds();
+        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
+            for rank in 0..count {
+                for q in 0..count {
+                    if template.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {
+                        continue;
+                    }
+                    let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
+                    if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
+                        continue;
+                    }
+                    sequence.captured(&words)?;
+                }
+            }
+            Ok(())
+        })
+    }
     /// All architecture stages and ordered copies share this recorder and
     /// retained Program. There is no separate streaming graph or submit loop.
     #[allow(clippy::too_many_arguments)]
