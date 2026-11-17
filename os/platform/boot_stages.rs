@@ -877,14 +877,29 @@ impl Owner {
                 let directory = body.directory();
                 let classes = [(1usize, &directory.tensors), (2usize, directory.controls())];
                 let arenas = [body.arena(1), body.arena(2)];
-                let mut count = 0usize;
+                // Program banks first: a template's QMDs address code in them
+                // at their alias VAs, so each is mapped there in place.
+                let programs = directory.program_aliases() as usize;
+                let program_arena = body.arena(0);
+                let mut count = programs;
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
                         count += tensors.bank(b).map_or(0, |bank| bank.aliases as usize);
                     }
                 }
                 self.flash_residency = Some(crate::image::activation::residency::Residency::new(count, |index| {
-                    let mut i = index;
+                    if index < programs {
+                        let alias = directory.alias(index as u32).map_err(|_| crate::Error::Invalid)?;
+                        let (object, _) = program_arena?;
+                        return Ok(crate::image::activation::residency::Part {
+                            object,
+                            offset: crate::image::program_base(&directory, alias.bank)
+                                .map_err(|_| crate::Error::Invalid)?,
+                            bytes: directory.bank(alias.bank).map_err(|_| crate::Error::Invalid)?.bytes,
+                            va: alias.va,
+                        });
+                    }
+                    let mut i = index - programs;
                     for (n, (_, tensors)) in classes.iter().enumerate() {
                         for b in 0..tensors.banks() {
                             let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;

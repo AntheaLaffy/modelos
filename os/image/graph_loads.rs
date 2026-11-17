@@ -50,6 +50,23 @@ pub fn bank_base(tensors: &super::Tensors<'_>, bank: u32) -> Result<u64> {
     }
     Ok(base)
 }
+/// Where program bank `bank` starts in the program class arena, by the same
+/// rule as `bank_base`. A template's QMDs address code inside these banks at
+/// their alias VAs, so each bank must be page placed to be mapped there.
+pub fn program_base(directory: &super::Directory<'_>, bank: u32) -> Result<u64> {
+    if bank >= directory.program_banks() {
+        return Err(Error::Invalid);
+    }
+    let mut base = BANK_ALIGN;
+    for i in 0..bank {
+        base = base
+            .checked_add(directory.bank(i)?.bytes)
+            .and_then(|n| n.checked_add(BANK_GAP + BANK_ALIGN - 1))
+            .map(|n| n & !(BANK_ALIGN - 1))
+            .ok_or(Error::Invalid)?;
+    }
+    Ok(base)
+}
 /// The class arena's extent: the last bank's end and its gap.
 pub fn class_extent(tensors: &super::Tensors<'_>) -> Result<u64> {
     let banks = tensors.banks();
@@ -233,10 +250,9 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
             let bank = self.directory.bank(index)?;
             return Ok(GraphLoad {
                 bank: GraphBank::Program(index),
-                // Every program bank is 2 MiB and the Image maps each one at
-                // its own alias VA, so a class arena holds them one after
-                // another from zero; all-at-zero would leave one bank.
-                destination_offset: index as u64 * bank.bytes,
+                // Each program bank has its own page-aligned base, so it can
+                // be mapped in place at its alias VA.
+                destination_offset: program_base(self.directory, index)?,
                 bytes: bank.bytes,
                 source: Self::read(self.programs, bank.source, bank.bytes)?,
             });

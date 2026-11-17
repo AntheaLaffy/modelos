@@ -441,7 +441,8 @@ fn actual() {
             GraphBank::Program(i) => {
                 kinds[0] += 1;
                 let b = model.image().bank(i).unwrap();
-                assert_eq!(load.destination_offset, u64::from(i) * b.bytes);
+                let base = modelos_core::image::program_base(model.image(), i).unwrap();
+                assert_eq!(load.destination_offset, base);
                 assert_eq!(
                     load.source,
                     GraphSource::Disk {
@@ -452,9 +453,8 @@ fn actual() {
                         }
                     }
                 );
-                // Program banks sit one after another in their class arena,
-                // so this load's extent ends at its own slot there.
-                u64::from(i + 1) * b.bytes
+                // A program bank sits at its own base in its class arena.
+                base + b.bytes
             }
             // A tensor or control bank sits at its own base in its class
             // arena, so its loads land between that base and its end.

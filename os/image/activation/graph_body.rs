@@ -255,8 +255,7 @@ impl GraphBody {
                 .ok_or(Error::Capacity)?;
             let end = load
                 .destination_offset
-                .checked_add(front(load.bank))
-                .and_then(|n| n.checked_add(transfer))
+                .checked_add(transfer)
                 .ok_or(Error::Capacity)?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(end);
             self.arenas[class].loads += 1;
@@ -347,7 +346,7 @@ impl GraphBody {
                 bank: load.bank,
                 bytes: load.bytes,
                 arena: class,
-                destination: load.destination_offset + front(load.bank),
+                destination: load.destination_offset,
                 source,
                 plan: MaybeUninit::uninit(),
                 leading: 0,
@@ -767,11 +766,6 @@ impl GraphBody {
         Ok(self.next)
     }
     /// One arena's extent, for a caller that maps it.
-    /// The front pad every arena carries: a payload the Image places at
-    /// offset `n` of its bank sits at `n + front()` of the arena.
-    pub fn front(&self) -> u64 {
-        FRONT
-    }
     pub fn arena(&self, class: usize) -> Result<(ObjectId, u64)> {
         let arena = self.arenas.get(class).ok_or(Error::Invalid)?;
         Ok((
@@ -1135,15 +1129,6 @@ unsafe fn code_at(
     None
 }
 
-/// Room in front of a load's destination for its sector read's leading
-/// bytes. Tensor and control banks already start a `BANK_ALIGN` or a
-/// `BANK_GAP` past anything before them; program banks keep `FRONT`.
-fn front(bank: GraphBank) -> u64 {
-    match bank {
-        GraphBank::Program(_) => FRONT,
-        GraphBank::Tensor(_) | GraphBank::Control(_) => 0,
-    }
-}
 fn class(bank: GraphBank) -> usize {
     match bank {
         GraphBank::Program(_) => PROGRAM,
