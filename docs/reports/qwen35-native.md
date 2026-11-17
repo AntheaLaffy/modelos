@@ -89,3 +89,28 @@ loader-return observer seam without initializing CUDA. Together with the
 existing capture cases, nine Python cases pass in 0.084 s. The source scene
 passes its official dry-run. No transformed tensor export or native model
 Image is qualified until its guest receipt is read.
+
+## Original transformed tensor inputs
+
+`bench-qwen38-27b-nvfp4-source-r1` completes on `084cfb1f`.
+The original loader exports 2,186 named text-model views over 1,379 physical
+storage extents, totaling 20,223,340,548 payload bytes. The manifest is complete
+and no tensor-export error is present. Aliases such as `weight_scale` and
+`weight_scale_interleaved` share payload offsets. Transposed FP8 projections
+retain their original strides, and precomputed Gemma norm weights and FP8
+alpha tensors are present. The payload is raw original-engine evidence,
+not a second model Image.
+
+The 128/128 B1 production stream completes all 128 tokens and matches its
+paired original SGLang reference, with zero token mismatch. The coherent
+job share fixes phase observation: graph replays are labeled `startup`,
+`reference-128/128-B1-R0` and `production-128/128-B1-R0`. Peak supervised
+process-tree RSS is 36,019,978,240 bytes under the same 36,507,222,016-byte
+worker budget and separate 8,589,934,592-byte host allowance.
+
+The original SM120 NVFP4 launch has a 2,304-byte CUTLASS parameter object.
+Its shape, mainloop TMA records, epilogue and scheduler must be described
+from the installed headers before runtime construction. The raw object also
+contains uninitialized host padding; pointer-like words alone cannot identify
+its live GPU operands. Image binding uses source layout and original tensor
+views, not a scan that treats every pointer-like word as a device address.
