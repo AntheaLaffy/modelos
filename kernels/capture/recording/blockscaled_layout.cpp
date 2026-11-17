@@ -105,7 +105,8 @@ void observe_attention() {
     auto field=[&](char const* name,auto const& value) {
         auto offset=reinterpret_cast<unsigned char const*>(&value)-reinterpret_cast<unsigned char const*>(&params);
         using Value=std::remove_cv_t<std::remove_reference_t<decltype(value)>>;
-        std::printf(",\"%s\":{\"offset\":%zu,\"bytes\":%zu,\"pointer\":%s}",name,size_t(offset),sizeof(value),std::is_pointer_v<Value>?"true":"false");
+        constexpr bool pointer=std::is_pointer<Value>::value;
+        std::printf(",\"%s\":{\"offset\":%zu,\"bytes\":%zu,\"pointer\":%s}",name,size_t(offset),sizeof(value),pointer?"true":"false");
     };
     std::printf("{\"parameter_bytes\":%zu,\"alignment\":%zu,\"head_dim_qk\":%d,\"head_dim_vo\":%d,\"kv_element_bytes\":%zu",
         sizeof(params),alignof(PagedParams),HEAD_DIM_QK,HEAD_DIM_VO,sizeof(DTypeKV));
