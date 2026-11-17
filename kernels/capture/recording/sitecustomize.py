@@ -19,7 +19,7 @@ if os.getenv('MODELOS_KERNEL_CAPTURE'):
     original = CompiledKernel._init_handles
     seen = set()
     compiled_functions = {}
-    observer = ctypes.CDLL(str(paths['kernels']/'capture.so'))
+    observer = ctypes.CDLL(os.environ.get('MODELOS_CAPTURE_LIBRARY', str(paths['kernels']/'capture.so')))
     observer.modelos_bind_function.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
     observer.modelos_bind_function.restype = None
     observer.modelos_begin_module_load.restype = None
@@ -36,16 +36,17 @@ if os.getenv('MODELOS_KERNEL_CAPTURE'):
         observer.modelos_bind_function(self.function, blob, len(self.asm['cubin']), self.name.encode())
         event_count=observer.modelos_module_load_count()
         module_id=observer.modelos_last_loaded_module() if event_count==1 else None
-        compiled_functions[int(self.function)]={'compiler_hash':self.hash,'module_id':module_id,'load_events':event_count}
+        compiled_functions[int(self.function)]={'module_id':module_id,'load_events':event_count}
+        identity = len(compiled_functions)
         run = self._run
 
         def launch(*args, **kwargs):
             phase = (root/'phase').read_text().strip()
-            key = (self.hash, phase, tuple(args[:3]))
+            key = (int(self.function), phase, tuple(args[:3]))
             if key not in seen:
                 seen.add(key)
                 fn = self.src.fn
-                target = root/'triton'/self.hash
+                target = root/'triton'/('%d-%d' % (os.getpid(), identity))
                 target.mkdir(parents=True, exist_ok=True)
                 for ext in ('cubin', 'ptx'):
                     value = self.asm[ext]
@@ -62,7 +63,7 @@ if os.getenv('MODELOS_KERNEL_CAPTURE'):
                     if isinstance(value, (int, float, bool, str)) or value is None:
                         return value
                     return repr(value)
-                row = {'name': self.name, 'hash': self.hash, 'phase': phase, 'function': int(self.function), 'module_id': module_id, 'module_load_events': event_count, 'source': fn.fn.__code__.co_filename, 'line': fn.fn.__code__.co_firstlineno, 'grid': list(args[:3]), 'block': [self.metadata.num_warps * 32, 1, 1], 'registers': self.n_regs, 'shared': self.metadata.shared, 'signature': {str(k): v for k, v in self.src.signature.items()}, 'constants': {str(k): describe(v) for k, v in self.src.constants.items()}, 'arguments': {name: describe(v) for name, v in zip(fn.arg_names, runtime)}}
+                row = {'name': self.name, 'artifact': str(target), 'phase': phase, 'function': int(self.function), 'module_id': module_id, 'module_load_events': event_count, 'source': fn.fn.__code__.co_filename, 'line': fn.fn.__code__.co_firstlineno, 'grid': list(args[:3]), 'block': [self.metadata.num_warps * 32, 1, 1], 'registers': self.n_regs, 'shared': self.metadata.shared, 'signature': {str(k): v for k, v in self.src.signature.items()}, 'constants': {str(k): describe(v) for k, v in self.src.constants.items()}, 'arguments': {name: describe(v) for name, v in zip(fn.arg_names, runtime)}}
                 (target/'metadata.json').write_text(json.dumps(self.metadata._asdict(), default=str, indent=2)+'\n')
                 with (root/('triton-%s.jsonl'%os.getpid())).open('a') as f:
                     f.write(json.dumps(row)+'\n')

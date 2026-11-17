@@ -596,3 +596,12 @@ runtime = "~4 min plus GPU queue"
 tolerance = "four complete 2048/1 streams across two activations; report output ratios and actual tier fences without timing thresholds"
 backs = "One ObjectMemory/Move and one prefix radix; RAM released after write+flush and refreshed after read before GPU remap"
 baseline = "existing two independent Strata references, no new reference run or speed claim"
+
+[experiment.qwen38-27b-nvfp4-sglang-capture]
+claim = "Diagnostic: native 27B program inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-sglang-capture"
+runtime = "~10 min"
+tolerance = "capture evidence only; token differences report-only"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "qwen38-27b-nvfp4-sglang run 7, same checkpoint and launcher settings"

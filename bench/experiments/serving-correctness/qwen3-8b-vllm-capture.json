@@ -61,7 +61,7 @@
    "immutable": false
   },
   {
-   "path": "bench/scripts/vllm-8b-capture.sh",
+   "path": "bench/scripts/kernel-capture.sh",
    "immutable": true
   },
   {
@@ -70,7 +70,7 @@
    "immutable": true
   }
  ],
- "server_script": "bench/scripts/vllm-8b-capture.sh",
+ "server_script": "bench/scripts/kernel-capture.sh",
  "disk": "{data:strata_pack}",
  "timeline_capture": {
   "library": "{data:vllm8b_capture_hook}/capture.so",

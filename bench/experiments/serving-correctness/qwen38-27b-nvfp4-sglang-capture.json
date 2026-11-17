@@ -1,0 +1,97 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+ "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+ "measurement_policy": "INSTRUMENTED capture only; no floor timing claim. Original SGLang kernels and accepted 27B settings; token differences are numbers.",
+ "closed_repeats": 1,
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "sglang-stock",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "closed_shapes": [
+  [
+   "128/128",
+   1
+  ],
+  [
+   "2048/128",
+   1
+  ],
+  [
+   "128/128",
+   16
+  ]
+ ],
+ "oracle_provenance": {
+  "engine": "sglang-stock",
+  "diagnostic": true,
+  "boundary": "Instrumented stock SGLang 0.5.23 on the same RadixArk checkpoint, accepted run-7 launcher unchanged. One paired repeat per existing shape observes modules, actual launch ABIs, Triton and decode graph templates. Timing is diagnostic. No hand-written GPU code, model Image publication or native-model qualification."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/kernel-capture.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:vllm8b_capture_hook}",
+   "directory": true,
+   "immutable": true
+  },
+  {
+   "path": "kernels/capture/recording/sitecustomize.py",
+   "immutable": true
+  },
+  {
+   "path": "kernels/capture/recording/graph-capture.py",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/kernel-capture.sh",
+ "disk": "{data:strata_pack}",
+ "reference_cases": 0,
+ "timeline_capture": {
+  "library": "{data:vllm8b_capture_hook}/capture.so",
+  "baseline_script": "bench/scripts/sglang-27b-nvfp4.sh",
+  "python_hooks": true
+ }
+}

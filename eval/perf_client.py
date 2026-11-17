@@ -181,6 +181,10 @@ try:
                 raise ValueError("GPU path selection failed")
         current_path = path
 
+    def capture_phase(label):
+        if cfg.get("timeline_capture"):
+            (job / "kernel-capture/phase").write_text(label)
+
     for gpu_path, shape, batch, repeat in [
         (path, s, b, r)
         for path in paths
@@ -200,6 +204,7 @@ try:
                     dict(c, output_ids=ref["output_ids"], output_text=ref["output_text"])
                 )
         else:
+            capture_phase(f"reference-{shape}-B{batch}-R{repeat}")
             original, ids = measure(
                 base,
                 group,
@@ -225,6 +230,7 @@ try:
             time.sleep(idle_s)
             observed_idle_s = (time.monotonic_ns() - idle_begin) / 1e9
             measured_options = dict(options, cache_policy="preflushed")
+        capture_phase(f"production-{shape}-B{batch}-R{repeat}")
         before = server_metrics() if cfg.get("server_metrics") else None
         measured, output = measure(
             base,
@@ -352,6 +358,7 @@ try:
                 input_len, output_len = map(int, shape.split("/"))
                 for start in range(0, len(cases), 64):
                     group = cases[start : start + 64]
+                    capture_phase(f"reference-pool-{shape}-{start}")
                     row, outputs = measure(
                         base,
                         group,

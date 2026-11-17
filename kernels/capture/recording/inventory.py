@@ -58,6 +58,7 @@ def rows(path,pattern):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('run',type=Path)
+    p.add_argument('--output',type=Path,help='Inventory JSON destination; defaults to docs/kernels/inventory.json')
     a=p.parse_args()
     modules={}
     names={}
@@ -123,8 +124,8 @@ def main():
         if len(row['module_paths'])>1 and same_payload:
             row['identity']='identical entry payload; distinct containers'
         launches.append(row)
-    output=Path(__file__).resolve().parents[3]/'docs/kernels'
-    output.mkdir(parents=True,exist_ok=True)
+    output=a.output or Path(__file__).resolve().parents[3]/'docs/kernels/inventory.json'
+    output.parent.mkdir(parents=True,exist_ok=True)
     summary={'run':str(a.run),'cupti_events':len(cupti),'triton_launch_classes':len(triton),
              'cuda_launch_classes':len(launches),'module_count':len(modules),
              'module_bytes':sum(x['bytes'] for x in modules.values()),
@@ -139,7 +140,7 @@ def main():
              'graph_launches':[{'pid':pid,'phase':phase,'executable':executable,'count':count}
                  for (pid,phase,executable),count in Counter((x['pid'],x['phase'],x['executable']) for x in cupti if x['event']=='graph_launch').items()],
              'triton':triton,'launches':launches,'modules':modules}
-    (output/'inventory.json').write_text(json.dumps(summary,indent=2)+'\n')
+    output.write_text(json.dumps(summary,indent=2)+'\n')
     print(json.dumps({k:v for k,v in summary.items() if k not in ('triton','launches','modules','graphs','graph_launches','replayed_graph_templates')},indent=2))
     print('GRAPH_ERRORS',len(summary['graph_template_errors']))
 
