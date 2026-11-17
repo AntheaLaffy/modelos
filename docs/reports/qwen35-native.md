@@ -1130,3 +1130,40 @@ execution. Full prompt metadata/Work integration, all-layer prompt compilation,
 variable-length full attention and runtime sizing remain pending. Serving
 still uses one-token prompt waves; no native numerical or timing result is
 claimed by these new components.
+
+The detached seventeen-kernel layer recording now passes in 12.70 s
+(`qwen35-prompt-record-r1`, terminal 0). Both 125-token/B1 and 2,048-token/B16
+cases encode 27,520 descriptor bytes. The padded former has 150 push words and
+two dependent roots; the latter has 21 words and one root. Actual original
+module parsing and relocation run on the CPU; data, upload, MMU visibility and
+completion remain emulated.
+
+The same all-layer forward recipe now also selects parallel prompt mixing.
+Logical token rows and live sequences are distinct from physical matrix and
+position rows. KV conversion/store, paged attention and attention gating use
+only logical token rows. CE clears any unused normalized tail before the
+physical output matrix. All prompt MLPs use original dense SiLU followed by
+the original plain FP4 quantizer; decode retains its fused policy. Final
+normalization runs before per-Request head gathering. Hidden continuations
+stop before gathering and sampling.
+
+The whole-prompt metadata case passes in 1.59 s after 0.68 s compilation.
+Both cases emit 1,462 kernels across 48 parallel GDN layers and sixteen
+attention layers, then a single head/sampler. The 125-token/B1 case uses 47
+attention blocks and 1,106 ordered copies, including fresh-row initialization;
+the 2,048-token/B16 case uses 768 blocks and seventeen copies, with retained
+initial state. Query count, actual Request count, KV-store row count, final-norm
+ordering and selected original operation classes are checked. Source table
+vectors and mapped addresses in this fixture do not establish uploaded GPU
+data. An initial assertion used the wrong CuTe argument offset for the final
+norm weight; the fixture now uses its original fused ABI offset 32. The failure
+log remains.
+
+One existing B1/B16 decode metadata case also passes in 1.29 s: 998/1,046 kernels
+with zero source-class differences. A new `compile_prompt` entry uses the same
+recording builder and retained Compiled/Submission/Step as decode. Staging
+bounds now include both recipes and matrix/head padding. The original-module
+whole-prompt common compilation and a single existing decode compilation
+regression are prepared for detached verification. Service metadata and
+RuntimeSlot still consume one token per Request; prompt arena activation,
+native GPU numerical comparisons and benchmarks remain pending.

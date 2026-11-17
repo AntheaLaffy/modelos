@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! One native decode wave, expressed as original kernels and ordered copies.
+//! Native decode/prompt waves, expressed as original kernels and ordered copies.
 //! The sole owner stages tables from real KV reservations/row leases, retains
 //! every operand and publishes the Request Version only after Step completion.
 use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
@@ -27,7 +27,7 @@ fn slice<'a>(v:MappedRange<'a>,offset:u64,bytes:u64)->Result<MappedRange<'a>> {
 }
 fn double(words:&[u32])->f64 {f64::from_bits(words[0] as u64|((words[1] as u64)<<32))}
 impl Wave<'_,'_> {
-    fn attention(&self,layer:u32,w:&FullAttention<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+    fn attention(&self,layer:u32,requests:u32,w:&FullAttention<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
         let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let h=f.head_dim;let q=f.query_heads.checked_mul(h).ok_or(Error::Bounds)?;let k=f.kv_heads.checked_mul(h).ok_or(Error::Bounds)?;
         let packed=2*q+2*k;let table=m.compiled()?;let t=self.inputs.tables;let summary=self.inputs.summary;
         layers::fp8(m,s,&w.qkv,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
@@ -37,6 +37,7 @@ impl Wave<'_,'_> {
         let [_,positions]=m.schema().rotary_geometry()?;
         emit(program,&qk.build(rows,positions,transform::QkStrides{query_gate:packed,key:packed,query_output:q,key_output:k,gate:q,cos_sin:m.schema().rotary_geometry()?[0],position_axis:rows},
             transform::QkBuffers{query_gate:packed_view,key,query_output:s.get(B::Query)?,key_output:s.get(B::Key)?,gate:s.get(B::Gate)?,query_weight:w.query_norm.range(),key_weight:w.key_norm.range(),cos_sin:w.rotary.range(),positions:self.inputs.positions,axis_map:w.axis_map.range()})?,sink)?;
+        let rows=summary.rows;
         let division=table.unique(Op::KvDivide)?.program;let conversion=table.unique(Op::KvFloat8)?;let c=conversion.constants();
         for (input,stride,scale,divided,fp8) in [
             (s.get(B::Key)?,k,w.key_scale.range(),B::KeyDiv,B::KeyFp8),(value,packed,w.value_scale.range(),B::ValueDiv,B::ValueFp8),
@@ -51,7 +52,7 @@ impl Wave<'_,'_> {
             kv_store::Buffers{key:s.get(B::KeyFp8)?,value:s.get(B::ValueFp8)?,key_cache,value_cache,indices:self.inputs.store_indices})?,sink)?;
         let spec=table.unique(Op::PagedAttention)?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
         let partial=if summary.partition {B::AttentionPartial}else {B::Attention};
-        let a=attention::Attention{rows,requests:rows,heads:f.query_heads,query_strides:[q,h],query_dim:c[0],output_dim:c[1],same_kv_strides:true,
+        let a=attention::Attention{rows,requests,heads:f.query_heads,query_strides:[q,h],query_dim:c[0],output_dim:c[1],same_kv_strides:true,
             cache:attention::CacheShape{pages:self.state_layout.kv_tokens()+1,page_size:1,heads:f.kv_heads,indices:summary.indices,key_strides:[k,k,h],value_strides:[k,k,h]},
             plan:attention::PlanShape{blocks:summary.blocks,partial_rows:summary.partial_rows,partition:summary.partition},
             launch:attention::Launch{grid:[summary.blocks,1,f.kv_heads],block,shared},sm_scale:double(&c[2..4]),rope_rcp_scale:double(&c[4..6]),rope_rcp_theta:double(&c[6..8]),window_left:c[8] as i32};
@@ -65,6 +66,7 @@ impl Wave<'_,'_> {
         }
         let (program,gate)=table.sigmoid_gate()?;
         emit(program,&gate.build(rows,q,q,s.get(B::Attention)?,s.get(B::Gate)?,s.get(B::Normalized)?)?,sink)?;
+        if rows<s.rows(){super::prompt::clear(s.get(B::Normalized)?.address()+rows as u64*q as u64*2,(s.rows()-rows) as u64*q as u64*2,s.get(B::Zeros)?,sink)?;}
         layers::fp8(m,s,&w.output,s.get(B::Normalized)?,s.get(B::Hidden)?,sink)
     }
     /// One token per live row. Inputs/tables must be CPU-staged from the exact
@@ -75,17 +77,28 @@ impl Wave<'_,'_> {
     /// ReferenceCacheTrack copies only to that separate policy cache; native
     /// checkpoint/move copies use the same Memory Version and state projector.
     pub fn build(&self,mut sink:impl FnMut(Command<'_>)->Result<()>)->Result<()> {
-        self.build_mode(true,&mut sink)
+        self.build_mode(true,None,&mut sink)
     }
     /// A prefill continuation consumes state/hidden only; no sampled output
     /// is invented or read back before the actual prompt tail.
     pub fn build_hidden(&self,mut sink:impl FnMut(Command<'_>)->Result<()>)->Result<()> {
-        self.build_mode(false,&mut sink)
+        self.build_mode(false,None,&mut sink)
     }
-    fn build_mode(&self,sample:bool,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+    pub(super) fn build_prompt(&self,plan:&super::prompt_tables::Plan,tables:super::prompt::Tables<'_>,sample:bool,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()>{
+        self.build_mode(sample,Some((plan,tables)),sink)
+    }
+    fn build_mode(&self,sample:bool,prompt:Option<(&super::prompt_tables::Plan,super::prompt::Tables<'_>)>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
         let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let table=m.compiled()?;
         s.validate(m)?;
-        if self.layers.len()!=f.layers as usize || self.inputs.summary.rows!=rows || self.inputs.summary.partial_rows>rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
+        let (logical,requests)=if let Some((plan,_))=prompt {
+            let shape=plan.shape();let layout=s.layout();let spec=table.prefill(m.schema())?.1;
+            if !layout.is_prompt()||shape.tokens>rows||shape.sequences!=layout.requests()||shape.chunks!=layout.chunks()||self.inputs.summary.partition{return Err(Error::Invalid);}
+            if plan.chunk()!=spec.chunk{return Err(Error::Invalid);}
+            for i in 0..shape.sequences{if plan.request(i)?.slot>=spec.state_slots{return Err(Error::Bounds);}}
+            (shape.tokens,shape.sequences)
+        }else{if s.layout().is_prompt(){return Err(Error::Invalid);}(rows,rows)};
+        let partial_capacity=if prompt.is_some(){rows}else{rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?};
+        if self.layers.len()!=f.layers as usize || self.inputs.summary.rows!=logical || self.inputs.summary.partial_rows>partial_capacity
             || self.device.compute_units==0 || self.state.bytes()<self.state_layout.bytes() {return Err(Error::Bounds);}
         self.state_layout.initialize_rows(m.schema(),self.initialize_slots,self.state,s.get(B::Zeros)?,&mut *sink)?;
         let spec=table.unique(Op::Embedding)?;let (grid,_,_)=spec.launch_witness();
@@ -95,10 +108,15 @@ impl Wave<'_,'_> {
             let kind=if i==0 {norm::Kind::Rms}else {norm::Kind::Residual};let (program,n)=table.norm(kind)?;
             let views=if i==0 {[s.get(B::Residual)?,layer.input_norm.range(),s.get(B::Hidden)?]}else {[s.get(B::Hidden)?,s.get(B::Residual)?,layer.input_norm.range()]};
             emit(program,&n.build(rows,kind,views)?,&mut *sink)?;
-            let activation=match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16};
+            // Use the original dense SiLU + plain quantizer for prompt rows;
+            // the decode fused masked quantizer keeps its witnessed policy.
+            let activation=if prompt.is_some(){layers::Activation::MaterializedBf16}else{match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16}};
             match &layer.mixing {
-                Mixing::GatedDelta(w)=>{let (conv,recurrent)=self.state_layout.gdn(m.schema(),i,self.state)?;layers::gated_delta(m,s,&w,[conv,recurrent],self.inputs.gdn_indices,&mut *sink)?;},
-                Mixing::Attention(w)=>self.attention(i,&w,&mut *sink)?,
+                Mixing::GatedDelta(w)=>{let (conv,recurrent)=self.state_layout.gdn(m.schema(),i,self.state)?;
+                    if let Some((plan,tables))=prompt {super::prompt::Gdn{model:m,scratch:s,weights:w,state:[conv,recurrent],tables,shape:plan.shape()}.build(&mut *sink)?;}
+                    else{layers::gated_delta(m,s,&w,[conv,recurrent],self.inputs.gdn_indices,&mut *sink)?;}
+                },
+                Mixing::Attention(w)=>self.attention(i,requests,&w,&mut *sink)?,
             }
             let (program,n)=table.norm(norm::Kind::Residual)?;
             emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,layer.output_norm.range()])?,&mut *sink)?;
@@ -107,6 +125,8 @@ impl Wave<'_,'_> {
         let (program,n)=table.norm(norm::Kind::Residual)?;
         emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,m.final_norm()?.range()])?,&mut *sink)?;
         if !sample {return Ok(());}
+        let head=if let Some((plan,_))=prompt {super::prompt::gather_head(m,s,plan,&mut *sink)?;Some(s.sample()?)}else{None};
+        let s=head.as_ref().unwrap_or(s);let rows=s.rows();
         layers::fp4(m,s,&m.head()?,s.get(B::Hidden)?,s.get(B::Logits)?,&mut *sink)?;
         let spec=table.unique(Op::LogitsFloat32)?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
         if c[1..3]!=[1,0] {return Err(Error::Unsupported);}

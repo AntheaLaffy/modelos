@@ -322,6 +322,21 @@ quantization. `prompt::gather_head` copies each actual final token's normalized
 hidden row into the existing head view and zeros unused head lanes. The caller
 must put these copies after final normalization and before the head in the
 same Step. Scratch views and recipes perform no allocation, admission or
-completion publication. Full prompt metadata, attention, all-layer compilation
-and native GPU execution remain unfinished; the serving quantum is still one
-token per live Request.
+completion publication.
+
+`prompt::Wave` now selects parallel GDN inside the same all-layer forward
+recipe. Attention uses actual logical query rows and live sequence count,
+while matrix/position strides retain physical rows. Only logical rows enter
+KV stores and attention gating; CE clears its unused normalized tail before
+the physical output matrix. Prompt MLPs use the original dense SiLU and plain
+FP4 quantizer. Decode retains its original fused policy. Final normalization
+precedes head gathering; a hidden continuation emits no head or sampler.
+`Model::compile_prompt` lowers this recipe through the same recording builder
+and `Compiled/Submission/Step` types as decode. Its plan retains at most sixteen
+small CPU value records, with no allocation or state ownership; Work counts,
+slots, initial-state flags and retained table mappings must agree. The staging
+bound covers both recipes, cold clears and padded matrix/head rows.
+
+Prompt metadata/Work serialization, RuntimeSlot selection and activation arena
+sizing remain unfinished; the serving quantum is still one token per live
+Request. Whole-prompt host recipe checks do not establish native GPU execution.

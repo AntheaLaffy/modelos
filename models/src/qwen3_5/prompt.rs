@@ -16,7 +16,7 @@ fn strided<'a>(v:MappedRange<'a>,offset:u64,rows:u32,stride:u32,width:u32)->Resu
     let bytes=((rows-1) as u64).checked_mul(stride as u64).and_then(|n|n.checked_add(width as u64)).and_then(|n|n.checked_mul(2)).ok_or(Error::Bounds)?;
     slice(v,offset,bytes)
 }
-fn clear(destination:u64,bytes:u64,zeros:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()>{
+pub(super) fn clear(destination:u64,bytes:u64,zeros:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()>{
     if bytes==0{return Ok(());}if zeros.bytes()==0{return Err(Error::Bounds);}
     let mut cleared=bytes.min(zeros.bytes()).min(u32::MAX as u64);sink(Command::Copy{source:zeros.address(),destination,bytes:cleared as u32})?;
     while cleared<bytes{let n=cleared.min(bytes-cleared).min(u32::MAX as u64);sink(Command::Copy{source:destination,destination:destination+cleared,bytes:n as u32})?;cleared+=n;}Ok(())
@@ -25,7 +25,7 @@ fn clear(destination:u64,bytes:u64,zeros:MappedRange<'_>,sink:&mut impl FnMut(Co
 /// ordinary ordered CE copies before the existing1/16-row head, not a new
 /// kernel or Request. The owner keeps source/target/zero views through that
 /// same Step; argument construction alone grants no data visibility.
-pub fn gather_head(model:&Model<'_>,scratch:&Scratch<'_>,plan:&super::prompt_tables::Plan<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()>{
+pub fn gather_head(model:&Model<'_>,scratch:&Scratch<'_>,plan:&super::prompt_tables::Plan,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()>{
     scratch.validate(model)?;let layout=scratch.layout();let shape=plan.shape();
     if !layout.is_prompt()||shape.sequences!=layout.requests()||shape.tokens>scratch.rows(){return Err(Error::Invalid);}
     let row=(model.facts().hidden as u64).checked_mul(2).ok_or(Error::Bounds)?;
@@ -34,6 +34,13 @@ pub fn gather_head(model:&Model<'_>,scratch:&Scratch<'_>,plan:&super::prompt_tab
     if source.bytes()<scratch.rows() as u64*row||target.bytes()<layout.sample_rows() as u64*row{return Err(Error::Bounds);}
     for i in 0..shape.sequences{sink(Command::Copy{source:source.address()+plan.last_row(i)? as u64*row,destination:target.address()+i as u64*row,bytes:row as u32})?;}
     clear(target.address()+shape.sequences as u64*row,(layout.sample_rows()-shape.sequences) as u64*row,scratch.get(B::Zeros)?,sink)
+}
+/// Full prompt recipe over the same forward wave and caller-retained rows.
+/// Plan owns only sixteen small CPU records, never state or a Request lease.
+pub struct Wave<'m,'a>{pub wave:super::forward::Wave<'m,'a>,pub plan:super::prompt_tables::Plan,pub tables:Tables<'a>}
+impl Wave<'_,'_>{
+    pub fn build(&self,mut sink:impl FnMut(Command<'_>)->Result<()>)->Result<()>{self.wave.build_prompt(&self.plan,self.tables,true,&mut sink)}
+    pub fn build_hidden(&self,mut sink:impl FnMut(Command<'_>)->Result<()>)->Result<()>{self.wave.build_prompt(&self.plan,self.tables,false,&mut sink)}
 }
 impl Gdn<'_,'_>{
     /// State rows and tables belong to already retained canonical Requests.
