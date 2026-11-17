@@ -1264,3 +1264,20 @@ remains the installed original implementation. A detached stock run will
 record whether this checkpoint actually executes on SM120 and, if it does,
 the same floor measurements. This proceeds independently of the remaining
 protected native factory routing edit.
+
+The first vLLM attempt ends at the framework's 600-second HTTP-readiness
+deadline (`bench-qwen38-27b-nvfp4-vllm-r1`, frontend status 1). It loads the
+same checkpoint in 34.21 s, reporting 18.96 GiB model memory. Torch compilation
+takes 31.33 s; original FlashInfer `gemm_sm120` and `gemm` libraries are retained
+in its cache. The original `fp4_gemm_cutlass_sm120` build is still in progress
+at the last log entry. No HTTP-ready or completed-request receipt exists, so
+there is no vLLM TTFT/TPOT result and no demonstrated SM120 incompatibility.
+Peak process-tree RSS is 36,007,907,328 bytes under the 36,507,222,016-byte
+watchdog budget; kernel cgroup enforcement is unavailable. All raw failure
+logs and the failed results row are retained.
+
+The scene now uses the existing `ready_timeout_s=1800` option for startup.
+Its three shapes, repeats, request settings, engine flags and caches remain
+the same. The public dry run passes. A single new detached attempt will reuse
+completed original-library compilation and allow the remaining startup work
+to finish before deciding whether this baseline can execute.
