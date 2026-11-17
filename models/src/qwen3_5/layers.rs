@@ -17,7 +17,7 @@ impl<'a> Scratch<'a> {
 pub fn fp8(model:&Model<'_>,s:&Scratch<'_>,w:&Fp8<'_>,input:MappedRange<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
     s.validate(model)?;
     let rows=s.rows();let view=w.weight.view();let inner=u32::try_from(view.shape[0]).map_err(|_|Error::Bounds)?;let columns=u32::try_from(view.shape[1]).map_err(|_|Error::Bounds)?;
-    let table=model.schema().compiled()?;let (qp,q)=table.fp8_quant(inner,inner)?;
+    let table=model.compiled()?;let (qp,q)=table.fp8_quant(inner,inner)?;
     let quant=q.build(rows,input,s.get(B::QuantFp8)?,w.input_scale.range())?;emit(qp,&quant,sink)?;
     if rows==1 {
         let (program,g)=table.fp8_vector(columns,inner)?;emit(program,&g.build(s.get(B::QuantFp8)?,w.weight.range(),w.alpha.range(),output)?,sink)
@@ -36,7 +36,7 @@ fn fp4_multiply(model:&Model<'_>,s:&Scratch<'_>,w:&Nvfp4<'_>,output:MappedRange<
 /// post-load model data; the original quantizer performs all quantization.
 pub fn fp4(model:&Model<'_>,s:&Scratch<'_>,w:&Nvfp4<'_>,input:MappedRange<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
     s.validate(model)?;
-    let spec=model.schema().compiled()?.unique(Op::Fp4Quant)?;let (grid,block,_)=spec.launch_witness();
+    let spec=model.compiled()?.unique(Op::Fp4Quant)?;let (grid,block,_)=spec.launch_witness();
     let layout=match spec.constants()[0] {0=>quantization::ScaleLayout::Swizzled128x4,1=>quantization::ScaleLayout::Swizzled8x4,2=>quantization::ScaleLayout::Linear,_=>return Err(Error::Unsupported)};
     let columns=u32::try_from(w.weight.view().shape[1]*2).map_err(|_|Error::Bounds)?;
     let q=quantization::Quantization{batches:1,rows:s.rows(),columns,padded_columns:columns,layout,launch:quantization::Launch{grid,block}};
@@ -50,17 +50,17 @@ pub enum Activation {FusedQuant,MaterializedBf16}
 pub fn mlp(model:&Model<'_>,s:&Scratch<'_>,gate_up:&Nvfp4<'_>,down:&Nvfp4<'_>,activation:Activation,mask:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
     fp4(model,s,gate_up,s.get(B::Hidden)?,s.get(B::GateUp)?,sink)?;
     if let Activation::MaterializedBf16=activation {
-        emit(model.schema().compiled()?.unique(Op::SiluMul)?.program,&super::tensor::silu(s.rows(),model.facts().intermediate,s.get(B::GateUp)?,s.get(B::Activation)?)?,sink)?;
+        emit(model.compiled()?.unique(Op::SiluMul)?.program,&super::tensor::silu(s.rows(),model.facts().intermediate,s.get(B::GateUp)?,s.get(B::Activation)?)?,sink)?;
         return fp4(model,s,down,s.get(B::Activation)?,s.get(B::Hidden)?,sink);
     }
-    let spec=model.schema().compiled()?.unique(Op::Fp4SiluQuant)?;let (grid,block,_)=spec.launch_witness();
+    let spec=model.compiled()?.unique(Op::Fp4SiluQuant)?;let (grid,block,_)=spec.launch_witness();
     if spec.constants()[..2]!=[1,1] {return Err(Error::Unsupported);}
     let q=quantization::SiluQuantization{rows:s.rows(),columns:model.facts().intermediate,experts:1,silu:true,launch:quantization::Launch{grid,block}};
     emit(spec.program,&q.build(s.get(B::GateUp)?,Some(down.input_scale_inv.range()),s.get(B::QuantFp4)?,s.get(B::ScaleFp4)?,mask)?,sink)?;
     fp4_multiply(model,s,down,s.get(B::Hidden)?,sink)
 }
 pub fn gated_delta(model:&Model<'_>,s:&Scratch<'_>,w:&GatedDelta<'_>,state:[MappedRange<'_>;2],indices:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
-    let table=model.schema().compiled()?;
+    let table=model.compiled()?;
     fp8(model,s,&w.qkvz,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
     let projection=gate::Projection{columns:u32::try_from(w.ba.view().shape[0]).map_err(|_|Error::Bounds)?,inner:model.facts().hidden};
     let b=gate::Buffers{input:s.get(B::Hidden)?,weight:w.ba.range(),output:s.get(B::GateBa)?};

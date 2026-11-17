@@ -55,7 +55,7 @@ pub struct Layer<'a> {
     pub input_norm:Tensor<'a>,pub output_norm:Tensor<'a>,
     pub gate_up:Nvfp4<'a>,pub down:Nvfp4<'a>,pub mixing:Mixing<'a>,
 }
-pub struct Model<'a> {schema:Schema<'a>,binding:NativeBinding<'a>}
+pub struct Model<'a> {schema:Schema<'a>,binding:NativeBinding<'a>,compiled:Option<super::specialization::Table<'a>>}
 
 /// Shape validation also runs before mappings exist. Each suffix is checked
 /// with the actual Image geometry; checkpoint names select no dimensions.
@@ -121,9 +121,12 @@ fn validate_fp4(mut get:impl FnMut(&str)->Result<View>,base:&str,inner:u64,colum
 }
 impl<'a> Model<'a> {
     pub fn bind(binding:NativeBinding<'a>,metadata:&'a [u8])->Result<Self> {
-        let schema=Schema::parse(metadata,*binding.directory())?;validate(&schema)?;Ok(Self{schema,binding})
+        let schema=Schema::parse(metadata,*binding.directory())?;validate(&schema)?;
+        let compiled=match schema.compiled() {Ok(t)=>Some(t),Err(Error::Unsupported)=>None,Err(e)=>return Err(e)};
+        Ok(Self{schema,binding,compiled})
     }
     pub fn schema(&self)->&Schema<'a> {&self.schema}
+    pub fn compiled(&self)->Result<&super::specialization::Table<'a>> {self.compiled.as_ref().ok_or(Error::Unsupported)}
     pub fn facts(&self)->modelos_core::image::Header {self.schema.facts()}
     pub fn programs(&self)->impl Iterator<Item=modelos_core::image::Result<Program<'a>>>+'_ {self.binding.directory().programs()}
     pub fn tensor(&self,name:&[u8])->Result<Tensor<'a>> {

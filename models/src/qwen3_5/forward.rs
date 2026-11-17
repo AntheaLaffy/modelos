@@ -4,7 +4,7 @@
 //! every operand and publishes the Request Version only after Step completion.
 use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
 use super::{Model,Op,norm,tensor,pointwise,transform,attention,kv_store,state,plan,sampling,
-    binding::{Mixing,FullAttention},layers::{self,Scratch},workspace::Buffer as B,commands::{Command,emit}};
+    binding::{Layer,Mixing,FullAttention},layers::{self,Scratch},workspace::Buffer as B,commands::{Command,emit}};
 #[derive(Clone,Copy)]
 pub struct Tables<'a> {
     pub query_indptr:MappedRange<'a>,pub kv_indptr:MappedRange<'a>,pub indices:MappedRange<'a>,pub last_page:MappedRange<'a>,
@@ -17,7 +17,7 @@ pub struct Inputs<'a> {
     pub tables:Tables<'a>,pub summary:plan::Summary,
 }
 pub struct Wave<'m,'a> {
-    pub model:&'m Model<'a>,pub scratch:Scratch<'a>,pub state_layout:state::Layout,pub state:MappedRange<'a>,pub inputs:Inputs<'a>,pub device:sampling::Device,
+    pub model:&'m Model<'a>,pub layers:&'m [Layer<'a>],pub scratch:Scratch<'a>,pub state_layout:state::Layout,pub state:MappedRange<'a>,pub inputs:Inputs<'a>,pub device:sampling::Device,
 }
 fn slice<'a>(v:MappedRange<'a>,offset:u64,bytes:u64)->Result<MappedRange<'a>> {
     if offset>v.bytes() || bytes>v.bytes()-offset {return Err(Error::Bounds);}
@@ -27,7 +27,7 @@ fn double(words:&[u32])->f64 {f64::from_bits(words[0] as u64|((words[1] as u64)<
 impl Wave<'_,'_> {
     fn attention(&self,layer:u32,w:&FullAttention<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
         let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let h=f.head_dim;let q=f.query_heads.checked_mul(h).ok_or(Error::Bounds)?;let k=f.kv_heads.checked_mul(h).ok_or(Error::Bounds)?;
-        let packed=2*q+2*k;let table=m.schema().compiled()?;let t=self.inputs.tables;let summary=self.inputs.summary;
+        let packed=2*q+2*k;let table=m.compiled()?;let t=self.inputs.tables;let summary=self.inputs.summary;
         layers::fp8(m,s,&w.qkv,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
         let (program,qk)=table.qk_rope()?;
         let packed_view=s.get(B::Packed)?;let key=slice(packed_view,2*q as u64*2,((rows-1) as u64*packed as u64+k as u64)*2)?;
@@ -73,19 +73,19 @@ impl Wave<'_,'_> {
     /// ReferenceCacheTrack copies only to that separate policy cache; native
     /// checkpoint/move copies use the same Memory Version and state projector.
     pub fn build(&self,mut sink:impl FnMut(Command<'_>)->Result<()>)->Result<()> {
-        let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let table=m.schema().compiled()?;
+        let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let table=m.compiled()?;
         s.validate(m)?;
-        if self.inputs.summary.rows!=rows || self.inputs.summary.partial_rows>rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
+        if self.layers.len()!=f.layers as usize || self.inputs.summary.rows!=rows || self.inputs.summary.partial_rows>rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
             || self.device.compute_units==0 || self.state.bytes()<self.state_layout.bytes() {return Err(Error::Bounds);}
         let spec=table.unique(Op::Embedding)?;let (grid,_,_)=spec.launch_witness();
         emit(spec.program,&tensor::embedding(rows,f.hidden,f.vocab,grid[0],self.inputs.ids,m.embedding()?.range(),s.get(B::Residual)?)?,&mut sink)?;
-        for i in 0..f.layers {
-            let layer=m.layer(i)?;
+        for (i,layer) in self.layers.iter().enumerate() {
+            let i=i as u32;
             let kind=if i==0 {norm::Kind::Rms}else {norm::Kind::Residual};let (program,n)=table.norm(kind)?;
             let views=if i==0 {[s.get(B::Residual)?,layer.input_norm.range(),s.get(B::Hidden)?]}else {[s.get(B::Hidden)?,s.get(B::Residual)?,layer.input_norm.range()]};
             emit(program,&n.build(rows,kind,views)?,&mut sink)?;
             let activation=match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16};
-            match layer.mixing {
+            match &layer.mixing {
                 Mixing::GatedDelta(w)=>{let (conv,recurrent)=self.state_layout.gdn(m.schema(),i,self.state)?;layers::gated_delta(m,s,&w,[conv,recurrent],self.inputs.gdn_indices,&mut sink)?;},
                 Mixing::Attention(w)=>self.attention(i,&w,&mut sink)?,
             }

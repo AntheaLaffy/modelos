@@ -170,3 +170,10 @@ Full-attention MLPs retain the source's BF16 activation materialization; GDN
 MLPs use the original fused SiLU quantizer. Native snapshots use the existing
 Memory projector; the recipe has no separate SGLang prefix-cache destination.
 Parallel prefill, 2..15-row padding and activation/runtime ports remain work.
+
+The wave borrows the owner's prebound `binding::Layer` frame. Model retains
+its once-parsed compiled table; per-token recipes perform no layer-name scan
+or whole-table validation. The frame and all mapped tensor owners remain
+retained through Step drainage. The common-recording host case additionally
+accepts `MODELOS_QWEN35_IMAGE` for the actual sole model disk; its original
+module relocation is real CPU work, with upload/data/tails emulated.

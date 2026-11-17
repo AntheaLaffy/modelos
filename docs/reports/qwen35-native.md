@@ -659,3 +659,18 @@ refuses before emission; a short sampler partial buffer refuses. Data/MMU
 completion is emulated, so no kernel executes. The freestanding kernel-feature
 check also passes. Full common Sequence encoding, native activation ports,
 GPU initialization, request comparison and timing remain to be qualified.
+
+Layer tensor views are now borrowed from the owner's prebound layer frame;
+compiled specialization metadata is parsed once into Model. A wave therefore
+does not look up every layer's tensor names or revalidate the complete
+specialization table on each token. Re-running the same two-shape recipe
+case passes in 1.29 s after 0.75 s compilation; this overlaps the earlier
+case and is not a GPU performance measurement. The latest freestanding
+kernel-feature check passes in 1.10 s.
+
+A further CPU case is prepared to relocate and admit the actual Image's
+original modules through common Modules/Entry interfaces, then encode both
+complete waves through common Sequence with original resource templates.
+Its upload/channel tails and data are explicitly emulated. This case will
+run detached under the canonical reader leases; no success, actual GPU
+upload, execution, activation or numerical result is claimed for it yet.
