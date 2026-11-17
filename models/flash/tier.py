@@ -16,8 +16,12 @@ def encode(manifest,geometry,objects):
     if (initial.cp['label'],initial.cp['seq'])!=(manifest['initial'],manifest['initial_seq']):
         raise ValueError('Expert profile differs from the selected initialization')
     layers,experts=geometry['layers'],geometry['experts']
+    # A load-complete checkpoint can precede every residency observation (a capture whose prompt is read
+    # batched has no one-token Verify::run at position 0): the layer's earliest map is then the placement
+    # the load produced, as in Initial.
     latest={}
     for row in state['tier_maps']:
+        latest.setdefault(row['layer'],row)
         if row['seq']<=initial.cp['seq']:latest[row['layer']]=row
     if set(latest)!=set(range(layers)):
         raise ValueError('Expert profile does not cover the selected model layers')

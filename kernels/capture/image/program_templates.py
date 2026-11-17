@@ -28,7 +28,13 @@ def prepare(config, header, programs=None):
     from kernels.capture.image.semaphores import heads, classify, topology
     plain_heads = heads(programs)
     rows, graph_sources = [], []
-    templates = sorted(m['templates'], key=lambda t: (KINDS.index(t['kind']), t['rows']))
+    # The Image holds one template per (kind, rows); a capture may record the same shape twice with
+    # different routing (r7 has two 57-row and two 6-row chunk Programs). The first in capture order is
+    # the one the Image keeps, so every shape stays reachable by rows.
+    unique = {}
+    for t in m['templates']:
+        unique.setdefault((KINDS.index(t['kind']), t['rows']), t)
+    templates = sorted(unique.values(), key=lambda t: (KINDS.index(t['kind']), t['rows']))
     try:
         with payload.open('rb') as source, temporary.open('w') as out:
 
@@ -57,8 +63,15 @@ def prepare(config, header, programs=None):
                             counter_sizes[address] = max(counter_sizes.get(address, 0), span)
                     previous = va
                     qmd_rows.append((va, words))
-                fences = {f['va']: f for f in t['model_fences']}
-                if not counter_sizes or set(fences) != set(counter_sizes) or len(fences) != len(t['model_fences']):
+                # One fence record per enabled release address, one `fence_of` per publication: a chunk's
+                # publications each release the same MODEL counter set at the same values (r7: all 8, one
+                # value per address), so the value is the address's and the publication names its own.
+                fences = {}
+                for f in t['model_fences']:
+                    prior = fences.setdefault(f['va'], dict(f))
+                    if prior['value'] != f['value'] or prior['width'] != f['width']:
+                        raise ValueError('MODEL fence value changes inside one template')
+                if not counter_sizes or set(fences) != set(counter_sizes):
                     raise ValueError('MODEL fences differ from enabled QMD releases')
                 for address, size in sorted(counter_sizes.items()):
                     f = fences[address]
@@ -81,8 +94,9 @@ def prepare(config, header, programs=None):
                     descriptors.append((i, tail['va'], size, value))
                     publication_bytes.append(block)
                     command_bytes += size
-                # Publication n completes when MODEL fence fence_of[n] reaches its value.
-                if len(t['model_fences']) != len(descriptors):
+                # Publication n completes when MODEL fence fence_of[n] reaches its value; the fence record
+                # is per address, so the publication names the address, not a private copy of the record.
+                if any(p['fence'] not in fences for p in publications):
                     raise ValueError('Each publication needs its own MODEL fence')
                 order = sorted(counter_sizes)
                 waits = classify(qmd_rows, publication_bytes, plain_heads) if t['kind'] in ('window', 'window-slots') else []
@@ -91,14 +105,24 @@ def prepare(config, header, programs=None):
                                    for _, w in qmd_rows)
                     if not required or len(waits) != required:
                         raise ValueError('Every window wait must lower to a device semaphore')
-                _, ranks = topology(qmd_rows)
+                try:
+                    _, ranks = topology(qmd_rows)
+                    rank_order = 'dependency'
+                except ValueError as error:
+                    # A chunk's QMD ring is genuinely cyclic: its slots hand work round the ring, so the
+                    # wave's first group waits on its last group, which waits back on the first (r7
+                    # prefill-6: 0x200 -> 0x2400 -> {0x200, 0x400}). The captured order is then the
+                    # engine's own issue order, and the only rank certificate the chunk has.
+                    if 'Cyclic' not in str(error):
+                        raise
+                    ranks, rank_order = list(range(count)), 'capture'
                 graph_sources.append(dict(kind=KINDS.index(t['kind']), rows=t['rows'],
                     qmd_offset=t['qmd_offset'], qmds=count,
                     counters=[(address, 0, counter_sizes[address], 0) for address in order],
                     fences=[(0, fences[address]['value'], fences[address]['width'], 0) for address in order],
-                    fence_of=[order.index(f['va']) for f in t['model_fences']],
+                    fence_of=[order.index(p['fence']) for p in publications],
                     waits=waits, ranks=ranks, publications=publications))
-                rows.append(dict(name=t['name'], kind=t['kind'], rows=t['rows'], qmds=count, publications=len(descriptors),
+                rows.append(dict(name=t['name'], kind=t['kind'], rows=t['rows'], qmds=count, publications=len(descriptors), rank_order=rank_order,
                                  command_bytes=command_bytes, model_fences=len(t['model_fences']),
                                  direct_waits=sum(w[4] == 0 for w in waits), counter_waits=sum(w[4] == 1 for w in waits), device_waits=len(waits)))
             head = m.get('draft_head')

@@ -163,8 +163,11 @@ def prepare(args):
         kind = KINDS[p['kind']]
         publications = []
         for pub in p['publications']:
+            # The publication's own MODEL fence address, not the whole observation row: the Image keeps one
+            # fence record per address and one index per publication.
+            changed = [o['va'] for o in pub['counter_observations'] if o['changed']]
             publications.append(dict(seq=pub['seq'], channel=pub['channel'], work=pub['work'],
-                                     completion=pub['completion'], push=pub['push']))
+                                     completion=pub['completion'], push=pub['push'], fence=changed[0] if changed else None))
         fences = [dict(va=o['va'], width=o['width'], value=o['value'])
                   for pub in p['publications'] for o in pub['counter_observations'] if o['changed']]
         templates.append(dict(name='%s-%d' % (p['kind'], p['rows']), kind=kind, rows=p['rows'],

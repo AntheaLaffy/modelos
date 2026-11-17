@@ -19,9 +19,13 @@ def heads(config):
     source = config['wait_program']
     sections, _ = elf_sections(Path(source['module']))
     entry = source['entry']
-    if parameter_layout(sections, entry) != [(0, 0, 8), (1, 8, 4)]:
+    # A wait reads the flag pointer and the value at the fixed offsets; a variant may carry one further
+    # pointer after them (the two-flag `_or` wait arithmetics use `(0,0,8),(1,8,4),(2,16,8)`), which the
+    # classification below never reads.
+    layout = parameter_layout(sections, entry)
+    if layout[:2] != [(0, 0, 8), (1, 8, 4)]:
         raise ValueError('Device semaphore requires the original ptr/u32 wait ABI')
-    if sections['.nv.constant0.'+entry]['bytes'] != PARAMETER_BASE+12:
+    if sections['.nv.constant0.'+entry]['bytes'] < PARAMETER_BASE+12:
         raise ValueError('Changed original wait parameter base')
     code = sections['.text.'+entry]['data']
     if not code:
