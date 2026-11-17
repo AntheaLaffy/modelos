@@ -158,7 +158,10 @@ def publish(directory,prepared):
         stream.seek(0);stream.write(bytes(8));stream.flush();os.fsync(stream.fileno())
         report['tail_copy']=move_forward(stream,report['tail_source'],report['tail_destination'],report['tail_bytes'])
         stream.seek(report['metadata_offset']);stream.write(schema)
-        for m in modules:stream.seek(manifest['layout']['programs_offset']+m['relative_offset']);stream.write(m['blob'])
+        cursor=report['tail_destination']+report['tail_bytes']
+        for m in modules:
+            at=manifest['layout']['programs_offset']+m['relative_offset'];stream.seek(cursor);stream.write(bytes(at-cursor));stream.write(m['blob']);cursor=stream.tell()
+        stream.seek(cursor);stream.write(bytes(report['directory_offset']-cursor))
         stream.seek(report['directory_offset']);stream.write(descriptor);stream.write(bytes(report['image_bytes']-stream.tell()));stream.truncate(report['image_bytes'])
         native_image.verify_program_payload(stream,manifest['layout']['programs'],report['image_bytes']);stream.flush();os.fsync(stream.fileno())
         stream.seek(0);stream.write(page);stream.flush();os.fsync(stream.fileno());native_descriptor.read_published(manifest,stream)
