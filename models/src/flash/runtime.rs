@@ -168,6 +168,25 @@ impl<'a> FlashSlot<'a> {
     /// A slot with no device: the state a context holds before activation
     /// binds one, and the state a caller can drive requests through without a
     /// GPU. Only `device_mut` distinguishes it.
+    /// The rows of the largest `window` template, which bounds one round.
+    /// A slot with no model has no templates; it keeps the storage's bound.
+    fn largest_window(&self) -> Result<u32> {
+        let Some(model) = self.model else {
+            return Ok(MAX_REQUESTS as u32);
+        };
+        let graphs = &model.image().graphs;
+        let mut rows = 0;
+        for index in 0..graphs.count() {
+            let template = graphs.get(index).map_err(|_| Error::Invalid)?;
+            if template.kind() == 0 {
+                rows = rows.max(template.rows());
+            }
+        }
+        if rows == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(rows)
+    }
     /// The `window` template with the fewest rows that holds `rows`.
     fn template_for(&self, rows: u32) -> Result<u32> {
         let graphs = &self.model().image().graphs;
@@ -420,17 +439,33 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.requests[index] = None;
         Ok(())
     }
-    /// Every row is one token of an admitted request; a prompt may span
-    /// fenced Steps, so the bound is the Live port's own token count.
+    /// Every row is one token of an admitted request. A Work covers `count`
+    /// tokens from `position`, its first (a prompt may span fenced Steps, as
+    /// Qwen's rounds read it), inside the Live port's own token count. One
+    /// round runs one `window` template over its rows, so each Work is cut
+    /// to the quantum and to the largest window, and the batch must fit it.
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         if quantum == 0 {
             return Err(Error::Invalid);
         }
         let limit = self.model().live().max_tokens;
         for work in batch.iter() {
-            if work.count == 0 || work.position >= limit || work.count > work.position + 1 {
+            if work.count == 0 || work.position >= limit || work.count > limit - work.position {
                 return Err(Error::Invalid);
             }
+        }
+        let window = self.largest_window()?;
+        let mut total = 0u32;
+        for work in batch.iter() {
+            total = total
+                .checked_add(work.count.min(quantum).min(window))
+                .ok_or(Error::Capacity)?;
+        }
+        if total > window {
+            return Err(Error::Capacity);
+        }
+        for work in batch.iter_mut() {
+            work.count = work.count.min(quantum).min(window);
         }
         Ok(())
     }
