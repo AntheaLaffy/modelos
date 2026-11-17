@@ -81,6 +81,7 @@ fn slot() -> FlashSlot<'static> {
         cache_uploads: &[],
         round: None,
         cpu: None,
+        walk_round: 0,
         filler: None,
     }
 }

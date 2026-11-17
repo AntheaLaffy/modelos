@@ -47,6 +47,13 @@ pub const WALK: u64 = 0x464c_5357;
 /// A round whose token a window already accepted: its Step's one Op, which
 /// runs nothing (`FlashSlot::prepare_template`).
 pub const HELD: u64 = 0x464c_4844;
+/// A helper's Op for one round: it computes the missed Experts the walk puts
+/// on the board until the walk has run the round's last step. `args` is the
+/// helper's index (bits 48 up), the round (bits 16 to 47) and the round's
+/// steps (bits 0 to 15).
+pub const ASSIST: u64 = 0x464c_4153;
+/// Helper cores beside the walk's own: every other online AP, up to this.
+pub const MAX_HELPERS: usize = 15;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
 pub const MAX_MISSES: usize = 80;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
@@ -75,6 +82,21 @@ pub struct Fills {
     entries: [AtomicU32; MAX_MISSES],
     /// The pool slot that holds each entry's blob, once filled.
     slots: [AtomicU32; MAX_MISSES],
+    /// The CPU share's board: the generation (bits 32 up) and the next entry
+    /// to take, the step, tokens, pairs and entries of that generation, how
+    /// many are computed, and whether one failed. The walk sets it per step;
+    /// it and its helpers take entries from it.
+    board: AtomicU64,
+    board_step: AtomicU32,
+    board_tokens: AtomicU32,
+    board_pairs: AtomicU32,
+    board_count: AtomicU32,
+    board_done: AtomicU32,
+    board_error: AtomicU32,
+    /// The last step the walk ran, as `(round << 16) | (step + 1)`, and
+    /// nonzero once a walk failed: the helpers' signals to stop.
+    walked: AtomicU64,
+    abort: AtomicU32,
     /// Each pool chunk's CPU address (0: none), `POOL_CHUNK` slots of
     /// `stride` bytes.
     chunks: [AtomicU64; POOL_CHUNKS],
@@ -175,6 +197,15 @@ impl Filler {
                 count: AtomicU32::new(0),
                 entries: [const { AtomicU32::new(0) }; MAX_MISSES],
                 slots: [const { AtomicU32::new(0) }; MAX_MISSES],
+                board: AtomicU64::new(0),
+                board_step: AtomicU32::new(0),
+                board_tokens: AtomicU32::new(0),
+                board_pairs: AtomicU32::new(0),
+                board_count: AtomicU32::new(0),
+                board_done: AtomicU32::new(0),
+                board_error: AtomicU32::new(0),
+                walked: AtomicU64::new(0),
+                abort: AtomicU32::new(0),
                 chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 filled: AtomicU32::new(0),
                 failed: AtomicU32::new(0),
@@ -598,6 +629,7 @@ pub struct Scratch {
     output: [f32; MAX_ROWS * 4096],
 }
 
+#[derive(Clone)]
 pub struct Walk {
     ids: *const i32,
     residency: *const i32,
@@ -629,6 +661,9 @@ pub struct Walk {
     scratch: *mut Scratch,
     /// This walk's last fill request number.
     ticket: u32,
+    /// Helpers that compute the CPU share beside this walk (0: it computes
+    /// every missed Expert itself).
+    helpers: u32,
 }
 
 impl Walk {
@@ -715,7 +750,83 @@ impl Walk {
             stride: filler.stride.get(),
             scratch,
             ticket: filler.fills.requested.load(Ordering::Relaxed),
+            helpers: 0,
         })
+    }
+    /// A helper's walk: the same views, its own scratch.
+    pub fn helper(&self, scratch: *mut Scratch) -> Self {
+        let mut walk = self.clone();
+        walk.scratch = scratch;
+        walk.helpers = 0;
+        walk
+    }
+    /// How many helpers take the CPU share with this walk.
+    pub fn set_helpers(&mut self, helpers: u32) {
+        self.helpers = helpers;
+    }
+    /// Put a step's missed Experts on the board, take entries with the
+    /// helpers until none are left, and wait until every one is computed.
+    fn share(&self, step: u32, tokens: usize, pairs: usize, count: usize) -> Result<()> {
+        let fills = unsafe { &*self.fills };
+        fills.board_step.store(step, Ordering::Relaxed);
+        fills.board_tokens.store(tokens as u32, Ordering::Relaxed);
+        fills.board_pairs.store(pairs as u32, Ordering::Relaxed);
+        fills.board_count.store(count as u32, Ordering::Relaxed);
+        fills.board_done.store(0, Ordering::Relaxed);
+        fills.board_error.store(0, Ordering::Relaxed);
+        let generation = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
+        fills.board.store(generation << 32, Ordering::Release);
+        self.take(generation);
+        while fills.board_done.load(Ordering::Acquire) < count as u32 {
+            core::hint::spin_loop();
+        }
+        if fills.board_error.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        Ok(())
+    }
+    /// Take and compute the board's entries of `generation` until none are
+    /// left. An entry is taken by moving the board's cursor past it, so the
+    /// step, rows and slots read before the move are that generation's.
+    fn take(&self, generation: u64) {
+        let fills = unsafe { &*self.fills };
+        loop {
+            let cursor = fills.board.load(Ordering::Acquire);
+            if cursor >> 32 != generation {
+                return;
+            }
+            let step = fills.board_step.load(Ordering::Relaxed);
+            let tokens = fills.board_tokens.load(Ordering::Relaxed) as usize;
+            let pairs = fills.board_pairs.load(Ordering::Relaxed) as usize;
+            let count = fills.board_count.load(Ordering::Relaxed);
+            let entry = cursor as u32;
+            if entry >= count || entry as usize >= MAX_MISSES {
+                return;
+            }
+            if fills.board.compare_exchange(cursor, cursor + 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                continue;
+            }
+            let expert = fills.entries[entry as usize].load(Ordering::Relaxed) as i32;
+            let slot = fills.slots[entry as usize].load(Ordering::Relaxed) as usize;
+            self.mark(step, 4, entry as usize);
+            if self.compute(step, slot, expert, tokens, pairs).is_err() {
+                fills.board_error.store(1, Ordering::Release);
+            }
+            fills.board_done.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+    /// A helper's round: take the board's entries as the walk puts them
+    /// there, until the walk has run the round's last step or failed.
+    fn assist(&self, args: u64) -> Result<()> {
+        let fills = unsafe { &*self.fills };
+        let until = args & ((1 << 48) - 1);
+        loop {
+            if fills.walked.load(Ordering::Acquire) >= until || fills.abort.load(Ordering::Acquire) != 0 {
+                return Ok(());
+            }
+            self.take(fills.board.load(Ordering::Acquire) >> 32);
+            core::hint::spin_loop();
+        }
     }
 
     /// Ask the owner for the missed blobs and wait until they are in the pool.
@@ -795,9 +906,13 @@ impl Walk {
 impl CpuKernels for Walk {
     /// `args` is the step (the MoE layer), `rows.count` the window's tokens.
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        if kernel == ASSIST {
+            return self.assist(args);
+        }
         let result = self.walk(kernel, args, rows);
         if let Err(e) = result {
             let fills = unsafe { &*self.fills };
+            fills.abort.store(1, Ordering::Release);
             let at = fills.progress.load(Ordering::Relaxed);
             fills.refused.store(1 << 31 | (at & !0xff) | (e as u32 & 0xff), Ordering::Relaxed);
         }
@@ -811,13 +926,21 @@ impl Walk {
         unsafe { &*self.fills }.progress.store(step << 16 | phase << 8 | (slot as u32 & 0xff), Ordering::Relaxed);
     }
     fn walk(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        let result = self.walk_step(kernel, args, rows);
+        if result.is_ok() && kernel == WALK {
+            unsafe { &*self.fills }.walked.fetch_max(args + 1, Ordering::Release);
+        }
+        result
+    }
+    fn walk_step(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
         if kernel == HELD {
             return Ok(());
         }
         if kernel != WALK {
             return Err(Error::Invalid);
         }
-        let step = u32::try_from(args).map_err(|_| Error::Invalid)?;
+        // `args` is `(round << 16) | step`.
+        let step = (args & 0xffff) as u32;
         if step >= self.layers {
             return Err(Error::Invalid);
         }
@@ -891,10 +1014,14 @@ impl Walk {
                 return Err(Error::Engine);
             }
             self.fill(step, &misses[..missed])?;
-            for (k, &expert) in misses[..missed].iter().enumerate() {
-                self.mark(step, 4, k);
-                let slot = fills.slots[k].load(Ordering::Acquire) as usize;
-                self.compute(step, slot, expert as i32, tokens, n)?;
+            if self.helpers > 0 && missed > 1 {
+                self.share(step, tokens, n, missed)?;
+            } else {
+                for (k, &expert) in misses[..missed].iter().enumerate() {
+                    self.mark(step, 4, k);
+                    let slot = fills.slots[k].load(Ordering::Acquire) as usize;
+                    self.compute(step, slot, expert as i32, tokens, n)?;
+                }
             }
             if fills.bad_y.load(Ordering::Relaxed) == 0
                 && (0..n * self.width).any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())

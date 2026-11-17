@@ -141,9 +141,14 @@ pub struct FlashSlot<'a> {
     /// Owner passes that found this round's Program still running; at a few
     /// counts the slot names its last completed launch.
     passes: u64,
-    /// The CPU ring the activation gave this slot: each round's per-layer
-    /// walks run there (`flash::walk`), device 1 of the round's Step.
-    cpu: Option<modelos_core::engine::worker::CpuDevice<'a, 1>>,
+    /// The CPU rings the activation gave this slot, device 1 of the round's
+    /// Step: the walk's, where each round's per-layer walks run
+    /// (`flash::walk`), and the helpers', which compute the CPU share with
+    /// it (`walk::ASSIST`).
+    cpu: Option<CpuRings<'a>>,
+    /// Rounds with walks this slot has prepared: each round's walk and
+    /// helper Ops name it.
+    walk_round: u32,
     /// The context's reader of missed Expert blobs, served once a pass.
     filler: Option<&'a super::walk::Filler>,
     /// Whether this activation's VRAM-tier banks hold their initial content
@@ -154,6 +159,48 @@ pub struct FlashSlot<'a> {
     cache_uploads: &'a [(u64, u64, u64)],
     /// The round in flight, from `prepare_template` to `retire`.
     round: Option<Round>,
+}
+
+/// A Flash slot's CPU device: the walk's ring (0) and one ring a helper. A
+/// walk Op goes to the walk's ring; a helper's Op (`walk::ASSIST`, its index
+/// in `args` bits 48 up) to that helper's ring. Every ring has one slot, so a
+/// helper's round Op holds its AP until the round's last step.
+pub struct CpuRings<'a> {
+    rings: [Option<modelos_core::engine::worker::CpuDevice<'a, 1>>; 1 + super::walk::MAX_HELPERS],
+    poll: usize,
+}
+impl<'a> CpuRings<'a> {
+    fn new(walk: modelos_core::engine::worker::CpuDevice<'a, 1>) -> Self {
+        let mut rings = [const { None }; 1 + super::walk::MAX_HELPERS];
+        rings[0] = Some(walk);
+        Self { rings, poll: 0 }
+    }
+    fn helpers(&self) -> usize {
+        self.rings[1..].iter().take_while(|r| r.is_some()).count()
+    }
+}
+impl modelos_core::engine::Device for CpuRings<'_> {
+    fn post(&mut self, ticket: modelos_core::engine::Ticket, op: &Op<'_>, batch: &[Work])
+        -> Result<modelos_core::engine::Posted> {
+        let ring = match *op {
+            Op::Cpu { kernel, args, .. } if kernel == super::walk::ASSIST => 1 + (args >> 48) as usize,
+            _ => 0,
+        };
+        self.rings.get_mut(ring).and_then(Option::as_mut).ok_or(Error::Invalid)?.post(ticket, op, batch)
+    }
+    fn poll(&mut self) -> Result<Option<modelos_core::engine::Completion>> {
+        let n = self.rings.len();
+        for offset in 0..n {
+            let i = (self.poll + offset) % n;
+            if let Some(ring) = self.rings[i].as_mut() {
+                if let Some(completion) = ring.poll()? {
+                    self.poll = (i + 1) % n;
+                    return Ok(Some(completion));
+                }
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// The copies a round can start with: one per VRAM-tier bank (the Image has
@@ -335,9 +382,17 @@ impl<'a> FlashSlot<'a> {
             uploaded: core::cell::Cell::new(false),
             cache_uploads: &[],
             round: None,
-            cpu,
+            cpu: cpu.map(CpuRings::new),
+            walk_round: 0,
             filler,
         }
+    }
+    /// A helper's ring, beside the walk's.
+    pub fn add_helper(&mut self, ring: modelos_core::engine::worker::CpuDevice<'a, 1>) -> Result<()> {
+        let rings = self.cpu.as_mut().ok_or(Error::State)?;
+        let free = rings.rings.iter_mut().skip(1).find(|r| r.is_none()).ok_or(Error::Capacity)?;
+        *free = Some(ring);
+        Ok(())
     }
     /// The cache's chunks the activation placed in VRAM; each is copied up
     /// from its staging with the VRAM-tier banks.
@@ -1254,6 +1309,8 @@ impl<'a> FlashSlot<'a> {
         }
         let seq = unsafe { &*self.port(live.roles.seq.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
         let flag = unsafe { &*self.port(live.roles.flag.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
+        self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
+        let round = u64::from(self.walk_round) << 16;
         for k in 0..steps {
             let value = k as u32 + 1;
             let producer = unsafe { modelos_core::resources::Producer::after_prepare(seq, value) }?;
@@ -1262,7 +1319,7 @@ impl<'a> FlashSlot<'a> {
                 device: 1,
                 op: Op::Cpu {
                     kernel: super::walk::WALK,
-                    args: k as u64,
+                    args: round | k as u64,
                     rows: modelos_core::resources::Rows { first: 0, count: rows },
                     producer,
                     release,
@@ -1270,7 +1327,27 @@ impl<'a> FlashSlot<'a> {
                 after: if k == 0 { &[] } else { &PREDECESSORS[1 + k] },
             };
         }
-        Ok(1 + steps)
+        // One Op a helper, for the whole round: it computes the missed
+        // Experts the walk puts on the board, from the first step to the
+        // last, on its own AP.
+        let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
+        if steps == 0 || helpers == 0 || 1 + steps + helpers > nodes.len() {
+            return Ok(1 + steps);
+        }
+        for j in 0..helpers {
+            nodes[1 + steps + j] = Node {
+                device: 1,
+                op: Op::Cpu {
+                    kernel: super::walk::ASSIST,
+                    args: (j as u64) << 48 | round | steps as u64,
+                    rows: modelos_core::resources::Rows { first: 0, count: 1 },
+                    producer: modelos_core::resources::Producer::NONE,
+                    release: modelos_core::resources::Release::NONE,
+                },
+                after: &[],
+            };
+        }
+        Ok(1 + steps + helpers)
     }
     pub fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
         Self {
@@ -1295,6 +1372,7 @@ impl<'a> FlashSlot<'a> {
             cache_uploads: &[],
             round: None,
             cpu: None,
+            walk_round: 0,
             filler: None,
         }
     }
@@ -1397,11 +1475,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             _ => Ok(()),
         }
     }
-    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut modelos_core::engine::worker::CpuDevice<'a, 1>>) {
+    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn modelos_core::engine::Device>) {
         self.note_waiting();
         (
             self.device.as_mut().expect("a Flash slot's GpuDevice is bound at activation"),
-            self.cpu.as_mut(),
+            self.cpu.as_mut().map(|c| c as &mut dyn modelos_core::engine::Device),
         )
     }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {

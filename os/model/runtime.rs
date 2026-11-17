@@ -126,9 +126,10 @@ pub trait Runtime<'a> {
     /// The same original device used for all submission and completion.
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a>;
     /// The round's devices: the GPU one and, for a model whose rounds carry
-    /// CPU Ops (Flash's per-layer walks), the CPU ring it was given at
-    /// activation. A round's Step posts to both and polls both.
-    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut crate::engine::worker::CpuDevice<'a, 1>>) {
+    /// CPU Ops (Flash's per-layer walks), the CPU device over the worker
+    /// rings it was given at activation. A round's Step posts to both and
+    /// polls both.
+    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::engine::Device>) {
         (self.device_mut(), None)
     }
     /// Owner-pass work a round in flight depends on (Flash's missed Expert
@@ -248,7 +249,7 @@ impl<'a> Native<'a> {
     pub(crate) fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         self.port.device_mut()
     }
-    pub(crate) fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut crate::engine::worker::CpuDevice<'a, 1>>) {
+    pub(crate) fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::engine::Device>) {
         self.port.devices_mut()
     }
     pub(crate) fn service(&mut self) -> Result<()> {

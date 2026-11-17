@@ -285,6 +285,13 @@ pub struct FlashContext<'a> {
     queue: UnsafeCell<modelos_core::engine::worker::CpuQueue<1>>,
     walk: UnsafeCell<Option<flash::walk::Walk>>,
     assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
+    /// The helpers' rings, walks and registrations, one a further AP, and
+    /// their scratch: they compute the CPU share with the walk.
+    helper_queues: [UnsafeCell<modelos_core::engine::worker::CpuQueue<1>>; flash::walk::MAX_HELPERS],
+    helper_walks: [UnsafeCell<Option<flash::walk::Walk>>; flash::walk::MAX_HELPERS],
+    helper_assignments: [UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>; flash::walk::MAX_HELPERS],
+    helper_scratch: UnsafeCell<Option<modelos_core::platform::objects::RamBuffer>>,
+    helper_devices: UnsafeCell<[Option<modelos_core::engine::worker::CpuDevice<'a, 1>>; flash::walk::MAX_HELPERS]>,
     /// `layer * experts + expert` per cache slot the residency table names,
     /// how many it names, and how many the activation filled.
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
@@ -325,6 +332,38 @@ impl<'a> FlashContext<'a> {
             &self.filler,
             (*self.scratch.get()).as_mut_ptr(),
         )?);
+        // Every other AP takes the CPU share with the walk: a helper walk on a
+        // ring of its own, with its own scratch (the "every stage on every
+        // core" rule, and the design's CPU workers).
+        let helpers = (core as usize - 1).min(flash::walk::MAX_HELPERS);
+        let scratch_bytes = core::mem::size_of::<flash::walk::Scratch>() as u64;
+        if helpers != 0 && (*self.helper_scratch.get()).is_none() {
+            if let Ok(buffer) = modelos_core::platform::objects::RamBuffer::allocate(2, scratch_bytes * helpers as u64, 4096) {
+                core::ptr::write_bytes(buffer.pointer(), 0, (scratch_bytes * helpers as u64) as usize);
+                *self.helper_scratch.get() = Some(buffer);
+            }
+        }
+        let mut started = 0usize;
+        if let Some(buffer) = (*self.helper_scratch.get()).as_ref() {
+            for h in 0..helpers {
+                let scratch = buffer.pointer().add(h * scratch_bytes as usize).cast::<flash::walk::Scratch>();
+                let helper = (*self.helper_walks[h].get()).insert(walk.helper(scratch));
+                let Ok((device, assignment)) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
+                    &mut *self.helper_queues[h].get(), helper) else { break };
+                let assignment = (*self.helper_assignments[h].get()).insert(assignment);
+                if assignment.publish(h as u32 + 1).is_err() {
+                    *self.helper_assignments[h].get() = None;
+                    break;
+                }
+                #[cfg(all(feature = "kernel", target_os = "none"))]
+                if modelos_core::platform::processor::wake(h as u32 + 1).is_err() {
+                    break;
+                }
+                (*self.helper_devices.get())[h] = Some(device);
+                started += 1;
+            }
+        }
+        walk.set_helpers(started as u32);
         let (device, assignment) =
             modelos_core::engine::cpu::dispatch::Assignment::with_kernels(&mut *self.queue.get(), walk)?;
         let assignment = (*self.assignment.get()).insert(assignment);
@@ -598,10 +637,27 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 }
             }
         }
+        for h in 0..flash::walk::MAX_HELPERS {
+            if let Some(assignment) = (*self.helper_assignments[h].get()).as_ref() {
+                if assignment.stop().is_ok() {
+                    let mut spins = 0u64;
+                    while !assignment.is_stopped() && spins < 1_000_000_000 {
+                        spins += 1;
+                        core::hint::spin_loop();
+                    }
+                }
+            }
+        }
         *self.slot.get() = None;
         *self.assignment.get() = None;
         *self.walk.get() = None;
         *self.queue.get() = modelos_core::engine::worker::CpuQueue::new();
+        for h in 0..flash::walk::MAX_HELPERS {
+            (*self.helper_devices.get())[h] = None;
+            *self.helper_assignments[h].get() = None;
+            *self.helper_walks[h].get() = None;
+            *self.helper_queues[h].get() = modelos_core::engine::worker::CpuQueue::new();
+        }
         *self.output.get() = None;
     }
     /// The graph device is the one the activation already took: same channel,
@@ -705,6 +761,15 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         ));
         // The cache's VRAM chunks are copied up once: after that their RAM
         // copies are the RAM tier's (`Filler::give`).
+        if let Some(bound) = slot.as_mut() {
+            for device in (*self.helper_devices.get()).iter_mut() {
+                if let Some(device) = device.take() {
+                    if bound.add_helper(device).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
         if let Some(bound) = slot.as_mut().filter(|_| !self.filler.given()) {
             bound.cache_uploads(&(&*self.cache_vram.get())[..self.cache_vram_count.get()]);
         }
@@ -757,6 +822,11 @@ impl modelos_core::model::Factory for Models {
             queue: UnsafeCell::new(modelos_core::engine::worker::CpuQueue::new()),
             walk: UnsafeCell::new(None),
             assignment: UnsafeCell::new(None),
+            helper_queues: [const { UnsafeCell::new(modelos_core::engine::worker::CpuQueue::new()) }; flash::walk::MAX_HELPERS],
+            helper_walks: [const { UnsafeCell::new(None) }; flash::walk::MAX_HELPERS],
+            helper_assignments: [const { UnsafeCell::new(None) }; flash::walk::MAX_HELPERS],
+            helper_scratch: UnsafeCell::new(None),
+            helper_devices: UnsafeCell::new([const { None }; flash::walk::MAX_HELPERS]),
             cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
             cache_named: core::cell::Cell::new(0),
             cache_filled: core::cell::Cell::new(0),
