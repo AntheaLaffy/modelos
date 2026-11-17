@@ -377,3 +377,32 @@ and short operands refuse. The byte comparison normalizes unread padding
 on both sides. CPU copying of a guarded zero footprint checks only that data
 flow, not CUDA execution. The freestanding kernel-feature check passes in
 2.63 s. Native GPU execution and inference remain pending.
+
+
+The original KV-store ABI is the public 104-byte `StoreKVCacheParams` in
+SGLang's `kvcache.cuh`: five pointers, four independent byte strides, an
+index element stride, batch size, slot limit and reserved sink. Native
+`qwen3_5::kv_store` binds retained owner views; the same KV reservation stages
+indices in range. The original kernel performs the copy and assertion.
+All 16 source calls (1,664 bytes) and launch geometries match; the 4,748-byte
+source bank retains ELF joins. Two CPU cases pass in 0.03 s, including sixteen
+rows with unequal key/value strides and short/overflowing views.
+
+`qwen3_5::gate` reuses the shared cuBLAS factories. The shared GEMV gains an
+explicit original 128-thread/32-lane entry; its existing default 64-thread
+path remains byte-identical in its scoped geometry case (0.00 s). All 48 B1
+gates match 7,296 argument bytes. The B16 gate uses one original WMMA plus
+split reduction, matching all 584 normalized bytes and both launches. Two
+new CPU cases pass in 0.09 s on the B1 bank; the same source-comparison case
+passes in 0.00 s on the B16 bank, rather than being counted as a third test.
+The split test checks actual partitions when requested splits differ and
+rejects a short owned workspace. Freestanding check passes in 0.90 s.
+
+Inspection of the three retained GDN decode sources and their recorded
+constexpr sets finds no batch-size/BT specialization. Convolution takes a
+runtime row grid with a compiled slot bound of 19; recurrence derives the
+row from program ID divided by 48 heads; gated norm takes runtime M. Thus
+sixteen rows require those runtime grids and sufficiently sized state, not
+a fresh batch-size kernel. The native producer must retain the compiled
+19-slot bound or compile unchanged upstream code for a different bound.
+This source fact does not qualify GPU math or native serving.

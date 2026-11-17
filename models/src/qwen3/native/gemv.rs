@@ -7,7 +7,7 @@ use crate::qwen3::native::{Error, Result};
 pub struct Gemv {
     pub columns: u32,
     pub inner: u32,
-    /// Match the selected original 64-thread entry: eight or sixteen lanes.
+    /// Match the selected original entry's reduction lanes.
     pub lanes: u32,
     pub reserved: u32,
     pub input: u64,
@@ -29,6 +29,13 @@ impl Gemv {
             return Err(Error::Invalid);
         }
         self.build_geometry(64 / self.lanes)
+    }
+
+    /// Original 128-thread, 32-lane cuBLAS entry (including hybrid-model
+    /// gates). The default 64-thread dispatch retains its existing geometry.
+    pub fn build_128(&self) -> Result<GemvLaunch> {
+        if self.lanes != 32 {return Err(Error::Invalid);}
+        self.build_geometry(4)
     }
 
     fn build_geometry(&self, rows: u32) -> Result<GemvLaunch> {

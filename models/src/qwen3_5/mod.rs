@@ -12,3 +12,5 @@ pub mod quantization;
 pub mod attention;
 pub mod plan;
 pub mod fp8_matrix;
+pub mod kv_store;
+pub mod gate;

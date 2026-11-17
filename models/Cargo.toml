@@ -108,3 +108,11 @@ path = "../tests/qwen35_plan.rs"
 [[test]]
 name = "qwen35_fp8_matrix"
 path = "../tests/qwen35_fp8_matrix.rs"
+
+[[test]]
+name = "qwen35_kv_store"
+path = "../tests/qwen35_kv_store.rs"
+
+[[test]]
+name = "qwen35_gate"
+path = "../tests/qwen35_gate.rs"
