@@ -287,3 +287,27 @@ and four existing tensor-export cases). They check original method selection,
 actual tensor strides and the loader-return callback, without a CUDA context.
 The official scene dry-run passes. The new architecture's freestanding
 check passes in 0.99 s. Actual B16 source extraction remains pending.
+
+The B16 extraction completes on `48683c38`. Seven original method graphs
+cover FP8 5120/16384, 6144/5120 and 5120/14336; BF16 5120/96; and NVFP4
+5120/34816, 17408/5120 and 5120/248320 (K/N). Each takes sixteen input rows.
+All 5,187,072 output elements agree between the two original runs; no
+nonfinite value appears. The 22,321,152 bytes of input/output samples remain
+in the job. All 34 representative tensor views join the prior source export
+by name with zero shape/stride/dtype/span changes; addresses belong to the
+new process and are not reused as native addresses.
+
+The inventory has 609,519 raw events, 90 modules (325,474,000 bytes), 54
+Triton and 326 driver launch classes, with no unresolved identities, dump
+gaps or graph errors. B16 FP8 uses original cuBLAS FP8 XMMA entries with a
+736-byte parameter ABI; the BF16 projection uses the already-supported
+360-byte WMMA and split reduction. FP4 retains the 2,304-byte original TMA
+ABI. The measured HTTP loop lists are empty as intended; stock startup
+still performs its own readiness/warmup activity. No request or timing
+qualification follows from this extraction.
+
+Peak tree RSS is 36,059,389,952 bytes against the unchanged worker budget
+36,507,222,016 bytes and separate host budget 8,589,934,592 bytes. The
+framework records RSS-watchdog enforcement after its cgroup operation
+reports busy, rather than a kernel-enforced memory limit. Frontend,
+inventory and the explicit source manifest all complete successfully.
