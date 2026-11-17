@@ -1,24 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Original SGLang Qwen calls and copies, one prepared channel Program.
 //! Engine still owns placement, upload, readback, cancellation and Commit.
-use super::{native, overlap, Compiled, Encoding, Idle, InputUpload, Model, Product, Registry, Result, Storage};
-use modelos_core::{gpu::{self, checkpoint::MappedRange, execution::Key, page_tables::Mapping, program::Sequence},Work};
+use super::{native, overlap, Compiled, Encoding, Idle, InputUpload, Model, Product, Registry, Result, Storage,Source,retained_range as range};
+use modelos_core::{gpu::{self, execution::Key, page_tables::Mapping, program::Sequence},Work};
 
-fn range<'a>(maps: &[&'a Mapping], address: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    let mut result = None;
-    for &mapping in maps {
-        if address >= mapping.virtual_address() {
-            let offset = address - mapping.virtual_address();
-            if offset < mapping.bytes() && bytes <= mapping.bytes() - offset {
-                if result.is_some() {
-                    return Err(gpu::Error::Invalid);
-                }
-                result = Some(MappedRange::new(mapping, offset, bytes)?);
-            }
-        }
-    }
-    result.ok_or(gpu::Error::Missing)
-}
 impl<'image> Model<'image> {
     /// Compile the original backend's entire forward, gather and sampling plan.
     /// Copy operands use actual Mapping identity and remain borrowed along with
@@ -80,7 +65,7 @@ impl<'image> Model<'image> {
             sample && e.signature.as_ref() == Some(&plan.config)
                 && e.input.is_some() == upload.is_some()
                 && e.timing == storage.timing.map(|t|t.range().address())
-                && core::ptr::eq(e._model, self)
+                && e._model.same_qwen(self)
                 && core::ptr::eq(e.registry.entries, registry.entries)
                 && core::ptr::eq(e.registry.functions, registry.functions)
                 && core::ptr::eq(e.operands, operands))
@@ -303,7 +288,7 @@ impl<'image> Model<'image> {
             && storage.descriptor_source.is_some()).then_some(*f);
         Ok(Compiled {
             encoding: Encoding {
-                _model: self,
+                _model: Source::Qwen(self),
                 registry,
                 signature,
                 root: done.first_root,

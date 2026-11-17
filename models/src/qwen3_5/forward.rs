@@ -75,35 +75,44 @@ impl Wave<'_,'_> {
     /// ReferenceCacheTrack copies only to that separate policy cache; native
     /// checkpoint/move copies use the same Memory Version and state projector.
     pub fn build(&self,mut sink:impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+        self.build_mode(true,&mut sink)
+    }
+    /// A prefill continuation consumes state/hidden only; no sampled output
+    /// is invented or read back before the actual prompt tail.
+    pub fn build_hidden(&self,mut sink:impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+        self.build_mode(false,&mut sink)
+    }
+    fn build_mode(&self,sample:bool,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
         let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let table=m.compiled()?;
         s.validate(m)?;
         if self.layers.len()!=f.layers as usize || self.inputs.summary.rows!=rows || self.inputs.summary.partial_rows>rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
             || self.device.compute_units==0 || self.state.bytes()<self.state_layout.bytes() {return Err(Error::Bounds);}
-        self.state_layout.initialize_rows(m.schema(),self.initialize_slots,self.state,s.get(B::Zeros)?,&mut sink)?;
+        self.state_layout.initialize_rows(m.schema(),self.initialize_slots,self.state,s.get(B::Zeros)?,&mut *sink)?;
         let spec=table.unique(Op::Embedding)?;let (grid,_,_)=spec.launch_witness();
-        emit(spec.program,&tensor::embedding(rows,f.hidden,f.vocab,grid[0],self.inputs.ids,m.embedding()?.range(),s.get(B::Residual)?)?,&mut sink)?;
+        emit(spec.program,&tensor::embedding(rows,f.hidden,f.vocab,grid[0],self.inputs.ids,m.embedding()?.range(),s.get(B::Residual)?)?,&mut *sink)?;
         for (i,layer) in self.layers.iter().enumerate() {
             let i=i as u32;
             let kind=if i==0 {norm::Kind::Rms}else {norm::Kind::Residual};let (program,n)=table.norm(kind)?;
             let views=if i==0 {[s.get(B::Residual)?,layer.input_norm.range(),s.get(B::Hidden)?]}else {[s.get(B::Hidden)?,s.get(B::Residual)?,layer.input_norm.range()]};
-            emit(program,&n.build(rows,kind,views)?,&mut sink)?;
+            emit(program,&n.build(rows,kind,views)?,&mut *sink)?;
             let activation=match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16};
             match &layer.mixing {
-                Mixing::GatedDelta(w)=>{let (conv,recurrent)=self.state_layout.gdn(m.schema(),i,self.state)?;layers::gated_delta(m,s,&w,[conv,recurrent],self.inputs.gdn_indices,&mut sink)?;},
-                Mixing::Attention(w)=>self.attention(i,&w,&mut sink)?,
+                Mixing::GatedDelta(w)=>{let (conv,recurrent)=self.state_layout.gdn(m.schema(),i,self.state)?;layers::gated_delta(m,s,&w,[conv,recurrent],self.inputs.gdn_indices,&mut *sink)?;},
+                Mixing::Attention(w)=>self.attention(i,&w,&mut *sink)?,
             }
             let (program,n)=table.norm(norm::Kind::Residual)?;
-            emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,layer.output_norm.range()])?,&mut sink)?;
-            layers::mlp(m,s,&layer.gate_up,&layer.down,activation,self.inputs.expert_mask,&mut sink)?;
+            emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,layer.output_norm.range()])?,&mut *sink)?;
+            layers::mlp(m,s,&layer.gate_up,&layer.down,activation,self.inputs.expert_mask,&mut *sink)?;
         }
         let (program,n)=table.norm(norm::Kind::Residual)?;
-        emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,m.final_norm()?.range()])?,&mut sink)?;
-        layers::fp4(m,s,&m.head()?,s.get(B::Hidden)?,s.get(B::Logits)?,&mut sink)?;
+        emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,m.final_norm()?.range()])?,&mut *sink)?;
+        if !sample {return Ok(());}
+        layers::fp4(m,s,&m.head()?,s.get(B::Hidden)?,s.get(B::Logits)?,&mut *sink)?;
         let spec=table.unique(Op::LogitsFloat32)?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
         if c[1..3]!=[1,0] {return Err(Error::Unsupported);}
-        emit(spec.program,&pointwise::Logits{columns:f.vocab,tile:c[0],threads:block[0],shared}.build(rows,f.vocab,f.vocab,s.get(B::Logits)?,s.get(B::LogitsFloat)?)?,&mut sink)?;
+        emit(spec.program,&pointwise::Logits{columns:f.vocab,tile:c[0],threads:block[0],shared}.build(rows,f.vocab,f.vocab,s.get(B::Logits)?,s.get(B::LogitsFloat)?)?,&mut *sink)?;
         let sample=sampling::build(rows,f.vocab,self.device,s.get(B::LogitsFloat)?,s.get(B::SamplePartial)?,s.get(B::Semaphores)?,s.get(B::Tokens)?,s.get(B::Zeros)?)?;
         if let Some((source,destination,bytes))=sample.reset {sink(Command::Copy{source,destination,bytes})?;}
-        emit(table.unique(Op::ArgMax)?.program,&sample.call,&mut sink)
+        emit(table.unique(Op::ArgMax)?.program,&sample.call,&mut *sink)
     }
 }

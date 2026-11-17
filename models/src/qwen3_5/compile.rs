@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+//! Hybrid recipes produce the same retained native Program/Submission/Step.
+//! No channel, queue, Memory owner, execution loop or GPU kernel is added.
+use modelos_core::{gpu::{program::{Storage,Sequence,StagingLayout,overlap},execution::Key,page_tables::Mapping,Error,Result},image::modules::Registry,Work};
+use crate::qwen3::program::{Compiled,Idle,InputUpload,Product,Source,retained_range};
+use super::{Model,forward::Wave,commands::Command,workspace::Buffer};
+impl Model<'_> {
+    pub fn validate_registry(&self,registry:Registry<'_>)->Result<()> {
+        let d=self.directory();
+        if registry.entries.len()+registry.functions.len()!=d.metadata().program_count as usize {return Err(Error::Missing);}
+        for p in d.programs() {
+            let p=p.map_err(|_|Error::Invalid)?;
+            let count=if p.function_only {registry.functions.iter().filter(|f|f.source()==p).count()}else {registry.entries.iter().filter(|e|e.source()==p).count()};
+            if count!=1 {return Err(Error::Missing);}
+        }
+        for f in registry.functions {
+            if registry.functions.iter().any(|other|other.source().entry==f.source().entry && other.address()!=f.address()) {return Err(Error::Invalid);}
+        }Ok(())
+    }
+    /// The original full B16 recipe has 1,046 kernels and 129 workspace/counter
+    /// copies. Conservative per-row cold-clear bounds also cover sparse slots.
+    pub fn staging_layout(&self,registry:Registry<'_>)->Result<StagingLayout> {
+        self.validate_registry(registry)?;
+        let f=self.facts();
+        let counts=super::state::Layout::for_tokens(self.schema(),1)?.layer_counts();
+        let kernels=(counts[0] as usize).checked_mul(15).and_then(|n|(counts[1] as usize).checked_mul(20)?.checked_add(n)).and_then(|n|n.checked_add(6)).ok_or(Error::Bounds)?;
+        let [conv,recurrent]=super::state::Layout::for_tokens(self.schema(),1)?.cell_bytes();
+        let copies_for=|n:u64|->Result<usize>{let mut covered=n.min(4096);let mut count=1usize;while covered<n {covered=covered.checked_add(covered.min(n-covered).min(u32::MAX as u64)).ok_or(Error::Bounds)?;count+=1;}Ok(count)};
+        let clears=copies_for(conv)?.checked_add(copies_for(recurrent)?).and_then(|n|n.checked_mul(counts[0] as usize)).and_then(|n|n.checked_mul(f.batch as usize)).ok_or(Error::Bounds)?;
+        let copies=clears.checked_add((counts[0] as usize+counts[1] as usize).checked_mul(2).ok_or(Error::Bounds)?).and_then(|n|n.checked_add(1)).ok_or(Error::Bounds)?;
+        let bank=registry.entries.iter().map(|e|e.resources().constant0_bytes).max().ok_or(Error::Missing)?;
+        StagingLayout::for_launches(bank,kernels,kernels,copies)
+    }
+}
+impl<'image> Model<'image> {
+    /// Compile current known operands only. The owner retains real initialized
+    /// code/data and the exact immutable Work through the final GPU fence.
+    /// Sampling=false is a prompt continuation; it produces hidden state only.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_wave<'a>(&'a self,wave:&Wave<'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool)->Result<Compiled<'a,'image>> {
+        self.compile_mode(wave,registry,storage,key,batch,operands,sample,None)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn prepare_wave<'a>(&'a self,wave:&Wave<'_,'a>,registry:Registry<'a>,idle:Idle<'a,'image>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>> {
+        self.compile_mode(wave,registry,idle.into_storage(),key,batch,operands,sample,upload)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn compile_mode<'a>(&'a self,wave:&Wave<'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>> {
+        if !core::ptr::eq(self,wave.model) || key.program!=self.facts().key || batch.len()!=wave.scratch.rows() as usize || batch.is_empty()
+            || batch.iter().any(|w|w.count!=1 || w.handle.generation==0 || w.request==0 || w.position>=self.facts().sequence)
+            || wave.initialize_slots.len()!=batch.iter().filter(|w|w.position==0).count()
+            || batch.iter().filter(|w|w.position==0).any(|w|!wave.initialize_slots.contains(&w.handle.slot)) {return Err(Error::Invalid);}
+        self.validate_registry(registry)?;storage.validate()?;
+        for required in self.mappings().chain([wave.state.mapping(),wave.scratch.range().mapping(),wave.scratch.get(Buffer::Zeros)?.mapping(),wave.scratch.get(Buffer::Tokens)?.mapping(),wave.inputs.ids.mapping(),wave.inputs.positions.mapping(),wave.inputs.gdn_indices.mapping(),wave.inputs.store_indices.mapping(),wave.inputs.expert_mask.mapping(),wave.inputs.tables.query_indptr.mapping(),wave.inputs.tables.kv_indptr.mapping(),wave.inputs.tables.indices.mapping(),wave.inputs.tables.last_page.mapping(),wave.inputs.tables.requests.mapping(),wave.inputs.tables.query_tiles.mapping(),wave.inputs.tables.kv_tiles.mapping(),wave.inputs.tables.merge_indptr.mapping(),wave.inputs.tables.output_indptr.mapping(),wave.inputs.tables.valid.mapping(),wave.inputs.tables.chunk_size.mapping(),wave.inputs.tables.total_rows.mapping()]) {
+            if !operands.iter().any(|m|core::ptr::eq(*m,required)) {return Err(Error::Missing);}
+        }
+        if let Some(data)=&upload {data.validate(&storage,operands)?;}
+        let descriptors=storage.descriptors;let push=storage.push;let signal=storage.signal;
+        let mut sequence=Sequence::new(storage.descriptor_bytes,descriptors.address(),storage.push_words,&storage.windows,&storage.local,signal.address(),storage.value,storage.initialize_context)?;
+        if let Some(source)=storage.descriptor_source {sequence.upload_descriptors(source.address())?;}
+        if let Some(timing)=storage.timing {sequence.time_interval(timing.range().address())?;}
+        if let Some(data)=upload {sequence.copy(data.source.address(),data.destination.address(),data.bytes)?;}
+        let mut sink=|command:Command<'_>|->Result<()> {
+            if let Command::Copy{source,destination,bytes}=command {
+                let a=retained_range(operands,source,bytes as u64)?;let b=retained_range(operands,destination,bytes as u64)?;
+                if overlap(a,b) || [descriptors,push,signal].into_iter().chain(storage.descriptor_source).chain(storage.timing.map(|t|t.range())).any(|p|overlap(a,p)||overlap(b,p)) {return Err(Error::Invalid);}
+            }
+            command.record(self.directory(),registry,&mut sequence)
+        };
+        if sample {wave.build(&mut sink)?;}else {wave.build_hidden(&mut sink)?;}
+        let done=sequence.finish()?;
+        let product=if sample {Product::Tokens(wave.scratch.get(Buffer::Tokens)?.address())}else {Product::Hidden(wave.scratch.get(Buffer::Hidden)?.address())};
+        Ok(Compiled::from_recording(Source::Hybrid(self),registry,storage,key,batch,operands,done,product))
+    }
+}

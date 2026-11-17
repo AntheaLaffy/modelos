@@ -20,6 +20,7 @@ impl<'a> Scratch<'a> {
         self.zeros=Some(zeros);self.tokens=Some(tokens);Ok(self)
     }
     pub fn layout(&self)->Layout {self.layout}
+    pub(crate) fn range(&self)->MappedRange<'a> {self.range}
     pub(super) fn validate(&self,model:&Model<'_>)->Result<()> {if self.layout.key()!=model.facts().key || self.rows()>model.facts().batch {return Err(Error::Invalid);}Ok(())}
 }
 pub fn fp8(model:&Model<'_>,s:&Scratch<'_>,w:&Fp8<'_>,input:MappedRange<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {

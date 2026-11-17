@@ -757,3 +757,30 @@ in 0.011 s (overlap with earlier runs). The freestanding kernel-feature check
 passes in 2.86 s. Actual publication plus direct Image binding/module checks
 will run detached. These are input/serializer results; live activation ports,
 GPU initialization, native numerical requests and timing remain pending.
+
+The in-place publication is now complete (`qwen35-inline-input-r1`). All
+four stages return zero, retaining the same inode. The sole Image is
+20,326,068,224 bytes, with the 448,651-byte directory at its original
+20,325,617,664 offset. Actual input decoding reports 252,896 inline bytes
+and zero inline/bank byte mismatches, 2,186 views, 34 programs, nine
+templates and 32 compiled records. The common host loader links all 32
+containers and two callable functions with 67,982,336 staging bytes.
+The directory-only Model/MMU case passes in 0.64 s. No actual GPU upload,
+activation or inference is implied by these host checks.
+
+Hybrid waves now lower to the existing Qwen `Compiled`, `Storage`,
+`Submission` and `Step` types. The retained encoding borrows its original
+model through an architecture variant; ordinary Qwen encoding reuse still
+checks that exact model identity. Hybrid code emits the original kernel
+recipes into the same `Sequence`, including current metadata publication,
+descriptor upload and fresh-row clears. It adds no execution loop or device
+owner. Prompt continuation omits the four head/sampling kernels and returns
+hidden state; the prompt tail produces the existing coherent token output.
+
+The shared helper regression (`actual_native_decode5`) passes in 8.04 s,
+using the existing original-module fixture and simulated fences/output.
+The new full hybrid Compiled/Submission/Step case has compiled in 2.05 s;
+its B1/B16 sampled/hidden execution is prepared for a detached host run.
+Those submissions use emulated MMU/data/uploads and a simulated final SYS
+tail. Live activation integration and actual numerical/timing results remain
+the next work.

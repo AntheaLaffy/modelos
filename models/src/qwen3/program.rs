@@ -24,6 +24,16 @@ pub enum Product {
     Hidden(u64),
     Tokens(u64),
 }
+/// Borrow the original model input through the same common Compiled lifetime.
+/// Only model recipes differ; Storage, Submission and Step remain shared.
+#[derive(Clone,Copy)]
+pub(crate) enum Source<'a,'image> {
+    Qwen(&'a Model<'image>),
+    Hybrid(&'a crate::qwen3_5::Model<'image>),
+}
+impl Source<'_,'_> {
+    fn same_qwen(&self,model:&Model<'_>)->bool {matches!(self,Self::Qwen(m) if core::ptr::eq(*m,model))}
+}
 /// Retains the admitted Image, all code/template entries and staging borrows.
 /// It describes a complete Program, not a chain of per-layer host submissions.
 pub struct Compiled<'a, 'image> {
@@ -36,7 +46,7 @@ pub struct Compiled<'a, 'image> {
 // The encoded command shape contains no Work, Version, KV assignment or
 // borrowed mutable Forward/last-row record. It is never an executable Step.
 struct Encoding<'a, 'image> {
-    _model: &'a Model<'image>,
+    _model: Source<'a,'image>,
     registry: Registry<'a>,
     signature: Option<native::model::ForwardConfig>,
     root: u64,
@@ -59,7 +69,7 @@ pub(crate) struct InputUpload<'a> {
     pub bytes: u32,
 }
 impl InputUpload<'_> {
-    fn validate(&self, storage: &Storage<'_>, operands: &[&Mapping]) -> Result<()> {
+    pub(crate) fn validate(&self, storage: &Storage<'_>, operands: &[&Mapping]) -> Result<()> {
         if self.bytes == 0 || u64::from(self.bytes) > self.source.bytes()
             || u64::from(self.bytes) > self.destination.bytes()
             || overlap(self.source, self.destination)
@@ -84,8 +94,15 @@ impl<'a, 'image> Idle<'a, 'image> {
     pub(crate) fn new(storage: Storage<'a>) -> Self {
         Self { storage, encoding: None }
     }
+    pub(crate) fn into_storage(self)->Storage<'a> {self.storage}
 }
 impl<'a, 'image> Compiled<'a, 'image> {
+    /// Construct the same retained Program from another native architecture's
+    /// completed common recorder. This grants no upload/completion or Ready.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_recording(source:Source<'a,'image>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],done:gpu::program::Recording,product:Product)->Self {
+        Self{encoding:Encoding{_model:source,registry,signature:None,root:done.first_root,used:done.bytes,words:done.words,kernels:done.kernels,product,operands,roots:done.roots,copies:done.copies,input:None,timing:storage.timing.map(|t|t.range().address())},storage,key,batch,reused:false}
+    }
     /// # Safety
     /// Every accepted reader is fenced, the owning Step drained and the
     /// Device's prepared Submission cleared. Only then may staging be reused.
@@ -206,6 +223,17 @@ impl<'a, 'image> Compiled<'a, 'image> {
             self.storage.signal_cpu,self.storage.value,mappings)?;
         match self.storage.timing {Some(timing)=>submission.with_timing(timing),None=>Ok(submission)}
     }
+}
+/// Exact retained Mapping lookup for copy operands, shared by native recipes.
+pub(crate) fn retained_range<'a>(maps:&[&'a Mapping],address:u64,bytes:u64)->Result<gpu::checkpoint::MappedRange<'a>> {
+    let mut result=None;
+    for &mapping in maps {if address>=mapping.virtual_address() {
+        let offset=address-mapping.virtual_address();
+        if offset<mapping.bytes() && bytes<=mapping.bytes()-offset {
+            if result.is_some() {return Err(gpu::Error::Invalid);}
+            result=Some(gpu::checkpoint::MappedRange::new(mapping,offset,bytes)?);
+        }
+    }}result.ok_or(gpu::Error::Missing)
 }
 impl Model<'_> {
     pub(crate) fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {

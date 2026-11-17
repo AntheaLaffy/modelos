@@ -29,3 +29,4 @@ pub mod layers;
 pub mod sampling;
 pub mod forward;
 pub mod metadata;
+mod compile;

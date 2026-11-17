@@ -134,6 +134,10 @@ impl<'a> Model<'a> {
     pub fn schema(&self)->&Schema<'a> {&self.schema}
     pub fn compiled(&self)->Result<&super::specialization::Table<'a>> {self.compiled.as_ref().ok_or(Error::Unsupported)}
     pub fn facts(&self)->modelos_core::image::Header {self.schema.facts()}
+    pub fn envelope(&self)->modelos_core::image::Result<modelos_core::image::Envelope> {self.binding.directory().envelope()}
+    pub fn name(&self)->modelos_core::image::Result<&'a[u8]> {self.binding.directory().name()}
+    pub(crate) fn mappings(&self)->impl Iterator<Item=&'a modelos_core::gpu::page_tables::Mapping>+'_ {self.binding.mappings()}
+    pub(crate) fn directory(&self)->modelos_core::image::NativeDirectory<'a> {*self.binding.directory()}
     pub fn programs(&self)->impl Iterator<Item=modelos_core::image::Result<Program<'a>>>+'_ {self.binding.directory().programs()}
     pub fn tensor(&self,name:&[u8])->Result<Tensor<'a>> {
         let view=self.schema.named(name)?;let range=self.schema.mapped(view.ordinal,&self.binding)?;Ok(Tensor{view,range})
