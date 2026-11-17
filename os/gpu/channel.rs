@@ -18,6 +18,7 @@ pub enum Engine {
 /// CPU aliases of owner-held FIFO, USERD and doorbell objects, inherited from
 /// bring-up. These are mappings, not physical addresses or allocator hints.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Aliases {
     pub fifo: *mut u64,
     pub entries: u32,
@@ -51,6 +52,16 @@ impl Pending {
 }
 /// FIFO bookkeeping lives in an exact charged Object supplied by the owner.
 /// Its capacity follows the actual hardware ring, with no fixed model bound.
+/// One hardware channel's record that every view of it shares: the Ops all
+/// views have in flight on its FIFO, and how many views there are. Instances
+/// share a compute context through views of one channel (the design's owner
+/// device list); each view keeps its own pending table and release words.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Share {
+    pub outstanding: u32,
+    pub views: u32,
+}
 #[repr(C)]
 pub struct Channel<'a> {
     aliases: Aliases,
@@ -58,6 +69,8 @@ pub struct Channel<'a> {
     put: u32,
     next: u64,
     pending: Table<Pending>,
+    /// The channel's share record, or null for a channel no view shares.
+    share: *mut Share,
     _resources: core::marker::PhantomData<&'a ()>,
 }
 impl<'a> Channel<'a> {
@@ -107,8 +120,31 @@ impl<'a> Channel<'a> {
             put,
             next: 1,
             pending,
+            share: core::ptr::null_mut(),
             _resources: core::marker::PhantomData,
         })
+    }
+    /// The hardware aliases a further view of this channel is built on.
+    pub(crate) fn aliases(&self) -> Aliases {
+        self.aliases
+    }
+    /// Join the channel's share record: its FIFO credit and producer index
+    /// are then the channel's, not this view's.
+    ///
+    /// # Safety
+    /// `share` lives as long as every view, and only the owner core posts.
+    pub(crate) unsafe fn attach(&mut self, share: *mut Share) {
+        self.share = share;
+    }
+    /// How many views post to this channel (1 for an unshared one). A view's
+    /// Program re-establishes the context state (local memory, windows)
+    /// while another view may have changed it since.
+    pub fn views(&self) -> u32 {
+        if self.share.is_null() {
+            1
+        } else {
+            unsafe { (*self.share).views }
+        }
     }
     /// Actual engine capability supplied at the retained bootstrap handoff.
     pub fn engine(&self) -> Engine {
@@ -159,6 +195,18 @@ impl<'a> Channel<'a> {
             Some(slot) if slot < self.depth() => slot,
             _ => return Err(Error::Busy),
         };
+        // A shared channel's credit is every view's: the Ops in flight on its
+        // FIFO stay below its depth. Its producer index is the last one any
+        // view published, which USERD holds.
+        if !self.share.is_null() {
+            if unsafe { (*self.share).outstanding } as usize >= self.depth() {
+                return Err(Error::Busy);
+            }
+            self.put = unsafe { read_volatile(self.aliases.userd.add(0x8c / 4)) };
+            if self.put >= self.aliases.entries {
+                return Err(Error::Invalid);
+            }
+        }
         if push & 3 != 0
             || push >= 1 << 40
             || words == 0
@@ -223,6 +271,9 @@ impl<'a> Channel<'a> {
             push,
             words,
         };
+        if !self.share.is_null() {
+            unsafe { (*self.share).outstanding += 1 };
+        }
         unsafe {
             write_volatile(self.aliases.doorbell.add(0x90 / 4), self.aliases.token);
         }
@@ -255,6 +306,9 @@ impl<'a> Channel<'a> {
         // visible. Acquire orders subsequent CPU reads of the completed output.
         fence(Ordering::Acquire);
         self.pending[at] = Pending::FREE;
+        if !self.share.is_null() {
+            unsafe { (*self.share).outstanding = (*self.share).outstanding.saturating_sub(1) };
+        }
         Ok(true)
     }
 }
@@ -329,6 +383,47 @@ mod overlap_tests {
         assert!(!channel.in_flight());
         // A retired ticket is not reusable as an identity.
         assert!(channel.poll(first).is_err());
+    }
+    #[test]
+    fn views_of_one_channel_take_turns_on_its_fifo_and_share_its_credit() {
+        let mut device = Device::new();
+        let fifo = device.fifo.as_ptr();
+        let userd = device.userd.as_ptr();
+        let mut share = Share { outstanding: 0, views: 2 };
+        let mut other = [Pending::FREE; 7];
+        let mut first = unsafe { device.channel() };
+        let mut second = unsafe {
+            Channel::inherit_engine(first.aliases(), Table::from_raw_parts(other.as_mut_ptr(), 7), Engine::Compute)
+        }
+        .unwrap();
+        unsafe {
+            first.attach(&mut share);
+            second.attach(&mut share);
+        }
+        assert_eq!((first.views(), second.views()), (2, 2));
+        let (mut a, mut b) = (0u32, 0u32);
+        let ta = unsafe { first.post(0x1000, 4, &mut a, 1) }.unwrap();
+        // The second view appends after the first view's entry, from the
+        // producer index USERD holds, rather than over it.
+        let tb = unsafe { second.post(0x2000, 4, &mut b, 1) }.unwrap();
+        let entry = |i: usize| unsafe { fifo.add(i).read() } & ((1 << 40) - 1);
+        assert_eq!((entry(0), entry(1)), (0x1000, 0x2000));
+        assert_eq!(unsafe { userd.add(0x8c / 4).read() }, 2);
+        assert_eq!(share.outstanding, 2);
+        // Each view retires its own Op; the channel's credit comes back.
+        b = 1;
+        assert!(second.poll(tb).unwrap());
+        a = 1;
+        assert!(first.poll(ta).unwrap());
+        assert_eq!(share.outstanding, 0);
+        // The views together never pass the FIFO's depth.
+        let mut words = [0u32; 8];
+        for n in 0..7 {
+            let view = if n % 2 == 0 { &mut first } else { &mut second };
+            unsafe { view.post(0x4000 + n as u64 * 0x100, 4, &mut words[n], 1) }.unwrap();
+        }
+        assert!(unsafe { first.post(0x9000, 4, &mut words[7], 1) }.is_err());
+        assert!(unsafe { second.post(0x9100, 4, &mut words[7], 1) }.is_err());
     }
     #[test]
     fn posting_stops_one_short_of_the_fifo_entries() {

@@ -20,7 +20,15 @@ struct Slot<'a> {
     backing: Option<RamBuffer>,
     channel: Option<Channel<'a>>,
     rm_handle: u32,
+    /// What every view of this channel shares, and the aliases and FIFO
+    /// depth a further view is built on once the first is taken.
+    share: crate::gpu::channel::Share,
+    aliases: Option<crate::gpu::channel::Aliases>,
+    entries: usize,
 }
+/// Views a channel may lend beyond its first: each is one more Instance on
+/// the same compute context, with its own pending table.
+const VIEWS: usize = 8;
 /// Original context set's transport owners, including every partial refusal.
 /// Drop never releases DMA, MMIO, FIFO metadata or the bootstrap claim.
 #[must_use = "Retain original channels and backing through last work or actual reset"]
@@ -30,6 +38,8 @@ pub struct Channels<'a> {
     slots: *mut Slot<'a>,
     count: usize,
     failed: Option<gpu::Error>,
+    /// The pending tables of the views lent beyond each channel's first.
+    views: [Option<RamBuffer>; VIEWS],
 }
 /// An owner-assigned queue ID and the actual inherited channel. The ID is a
 /// registry slot, not the RM handle, model ordinal, role or doorbell token.
@@ -61,6 +71,9 @@ impl<'a> Channels<'a> {
                 backing: None,
                 channel: None,
                 rm_handle: 0,
+                share: crate::gpu::channel::Share::default(),
+                aliases: None,
+                entries: 0,
             });
         }
         let mut owner = Self {
@@ -69,6 +82,7 @@ impl<'a> Channels<'a> {
             slots,
             count,
             failed: None,
+            views: [const { None }; VIEWS],
         };
         match owner.prepare(restore) {
             Ok(()) => Ok(owner),
@@ -108,7 +122,11 @@ impl<'a> Channels<'a> {
                     core::slice::from_raw_parts_mut(cpu, entries),
                 )
             })?;
-            let channel = restore.inherit_channel(at, pending)?;
+            let mut channel = restore.inherit_channel(at, pending)?;
+            ptr::addr_of_mut!((*record).share).write(crate::gpu::channel::Share { outstanding: 0, views: 1 });
+            channel.attach(ptr::addr_of_mut!((*record).share));
+            ptr::addr_of_mut!((*record).aliases).write(Some(channel.aliases()));
+            ptr::addr_of_mut!((*record).entries).write(entries);
             ptr::addr_of_mut!((*record).rm_handle).write(context.channel());
             ptr::addr_of_mut!((*record).channel).write(Some(channel));
         }
@@ -158,7 +176,52 @@ impl<'a> Channels<'a> {
                 return self.take(at as u32);
             }
         }
-        Err(gpu::Error::Missing)
+        // Every compute channel is taken: the Instance shares one, as a new
+        // view, rather than parking another to free a channel. The channel
+        // with the fewest views lends it.
+        let mut best: Option<usize> = None;
+        for at in 0..self.count {
+            let record = unsafe { self.slots.add(at) };
+            let (aliases, views) = unsafe {
+                (ptr::read(ptr::addr_of!((*record).aliases)), ptr::read(ptr::addr_of!((*record).share)).views)
+            };
+            let Some(aliases) = aliases else { continue };
+            let _ = aliases;
+            if best.is_none_or(|b| views < unsafe { ptr::read(ptr::addr_of!((*self.slots.add(b)).share)).views }) {
+                best = Some(at);
+            }
+        }
+        let at = best.ok_or(gpu::Error::Missing)?;
+        unsafe { self.share(at) }
+    }
+    /// One more view of channel `at` (already taken), with its own pending
+    /// table, attached to the channel's share record.
+    unsafe fn share(&mut self, at: usize) -> gpu::Result<Taken<'a>> {
+        let free = self.views.iter().position(Option::is_none).ok_or(gpu::Error::Busy)?;
+        let record = self.slots.add(at);
+        let aliases = ptr::read(ptr::addr_of!((*record).aliases)).ok_or(gpu::Error::Missing)?;
+        let entries = ptr::read(ptr::addr_of!((*record).entries));
+        let bytes = entries
+            .checked_mul(size_of::<Pending>())
+            .filter(|n| *n > 0)
+            .ok_or(gpu::Error::Bounds)?;
+        let held = RamBuffer::allocate(4, bytes as u64, align_of::<Pending>() as u64)
+            .map_err(|_| gpu::Error::Bounds)?;
+        let cpu = held.pointer().cast::<Pending>();
+        for slot in 0..entries {
+            cpu.add(slot).write(Pending::FREE);
+        }
+        let table = crate::gpu::channel::Table::from_raw_parts(cpu, entries);
+        let mut channel = Channel::inherit_engine(aliases, table, crate::gpu::channel::Engine::Compute)?;
+        channel.attach(ptr::addr_of_mut!((*record).share));
+        (*ptr::addr_of_mut!((*record).share)).views += 1;
+        self.views[free] = Some(held);
+        Ok(Taken {
+            id: at as u32,
+            rm_handle: ptr::read(ptr::addr_of!((*record).rm_handle)),
+            compute: self.compute,
+            channel,
+        })
     }
     /// Exact canonical metadata owner identity for diagnostic accounting only.
     pub fn metadata_object(&self) -> crate::memory::ObjectId {

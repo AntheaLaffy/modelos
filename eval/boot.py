@@ -82,7 +82,10 @@ MODES['graph-image'] = dict(
     # After the walk, one request to the Flash Instance (the second the
     # catalogue binds): a three-token prompt and four output tokens, so the
     # decode rounds after the prompt run too.
-    flash_request=dict(instance=2, prompt=(1, 2, 3), budget=4))
+    flash_request=dict(instance=2, prompt=(1, 2, 3), budget=4),
+    # Then one original request to the first native Instance, while Flash is
+    # bound beside it on a shared compute channel.
+    native_request=True)
 
 # The same Image and request path with the prompt the packaged Strata worker
 # answered in `core-flash-strata-o1` (eval/strata/reference-c1.json): 128
@@ -291,7 +294,14 @@ def run(job, config, result, vm):
         if observed is not None and all(marker in log for marker in config['requires']) and target_ready:break
         time.sleep(.05)
     if config.get('flash_request') and all(marker in log for marker in config['requires']):
-        result['flash_request'] = flash_request(vm, deadline, config['flash_request'])
+        spec = dict(config['flash_request'])
+        # The Flash Instance is whichever the catalogue bound it as: its own
+        # acceptance line names it (0.6B and 8B come first when both load).
+        import re
+        bound = re.search(r'ROLE_FLASH_ACCEPTANCE bound instance=([0-9a-f]+)', log)
+        if bound:
+            spec['instance'] = int(bound.group(1), 16)
+        result['flash_request'] = flash_request(vm, deadline, spec)
         # Give the round's own lines time to reach the serial log.
         time.sleep(3)
     if config.get('native_request'):

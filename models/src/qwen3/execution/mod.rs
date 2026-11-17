@@ -555,7 +555,12 @@ impl<'a> Native<'a> {
         let plan = round.plan;
         let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, plan.inputs.pool()) }?;
         let prepared = plan.inputs.prepare(&self.compiler, plan.forward, batch, assignments)?;
-        let idle = self.compiler.idle.take().ok_or(Error::State)?;
+        let mut idle = self.compiler.idle.take().ok_or(Error::State)?;
+        // Another Instance's view of this channel may have set the context's
+        // local memory and windows since this one's last round.
+        if self.device.channel().views() > 1 {
+            idle.storage.initialize_context = true;
+        }
         let c = &self.compiler;
         let forward = model::Forward { config: prepared.config, layers: plan.forward.layers };
         let compiled = c.model.prepare_native(&forward, plan.last_rows, c.registry,
