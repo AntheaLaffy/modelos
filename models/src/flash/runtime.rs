@@ -87,6 +87,9 @@ pub struct FlashSlot<'a> {
     /// Owner passes that found this round's Program still running; at a few
     /// counts the slot names its last completed launch.
     passes: u64,
+    /// The CPU ring the activation gave this slot: each round's per-layer
+    /// walks run there (`flash::walk`), device 1 of the round's Step.
+    cpu: Option<modelos_core::engine::worker::CpuDevice<'a, 1>>,
 }
 
 /// The node a round's `n`th Op waits on: the one before it.
@@ -111,6 +114,26 @@ fn walk_count(stages: &[Stage]) -> usize {
         .iter()
         .filter(|stage| matches!(stage.kind, super::Layer::Expert))
         .count()
+}
+
+/// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
+/// mapped there in place (one of `mappings`), through its Object's direct-map
+/// alias.
+pub fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
+    let mapping = mappings
+        .iter()
+        .find(|m| {
+            va >= m.virtual_address()
+                && va - m.virtual_address() < m.bytes()
+                && bytes <= m.bytes() - (va - m.virtual_address())
+        })
+        .ok_or(Error::Invalid)?;
+    let offset = mapping.object_offset() + (va - mapping.virtual_address());
+    let base = unsafe { modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes) };
+    if base.is_null() {
+        return Err(Error::Invalid);
+    }
+    Ok(unsafe { base.add(offset as usize) })
 }
 
 /// One line to the serial log at once. A round's preparation, its refusal
@@ -148,6 +171,7 @@ impl<'a> FlashSlot<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
+        cpu: Option<modelos_core::engine::worker::CpuDevice<'a, 1>>,
     ) -> Self {
         Self {
             activation_id,
@@ -167,11 +191,24 @@ impl<'a> FlashSlot<'a> {
             mappings,
             program: None,
             passes: 0,
+            cpu,
         }
     }
     /// A slot with no device: the state a context holds before activation
     /// binds one, and the state a caller can drive requests through without a
     /// GPU. Only `device_mut` distinguishes it.
+    /// The owner polls this round's devices once a pass. A round that runs for
+    /// many passes names how far its launches got.
+    fn note_waiting(&mut self) {
+        if let Some(program) = self.program.as_ref() {
+            self.passes += 1;
+            if matches!(self.passes, 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000) {
+                note(b"ROLE_FLASH_ROUND waiting serial=", &[(b"", self.serial), (b" passes=", self.passes),
+                    (b" completed=", u64::from(program.progress().unwrap_or(0))),
+                    (b" kernels=", program.recording().kernels as u64)]);
+            }
+        }
+    }
     /// The rows of the largest `window` template, which bounds one round.
     /// A slot with no model has no templates; it keeps the storage's bound.
     fn largest_window(&self) -> Result<u32> {
@@ -194,23 +231,7 @@ impl<'a> FlashSlot<'a> {
     /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
     /// mapped there in place, through its Object's direct-map alias.
     fn port(&self, va: u64, bytes: u64) -> Result<*mut u8> {
-        let mapping = self
-            .mappings
-            .iter()
-            .find(|m| {
-                va >= m.virtual_address()
-                    && va - m.virtual_address() < m.bytes()
-                    && bytes <= m.bytes() - (va - m.virtual_address())
-            })
-            .ok_or(Error::Invalid)?;
-        let offset = mapping.object_offset() + (va - mapping.virtual_address());
-        let base = unsafe {
-            modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes)
-        };
-        if base.is_null() {
-            return Err(Error::Invalid);
-        }
-        Ok(unsafe { base.add(offset as usize) })
+        ram_view(self.mappings, va, bytes)
     }
     /// One window's inputs into the Live ports, exactly as the original
     /// Verifier's `stage_inputs` writes them (`src/core/verify.cpp`): each
@@ -262,9 +283,11 @@ impl<'a> FlashSlot<'a> {
                 }
             }
         }
-        for role in [roles.seq, roles.flag, roles.flag_a, roles.flag_b] {
+        for role in [roles.seq, roles.flag, roles.flag_a, roles.flag_b, roles.plan_err] {
             unsafe { self.port(role.va, 4)?.cast::<u32>().write_volatile(0) };
         }
+        // A missed Expert the walk does not compute contributes nothing.
+        unsafe { core::ptr::write_bytes(self.port(roles.ymiss.va, roles.ymiss.bytes)?, 0, roles.ymiss.bytes as usize) };
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
@@ -334,7 +357,37 @@ impl<'a> FlashSlot<'a> {
             op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
             after: &[],
         };
-        Ok(1)
+        // One CPU walk per window step, concurrent with the GPU Program and in
+        // step order: it waits for the doorbell (`seq` reaches k + 1) and its
+        // release raises `flag` to k + 1, which the step's wait kernel reads.
+        let Some(_) = self.cpu.as_ref() else { return Ok(1) };
+        let live = self.model().live();
+        let template = self.model().image().graphs.get(index).map_err(|_| Error::Invalid)?;
+        let steps = (0..template.waits())
+            .filter(|&w| template.wait(w).is_ok_and(|w| w.flag == live.roles.flag.va))
+            .count();
+        if 1 + steps > nodes.len() || 1 + steps > PREDECESSORS.len() {
+            return Err(Error::Capacity);
+        }
+        let seq = unsafe { &*self.port(live.roles.seq.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
+        let flag = unsafe { &*self.port(live.roles.flag.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
+        for k in 0..steps {
+            let value = k as u32 + 1;
+            let producer = unsafe { modelos_core::resources::Producer::after_prepare(seq, value) }?;
+            let release = unsafe { modelos_core::resources::Release::after_prepare(flag, value) }?;
+            nodes[1 + k] = Node {
+                device: 1,
+                op: Op::Cpu {
+                    kernel: super::walk::WALK,
+                    args: k as u64,
+                    rows: modelos_core::resources::Rows { first: 0, count: rows },
+                    producer,
+                    release,
+                },
+                after: if k == 0 { &[] } else { &PREDECESSORS[1 + k] },
+            };
+        }
+        Ok(1 + steps)
     }
     pub fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
         Self {
@@ -355,6 +408,7 @@ impl<'a> FlashSlot<'a> {
             mappings: &[],
             program: None,
             passes: 0,
+            cpu: None,
         }
     }
     /// The round this slot builds itself, exactly as the queued one would
@@ -444,17 +498,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Flash's device is bound at activation, not at construction. Before
     /// that, asking for it is a state error the caller cannot express through
     /// this signature, so the message names what is missing.
+    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut modelos_core::engine::worker::CpuDevice<'a, 1>>) {
+        self.note_waiting();
+        (
+            self.device.as_mut().expect("a Flash slot's GpuDevice is bound at activation"),
+            self.cpu.as_mut(),
+        )
+    }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
-        // The owner polls this round's device once a pass. A round that runs
-        // for many passes names how far its launches got.
-        if let Some(program) = self.program.as_ref() {
-            self.passes += 1;
-            if matches!(self.passes, 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000) {
-                note(b"ROLE_FLASH_ROUND waiting serial=", &[(b"", self.serial), (b" passes=", self.passes),
-                    (b" completed=", u64::from(program.progress().unwrap_or(0))),
-                    (b" kernels=", program.recording().kernels as u64)]);
-            }
-        }
+        self.note_waiting();
         self.device
             .as_mut()
             .expect("a Flash slot's GpuDevice is bound at activation")

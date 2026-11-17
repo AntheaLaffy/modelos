@@ -456,11 +456,9 @@ impl<'image> Model<'image> {
     /// at the alias VAs where the activation mapped every bank, so `operands`
     /// are those bank mappings. A QMD with a zero grid launches no blocks; in
     /// this serial chain it is skipped. A wait's consumer is the original
-    /// wait kernel, which spins until its flag (in a tensor bank) reaches the
-    /// wait's value; the CPU Expert walk after the producer QMD advances that
-    /// flag. Until those walks run as Ops in the same Step, the wait kernels
-    /// are left out: the chain already orders each producer first, and the
-    /// round runs without the streamed Experts' contribution.
+    /// wait kernel, which spins until its flag (`flag`, `flag_a` or `flag_b`)
+    /// reaches the wait's value; the round's CPU walk for that step raises it
+    /// (`flash::walk`).
     pub fn compile_template<'a>(
         &'a self,
         index: u32,
@@ -474,7 +472,7 @@ impl<'image> Model<'image> {
         let count = template.qmds();
         // The progress cell is the descriptor staging's last 64 bytes, which
         // a recording that reaches them is refused for.
-        let mut storage = storage;
+        let storage = storage;
         let length = storage.descriptor_bytes.len();
         if length < 4096 {
             return Err(gpu::Error::Bounds);
@@ -491,10 +489,6 @@ impl<'image> Model<'image> {
                     }
                     let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
                     if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
-                        continue;
-                    }
-                    let mut waits = 0..template.waits();
-                    if waits.any(|w| template.wait(w).is_ok_and(|w| w.consumer == q)) {
                         continue;
                     }
                     ordinal += 1;

@@ -242,3 +242,4 @@ pub mod prelude;
 
 /// CPU selection and existing queue Ops over original fenced MoE routing data.
 pub mod cpu_layer;
+pub mod walk;

@@ -280,6 +280,35 @@ pub struct FlashContext<'a> {
     /// same charged frame as the model, so one parse of the Image serves
     /// both, and the OS handle never points at storage this context loses.
     slot: UnsafeCell<Option<flash::runtime::FlashSlot<'a>>>,
+    /// The slot's CPU ring, its walk and their AP registration, in the same
+    /// charged frame: the AP borrows all three until the Assignment stops.
+    queue: UnsafeCell<modelos_core::engine::worker::CpuQueue<1>>,
+    walk: UnsafeCell<Option<flash::walk::Walk>>,
+    assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
+}
+impl<'a> FlashContext<'a> {
+    /// Bind the walk over the Live ports, give it a CPU ring and register the
+    /// ring on the last online AP, then wake it.
+    unsafe fn start_walks(
+        &'a self,
+        mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
+    ) -> Result<modelos_core::engine::worker::CpuDevice<'a, 1>> {
+        if (*self.assignment.get()).is_some() {
+            return Err(Error::State);
+        }
+        let core = modelos_core::engine::cpu::dispatch::online_workers() as u32;
+        if core == 0 {
+            return Err(Error::Capacity);
+        }
+        let walk = (*self.walk.get()).insert(flash::walk::Walk::bind(&self.model, mappings)?);
+        let (device, assignment) =
+            modelos_core::engine::cpu::dispatch::Assignment::with_kernels(&mut *self.queue.get(), walk)?;
+        let assignment = (*self.assignment.get()).insert(assignment);
+        assignment.publish(core)?;
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        modelos_core::platform::processor::wake(core).map_err(|_| Error::Engine)?;
+        Ok(device)
+    }
 }
 impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
@@ -562,6 +591,15 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             Some(output) => output,
             None => return Err(BindFailure::Channel(Error::State, channel)),
         };
+        // The per-layer walks run on the last AP, on a ring this context
+        // owns, published and woken before the round can post to it.
+        let cpu = match self.start_walks(mappings) {
+            Ok(cpu) => cpu,
+            Err(error) => {
+                *(&mut *self.output.get()) = Some(output);
+                return Err(BindFailure::Channel(error, channel));
+            }
+        };
         let device = match modelos_core::gpu::execution::GpuDevice::new(channel, &[], flights) {
             Ok(device) => device,
             Err((error, channel)) => {
@@ -585,6 +623,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             registry,
             storage,
             mappings,
+            Some(cpu),
         ));
         // The activation id was checked nonzero above, so the binding
         // constructor cannot refuse.
@@ -632,6 +671,9 @@ impl modelos_core::model::Factory for Models {
             model: flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?,
             output: UnsafeCell::new(None),
             slot: UnsafeCell::new(None),
+            queue: UnsafeCell::new(modelos_core::engine::worker::CpuQueue::new()),
+            walk: UnsafeCell::new(None),
+            assignment: UnsafeCell::new(None),
         });
         Ok(&*context)
     }

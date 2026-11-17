@@ -4,7 +4,7 @@
 //! One owner CPU port aggregates the existing per-AP SPSC rings. Registry
 //! entries name only this concrete production backend, never arbitrary code.
 use super::{Expert, ProductionKernels};
-use crate::{engine::worker::{CpuDevice, CpuQueue, Worker}, Error, Result};
+use crate::{engine::worker::{CpuDevice, CpuKernels, CpuQueue, Worker}, memory::{Location, Object}, Error, Result, engine::Rows};
 use core::{cell::UnsafeCell, ptr, sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering}};
 use crate::platform::processor::{CPUS, MAX_CPUS};
 
@@ -15,7 +15,28 @@ const STOPPED: u32 = 3;
 
 struct Context<'queue, 'buffers> {
     worker: Worker<'queue, 1>,
-    kernels: ProductionKernels<'queue, 'buffers>,
+    kernels: Backend<'queue, 'buffers>,
+}
+/// What an AP's ring runs: the production Expert kernels over a registered
+/// table, or a model's own CPU kernels in storage the owner retains exactly as
+/// it retains the queue (Flash's per-layer walk).
+enum Backend<'queue, 'buffers> {
+    Production(ProductionKernels<'queue, 'buffers>),
+    Model(&'queue mut dyn CpuKernels),
+}
+impl CpuKernels for Backend<'_, '_> {
+    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        match self {
+            Self::Production(kernels) => kernels.run(kernel, args, rows),
+            Self::Model(kernels) => kernels.run(kernel, args, rows),
+        }
+    }
+    fn move_object(&mut self, object: Object, destination: Location) -> Result<()> {
+        match self {
+            Self::Production(kernels) => kernels.move_object(object, destination),
+            Self::Model(kernels) => kernels.move_object(object, destination),
+        }
+    }
 }
 
 /// Storage provisioned by the owner and exclusively consumed by one AP.
@@ -41,7 +62,18 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
         -> Result<(CpuDevice<'queue, 1>, Self)> {
         let (device, worker) = queue.split()?;
         Ok((device, Self {
-            context: UnsafeCell::new(Context { worker, kernels: ProductionKernels::new(experts) }),
+            context: UnsafeCell::new(Context { worker, kernels: Backend::Production(ProductionKernels::new(experts)) }),
+            state: AtomicU32::new(NEW),
+            observed_core: AtomicU32::new(u32::MAX),
+            completed: AtomicUsize::new(0),
+        }))
+    }
+    /// The same split for a model's own CPU kernels (`Backend::Model`).
+    pub fn with_kernels(queue: &'queue mut CpuQueue<1>, kernels: &'queue mut dyn CpuKernels)
+        -> Result<(CpuDevice<'queue, 1>, Self)> {
+        let (device, worker) = queue.split()?;
+        Ok((device, Self {
+            context: UnsafeCell::new(Context { worker, kernels: Backend::Model(kernels) }),
             state: AtomicU32::new(NEW),
             observed_core: AtomicU32::new(u32::MAX),
             completed: AtomicUsize::new(0),

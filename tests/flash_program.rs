@@ -735,8 +735,8 @@ fn actual() {
     // A captured template replays through the same recorder: template 4
     // (`draft-prompt`, rows 1) has 23 QMDs, 2 of them with a zero grid, and
     // no device waits. Template 0 (`window`, rows 1) has 1,948 QMDs, 15 with
-    // a zero grid, and 144 waits whose wait kernels are left out until the
-    // Expert walks run in the same Step.
+    // a zero grid, and 144 waits whose wait kernels the round's CPU walks
+    // release.
     {
         let operands = [&host, &device, &io];
         let program = model
@@ -763,7 +763,7 @@ fn actual() {
                 &operands,
             )
             .unwrap();
-        assert_eq!(program.recording().kernels, 1789);
+        assert_eq!(program.recording().kernels, 1933);
     }
     for sharing in [false, true] {
         rows.choice = u32::from(sharing);

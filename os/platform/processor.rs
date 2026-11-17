@@ -606,6 +606,29 @@ unsafe fn ap_idle(slot: u32) {
     }
 }
 
+/// Wake one AP from its idle `hlt` with the role's wake vector, so it polls
+/// the ring just published for it (`engine::cpu::dispatch`).
+/// # Safety
+/// The boot/owner core, after the APs are up. `core` is an online AP slot.
+pub unsafe fn wake(core: u32) -> crate::resources::Result<()> {
+    use crate::resources::Error;
+    let slot = core as usize;
+    if slot == 0 || core >= CPUS.load(Ordering::Acquire) {
+        return Err(Error::Invalid);
+    }
+    let hz = envelope::ticks_per_second();
+    let deadline = envelope::tsc().checked_add(hz.max(1)).ok_or(Error::Uncertain)?;
+    while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
+        if envelope::tsc() >= deadline {
+            return Err(Error::Uncertain);
+        }
+        core::hint::spin_loop();
+    }
+    apic_write(LAPIC_ICR_HIGH, ((*core::ptr::addr_of!(APIC_IDS))[slot] as u32) << 24);
+    apic_write(LAPIC_ICR_LOW, 0xf1);
+    Ok(())
+}
+
 /// Stop this core with interrupts off.
 pub fn halt() -> ! {
     loop {

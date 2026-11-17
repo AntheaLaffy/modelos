@@ -125,6 +125,12 @@ pub trait Runtime<'a> {
     fn queue_id(&self) -> u32;
     /// The same original device used for all submission and completion.
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a>;
+    /// The round's devices: the GPU one and, for a model whose rounds carry
+    /// CPU Ops (Flash's per-layer walks), the CPU ring it was given at
+    /// activation. A round's Step posts to both and polls both.
+    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut crate::engine::worker::CpuDevice<'a, 1>>) {
+        (self.device_mut(), None)
+    }
     /// # Safety
     /// Arguments refer to this model's initialized retained operands. No target
     /// changes or retires before all accepted readers drain, including failure.
@@ -225,6 +231,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         self.port.device_mut()
+    }
+    pub(crate) fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut crate::engine::worker::CpuDevice<'a, 1>>) {
+        self.port.devices_mut()
     }
     pub(crate) unsafe fn queue(&mut self, round: Round<'_, 'a>) -> Result<()> {
         self.port.queue(round)

@@ -533,10 +533,11 @@ impl<'a> Gpu<'a> {
         };
         self.count = batch.len();
         self.task = Some(Step::new(self.serial, nodes, batch)?);
-        self.task
-            .as_mut()
-            .unwrap()
-            .post_ready(&mut [native.device_mut()])?;
+        let task = self.task.as_mut().unwrap();
+        match native.devices_mut() {
+            (gpu, Some(cpu)) => task.post_ready(&mut [gpu, cpu])?,
+            (gpu, None) => task.post_ready(&mut [gpu])?,
+        };
         Ok(false)
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
@@ -547,18 +548,37 @@ impl<'a> Gpu<'a> {
         }
         let native = self.native.as_mut().ok_or(Error::State)?;
         let task = self.task.as_mut().ok_or(Error::State)?;
-        task.post_ready(&mut [native.device_mut()])?;
+        // The GPU is device 0 and a CPU ring, when the runtime has one, is
+        // device 1: the indices its round's nodes name.
+        let (gpu, mut cpu) = native.devices_mut();
+        match cpu.as_mut() {
+            Some(cpu) => task.post_ready(&mut [&mut *gpu, &mut **cpu])?,
+            None => task.post_ready(&mut [&mut *gpu])?,
+        };
         if !task.is_drained() {
-            match native.device_mut().poll() {
+            match gpu.poll() {
                 Ok(Some(completion)) => {
                     self.device_busy_ns = completion.busy_ns;
                     task.complete(0, completion)?;
                 }
-                Ok(None) => return Ok(false),
+                Ok(None) => {}
                 Err(_) => {
                     task.quarantine();
                     return Err(Error::Quarantined);
                 }
+            }
+            if let Some(cpu) = cpu.as_mut() {
+                match cpu.poll() {
+                    Ok(Some(completion)) => task.complete(1, completion)?,
+                    Ok(None) => {}
+                    Err(_) => {
+                        task.quarantine();
+                        return Err(Error::Quarantined);
+                    }
+                }
+            }
+            if !task.is_drained() {
+                return Ok(false);
             }
         }
         if !task.is_drained() {
