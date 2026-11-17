@@ -80,8 +80,9 @@ MODES['graph-image'] = dict(
         'ROLE_FLASH_RESIDENCY mapped',
         'ROLE_FLASH_ACCEPTANCE bound'),
     # After the walk, one request to the Flash Instance (the second the
-    # catalogue binds): a three-token prompt and one output token.
-    flash_request=dict(instance=2, prompt=(1, 2, 3), budget=1))
+    # catalogue binds): a three-token prompt and four output tokens, so the
+    # decode rounds after the prompt run too.
+    flash_request=dict(instance=2, prompt=(1, 2, 3), budget=4))
 
 # The same Image and request path with the prompt the packaged Strata worker
 # answered in `core-flash-strata-o1` (eval/strata/reference-c1.json): 128

@@ -312,16 +312,18 @@ impl<'a> FlashSlot<'a> {
         // The window's PLE rows, each token with its two predecessors, for
         // the owner to read into the `ple` port before layer 0's walk returns
         // (Strata `Verifier::stage_batch`: `ngram_rows`, then `gather_batch`).
-        // A predecessor outside the prompt and this window reads as missing.
+        // A predecessor is the prompt's token or one the Request emitted
+        // (recorded when its round was staged); past the sequence the
+        // array holds, it reads as missing.
         if let Some(filler) = self.filler {
             use super::{ple, walk::MAX_ROWS};
             let position = u64::from(work.position);
             let token_at = |q: i64| -> i32 {
-                if q < 0 {
+                if q < 0 || q as usize >= MAX_PROMPT {
                     -1
-                } else if (q as usize) < request.count {
+                } else if (q as usize) < request.count || (q as u64) < position {
                     request.prompt[q as usize] as i32
-                } else if q as u64 >= position && (q as u64) < position + rows {
+                } else if (q as u64) < position + rows {
                     work.token as i32
                 } else {
                     -1
@@ -377,6 +379,18 @@ impl<'a> FlashSlot<'a> {
             note(b"ROLE_FLASH_ROUND prepare_error site=", &[(b"", site), (b" code=", code), (b" rows=", u64::from(rows))]);
         };
         let index = self.template_for(rows).inspect_err(|e| refuse(1, *e as u64))?;
+        // A decode round's token is the one the last round emitted: it joins
+        // the Request's own sequence, where a later round's PLE rows read it
+        // as a predecessor.
+        for work in batch {
+            let slot = self.slot(*work)?;
+            if let Some(request) = self.requests[slot].as_mut() {
+                let at = work.position as usize;
+                if at >= request.count && at < MAX_PROMPT {
+                    request.prompt[at] = work.token;
+                }
+            }
+        }
         self.stage_inputs(batch).inspect_err(|e| refuse(7, *e as u64))?;
         let registry = self.registry.ok_or(Error::State).inspect_err(|e| refuse(2, *e as u64))?;
         let storage = self.storage.take().ok_or(Error::State).inspect_err(|e| refuse(3, *e as u64))?;
