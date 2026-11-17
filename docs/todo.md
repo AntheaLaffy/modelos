@@ -67,7 +67,16 @@ Steps:
   - Quantization: NVFP4 W4A4 for the MLP and `lm_head`, FP8 for attention.
 - Stock baseline guests now mount the models root read-only (`584c81be`). Scene `qwen38-27b-nvfp4-sglang` runs on the 8B floor shapes.
 - **Run 1 failed.** SGLang loaded it (20.14 GB of weights in 28.4 s; 104,034 FP8 KV tokens; the Mamba state cache capped running requests at 3). Then FlashInfer's SM120 FP4 GEMM JIT build was OOM-killed in the 32 GiB guest (code 137), and the guest driver reported the GPU lost while the process exited. The host still sees the GPU at Gen5 x16, and no reboot was needed.
-- **Run 2 is running** with a persistent JIT home and two build jobs (`544fcc6b`).
+- **Runs 2 to 6 failed, each for a reason now fixed in the script:**
+  - graph instantiation ran out of GPU memory with graphs to batch 64;
+  - SGLang's automatic memory fraction leaves no hybrid state cache;
+  - an edit of mine cut the environment lines;
+  - prefill graph capture ran out of GPU memory.
+- **Run 7 passes** (`bench-qwen38-27b-nvfp4-sglang-1794876402208524291`). Settings: stock SGLang 0.5.23, memory fraction 0.85, decode graphs to batch 16, prefill without graphs, 5 closed repeats per shape.
+  - 128/128 B1: first token 90.0 ms, 12.74 ms per token, 74.9 tok/s.
+  - 2048/128 B1: first token 152.3 ms, 72.1 tok/s.
+  - 128/128 B16: 175.0 tok/s, but the median first token is 10.08 s, because SGLang's state cache caps it at 3 running requests.
+  - ModelOS's B16 on this model is therefore an OS-level opening (one owner sizing the state and KV for all 16 rows).
 - Next: capture what SGLang runs, then a native `qwen3_5` model in `models/`, reusing Flash's GDN code where it fits.
 
 ## Weight on Qwen3.8-27B NVFP4 and Flash (23:44 UTC on 11-16, quote 332)
