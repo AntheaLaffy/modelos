@@ -157,7 +157,7 @@ impl<'c> Resources<'c> {
                     .1;
             }
         }
-        let local_thread = layout.local_bytes.max(16);
+        let local_thread = layout.local_bytes.max(16).max(model.local_bytes_per_thread());
         let (_, local_bytes) =
             LocalStorage::requirements(local_thread, 512).map_err(|_| (Error::Invalid, None))?;
         let state=if let Some(held)=reserved.as_ref(){
