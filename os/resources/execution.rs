@@ -114,9 +114,11 @@ impl Release {
         if self.is_none() {
             return Ok(());
         }
+        // The address is the word's CPU alias: canonical, which in the guest
+        // is the kernel's direct map in the upper half (0xffff_8880_...).
         if self.address == 0
             || self.address & 3 != 0
-            || self.address >= 1 << 57
+            || !matches!(self.address >> 47, 0 | 0x1_ffff)
             || self.value == 0
             || self.value >= 1 << 31
         {
@@ -167,9 +169,11 @@ impl Producer {
         if self.is_none() {
             return Ok(());
         }
+        // The address is the word's CPU alias: canonical, which in the guest
+        // is the kernel's direct map in the upper half (0xffff_8880_...).
         if self.address == 0
             || self.address & 3 != 0
-            || self.address >= 1 << 57
+            || !matches!(self.address >> 47, 0 | 0x1_ffff)
             || self.value == 0
             || self.value >= 1 << 31
         {
@@ -262,4 +266,26 @@ pub struct Completion {
 pub trait Device {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted>;
     fn poll(&mut self) -> Result<Option<Completion>>;
+}
+
+#[cfg(test)]
+mod flag_address_tests {
+    use super::*;
+    #[test]
+    fn flags_accept_canonical_cpu_aliases_in_either_half() {
+        // A host test's words are low-half addresses; the guest's are the
+        // kernel direct map in the upper half. Both are canonical.
+        for (address, ok) in [
+            (0x1000u64, true),
+            (0xffff_8880_0010_0000, true),
+            (0x0000_8000_0000_0000, false),
+            (0xff00_0000_0000_0000, false),
+            (0x1002, false),
+        ] {
+            let producer = Producer { address, value: 1 };
+            let release = Release { address, value: 1 };
+            assert_eq!(producer.validate().is_ok(), ok, "{address:#x}");
+            assert_eq!(release.validate().is_ok(), ok, "{address:#x}");
+        }
+    }
 }
