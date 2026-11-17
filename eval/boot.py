@@ -105,6 +105,15 @@ MODES['graph-image-strata'] = dict(
     flash_request=dict(instance=2, prompt=tuple(_strata_reference()[0]), budget=1,
                        reference=tuple(_strata_reference()[1][:1]), timeout=600))
 
+# The same prompt, then 64 decode tokens: the draft head's windows run, and
+# their tokens are what a one-token-a-round decode emits (a run's receipt sets
+# them beside such a run's).
+MODES['graph-image-decode'] = dict(
+    MODES['graph-image'],
+    boundary='Actual graph Image and one Flash request with the Strata reference prompt and 64 decode tokens; '
+             'no performance claim',
+    flash_request=dict(instance=2, prompt=tuple(_strata_reference()[0]), budget=64, timeout=900))
+
 # A mode's own failure markers: reaching one ends its wait at once rather than
 # at the deadline, so the failing phase is what the receipt records.
 FAILURES = {
@@ -126,6 +135,7 @@ FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
     'ROLE_FLASH_CODE_ERROR')
 FAILURES['native-placement'] = FAILURES['native-request']
 FAILURES['graph-image-strata'] = FAILURES['graph-image']
+FAILURES['graph-image-decode'] = FAILURES['graph-image']
 
 def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None):
     if observe_owner and mode not in ('native-request','native-placement'):

@@ -757,6 +757,8 @@ fn actual() {
                 &work,
                 &operands,
                 &[],
+                None,
+                None,
             )
             .unwrap();
         assert_eq!(program.recording().kernels, 21);
@@ -772,6 +774,8 @@ fn actual() {
                 &work,
                 &operands,
                 &[],
+                None,
+                None,
             )
             .unwrap();
         assert_eq!(program.recording().kernels, 1933);

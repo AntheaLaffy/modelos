@@ -460,6 +460,14 @@ impl<'image> Model<'image> {
     /// reaches the wait's value; the round's CPU walk for that step raises it
     /// (`flash::walk`). `copies` (source, destination, bytes) run first, each
     /// finished before the next command, as the round's own data moves.
+    ///
+    /// `rendezvous` (launch, forward, verdict) stops the template before its
+    /// `launch`th launch (1-based; one past the last stops after it): the
+    /// launches so far publish `forward`, and the rest wait for `verdict`,
+    /// which the owner raises once it has read the window's picks and
+    /// written what the rest reads (the commit port, the draft head's ports).
+    /// `then` is a draft-head template that runs after the window, in the
+    /// same Program.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_template<'a>(
         &'a self,
@@ -470,6 +478,8 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
         copies: &[(u64, u64, u64)],
+        rendezvous: Option<(u32, &gpu::program::CoherentFlag<'_>, &gpu::program::CoherentFlag<'_>)>,
+        then: Option<u32>,
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
@@ -488,6 +498,15 @@ impl<'image> Model<'image> {
             for &(source, destination, bytes) in copies {
                 sequence.copy(source, destination, u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?)?;
             }
+            let meet = |sequence: &mut gpu::program::Sequence<'_>| -> gpu::Result<()> {
+                if let Some((_, forward, verdict)) = rendezvous {
+                    sequence.publish(forward)?;
+                    sequence.wait_external(verdict)?;
+                }
+                Ok(())
+            };
+            let split = rendezvous.map(|(launch, _, _)| launch);
+            let mut local = 0u32;
             for rank in 0..count {
                 for q in 0..count {
                     if template.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {
@@ -497,8 +516,35 @@ impl<'image> Model<'image> {
                     if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
                         continue;
                     }
+                    local += 1;
+                    if split == Some(local) {
+                        meet(sequence)?;
+                    }
                     ordinal += 1;
-                    sequence.captured(&words, Some((cell_va, ordinal)))?;
+                    // The launch before the rendezvous publishes `forward`
+                    // through its second release, so it reports no ordinal.
+                    let progress = if split == Some(local + 1) { None } else { Some((cell_va, ordinal)) };
+                    sequence.captured(&words, progress)?;
+                }
+            }
+            if split == Some(local + 1) {
+                meet(sequence)?;
+            }
+            if let Some(draft) = then {
+                let head = self.image().graphs.get(draft).map_err(|_| gpu::Error::Invalid)?;
+                let n = head.qmds();
+                for rank in 0..n {
+                    for q in 0..n {
+                        if head.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {
+                            continue;
+                        }
+                        let words = head.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
+                        if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
+                            continue;
+                        }
+                        ordinal += 1;
+                        sequence.captured(&words, Some((cell_va, ordinal)))?;
+                    }
                 }
             }
             Ok(())

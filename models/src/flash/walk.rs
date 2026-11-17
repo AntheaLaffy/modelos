@@ -37,6 +37,9 @@ use core::{
 
 /// The walk's kernel id in its own CPU ring.
 pub const WALK: u64 = 0x464c_5357;
+/// A round whose token a window already accepted: its Step's one Op, which
+/// runs nothing (`FlashSlot::prepare_template`).
+pub const HELD: u64 = 0x464c_4844;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
 pub const MAX_MISSES: usize = 80;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
@@ -558,6 +561,9 @@ impl Walk {
         unsafe { &*self.fills }.progress.store(step << 16 | phase << 8 | (slot as u32 & 0xff), Ordering::Relaxed);
     }
     fn walk(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        if kernel == HELD {
+            return Ok(());
+        }
         if kernel != WALK {
             return Err(Error::Invalid);
         }
