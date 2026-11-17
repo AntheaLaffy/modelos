@@ -47,12 +47,16 @@ def parameter_layout(sections,name):
         at+=4+size
     return sorted(result)
 
-def rows(path,pattern):
+def rows(path,pattern,*,events=None,counts=None):
     result=[]
     for p in sorted(path.glob(pattern)):
-        for line in p.read_text().splitlines():
-            if line:
-                row=json.loads(line);row.setdefault('pid',int(p.stem.rsplit('-',1)[-1]));result.append(row)
+        with p.open() as stream:
+            for line in stream:
+                if not line.strip():continue
+                row=json.loads(line)
+                if counts is not None:counts[row.get('event')]+=1
+                if events is not None and row.get('event') not in events:continue
+                row.setdefault('pid',int(p.stem.rsplit('-',1)[-1]));result.append(row)
     return result
 
 def main():
@@ -72,7 +76,8 @@ def main():
                 names.setdefault(name[6:],[]).append(path.name)
                 payloads[path.name,name[6:]]=entry_payload(sections,name[6:])
                 layouts[path.name,name[6:]]=parameter_layout(sections,name[6:])
-    cupti=rows(a.run,'cupti-*.jsonl')
+    cupti_counts=Counter()
+    cupti=rows(a.run,'cupti-*.jsonl',events={'module','gap','launch','graph','graph_launch'},counts=cupti_counts)
     triton=rows(a.run,'triton-*.jsonl')
     graph_events=rows(a.run,'graphs-*.jsonl')
     snapshots={};selected_graphs=[];graph_kernels=[]
@@ -126,7 +131,7 @@ def main():
         launches.append(row)
     output=a.output or Path(__file__).resolve().parents[3]/'docs/kernels/inventory.json'
     output.parent.mkdir(parents=True,exist_ok=True)
-    summary={'run':str(a.run),'cupti_events':len(cupti),'triton_launch_classes':len(triton),
+    summary={'run':str(a.run),'cupti_events':sum(cupti_counts.values()),'triton_launch_classes':len(triton),
              'cuda_launch_classes':len(launches),'module_count':len(modules),
              'module_bytes':sum(x['bytes'] for x in modules.values()),
              'module_dump_gaps':[x for x in cupti if x['event']=='module' and not x['saved']],

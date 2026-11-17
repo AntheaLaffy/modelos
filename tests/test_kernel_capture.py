@@ -99,6 +99,20 @@ class KernelCapture(unittest.TestCase):
             self.assertEqual(records[0]['block'], [128, 1, 1])
             self.assertEqual((Path(records[0]['artifact']) / 'production_entry.cubin').read_bytes(), b'original cubin')
 
+    def test_inventory_stream_keeps_launch_evidence_and_counts_all_events(self):
+        from collections import Counter
+        from kernels.capture.recording.inventory import rows
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            events = [dict(event='activity', bytes=4096), dict(event='launch', name='original'),
+                      dict(event='activity', bytes=8192), dict(event='module', saved=True)]
+            (root/'cupti-11.jsonl').write_text('\n'.join(json.dumps(row) for row in events)+'\n')
+            counts = Counter()
+            selected = rows(root, 'cupti-*.jsonl', events={'launch','module'}, counts=counts)
+            self.assertEqual(sum(counts.values()), 4)
+            self.assertEqual([row['event'] for row in selected], ['launch','module'])
+            self.assertEqual([row['pid'] for row in selected], [11,11])
+
     def test_inventory_can_stay_with_its_capture(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -47,3 +47,15 @@ Failures are named in `tensor-error-*.json` while the stock engine continues.
 The scene mounts the guest's existing dedicated job export with `cache=none`
 so host phase publications are visible to the observers. This does not change
 the baseline launcher or its timing scene.
+
+`layout.py` compiles a host-only member-layout observer for the original
+SM120 NVFP4 CUTLASS Params type. It includes the installed original headers;
+it defines no device function and calls no CUDA initialization or launch API.
+The replaceable executable lives under the sole build; `--receipt` names a
+new raw evidence directory so later compilations preserve earlier logs and
+results. Dry-run its input plan before starting the detached host build.
+
+The inventory reads raw CUPTI JSONL incrementally, counting every event while
+retaining only the module/launch/graph records its report consumes. Activity
+and API timeline rows remain in the original raw files. Their volume does
+not require a second in-memory copy during module/ABI resolution.
