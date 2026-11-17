@@ -75,19 +75,19 @@ Steps:
     4. Code and Resources pass those mappings as the model's operands.
   - Steps 1 to 4 are in (`fe243482`), with the os lib (407), models lib (17), flash_program, flash_binding, qwen_native_program (16) and qwen_module_activation tests passing. `graph-native-route-r8` checks them on the GPU.
   - `graph-native-route-r8` passes (01:38 UTC): `ROLE_FLASH_RESIDENCY mapped parts=0x18c`, so all 396 banks are mapped at their alias VAs (about 116 ms), and the Flash Instance is bound and retained.
-- **M4b, checked at 01:45 UTC on the shipped Image:**
+- **M4b, checked at 01:41 UTC on the shipped Image:**
   - The Image's graph part holds 10 captured templates in 4 kinds: kind 0 (rows 1, 6, 8; 1,948 to 2,093 QMDs), kind 1 (rows 8; 2,393 QMDs), kind 2 (rows 1, 6, 8; 23 to 37 QMDs) and kind 3 (rows 1, 4, 6; 280 to 292 QMDs, 5 pushbuffers). These are the window, prefill, commit and draft Programs the M4 line names.
   - Each template carries its QMDs (a 256-aligned, increasing 384-byte record address `source` plus 96 words), its pushbuffers, counters, fences, waits and ranks (`os/image/graphs.rs`).
   - No code compiles a template into a Program yet: `graphs` is read only for `execution_layout`'s counts. `FlashSlot::prepare` emits stage keys from `prompt_step`, which no device has a Program for.
   - Live roles (shipped Image): `tok` 0x7ef18bc44800, `x` 0x7ef18bc59600, `out` 0x7ef18bc59200, `plan` 0x7ef18bd36400; plan staging 0x7ef6de166100, cap 80 rows, staging_cap 16.
-  - **Addressing, decoded at 01:55 UTC from the commit template (kind 2, rows 1):**
+  - **Addressing, decoded at 01:42 UTC from the commit template (kind 2, rows 1):**
     - QMD program addresses fall inside program banks at their alias VAs (QMD 1 to 4: bank 14 + 0x104400; QMD 5: bank 11 + 0xc1e00). So a replayed template needs each module's bytes in place at its program bank's alias VA, not Code's relocated upload.
     - Constant bank 0 addresses fall inside control bank 0 (+0x153040 onward, 0x800 apart). Control banks are already mapped at their alias VAs (r8).
     - QMD 0 has no program address.
     - The pushbuffer's tail (0x206a0ffb0) and counter 0 (0x206a3eedc, 4 bytes, fence value 6) are in the capturing process's own memory, outside every bank. The replay supplies or patches them.
     - The captured driver windows are local 0x7eff41000000 and shared 0x7f0000000000. Resources leases its windows elsewhere (0x4_0000_0000 and 0x5_0000_0000 for Flash in r8).
   - So the template compiler needs, in order:
-    1. program banks at 2 MiB-aligned bases (today `index * 2 MiB + 512`, which no page mapping can place), mapped in place at their alias VAs;
+    1. program banks at 2 MiB-aligned bases (until `bf1b15fc` at `index * 2 MiB + 512`, which no page mapping can place), mapped in place at their alias VAs. In since `bf1b15fc`; `graph-native-route-r9` checks it on the GPU;
     2. the captured windows reserved at their own VAs for a graph Image;
     3. the QMDs placed so the pushbuffers' references hold, or the pushbuffers rebuilt from the QMD list through `Sequence`;
     4. the counters and the tail given owned, mapped storage;
