@@ -417,10 +417,22 @@ All 32 serving calls (2,816 parameter bytes) match arguments and launches.
 The 8,972-byte source bank joins every Q/K weight, cache and axis-map pointer
 to the static tensor export and checks each original ELF ABI.
 
-Three CPU cases pass in 0.06 s after 0.56 s compilation, including sixteen
+Three CPU cases pass in 0.06 s after 0.67 s compilation, including sixteen
 rows with strided packed projections and all ten short-view refusals, and a
 strided head gate with in-place output. A forward bounds addition preserves
 the original Q/K entry's signed-32-bit row-stride arithmetic; the repeated
 three-case result remains 0.06 s and is counted once. The freestanding check
 passes in 0.95 s. These are native packet/source-contract observations,
 without native GPU math, Image activation or inference qualification.
+
+
+The next host preparation selects 36 witnessed entries in 33 original
+containers (112,798,736 bytes), covering 1,018 graph observations across the
+serving and both sixteen-row extraction jobs. Its plan contains source paths,
+entry names and declared parameter coordinates, without captured argument
+values or VAs. The new host decoder uses the existing `Cubin::kernel`,
+`entry::requirements` and `entry::template` paths, including the existing
+CUDA constant-bank environment fields. It reports every named native refusal
+and ABI difference in one run. The scoped example compiles in 2.58 s;
+actual original-module preparation is pending. This does not resolve/link
+module imports or exercise mappings, GPU work or model activation.

@@ -36,6 +36,10 @@ path = "../tests/flash_image.rs"
 name = "native-image-decoder"
 path = "../tests/native_decode.rs"
 
+[[example]]
+name = "qwen35-module-inputs"
+path = "../tests/qwen35_modules.rs"
+
 [[test]]
 name = "flash_binding"
 path = "../tests/flash_binding.rs"
