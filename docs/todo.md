@@ -144,8 +144,20 @@ Steps:
     - The eight Live `plan` arrays have exactly these sizes: counts, start, dst, tok, ptr, ptr2, start2 and staging.
     - Strata's zero-doorbell window (`all_resident_`) applies only when every Expert of every layer is in VRAM. Flash's Experts are about 48 x 512 x 2.66 MB = 65 GB, more than the 5090's 32 GB, so on this GPU the window is the per-layer one the Image captured. Design B's "the device decides hits" is Strata's `device_plan_` (E-6) for layers whose routed Experts are all resident.
     - Missed Experts' blobs live on the weight source disk (`Model::expert_parts`, logical ranges on device 11), which is larger than the guest's RAM. So the CPU walk needs them streamed from NVMe under a RAM limit, as item C says.
+  - **The per-layer walks run, 03:38 UTC (`graph-native-route-r28`).** The window round is now one Step: the GPU Program (all 2,074 launches, the 144 original wait kernels included) and 48 CPU walk Ops on an AP, meeting at `seq`, `flag`, `flagA` and `flagB`. The request completes. Commits:
+    - `e84784f2` CPU ring per Flash slot, `Runtime::devices_mut`, AP wake, and `flash::walk`.
+    - `7027d0b0` CPU Op flags accept the guest's upper-half direct map.
+    - `dae7e7d5` every Expert planned as a miss for now.
+    - The token is still 0, because the Experts compute nothing yet.
+  - **Found at 03:35 UTC (r27, then checked on the Image):** the residency table names 12,317 resident Experts (about 370 per layer, slots 0 to 12,316) in a VRAM cache at `plan.cache_base` 0x7ef7d6000000, 0x28a000 bytes per slot, 30.5 GiB in all. No bank carries it: Strata allocates and fills it from the weight source disk at load, sized for the capturing 5090 alone. Planning a resident group sent launch 33 to that unmapped cache.
+  - So the next piece is design item C on this GPU:
+    1. A VRAM Expert cache that fits what Flash has left, mapped at `cache_base`.
+    2. The residency table rewritten to it (slots past the capacity become misses).
+    3. The cache filled from the weight source disk at activation (`Model::expert_parts`).
+    4. Then the walk's resident groups.
+    5. Then the CPU share of misses (blobs streamed from NVMe under a RAM limit), the PLE gather, and the Strata comparison.
   - The port, in order:
-    1. CPU device wiring (as above).
+    1. CPU device wiring (done, above).
     2. A plan writer with no PCIe share: resident Experts in groups, every miss on the CPU.
     3. A RAM cache of Expert blobs filled from the weight source disk by `Move` Ops. A walk that misses waits on the fill, which needs the owner to post disk Ops inside the round's Step.
     4. The CPU compute through `cpu_layer` (already bit-exact against Strata on one layer: `tests/flash_cpu_layer.rs`) into `ymiss`.
