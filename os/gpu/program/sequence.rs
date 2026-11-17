@@ -666,7 +666,10 @@ mod encoding_tests {
             shared_bytes:p.shared_section_bytes,local_bytes:0,grid:op.grid,block:op.block,constants:p.constants,
             release_address:0x206a3eedc,release_value:6};
         cfg.copy_from_slice(&launch::qmd_with_local(&config,&op.local).unwrap());
-        cfg[12]=0x1234;cfg[10]|=1<<16|1<<24;
+        cfg[12]=0x1234;cfg[10]|=1<<16|1<<21|1<<24|1<<30;
+        // A join's dependence counter, its hardware copy and the PCAS
+        // requirement, as the Flash capture leaves them.
+        cfg[4]|=2|1<<30;cfg[6]=2;cfg[0]=1<<31;
         let mut stage=Stage([0;8192]);let mut push=[0u32;128];let base=0x500000000;
         let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
         sequence.captured(&cfg).unwrap();
@@ -681,7 +684,11 @@ mod encoding_tests {
         assert_eq!(first[12],((base+512)>>8) as u32);assert_eq!(second[12],0);
         assert_eq!(second[9],11);assert_eq!(second[17],91);
         assert_eq!(u64::from(second[15])|(u64::from(second[16]&0x1ffffff)<<32),op.release_address);
-        assert_eq!(second[10]&(1<<24),0);
+        assert_eq!(second[10],0);
+        // Scheduling words are the OS encoder's: no dependence counter, no
+        // PCAS requirement, group 63, type 2.
+        let ours=launch::qmd_with_local(&config,&op.local).unwrap();
+        for i in 0..9 {assert_eq!(second[i],ours[i]);assert_eq!(first[i],ours[i]);}
         // A QMD that is not version 5 is refused and ends the recording.
         let mut bad=cfg;bad[14]&=!(15<<20);
         let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();

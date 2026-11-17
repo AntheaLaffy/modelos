@@ -184,10 +184,14 @@ pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result
 }
 /// A captured QMD (an Image's own) as one launch of this Program. Its program,
 /// constant banks, geometry and resources stay as captured: they address code
-/// and constants at the alias VAs the Image declares. Its dependency and
-/// release fields become this Program's: no dependent QMD yet, release0 one
-/// word with a SYS membar to `release_address`, no release1 (`q[9] == 11`, as
-/// `qmd_with_local` writes it).
+/// and constants at the alias VAs the Image declares. Its scheduling words
+/// become what `qmd_with_local` writes (clcec0qmd.h QMDV05_00): words 0 to 8
+/// hold the capture's dependence counter (2 on a join), its hardware copies,
+/// REQUIRE_SCHEDULING_PCAS and queue/resume state, any of which keeps a QMD
+/// this Program's chain schedules from ever starting; only QMD_GROUP_ID 63
+/// and QMD_TYPE 2 stay. Word 10 (dependents, self copy) is the chain's. Its
+/// release becomes this Program's: release0 one word with a SYS membar to
+/// `release_address`, no release1 (`q[9] == 11`).
 pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32) -> Result<[u32; 96]> {
     if (q[14] >> 20) & 15 != 5
         || release_address == 0
@@ -197,9 +201,12 @@ pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32) -> Resu
         return Err(Error::Invalid);
     }
     let mut w = *q;
+    w[..9].fill(0);
+    w[10] = 0;
     for (hi, lo, value) in [
+        (149, 144, 63),
+        (153, 151, 2),
         (415, 384, 0),
-        (340, 336, 0),
         (625, 624, 1),
         (511, 480, release_address as u32 as u64),
         (536, 512, release_address >> 32),
@@ -208,7 +215,6 @@ pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32) -> Resu
         set(&mut w, hi, lo, value)?;
     }
     w[9] = 11;
-    w[10] &= !(1 << 24);
     Ok(w)
 }
 /// Link two adjacent compute Ops at the producer's hardware completion.
