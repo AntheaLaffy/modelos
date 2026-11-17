@@ -241,6 +241,8 @@ def flash_placement(vm, deadline, spec, before):
         after = flash_request(vm, deadline, spec)
         record['after_output_ids'] = after.get('output_ids')
         record['after_status'] = after.get('status')
+        record['after_elapsed_seconds'] = after.get('elapsed_seconds')
+        record['after_frame_seconds'] = after.get('frame_seconds')
         record['same_tokens'] = after.get('output_ids') is not None and after.get('output_ids') == before.get('output_ids')
     except Exception as error:
         record['error'] = repr(error)
@@ -262,6 +264,10 @@ def flash_request(vm, deadline, spec):
     remaining = max(1.0, min(float(spec.get('timeout', 120.0)), deadline-time.monotonic()))
     connection = http.client.HTTPConnection(vm.host, 8000, timeout=remaining)
     try:
+        # Host wall-clock seconds from the POST: each stream chunk that
+        # carries a data frame, and the end. Raw data, not a measurement
+        # setting.
+        started = time.monotonic()
         connection.request('POST', '/generate/%d' % spec['instance'], body=json.dumps(payload).encode(),
                            headers={'Content-Type': 'application/json', 'Connection': 'close'})
         record['submitted'] = True
@@ -270,14 +276,19 @@ def flash_request(vm, deadline, spec):
         # The stream ends when the server closes it; keep whatever arrived
         # before that or the deadline.
         received = bytearray()
+        frames = []
         try:
             while len(received) < 65536:
                 chunk = response.read1(4096)
                 if not chunk:
                     break
+                if b'data: {' in chunk:
+                    frames.append(round(time.monotonic() - started, 4))
                 received += chunk
         except Exception as error:
             record['read_error'] = repr(error)
+        record['frame_seconds'] = frames
+        record['elapsed_seconds'] = round(time.monotonic() - started, 4)
         record['body'] = received.decode('latin-1')
         # The stream's last data frame names every output token so far.
         for line in record['body'].splitlines():
