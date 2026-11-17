@@ -881,13 +881,20 @@ impl Owner {
                 // at their alias VAs, so each is mapped there in place.
                 let programs = directory.program_aliases() as usize;
                 let program_arena = body.arena(0);
-                let mut count = programs;
+                // The model's in-place cache, last, at the VA its code reads.
+                let cache = body.cache_extent().zip(body.model().cache());
+                let mut count = programs + usize::from(cache.is_some());
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
                         count += tensors.bank(b).map_or(0, |bank| bank.aliases as usize);
                     }
                 }
                 self.flash_residency = Some(crate::image::activation::residency::Residency::new(count, |index| {
+                    if let Some(((object, bytes), declared)) = cache {
+                        if index + 1 == count {
+                            return Ok(crate::image::activation::residency::Part { object, offset: 0, bytes, va: declared.va });
+                        }
+                    }
                     if index < programs {
                         let alias = directory.alias(index as u32).map_err(|_| crate::Error::Invalid)?;
                         let (object, _) = program_arena?;

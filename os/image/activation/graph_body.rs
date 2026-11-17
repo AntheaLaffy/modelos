@@ -57,6 +57,9 @@ struct Read {
     zero: bool,
     /// Read through the weight source disk rather than the metadata disk.
     weight: bool,
+    /// A cache part lands in the bounce arena first (its sector transfer
+    /// writes bytes around it) and is copied to (arena, offset) when drained.
+    place: Option<(usize, u64)>,
 }
 
 /// A bank after its exact disk Step, as a slice of its arena.
@@ -77,7 +80,10 @@ pub struct GraphBody {
     disk_object: ObjectId,
     /// The initializer part, which bounds a payload read.
     part: FileRange,
-    arenas: [Arena; 3],
+    arenas: [Arena; 5],
+    /// The model's cache slots this body fills, and their blob size.
+    cache_slots: u32,
+    cache_blob: u64,
     /// The weight source device, brought up only when the plan names one.
     weight_disk: Option<WeightDisk>,
     reads: *mut Read,
@@ -139,6 +145,15 @@ const ZERO_CHUNK: u64 = 4 << 20;
 const PROGRAM: usize = 0;
 const TENSOR: usize = 1;
 const CONTROL: usize = 2;
+/// The model's in-place RAM cache (Flash's resident Experts).
+const CACHE: usize = 3;
+/// One cache part's sector transfer, before it is copied into its slot.
+const BOUNCE: usize = 4;
+/// Where a part's payload lands in the bounce arena: one sector in, so its
+/// leading bytes have room.
+const BOUNCE_FRONT: u64 = 512;
+/// RAM the cache leaves free for the activation's later stages.
+const CACHE_RESERVE: u64 = 4 << 30;
 
 impl GraphBody {
     /// Plan and start every load the Image's directory names.
@@ -161,7 +176,11 @@ impl GraphBody {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
+            cache_slots: 0,
+            cache_blob: 0,
             weight_disk: None,
             reads: ptr::null_mut(),
             count: 0,
@@ -268,6 +287,36 @@ impl GraphBody {
                 .map_err(|_| { self.site = 7; Error::Invalid })?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
         }
+        // The model's in-place RAM cache: as many of the slots it names as the
+        // RAM left after the class arenas holds, beside a reserve.
+        let mut cache_parts = 0usize;
+        if let Some(cache) = self.model.cache() {
+            const LARGE: u64 = 2 << 20;
+            let planned_ram: u64 = self.arenas.iter().map(|a| (a.bytes + LARGE - 1) & !(LARGE - 1)).sum();
+            let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+            let budget = free.saturating_sub(planned_ram).saturating_sub(CACHE_RESERVE);
+            let slots = (budget / cache.blob.max(1)).min(u64::from(cache.slots)) as u32;
+            if slots > 0 {
+                let mut most = 0u64;
+                for slot in 0..slots {
+                    let mut parts = [crate::model::CachePart::default(); 3];
+                    let n = self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+                    for part in &parts[..n] {
+                        if part.bytes == 0 || part.destination + part.bytes > cache.blob {
+                            self.site = 41;
+                            return Err(Error::Invalid);
+                        }
+                        most = most.max(part.bytes);
+                    }
+                    cache_parts += n;
+                }
+                self.cache_slots = slots;
+                self.cache_blob = cache.blob;
+                self.arenas[CACHE].bytes = u64::from(slots) * cache.blob;
+                self.arenas[BOUNCE].bytes = BOUNCE_FRONT + most + 1024;
+                self.weight = self.weight.checked_add(cache_parts as u32).ok_or(Error::Capacity)?;
+            }
+        }
         if self.weight != 0 {
             let device = match self.segment {
                 ModelSource::Graph { source_device, .. } => source_device,
@@ -298,7 +347,10 @@ impl GraphBody {
         }
         // One `Read` per load: every one is either posted to a device or
         // written here.
-        self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
+        self.count = usize::try_from(planned)
+            .ok()
+            .and_then(|n| n.checked_add(cache_parts))
+            .ok_or(Error::Capacity)?;
         if self.count == 0 {
             self.site = 8;
             return Err(Error::Invalid);
@@ -355,6 +407,7 @@ impl GraphBody {
                 step: 0,
                 zero,
                 weight,
+                place: None,
             });
             let read = &mut *self.reads.add(count);
             if zero {
@@ -396,6 +449,47 @@ impl GraphBody {
             read.transfer = planned.transfer;
             count += 1;
         }
+        // Each cache part: a weight source read into the bounce arena, then
+        // copied to its slot when its Step drains.
+        for slot in 0..self.cache_slots {
+            let mut parts = [crate::model::CachePart::default(); 3];
+            let n = self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+            for part in &parts[..n] {
+                let source = FileRange { offset: part.logical, bytes: part.bytes };
+                self.reads.add(count).write(Read {
+                    bank: GraphBank::Tensor(u32::MAX),
+                    bytes: part.bytes,
+                    arena: BOUNCE,
+                    destination: BOUNCE_FRONT,
+                    source,
+                    plan: MaybeUninit::uninit(),
+                    leading: 0,
+                    logical: 0,
+                    transfer: 0,
+                    step: 0,
+                    zero: false,
+                    weight: true,
+                    place: Some((CACHE, u64::from(slot) * self.cache_blob + part.destination)),
+                });
+                let read = &mut *self.reads.add(count);
+                let capacity = self.weight_disk.as_ref().ok_or(Error::State)?.capacity;
+                let planned = Plan::of(source, capacity).map_err(|e| {
+                    self.site = 42;
+                    self.span = source.offset;
+                    self.extent_bytes = capacity;
+                    e.code()
+                })?;
+                read.leading = planned.leading;
+                read.logical = planned.logical;
+                read.transfer = planned.transfer;
+                if BOUNCE_FRONT - read.leading as u64 + read.transfer > self.arenas[BOUNCE].bytes {
+                    self.site = 43;
+                    return Err(Error::Capacity);
+                }
+                count += 1;
+            }
+        }
+        self.model.cache_filled(self.cache_slots);
         self.count = count;
         // Zero fills are BOUNDED work in `poll`, not a loop here: the plan
         // asks for 2.0 GB of zeros, and filling them in one pass holds the
@@ -696,9 +790,21 @@ impl GraphBody {
             self.diagnostic = e as u64;
             Error::Stale
         })?;
+        // A cache part goes from the bounce arena to its slot.
+        let read = &*self.reads.add(self.current);
+        if let Some((arena, at)) = read.place {
+            let from = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?.pointer();
+            let to = self.arenas[arena].buffer.as_ref().ok_or(Error::State)?.pointer();
+            core::ptr::copy_nonoverlapping(from.add(read.destination as usize), to.add(at as usize), read.bytes as usize);
+        }
         self.step = None;
         self.current += 1;
         Ok(false)
+    }
+    /// The filled cache: its Object and the bytes its filled slots span.
+    pub fn cache_extent(&self) -> Option<(ObjectId, u64)> {
+        let buffer = self.arenas[CACHE].buffer.as_ref()?;
+        (self.cache_slots != 0).then(|| (buffer.object(), u64::from(self.cache_slots) * self.cache_blob))
     }
 
     /// The live plan's address, for the Step that borrows it.
