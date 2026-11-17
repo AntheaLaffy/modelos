@@ -165,6 +165,14 @@ pub trait Model<'a> {
         let _ = out;
         Ok(0)
     }
+    /// The driver windows this Image's code was captured with, if any. A
+    /// graph Image's constant banks hold the windows its kernels form
+    /// generic local and shared addresses from (constant bank 0 at 0x2f8 and
+    /// 0x2f0), so the context must set the same ones. `None`: any windows the
+    /// activation leases, which it writes into the constants it builds.
+    fn driver_windows(&self) -> Option<crate::gpu::entry::DriverWindows> {
+        None
+    }
     /// Transfer the same compiler/Channel into the OS runtime interface.
     /// # Safety
     /// Original code, state and command aliases are initialized/fenced and kept

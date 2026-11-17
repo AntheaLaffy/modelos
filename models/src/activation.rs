@@ -285,6 +285,17 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
         self.model.facts()
     }
+    /// The windows the graph was captured with: every captured constant bank
+    /// 0 holds them (0x2f0 shared, 0x2f8 local; checked on the shipped Image,
+    /// local 0x7eff41000000, shared 0x7f0000000000), and its kernels form
+    /// generic addresses from them.
+    fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
+        let context = self.model.image().graphs.context().ok()?;
+        Some(modelos_core::gpu::entry::DriverWindows {
+            local: context.local_window,
+            shared: context.shared_window,
+        })
+    }
     /// Every kernel this Image names must be exactly one admitted entry.
     ///
     /// The graph Image names kernels by their original mangled entry symbol,

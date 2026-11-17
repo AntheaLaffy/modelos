@@ -315,11 +315,35 @@ impl<'c> Resources<'c> {
         // NativeContext v2 contains no driver windows. Lease new disjoint 4GiB
         // apertures in the actual private VA broker; original context methods in
         // the first model Program bind them. They consume no physical data backing.
-        for w in &mut self.windows {
-            *w = Some(space.reserve(1 << 32, 1 << 32).map_err(|e| {
-                self.mmu_error = Some(e);
-                Error::Capacity
-            })?);
+        // A model whose code was captured with its own windows keeps them: the
+        // same apertures are reserved where its constants name them, the local
+        // one up to the shared one when they are closer than 4 GiB.
+        match self.model.driver_windows() {
+            None => {
+                for w in &mut self.windows {
+                    *w = Some(space.reserve(1 << 32, 1 << 32).map_err(|e| {
+                        self.mmu_error = Some(e);
+                        Error::Capacity
+                    })?);
+                }
+            }
+            Some(windows) => {
+                let local_end = windows
+                    .local
+                    .checked_add(1 << 32)
+                    .ok_or(Error::Invalid)?
+                    .min(if windows.shared > windows.local { windows.shared } else { u64::MAX });
+                let ranges = [
+                    (windows.local, local_end - windows.local),
+                    (windows.shared, 1u64 << 32),
+                ];
+                for (w, (address, bytes)) in self.windows.iter_mut().zip(ranges) {
+                    *w = Some(space.reserve_at(crate::memory::Range { address, bytes }, 4096).map_err(|e| {
+                        self.mmu_error = Some(e);
+                        Error::Capacity
+                    })?);
+                }
+            }
         }
         self.templates = Some(
             RamBuffer::allocate(4, page(self.templates_bytes as u64)?, 4096)

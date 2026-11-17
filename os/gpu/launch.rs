@@ -282,15 +282,18 @@ pub fn pushbuffer(qmd_address: u64) -> Result<[u32; 8]> {
 }
 
 /// Initialize generic address-space windows on a fresh compute context before
-/// the same root launch. Each window occupies a distinct owner-reserved 4-GiB
-/// VA interval; neither may alias globally mapped objects. These are virtual
+/// the same root launch. Each window occupies a distinct owner-reserved VA
+/// interval; neither may alias globally mapped objects. These are virtual
 /// address-space windows, not claims that shared/local physical RAM exists.
+/// A window starts on a 16 MiB boundary: the CUDA driver placed a captured
+/// local window at 0x7eff41000000 (the Flash Image's graph context), which
+/// the same methods programmed.
 pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Result<[u32; 14]> {
     let root = pushbuffer(qmd_address)?;
     if local == 0
         || shared == 0
         || local == shared
-        || (local | shared) & ((1u64 << 32) - 1) != 0
+        || (local | shared) & ((1u64 << 24) - 1) != 0
         || local >= 1 << 49
         || shared >= 1 << 49
     {
