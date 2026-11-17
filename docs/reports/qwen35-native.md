@@ -1,0 +1,65 @@
+# Qwen3.8-27B NVFP4 native bring-up
+
+The checkpoint is `RadixArk/Qwen3.8-27B-NVFP4`, retained once at
+`/local-nvme/models/qwen3.8-27b-nvfp4`. The accepted uninstrumented SGLang
+baseline remains `bench-qwen38-27b-nvfp4-sglang-1794876402208524291`.
+This report records implementation inputs; it changes no benchmark settings
+or paper claims.
+
+## Original execution capture
+
+`bench-qwen38-27b-nvfp4-sglang-capture-r1` completes on `6d36ba9e` using the
+accepted stock launcher with the existing host observer and optional
+Triton/PyTorch hooks. The single paired repeat at 128/128 B1, 2048/128 B1
+and 128/128 B16 completes all 18 production streams at 128 output tokens
+each. Each matches its independently obtained same-shape SGLang reference;
+paired token mismatch rate is zero. This is SGLang against itself, not a
+native ModelOS comparison. The normal closed-only reference-pool collection
+also runs. Peak supervised process-tree RSS is 36,115,951,616 bytes under
+the unchanged guest-worker budget of 36,507,222,016 bytes and separate host
+allowance of 8,589,934,592 bytes.
+
+The raw capture retains 95 modules, 325,720,128 module bytes, 136 Triton
+launch classes and 506 distinct driver-launch classes. All 506 resolve to
+original module entries with matching parameter layouts; module-dump gaps
+and other observer gaps are empty. The raw CUPTI stream has 5,303,077 events.
+No GPU kernel is authored or altered.
+
+Three instantiated decode templates have 998 kernel nodes each, for batch
+sizes inferred as 3, 2 and 1 from the original GDN operands and launch grids.
+The batch-3 and batch-2 templates additionally contain 128 and 16 copy nodes;
+these copies are not described by the Python kernel-node observer. The
+existing C observer retains its own copy and dependency records. The Python
+observer reports no graph-inspection error.
+
+**Attribution limit:** the guest's cached filesystem view kept the observer's
+phase at `startup` while the host updated the shared phase file. Thus these
+launches cannot be assigned to individual request phases from their phase
+labels. The inventory excludes startup graph replays from its request-level
+selection, so it reports zero selected replayed kernel classes even though
+all three original templates are present. Raw graph-launch records contain
+769 batch-1 and 1,397 batch-3 launches in total; this includes warmup. No
+request-level timing or kernel-count attribution is claimed.
+
+The original templates and Triton metadata establish the next ABI work:
+
+- 48 GDN blocks use a fused projection-unpack/causal-convolution kernel,
+  BF16 rows, FP32 recurrent state and an RMSNorm/swish gate. The original
+  recurrent kernel accepts distinct input/output state pointers, although
+  SGLang binds them to the same allocation here.
+- 16 full-attention blocks use fused Gemma QK normalization, partial rotary
+  position encoding and gate extraction, FP8 KV storage, FlashInfer attention
+  and gated output.
+- Dense MLP and the output head use the original FlashInfer SM120 NVFP4
+  block-scaled GEMMs. Attention projections use FP8 entries; GDN's small
+  B/A projection stays BF16.
+
+Flash's existing GDN builder uses Strata's different tensor layouts and state
+contract. Its entry serializers cannot be applied to SGLang's BF16/F32 GDN
+entries unchanged. Both architectures use the same OS cubin loader,
+`KernelBinding`, `Sequence`, mappings and Step owner.
+
+Raw evidence and inventory remain under the job directory. The next steps
+are typed native argument construction, the architecture's tensor/state
+binding and Image production, followed by one original-output comparison.
+No native 27B Image or completed native request is qualified yet.
