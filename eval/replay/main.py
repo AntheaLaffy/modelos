@@ -186,6 +186,31 @@ def main(argv=None):
             if first:
                 print(f"  of which the rounds before it: "
                       f"{sum(row['elapsed_ns'] for row in rounds[:first]) / 1e9:.2f}s")
+            # Per token from the Rounds after the first: `token` is the token
+            # id the round produced, so a round whose id differs from the one
+            # before it emitted a NEW token and one that repeats re-accepted an
+            # old one. That is the denominator, and it is the same rule the
+            # Flash grammar's SPECULATION line supplies, read from the Round.
+            after = [row for row in rounds[first:] if row["elapsed_ns"] is not None]
+            # `token` is the id a round's acceptance produced and 0 on a round
+            # that produced none (r157: 321 on two rounds, 0 on the other 32).
+            # So a nonzero id is a token, and the same id twice is the same
+            # token re-accepted rather than a second one.
+            emitted, previous = 0, None
+            for row in after:
+                token = row.get("token")
+                if token:
+                    if token != previous:
+                        emitted += 1
+                    previous = token
+            tail = sum(row["elapsed_ns"] for row in after)
+            if emitted:
+                print(f"per token after the first: {tail / 1e9 / emitted:.3f}s "
+                      f"({emitted} token(s) over {len(after)} rounds)")
+            else:
+                print(f"no token after the first in this run "
+                      f"({len(after)} rounds, all re-accepting); per-token "
+                      f"needs a run that decodes further")
     return 0
 
 

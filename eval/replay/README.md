@@ -153,6 +153,14 @@ token are the whole cost of getting there, and nothing outside them is counted.
 | `r156` | 13.77 s | 13.96 s | 0.99 |
 | `r157` | 13.86 s | 14.05 s | 0.99 |
 
+Per token, same rule and same source: a Round's `token` field is the id its
+acceptance produced and 0 on a Round that produced none, so a nonzero id is a
+token and the same id twice is one token re-accepted. Measured after the first
+token: **5.273 / 5.263 / 5.269 s** for r155 / r156 / r157 - three runs within
+0.2%, and 18 decode Rounds at the ~281 ms steady Round price plus the run's
+own tails. These runs emit one token, so the per-token figure rests on one
+sample each; a run that decodes further is what makes it a rate.
+
 `test_a_retained_graph_job_predicts_its_first_token` holds the band at 0.9 to
 1.1: tight enough to fail if a Round's hex interval were read as decimal
 (orders of magnitude, not percent), and the observation is the job's own wall
