@@ -108,7 +108,16 @@ def model_state(control,target,state,timeout,poll_seconds=.001):
     while True:
         query_begin=time.monotonic_ns()
         stats=control('GET','/modelos/control/stats')
-        row=next(row for row in stats['models'] if row['id']==target)
+        # A row appears when the boot registers that Image, which can be
+        # after the readiness line: an absent row is a state to wait out,
+        # not a missing model. Polling is the same wait the state loop does.
+        row=next((row for row in stats['models'] if row['id']==target),None)
+        if row is None:
+            if time.monotonic()>=deadline:
+                raise RuntimeError('Model never registered: '+target)
+            previous_incomplete=query_begin
+            time.sleep(poll_seconds)
+            continue
         if row['state']==state:
             seen=time.monotonic_ns()
             return stats,dict(last_incomplete_query_start_ns=previous_incomplete,
@@ -435,8 +444,10 @@ def scene(job, inputs, cfg):
                 time.sleep(.1)
         active=before
         for identity in [*cfg['scene'].get('load_models',[]),target]:
-            model=next(row for row in active['models'] if row['id']==identity)
-            if model['state']!='ready':
+            # A row can be absent until the boot registers that Image, so
+            # read it tolerantly: an absent row is waited out below.
+            model=next((row for row in active['models'] if row['id']==identity),None)
+            if model is not None and model['state']!='ready':
                 suffix='' if model is active['models'][0] else '/'+quote(identity)
                 control('POST','/modelos/control/load'+suffix)
             active,_=model_state(control,identity,'ready',cfg.get('ready_timeout_s',600))

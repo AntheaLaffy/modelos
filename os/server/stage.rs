@@ -426,6 +426,9 @@ pub fn serve(
     // The device and the stack come up on the first pass, because only then
     // is the object pool ready and the clock known.
     static mut UP: bool = false;
+    // Whether the stack came up, recorded so the readiness line is printed
+    // only for a stack that can carry it.
+    static mut UP_OK: bool = false;
     // Safety: one owner core, which is the rule for every static here.
     unsafe {
         if !*core::ptr::addr_of!(UP) {
@@ -436,17 +439,23 @@ pub fn serve(
                 );
                 crate::platform::envelope::role_hex((-status) as u64);
                 crate::platform::envelope::write_str(c"\n".as_ptr().cast());
-            } else {
-                // The stack is up and this loop is about to accept: the line
-                // the harness waits on before it dials. The C printed it at
-                // the same point (`http-owner.c`, after `mos_net_init`), and
-                // its fields are this build's own: HTTP is the owner's, the
-                // port is polled, and there is no core lock, loopback or CPL
-                // switch here. Printed once, so a long scene's log keeps one.
+            }
+            *core::ptr::addr_of_mut!(UP_OK) = status == 0;
+            *core::ptr::addr_of_mut!(UP) = true;
+        }
+        // The line the harness waits on before it dials, printed once. It
+        // says the stack is up and the owner can answer for an Instance: a
+        // dialer reads the Instance snapshot first, so a readiness line
+        // printed before any Image registered would send it to an empty
+        // table (`{"models":[]}`) while the boot was still reading. The C
+        // printed it at the same seam, after its default model existed.
+        static mut READY: bool = false;
+        if *core::ptr::addr_of!(UP_OK) && !*core::ptr::addr_of!(READY) {
+            if crate::engine::first_instance().is_some() {
                 crate::platform::envelope::write_str(
                     c"SERVE_READY port=8000 owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none text_helper=1\n".as_ptr().cast());
+                *core::ptr::addr_of_mut!(READY) = true;
             }
-            *core::ptr::addr_of_mut!(UP) = true;
         }
     }
     let mut net = crate::net::Net {
