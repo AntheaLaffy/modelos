@@ -12,9 +12,11 @@ import struct
 import subprocess
 import sys
 
+# The repository root goes first: `capture_frames` imports `kernels.capture.recording`
+# at load time, so inserting the root after it is one import too late.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kernels.capture.offload.capture_frames import Checkpoint  # noqa: E402
-sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
 from kernels.capture.image.metadata import source_arguments
 
 KINDS = {'window': 'window', 'mtp-prefill': 'draft-prompt', 'mtp-draft': 'draft', 'prefill': 'prefill'}
