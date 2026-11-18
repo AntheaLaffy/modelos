@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
+#[path = "support/paths.rs"]
+mod paths;
 use modelos_core::memory::prefix::snapshot::*;
 use modelos_core::{memory::{ObjectMemory,ObjectId,state::Version,Error as MemoryError},step::{Completion,Ticket}};
 use modelos_models::flash::state::schema_workspace;
 use modelos_core::memory::{Kind,Range,Tier};
 use std::{fs::File,io::{Read,Seek,SeekFrom},vec,vec::Vec};
 fn schema()->Vec<u64> {
-    // Read just the immutable schema from the sole original cold-parts disk.
-    // `MODELOS_FLASH_PARTS` selects another one; the default is where this
-    // Workspace's build writes it.
-    let path=std::env::var("MODELOS_FLASH_PARTS").unwrap_or_else(|_|{
-        let default="/local-nvme/model-disks/flash-parts.raw";
-        eprintln!("MODELOS_FLASH_PARTS unset; reading {default}");
-        default.to_string()
-    });
+    // Read just the immutable schema from the sole original cold-parts disk:
+    // `MODELOS_FLASH_PARTS` when set, else the one `paths.toml` names.
+    let path=paths::flash_parts();
     let mut f=File::open(path).unwrap();
     let mut h=[0u8;512];f.read_exact(&mut h).unwrap();
     let n=|h:&[u8],at|u64::from_le_bytes(h[at..at+8].try_into().unwrap());

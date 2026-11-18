@@ -2251,6 +2251,13 @@ fn class(bank: LoadBank) -> usize {
 #[cfg(test)]
 mod tests {
     extern crate std;
+    mod paths {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/support/paths.rs"
+        ));
+        extern crate std;
+    }
     use super::{group_len, Plan, PlanError, FRONT, MODULE_BASE};
     use crate::image::FileRange;
 
@@ -2308,10 +2315,7 @@ mod tests {
         // The Flash parts disk: `MODELOS_FLASH_PARTS` when set, else where
         // this Workspace's build writes it. A host without the disk cannot
         // run this check, and says so rather than passing quietly.
-        let path = std::env::var_os("MODELOS_FLASH_PARTS").map_or_else(
-            || std::path::PathBuf::from("/local-nvme/model-disks/flash-parts.raw"),
-            std::path::PathBuf::from,
-        );
+        let path = paths::flash_parts();
         let Ok(data) = std::fs::read(&path) else {
             std::eprintln!("skipping: no Flash parts disk at {}", path.display());
             return;

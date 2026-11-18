@@ -287,12 +287,20 @@ fn device_post_and_complete(step: &mut Step<'_, 1, 1>) {
 
 /// The parts of the build's `MOSFLC01` container: the directory bytes the
 /// graph Image parses. `None` when this host has no model disk.
+mod paths {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/support/paths.rs"
+    ));
+    extern crate std;
+}
+
 fn physical_parts() -> Option<std::vec::Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     // `MODELOS_FLASH_PARTS` selects another disk, as the integration tests
-    // do; the default is where this Workspace's build writes it.
+    // do; the default is the one `paths.toml` names.
     let path = std::env::var("MODELOS_FLASH_PARTS")
-        .unwrap_or_else(|_| std::string::String::from("/local-nvme/model-disks/flash-parts.raw"));
+        .unwrap_or_else(|_| paths::flash_parts().to_string_lossy().into_owned());
     let mut file = std::fs::File::open(path).ok()?;
     let capacity = file.metadata().ok()?.len();
     let mut header = [0u8; 512];

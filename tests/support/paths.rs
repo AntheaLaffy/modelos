@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: MIT
-//! Host roots for the integration tests, read from `paths.toml`.
-//!
-//! Review item 11: a test read `/local-nvme/...` as a literal and returned
-//! quietly when the file was absent, so a run on a host laid out differently
-//! passed without testing anything. These helpers read the same
-//! `paths.toml` the CLI and the queued workers read, and a missing asset
-//! names the path it wanted instead of passing.
+// Host roots for the tests, read from `paths.toml`.
+//
+// Review item 11: a test read `/local-nvme/...` as a literal and returned
+// quietly when the file was absent, so a run on a host laid out differently
+// passed without testing anything. These helpers read the same
+// `paths.toml` the CLI and the queued workers read, and a missing asset
+// names the path it wanted instead of passing.
+//
+// Plain `//` rather than `//!` because an in-crate test module includes
+// this file with `include!`, which cannot carry inner doc comments.
 use std::{
     collections::BTreeMap,
+    eprintln, format,
     fs,
     path::{Path, PathBuf},
+    panic,
+    string::{String, ToString},
     sync::LazyLock,
+    vec::Vec,
 };
 
 type Table = BTreeMap<String, String>;

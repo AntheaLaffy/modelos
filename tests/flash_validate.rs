@@ -8,16 +8,16 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
+#[path = "support/paths.rs"]
+mod paths;
+
 use modelos_models::flash;
 
-/// The Flash model disk to read. `MODELOS_FLASH_PARTS` selects another one;
-/// the default is where this Workspace's build writes it. A host without the
-/// disk still runs the rejection cases below (each test reports and returns).
+/// The Flash model disk to read: `MODELOS_FLASH_PARTS` when set, else the
+/// one `paths.toml` names. A host without the disk still runs the rejection
+/// cases below (each test reports and returns).
 fn parts_path() -> std::path::PathBuf {
-    std::env::var_os("MODELOS_FLASH_PARTS").map_or_else(
-        || std::path::PathBuf::from("/local-nvme/model-disks/flash-parts.raw"),
-        std::path::PathBuf::from,
-    )
+    paths::flash_parts()
 }
 
 /// The parts of a `MOSFLC01` container: the directory bytes a graph Image

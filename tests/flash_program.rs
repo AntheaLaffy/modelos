@@ -19,18 +19,16 @@ use std::{
 };
 #[path = "support/gpu_program.rs"]
 mod support;
+#[path = "support/paths.rs"]
+mod paths;
 use support::Owner;
 /// The Workspace's own Flash parts disk, or the one `MODELOS_FLASH_PARTS`
 /// names. A capture that carries a template kind this disk lacks (the prefill
 /// Program) is a different Image, and the recorder is the same code.
-/// The Flash parts disk to read. `MODELOS_FLASH_PARTS` selects another one;
-/// the default is where this Workspace's build writes it.
+/// The Flash parts disk to read: `MODELOS_FLASH_PARTS` when set, else the
+/// one `paths.toml` names.
 fn parts_path() -> String {
-    std::env::var("MODELOS_FLASH_PARTS").unwrap_or_else(|_| {
-        let default = "/local-nvme/model-disks/flash-parts.raw";
-        eprintln!("MODELOS_FLASH_PARTS unset; reading {default}");
-        default.to_string()
-    })
+    paths::flash_parts().to_string_lossy().into_owned()
 }
 
 fn current() -> Vec<u8> {
