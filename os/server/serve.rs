@@ -383,7 +383,11 @@ pub fn control_reply(
                 },
             });
         }}
-        let mut json=[0u8;192];
+        // One row is `{"source":N,"slot":N,"device":N,"bytes":N},`: four
+        // u64s as at most 20 digits each, the fixed text, and the comma. The
+        // buffer is sized from the table `sources()` reads, so a fourth Image
+        // is a capacity of the array, not a silent truncation here.
+        let mut json=[0u8; 64 + crate::engine::SOURCE_ROWS * 128];
         let body:&[u8]=if let Some(reply)=c.control_reply{
             use core::fmt::Write;
             struct Json<'a>{bytes:&'a mut[u8],used:usize}

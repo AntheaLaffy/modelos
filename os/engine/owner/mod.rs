@@ -554,7 +554,7 @@ pub unsafe fn prefix_stats_of(instance: u64) -> Option<PrefixStats> {
 #[derive(Clone, Copy)]
 pub struct SourceRow { pub slot: u64, pub device: u64, pub bytes: u64 }
 
-const SOURCE_ROWS: usize = 8;
+pub const SOURCE_ROWS: usize = 8;
 static mut SOURCES: [SourceRow; SOURCE_ROWS] = [SourceRow { slot: 0, device: 0, bytes: 0 }; SOURCE_ROWS];
 static mut SOURCE_COUNT: usize = 0;
 

@@ -436,6 +436,15 @@ pub fn serve(
                 );
                 crate::platform::envelope::role_hex((-status) as u64);
                 crate::platform::envelope::write_str(c"\n".as_ptr().cast());
+            } else {
+                // The stack is up and this loop is about to accept: the line
+                // the harness waits on before it dials. The C printed it at
+                // the same point (`http-owner.c`, after `mos_net_init`), and
+                // its fields are this build's own: HTTP is the owner's, the
+                // port is polled, and there is no core lock, loopback or CPL
+                // switch here. Printed once, so a long scene's log keeps one.
+                crate::platform::envelope::write_str(
+                    c"SERVE_READY port=8000 owner_http=1 polled_tcp=1 core_lock=0 loopback=0 cpl=0 mm=none text_helper=1\n".as_ptr().cast());
             }
             *core::ptr::addr_of_mut!(UP) = true;
         }
