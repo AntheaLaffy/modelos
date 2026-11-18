@@ -144,6 +144,12 @@ pub struct Fills {
     /// DIAGNOSTIC: steps whose mapped `ids` changed after the step began
     /// (low half: by the end of the plan; high half: by the end of compute).
     ids_changed: AtomicU32,
+    /// DIAGNOSTIC: the walk's step serial, the serial each row was last
+    /// written at, and the changed rows whose serial is an older step's
+    /// (the row was never written this step).
+    step_serial: AtomicU32,
+    rowstep: [AtomicU32; MAX_MISSES],
+    not_written: AtomicU32,
     hit_rows: [AtomicU64; 2],
 }
 
@@ -233,6 +239,10 @@ impl Filler {
     pub fn overwritten(&self) -> u64 {
         u64::from(self.fills.overwritten.load(Ordering::Relaxed))
     }
+    /// DIAGNOSTIC: changed rows that were never written this step.
+    pub fn not_written(&self) -> u64 {
+        u64::from(self.fills.not_written.load(Ordering::Relaxed))
+    }
     /// DIAGNOSTIC: steps whose `ids` changed during the step.
     pub fn ids_changed(&self) -> u64 {
         u64::from(self.fills.ids_changed.load(Ordering::Relaxed))
@@ -272,6 +282,9 @@ impl Filler {
                 rowhash: [const { AtomicU32::new(0) }; MAX_MISSES],
                 overwritten: AtomicU32::new(0),
                 ids_changed: AtomicU32::new(0),
+                step_serial: AtomicU32::new(0),
+                rowstep: [const { AtomicU32::new(0) }; MAX_MISSES],
+                not_written: AtomicU32::new(0),
                 hit_rows: [const { AtomicU64::new(0) }; 2],
             },
             #[cfg(feature = "kernel")]
@@ -964,6 +977,7 @@ impl Walk {
                     self.width,
                 );
                 (&*self.fills).rowhash[i].store(hash_floats(jobs[0].output().as_ptr().add(token * self.width), self.width), Ordering::Release);
+                (&*self.fills).rowstep[i].store((&*self.fills).step_serial.load(Ordering::Acquire), Ordering::Release);
             }
         }
         Ok(())
@@ -1075,7 +1089,9 @@ impl Walk {
         if step == 0 {
             fills.overwritten.store(0, Ordering::Relaxed);
             fills.ids_changed.store(0, Ordering::Relaxed);
+            fills.not_written.store(0, Ordering::Relaxed);
         }
+        let serial = fills.step_serial.fetch_add(1, Ordering::AcqRel) + 1;
         let mut miss_rows = 0u128;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let watched = n.min(MAX_MISSES);
@@ -1174,6 +1190,9 @@ impl Walk {
                     }
                     let want = fills.rowhash[i].load(Ordering::Acquire);
                     if hash_floats(unsafe { self.ymiss.add(i * self.width) }, self.width) != want {
+                        if fills.rowstep[i].load(Ordering::Acquire) != serial {
+                            fills.not_written.fetch_add(1 + (pass << 16), Ordering::Relaxed);
+                        }
                         // bits 0-7: rows changed; 8-15: of them all zero;
                         // 16-23: of them a GPU row the step before; 24-31:
                         // found only at the second look.

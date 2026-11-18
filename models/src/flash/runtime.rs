@@ -506,10 +506,17 @@ impl<'a> FlashSlot<'a> {
             return Ok(MAX_REQUESTS as u32);
         };
         let graphs = &model.image().graphs;
-        // A round's rows are staged into the Live port's own token array, so
-        // a template wider than that array cannot run: `stage_inputs` refuses
-        // a span past it. The bound is therefore the port's rows, and a wider
-        // template (a prefill) only widens a round once the port can carry it.
+        // A window's rows are staged into the Live port's own token array,
+        // so a window wider than that array cannot run: `stage_inputs` and
+        // `stage_slots` refuse a span past it. A prefill template does not
+        // read that array at all — the original fills its own `tok_host`
+        // from the tokens it is handed (`src/prefill/prefill.cpp`), and its
+        // grouping buffers are separate named roles (`prefill:group_ids`,
+        // `prefill:group_inputs`, 512 rows' worth on the prefill capture) —
+        // so this bound is the *window* port's and applies to a prefill only
+        // because nothing stages a prefill yet. Widening it needs the round
+        // storage (`MAX_WINDOW` row arrays), `stage_inputs`'s port check and
+        // the prefill's own staging, not the port alone.
         let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
         let mut rows = 0;
         let mut window = 0;
@@ -2048,7 +2055,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         (b" reads=", f.reads), (b" refused=", u64::from(f.refused)),
                         (b" plan_us=", f.spent_plan / 1000), (b" fill_us=", f.spent_fill / 1000),
                         (b" compute_us=", f.spent_compute / 1000), (b" gpu_us=", f.spent_gpu / 1000),
-                        (b" first_us=", f.spent_first / 1000), (b" overwritten=", filler.overwritten()), (b" ids_changed=", filler.ids_changed())]);
+                        (b" first_us=", f.spent_first / 1000), (b" overwritten=", filler.overwritten()), (b" ids_changed=", filler.ids_changed()), (b" not_written=", filler.not_written())]);
                 }
                 // The drafts the head wrote for the window after this one.
                 let mut drafts = [0u32; MAX_WINDOW];
