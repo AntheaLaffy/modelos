@@ -666,6 +666,35 @@ impl GraphBody {
             instance: self.instance,
         })
     }
+    /// Retire the staging one buffer at a time; a graph body's arenas are
+    /// its residency, so it is never shed here.
+    ///
+    /// # Safety
+    /// Upload, Code, model views and every Step using these bytes drained.
+    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
+        if self.is_native() {
+            unsafe { self.retire_native() }
+        } else {
+            Ok(true)
+        }
+    }
+    /// The native parts after their staging retired; a graph body keeps its
+    /// banks in place and has no `Parts` to return.
+    pub(crate) fn into_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
+        if self.is_native() {
+            self.into_native_parts(next)
+        } else {
+            Err((Error::State, self))
+        }
+    }
+    /// The program container's own bytes, which Code parses as modules.
+    pub fn input_bytes(&self) -> Result<&'static [u8]> {
+        if self.is_native() {
+            Ok(self.part(NativePart::Programs)?.bytes())
+        } else {
+            Ok(self.input())
+        }
+    }
 }
 
 /// A bank after its exact disk Step, as a slice of its arena.
@@ -3018,84 +3047,4 @@ mod tests {
 ///
 /// Both stand where `Completed` keeps its loaded parts, and both keep their
 /// own `poll`, `instance` and step-ID promises, so the caller asks one type.
-#[must_use = "Retain the loaded parts through their Steps and later GPU users"]
-pub enum Body {
-    One(GraphBody),
-}
-impl Body {
-    /// The one body, over either Image format.
-    pub fn one(body: GraphBody) -> Self {
-        Self::One(body)
-    }
-    pub fn instance(&self) -> u64 {
-        match self { Self::One(body) => body.instance() }
-    }
-    pub fn poll(&mut self, now: u64) -> Result<bool> {
-        match self {
-            Self::One(body) => body.poll(now),
-        }
-    }
-    pub fn next_step_id(&self) -> Result<u64> {
-        match self { Self::One(body) => body.next_step_id() }
-    }
-    pub fn failed(&self) -> Option<Error> {
-        match self { Self::One(body) => body.failed_error() }
-    }
-    /// Retire the staging one buffer at a time; a graph body's arenas are
-    /// its residency, so it is never shed here.
-    ///
-    /// # Safety
-    /// Upload, Code, model views and every Step using these bytes drained.
-    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
-        match self {
-            Self::One(body) if body.is_native() => unsafe { body.retire_native() },
-            Self::One(_) => Ok(true),
-        }
-    }
-    /// The native parts after their staging retired; a graph body keeps its
-    /// banks in place and has no `Parts` to return.
-    pub(crate) fn into_parts(self, next: u64)
-        -> core::result::Result<Parts, (Error, Self)> {
-        match self {
-            Self::One(body) if body.is_native() =>
-                body.into_native_parts(next).map_err(|(e, body)| (e, Self::One(body))),
-            one => Err((Error::State, one)),
-        }
-    }
-    /// Actual charged immutable RAM, on a native body.
-    pub(crate) fn retained_ram(&self) -> Result<(usize, u64)> {
-        match self {
-            Self::One(body) if body.is_native() => body.retained_ram(),
-            Self::One(_) => Err(Error::State),
-        }
-    }
-    /// Refuse a native body's pending backing admission.
-    pub(crate) fn refuse_ram(&mut self) {
-        if let Self::One(body) = self {
-            body.refuse_ram();
-        }
-    }
-    /// The failed backing admission waiting for RAM, on a native body.
-    pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
-        match self {
-            Self::One(body) if body.is_native() => body.ram_demand(),
-            Self::One(_) => None,
-        }
-    }
-    /// The model this Image's parts declare, when the model is a graph's.
-    pub fn model(&self) -> Option<&'static dyn crate::model::Model<'static>> {
-        match self {
-            Self::One(body) => body.model_option(),
-        }
-    }
-    /// The program container's own bytes, which Code parses as modules.
-    pub fn input(&self) -> Result<&'static [u8]> {
-        match self {
-            Self::One(body) if body.is_native() => {
-                let programs = body.part(NativePart::Programs)?;
-                Ok(programs.bytes())
-            }
-            Self::One(body) => Ok(body.input()),
-        }
-    }
-}
+pub type Body = GraphBody;

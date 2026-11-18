@@ -70,10 +70,10 @@ impl Completed {
         // The loaded parts: a native body read from this Image and its
         // completed upload, or a graph body and its mapped residency.
         let loaded=match self.body.as_ref(){
-            Some(Body::One(body)) if body.is_native()=>body.instance()==self.instance
+            Some(body) if body.is_native()=>body.instance()==self.instance
                 &&self.image.directory()?.metadata().key==body.native_directory()?.metadata().key
                 &&self.upload.as_ref().ok_or(Error::State)?.completed_step()?.status()==Status::Complete,
-            Some(Body::One(body))=>body.instance()==self.instance
+            Some(body)=>body.instance()==self.instance
                 &&self.graph.as_ref().is_some_and(|g| g.residency.count()!=0),
             None=>false,
         };
@@ -129,12 +129,12 @@ impl Completed {
                 let channel=instance.detach_placement_channel(request.ticket)?;
                 self.channel=Some(crate::gpu::device::channels::Taken{id,rm_handle,compute,channel});
                 self.code.as_ref().unwrap().model()?.retire();
-            }else if let Some(Body::One(body)) = self.body.as_mut().filter(|b| matches!(b, Body::One(one) if one.is_native())) {
+            }else if let Some(body) = self.body.as_mut().filter(|b| b.is_native()) {
                 body.resume_ram(self.next, now)?;
             }else if self.body.is_none(){
                 let mut parts=self.image.take_parts(self.instance)?;
                 parts.next_step=parts.next_step.max(request.ticket);
-                self.body=Some(match Placed::new_native(parts,now){Ok(body)=>Body::one(body),Err((e,body))=>{self.body=Some(Body::one(body));return Err(e)}});
+                self.body=Some(match Placed::new_native(parts,now){Ok(body)=>body,Err((e,body))=>{self.body=Some(body);return Err(e)}});
             }
             self.log(if request.resident{c"ROLE_IMAGE activate_begin"}else{c"ROLE_IMAGE park_begin"},space);
         }
@@ -159,11 +159,11 @@ impl Completed {
             // These immutable backings are already charged and pinned in
             // RAM. Parking releases GPU state, never spends the retained RAM
             // again, and sheds it only after actual allocation pressure.
-            if let Body::One(body)=self.body.as_ref().ok_or(Error::State)?{ if body.is_native(){body.retained_ram()?;} }
+            if let body=self.body.as_ref().ok_or(Error::State)?{ if body.is_native(){body.retained_ram()?;} }
             instance.complete_model_park(request.ticket,self.last.as_ref().ok_or(Error::State)?.completed_step()?)?;
             self.operation=None;self.log(c"ROLE_IMAGE parked",space);Ok(true)
         }else{
-            if let (Some(Body::One(body)),Some(graph))=(self.body.as_ref().filter(|b| match b { Body::One(one)=>!one.is_native() }),self.graph.as_ref()){
+            if let (Some(body),Some(graph))=(self.body.as_ref().filter(|b| !b.is_native()),self.graph.as_ref()){
                 // The banks stayed mapped in place: Code is rebuilt over the
                 // same residency, on the channel the park returned.
                 if self.code.is_none(){
@@ -177,7 +177,7 @@ impl Completed {
                         Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
             }else{
-                let Body::One(body)=self.body.as_mut().ok_or(Error::State)? else {return Err(Error::State)};
+                let body=self.body.as_mut().ok_or(Error::State)? else {return Err(Error::State)};
                 if !body.is_native(){return Err(Error::State)}
                 let body_done=body.poll(now)?;
                 if self.upload.is_none(){
