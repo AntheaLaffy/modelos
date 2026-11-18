@@ -872,7 +872,7 @@ impl Owner {
                 }
             },
             Some(Ok(super::activation::body::Body::One(_))) => {}
-            Some(Err((code, super::activation::body::Body::One(body)))) => {
+            Some(Err((code, super::activation::body::Body::One(body)))) if !body.is_native() => {
                 self.graph_body_done = true;
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_GRAPH_BODY_ERROR prepare_code=");
@@ -905,8 +905,7 @@ impl Owner {
                 // A graph body's own stage reports the rest; this one is the
                 // native Image's.
                 Some(Ok(super::activation::body::Body::One(body))) if !body.is_native() => {}
-                Some(Ok(super::activation::body::Body::One(_))) => {}
-                Some(Ok(super::activation::body::Body::One(body))) if body.is_native() => match body.poll_native(envelope::role_now_ns()) {
+                Some(Ok(super::activation::body::Body::One(body))) => match body.poll_native(envelope::role_now_ns()) {
                     Ok(true) => {
                         self.body_done = true;
                         puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
@@ -967,7 +966,7 @@ impl Owner {
         else {
             return;
         };
-        if body.failed().is_some() {
+        if body.failed().is_some() || body.is_native() {
             return;
         }
         match self.graph_residency.as_mut() {
@@ -1281,6 +1280,9 @@ impl Owner {
         else {
             return Err(crate::Error::State);
         };
+        if body.is_native() {
+            return Err(crate::Error::State);
+        }
         let model = body.model();
         // The model's bindings, then the same list as Program records.
         let capacity = 512usize;

@@ -3,7 +3,7 @@
 //! These own data and pins only; the original boot/Engine pass progresses every
 //! disk, mapping, upload and binding through its existing stages.
 use crate::image::activation::{
-    acceptance::Acceptance, body::{Body, GraphBody, Placed}, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
+    acceptance::Acceptance, body::{Body, Placed}, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
     Activation, Parts,
 };
 use crate::{
