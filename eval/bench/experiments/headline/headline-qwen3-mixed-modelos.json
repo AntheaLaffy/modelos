@@ -1,0 +1,62 @@
+{
+ "artifacts": [
+  {
+   "immutable": true,
+   "path": "bench/corpora/qwen3-mixed-3model-probe.jsonl"
+  },
+  {
+   "immutable": true,
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "boundary": "One ModelOS owner, ONE guest, THREE model Images built into the boot Image: two native sources (device 1 = Qwen3-0.6B, device 2 = Qwen3-8B) and one graph source (Flash, `Qwen3.8-Flash-Next`, whose Image is the `MOSFLC01` parts container on the model-disks device). `source_copies` activates the 8B from device 2 and the Flash Instance from its own row, both resolved through `GET /modelos/control/native-images` rather than a hardcoded source token, and each request carries its own Image name (`model_names`). The receipt's `native_catalog` covers native Images only, so `expected_models` names the 8B's disk `vdb` and the Flash Image is named by the boundary plus the row it serves: its parts container is `model_disks[2].parts_disk` (`vdc`), catalog `Qwen3.8-Flash-Next` key 2 architecture `flash`. Three requests, one per Image, 2 s apart: 0.6B 128/64, 8B 128/64, Flash 158/128, each the shape its own single-model scene uses. Answers 'does one host serve three different Images, in two formats, at once' - counts and first tokens are the measurement, latencies are report-only because the three do different work per token. Same build inputs as the three-model boot this lane runs (`kernels/capture/image/inputs.json`), which already carries both native Images and the graph one.",
+ "corpus": "bench/corpora/qwen3-mixed-3model-probe.jsonl",
+ "engine": "modelos",
+ "expected_model": {
+  "catalog": {
+   "architecture": "qwen3",
+   "key": 1,
+   "name": "Qwen3-0.6B",
+   "source": "Qwen/Qwen3-0.6B"
+  },
+  "configuration": {
+   "hidden_size": 1024
+  }
+ },
+ "expected_models": [
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 3,
+    "name": "Qwen3-8B",
+    "source": "Qwen/Qwen3-8B"
+   },
+   "configuration": {
+    "hidden_size": 4096
+   },
+   "device": "vdb"
+  }
+ ],
+ "measurement_policy": "operator157/158 completion counts; token/text differences report-only",
+ "profile": "small",
+ "ready_timeout_s": 900,
+ "request_timeout_ms": 120000,
+ "scene": {
+  "model": "Qwen3-0.6B",
+  "model_names": {
+   "qwen3-0.6b-half": "Qwen3-0.6B",
+   "qwen3-8b-half": "Qwen3-8B",
+   "qwen3.8-flash-next-iq3_s": "Qwen3.8-Flash-Next"
+  },
+  "replay_time_scale": 1.0,
+  "source_copies": {
+   "qwen3-8b-half": 2,
+   "qwen3.8-flash-next-iq3_s": 3
+  }
+ },
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ]
+}

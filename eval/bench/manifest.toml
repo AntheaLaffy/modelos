@@ -75,6 +75,15 @@ tolerance = "the count of models that serve is exact; per-model TTFT is report-o
 backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'"
 baseline = "bench-headline-qwen4-modelos (one Image, four Instances, 178/178) is the homogeneous control; this scene adds a SECOND Image. Needs build['model_disks'] with two entries."
 
+[experiment.headline-qwen3-mixed-modelos]
+claim = "Many-model host, three Images in two formats"
+kind = "perf"
+case = "bench-headline-qwen3-mixed-modelos"
+runtime = "~12 min (one guest, three Images, three requests)"
+tolerance = "the count of Images that serve is exact (three of three); first tokens are report-only, the three Images do different work per token"
+backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; review 2026-11-18T18 item 3"
+baseline = "headline-qwen2-mixed-modelos is the two-native-Image control; this scene adds a graph Image (Flash) as a third, so a difference in its own row is the graph path, not the model. Needs the build to carry both native Images and the graph one, which `kernels/capture/image/inputs.json` already does."
+
 [experiment.flash-sharegpt-1client]
 claim = "Single-model floor"
 kind = "perf"
