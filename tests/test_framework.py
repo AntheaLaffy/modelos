@@ -1928,7 +1928,7 @@ except BlockingIOError:sys.exit(7)
             self.skipTest('root and the existing stock baseline root are needed')
         if (stock_root/'dev/fd').exists():
             self.skipTest('this regression needs the stock root without /dev/fd')
-        wrapper=(root/'bench/scripts/vllm-8b-capture.sh').read_text()
+        wrapper=(root/'eval/bench/scripts/kernel-capture.sh').read_text()
         # Exercise the exact wrapper in the existing base, without CUDA or a
         # second base. A shell fixture only inspects the exported environment.
         with tempfile.TemporaryDirectory(prefix='capture-wrapper-',dir=stock_root/'tmp') as folder:

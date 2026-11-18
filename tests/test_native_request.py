@@ -10,7 +10,7 @@ class NativeRequest(unittest.TestCase):
         build=json.loads(Path('/workspaces/core/mtp-build/build-done.json').read_text())
         rows=[]
         for model in ('0.6b','8b'):
-            path=ROOT/'bench/corpora'/('qwen3-'+model+'-smoke-reference.json')
+            path=ROOT/'eval/bench/corpora'/('qwen3-'+model+'-smoke-reference.json')
             row=inputs('sharegpt-5-128-89e199092990',path,build['native_text_catalog'])
             self.assertEqual(row['provenance']['model'],row['model'])
             self.assertNotIn('endpoint',row)
@@ -20,7 +20,7 @@ class NativeRequest(unittest.TestCase):
         with self.assertRaises(ValueError):inputs(reference=path,catalog=())
     def test_reactivated_probe_selects_the_unchanged_original_case_independently_of_the_cohort(self):
         from eval.boot import inputs as boot_inputs
-        reference=ROOT/'bench/corpora/qwen3-0.6b-smoke-reference.json'
+        reference=ROOT/'eval/bench/corpora/qwen3-0.6b-smoke-reference.json'
         original=json.loads(reference.read_text())['cases']
         first,probe=original
         selected=boot_inputs('native-placement',case_id=[first['case_id'],probe['case_id']],
@@ -37,7 +37,7 @@ class NativeRequest(unittest.TestCase):
         from unittest.mock import patch
         from eval import job
         from tools.test_runtime import main
-        reference=ROOT/'bench/corpora/qwen3-0.6b-smoke-reference.json'
+        reference=ROOT/'eval/bench/corpora/qwen3-0.6b-smoke-reference.json'
         first,probe=json.loads(reference.read_text())['cases']
         with tempfile.TemporaryDirectory() as temp:
             base=Path(temp);directory=base/'probe'

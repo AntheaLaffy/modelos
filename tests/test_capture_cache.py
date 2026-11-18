@@ -26,7 +26,7 @@ class CacheObservation(unittest.TestCase):
         if os.geteuid()!=0 or not (base/'usr/bin/python3').is_file():
             self.skipTest('root and existing stock base required')
         root=Path(__file__).resolve().parents[1]
-        wrapper=(root/'bench/scripts/vllm-8b-capture.sh').read_text()
+        wrapper=(root/'eval/bench/scripts/kernel-capture.sh').read_text()
         with tempfile.TemporaryDirectory(prefix='capture-cache-wrapper-',dir=base/'tmp') as folder:
             host=Path(folder);guest=Path('/')/host.relative_to(base)
             # An unbooted chroot has no devtmpfs /dev/null. Supply an empty
