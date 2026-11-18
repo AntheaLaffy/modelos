@@ -36,7 +36,7 @@ use modelos_core::{
     Error, Result,
 };
 #[cfg(feature = "kernel")]
-use modelos_core::{image::FileRange, model::WeightReader};
+use modelos_core::image::{FileRange, activation::body::WeightReader};
 use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{fence, AtomicU32, AtomicU64, Ordering},

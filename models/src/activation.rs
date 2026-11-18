@@ -425,7 +425,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// Keep the weight source disk: the walk's missed Experts are read
     /// through it into the pool.
     #[cfg(feature = "kernel")]
-    fn adopt_weights(&self, reader: modelos_core::model::WeightReader) -> Option<modelos_core::model::WeightReader> {
+    fn adopt_weights(&self, reader: modelos_core::image::activation::body::WeightReader) -> Option<modelos_core::image::activation::body::WeightReader> {
         unsafe { self.filler.adopt(&self.model, reader).err() }
     }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
