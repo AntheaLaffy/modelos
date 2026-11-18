@@ -888,6 +888,19 @@ impl<'a> FlashSlot<'a> {
         Ok(())
     }
     /// The template of `kind` with exactly `rows` rows.
+    /// The narrowest `window-slots` template that holds one row of each state
+    /// slot; a Request a row, so at least `MAX_SLOTS` rows.
+    fn slots_template(&self) -> Option<u32> {
+        let graphs = &self.model().image().graphs;
+        (0..graphs.count())
+            .filter(|&i| {
+                graphs.get(i).is_ok_and(|t| {
+                    t.kind() == modelos_core::image::TEMPLATE_WINDOW_SLOTS
+                        && t.rows() >= MAX_SLOTS as u32
+                })
+            })
+            .min_by_key(|&i| graphs.get(i).map_or(u32::MAX, |t| t.rows()))
+    }
     fn template_of(&self, kind: u32, rows: u32) -> Option<u32> {
         let graphs = &self.model().image().graphs;
         (0..graphs.count()).find(|&i| graphs.get(i).is_ok_and(|t| t.kind() == kind && t.rows() == rows))
@@ -1278,7 +1291,13 @@ impl<'a> FlashSlot<'a> {
                     round.banks[bank] = Some((r, at, request.prompt[at as usize]));
                 }
             }
-            index = self.template_of(1, 8).ok_or(Error::Invalid).inspect_err(|e| refuse(1, *e as u64))?;
+            // The slot window: one row of each Request in its own state slot,
+            // so the template holds at least `MAX_SLOTS` rows. Named by kind,
+            // not by the capture's index, as every other selection is.
+            index = self
+                .slots_template()
+                .ok_or(Error::Capacity)
+                .inspect_err(|e| refuse(1, *e as u64))?;
             round.span = u64::from(self.model().image().graphs.get(index).map_err(|_| Error::Invalid)?.rows());
             round.rows = MAX_SLOTS;
         }
