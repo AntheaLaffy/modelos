@@ -35,18 +35,21 @@ def tensor_layout(source,start,rotary):
 
 def template_inputs(path,kind):
     raw=Path(path).read_bytes();report=json.loads(Path(path).with_suffix('.json').read_text())
-    magic={1:b'MOSFP4B1',2:b'MOSF8B01',3:b'MOSNVJB1'}[kind]
+    magic={1:b'MOSFP4B1',2:b'MOSF8B01',3:b'MOSNVJB1',4:b'MOSTMQB1'}[kind]
     if raw[:8]!=magic:raise ValueError('Original template bank kind differs')
     count=struct.unpack_from('<I',raw,8)[0];at=12;result=[]
     if count!=len(report['cases']):raise ValueError('Original template report count differs')
     for case in report['cases']:
         n=struct.unpack_from('<I',raw,at)[0];at+=4;frame=raw[at:at+n];at+=n
-        if len(frame)!=n or struct.unpack_from('<I',frame,12 if kind==3 else 28)[0]!=n:raise ValueError('Truncated original shape template')
+        if kind==4:
+            from models.qwen3_5.quantization import tma_template
+            frame=tma_template(frame)
+        elif len(frame)!=n or struct.unpack_from('<I',frame,12 if kind==3 else 28)[0]!=n:raise ValueError('Truncated original shape template')
         if kind==1:
             at+=6*16;size=struct.unpack_from('<I',raw,at)[0];at+=4+size
         elif kind==2:at+=28+8*16+28+56+736
-        else:at+=5*16+640
-        result.append(dict(kind=kind,frame=frame,module=case['module'],entry=case['name'] if kind==1 else case['entry']))
+        elif kind==3:at+=5*16+640
+        result.append(dict(kind=kind,frame=frame,module=case['module'],entry=case['name'] if kind in (1,4) else case['entry']))
     if at!=len(raw):raise ValueError('Trailing/truncated source template bank')
     return result
 
@@ -106,7 +109,7 @@ def metadata(source,extents,views,config,slots,templates,program_lookup):
             unique.append(dict(row,program=program))
     frames_at=templates_at+len(unique)*TEMPLATE.size;frames=bytearray();tpl=[]
     for row in unique:
-        frame=row['frame'];shape=struct.unpack_from('<3I',frame,16 if row['kind']==3 else 32)
+        frame=row['frame'];shape=struct.unpack_from('<3I',frame,16 if row['kind'] in (3,4) else 32)
         tpl.append(TEMPLATE.pack(row['kind'],row['program'],*shape,frames_at+len(frames),len(frame)));frames+=frame
     vrows=[]
     for ordinal,t in enumerate(views):

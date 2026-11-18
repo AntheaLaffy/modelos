@@ -108,7 +108,7 @@ impl Wave<'_,'_> {
             let kind=if i==0 {norm::Kind::Rms}else {norm::Kind::Residual};let (program,n)=table.norm(kind)?;
             let views=if i==0 {[s.get(B::Residual)?,layer.input_norm.range(),s.get(B::Hidden)?]}else {[s.get(B::Hidden)?,s.get(B::Residual)?,layer.input_norm.range()]};
             emit(program,&n.build(rows,kind,views)?,&mut *sink)?;
-            // Use the original dense SiLU + plain quantizer for prompt rows;
+            // Use original dense SiLU and the witnessed shape quantizer for prompt rows;
             // the decode fused masked quantizer keeps its witnessed policy.
             let activation=if prompt.is_some(){layers::Activation::MaterializedBf16}else{match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16}};
             match &layer.mixing {

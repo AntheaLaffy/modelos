@@ -2,7 +2,7 @@
 //! Model-owned dtype/strides/aliases, layer kinds and original shape templates.
 //! The common Image owns byte ranges and the one owner retains every Mapping.
 use modelos_core::{image::{NativeDirectory,NativeBinding,RAW_BYTES},gpu::{Error,Result,checkpoint::MappedRange}};
-use super::{blockscaled,fp8_matrix,nvjet};
+use super::{blockscaled,fp8_matrix,nvjet,quantization};
 const HEADER:usize=88;
 const VIEW:usize=96;
 fn word(p:&[u8],at:usize)->Result<u32> {Ok(u32::from_le_bytes(p.get(at..at.checked_add(4).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?.try_into().map_err(|_|Error::Bounds)?))}
@@ -14,7 +14,7 @@ pub struct View {
     pub ordinal:u32,pub dtype:u32,pub rank:u32,pub physical:u32,pub offset:u64,pub bytes:u64,
     pub shape:[u64;4],pub stride:[u64;4],
 }
-pub enum Template<'a> { Fp4(blockscaled::Template<'a>),Fp8(fp8_matrix::Template<'a>),Nvjet(nvjet::Template<'a>) }
+pub enum Template<'a> { Fp4(blockscaled::Template<'a>),Fp8(fp8_matrix::Template<'a>),Nvjet(nvjet::Template<'a>),Fp4QuantTma(quantization::TmaTemplate<'a>) }
 pub struct Schema<'a> {data:&'a [u8],directory:NativeDirectory<'a>}
 impl<'a> Schema<'a> {
     pub fn parse(data:&'a [u8],directory:NativeDirectory<'a>)->Result<Self> {
@@ -96,6 +96,7 @@ impl<'a> Schema<'a> {
             1=>{let t=blockscaled::Template::parse(frame)?;let s=t.shape();if [s.rows,s.columns,s.inner]!=shape {return Err(Error::Invalid);}Template::Fp4(t)},
             2=>{let t=fp8_matrix::Template::parse(frame)?;let s=t.shape();if [s.rows,s.columns,s.inner]!=shape {return Err(Error::Invalid);}Template::Fp8(t)},
             3=>{let t=nvjet::Template::parse(frame)?;if [t.rows,t.columns,t.inner]!=shape {return Err(Error::Invalid);}Template::Nvjet(t)},
+            4=>{let t=quantization::TmaTemplate::parse(frame)?;if [t.rows,t.columns,t.padded_columns]!=shape {return Err(Error::Invalid);}Template::Fp4QuantTma(t)},
             _=>return Err(Error::Unsupported),
         };
         Ok((program,template))

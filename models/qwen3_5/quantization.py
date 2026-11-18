@@ -37,6 +37,29 @@ def tma_packet(node):
     return raw,(b,m,k,pk,layout),[(x,b*m*k*2),(s,4 if s else 0),(y,b*m*pk//2),(sf,b*pad(m,128)*pad(pk,64)//16)]
 
 
+def tma_template(observation):
+    """Normalize only the five declared address fields in one source case."""
+    if len(observation)!=384:raise ValueError('Truncated original TMA quantization case')
+    b,m,k,pk,layout,*launch=struct.unpack_from('<16I',observation)
+    if (b,m,pk,layout)!=(1,2048,k,0) or k not in (5120,17408) or launch[7:]!=[256,180,128,128]:
+        raise ValueError('Another original TMA quantization ABI/geometry')
+    grid,block,shared=launch[:3],launch[3:6],launch[6]
+    if grid!=[128,1,1] or block!=[288,1,1] or shared!=66560:raise ValueError('Another original TMA quantization launch')
+    packet=bytearray(observation[128:])
+    if struct.unpack_from('<4I',packet)!=(1,m,k,pk) or struct.unpack_from('<I',packet,48)[0]!=0 or packet[52:128]!=bytes(76):
+        raise ValueError('Original TMA packet geometry/alignment differs')
+    for role,at in enumerate((16,24,32,40)):
+        address,size=struct.unpack_from('<QQ',observation,64+role*16)
+        if struct.unpack_from('<Q',packet,at)[0]!=address:raise ValueError('Original TMA argument/view identity differs')
+        expected=(m*k*2,4,m*k//2,m*k//16)[role]
+        if size!=expected:raise ValueError('Original TMA tensor span differs')
+        packet[at:at+8]=bytes(8)
+    source_input=struct.unpack_from('<Q',observation,64)[0]
+    if struct.unpack_from('<Q',packet,128)[0]!=source_input:raise ValueError('Original TMA descriptor/input identity differs')
+    packet[128:136]=bytes(8)
+    return struct.pack('<8s14I',b'MOSTMQ01',1,320,m,k,pk,shared,*grid,*block,256,1)+packet
+
+
 def decode_tma(inventory,fp4_bindings):
     data,tensors,events=fp8_context(inventory,linear_variants=True)
     owners=json.loads((Path(data['run'])/'linears/linears.json').read_text())['cases']
@@ -78,11 +101,11 @@ def decode_tma(inventory,fp4_bindings):
             views=[dict(address=a,bytes=n) for a,n in views],scale_sources=scales,gemm_sources=gem['sources'],
             source_tensor_map=dict(rank=3,dtype='BF16',dimensions=[64,b*m,(k+63)//64],strides_bytes=[k*2,128],
                                   tile=[64,16,8],element_strides=[1,1,1],swizzle_bytes=128),
-            native_binding='not installed; opaque descriptor and original instruction loading still require qualification'))
+            native_binding='exact-shape template construction available; physical execution remains unqualified'))
     if not reports:raise ValueError('No original replayed TMA quantizer')
     struct.pack_into('<I',raw,8,len(reports))
     return bytes(raw),dict(format='modelos-qwen35-tma-quantization-source-v1',inventory=str(Path(inventory).resolve()),cases=reports,
-        boundary='Actual compiler ABI, original source geometry, loaded scale owners and output-to-GEMM joins only. No native TMA quantizer binding, Image change, GPU numerical comparison or request timing')
+        boundary='Actual compiler ABI, original source geometry, loaded scale owners and output-to-GEMM joins only. No Image publication, GPU numerical comparison or request timing from source extraction')
 
 
 def decode(inventory,fp4_bindings,*,linear_variants=False):

@@ -80,7 +80,7 @@ fn exercise(record:bool,whole:bool){
             let inputs=forward::Inputs{ids:at(4096,rows as u64*8),positions:at(32768,rows as u64*24),gdn_indices:tables.indices,store_indices:at(98304,rows as u64*8),expert_mask:at(180488,4),tables:attention,summary};
             let fresh:Vec<_>=req.iter().filter(|r|!r.has_initial).map(|r|r.slot).collect();let device=sampling::Device{compute_units:170,max_threads_per_sm:512};
             let full=prompt::Wave{wave:forward::Wave{model:&model,layers:&layers,scratch:Scratch::bind_prompt(&model,rows,requests,shape.chunks,MappedRange::new(&workspace,0,layout.bytes()).unwrap()).unwrap(),state_layout,state:MappedRange::new(&state,0,state_layout.bytes()).unwrap(),inputs,device,initialize_slots:&fresh},plan,tables};
-            let(mut kernels,mut copies,mut attentions,mut prefill_layers,mut kv_stores,mut heads)=(0,0,0,0,0,0);let mut final_norm=false;let mut gathered=0;
+            let(mut kernels,mut copies,mut attentions,mut prefill_layers,mut kv_stores,mut heads,mut tma_quantizers)=(0,0,0,0,0,0,0);let mut final_norm=false;let mut gathered=0;
             full.build(|command|{match command{
                 Command::Copy{source,destination,..}=>{copies+=1;if source>=full.wave.scratch.get(B::Hidden).unwrap().address()&&source<full.wave.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.wave.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.wave.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}},
                 Command::Kernel(k)=>{kernels+=1;match k.op{
@@ -88,16 +88,18 @@ fn exercise(record:bool,whole:bool){
                     Op::KvStore=>{kv_stores+=1;assert_eq!(u32::from_le_bytes(k.parameters[80..84].try_into().unwrap()),tokens);},
                     Op::PrefillConvolution=>prefill_layers+=1,
                     Op::ResidualNorm=>{if u64::from_le_bytes(k.parameters[32..40].try_into().unwrap())==model.final_norm().unwrap().range().address(){final_norm=true;}},
+                    Op::Fp4QuantTma=>{tma_quantizers+=1;assert_eq!(rows,2048);assert_eq!(k.parameters.len(),256);assert_eq!(&k.parameters[16..24],&k.parameters[128..136]);assert_eq!(&k.parameters[52..128],&[0;76]);},
                     Op::ArgMax=>{heads+=1;assert_eq!(gathered,requests);},
-                    Op::Convolution|Op::Recurrence|Op::GatedNorm|Op::Fp4SiluQuant=>panic!("prompt uses parallel recurrence and original dense SiLU/plain quantizer"),
+                    Op::Convolution|Op::Recurrence|Op::GatedNorm|Op::Fp4SiluQuant=>panic!("prompt uses parallel recurrence and original dense SiLU quantization"),
                     _=>{},
                 }}
             }Ok(())}).unwrap();
             assert_eq!((kernels,attentions,prefill_layers,kv_stores,heads,gathered),(1462,16,48,16,1,requests));
+            assert_eq!(tma_quantizers,if model.fp4_tma(rows,model.facts().hidden).unwrap().is_some(){128}else{0});
             let wrong_plan=Plan::new(&req,32,19,2048).unwrap();let wrong=prompt::Wave{plan:wrong_plan,..full};let mut staged=0;
             assert_eq!(wrong.build(|_|{staged+=1;Ok(())}),Err(Error::Invalid));assert_eq!(staged,0);
             let full=prompt::Wave{plan,..wrong};
-            println!("whole_prompt tokens={tokens} physical_rows={rows} requests={requests} kernels={kernels} copies={copies} attention_blocks={} original_parallel_layers={prefill_layers}; metadata/math EMULATED",summary.blocks);
+            println!("whole_prompt tokens={tokens} physical_rows={rows} requests={requests} kernels={kernels} copies={copies} attention_blocks={} original_parallel_layers={prefill_layers} original_TMA_quantizers={tma_quantizers}; metadata/math EMULATED",summary.blocks);
             if record{
                 let l=model.staging_layout(registry).unwrap();let dm=owner.map(0x7200000000,l.descriptors as u64);let push_offset=(l.descriptors as u64+255)&!255;let signal_offset=push_offset+l.push_words as u64*4;let cpu=owner.map_in(modelos_core::memory::Tier::Ram,0x7300000000,signal_offset+4);
                 let mut descriptors=vec![0;l.descriptors];let mut push=vec![0;l.push_words];let signal=std::cell::UnsafeCell::new(0u32);

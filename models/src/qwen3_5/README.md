@@ -375,12 +375,21 @@ floor shapes and five repeats, without new boot/request machinery.
 
 
 `python3 -m models.qwen3_5.quantization INVENTORY --fp4-bindings FP4_JSON
---tma --output OBSERVATION` records the original 2,048-row TMA quantizer
-separately from native serving. Its CUtensorMap is at parameter offset 128:
-180 semantic bytes occupy a 256-byte bank, including a 76-byte alignment
-hole. The extractor checks the original ELF ABI and joins input/scale/output
-tensor flow to the same graph's following GEMM. It preserves the opaque
-original descriptor and installs no new runtime Op or Image entry. The
-source fixture's public Entry/Sequence CPU case uses emulated uploads and
-fresh observed address fields; physical loading and numerical execution
-remain unqualified.
+--tma --output OBSERVATION` records the original 2,048-row TMA quantizer.
+Its CUtensorMap is at parameter offset 128: 180 semantic bytes occupy a
+256-byte bank, including a 76-byte alignment hole. The extractor checks the
+original ELF ABI and joins input/scale/output tensor flow to the same graph's
+following GEMM. `quantization::TmaTemplate` normalizes five declared address
+fields while retaining the exact original BF16 descriptor geometry. The
+public binder already supplies the parameter-start pointer that its SASS
+loads from CB0[0x348] and adds 128 to reach that descriptor.
+
+Image template kind 4 and compiled Op `Fp4QuantTma` select the original entry
+for physical 2,048-row gate/up and down projections; other row sizes retain
+the existing quantizer. Both original widths (5,120 and 17,408) are exact
+source witnesses. `upgrade --fp4-quant-bank OBSERVATION` adds the entry and
+templates to the sole Image. Three CPU cases cover source argument equality,
+fresh tensor bounds and the common Entry/Sequence encoding. Whole-prompt
+CPU construction selects 128 TMA quantizers at 2,048 rows and zero at 128
+rows. Actual uploads, GPU numerical execution and request timing remain
+unqualified.

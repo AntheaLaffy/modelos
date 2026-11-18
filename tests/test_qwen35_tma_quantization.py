@@ -3,7 +3,8 @@
 import copy
 import struct
 import unittest
-from models.qwen3_5.quantization import tma_packet
+from pathlib import Path
+from models.qwen3_5.quantization import tma_packet,tma_template
 
 
 def node(columns=5120):
@@ -33,6 +34,23 @@ class TmaPacketTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'input argument differ'):tma_packet(bad)
         bad=node();bad['parameters'][1]['hex']=struct.pack('<I',128).hex()
         with self.assertRaisesRegex(ValueError,'witnessed shape/layout'):tma_packet(bad)
+
+    def test_original_prototypes_clear_declared_addresses_and_preserve_descriptor_geometry(self):
+        raw=Path('tests/fixtures/qwen35-tma-quantization.bin').read_bytes();count=struct.unpack_from('<I',raw,8)[0];at=12
+        for _ in range(count):
+            n=struct.unpack_from('<I',raw,at)[0];at+=4;source=raw[at:at+n];at+=n
+            prototype=tma_template(source);self.assertEqual((prototype[:8],len(prototype)),(b'MOSTMQ01',320))
+            self.assertEqual(prototype[64+136:],source[128+136:])
+            self.assertEqual(prototype[64+52:64+128],bytes(76))
+            for offset in (16,24,32,40,128):self.assertEqual(prototype[64+offset:64+offset+8],bytes(8))
+            bad=bytearray(source);bad[128+128]^=1
+            with self.assertRaisesRegex(ValueError,'descriptor/input identity'):tma_template(bad)
+
+    def test_image_template_reader_keeps_both_original_shapes(self):
+        from models.qwen3_5.image import template_inputs
+        rows=template_inputs('tests/fixtures/qwen35-tma-quantization.bin',4)
+        self.assertEqual([struct.unpack_from('<3I',r['frame'],16) for r in rows],[(2048,5120,5120),(2048,17408,17408)])
+        self.assertTrue(all(r['kind']==4 and 'quantize_with_block_size_tma' in r['entry'] for r in rows))
 
 
 if __name__=='__main__':unittest.main()

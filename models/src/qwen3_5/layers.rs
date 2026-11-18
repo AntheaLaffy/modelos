@@ -45,7 +45,7 @@ pub fn fp8(model:&Model<'_>,s:&Scratch<'_>,w:&Fp8<'_>,input:MappedRange<'_>,outp
                 sink(Command::Copy{source:call.reset.source,destination:call.reset.destination,bytes:call.reset.bytes})?;emit(program,&call.invocation,sink)
             },
             Template::Nvjet(t)=>emit(program,&t.build([s.get(B::QuantFp8)?,w.weight.range(),output,w.weight_scale.range(),w.input_scale.range()])?,sink),
-            Template::Fp4(_)=>Err(Error::Invalid),
+            Template::Fp4(_)|Template::Fp4QuantTma(_)=>Err(Error::Invalid),
         }
     }
 }
@@ -58,9 +58,13 @@ fn fp4_multiply(model:&Model<'_>,s:&Scratch<'_>,w:&Nvfp4<'_>,output:MappedRange<
 /// post-load model data; the original quantizer performs all quantization.
 pub fn fp4(model:&Model<'_>,s:&Scratch<'_>,w:&Nvfp4<'_>,input:MappedRange<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
     s.validate(model)?;
+    let columns=u32::try_from(w.weight.view().shape[1]*2).map_err(|_|Error::Bounds)?;
+    if let Some((program,t))=model.fp4_tma(s.rows(),columns)? {
+        emit(program,&t.build([input,w.input_scale_inv.range(),s.get(B::QuantFp4)?,s.get(B::ScaleFp4)?])?,sink)?;
+        return fp4_multiply(model,s,w,output,sink);
+    }
     let spec=model.compiled()?.unique(Op::Fp4Quant)?;let (grid,block,_)=spec.launch_witness();
     let layout=match spec.constants()[0] {0=>quantization::ScaleLayout::Swizzled128x4,1=>quantization::ScaleLayout::Swizzled8x4,2=>quantization::ScaleLayout::Linear,_=>return Err(Error::Unsupported)};
-    let columns=u32::try_from(w.weight.view().shape[1]*2).map_err(|_|Error::Bounds)?;
     let q=quantization::Quantization{batches:1,rows:s.rows(),columns,padded_columns:columns,layout,launch:quantization::Launch{grid,block}};
     emit(spec.program,&q.build(input,Some(w.input_scale_inv.range()),s.get(B::QuantFp4)?,s.get(B::ScaleFp4)?)?,sink)?;
     fp4_multiply(model,s,w,output,sink)

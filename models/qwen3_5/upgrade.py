@@ -119,7 +119,7 @@ def prepare(directory,gdn_inventory,prompt_inventory,banks):
     for path,kind in banks:
         for t in image.template_inputs(path,kind):
             node,args=witnessed(t['module'],t['entry']);program=ensure(t['module'],t['entry'],node,args)
-            shape=list(struct.unpack_from('<3I',t['frame'],16 if kind==3 else 32))
+            shape=list(struct.unpack_from('<3I',t['frame'],16 if kind in (3,4) else 32))
             if not any(r['kind']==kind and r['program']==program and r['frame']==t['frame'] for r in templates):templates.append(dict(kind=kind,program=program,shape=shape,frame=t['frame']))
     gdn=json.loads(Path(gdn_inventory).read_text());_,prefill_report=prefill.decode(gdn_inventory)
     for c in prefill_report['cases']:
@@ -148,7 +148,7 @@ def prepare(directory,gdn_inventory,prompt_inventory,banks):
     report=dict(format='modelos-qwen35-prefill-extension-v1',image=str(directory/'image.bin'),old_image_bytes=old['payload']['bytes'],image_bytes=info['image_bytes'],metadata_offset=meta['offset'],old_metadata_bytes=meta['bytes'],metadata_bytes=len(updated),
         original_programs=len(layout['programs']),programs=len(programs),new_programs=len(programs)-len(layout['programs']),compiled_records=len(records),old_compiled_records=old_records,templates=len(templates),new_modules=len(additions),module_bytes=sum(m['bytes'] for m in additions),
         tail_source=layout['rope_offset'],tail_destination=nl['rope_offset'],tail_bytes=layout['programs_offset']+layout['programs_bytes']-layout['rope_offset'],tail_shift=delta,directory_offset=info['offset'],directory_bytes=len(directory_data),
-        moved_tensor_views=sum(rope[0]<=t['offset']<rope[1] for t in layout['tensors']),coalesced_weights=[t['name'] for t in layout['tensors'] if rope[0]<=t['offset']<rope[1] and '.rotary_emb.' not in t['name']],
+        moved_tensor_views=sum(rope[0]<=t['offset']<rope[1] for t in layout['tensors']) if delta else 0,coalesced_weights=[t['name'] for t in layout['tensors'] if rope[0]<=t['offset']<rope[1] and '.rotary_emb.' not in t['name']],
         boundary='Same-Image extension; existing Program IDs and primary weight-bank offsets fixed, entire rotary/code tail and coalesced tensor aliases move together. Original entry/template metadata only; no parallel serving, GPU activation/inference or performance qualification')
     return new,page,directory_data,bytes(updated),additions,report
 
@@ -170,9 +170,10 @@ def publish(directory,prepared):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('directory',type=Path);p.add_argument('--gdn-inventory',type=Path,required=True);p.add_argument('--prompt-inventory',type=Path,required=True)
     p.add_argument('--fp4-bank',type=Path,action='append',default=[]);p.add_argument('--fp8-bank',type=Path,action='append',default=[]);p.add_argument('--nvjet-bank',type=Path,action='append',default=[])
+    p.add_argument('--fp4-quant-bank',type=Path,action='append',default=[])
     p.add_argument('--receipt',type=Path,required=True);p.add_argument('--dry-run',action='store_true');a=p.parse_args()
     with build_locks(paths['build'],exclusive=not a.dry_run):
-        prepared=prepare(a.directory,a.gdn_inventory,a.prompt_inventory,[(v,1) for v in a.fp4_bank]+[(v,2) for v in a.fp8_bank]+[(v,3) for v in a.nvjet_bank]);manifest,page,descriptor,schema,_,report=prepared
+        prepared=prepare(a.directory,a.gdn_inventory,a.prompt_inventory,[(v,1) for v in a.fp4_bank]+[(v,2) for v in a.fp8_bank]+[(v,3) for v in a.nvjet_bank]+[(v,4) for v in a.fp4_quant_bank]);manifest,page,descriptor,schema,_,report=prepared
         a.receipt.mkdir(parents=True,exist_ok=False)
         _,_,records=metadata_parts(schema);bank=specializations.HEADER.pack(b'MOSSPC01',1,len(records))+b''.join(records)
         (a.receipt/'compiled.bin').write_bytes(bank)

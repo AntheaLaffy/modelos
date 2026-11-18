@@ -80,18 +80,43 @@ fn fused_activation_retains_two_inputs_and_each_experts_mask_and_scale() {
     f.m=31;assert!(matches!(f.build(&v),Err(Error::Invalid)));
 }
 
+struct TmaCase {header:[u32;16],views:Vec<(u64,u64)>,parameters:Vec<u8>,frame:Vec<u8>}
+fn tma_cases()->Vec<TmaCase> {
+    let raw=include_bytes!("fixtures/qwen35-tma-quantization.bin");assert_eq!(&raw[..8],b"MOSTMQB1");let mut p=&raw[8..];let count=word(&mut p) as usize;
+    let prototypes=include_bytes!("fixtures/qwen35-tma-prototypes.bin");assert_eq!(&prototypes[..8],b"MOSTQTB1");let mut t=&prototypes[8..];assert_eq!(word(&mut t) as usize,count);
+    let cases=(0..count).map(|_|{
+        let n=word(&mut p) as usize;let mut f=&p[..n];p=&p[n..];let header=core::array::from_fn(|_|word(&mut f));
+        let views=(0..4).map(|_|(wide(&mut f),wide(&mut f))).collect();let n=word(&mut t) as usize;let frame=t[..n].to_vec();t=&t[n..];
+        TmaCase{header,views,parameters:f.to_vec(),frame}
+    }).collect();assert!(p.is_empty()&&t.is_empty());cases
+}
+#[test]
+fn tma_shape_templates_reproduce_original_quantizer_arguments() {
+    let cases=tma_cases();assert_eq!(cases.len(),2);let mut owner=support::Owner::new();let all:Vec<_>=cases.iter().flat_map(|c|c.views.iter().copied()).collect();let maps=views::captured_maps(&mut owner,&all);
+    for c in cases {
+        let t=modelos_models::qwen3_5::quantization::TmaTemplate::parse(&c.frame).unwrap();let v=views::capture_views(&maps,&c.views);let call=t.build(v.try_into().ok().unwrap()).unwrap();
+        assert_eq!(call.parameters(),c.parameters);assert_eq!((call.grid,call.block,call.shared),([128,1,1],[288,1,1],66560));
+        assert_eq!((c.header[12],c.header[13],c.header[14],c.header[15]),(256,180,128,128));
+    }
+    for m in maps{owner.retire(m);}
+}
+#[test]
+fn tma_templates_relocate_both_input_uses_and_keep_full_tensor_bounds() {
+    use modelos_models::qwen3_5::quantization::TmaTemplate;
+    for c in tma_cases() {
+        let t=TmaTemplate::parse(&c.frame).unwrap();let mut owner=support::Owner::new();let relocated:Vec<_>=c.views.iter().enumerate().map(|(i,&(_,bytes))|(0x400000000+i as u64*(128<<20),bytes)).collect();let maps=views::captured_maps(&mut owner,&relocated);let v=views::capture_views(&maps,&relocated);let args:[MappedRange<'_>;4]=v.try_into().ok().unwrap();let call=t.build(args).unwrap();
+        for(role,at)in [(0,16),(1,24),(2,32),(3,40),(0,128)]{assert_eq!(&call.parameters()[at..at+8],&args[role].address().to_le_bytes());}assert_eq!(&call.parameters()[52..128],&[0;76]);
+        for i in 0..4 {let mut short=args;short[i]=MappedRange::new(args[i].mapping(),0,args[i].bytes()-1).unwrap();assert_eq!(t.build(short).err(),Some(Error::Bounds));}
+        let mut bad=c.frame.clone();bad[64+128]=1;assert_eq!(TmaTemplate::parse(&bad).err().unwrap(),Error::Invalid);
+        for m in maps{owner.retire(m);}
+    }
+}
+
 #[test]
 #[ignore="original TMA modules; EMULATED upload/MMU/data, source ABI qualification only"]
 fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
     use modelos_core::gpu::{Cubin,entry,launch::LocalStorage,program::{KernelBinding,Sequence,StagingLayout}};
-    let raw=include_bytes!("fixtures/qwen35-tma-quantization.bin");assert_eq!(&raw[..8],b"MOSTMQB1");let mut p=&raw[8..];let count=word(&mut p) as usize;assert_eq!(count,2);
-    let mut cases=Vec::new();
-    for _ in 0..count {
-        let n=word(&mut p) as usize;let mut f=&p[..n];p=&p[n..];let header:[u32;16]=core::array::from_fn(|_|word(&mut f));
-        let spans:Vec<_>=(0..4).map(|_|(wide(&mut f),wide(&mut f))).collect();assert_eq!((header[12],header[13],header[14],header[15]),(256,180,128,128));assert_eq!(f.len(),256);assert_eq!(&f[52..128],&[0;76]);
-        cases.push((header,spans,f.to_vec()));
-    }
-    assert!(p.is_empty());let programs:Vec<_>=include_str!("fixtures/qwen35-tma-programs.txt").lines().map(|l|l.split_once('\t').unwrap()).collect();assert_eq!(programs.len(),count);
+    let cases=tma_cases();let count=cases.len();assert_eq!(count,2);let programs:Vec<_>=include_str!("fixtures/qwen35-tma-programs.txt").lines().map(|l|l.split_once('\t').unwrap()).collect();assert_eq!(programs.len(),count);
     let blobs:Vec<_>=programs.iter().map(|(path,_)|std::fs::read(path).unwrap()).collect();let mut owner=support::Owner::new();let mut code=Vec::new();let mut loaded_modules=Vec::new();let mut bank_bytes=0;
     for (i,blob) in blobs.iter().enumerate() {
         let c=Cubin::parse(blob).unwrap();let r=entry::requirements(c,programs[i].1).unwrap();assert_eq!((r.parameter_base,r.parameter_bytes),(896,256));bank_bytes=bank_bytes.max(r.constant0_bytes);
@@ -102,18 +127,16 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
     let local_map=owner.map(0xb00000000,LocalStorage::requirements(16,512).unwrap().1);let local=LocalStorage{address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:16,tpc_slots:512};
     let signal=owner.map(0xc00000000,4096);let windows=entry::DriverWindows{shared:0xd00000000,local:0xe00000000};let mut stage=vec![0;layout.descriptors];let mut push=vec![0;layout.push_words];
     let mut sequence=Sequence::new(&mut stage,descriptors.virtual_address(),&mut push,&windows,&local,signal.virtual_address(),91,true).unwrap();let mut tensors=Vec::new();
-    for(i,(h,spans,source)) in cases.iter().enumerate() {
-        let mut packet=source.clone();let mut bank=vec![0;bank_bytes];
-        for (role,(_,bytes)) in spans.iter().enumerate() {
-            let map=owner.map(0x1000000000+(i*4+role) as u64*(128<<20),*bytes);let view=MappedRange::new(&map,0,*bytes).unwrap();
-            let at=16+role*8;packet[at..at+8].copy_from_slice(&view.address().to_le_bytes());
-            if role==0 {packet[128..136].copy_from_slice(&view.address().to_le_bytes());}
-            tensors.push(map);
+    for(i,c) in cases.iter().enumerate() {
+        let mut bank=vec![0;bank_bytes];let mut operands=Vec::new();
+        let base=tensors.len();
+        for (role,(_,bytes)) in c.views.iter().enumerate() {
+            let map=owner.map(0x1000000000+(i*4+role) as u64*(128<<20),*bytes);tensors.push(map);
         }
-        // This fixture edits explicit observed argument/descriptor address
-        // fields only. It is not a runtime TMA descriptor implementation.
+        for m in &tensors[base..]{operands.push(MappedRange::new(m,0,m.bytes()).unwrap());}
+        let call=modelos_models::qwen3_5::quantization::TmaTemplate::parse(&c.frame).unwrap().build(operands.try_into().ok().unwrap()).unwrap();
         let binding=unsafe{KernelBinding::after_module_upload(&blobs[i],programs[i].1,&code[i],&mut bank,constants.virtual_address()+i as u64*4096,&windows)}.unwrap();
-        sequence.kernel(&binding.resources(),binding.template(),&packet,[h[5],h[6],h[7]],[h[8],h[9],h[10]],h[11]).unwrap();
+        call.record(&binding,&mut sequence).unwrap();
     }
     let result=sequence.finish().unwrap();assert_eq!((result.kernels,result.roots,result.copies),(2,1,0));
     assert_eq!(&stage[896+52..1024],&[0;76]);assert_eq!(&stage[1024..1032],&0x1000000000u64.to_le_bytes());

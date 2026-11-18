@@ -1422,3 +1422,40 @@ The first fixture run failed because it selected the tenth ELF parameter by
 iteration position; this original metadata lists parameters in reverse ordinal
 order. Selecting ordinal 9 fixes the fixture. No loader or runtime code changes;
 the named failed run and corrected log both remain in the source job.
+
+
+The original TMA pointer flow is now resolved on the host: at SASS PC 0x780,
+`LDC.64 R20, c[0x0][0x348]` reads the parameter-start pointer; PC 0x990 adds
+0x80, and the pair enters UR6/UR7 before the first UTMALDG.3D at 0xab0.
+`parameter-start-flow.json` retains those exact instructions. The common
+binder already supplies that parameter-start pointer. This is an inference
+from original instruction flow and the source ABI; original driver-header
+values were not captured and native GPU execution remains unobserved.
+
+Exact original TMA templates are now part of the same hybrid recipe. Each
+320-byte, address-free template preserves the original descriptor geometry
+and relocates the four explicit tensor pointers plus the descriptor's input
+address. Image kind 4 binds the existing original CUBIN entry; compiled Op 37
+names it. Physical 2,048-row gate/up and down projections select their exact
+original widths. Other dimensions and older Images keep the existing plain
+quantizer. The sampler/head, state ownership, common compiler/Step and Commit
+are unchanged. No device arithmetic, kernel or second runtime was written.
+
+Three scoped Rust cases pass in 0.30 s: exact source argument reconstruction
+for both widths, fresh mappings with complete input/output/scale bounds, and
+actual original CUBIN/public Entry/Sequence encoding with emulated uploads.
+Five Python cases pass in 0.006 s. The freestanding check passes in 2.99 s.
+The complete prompt construction passes in 1.59 s on the new metadata preview:
+125 logical / 128 physical rows select zero TMA quantizers; 2,048 logical and
+physical rows / sixteen requests select 128. Both retain 1,462 kernels,
+48 parallel GDN layers, sixteen full-attention layers and one tail head.
+These are host construction results with emulated data, not numerical output
+or TTFT gains.
+
+The sole-Image dry run adds one entry and two templates using a container
+already present: 49 Programs, 47 kernel facts and 21 templates, with no new
+module or tail movement. Private inline metadata grows from 268,700 to
+269,468 bytes. The planned Image grows by 4,096 bytes to 20,327,653,376 bytes
+because the common directory grows. Tensor/program-bank offsets stay fixed.
+In-place publication and one scoped common compiler/runtime confirmation
+are next; physical native requests remain pending protected-root routing.

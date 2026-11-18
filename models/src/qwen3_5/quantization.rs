@@ -88,3 +88,32 @@ impl SiluQuantization {
         Ok(call)
     }
 }
+
+/// Exact original large-row BF16/E4M3 TMA shape. Geometry comes from the
+/// original encoder's opaque descriptor; only its witnessed address field
+/// changes. This does not interpolate a new CUDA tensor-map geometry.
+#[derive(Clone,Copy)]
+pub struct TmaTemplate<'a> {data:&'a[u8],pub rows:u32,pub columns:u32,pub padded_columns:u32,pub grid:[u32;3],pub block:[u32;3],pub shared:u32}
+impl<'a> TmaTemplate<'a> {
+    pub fn parse(data:&'a[u8])->Result<Self> {
+        fn word(p:&[u8],at:usize)->Result<u32>{Ok(u32::from_le_bytes(p.get(at..at+4).ok_or(Error::Bounds)?.try_into().map_err(|_|Error::Bounds)?))}
+        if data.len()!=320||data.get(..8)!=Some(b"MOSTMQ01")||word(data,8)?!=1||word(data,12)?!=320||word(data,56)?!=256||word(data,60)?!=1{return Err(Error::Invalid);}
+        let t=Self{data,rows:word(data,16)?,columns:word(data,20)?,padded_columns:word(data,24)?,shared:word(data,28)?,grid:[word(data,32)?,word(data,36)?,word(data,40)?],block:[word(data,44)?,word(data,48)?,word(data,52)?]};
+        if t.rows!=2048||![5120,17408].contains(&t.columns)||t.padded_columns!=t.columns||t.grid!=[128,1,1]||t.block!=[288,1,1]||t.shared!=66560{return Err(Error::Unsupported);}
+        let p=&data[64..];
+        if [word(p,0)?,word(p,4)?,word(p,8)?,word(p,12)?]!=[1,t.rows,t.columns,t.padded_columns]||word(p,48)?!=0||p[52..128]!=[0;76]{return Err(Error::Invalid);}
+        for at in [16,24,32,40,128]{if p[at..at+8]!=[0;8]{return Err(Error::Invalid);}}
+        Ok(t)
+    }
+    /// Same owner's BF16 input, original input-scale inverse, packed FP4
+    /// output and swizzled E4M3 scales. CB0's parameter-start pointer is
+    /// supplied by the common binder, as the original SASS requires.
+    pub fn build(&self,views:[MappedRange<'_>;4])->Result<Invocation<256>> {
+        let (m,k,pk)=(self.rows as u64,self.columns as u64,self.padded_columns as u64);
+        let sizes=[m*k*2,4,m*pk/2,m*pk/16];let mut addresses=[0;4];
+        for(i,((v,bytes),alignment))in views.iter().zip(sizes).zip([16,4,4,4]).enumerate(){addresses[i]=view(*v,bytes,alignment)?;}
+        let mut call=Invocation{op:Op::Fp4QuantTma,grid:self.grid,block:self.block,shared:self.shared,data:[0;256],used:256};call.data.copy_from_slice(&self.data[64..]);
+        for (i,address) in addresses.into_iter().enumerate(){call.wide(16+i*8,address);}
+        call.wide(128,addresses[0]);Ok(call)
+    }
+}

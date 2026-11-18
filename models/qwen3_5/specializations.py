@@ -25,7 +25,7 @@ OPS=('Convolution','Recurrence','GatedNorm','Fp8Quant','Fp8Gemv','Fp4Gemm','Fp4Q
      'PagedAttention','AttentionMerge','Fp8Gemm','KvStore','GateVector','GateMatrix','GateReduction',
      'QkRopeGate','SigmoidGate','RmsNorm','ResidualNorm','KvDivide','KvFloat8','LogitsFloat32','SiluMul',
      'Embedding','ArgMax','ReferenceCacheTrack','PrefillConvolution','PrefillGating','PrefillL2','PrefillCumsum',
-     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet')
+     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet','Fp4QuantTma')
 def bits(value):return struct.unpack('<I',struct.pack('<f',value))[0]
 def u32(p,at):return struct.unpack_from('<I',p,at)[0]
 
@@ -48,6 +48,7 @@ def facts(node,logical,tensors):
     if 'sm120_fp8_gemv_kernel' in name:
         n,k,rows,unroll,warps=gemv_specialization(name);return 'Fp8Gemv',[n,k,rows*warps,unroll,warps]
     if name.startswith('_ZN7cutlass13device_kernel'):return 'Fp4Gemm',[] # Shape templates own all descriptors.
+    if 'quantize_with_block_size_tma' in name:return 'Fp4QuantTma',[u32(p,48)]
     if 'quantize_with_block_size' in name:return 'Fp4Quant',[u32(p,48)]
     if 'cvt_fp16_to_fp4_expert' in name:return 'Fp4SiluQuant',[p[48],u32(p,52)]
     if 'BatchPrefillWithPagedKVCacheKernel' in name:

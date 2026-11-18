@@ -181,7 +181,20 @@ impl<'a> Model<'a> {
                 Template::Fp4(t)=>{let s=t.shape();fp4 && [s.rows,s.columns,s.inner]==[rows,columns,inner]},
                 Template::Fp8(t)=>{let s=t.shape();!fp4 && [s.rows,s.columns,s.inner]==[rows,columns,inner]},
                 Template::Nvjet(t)=>!fp4 && [t.rows,t.columns,t.inner]==[rows,columns,inner],
+                Template::Fp4QuantTma(_)=>false,
             };if matches {return Ok((program,t));}
         }Err(Error::Unsupported)
     }
+    /// Original exact-shape quantizers are optional in older native Images.
+    pub fn fp4_tma(&self,rows:u32,columns:u32)->Result<Option<(u32,super::quantization::TmaTemplate<'a>)>> {
+        let mut selected=None;
+        for i in 0..self.schema.templates()? {
+            if let (program,Template::Fp4QuantTma(t))=self.schema.template(i)? {
+                if (t.rows,t.columns,t.padded_columns)==(rows,columns,columns) {
+                    if selected.is_some(){return Err(Error::Invalid);}selected=Some((program,t));
+                }
+            }
+        }Ok(selected)
+    }
+
 }
