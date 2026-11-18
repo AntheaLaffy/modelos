@@ -1,9 +1,0 @@
-# One row per logical model: the quantity the many-model host is measured on.
-# `./modelos bench report many-model-slo` regenerates this table.
-title = "Many-model host: per-model SLO on the trace slice"
-mode = "per-model"
-columns = ["Results line", "Logical model", "Requests", "Complete", "Fraction", "SLO met", "Fraction at SLO", "due->first p50 (ms)", "due->first p99 (ms)", "due->end p99 (ms)"]
-line = ["headline-qwen4-modelos", "headline-qwen2-mixed-modelos"]
-count_line = true
-fields = ["line", "model_id", "requests", "complete", "fraction_complete", "slo_requests", "fraction_slo", "due_to_first_p50_ms", "due_to_first_p99_ms", "due_to_end_p99_ms"]
-note = "headline-qwen4-modelos is four Instances of ONE Image (homogeneous control); headline-qwen2-mixed-modelos is two Instances of TWO Images, so its rows answer whether one host serves different models at one SLO. Every counted model has its own routed traffic, completion fraction and due->first/end quantiles; a model with no traffic has no row, so ready-count never stands in for meeting the SLO."

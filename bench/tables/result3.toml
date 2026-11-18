@@ -1,8 +1,0 @@
-# Result 3: concurrency at SLO rates, q1 protocol. `./modelos bench report result3`.
-title = "Result 3: the 99th-percentile fraction inside the interactive SLO (q1 protocol)"
-columns = ["System", "Trace", "Fraction inside the SLO (min over repeats)", "Traces"]
-summary = "open_loops"
-group = "config.rate x config.shape"
-metric = "interactive_slo.fraction_slo_without_exact"
-line = ["q1-rates-modelos", "q1-rates-vllm", "q1-rates-sglang"]
-note = "q1 protocol: three 20 s open-loop traces per rate, 99% of requests within TTFT <= 500 ms and TPOT <= 30 ms (operator quotes 157/158 for completion counts). A trace's fraction is interactive_slo.fraction_slo_without_exact; the table reports the minimum over its three repeats and how many traces produced it. Rates 32..224 req/s, shapes 128/128 and mixed."

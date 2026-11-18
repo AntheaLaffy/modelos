@@ -1,9 +1,0 @@
-# Cold start, Qwen3-0.6B 128/1, QEMU start to the first exact HTTP token,
-# five fresh guests. `./modelos bench report cold-start`.
-title = "Cold start (Qwen3-0.6B 128/1, QEMU start to first exact token)"
-columns = ["Experiment", "QEMU start to first token", "Guest resume to first", "Token mismatches"]
-line = ["cold-start-modelos", "cold-start-criu", "cold-start-sglang"]
-fields = ["measurements.cold_start.qemu_to_first_ns",
-          "measurements.cold_start.guest_resume_to_first_ns",
-          "measurements.cold_start.token_mismatches"]
-note = "Same launcher, preallocated memfd guest RAM and local NVMe timing disk for every system (docs/osdi/plan.md line 64). ModelOS and SGLang boot fresh; CRIU and the pre-materialized engine restore into an already booted guest. Every sample in this table is a fresh 32 GiB guest with the GPU passed through; the range is all samples and the count is how many guests produced it."
