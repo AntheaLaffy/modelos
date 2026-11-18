@@ -1479,3 +1479,28 @@ Each Request's consumed Version advances only after the emulated final fence.
 These are CPU construction/control results with emulated physical data,
 uploads and completions. Native GPU numerical comparison and performance
 remain unmeasured; the executable composition root still lacks hybrid routing.
+
+
+Preparing C exposed a shared scheduling defect for current-state-only models.
+After a full parallel prompt, the prefix Store chooses at most prompt length
+minus one inputs so a cache hit can still run the last input and output head.
+A GDN checkpoint cannot project that older recurrent state from the completed
+full prompt, so publication is skipped. The host scheduling reproduction records
+128 requested inputs where the needed current-state boundary is 127.
+
+The same owner now caps its requested prefill quantum at one before the
+remaining prompt tail for cacheable requests using the dynamic prefix provider.
+It passes that cap into the existing provider planner, keeping the provider's
+retained quantum and Flight advancement consistent. The prefix copy still
+holds the original producing Flight until its fence. Requests with sharing
+scope zero and legacy fixed-prefix providers retain their previous budget.
+There is no model-name dispatch, second state owner or codec rollback.
+
+All 51 object-owner CPU cases pass in under 0.01 s, including eight prefix
+publication cases covering current-state boundary, private-request budget,
+publication fences, cancellation and retained reader/host charges. The
+freestanding check passes in 3.06 s. A scoped actual hybrid RuntimeSlot case
+is prepared to consume 127 hidden inputs, project that exact current state,
+consume the last input with sampling, then decode. Its GPU data and fences
+will be emulated; execution is next. Physical RAM/disk reuse on 27B and Flash
+remains unmeasured, as does native 27B output.

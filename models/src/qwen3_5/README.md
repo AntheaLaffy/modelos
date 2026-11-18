@@ -393,3 +393,11 @@ fresh tensor bounds and the common Entry/Sequence encoding. Whole-prompt
 CPU construction selects 128 TMA quantizers at 2,048 rows and zero at 128
 rows. Actual uploads, GPU numerical execution and request timing remain
 unqualified.
+
+
+Current-state-only recurrence also requires a scheduling boundary before the
+last prompt input when dynamic shared-prefix caching is enabled. The common
+Instance passes that smaller request into its existing prefill planner,
+freezes/copies the current prefix, then runs the final input and output head.
+Scope-zero requests retain their full row budget. This makes the existing
+current-only checkpoint codec reachable without inventing an older GDN state.

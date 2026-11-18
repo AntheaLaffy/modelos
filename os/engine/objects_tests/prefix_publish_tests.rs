@@ -11,7 +11,7 @@ struct Saving {
     pending: Option<(Work,u64)>,
     compute_polls: u32,
     released: u32,
-    dynamic:bool,storage:u64,limit:u64,cancelled:u32,
+    dynamic:bool,storage:u64,limit:u64,cancelled:u32,quanta:Vec<u32>,
 }
 impl Saving {
     fn finish(&mut self, result: Result<PrefixPublish>) -> Result<PrefixPublish> {
@@ -26,6 +26,9 @@ impl Saving {
     }
 }
 impl Engine for Saving {
+    fn prefill_quantum(&mut self,requested:u32,initial:u32,work:&[Work])->Result<u32>{
+        self.quanta.push(requested);self.cpu.prefill_quantum(requested,initial,work)
+    }
     fn dynamic_prefix(&self)->bool{self.dynamic}
     fn prefix_host_bytes(&self)->u64{self.storage}
     fn set_prefix_budget(&mut self,bytes:u64){self.limit=bytes;}
@@ -58,7 +61,7 @@ fn owner()->TestInstance<Saving> {
     let mut image=Image::candidate(id,template.image.bounds());image.validate(id).unwrap();
     let mut c=load_instance(image,Saving {
         cpu:Cpu::default(),start:Ok(PrefixPublish::Pending(7)),
-        replies:VecDeque::new(),starts:Vec::new(),pending:None,compute_polls:0,released:0,dynamic:false,storage:0,limit:0,cancelled:0,
+        replies:VecDeque::new(),starts:Vec::new(),pending:None,compute_polls:0,released:0,dynamic:false,storage:0,limit:0,cancelled:0,quanta:Vec::new(),
     },Policy::Deadline).unwrap();
     c.configure_prefix_layout(true,3,16,10,10).unwrap();c
 }
@@ -144,7 +147,7 @@ fn dynamic_snapshot_eligibility_and_host_charges_need_no_fixed_prefix_length(){
     // The retained transfer's budget is included before another admission.
     c.admit(admission(2,1),&[6,7]).unwrap();assert_eq!(c.prefix_charged,10);assert_eq!(c.accounting.host,50);
     c.engine.replies.push_back(Ok(PrefixPublish::Published));
-    assert_eq!(c.poll_step(&mut events),Ok(Some(1)));assert_eq!(c.prefix_stats().publishes,1);assert_eq!(events[0].unwrap().handle,h);
+    assert_eq!(c.poll_step(&mut events),Ok(Some(0)));assert_eq!(c.prefix_stats().publishes,1);assert!(events.iter().all(Option::is_none));assert_eq!(c.requests[h.slot as usize].unwrap().position,4);
 }
 #[test]
 fn a_cancelled_dynamic_save_keeps_the_original_ticket_until_provider_drainage(){
@@ -154,4 +157,26 @@ fn a_cancelled_dynamic_save_keeps_the_original_ticket_until_provider_drainage(){
     assert!(c.engine.cancelled>0);assert_eq!(c.engine.released,0);assert_eq!(c.prefix_stats().publishes,0);
     c.engine.replies.push_back(Ok(PrefixPublish::Published));assert_eq!(c.poll_step(&mut events),Ok(Some(1)));
     assert_eq!(c.prefix_stats().publishes,0);assert!(events[0].unwrap().cancelled);
+}
+
+fn dynamic_owner()->TestInstance<Saving>{
+    let mut c=owner();let old=c.prefix.take().unwrap();c.accounting.host-=old.host;c.accounting.device-=old.device;
+    c.engine.dynamic=true;c.engine.start=Ok(PrefixPublish::Published);
+    c.image.bounds.max_prompt=256;c.image.bounds.max_sequence=272;
+    c.image.bounds.prefill_quantum=128;c.budget.prefill_tokens=128;c
+}
+#[test]
+fn dynamic_shared_prompts_expose_current_state_before_the_last_input(){
+    let mut c=dynamic_owner();let prompt=self::std::vec![17;128];let mut a=admission(1,1);a.output=1;
+    let h=c.admit(a,&prompt).unwrap();c.submit_step().unwrap();assert_eq!(c.engine.quanta,[127]);
+    let mut events=[None;TEST_ROWS];assert_eq!(c.poll_step(&mut events),Ok(Some(0)));assert!(events.iter().all(Option::is_none));
+    assert_eq!(c.requests[h.slot as usize].unwrap().position,127);assert_eq!(c.prefix_stats().publishes,1);
+    c.submit_step().unwrap();assert_eq!(c.engine.quanta,[127,128]);assert_eq!(c.poll_step(&mut events),Ok(Some(1)));
+    assert_eq!(events[0].unwrap().handle,h);assert_eq!(c.requests[h.slot as usize].unwrap().position,128);
+}
+#[test]
+fn requests_without_a_sharing_scope_keep_the_original_full_prompt_budget(){
+    let mut c=dynamic_owner();let prompt=self::std::vec![17;128];let mut a=admission(1,1);a.output=1;a.sharing_scope=0;
+    c.admit(a,&prompt).unwrap();c.submit_step().unwrap();assert_eq!(c.engine.quanta,[128]);
+    assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Ok(Some(1)));assert!(c.engine.starts.is_empty());
 }

@@ -88,7 +88,7 @@ fn drive_case(rows:u32,cancel:bool,project:bool,parallel:Option<(u32,u32)>) {
         assert_eq!(gpu.poll_batch(&mut out),Ok(true));assert!(gpu.current_program().is_none());
         assert!(out.iter().all(|&v|v==if sampled{17}else{0}));
         for w in &work {let v=gpu.request_version(*w).unwrap();assert_eq!(v.position,(position+consumed) as u64);assert_eq!(v.history[1],if position<prompt_len{input_tokens[(position+consumed-1) as usize] as i32}else{17});}
-        if project && position<2 {
+        if project && position<prompt_len {
             use modelos_core::{model::StateCopy,memory::state::Region};
             let saved=gpu.request_checkpoint_layout(work[0],StateCopy::Save).unwrap().unwrap();
             assert_eq!(saved.version,gpu.request_version(work[0]).unwrap());assert_eq!(saved.frozen,saved.version);
@@ -100,11 +100,11 @@ fn drive_case(rows:u32,cancel:bool,project:bool,parallel:Option<(u32,u32)>) {
                 assert!(schema.iter().all(|&b|b==0xa5));assert!(regions.iter().all(|&r|r==sentinel));
             }
             assert_eq!(gpu.encode_request_checkpoint(work[0],StateCopy::Save,&mut schema,&mut regions),Ok(saved));
-            assert_eq!(gpu.request_checkpoint_layout(work[0],StateCopy::SavePrefix(position+1)).unwrap(),Some(saved));
+            assert_eq!(gpu.request_checkpoint_layout(work[0],StateCopy::SavePrefix(position+consumed)).unwrap(),Some(saved));
             let mut roles=[0;4];let mut bytes=0;for r in &regions {assert_eq!(r.offset,bytes);bytes+=r.bytes;roles[r.role as usize]+=1;}
             assert_eq!(bytes,saved.space.payload_bytes);assert_eq!(roles,[48,48,16,16]);
-            let target=Work{handle:Handle{slot:rows,generation:position+1},request:99+position,position:0,count:2,token:0};
-            gpu.reserve(target,&[101,201],2).unwrap();let target_version=gpu.request_version(target).unwrap();
+            let target=Work{handle:Handle{slot:rows,generation:position+1},request:99+position,position:0,count:prompt_len,token:0};
+            gpu.reserve(target,&input_tokens,2).unwrap();let target_version=gpu.request_version(target).unwrap();
             let restore=gpu.request_checkpoint_layout(target,StateCopy::Restore(saved.version)).unwrap().unwrap();
             let mut target_schema=vec![0;saved.schema_bytes];let mut target_regions=vec![Region::default();128];
             assert_eq!(gpu.encode_request_checkpoint(target,StateCopy::Restore(saved.version),&mut target_schema,&mut target_regions),Ok(restore));
@@ -152,6 +152,12 @@ fn native_parallel_prompts_commit_known_spans_and_decode_with_one_owner(){
 #[ignore="actual Memory pins/common owner; EMULATED in-place GDN and cancellation tail"]
 fn native_parallel_prompt_cancel_retains_in_place_writer(){
     std::thread::Builder::new().stack_size(16<<20).spawn(||drive_case(1,true,false,Some((256,128)))).unwrap().join().unwrap();
+}
+
+#[test]
+#[ignore="actual sole Image/common owner and current-only codec; EMULATED GPU data/fences"]
+fn native_parallel_prompt_exposes_a_current_checkpoint_before_the_tail(){
+    std::thread::Builder::new().stack_size(16<<20).spawn(||drive_case(1,false,true,Some((128,127)))).unwrap().join().unwrap();
 }
 
 #[test]

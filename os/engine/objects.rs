@@ -1635,12 +1635,28 @@ impl<E: Engine> Instance<E> {
             }
         }
         let quantum = if phase == Phase::Prefill {
+            // Dynamic snapshots need a consumed prefix shorter than the
+            // prompt, so a later hit can run its last input and output head.
+            // Expose that boundary before an in-place recurrent model loses
+            // it. Pass the cap into the provider so its retained quantum and
+            // this Flight advance by the same amount. Private/no-cache work
+            // and the legacy fixed-prefix policy keep their original budget.
+            let mut requested = self.budget.prefill_tokens;
+            if self.prefix.is_none() && self.engine.dynamic_prefix() {
+                for w in &self.batch[..n] {
+                    let r = self.requests[w.handle.slot as usize].as_ref().unwrap();
+                    let remaining = r.prompt.saturating_sub(r.position);
+                    if r.cacheable && remaining > 1 {
+                        requested = requested.min(remaining - 1);
+                    }
+                }
+            }
             let chosen = self.engine.prefill_quantum(
-                self.budget.prefill_tokens,
+                requested,
                 self.image.bounds.prefill_quantum,
                 &self.batch[..n],
             )?;
-            if chosen == 0 || chosen > self.budget.prefill_tokens {
+            if chosen == 0 || chosen > requested {
                 return Err(Error::Invalid);
             }
             chosen
