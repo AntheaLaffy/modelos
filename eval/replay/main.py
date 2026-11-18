@@ -174,6 +174,18 @@ def main(argv=None):
         moving = sum(1 for row in rounds if row.get("moved"))
         print(f"tokens accepted: {accepted}; rounds that moved the sequence: {moving}"
               f" of {len(rounds)}")
+        # The first token arrives in the Round whose `token` line first accepts
+        # one, so the Rounds before it are the whole cost of getting there -
+        # and they are the ones a prefill or a wider window would change. That
+        # makes this a prediction from the recording rather than a wall clock:
+        # nothing outside the Rounds is counted.
+        first = next((index for index, row in enumerate(rounds) if row.get("accepted")), None)
+        if first is not None and all(row["elapsed_ns"] is not None for row in rounds[:first + 1]):
+            to_first = sum(row["elapsed_ns"] for row in rounds[:first + 1])
+            print(f"first token: {to_first / 1e9:.2f}s over {first + 1} rounds")
+            if first:
+                print(f"  of which the rounds before it: "
+                      f"{sum(row['elapsed_ns'] for row in rounds[:first]) / 1e9:.2f}s")
     return 0
 
 

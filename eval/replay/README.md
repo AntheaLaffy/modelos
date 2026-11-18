@@ -143,6 +143,22 @@ compare across runs. The first Round carries the slot's Program compile and
 its copies and is named separately rather than averaged in. A Round that
 prepared and never fenced is reported as a gap and left out of the median.
 
+**E's acceptance, measured.** A recorded run replays on the CPU and predicts
+its first token: the Rounds up to the one whose `token` line first accepts a
+token are the whole cost of getting there, and nothing outside them is counted.
+
+| job | predicted | observed | ratio |
+|---|---|---|---|
+| `r155` | 13.47 s | 13.66 s | 0.99 |
+| `r156` | 13.77 s | 13.96 s | 0.99 |
+| `r157` | 13.86 s | 14.05 s | 0.99 |
+
+`test_a_retained_graph_job_predicts_its_first_token` holds the band at 0.9 to
+1.1: tight enough to fail if a Round's hex interval were read as decimal
+(orders of magnitude, not percent), and the observation is the job's own wall
+clock, which includes the host's work outside the Rounds - so 0.99 rather
+than 1.00 is the boundary, not a missing term.
+
 On the three retained graph runs (`r155`, `r156`, `r157`), the median Round
 is 353.6, 356.1 and 357.0 ms, and steady state 296.6, 297.0 and 294.7 ms:
 the 0.6B graph round is ~295 ms and the three runs agree within 1%. The job's

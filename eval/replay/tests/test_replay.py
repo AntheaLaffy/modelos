@@ -404,6 +404,40 @@ class Retained(unittest.TestCase):
             self.assertGreater(row["first_ratio"], 0.6)
             self.assertLess(row["first_ratio"], 1.3)
 
+    def test_a_retained_graph_job_predicts_its_first_token(self):
+        # E's acceptance: a recorded run replays on the CPU and predicts its
+        # first token. The graph path's per-Round intervals are the whole of
+        # that cost, so no wall clock is involved - sum the Rounds before the
+        # one that first accepts a token.
+        chosen = None
+        for job in sorted(glob.glob("/workspaces/modelos/jobs/graph-native-route-*"),
+                          reverse=True):
+            log = Path(job) / "guest" / "eval-boot.log"
+            done = Path(job) / "done.json"
+            if log.is_file() and done.is_file():
+                import json
+                elapsed = json.loads(done.read_text()).get("flash_request", {}).get("elapsed_seconds")
+                rounds = list(events.rounds(log))
+                first = next((index for index, row in enumerate(rounds)
+                              if row.get("accepted")), None)
+                if elapsed and first is not None:
+                    chosen = (job, elapsed, rounds, first)
+                    break
+        if not chosen:
+            self.skipTest("no retained graph job with a first-token Round on this host")
+        job, elapsed, rounds, first = chosen
+        self.assertTrue(all(row["elapsed_ns"] is not None for row in rounds[:first + 1]),
+                        f"{job}: a Round before the first token has no fence")
+        predicted = sum(row["elapsed_ns"] for row in rounds[:first + 1]) / 1e9
+        # The prediction counts only the Rounds, and the observation is the
+        # job's own wall clock for the request, which includes the host's work
+        # outside them. They are within a few percent on every retained run;
+        # the band is wide enough to be a prediction and narrow enough to fail
+        # if the Round interval were misread (a decimal-for-hex Round is off by
+        # orders of magnitude, not percent).
+        self.assertGreater(predicted / elapsed, 0.9, f"{job}: {predicted:.2f}s vs {elapsed:.2f}s")
+        self.assertLess(predicted / elapsed, 1.1, f"{job}: {predicted:.2f}s vs {elapsed:.2f}s")
+
 
 if __name__ == "__main__":
     unittest.main()
