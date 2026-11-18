@@ -23,16 +23,6 @@ use core::{
 };
 type Result<T> = crate::Result<T>;
 
-/// An Image parse failure as this module's typed result, keeping its class.
-fn image_error(error: crate::image::Error) -> crate::Error {
-    match error {
-        crate::image::Error::Invalid => crate::Error::Invalid,
-        crate::image::Error::Unsupported => crate::Error::Engine,
-        crate::image::Error::Missing => crate::Error::State,
-        crate::image::Error::Stale => crate::Error::Stale,
-        crate::image::Error::NoDevice => crate::Error::State,
-    }
-}
 /// A partition translation failure: an offset outside the partition.
 fn partition_error(_: crate::image::Error) -> crate::Error {
     crate::Error::Invalid
@@ -90,7 +80,7 @@ impl<S: ImageSource> System<S> {
         let source = self.source.as_mut().ok_or(crate::Error::State)?;
         let capacity = source.capacity();
         source.read(block_bytes as u64, block)?;
-        let header = Header::parse(block, capacity, block_bytes).map_err(image_error)?;
+        let header = Header::parse(block, capacity, block_bytes).map_err(crate::Error::from)?;
         let array = header.entry_read();
         let owned = RamBuffer::allocate(4, array.bytes, 4096).map_err(|_| crate::Error::Capacity)?;
         self.arrays = Some(owned);
@@ -99,10 +89,10 @@ impl<S: ImageSource> System<S> {
             array.bytes as usize,
         );
         source.read(array.address, target)?;
-        let partition = header.image(&target[..header.entry_bytes()]).map_err(image_error)?;
+        let partition = header.image(&target[..header.entry_bytes()]).map_err(crate::Error::from)?;
         self.partition = Some(partition);
         source.read(partition.translate(0, block_bytes as u64).map_err(partition_error)?, block)?;
-        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes).map_err(image_error)?;
+        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes).map_err(crate::Error::from)?;
         let retained =
             (n as u64).checked_add(block_bytes as u64 - 1).ok_or(crate::Error::Capacity)? & !(block_bytes as u64 - 1);
         if retained > partition.range().bytes || retained > isize::MAX as u64 {
@@ -117,8 +107,8 @@ impl<S: ImageSource> System<S> {
         // Both aliases refer to the SAME original pinned allocation, retained
         // by System for boot lifetime. No public API exports this static slice.
         let catalogue =
-            BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes).map_err(image_error)?;
-        let count = catalogue.ram_count().map_err(image_error)?;
+            BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes).map_err(crate::Error::from)?;
+        let count = catalogue.ram_count().map_err(crate::Error::from)?;
         let slots = count.checked_mul(size_of::<Slot>()).ok_or(crate::Error::Capacity)?;
         let extent_at = slots
             .checked_add(align_of::<SourceExtent>() - 1)

@@ -126,19 +126,6 @@ pub trait ImageSource {
     fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()>;
 }
 
-/// An Image parse failure as a step result, keeping its class: a field that
-/// failed admission, a format this build does not read, a span that is absent,
-/// an identity that disagrees with its mapping, or a partition not on the disk.
-fn image_error(error: crate::image::Error) -> crate::Error {
-    match error {
-        crate::image::Error::Invalid => crate::Error::Invalid,
-        crate::image::Error::Unsupported => crate::Error::Engine,
-        crate::image::Error::Missing => crate::Error::State,
-        crate::image::Error::Stale => crate::Error::Stale,
-        crate::image::Error::NoDevice => crate::Error::State,
-    }
-}
-
 /// The `image_metadata` stage over a disk: read the header page, then the
 /// directory it names, then create the Instance.
 ///
@@ -159,7 +146,7 @@ pub unsafe fn create_image_from<S: ImageSource>(
     source.read(0, page)?;
     // The header names the directory's offset and length; those are the only
     // words needed to read it.
-    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(image_error)?;
+    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
     let range = header.directory();
     if range.bytes as usize > directory.len() {
         return Err(crate::Error::Capacity);
@@ -188,10 +175,10 @@ pub unsafe fn create_image(
     disk_bytes: u64,
     policy: crate::Policy,
 ) -> crate::Result<(u64, [u8; 256])> {
-    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(image_error)?;
-    let bound = header.bind(directory).map_err(image_error)?;
-    let envelope = bound.envelope().map_err(image_error)?;
-    let name = bound.name().map_err(image_error)?;
+    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
+    let bound = header.bind(directory).map_err(crate::Error::from)?;
+    let envelope = bound.envelope().map_err(crate::Error::from)?;
+    let name = bound.name().map_err(crate::Error::from)?;
     // The server's text binding is initialized in one place, by the
     // server root port the startup owner calls, which
     // runs for the Image a boot actually selects. A second copy here would

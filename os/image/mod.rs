@@ -37,6 +37,23 @@ impl core::fmt::Display for Error {
 }
 impl core::error::Error for Error {}
 
+/// An Image parse failure as the crate's result, keeping its class: a field
+/// that failed admission, a format this build does not read, a span that is
+/// absent, an identity that disagrees with its mapping, or a partition not on
+/// the disk. Declared here, beside the error it translates, so every caller
+/// keeps the class without a local copy.
+impl From<Error> for crate::Error {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Invalid => crate::Error::Invalid,
+            Error::Unsupported => crate::Error::Engine,
+            Error::Missing => crate::Error::State,
+            Error::Stale => crate::Error::Stale,
+            Error::NoDevice => crate::Error::State,
+        }
+    }
+}
+
 const INVALID: Error = Error::Invalid;
 const UNSUPPORTED: Error = Error::Unsupported;
 /// Image metadata/binding result; device execution keeps its own completion.
