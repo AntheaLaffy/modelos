@@ -12,6 +12,7 @@
 //! are those objects' physical addresses and the CPU sees the same bytes
 //! through the direct map.
 
+use super::Refusal;
 use crate::disk::nvme::{
     self, Access, Controller, ControllerRegisters, DmaRegion, Mmio, PrpLists, Queue,
 };
@@ -170,56 +171,56 @@ impl Startup {
     /// # Safety
     /// Same owner core and resource lifetime as Disk::begin. Retain this owner
     /// after an error; neither timeout nor controller error frees its buffers.
-    pub unsafe fn poll(&mut self, now: u64) -> core::result::Result<Option<Disk>, i32> {
+    pub unsafe fn poll(&mut self, now: u64) -> core::result::Result<Option<Disk>, Refusal> {
         if self.failed {
-            return Err(-5);
+            return Err(Refusal::Io);
         }
-        let c = self.controller.as_mut().ok_or(-22)?;
+        let c = self.controller.as_mut().ok_or(Refusal::Invalid)?;
         let phase = c.phase();
         if now.saturating_sub(self.started) >= BOOT_IO_TIMEOUT_NS {
             self.failed = true;
-            report(phase, -110);
-            return Err(-110);
+            report(phase, Refusal::Timeout);
+            return Err(Refusal::Timeout);
         }
         match c.poll() {
             Ok(nvme::Progress::Pending) => return Ok(None),
             Ok(nvme::Progress::Ready) => {}
             Ok(nvme::Progress::Stopped) => {
                 self.failed = true;
-                report(phase, -5);
-                return Err(-5);
+                report(phase, Refusal::Io);
+                return Err(Refusal::Io);
             }
             Err(error) => {
                 self.failed = true;
                 let code = match error {
-                    nvme::Error::Invalid => -22,
-                    nvme::Error::Capacity => -28,
-                    nvme::Error::Uncertain => -5,
-                    nvme::Error::Io(status) => -(0x10000 + status as i32),
+                    nvme::Error::Invalid => Refusal::Invalid,
+                    nvme::Error::Capacity => Refusal::Capacity,
+                    nvme::Error::Uncertain => Refusal::Io,
+                    nvme::Error::Io(status) => Refusal::Status(status),
                 };
                 report(phase, code);
                 return Err(code);
             }
         }
-        let namespace = c.namespace().ok_or(-5)?;
+        let namespace = c.namespace().ok_or(Refusal::Io)?;
         let namespace_bytes = namespace.capacity();
         let block_bytes = namespace.alignment() as u32;
-        let held = self.held.as_ref().ok_or(-22)?;
+        let held = self.held.as_ref().ok_or(Refusal::Invalid)?;
         let prps =
             PrpLists::bind(held[7].region::<u64>(), c.page_bytes(), DEPTH).map_err(|_| {
                 self.failed = true;
-                report("prp_storage", -22);
-                -22
+                report("prp_storage", Refusal::Invalid);
+                Refusal::Invalid
             })?;
         let transfers = held[8].slot::<DmaTransfer>();
-        let controller = self.controller.take().ok_or(-22)?;
+        let controller = self.controller.take().ok_or(Refusal::Invalid)?;
         let queue = match NvmeBlockQueue::new(controller, prps, Ram, transfers) {
             Ok(queue) => queue,
             Err((_, controller, _, _, _)) => {
                 self.controller = Some(controller);
                 self.failed = true;
-                report("block_queue", -22);
-                return Err(-22);
+                report("block_queue", Refusal::Invalid);
+                return Err(Refusal::Invalid);
             }
         };
         use crate::platform::envelope::{role_hex, write_str};
@@ -237,14 +238,14 @@ impl Startup {
         }))
     }
 }
-unsafe fn report(phase: &str, code: i32) {
+unsafe fn report(phase: &str, code: Refusal) {
     use crate::platform::envelope::{role_hex, write_byte, write_str};
     write_str(c"ROLE_NVME_ERROR phase=".as_ptr().cast());
     for b in phase.bytes() {
         write_byte(b);
     }
     write_str(c" code=".as_ptr().cast());
-    role_hex(code as u64);
+    role_hex(code.code());
     write_str(c" owners_retained\n".as_ptr().cast());
 }
 
@@ -255,7 +256,7 @@ impl Disk {
     /// # Safety
     /// Once, on the boot core, before any other device is claimed. The
     /// platform owns PCIe configuration space and the RAM pool.
-    pub unsafe fn begin(now: u64) -> core::result::Result<Startup, i32> {
+    pub unsafe fn begin(now: u64) -> core::result::Result<Startup, Refusal> {
         let mut bdf = None;
         for function in 0..32u32 {
             let candidate = function << 3;
@@ -270,24 +271,24 @@ impl Disk {
                 break;
             }
         }
-        let bdf = bdf.ok_or(-19)?;
+        let bdf = bdf.ok_or(Refusal::Missing)?;
         // The existing firmware owner has drained before bring-up. Keep
         // memory/I/O decode and bus mastering OFF while sizing actual BARs.
         pci::command(bdf, 0, 7);
         if pci::config_read(bdf, 4) & 7 != 0 {
-            report("decode_off", -5);
-            return Err(-5);
+            report("decode_off", Refusal::Io);
+            return Err(Refusal::Io);
         }
         let (base, length) = match pci::bar(bdf, 0) {
             Some(bar) => bar,
             None => {
-                report("bar", -19);
-                return Err(-19);
+                report("bar", Refusal::Missing);
+                return Err(Refusal::Missing);
             }
         };
         if length < 0x1008 {
-            report("bar_length", -22);
-            return Err(-22);
+            report("bar_length", Refusal::Invalid);
+            return Err(Refusal::Invalid);
         }
         let registers = match crate::platform::mmio::map_resource(
             base,
@@ -296,17 +297,17 @@ impl Disk {
         ) {
             Ok(mapped) => mapped.pointer(),
             Err(_) => {
-                report("bar_map", -22);
-                return Err(-22);
+                report("bar_map", Refusal::Invalid);
+                return Err(Refusal::Invalid);
             }
         };
         // Actual shared UC mapping/cache-TLB fence completed before decode.
         pci::command(bdf, 2, 0);
         if pci::config_read(bdf, 4) & 7 != 2 {
-            report("decode_on", -5);
-            return Err(-5);
+            report("decode_on", Refusal::Io);
+            return Err(Refusal::Io);
         }
-        let mmio = Mmio::bind(registers, length as usize).map_err(|_| -22)?;
+        let mmio = Mmio::bind(registers, length as usize).map_err(|_| Refusal::Invalid)?;
         let mut bar = Bar { mmio, bdf };
         let cap = bar.mmio_capability().map_err(|code| {
             report("capability", code);
@@ -318,17 +319,17 @@ impl Disk {
 
         // Admin and I/O queue pairs, one Identify region and one PRP list
         // region: every one an object, and every one retained to the end.
-        let admin_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(-12)?;
-        let admin_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(-12)?;
+        let admin_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(Refusal::Capacity)?;
+        let admin_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(Refusal::Capacity)?;
         let admin_slots =
-            Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
-        let io_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(-12)?;
-        let io_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(-12)?;
+            Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(Refusal::Capacity)?;
+        let io_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(Refusal::Capacity)?;
+        let io_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(Refusal::Capacity)?;
         let io_slots =
-            Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(-12)?;
-        let identify = Buffer::new(4096, page_bytes).ok_or(-12)?;
-        let prp_bytes = PrpLists::storage_bytes(page_bytes, DEPTH).map_err(|_| -22)?;
-        let prps = Buffer::new(prp_bytes, page_bytes).ok_or(-12)?;
+            Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(Refusal::Capacity)?;
+        let identify = Buffer::new(4096, page_bytes).ok_or(Refusal::Capacity)?;
+        let prp_bytes = PrpLists::storage_bytes(page_bytes, DEPTH).map_err(|_| Refusal::Invalid)?;
+        let prps = Buffer::new(prp_bytes, page_bytes).ok_or(Refusal::Capacity)?;
 
         let stride = 4u32 << ((cap >> 32) & 15);
         let admin = Queue::bind(
@@ -347,8 +348,8 @@ impl Disk {
             stride,
         )
         .map_err(|_| {
-            report("admin_queue", -22);
-            -22
+            report("admin_queue", Refusal::Invalid);
+            Refusal::Invalid
         })?;
         let io = Queue::bind(
             1,
@@ -366,8 +367,8 @@ impl Disk {
             stride,
         )
         .map_err(|_| {
-            report("io_queue", -22);
-            -22
+            report("io_queue", Refusal::Invalid);
+            Refusal::Invalid
         })?;
         let identify_region = DmaRegion {
             cpu: identify.cpu,
@@ -377,14 +378,14 @@ impl Disk {
         let controller =
             Controller::bind(bar, admin, io, identify_region, NAMESPACE, Access::ReadOnly)
                 .map_err(|_| {
-                    report("controller_bind", -22);
-                    -22
+                    report("controller_bind", Refusal::Invalid);
+                    Refusal::Invalid
                 })?;
         let commands = Buffer::new(
             DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,
             64,
         )
-        .ok_or(-12)?;
+        .ok_or(Refusal::Capacity)?;
         // Rust command metadata is initialized as its actual type, not by
         // assuming all-zero bytes are the Option/Result representation.
         for at in 0..DEPTH {
@@ -423,15 +424,15 @@ impl Disk {
     /// Poll count is not device latency: preemption and emulation may delay
     /// completion. Expiry retains the accepted queue and staging owner, so no
     /// later read or consumer can mistake cancellation for a DMA fence.
-    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32> {
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), Refusal> {
         let bytes = out.len() as u64;
         if offset % 512 != 0 || bytes % 512 != 0 {
-            return Err(-22);
+            return Err(Refusal::Invalid);
         }
         if self.staging.is_some() {
-            return Err(-16);
+            return Err(Refusal::Busy);
         }
-        self.staging = Some(unsafe { Buffer::new(bytes, 4096) }.ok_or(-12)?);
+        self.staging = Some(unsafe { Buffer::new(bytes, 4096) }.ok_or(Refusal::Capacity)?);
         let location = Location {
             tier: Tier::Ram,
             address: self.staging.as_ref().unwrap().bus,
@@ -443,9 +444,9 @@ impl Disk {
                 if let Err((_, buffer)) = unsafe { buffer.retire() } {
                     self.staging = Some(buffer);
                 }
-                return Err(-11);
+                return Err(Refusal::Busy);
             }
-            Err(_) => return Err(-5), // original staging owner retained after possible publication.
+            Err(_) => return Err(Refusal::Io), // original staging owner retained after possible publication.
         }
         let started = unsafe { crate::platform::envelope::role_now_ns() };
         loop {
@@ -456,10 +457,10 @@ impl Disk {
                     if let Err((_, buffer)) = unsafe { buffer.retire() } {
                         self.staging = Some(buffer);
                     }
-                    return Err(-5);
+                    return Err(Refusal::Io);
                 }
                 Ok(None) => {}
-                Err(_) => return Err(-5),
+                Err(_) => return Err(Refusal::Io),
             }
             let elapsed = unsafe { crate::platform::envelope::role_now_ns() }
                 .saturating_sub(started);
@@ -475,7 +476,7 @@ impl Disk {
                     write_str(c" elapsed_ns=".as_ptr().cast());role_hex(elapsed);
                     write_str(c"; accepted_dma_retained\n".as_ptr().cast());
                 }
-                return Err(-110);
+                return Err(Refusal::Timeout);
             }
             core::hint::spin_loop();
         }
@@ -485,7 +486,7 @@ impl Disk {
         }
         if let Err((_, staging)) = unsafe { staging.retire() } {
             self.staging = Some(staging);
-            return Err(-5);
+            return Err(Refusal::Io);
         }
         Ok(())
     }
@@ -494,14 +495,14 @@ impl Disk {
 impl Bar {
     /// The controller's capability register, read once before the queues are
     /// bound because the doorbell stride comes from it.
-    fn mmio_capability(&mut self) -> core::result::Result<u64, i32> {
+    fn mmio_capability(&mut self) -> core::result::Result<u64, Refusal> {
         let low = nvme::Registers::read32(&mut self.mmio, 0).map_err(|_| {
-            unsafe { report("cap_low", -22) };
-            -22
+            unsafe { report("cap_low", Refusal::Invalid) };
+            Refusal::Invalid
         })? as u64;
         let high = nvme::Registers::read32(&mut self.mmio, 4).map_err(|_| {
-            unsafe { report("cap_high", -22) };
-            -22
+            unsafe { report("cap_high", Refusal::Invalid) };
+            Refusal::Invalid
         })? as u64;
         Ok(low | (high << 32))
     }
@@ -512,12 +513,11 @@ impl ImageSource for Disk {
         self.namespace_bytes
     }
     fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()> {
-        // `read_at` reports the device's own class as a POSIX-style code; the
-        // stage only needs to know a read failed, and this keeps the code's
-        // own class rather than folding it into one.
+        // The stage only needs to know a read failed, and this keeps the
+        // device's own class rather than folding every one into `Engine`.
         self.read_at(offset, out).map_err(|code| match code {
-            -22 => crate::Error::Invalid,
-            -28 => crate::Error::Capacity,
+            Refusal::Invalid => crate::Error::Invalid,
+            Refusal::Capacity => crate::Error::Capacity,
             _ => crate::Error::Engine,
         })
     }

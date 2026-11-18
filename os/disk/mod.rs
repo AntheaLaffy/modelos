@@ -20,6 +20,63 @@ pub use nvme_block::{DmaAddress,DmaTransfer,NvmeBlockQueue};
 mod peer;
 pub use peer::{PeerDma,Visibility};
 
+/// Why a device could not be brought up or read.
+///
+/// A device layer has its own refusals, separate from `crate::Error`'s
+/// object classes, because they are what the hardware said: the transport
+/// keeps `i32` errno numbers beside it only as the number a serial log has
+/// always printed (`code`, below), never as the error a caller matches on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The PCIe function, its BAR or its capability registers are absent.
+    Missing,
+    /// A buffer, allocation or controller resource ran out.
+    Capacity,
+    /// A field, a length or an alignment was not what the device demands.
+    Invalid,
+    /// The device or queue was already busy with the command it retains.
+    Busy,
+    /// The controller or a queue reported a failure it cannot classify.
+    Io,
+    /// The command did not complete within the boot I/O budget.
+    Timeout,
+    /// The device wrote a value the transport did not expect.
+    State,
+    /// A virtio block device has no write authority.
+    ReadOnly,
+    /// One completion reported a status word of its own.
+    Status(u16),
+}
+impl Refusal {
+    /// A transport layer's own `-errno` code, as this device's class.
+    pub const fn from_code(code: i32) -> Self {
+        match -code {
+            12 | 28 => Refusal::Capacity,
+            16 => Refusal::Busy,
+            19 => Refusal::Missing,
+            22 => Refusal::Invalid,
+            95 => Refusal::ReadOnly,
+            110 => Refusal::Timeout,
+            _ => Refusal::Io,
+        }
+    }
+    /// The number a serial log prints for this class. The NVMe path has
+    /// always reported Linux' errno values, so the numbers stay what a
+    /// reader of `ROLE_NVME_ERROR`/`ROLE_DISK_ERROR` already knows.
+    pub const fn code(self) -> u64 {
+        match self {
+            Refusal::Io => (-5i64) as u64,
+            Refusal::Capacity => (-12i64) as u64,
+            Refusal::Busy => (-16i64) as u64,
+            Refusal::Missing => (-19i64) as u64,
+            Refusal::Invalid => (-22i64) as u64,
+            Refusal::State | Refusal::Status(_) => (-5i64) as u64,
+            Refusal::ReadOnly => (-95i64) as u64,
+            Refusal::Timeout => (-110i64) as u64,
+        }
+    }
+}
+
 /// Byte addresses in the disk/RAM tiers, not files or sectors. A transport
 /// handles its alignment/bounce rules without writing outside the object.
 pub trait BlockQueue {

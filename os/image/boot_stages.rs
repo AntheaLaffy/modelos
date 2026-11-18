@@ -110,7 +110,7 @@ pub struct Owner {
     models: &'static dyn crate::model::activation::Factory,
     stage_cursor: usize,
     boot: crate::platform::boot::Boot,
-    disk_startup: Option<core::result::Result<crate::disk::nvme_device::Startup, i32>>,
+    disk_startup: Option<core::result::Result<crate::disk::nvme_device::Startup, crate::disk::Refusal>>,
     disk_done: bool,
     /// The catalogue/Scope must not move after `parts` borrows it, so the
     /// system lives in the driver's pinned stack and this names it.
@@ -310,7 +310,7 @@ impl Owner {
                     self.payloads_done = true;
                     self.boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_DISK_ERROR code=");
-                    envelope::role_hex(code as u64);
+                    envelope::role_hex(code.code());
                     puts(c"\n");
                 }
                 Ok(Some(disk)) => {

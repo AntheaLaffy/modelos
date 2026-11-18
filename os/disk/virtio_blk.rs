@@ -12,6 +12,7 @@
 //! status byte is what a completion means: zero is success, and the spec makes
 //! every other value a device-side failure for that request alone.
 
+use super::Refusal;
 use crate::pci::virtio;
 use crate::{
     disk::BlockQueue,
@@ -499,7 +500,14 @@ unsafe fn report_features(index: u16, low: u32, high: u32) {
 /// # Safety
 /// The boot core owns the serial port.
 #[cfg(feature = "kernel")]
-unsafe fn report_stage(index: u16, stage: &str, code: i32) {
+/// `os/pci` reports its own errno-shaped code; this device's class is what
+/// the log and the caller use, and the report names the stage it failed in.
+fn adopted(index: u16, stage: &str, code: i32) -> Refusal {
+    let refusal = Refusal::from_code(code);
+    unsafe { report_stage(index, stage, refusal) };
+    refusal
+}
+unsafe fn report_stage(index: u16, stage: &str, code: Refusal) {
     use crate::platform::envelope::{role_hex, write_byte, write_str};
     write_str(c"ROLE_MODEL_DISK_STAGE index=".as_ptr().cast());
     role_hex(index as u64);
@@ -508,7 +516,7 @@ unsafe fn report_stage(index: u16, stage: &str, code: i32) {
         write_byte(b);
     }
     write_str(c" code=".as_ptr().cast());
-    role_hex(code as u64);
+    role_hex(code.code());
     write_str(c"\n".as_ptr().cast());
 }
 
@@ -549,7 +557,7 @@ impl ModelDisk {
     /// # Safety
     /// Once, on the boot core, before any other device is claimed. The RAM
     /// pool is live and the function's BARs stay mapped for its life.
-    pub unsafe fn bring_up(index: u16) -> core::result::Result<Self, i32> {
+    pub unsafe fn bring_up(index: u16) -> core::result::Result<Self, Refusal> {
         Self::open(index,false)
     }
     /// Claim an explicitly selected, exclusive writable cache device. It uses
@@ -562,26 +570,24 @@ impl ModelDisk {
     pub unsafe fn bring_up_cache(index:u16)->Result<Self>{
         Self::open(index,true).map_err(|_|Error::Engine)
     }
-    unsafe fn open(index:u16,writable:bool)->core::result::Result<Self,i32>{
+    unsafe fn open(index:u16,writable:bool)->core::result::Result<Self,Refusal>{
         let slots = QUEUE_MAX / CHAIN;
-        let bdf = virtio_block_function(index as usize).ok_or(-19)?;
+        let bdf = virtio_block_function(index as usize).ok_or(Refusal::Missing)?;
         // Memory and bus-master decode off while the BARs are sized and
         // mapped, then on: the device must not touch its rings yet.
         crate::pci::command(bdf, 0, 7);
         let mut device = virtio::Device::empty();
-        virtio::map_capabilities(bdf, &mut device).map_err(|code| {
-            report_stage(index, "capabilities", code);
-            code
-        })?;
+        virtio::map_capabilities(bdf, &mut device)
+            .map_err(|code| adopted(index, "capabilities", code))?;
         // Mapping a BAR does not enable PCI memory decode. Common-config
         // MMIO must be live before reset/features/queue setup, with DMA off.
         crate::pci::command(bdf, 2, 0);
         if crate::pci::config_read(bdf, 4) & 7 != 2 {
-            return Err(-5);
+            return Err(Refusal::Io);
         }
         virtio::reset(&mut device);
         if virtio::device_features(&device, 1) & 1 == 0 {
-            return Err(-95);
+            return Err(Refusal::ReadOnly);
         }
         // Accept exactly what the device offers out of what this driver uses:
         // MQ, and FLUSH only for an explicitly writable cache, in the low
@@ -593,60 +599,57 @@ impl ModelDisk {
         let offered_high = virtio::device_features(&device, 1);
         report_features(index, offered_low, offered_high);
         let low=accepted_features(offered_low,writable).map_err(|_|{
-            report_stage(index,"write_authority",-95);-95
+            report_stage(index,"write_authority",Refusal::ReadOnly);Refusal::ReadOnly
         })?;
         virtio::set_driver_features(&device, 0, low);
         virtio::set_driver_features(&device, 1, offered_high & VERSION_1);
-        virtio::features_ok(&device).map_err(|code| {
-            report_stage(index, "features", code);
-            code
-        })?;
+        virtio::features_ok(&device).map_err(|code| adopted(index, "features", code))?;
         let mut queue_config = [0u8; 2];
         if offered_low & FEATURE_MQ != 0 {
-            virtio::read_config(&device, 34, &mut queue_config)?;
+            virtio::read_config(&device, 34, &mut queue_config)
+                .map_err(|code| adopted(index, "queue_config", code))?;
         }
         let count = negotiated_queues(offered_low, u16::from_le_bytes(queue_config), virtio::queue_count(&device))
-            .map_err(|_| -22)?;
+            .map_err(|_| Refusal::Invalid)?;
         // Three Objects cover every queue: disjoint ring extents, header/status
         // slots, and stationary queue records. Payload DMA never uses scratch.
         let ring_stride = (virtio::Queue::ring_bytes(QUEUE_MAX as u16) as u64 + 4095) & !4095;
         let staging_stride = (slots * SLOT_BYTES) as u64;
         let records = crate::platform::objects::RamBuffer::allocate(4,
-            (count as u64).checked_mul(core::mem::size_of::<VirtioBlockQueue>() as u64).ok_or(-12)?, 4096)
-            .map_err(|_| -12)?;
+            (count as u64).checked_mul(core::mem::size_of::<VirtioBlockQueue>() as u64).ok_or(Refusal::Capacity)?, 4096)
+            .map_err(|_| Refusal::Capacity)?;
         let ring = crate::platform::objects::RamBuffer::allocate(4,
-            ring_stride.checked_mul(count as u64).ok_or(-12)?, 4096).map_err(|_| -12)?;
+            ring_stride.checked_mul(count as u64).ok_or(Refusal::Capacity)?, 4096).map_err(|_| Refusal::Capacity)?;
         let staging = crate::platform::objects::RamBuffer::allocate(4,
-            staging_stride.checked_mul(count as u64).ok_or(-12)?, 4096).map_err(|_| -12)?;
+            staging_stride.checked_mul(count as u64).ok_or(Refusal::Capacity)?, 4096).map_err(|_| Refusal::Capacity)?;
         // The capacity the device declares, in 512-byte sectors.
         let mut capacity = [0u8; 8];
-        virtio::read_config(&device, 0, &mut capacity).map_err(|code| {
-            report_stage(index, "config", code);
-            code
-        })?;
+        virtio::read_config(&device, 0, &mut capacity)
+            .map_err(|code| adopted(index, "config", code))?;
         let sectors = u64::from_le_bytes(capacity);
-        let bytes = sectors.checked_mul(512).ok_or(-22)?;
+        let bytes = sectors.checked_mul(512).ok_or(Refusal::Invalid)?;
         if bytes == 0 {
-            return Err(-19);
+            return Err(Refusal::Missing);
         }
         let pointers = records.pointer().cast::<VirtioBlockQueue>();
         for index in 0..count {
             let mut queue = virtio::Queue::empty();
             virtio::bind_queue_at(&device, index as u16, QUEUE_MAX as u16,
-                &ring, index as u64 * ring_stride, &mut queue)?;
+                &ring, index as u64 * ring_stride, &mut queue)
+                .map_err(|code| adopted(index as u16, "queue_bind", code))?;
             let actual_slots = slots.min(queue.num as usize / CHAIN);
             let offset = index as u64 * staging_stride;
             let reader = VirtioBlockQueue::new(queue, Staging {
                 cpu: staging.pointer().add(offset as usize),
                 bus: staging.physical().address + offset,
-            }, actual_slots, bytes, 512, writable).map_err(|_| -22)?;
+            }, actual_slots, bytes, 512, writable).map_err(|_| Refusal::Invalid)?;
             pointers.add(index).write(reader);
         }
-        let queue = Queues::new(core::slice::from_raw_parts_mut(pointers,count)).map_err(|_| -22)?;
+        let queue = Queues::new(core::slice::from_raw_parts_mut(pointers,count)).map_err(|_| Refusal::Invalid)?;
         // No request can be posted until every negotiated queue is initialized.
         virtio::driver_ok(&mut device);
         crate::pci::command(bdf, 6, 0);
-        if crate::pci::config_read(bdf, 4) & 7 != 6 { return Err(-5); }
+        if crate::pci::config_read(bdf, 4) & 7 != 6 { return Err(Refusal::Io); }
         crate::log::write_str(c"ROLE_MODEL_DISK queues=".as_ptr().cast());
         crate::log::role_hex(count as u64);
         crate::log::write_str(c" capacity=".as_ptr().cast());
