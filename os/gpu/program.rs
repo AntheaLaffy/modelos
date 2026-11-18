@@ -30,8 +30,10 @@ impl StagingLayout {
     ///
     /// `Sequence` aligns CB0 and the QMD to 256; the 384-byte QMD leaves 128
     /// bytes before the next CB0, and the first CB0 is already aligned. Each
-    /// copy is 17 CAB5 words and 6 acquire words; each compute run is 8 root
-    /// words and 6 acquire words (one run per launch, conservatively); first
+    /// copy is 17 CAB5 words and 6 acquire words; each compute run is 10 root
+    /// words and 6 acquire words, and the bound allows 14 words a launch,
+    /// which holds while a Program has at most 7 runs for every 8 launches
+    /// (a recording past it is refused with Bounds, never written); first
     /// context setup adds 13 words; descriptor and causal-input publication
     /// are two more copies; the device timer adds its own words.
     pub fn for_launches(bank: usize, kernels: usize, round: usize, copies: usize) -> Result<Self> {

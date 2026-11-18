@@ -422,6 +422,17 @@ impl<'image> Model<'image> {
             };
             let split = rendezvous.map(|(launch, _, _)| launch);
             let mut local = 0u32;
+            // The window's spin waits (Strata's `wait_flag_ge_kernel` on the
+            // Live `flag`, `flag_a` and `flag_b`) become device semaphore
+            // acquires in the pushbuffer (G8; design: "Device semaphores
+            // replace spin kernels at every rendezvous"). A wait is the launch
+            // whose first argument is one of those flags; its second is the
+            // value. A window with a host rendezvous keeps its waits: its
+            // publication needs the launch before the meet in the run.
+            let roles = &self.live().roles;
+            let flags = [roles.flag.va, roles.flag_a.va, roles.flag_b.va];
+            let lower = rendezvous.is_none();
+            let mut wait_program: Option<(u32, u32)> = None;
             for rank in 0..count {
                 // One QMD carries each rank (the ranks are a permutation of
                 // the QMD indices), so the first QMD of that rank in the
@@ -440,6 +451,17 @@ impl<'image> Model<'image> {
                 local += 1;
                 if split == Some(local) {
                     meet(sequence)?;
+                }
+                if lower {
+                    let program = (words[32], words[33] & 0x1f_ffff);
+                    if wait_program.is_none_or(|p| p == program) {
+                        if let Some((role, value)) = wait_of(self, operands, &words, &flags) {
+                            wait_program = Some(program);
+                            let flag = flag_of(operands, flags[role], value)?;
+                            sequence.wait_external(&flag)?;
+                            continue;
+                        }
+                    }
                 }
                 ordinal += 1;
                 // The launch before the rendezvous publishes `forward`
@@ -550,4 +572,32 @@ impl<'image> Model<'image> {
             operands,
         })
     }
+}
+
+/// Which Live flag a captured launch waits on, and for what value, when its
+/// first two arguments (at its constant bank's parameter base, 0x380) are
+/// one of `flags` and a value: Strata's `wait_flag_ge_kernel(flag, value)`.
+fn wait_of(model: &super::Model<'_>, operands: &[&Mapping], words: &[u32; 96], flags: &[u64; 3]) -> Option<(usize, u32)> {
+    let cb0 = (u64::from(words[42]) << 6) | (u64::from(words[43] & 0x7_ffff) << 38);
+    let at = super::runtime::host_view(model, operands, cb0.checked_add(0x380)?, 16).ok()?;
+    let (pointer, value) = unsafe { (at.cast::<u64>().read_unaligned(), at.add(8).cast::<u32>().read_unaligned()) };
+    let role = flags.iter().position(|&va| va == pointer)?;
+    (value != 0).then_some((role, value))
+}
+
+/// A device semaphore over a Live flag in this Program's operands: the GPU
+/// acquires `value` there, which the walk writes after its step's rows.
+fn flag_of<'m>(operands: &[&'m Mapping], va: u64, value: u32) -> gpu::Result<gpu::program::CoherentFlag<'m>> {
+    let mapping = operands
+        .iter()
+        .copied()
+        .find(|m| va >= m.virtual_address() && va - m.virtual_address() + 4 <= m.bytes())
+        .ok_or(gpu::Error::Invalid)?;
+    let range = modelos_core::gpu::checkpoint::MappedRange::new(mapping, va - mapping.virtual_address(), 4)
+        .map_err(|_| gpu::Error::Invalid)?;
+    let cpu = super::runtime::ram_view(operands, va, 4).map_err(|_| gpu::Error::Invalid)?;
+    // Safety: the Live flag is SYS-coherent RAM in this Program's operands,
+    // which the slot keeps mapped through every round; the walk is its one
+    // producer and writes it after its rows.
+    unsafe { gpu::program::CoherentFlag::after_prepare(range, &*cpu.cast::<core::sync::atomic::AtomicU32>(), value) }
 }
