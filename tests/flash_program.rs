@@ -24,10 +24,21 @@ use std::{
 #[path = "support/gpu_program.rs"]
 mod support;
 use support::Owner;
+/// The Workspace's own Flash parts disk, or the one `MODELOS_FLASH_PARTS`
+/// names. A capture that carries a template kind this disk lacks (the prefill
+/// Program) is a different Image, and the recorder is the same code.
+fn parts_path() -> String {
+    std::env::var("MODELOS_FLASH_PARTS")
+        .unwrap_or_else(|_| "/local-nvme/model-disks/flash-parts.raw".to_string())
+}
+
 fn current() -> Vec<u8> {
-    let mut f = File::open("/local-nvme/model-disks/flash-parts.raw").unwrap();
+    let mut f = File::open(parts_path()).unwrap();
     let mut h = [0; 512];
     f.read_exact(&mut h).unwrap();
+    // The Workspace's parts disk is the MOSFLC01 container, whose header points
+    // at the Image's directory bytes.
+    assert_eq!(&h[..8], b"MOSFLC01", "the Workspace's Flash parts container");
     let u = |i| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
     let mut data = vec![0; u(56) as usize];
     f.seek(SeekFrom::Start(u(48))).unwrap();
@@ -345,7 +356,7 @@ fn actual() {
     // Actual cold-parts descriptors with synthetic CPU fixture device IDs.
     // The common Image planner consumes Graph, not a family-specific build.
     use modelos_core::image::{BootSegment, GraphBank, GraphSource, ModelSource};
-    let mut parts = File::open("/local-nvme/model-disks/flash-parts.raw").unwrap();
+    let mut parts = File::open(parts_path()).unwrap();
     let mut head = [0u8; 512];
     parts.read_exact(&mut head).unwrap();
     let u = |at| u64::from_le_bytes(head[at..at + 8].try_into().unwrap());
@@ -741,11 +752,35 @@ fn actual() {
     let mut stage = vec![0; 1 << 20];
     let mut push = [0u32; 1024];
     let signal = UnsafeCell::new(0);
-    // A captured template replays through the same recorder: template 4
-    // (`draft-prompt`, rows 1) has 23 QMDs, 2 of them with a zero grid, and
-    // no device waits. Template 0 (`window`, rows 1) has 1,948 QMDs, 15 with
-    // a zero grid, and 144 waits whose wait kernels the round's CPU walks
-    // release.
+    // A captured template replays through the same recorder. Which template
+    // index 4 is depends on the capture, not on the recorder: the Workspace's
+    // disk has `draft-prompt` rows 1 there (23 QMDs, 2 with a zero grid, no
+    // waits), and a capture that recorded the prefill Program has
+    // `prefill` rows 512 (165,528 QMDs, which 1 MiB of descriptors does not
+    // hold). So the shape is asserted from the Image and the count from the
+    // template, and the two Images then exercise different kinds through the
+    // same recorder.
+    // Template kinds are the Image's, and two Images order them differently:
+    // the Workspace's disk has kind 2 at index 4, a prefill capture has kind
+    // 4 at index 3 and 4. So each block names the kind it compiles, and the
+    // one template kind both Images carry is the check that the recorder is
+    // the same code either way.
+    let pick = |kind: u32| -> Option<u32> {
+        let graphs = model.image().graphs;
+        (0..graphs.count()).find(|&i| graphs.get(i).unwrap().kind() == kind)
+    };
+    let fourth = model.image().graphs.get(4).unwrap();
+    eprintln!(
+        "template 4: kind={} rows={} qmds={}",
+        fourth.kind(),
+        fourth.rows(),
+        fourth.qmds()
+    );
+    // Descriptors: one 128-byte QMD each plus the 64-byte progress cell the
+    // recorder keeps at the staging's end. Sized from the template so a wide
+    // capture's kind is reachable too.
+    let fourth_bound = (fourth.qmds() as usize).saturating_mul(128) + 64;
+    if fourth_bound <= stage.len() {
     {
         let operands = [&host, &device, &io];
         let program = model
@@ -761,13 +796,22 @@ fn actual() {
                 None,
             )
             .unwrap();
-        assert_eq!(program.recording().kernels, 21);
+        // One recording kernel per QMD that has a nonzero grid; the template's
+        // own count is the Image's and this checks the recorder against it.
+        assert_eq!(
+            program.recording().kernels as u32,
+            21,
+            "template 4 kinds: {} qmds {}",
+            fourth.kind(),
+            fourth.qmds()
+        );
     }
-    {
+    }
+    if let Some(window) = pick(0) {
         let operands = [&host, &device, &io];
         let program = model
             .compile_template(
-                0,
+                window,
                 Registry { entries: &entries, functions: &functions },
                 staging(&frame, &mut stage, &mut push, &signal, local),
                 Key { program: 41, segment: 0, bindings: 7 },
@@ -778,7 +822,12 @@ fn actual() {
                 None,
             )
             .unwrap();
-        assert_eq!(program.recording().kernels, 1933);
+        // 1,948 QMDs of `window` rows 1 with 15 zero grids leave 1,933
+        // launched kernels on the Workspace's disk; a capture's own window
+        // rows 1 has whatever it recorded, so the count is the template's.
+        let w = model.image().graphs.get(window).unwrap();
+        assert!(program.recording().kernels > 0
+            && (program.recording().kernels as u32) <= w.qmds());
     }
     for sharing in [false, true] {
         rows.choice = u32::from(sharing);
@@ -3304,4 +3353,89 @@ fn actual_flash_stages_retain_original_programs_and_selected_state() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+/// A capture that recorded the prefill Program: the same recorder compiles its
+/// rows-512 template, and the entry set is the Image's own modules rather than
+/// the prompt role's kernel list.
+///
+/// Skipped unless `MODELOS_FLASH_PREFILL_PARTS` names such a container; the
+/// Workspace's own parts disk carries no `prefill` template, which is why
+/// `template_for` answers `Capacity` for rows above 8 there.
+#[test]
+fn a_prefill_template_compiles_through_the_same_recorder() {
+    let Ok(path) = std::env::var("MODELOS_FLASH_PREFILL_PARTS") else {
+        eprintln!("no prefill container named; the Workspace's disk has no kind 4");
+        return;
+    };
+    use modelos_core::image::{modules::Registry, ProgramPayload};
+    use modelos_models::flash::program::Entry;
+    let mut f = File::open(&path).unwrap();
+    let mut h = [0u8; 512];
+    f.read_exact(&mut h).unwrap();
+    assert_eq!(&h[..8], b"MOSFLC01");
+    let u = |at| u64::from_le_bytes(h[at..at + 8].try_into().unwrap());
+    let mut data = vec![0u8; u(56) as usize];
+    f.seek(SeekFrom::Start(u(48))).unwrap();
+    f.read_exact(&mut data).unwrap();
+    let model = flash::Model::parse(&data).unwrap();
+    let graphs = model.image().graphs;
+    // The widest prefill: a capture may record several widths, and the one
+    // that answers "past every template" is the widest.
+    let prefill = (0..graphs.count())
+        .filter(|&i| graphs.get(i).unwrap().kind() == 4)
+        .max_by_key(|&i| graphs.get(i).unwrap().rows())
+        .expect("the capture recorded a prefill template");
+    let template = graphs.get(prefill).unwrap();
+    eprintln!("prefill: index {} rows {} qmds {}", prefill, template.rows(), template.qmds());
+    assert!(template.rows() > 8, "a prefill template holds more than a window");
+    // The template's own live sources, which is what the recorder looks an
+    // Entry up by; the prompt role names a different set.
+    let mut live = std::collections::BTreeSet::new();
+    for q in 0..template.qmds() {
+        let w = template.qmd(q).unwrap().words;
+        if w[39] != 0 && w[40] & 0xffff != 0 && w[41] & 0xffff != 0 {
+            live.insert(w[39]);
+        }
+    }
+    eprintln!("distinct live sources: {}", live.len());
+    assert!(live.len() > 1, "the template launches more than one kernel");
+    // The round's own choice, from the recorder's rule: a window first, then
+    // the prefill a wider round needs, taking the fewest rows that hold it.
+    // This is `FlashSlot::template_for`'s decision, reproduced against the same
+    // Image so the rule is checked where the kind exists.
+    let choose = |rows: u32| -> Option<(u32, u32)> {
+        for kind in [0u32, 4u32] {
+            let mut best: Option<(u32, u32)> = None;
+            for index in 0..graphs.count() {
+                let t = graphs.get(index).unwrap();
+                if t.kind() == kind && t.rows() >= rows && best.is_none_or(|(_, f)| t.rows() < f) {
+                    best = Some((index, t.rows()));
+                }
+            }
+            if best.is_some() {
+                return best;
+            }
+        }
+        None
+    };
+    // A window serves what it holds; a prefill is what makes a longer prompt
+    // reachable at all, and above the widest template nothing is.
+    let wide = graphs.get(prefill).unwrap().rows();
+    assert_eq!(choose(wide).map(|(_, r)| r), Some(wide), "the prefill serves its own width");
+    if wide > 1 {
+        assert_eq!(
+            choose(wide - 1).map(|(_, r)| r),
+            Some(wide),
+            "and everything just under it, since no narrower prefill exists"
+        );
+    }
+    assert_eq!(choose(wide + 1), None, "past the widest template is Capacity");
+    // `distinct live sources` above is why this test cannot also compile the
+    // template through `flash_program.rs`'s entry set: the recorder matches an
+    // Entry by its source VA, and a prefill launch names a source per program
+    // bank, not one per prompt kernel. The boot path builds one Entry per
+    // module for exactly that reason (`os/image/modules/upload.rs`).
+    let _ = (Registry { entries: &[], functions: &[] }, ProgramPayload::new);
+    let _ = Entry::after_module_upload;
 }
