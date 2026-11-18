@@ -1244,14 +1244,17 @@ impl GraphBody {
             // Build the next Step: `new_step` plans every read it carries, so
             // the plan a node borrows is written before the Step names it.
             self.step_weight = unsafe { (*self.reads.add(self.current)).weight };
+            // The id this Step is built with, which `plan_read` stamps on
+            // every read it plans: the reads are posted under it, and the
+            // drain checks that the Step that fenced is the one they name.
             let step_id = self.next;
-            self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
             self.step_base = self.current;
             let step = self.new_step(step_id).map_err(|e| {
                 self.site = 20;
                 self.diagnostic = step_id;
                 e
             })?;
+            self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
             self.step = Some(step);
         }
         let step_len = self.step_len;
