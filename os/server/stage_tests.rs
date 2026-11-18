@@ -8,8 +8,7 @@
 extern crate std;
 
 use super::*;
-use crate::engine::owner_loop::Event;
-use crate::engine::Handle;
+use crate::engine::{EngineEvent as Event, Handle};
 use crate::engine::policy::{Costs, Observation, SELECT_GPU};
 
 
