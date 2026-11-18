@@ -1347,14 +1347,14 @@ impl GraphBody {
             })?
         };
         let from_weight = match self.weight_disk.as_mut() {
-            Some(disk) if weight => disk.device.poll().map_err(|e| {
+            Some(disk) if weight => disk.device().poll().map_err(|e| {
                 self.site = 24;
                 // A poll error names only "quarantined"; the device's own
                 // marker says which of its checks quarantined it.
                 self.diagnostic = e as u64
-                    | (disk.device.site() as u64) << 8
-                    | (disk.device.cause() as u64) << 16
-                    | (disk.device.queue_site() as u64) << 24;
+                    | (disk.device_ref().site() as u64) << 8
+                    | (disk.device_ref().cause() as u64) << 16
+                    | (disk.device_ref().queue_site() as u64) << 24;
                 // The span and the disk it was refused against, so "the
                 // transport took no bytes" names the address that failed.
                 self.span = read.source.offset
@@ -1375,7 +1375,7 @@ impl GraphBody {
         if step.status() != Status::Complete {
             if weight {
                 let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
-                post_or_refuse(step, &mut [&mut disk.device],
+                post_or_refuse(step, &mut [disk.device()],
                     &mut self.site, &mut self.diagnostic)?;
             } else {
                 post_or_refuse(step, &mut [&mut self.disk],
@@ -1481,17 +1481,19 @@ impl GraphBody {
         if self.weight_disk.is_none() {
             return Ok(false);
         }
-        let bounce = RamBuffer::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
-        let plan = RamBuffer::allocate(4, size_of::<Move>() as u64, align_of::<Move>().max(16) as u64)
-            .map_err(|_| Error::Capacity)?;
+        let lanes = self.weight_disk.as_ref().ok_or(Error::State)?.lanes;
+        let mut slots = [const { None }; LANES];
+        for slot in slots.iter_mut().take(lanes) {
+            let bounce = RamBuffer::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
+            let plan = RamBuffer::allocate(4, size_of::<Move>() as u64, align_of::<Move>().max(16) as u64)
+                .map_err(|_| Error::Capacity)?;
+            *slot = Some(ReaderLane { bounce, plan, step: None, pending: None });
+        }
         let disk = self.weight_disk.take().ok_or(Error::State)?;
         let reader = WeightReader {
             disk,
-            bounce,
-            plan,
+            slots,
             next: self.next.checked_add(1 << 32).ok_or(Error::Capacity)?,
-            step: None,
-            pending: None,
             reads: 0,
             site: 0,
         };
@@ -1692,9 +1694,15 @@ impl GraphBody {
 /// are the Image's own record of where each logical object lives, so nothing
 /// here guesses a physical offset.
 struct WeightDisk {
-    /// Extent table, borrowed by the queue for the disk's whole life.
+    /// Extent table, borrowed by the queues for the disk's whole life.
     _extents: RamBuffer,
-    device: crate::disk::DiskDevice<WeightQueue>,
+    /// The device, its rings and queue records, for every lane's life.
+    _disk: crate::disk::virtio_blk::ModelDisk,
+    /// One device a negotiated queue, each over the same extents: lane 0
+    /// serves the body's own loads, and the reader keeps one Move in flight
+    /// on each lane.
+    devices: [Option<crate::disk::DiskDevice<WeightQueue>>; LANES],
+    lanes: usize,
     /// The disk as one logical object, which a `Move` needs as its source.
     object: ObjectId,
     /// That object's current pin, borrowed by every plan it sources.
@@ -1702,12 +1710,46 @@ struct WeightDisk {
     capacity: u64,
 }
 
-type WeightQueue =
-    crate::disk::ExtentQueue<'static, crate::disk::virtio_blk::ModelDisk>;
+type WeightQueue = crate::disk::ExtentQueue<'static, Lane>;
+
+/// Lanes of the weight source disk: as many of its negotiated queues, up to
+/// this many. A Move holds its device until it drains and a device holds one
+/// Move, so the Expert reads of a step went one at a time on one queue
+/// (Flash's body at 1.14 GB/s against the native body's 8.90).
+const LANES: usize = 4;
+
+/// One negotiated virtio queue of the weight source disk as a queue of its
+/// own. Its record lives in the retained `ModelDisk`'s records Object.
+struct Lane(*mut crate::disk::virtio_blk::VirtioBlockQueue);
+impl Lane {
+    fn queue(&self) -> &crate::disk::virtio_blk::VirtioBlockQueue {
+        unsafe { &*self.0 }
+    }
+    fn queue_mut(&mut self) -> &mut crate::disk::virtio_blk::VirtioBlockQueue {
+        unsafe { &mut *self.0 }
+    }
+}
+impl crate::disk::BlockQueue for Lane {
+    fn max_in_flight(&self) -> usize { self.queue().max_in_flight() }
+    fn site(&self) -> u8 { self.queue().site() }
+    fn validate(&self, s: u64, n: u64) -> crate::Result<()> { self.queue().validate(s, n) }
+    fn max_bytes(&self, s: u64, d: u64, n: u32) -> u32 { self.queue().max_bytes(s, d, n) }
+    fn post(&mut self, s: u64, d: u64, n: u32) -> crate::Result<crate::step::Posted> { self.queue_mut().post(s, d, n) }
+    fn validate_write(&self, d: u64, n: u64) -> crate::Result<()> { self.queue().validate_write(d, n) }
+    fn max_write_bytes(&self, s: u64, d: u64, n: u32) -> u32 { self.queue().max_write_bytes(s, d, n) }
+    fn post_write(&mut self, s: u64, d: u64, n: u32) -> crate::Result<crate::step::Posted> { self.queue_mut().post_write(s, d, n) }
+    fn post_flush(&mut self) -> crate::Result<crate::step::Posted> { self.queue_mut().post_flush() }
+    fn validate_memory(&self, l: crate::memory::Location, n: u64, w: bool) -> crate::Result<()> { self.queue().validate_memory(l, n, w) }
+    fn max_bytes_to(&self, s: u64, d: crate::memory::Location, n: u32) -> u32 { self.queue().max_bytes_to(s, d, n) }
+    fn post_to(&mut self, s: u64, d: crate::memory::Location, n: u32) -> crate::Result<crate::step::Posted> { self.queue_mut().post_to(s, d, n) }
+    fn max_bytes_from(&self, s: crate::memory::Location, d: u64, n: u32) -> u32 { self.queue().max_bytes_from(s, d, n) }
+    fn post_from(&mut self, s: crate::memory::Location, d: u64, n: u32) -> crate::Result<crate::step::Posted> { self.queue_mut().post_from(s, d, n) }
+    fn poll(&mut self) -> crate::Result<Option<crate::Result<()>>> { self.queue_mut().poll() }
+}
 
 impl WeightDisk {
     /// Bring up the device the Image names and project the catalogue's
-    /// extents through it. One queue, as a model disk has.
+    /// extents through each of its queues, a lane each.
     ///
     /// # Safety
     /// Boot core, before any GPU work; the device's BARs and rings stay live
@@ -1734,7 +1776,7 @@ impl WeightDisk {
         sources.copy_extents(slice).map_err(|_| Error::Invalid)?;
         let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
-        let disk = crate::disk::virtio_blk::ModelDisk::bring_up(index)
+        let mut disk = crate::disk::virtio_blk::ModelDisk::bring_up(index)
             .map_err(|_| Error::Engine)?;
         let capacity = disk.bytes();
         // Read-only domains start at 3, as the metadata disk's does, so a
@@ -1760,15 +1802,30 @@ impl WeightDisk {
         }
         let extents: &'static [crate::resources::SourceExtent] =
             core::slice::from_raw_parts(table.pointer().cast(), count as usize);
-        let queue = match crate::disk::ExtentQueue::try_new(disk, extents, capacity) {
-            Ok(queue) => queue,
-            Err((_, disk)) => {
-                core::mem::forget(disk);
-                return Err(Error::Engine);
+        let (queues, count) = disk.queue_pointers();
+        let lanes = count.min(LANES);
+        let mut devices = [const { None }; LANES];
+        for (lane, cell) in devices.iter_mut().enumerate().take(lanes) {
+            let queue = match crate::disk::ExtentQueue::try_new(Lane(queues.add(lane)), extents, capacity) {
+                Ok(queue) => queue,
+                Err(_) => {
+                    // The device's rings are live: keep them, never drop.
+                    core::mem::forget(disk);
+                    return Err(Error::Engine);
+                }
+            };
+            match crate::disk::DiskDevice::new(queue, u32::MAX) {
+                Ok(device) => *cell = Some(device),
+                Err(_) => {
+                    core::mem::forget(disk);
+                    return Err(Error::Engine);
+                }
             }
-        };
-        let device =
-            crate::disk::DiskDevice::new(queue, u32::MAX).map_err(|_| Error::Engine)?;
+        }
+        if lanes == 0 {
+            core::mem::forget(disk);
+            return Err(Error::Engine);
+        }
         let range = crate::memory::Range {
             address: logical,
             bytes: capacity,
@@ -1781,30 +1838,45 @@ impl WeightDisk {
         let pin = objects::with_memory(|m| m.pin(object)).map_err(|_| Error::State)?;
         Ok(Self {
             _extents: table,
-            device,
+            _disk: disk,
+            devices,
+            lanes,
             object,
             _pin: pin,
             capacity,
         })
     }
+    /// Lane 0, the body's own loads' device.
+    fn device(&mut self) -> &mut crate::disk::DiskDevice<WeightQueue> {
+        self.devices[0].as_mut().expect("lane 0 exists once opened")
+    }
+    fn device_ref(&self) -> &crate::disk::DiskDevice<WeightQueue> {
+        self.devices[0].as_ref().expect("lane 0 exists once opened")
+    }
 }
 
 /// The weight source disk after the body's own loads. A model that reads its
 /// own logical ranges later (Flash's missed Experts) reads them through it,
-/// one `Move` Step at a time from the owner pass, into a bounce buffer,
-/// because a sector transfer writes bytes on both sides of its payload.
+/// one `Move` Step a lane at a time from the owner pass, each into its
+/// lane's bounce buffer, because a sector transfer writes bytes on both
+/// sides of its payload.
 #[must_use = "Retain the disk and any Step in flight"]
 pub struct WeightReader {
     disk: WeightDisk,
-    bounce: RamBuffer,
-    /// The live Step's `Move`, at an address the Step can borrow.
-    plan: RamBuffer,
+    /// One a lane of the disk: a read in flight on each.
+    slots: [Option<ReaderLane>; LANES],
     next: u64,
-    step: Option<Step<'static, 1, 0>>,
-    /// Where the read in flight lands, and its payload bytes.
-    pending: Option<(*mut u8, u64)>,
     reads: u64,
     site: u8,
+}
+/// One lane's read: its bounce, the live Step's `Move` at an address the
+/// Step can borrow, and where the read in flight lands, its payload bytes
+/// and the caller's tag.
+struct ReaderLane {
+    bounce: RamBuffer,
+    plan: RamBuffer,
+    step: Option<Step<'static, 1, 0>>,
+    pending: Option<(*mut u8, u64, u32)>,
 }
 /// The reader's bounce: a sector of room, the largest read, and its tail.
 const READER_BOUNCE: u64 = 8 << 20;
@@ -1812,9 +1884,13 @@ impl WeightReader {
     pub fn capacity(&self) -> u64 {
         self.disk.capacity
     }
-    /// Whether a read is in flight.
+    /// Whether any read is in flight.
     pub fn busy(&self) -> bool {
-        self.pending.is_some()
+        self.slots.iter().flatten().any(|s| s.pending.is_some())
+    }
+    /// Whether a lane can take another read.
+    pub fn free(&self) -> bool {
+        self.slots.iter().flatten().any(|s| s.pending.is_none())
     }
     /// Reads completed, and which check last refused one.
     pub fn reads(&self) -> u64 {
@@ -1824,16 +1900,16 @@ impl WeightReader {
         self.site
     }
     /// Begin reading `source`, a logical range of the weight source disk, to
-    /// `to`. One read at a time.
+    /// `to`, on a free lane; `tag` comes back from `poll` when it is done.
+    /// False when every lane holds a read.
     ///
     /// # Safety
     /// Owner core. `to` holds `source.bytes`, and nothing reads them until
     /// `poll` reports this read done.
-    pub unsafe fn read(&mut self, source: FileRange, to: *mut u8) -> Result<()> {
-        if self.pending.is_some() {
-            self.site = 1;
-            return Err(Error::State);
-        }
+    pub unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+        let Some(lane) = self.slots.iter().position(|s| s.as_ref().is_some_and(|s| s.pending.is_none())) else {
+            return Ok(false);
+        };
         let planned = Plan::of(source, self.disk.capacity).map_err(|e| {
             self.site = 2;
             e.code()
@@ -1843,7 +1919,8 @@ impl WeightReader {
             self.site = 3;
             return Err(Error::Capacity);
         }
-        let (source_id, target_id) = (self.disk._pin.object(), self.bounce.object());
+        let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
+        let (source_id, target_id) = (self.disk._pin.object(), slot.bounce.object());
         let first = source.offset & !511;
         let plan = objects::with_memory(|m| {
             let lease = m.pin(source_id)?;
@@ -1857,52 +1934,55 @@ impl WeightReader {
             self.site = 4;
             Error::Invalid
         })?;
-        let slot = self.plan.pointer().cast::<Move>();
-        slot.write(plan);
-        let plan: &'static Move = &*slot;
-        self.step = Some(
+        let cell = slot.plan.pointer().cast::<Move>();
+        cell.write(plan);
+        let plan: &'static Move = &*cell;
+        slot.step = Some(
             Step::new(self.next, &[Node { device: 0, op: Op::Move { plan }, after: &[] }], &[]).map_err(|_| {
                 self.site = 5;
                 Error::Invalid
             })?,
         );
         self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
-        self.pending = Some((to, source.bytes));
-        Ok(())
+        slot.pending = Some((to, source.bytes, tag));
+        Ok(true)
     }
-    /// Advance the read in flight; true once it drained and its payload is
-    /// at its destination.
+    /// Advance every read in flight; the tag of one that drained and whose
+    /// payload is at its destination, if any.
     ///
     /// # Safety
     /// Owner core.
-    pub unsafe fn poll(&mut self) -> Result<bool> {
-        let Some((to, bytes)) = self.pending else {
-            return Ok(false);
-        };
-        let step = self.step.as_mut().ok_or(Error::State)?;
-        let completion = self.disk.device.poll().map_err(|_| {
-            self.site = 6;
-            Error::State
-        })?;
-        if let Some(completion) = completion {
-            step.complete(0, completion).map_err(|_| {
-                self.site = 7;
+    pub unsafe fn poll(&mut self) -> Result<Option<u32>> {
+        for lane in 0..LANES {
+            let Some(slot) = self.slots[lane].as_mut() else { continue };
+            let Some((to, bytes, tag)) = slot.pending else { continue };
+            let device = self.disk.devices[lane].as_mut().ok_or(Error::State)?;
+            let step = slot.step.as_mut().ok_or(Error::State)?;
+            let completion = device.poll().map_err(|_| {
+                self.site = 6;
                 Error::State
             })?;
+            if let Some(completion) = completion {
+                step.complete(0, completion).map_err(|_| {
+                    self.site = 7;
+                    Error::State
+                })?;
+            }
+            if step.status() != Status::Complete {
+                let (mut site, mut diagnostic) = (0u8, 0u64);
+                post_or_refuse(step, &mut [device], &mut site, &mut diagnostic).map_err(|e| {
+                    self.site = 8;
+                    e
+                })?;
+                continue;
+            }
+            core::ptr::copy_nonoverlapping(slot.bounce.pointer().add(BOUNCE_FRONT as usize), to, bytes as usize);
+            slot.step = None;
+            slot.pending = None;
+            self.reads += 1;
+            return Ok(Some(tag));
         }
-        if step.status() != Status::Complete {
-            let (mut site, mut diagnostic) = (0u8, 0u64);
-            post_or_refuse(step, &mut [&mut self.disk.device], &mut site, &mut diagnostic).map_err(|e| {
-                self.site = 8;
-                e
-            })?;
-            return Ok(false);
-        }
-        core::ptr::copy_nonoverlapping(self.bounce.pointer().add(BOUNCE_FRONT as usize), to, bytes as usize);
-        self.step = None;
-        self.pending = None;
-        self.reads += 1;
-        Ok(true)
+        Ok(None)
     }
 }
 

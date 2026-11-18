@@ -69,6 +69,10 @@ pub const MAX_HELPERS: usize = 15;
 /// warm first token 2.32 s against 2.09, `co22`). The share pays once a copy
 /// engine moves its blobs to VRAM first.
 pub const GPU_SHARE: usize = 0;
+/// What a weight read in flight is for, as its tag comes back from the reader.
+const TAG_PLE: u32 = 1;
+const TAG_PART: u32 = 2;
+const TAG_PROBE: u32 = 3;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
 pub const MAX_MISSES: usize = 80;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
@@ -204,6 +208,8 @@ pub struct Filler {
     /// The request being served (step + 1), and the next part of it.
     serving: Cell<u32>,
     cursor: Cell<u32>,
+    /// The parts of the fill being served that have landed.
+    landed: Cell<u32>,
     /// The PLE table's logical offset on the weight source disk (0: none),
     /// the round's rows, how many are decoded, and where they go.
     ple_base: Cell<u64>,
@@ -273,6 +279,7 @@ impl Filler {
             need_count: Cell::new(0),
             serving: Cell::new(0),
             cursor: Cell::new(0),
+            landed: Cell::new(0),
             ple_base: Cell::new(0),
             ple_rows: UnsafeCell::new([0; MAX_ROWS * super::ple::HEADS]),
             ple_count: Cell::new(0),
@@ -577,13 +584,14 @@ impl Filler {
         let fills = &self.fills;
         let result = (|| {
             use super::ple;
-            if reader.busy() {
-                if !unsafe { reader.poll() }? {
-                    return Ok(());
-                }
+            // Every read that landed since the last pass. A PLE row or the
+            // probe is the only read of its kind in flight (one raw row
+            // buffer); an Expert's parts go out on every free lane.
+            while let Some(tag) = unsafe { reader.poll() }? {
                 let raw = unsafe { &*self.ple_raw.get() };
-                match self.inflight.replace(0) {
-                    1 => {
+                match tag {
+                    TAG_PLE => {
+                        self.inflight.set(0);
                         let at = self.ple_cursor.get() as usize;
                         let out = unsafe {
                             core::slice::from_raw_parts_mut(self.ple_out.get().add(at * ple::HEAD_DIM), ple::HEAD_DIM)
@@ -591,7 +599,8 @@ impl Filler {
                         ple::dequant(raw, out);
                         self.ple_cursor.set(at as u32 + 1);
                     }
-                    3 => {
+                    TAG_PROBE => {
+                        self.inflight.set(0);
                         let out = unsafe { &mut *self.probe_out.get() };
                         ple::dequant(raw, out);
                         let matches = out[..8] == ple::PROBE_HEAD[..] && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
@@ -601,22 +610,31 @@ impl Filler {
                             (b" match=", u64::from(matches)), (b" first_bits=", u64::from(out[0].to_bits())),
                             (b" last_bits=", u64::from(out[ple::HEAD_DIM - 1].to_bits()))]);
                     }
-                    _ => self.cursor.set(self.cursor.get() + 1),
+                    _ => self.landed.set(self.landed.get() + 1),
                 }
             }
             // The PLE rows first: layer 0's walk waits on them.
             let table = self.ple_base.get();
             let raw = unsafe { (*self.ple_raw.get()).as_mut_ptr() };
-            if self.probe_pending.get() {
-                self.inflight.set(3);
+            if self.inflight.get() == 0 && self.probe_pending.get() {
                 let offset = table + u64::from(ple::PROBE_ROW) * ple::ROW_BYTES;
-                return unsafe { reader.read(FileRange { offset, bytes: ple::ROW_BYTES }, raw) };
+                if unsafe { reader.read(FileRange { offset, bytes: ple::ROW_BYTES }, raw, TAG_PROBE) }? {
+                    self.inflight.set(3);
+                }
+                return Ok(());
             }
             if self.ple_cursor.get() < self.ple_count.get() {
-                let row = unsafe { (*self.ple_rows.get())[self.ple_cursor.get() as usize] };
-                self.inflight.set(1);
-                let offset = table + u64::from(row) * ple::ROW_BYTES;
-                return unsafe { reader.read(FileRange { offset, bytes: ple::ROW_BYTES }, raw) };
+                if self.inflight.get() == 0 {
+                    let row = unsafe { (*self.ple_rows.get())[self.ple_cursor.get() as usize] };
+                    let offset = table + u64::from(row) * ple::ROW_BYTES;
+                    if unsafe { reader.read(FileRange { offset, bytes: ple::ROW_BYTES }, raw, TAG_PLE) }? {
+                        self.inflight.set(1);
+                    }
+                }
+                return Ok(());
+            }
+            if self.inflight.get() != 0 {
+                return Ok(());
             }
             let round = fills.ple_round.load(Ordering::Acquire);
             if self.ple_count.get() != 0 && fills.ple_ready.load(Ordering::Relaxed) != round {
@@ -630,23 +648,31 @@ impl Filler {
                 }
                 self.serving.set(requested);
                 self.cursor.set(0);
+                self.landed.set(0);
                 self.need_count.set(0);
                 let layer = fills.layer.load(Ordering::Relaxed);
                 let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
                 self.assign(layer, count)?;
             }
+            // Every part of every needed blob, on as many lanes as are free.
             let layer = fills.layer.load(Ordering::Relaxed);
-            let cursor = self.cursor.get();
-            if cursor < self.need_count.get() * 3 {
+            let parts = self.need_count.get() * 3;
+            while self.cursor.get() < parts && reader.free() {
+                let cursor = self.cursor.get();
                 let (i, part) = (cursor / 3, (cursor % 3) as usize);
                 let k = unsafe { (*self.need.get())[i as usize] } as usize;
                 let expert = fills.entries[k].load(Ordering::Relaxed);
                 let slot = fills.slots[k].load(Ordering::Relaxed);
-                let parts = model.expert_parts(layer, expert).map_err(|_| Error::Invalid)?;
-                let p = parts[part];
+                let expert_parts = model.expert_parts(layer, expert).map_err(|_| Error::Invalid)?;
+                let p = expert_parts[part];
                 let to = unsafe { self.slot_address(slot).ok_or(Error::Invalid)?.add(p.destination as usize) };
-                self.inflight.set(2);
-                return unsafe { reader.read(FileRange { offset: p.logical, bytes: p.bytes }, to) };
+                if !unsafe { reader.read(FileRange { offset: p.logical, bytes: p.bytes }, to, TAG_PART) }? {
+                    break;
+                }
+                self.cursor.set(cursor + 1);
+            }
+            if self.landed.get() < parts {
+                return Ok(());
             }
             self.release(fills.count.load(Ordering::Relaxed), false);
             fence(Ordering::SeqCst);
