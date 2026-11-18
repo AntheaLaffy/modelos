@@ -331,6 +331,29 @@ def write_family(m, a, recs, exp, order, first):
             push.append(dict(source_offset=at, bytes=e['bytes']))
         np = dict(pub); np['push'] = push
         pubs.append(np)
+    # Each work publication names the MODEL fence address it completes, one per address, in capture
+    # order: the source template's own list. The clone keeps its publications in that order, so the
+    # n-th publication is the n-th address.
+    addresses = [f['va'] for f in t['model_fences']]
+    if len(addresses) == len(pubs) and len(set(addresses)) == len(addresses):
+        for np, address in zip(pubs, addresses):
+            np['fence'] = address
+    # Templates this capture recorded before the field existed: name each publication's address from the
+    # same build's Programs, matched by (kind, rows) and by its publication seqs.
+    if a.fence_source:
+        same = json.loads((Path(a.fence_source)/'image.json').read_text())['programs']
+        names = {'window': 'window', 'draft-prompt': 'mtp-prefill', 'draft': 'mtp-draft'}
+        for other in gj['templates']:
+            if all('fence' in p for p in other['publications']):
+                continue
+            match = [p for p in same if names[other['kind']] == p['kind'] and p['rows'] == other['rows']]
+            if len(match) != 1 or [x['seq'] for x in match[0]['publications']] != [x['seq'] for x in other['publications']]:
+                raise SystemExit('no single source Program for %s' % other['name'])
+            for pub, src in zip(other['publications'], match[0]['publications']):
+                changed = [o['va'] for o in src['counter_observations'] if o['changed']]
+                if len(changed) != 1:
+                    raise SystemExit('%s publication %d has %d fences' % (other['name'], pub['seq'], len(changed)))
+                pub['fence'] = changed[0]
     nt = dict(t)
     nt.update(name=a.name, kind='window-slots', source=a.name, qmd_offset=base, qmd_stride=392, qmds=len(order), publications=pubs)
     gj['templates'].append(nt)
@@ -350,6 +373,7 @@ def main():
     ap.add_argument('--noparams', action='store_true', help='clones keep the original parameter block (splice test, no new control object use)')
     ap.add_argument('--only', default=None, help='comma list of recipe keys to apply (others stay as captured); empty = none (bisecting)')
     ap.add_argument('--control-va', type=lambda x: int(x, 0), default=0)
+    ap.add_argument('--fence-source', default=None, help='same-build Programs directory; fills a publication fence the source family predates')
     a = ap.parse_args()
     m = WindowMap(a.family, a.cubins, a.template)
     import json
