@@ -26,7 +26,7 @@ type Result<T> = gpu::Result<T>;
 /// is quadratic in the QMD count, which a window's ~2,000 QMDs hide and a
 /// `prefill` template's 165,528 do not. Both visit the same QMDs in the same
 /// order, so the recorded Program is identical.
-fn rank_scan(
+pub(super) fn rank_scan(
     rank: u32,
     count: u32,
 ) -> core::iter::Chain<core::ops::Range<u32>, core::ops::Range<u32>> {

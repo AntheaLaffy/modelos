@@ -9,7 +9,7 @@ use super::forward::{self, Expert, FlashRound, Forward};
 use super::prompt_step::{self, Stage};
 use crate::qwen3::execution::Readback;
 use super::Model;
-use super::program::{Program as Compiled, Registry};
+use super::program::{rank_scan, Program as Compiled, Registry};
 use modelos_core::{
     engine::prompt::{MAX_LAYERS, MAX_STAGES},
     gpu::{
@@ -914,39 +914,38 @@ impl<'a> FlashSlot<'a> {
         let template = model.image().graphs.get(index).map_err(|_| Error::Invalid)?;
         let commit = model.live().roles.commit;
         let count = template.qmds();
-        let mut local = 0u32;
-        for rank in 0..count {
-            for q in 0..count {
-                if template.rank(q).map_err(|_| Error::Invalid)? != rank {
-                    continue;
-                }
-                let w = template.qmd(q).map_err(|_| Error::Invalid)?.words;
-                if w[39] == 0 || w[40] & 0xffff == 0 || w[41] & 0xffff == 0 {
-                    continue;
-                }
-                local += 1;
-                let cb0 = (u64::from(w[42]) | (u64::from(w[43] & 0x7ffff) << 32)) << 6;
-                let size = u64::from(w[43] >> 19) << 4;
-                let Ok(at) = self.port(cb0, size.max(8)) else { continue };
-                let words = unsafe { core::slice::from_raw_parts(at.cast::<u64>(), (size / 8) as usize) };
-                if words.iter().any(|&v| v >= commit.va && v < commit.va + commit.bytes) {
-                    let mut launches = local;
-                    for rank2 in rank + 1..count {
-                        for q2 in 0..count {
-                            if template.rank(q2).map_err(|_| Error::Invalid)? != rank2 {
-                                continue;
-                            }
-                            let w2 = template.qmd(q2).map_err(|_| Error::Invalid)?.words;
-                            if w2[39] != 0 && w2[40] & 0xffff != 0 && w2[41] & 0xffff != 0 {
-                                launches += 1;
-                            }
-                        }
-                    }
-                    return Ok((Some(local), launches));
-                }
+        let live = |q: u32| -> Result<Option<[u32; 96]>> {
+            let words = template.qmd(q).map_err(|_| Error::Invalid)?.words;
+            Ok((words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0).then_some(words))
+        };
+        // How many launches the template has, counted once: a launch is one
+        // QMD with a nonzero grid. Counting what follows a candidate with a
+        // second full scan of the QMDs made finding the commit quadratic in a
+        // template's length, which a prefill's 165,528 QMDs cannot afford.
+        let mut launches = 0u32;
+        for q in 0..count {
+            if live(q)?.is_some() {
+                launches += 1;
             }
         }
-        Ok((None, local))
+        let mut local = 0u32;
+        for rank in 0..count {
+            let Some(q) = rank_scan(rank, count)
+                .find(|&q| template.rank(q).map(|r| r == rank).unwrap_or(false))
+            else {
+                continue;
+            };
+            let Some(words) = live(q)? else { continue };
+            local += 1;
+            let cb0 = (u64::from(words[42]) | (u64::from(words[43] & 0x7ffff) << 32)) << 6;
+            let size = u64::from(words[43] >> 19) << 4;
+            let Ok(at) = self.port(cb0, size.max(8)) else { continue };
+            let words = unsafe { core::slice::from_raw_parts(at.cast::<u64>(), (size / 8) as usize) };
+            if words.iter().any(|&v| v >= commit.va && v < commit.va + commit.bytes) {
+                return Ok((Some(local), launches));
+            }
+        }
+        Ok((None, launches))
     }
     /// The round's two rendezvous words: the last page of the Live ports'
     /// bank, past every span the Image declares and every port in it

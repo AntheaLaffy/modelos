@@ -3420,6 +3420,52 @@ fn actual_flash_stages_retain_original_programs_and_selected_state() {
         .unwrap();
 }
 
+/// The in-order launch scan grades the same launches as the rank-by-rank
+/// rescan it replaced, for every template on the Image, including the two
+/// with out-of-order QMDs (window rows 1 has 15 of them on the Workspace's
+/// disk). The recorder emits launches from the scan, so a different order or
+/// count is a different Program.
+#[test]
+fn every_template_lists_the_same_launches_in_order() {
+    let data = current();
+    let model = flash::Model::parse(&data).unwrap();
+    let graphs = model.image().graphs;
+    assert!(graphs.count() > 0, "the Image carries templates");
+    for index in 0..graphs.count() {
+        let t = graphs.get(index).unwrap();
+        let n = t.qmds();
+        // The original scan: for each rank, every QMD, in index order.
+        let mut before = Vec::new();
+        for rank in 0..n {
+            for q in 0..n {
+                if t.rank(q).unwrap() != rank {
+                    continue;
+                }
+                let w = t.qmd(q).unwrap().words;
+                if w[39] != 0 && w[40] & 0xffff != 0 && w[41] & 0xffff != 0 {
+                    before.push(q);
+                }
+            }
+        }
+        // The scan now: each rank from its own position, wrapping once.
+        let mut after = Vec::new();
+        for rank in 0..n {
+            let at = rank.min(n);
+            for q in (at..n).chain(0..at) {
+                if t.rank(q).unwrap() != rank {
+                    continue;
+                }
+                let w = t.qmd(q).unwrap().words;
+                if w[39] != 0 && w[40] & 0xffff != 0 && w[41] & 0xffff != 0 {
+                    after.push(q);
+                }
+            }
+        }
+        assert_eq!(before, after, "template {index} kind {} rows {}", t.kind(), t.rows());
+        assert!(!before.is_empty(), "template {index} launches something");
+    }
+}
+
 /// A capture that recorded the prefill Program: the same recorder compiles its
 /// rows-512 template, and the entry set is the Image's own modules rather than
 /// the prompt role's kernel list.
