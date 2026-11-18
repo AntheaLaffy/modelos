@@ -673,7 +673,10 @@ mod graphs;
 
 /// The Image-activation stages, polled one per owner pass. They live beside
 /// the activations they build: a stage fills a body, maps a residency and
-/// binds a Code, which are this module's own operations.
+/// binds a Code, which are this module's own operations. A stage also owns
+/// the disk and the GPU space it activates from, so this is the kernel
+/// build's - the same gate the module had in os/platform.
+#[cfg(feature = "kernel")]
 pub mod boot_stages;
 
 // The module root is the Rust interface. Parsed views borrow the immutable
