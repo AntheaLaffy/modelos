@@ -286,7 +286,7 @@ impl Activation {
         let buffer = RamBuffer::allocate(4, total, 4096).map_err(|_| Error::Capacity)?;
         let id = state.next;
         state.next = state.next.checked_add(1).ok_or(Error::Capacity)?;
-        self.read.write(unsafe { one_read(buffer, leading, logical, id) });
+        self.read.write(unsafe { one_read(buffer, leading, logical, total, id) });
         state.read_live = true;
         let current = &mut *self.read;
         let held = current
@@ -394,13 +394,15 @@ impl Activation {
                 Ok(false)
             }
             Phase::Directory => {
-                state.directory_buffer = read.buffer;
+                // `bytes` points into this buffer: bind from it before the
+                // buffer moves into the retained owner.
                 let directory = state
                     .header
                     .unwrap()
                     .bind(bytes)
                     .map_err(|_| Error::Invalid)?;
                 self.factory.native_layout(&directory)?;
+                state.directory_buffer = read.buffer;
                 state.directory = Some(directory);
                 state.phase = Phase::Done;
                 Ok(true)
