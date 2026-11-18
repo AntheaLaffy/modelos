@@ -325,7 +325,18 @@ impl GraphBody {
     }
     /// One original Device/Step action per existing owner pass. Cancellation
     /// deadline is policy and never retires source/target or fabricates data.
-    pub fn poll_native(&mut self, now: u64) -> Result<bool> {
+    /// One pass of this body's own reads, whichever format it is: a native
+    /// Image's records or a graph Image's banks. The two differ in what a
+    /// read's destination is, not in how a pass is driven, so the budget,
+    /// the quarantine and the failure record are one body's.
+    pub fn poll(&mut self, now: u64) -> Result<bool> {
+        if self.is_native() {
+            self.poll_native(now)
+        } else {
+            self.poll_graph(now)
+        }
+    }
+    fn poll_native(&mut self, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -1515,7 +1526,7 @@ impl GraphBody {
     }
 
     /// One bounded Step action per owner pass.
-    pub fn poll_graph(&mut self, now: u64) -> Result<bool> {
+    fn poll_graph(&mut self, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -3021,8 +3032,7 @@ impl Body {
     }
     pub fn poll(&mut self, now: u64) -> Result<bool> {
         match self {
-            Self::One(body) if body.is_native() => body.poll_native(now),
-            Self::One(body) => body.poll_graph(now),
+            Self::One(body) => body.poll(now),
         }
     }
     pub fn next_step_id(&self) -> Result<u64> {

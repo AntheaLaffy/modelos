@@ -179,7 +179,7 @@ impl Completed {
             }else{
                 let Body::One(body)=self.body.as_mut().ok_or(Error::State)? else {return Err(Error::State)};
                 if !body.is_native(){return Err(Error::State)}
-                let body_done=body.poll_native(now)?;
+                let body_done=body.poll(now)?;
                 if self.upload.is_none(){
                     let channel=self.channel.take().ok_or(Error::State)?;
                     match Upload::new(body,channel,space,now){Ok(owner)=>self.upload=Some(owner),Err((e,owner,channel))=>{self.upload=owner;self.channel=channel;return Err(e)}}

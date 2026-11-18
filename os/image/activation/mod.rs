@@ -15,7 +15,7 @@ use crate::{
     Error, Result,
 };
 use core::{
-    mem::{align_of, size_of, MaybeUninit},
+    mem::{align_of, size_of},
     ptr,
 };
 type Source = DiskDevice<ExtentQueue<'static, ModelDisk>>;

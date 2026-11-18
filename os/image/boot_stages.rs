@@ -793,7 +793,7 @@ impl Owner {
             return;
         }
         match self.body.as_mut() {
-            Some(Ok(super::activation::body::Body::One(body))) if !body.is_native() => match body.poll_graph(envelope::role_now_ns()) {
+            Some(Ok(super::activation::body::Body::One(body))) if !body.is_native() => match body.poll(envelope::role_now_ns()) {
                 Ok(true) => {
                     self.graph_body_done = true;
                     puts(c"ROLE_GRAPH_BODY disk_steps_complete loads=");
@@ -905,7 +905,7 @@ impl Owner {
                 // A graph body's own stage reports the rest; this one is the
                 // native Image's.
                 Some(Ok(super::activation::body::Body::One(body))) if !body.is_native() => {}
-                Some(Ok(super::activation::body::Body::One(body))) => match body.poll_native(envelope::role_now_ns()) {
+                Some(Ok(super::activation::body::Body::One(body))) => match body.poll(envelope::role_now_ns()) {
                     Ok(true) => {
                         self.body_done = true;
                         puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
