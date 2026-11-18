@@ -1596,6 +1596,13 @@ impl Owner {
                             puts(c" compute_units=");
                             envelope::role_hex(a.compute_units() as u64);
                             puts(c"; model_execution_pending\n");
+                            // The boot ends here: the owner loop serves what
+                            // this pass bound. `Stage::` has had these two
+                            // names since the C boot log and nothing entered
+                            // them, so a reader could not see serving begin.
+                            let now = envelope::role_now_ns();
+                            let _ = self.boot.enter(crate::platform::boot::Stage::TextOwner, now);
+                            let _ = self.boot.enter(crate::platform::boot::Stage::Serving, now);
                             accepted=true;
                         }
                         Ok(false) => {}
