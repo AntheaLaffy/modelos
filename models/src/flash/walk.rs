@@ -136,6 +136,12 @@ pub struct Fills {
     /// the first whose CPU `ymiss` rows were; 0 for none.
     bad_x: AtomicU32,
     bad_y: AtomicU32,
+    /// DIAGNOSTIC (G9, the one-row round of r143): each written ymiss row's
+    /// hash, the rows found changed after the CPU share wrote them this
+    /// round, and the last step's GPU rows.
+    rowhash: [AtomicU32; MAX_MISSES],
+    overwritten: AtomicU32,
+    hit_rows: [AtomicU64; 2],
 }
 
 /// What the owner's waiting line prints about the walk and the fills.
@@ -210,7 +216,20 @@ pub struct Filler {
     pub(super) tables: UnsafeCell<Option<RamBuffer>>,
 }
 
+/// FNV-1a over `count` floats' bits (DIAGNOSTIC).
+fn hash_floats(at: *const f32, count: usize) -> u32 {
+    let mut h = 0x811c_9dc5u32;
+    for i in 0..count {
+        h = (h ^ unsafe { at.add(i).read_volatile() }.to_bits()).wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
 impl Filler {
+    /// DIAGNOSTIC: rows found changed after the CPU share wrote them.
+    pub fn overwritten(&self) -> u64 {
+        u64::from(self.fills.overwritten.load(Ordering::Relaxed))
+    }
     pub const fn new() -> Self {
         Self {
             fills: Fills {
@@ -243,6 +262,9 @@ impl Filler {
                 probe: AtomicU32::new(0),
                 bad_x: AtomicU32::new(0),
                 bad_y: AtomicU32::new(0),
+                rowhash: [const { AtomicU32::new(0) }; MAX_MISSES],
+                overwritten: AtomicU32::new(0),
+                hit_rows: [const { AtomicU64::new(0) }; 2],
             },
             #[cfg(feature = "kernel")]
             reader: UnsafeCell::new(None),
@@ -933,6 +955,7 @@ impl Walk {
                     self.ymiss.add(i * self.width),
                     self.width,
                 );
+                (&*self.fills).rowhash[i].store(hash_floats(jobs[0].output().as_ptr().add(token * self.width), self.width), Ordering::Release);
             }
         }
         Ok(())
@@ -1041,6 +1064,10 @@ impl Walk {
         {
             fills.bad_x.store(step + 1, Ordering::Relaxed);
         }
+        if step == 0 {
+            fills.overwritten.store(0, Ordering::Relaxed);
+        }
+        let mut miss_rows = 0u128;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let (mut groups, mut entries) = (0usize, 0usize);
         let mut misses = [0u32; MAX_MISSES];
@@ -1058,6 +1085,11 @@ impl Walk {
             if slot < 0 || !self.cache {
                 misses[missed] = expert as u32;
                 missed += 1;
+                for i in first..n {
+                    if id(i) == expert {
+                        miss_rows |= 1u128 << i;
+                    }
+                }
                 continue;
             }
             unsafe {
@@ -1107,11 +1139,43 @@ impl Walk {
                 }
             }
             fills.spent_compute.fetch_add(super::runtime::now_ns().saturating_sub(filled), Ordering::Relaxed);
+            // DIAGNOSTIC: every row the CPU share wrote, read back now and
+            // again 100 us later, against what was written.
+            for pass in 0..2u32 {
+                if pass == 1 {
+                    let until = super::runtime::now_ns() + 100_000;
+                    while super::runtime::now_ns() < until {
+                        core::hint::spin_loop();
+                    }
+                }
+                for i in 0..n {
+                    if miss_rows & (1u128 << i) == 0 {
+                        continue;
+                    }
+                    let want = fills.rowhash[i].load(Ordering::Acquire);
+                    if hash_floats(unsafe { self.ymiss.add(i * self.width) }, self.width) != want {
+                        // bits 0-7: rows changed; 8-15: of them all zero;
+                        // 16-23: of them a GPU row the step before; 24-31:
+                        // found only at the second look.
+                        let row = unsafe { self.ymiss.add(i * self.width) };
+                        let zero = (0..self.width).all(|j| unsafe { row.add(j).read_volatile() }.to_bits() == 0);
+                        let before = fills.hit_rows[i / 64].load(Ordering::Relaxed) & (1u64 << (i % 64)) != 0;
+                        fills.overwritten.fetch_add(1 + (u32::from(zero) << 8) + (u32::from(before) << 16)
+                            + (pass << 24), Ordering::Relaxed);
+                    }
+                }
+            }
             if fills.bad_y.load(Ordering::Relaxed) == 0
                 && (0..n * self.width).any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())
             {
                 fills.bad_y.store(step + 1, Ordering::Relaxed);
             }
+        }
+        {
+            let all = if n >= 128 { u128::MAX } else { (1u128 << n) - 1 };
+            let hits = all & !miss_rows;
+            fills.hit_rows[0].store(hits as u64, Ordering::Relaxed);
+            fills.hit_rows[1].store((hits >> 64) as u64, Ordering::Relaxed);
         }
         // Layer 0's release lets layer 1 copy the `ple` port: its rows first.
         if step == 0 {
