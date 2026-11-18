@@ -16,7 +16,7 @@
 //! direct map makes reachable at `DIRECT + address`.
 
 use crate::pci::virtio;
-use crate::{pci, platform::objects};
+use crate::{pci, platform::objects, Error};
 
 /// Ring entries per queue. The device may offer more; the C driver capped at
 /// this, and every extra entry is a 2 KiB buffer held forever.
@@ -103,23 +103,24 @@ unsafe fn device() -> &'static mut Device {
 ///
 /// The MAC it returns is the device's, which is why `NET_F_MAC` is required:
 /// a driver that invented an address would answer to traffic nobody sent it.
-pub unsafe fn init(mac: &mut [u8]) -> i32 {
+///
+/// The failures are the crate's own classes (`os::Error`), not errno: no C
+/// caller sees this. `net::bring_up` is where the errno the boot log prints
+/// is formed.
+pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
     let device = device();
     if device.transport.ready || !device.transport.common.is_null() {
-        return -16;
+        return Err(Error::State);
     }
     let Some(bdf) = pci::find(VIRTIO_VENDOR as u16, NET_MODERN as u16)
         .or_else(|| pci::find(VIRTIO_VENDOR as u16, NET_TRANSITIONAL as u16))
     else {
-        return -19;
+        return Err(Error::Invalid);
     };
     device.transport.bdf = bdf;
     // Decode memory and accept DMA, before any BAR is read as an address.
     pci::command(bdf, 0x0003, 0);
-    let status = virtio::map_capabilities(bdf, &mut device.transport);
-    if status.is_err() {
-        return status.unwrap_err();
-    }
+    virtio::map_capabilities(bdf, &mut device.transport).map_err(|_| Error::Engine)?;
     let transport = &mut device.transport;
     let common = transport.common;
     // Reset, and require the device to report that it finished.
@@ -127,7 +128,8 @@ pub unsafe fn init(mac: &mut [u8]) -> i32 {
     let mut retry = 0;
     while virtio::registers::read8(common, virtio::common::DEVICE_STATUS) != 0 {
         if retry == 1000 {
-            return -110;
+            // It never reported the reset finished: uncertain, not a refusal.
+            return Err(Error::Quarantined);
         }
         retry += 1;
         for _ in 0..1000 {
@@ -145,44 +147,39 @@ pub unsafe fn init(mac: &mut [u8]) -> i32 {
     virtio::registers::write32(common, virtio::common::DEVICE_FEATURE_SELECT, 1);
     let high = virtio::registers::read32(common, virtio::common::DEVICE_FEATURE);
     if low & NET_F_MAC == 0 || high & VERSION_1 == 0 {
-        return -95;
+        return Err(Error::Invalid);
     }
     virtio::registers::write32(common, virtio::common::GUEST_FEATURE_SELECT, 0);
     virtio::registers::write32(common, virtio::common::GUEST_FEATURE, NET_F_MAC);
     virtio::registers::write32(common, virtio::common::GUEST_FEATURE_SELECT, 1);
     virtio::registers::write32(common, virtio::common::GUEST_FEATURE, VERSION_1);
     virtio::registers::write16(common, virtio::common::MSIX_CONFIG, NO_VECTOR);
-    let status = virtio::features_ok(transport);
-    if let Err(code) = status {
-        return code;
-    }
+    virtio::features_ok(transport).map_err(|_| Error::Engine)?;
     if virtio::queue_count(transport) < 2 {
-        return -19;
+        return Err(Error::Invalid);
     }
     // The device's own address, which is the only one it answers to.
     for (index, byte) in mac.iter_mut().take(6).enumerate() {
         *byte = core::ptr::read_volatile(transport.config.add(index));
     }
     for index in 0..2u16 {
-        let status = init_one(device, index);
-        if let Err(code) = status {
-            return code;
-        }
+        init_one(device, index)?;
     }
     virtio::driver_ok(&mut device.transport);
     // The receive queue is armed before the device is told it may send, so the
     // first frame arrives into a buffer that is already published.
     kick(device, 0);
-    0
+    Ok(())
 }
 
 /// One queue: hand it ring and buffer objects, bind it, and arm its buffers.
-unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), i32> {
+unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
     let nic = &mut device.queues[index as usize];
     if nic.held_ring.is_some() || nic.held_buffers.is_some() {
-        return Err(-16);
+        return Err(Error::State);
     }
-    let held = objects::RamBuffer::allocate(4, RING_BYTES as u64, PAGE).map_err(|_| -12)?;
+    let held = objects::RamBuffer::allocate(4, RING_BYTES as u64, PAGE)
+        .map_err(|_| Error::Capacity)?;
     let ring = held.pointer();
     for at in 0..RING_BYTES {
         ring.add(at).write_volatile(0);
@@ -195,10 +192,12 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), i32> {
         QUEUE_MAX as u16,
         nic.held_ring.as_ref().unwrap(),
         &mut nic.queue,
-    )?;
+    )
+    .map_err(|_| Error::Engine)?;
     // The receive ring is only as large as the device accepted.
     let buffer_bytes = num as usize * BUFFER_BYTES;
-    let held = objects::RamBuffer::allocate(4, buffer_bytes as u64, PAGE).map_err(|_| -12)?;
+    let held = objects::RamBuffer::allocate(4, buffer_bytes as u64, PAGE)
+        .map_err(|_| Error::Capacity)?;
     let buffers = held.pointer();
     for at in 0..buffer_bytes {
         buffers.add(at).write_volatile(0);
@@ -214,7 +213,7 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), i32> {
             let address = nic.buffers_bus + (entry * BUFFER_BYTES) as u64;
             nic.queue
                 .submit(entry as u16, &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)])
-                .map_err(|code| code)?;
+                .map_err(|_| Error::Engine)?;
         } else {
             nic.free[entry] = entry as u16;
             nic.free_count += 1;

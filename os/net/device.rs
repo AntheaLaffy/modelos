@@ -24,9 +24,18 @@ const PORT: u16 = 8000;
 /// because the CPU-only fixture test has no device.
 pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
     let mut mac = [0u8; 6];
-    let status = nic::init(&mut mac);
-    if status != 0 {
-        return status;
+    if let Err(error) = nic::init(&mut mac) {
+        // The boot log's reader is a console, so the class becomes the errno
+        // it always printed; the NIC itself reports classes now.
+        return -(match error {
+            Error::State => 16,
+            Error::Invalid => 19,
+            Error::Capacity => 12,
+            Error::Stale => 5,
+            Error::Engine => 95,
+            // The device never cleared its reset, which is the boot log's 110.
+            Error::Quarantined => 110,
+        });
     }
     let config = NetConfig {
         mac,
