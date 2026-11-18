@@ -4,6 +4,8 @@
 pub mod owner_loop;
 pub mod objects;
 pub mod step;
+#[cfg(feature = "kernel")]
+pub mod boot;
 pub mod training;
 pub mod prompt;
 pub mod worker;

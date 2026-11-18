@@ -5,8 +5,16 @@
 //! machine stops moving. The stages live here because each has its own
 //! lifetime - the disk it opened, the System over it, the Image on it - and
 //! the one that finishes hands its result to the next.
+//!
+//! It was `os::image::boot_stages`, filed beside the activations it builds
+//! while naming no image type of its own: a stage fills a body, maps a
+//! residency and binds a Code, which are the image's operations, and it owns
+//! the engine's and the platform's too, which is why it belongs to this
+//! tree. Every `image::` name below is one of those.
 
 use crate::platform::envelope;
+use crate::image;
+
 
 /// A graph Image's class arenas, mapped whole after its banks and cache:
 /// tensors, then controls. The model finds each as its arena Object's
@@ -23,7 +31,7 @@ const fn cache_vram_limit() -> usize {
 /// extent is larger than that. `each(class, bank, group, offset)` sees every
 /// placed bank; the result is each group's bytes and the group count.
 fn vram_groups(
-    classes: &[(usize, &super::Tensors<'_>); 2],
+    classes: &[(usize, &image::Tensors<'_>); 2],
     mut each: impl FnMut(usize, u32, usize, u64),
 ) -> crate::Result<([u64; 16], usize)> {
     const GROUP: u64 = 1 << 30;
@@ -133,21 +141,21 @@ pub struct Owner {
         crate::gpu::device::channels::Channels<'static>,
         (crate::gpu::Error, Option<crate::gpu::device::channels::Channels<'static>>),
     >>,
-    native_sources: super::loading::NativeSources,
+    native_sources: image::loading::NativeSources,
     retained_activations: Option<crate::engine::Retained>,
     refused_activation: Option<crate::engine::Completed>,
     native_catalogue_done: bool,
     native_image: Option<core::result::Result<
-        super::activation::Activation,
-        (crate::engine::objects::Error, Option<super::activation::Activation>),
+        image::activation::Activation,
+        (crate::engine::objects::Error, Option<image::activation::Activation>),
     >>,
     native_image_done: bool,
     native_tokenizer: Option<&'static [u8]>,
     /// The Image's loaded parts, whichever format it named itself in: both
     /// read the same plan through the same reader and Step.
     body: Option<core::result::Result<
-        super::activation::body::Body,
-        (crate::engine::objects::Error, super::activation::body::Body),
+        image::activation::body::Body,
+        (crate::engine::objects::Error, image::activation::body::Body),
     >>,
     body_done: bool,
     /// Whether that body was a graph Image's, which the residency and
@@ -161,7 +169,7 @@ pub struct Owner {
     /// The graph body's tensor and control arenas, mapped for the GPU in
     /// place; they stand where a native Image's uploaded parts stand.
     graph_residency: Option<core::result::Result<
-        super::activation::residency::Residency,
+        image::activation::residency::Residency,
         crate::Error,
     >>,
     graph_residency_done: bool,
@@ -175,26 +183,26 @@ pub struct Owner {
     /// outlives the Code reading it.
     graph_programs: Option<crate::platform::objects::RamBuffer>,
     native_upload: Option<core::result::Result<
-        super::activation::upload::Upload<'static>,
-        (crate::engine::objects::Error, Option<super::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
+        image::activation::upload::Upload<'static>,
+        (crate::engine::objects::Error, Option<image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
     >>,
     native_upload_started: bool,
     native_upload_done: bool,
     native_code: Option<core::result::Result<
-        super::activation::code::Code<'static>,
-        (crate::engine::objects::Error, Option<super::activation::code::Code<'static>>),
+        image::activation::code::Code<'static>,
+        (crate::engine::objects::Error, Option<image::activation::code::Code<'static>>),
     >>,
     native_code_started: bool,
     native_code_done: bool,
     native_resources: Option<core::result::Result<
-        super::activation::resources::Resources<'static>,
-        (crate::engine::objects::Error, Option<super::activation::resources::Resources<'static>>),
+        image::activation::resources::Resources<'static>,
+        (crate::engine::objects::Error, Option<image::activation::resources::Resources<'static>>),
     >>,
     native_resources_started: bool,
     native_resources_done: bool,
     native_acceptance: Option<core::result::Result<
-        super::activation::acceptance::Acceptance,
-        (crate::engine::objects::Error, Option<super::activation::acceptance::Acceptance>),
+        image::activation::acceptance::Acceptance,
+        (crate::engine::objects::Error, Option<image::activation::acceptance::Acceptance>),
     >>,
     native_acceptance_started: bool,
     native_acceptance_done: bool,
@@ -216,7 +224,7 @@ impl Owner {
             restore_done: false,
             gpu_space: None,
             native_channels: None,
-            native_sources: super::loading::NativeSources::new(),
+            native_sources: image::loading::NativeSources::new(),
             retained_activations: None,
             refused_activation: None,
             native_catalogue_done: false,
@@ -337,7 +345,7 @@ impl Owner {
                             // reader's, and the bytes are the capacity a
                             // bring-up must agree with.
                             match catalogue.model(0) {
-                                Ok(super::ModelSource::Native { image }) => {
+                                Ok(image::ModelSource::Native { image }) => {
                                     puts(c"ROLE_MODEL_SOURCE device=");
                                     envelope::role_hex(image.device as u64);
                                     puts(c" bytes=");
@@ -573,7 +581,7 @@ impl Owner {
             Some((index,source))=>{
                 puts(c"ROLE_NATIVE_CATALOGUE source_index=");envelope::role_hex(index as u64);
                 puts(c"; same_activation_owner\n");
-                self.native_image=Some(super::activation::Activation::open(source,first_step,envelope::role_now_ns(),self.models));
+                self.native_image=Some(image::activation::Activation::open(source,first_step,envelope::role_now_ns(),self.models));
             },
             None=>{
                 self.native_catalogue_done=true;
@@ -682,7 +690,7 @@ impl Owner {
                                     puts(c"ROLE_GRAPH_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);
                                     puts(c"; banks_pending\n");
-                                    self.body = Some(match super::activation::body::GraphBody::new_graph(
+                                    self.body = Some(match image::activation::body::GraphBody::new_graph(
                                         parts,
                                         envelope::role_now_ns(),
                                     ) {
@@ -728,7 +736,7 @@ impl Owner {
                                 puts(c"ROLE_NATIVE_INSTANCE registered id=");
                                 envelope::role_hex(parts.instance);
                                 puts(c"; activating\n");
-                                self.body = Some(match super::activation::body::GraphBody::new_native(
+                                self.body = Some(match image::activation::body::GraphBody::new_native(
                                     parts,
                                     envelope::role_now_ns(),
                                 ) {
@@ -910,15 +918,15 @@ impl Owner {
                         self.body_done = true;
                         puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
                         envelope::role_hex(
-                            body.source(super::NativePart::Weights).bytes,
+                            body.source(image::NativePart::Weights).bytes,
                         );
                         puts(c" rotary_bytes=");
                         envelope::role_hex(
-                            body.source(super::NativePart::Rotary).bytes,
+                            body.source(image::NativePart::Rotary).bytes,
                         );
                         puts(c" programs_bytes=");
                         envelope::role_hex(
-                            body.source(super::NativePart::Programs).bytes,
+                            body.source(image::NativePart::Programs).bytes,
                         );
                         puts(c"; gpu_upload_pending\n");
                     }
@@ -1114,33 +1122,33 @@ impl Owner {
                 let program_staged = usize::from(program_vram.is_some());
                 let count = count + staged + program_staged;
                 let vram = self.graph_vram;
-                self.graph_residency = Some(groups.and_then(|_| super::activation::residency::Residency::new(count, |index| {
+                self.graph_residency = Some(groups.and_then(|_| image::activation::residency::Residency::new(count, |index| {
                     if index + STAGING >= count {
                         let class = index + STAGING - count;
                         let (object, _) = arenas[class]?;
                         let bytes = body.arena_bytes(class + 1).ok_or(crate::Error::State)?;
-                        return Ok(super::activation::residency::Part { object, offset: 0, bytes, va: 0 });
+                        return Ok(image::activation::residency::Part { object, offset: 0, bytes, va: 0 });
                     }
                     // A VRAM chunk's filled RAM chunk, as its staging.
                     if index + STAGING + staged >= count {
                         let (object, bytes, _) =
                             body.cache_chunk(index + STAGING + staged - count).ok_or(crate::Error::Invalid)?;
-                        return Ok(super::activation::residency::Part { object, offset: 0, bytes, va: 0 });
+                        return Ok(image::activation::residency::Part { object, offset: 0, bytes, va: 0 });
                     }
                     if let Some(declared) = cache {
                         if index + chunks + staged + STAGING >= count {
                             let c = index + chunks + staged + STAGING - count;
                             let (object, bytes, at) = body.cache_chunk(c).ok_or(crate::Error::Invalid)?;
                             let object = cache_vram.get(c).copied().flatten().unwrap_or(object);
-                            return Ok(super::activation::residency::Part { object, offset: 0, bytes, va: declared.va + at });
+                            return Ok(image::activation::residency::Part { object, offset: 0, bytes, va: declared.va + at });
                         }
                     }
                     if index < programs {
                         let alias = directory.alias(index as u32).map_err(|_| crate::Error::Invalid)?;
                         let (object, _) = program_arena?;
-                        return Ok(super::activation::residency::Part {
+                        return Ok(image::activation::residency::Part {
                             object: program_vram.unwrap_or(object),
-                            offset: super::program_base(&directory, alias.bank)
+                            offset: image::program_base(&directory, alias.bank)
                                 .map_err(|_| crate::Error::Invalid)?,
                             bytes: directory.bank(alias.bank).map_err(|_| crate::Error::Invalid)?.bytes,
                             va: alias.va,
@@ -1150,7 +1158,7 @@ impl Owner {
                     if index < programs + program_staged {
                         let (object, _) = program_arena?;
                         let bytes = body.arena_bytes(0).ok_or(crate::Error::State)?;
-                        return Ok(super::activation::residency::Part { object, offset: 0, bytes, va: 0 });
+                        return Ok(image::activation::residency::Part { object, offset: 0, bytes, va: 0 });
                     }
                     let mut i = index - programs - program_staged;
                     for (n, (_, tensors)) in classes.iter().enumerate() {
@@ -1167,7 +1175,7 @@ impl Owner {
                                     })?;
                                     let (group, offset) = at.ok_or(crate::Error::Invalid)?;
                                     if let Some(object) = vram[group] {
-                                        return Ok(super::activation::residency::Part {
+                                        return Ok(image::activation::residency::Part {
                                             object,
                                             offset,
                                             bytes: bank.bytes,
@@ -1176,9 +1184,9 @@ impl Owner {
                                     }
                                 }
                                 let (object, _) = arenas[n]?;
-                                return Ok(super::activation::residency::Part {
+                                return Ok(image::activation::residency::Part {
                                     object,
-                                    offset: super::bank_base(tensors, b)
+                                    offset: image::bank_base(tensors, b)
                                         .map_err(|_| crate::Error::Invalid)?,
                                     bytes: bank.bytes,
                                     va: alias.va,
@@ -1233,7 +1241,7 @@ impl Owner {
                                     continue;
                                 }
                                 seen[b] = true;
-                                let base = super::program_base(&directory, alias.bank).map_err(|_| crate::Error::Invalid)?;
+                                let base = image::program_base(&directory, alias.bank).map_err(|_| crate::Error::Invalid)?;
                                 let bytes = directory.bank(alias.bank).map_err(|_| crate::Error::Invalid)?.bytes;
                                 body.model().cache_placed(alias.va, bytes, staging + base);
                             }
@@ -1286,8 +1294,8 @@ impl Owner {
         let model = body.model();
         // The model's bindings, then the same list as Program records.
         let capacity = 512usize;
-        let bindings_bytes = capacity * core::mem::size_of::<super::KernelBinding<'static>>();
-        let programs_bytes = capacity * core::mem::size_of::<super::Program<'static>>();
+        let bindings_bytes = capacity * core::mem::size_of::<image::KernelBinding<'static>>();
+        let programs_bytes = capacity * core::mem::size_of::<image::Program<'static>>();
         self.graph_code_site = 1;
         let storage = crate::platform::objects::RamBuffer::allocate(
             4,
@@ -1298,26 +1306,26 @@ impl Owner {
         self.graph_code_site = 2;
         let base = storage.pointer();
         let bindings = core::slice::from_raw_parts_mut(
-            base.cast::<super::KernelBinding<'static>>(),
+            base.cast::<image::KernelBinding<'static>>(),
             capacity,
         );
         for b in bindings.iter_mut() {
-            core::ptr::write(b, super::KernelBinding { bank: 0, offset: 0, bytes: 0, function_only: false, symbol: b"" });
+            core::ptr::write(b, image::KernelBinding { bank: 0, offset: 0, bytes: 0, function_only: false, symbol: b"" });
         }
         let count = model.kernel_bindings(bindings)?;
         self.graph_code_bindings = count;
         let programs = core::slice::from_raw_parts_mut(
-            base.add(bindings_bytes).cast::<super::Program<'static>>(),
+            base.add(bindings_bytes).cast::<image::Program<'static>>(),
             count,
         );
         for (i, b) in bindings[..count].iter().enumerate() {
             core::ptr::write(&mut programs[i], b.program());
         }
-        let programs: &'static [super::Program<'static>] = programs;
+        let programs: &'static [image::Program<'static>] = programs;
         self.graph_programs = Some(storage);
         let input = body.input();
-        let payload = super::ProgramPayload::new(
-            super::FileRange { offset: 0, bytes: input.len() as u64 },
+        let payload = image::ProgramPayload::new(
+            image::FileRange { offset: 0, bytes: input.len() as u64 },
             input,
         )
         .map_err(|_| crate::Error::Invalid)?;
@@ -1330,8 +1338,8 @@ impl Owner {
         self.graph_code_site = 3;
         let taken = channels.take_compute().map_err(|_| crate::Error::Capacity)?;
         self.graph_code_site = 4;
-        self.native_code = Some(super::activation::code::Code::new_graph(
-            super::Programs::Bound { list: programs, key: model.facts().key },
+        self.native_code = Some(image::activation::code::Code::new_graph(
+            image::Programs::Bound { list: programs, key: model.facts().key },
             payload,
             model,
             operands,
@@ -1358,7 +1366,7 @@ impl Owner {
                 match channels.take_compute() {
                     Ok(channel) => {
                         self.native_upload =
-                            Some(super::activation::upload::Upload::new(
+                            Some(image::activation::upload::Upload::new(
                                 body,
                                 channel,
                                 space,
@@ -1473,7 +1481,7 @@ impl Owner {
                 let body = body else { return };
                 if !body.is_native() { return };
                 self.native_code_started = true;
-                self.native_code = Some(super::activation::code::Code::new(
+                self.native_code = Some(image::activation::code::Code::new(
                     body,
                     tensors,
                     space,
@@ -1554,7 +1562,7 @@ impl Owner {
             {
                 self.native_resources_started = true;
                 self.native_resources =
-                    Some(super::activation::resources::Resources::new(
+                    Some(image::activation::resources::Resources::new(
                         code,
                         space,
                         envelope::role_now_ns(),
@@ -1655,7 +1663,7 @@ impl Owner {
             if let (Some(Ok(resources)), Some(Ok(space))) = (self.native_resources.as_ref(), self.gpu_space.as_mut()) {
                 if resources.completed_step().is_ok() {
                     self.native_acceptance_started = true;
-                    self.native_acceptance = Some(super::activation::acceptance::Acceptance::new(
+                    self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
                         resources, space, envelope::role_now_ns()));
                 }
             }
