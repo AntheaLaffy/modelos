@@ -14,6 +14,8 @@ pub use namespace::CacheQueue;
 mod movement;
 pub use movement::{ObjectMove, MoveStatus};
 
+#[cfg(feature = "kernel")]
+pub mod weights;
 pub mod nvme;
 mod nvme_block;
 pub use nvme_block::{DmaAddress,DmaTransfer,NvmeBlockQueue};
