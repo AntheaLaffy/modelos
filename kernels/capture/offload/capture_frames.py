@@ -12,6 +12,10 @@ from pathlib import Path
 import struct
 import sys
 
+# The recording modules this loads import `kernels.capture.recording`, so the
+# repository root is on the path before they run.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
 MISSING = (1 << 64) - 1
 FILE_REFERENCE = 1 << 63
 
