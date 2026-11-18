@@ -12,6 +12,11 @@ use crate::platform::envelope;
 /// tensors, then controls. The model finds each as its arena Object's
 /// mapping from offset 0 (`flash::runtime::staging`).
 const STAGING: usize = 2;
+/// The model's table of VRAM copies (`cache_placed`): the cache's chunks
+/// and the program banks together.
+const fn cache_vram_limit() -> usize {
+    64
+}
 
 /// Where a graph Image's VRAM-tier banks go: packed in class and bank order,
 /// each at a 2 MiB multiple, into groups of at most 1 GiB, so no single VRAM
@@ -164,6 +169,8 @@ pub struct Owner {
     graph_vram: [Option<crate::memory::ObjectId>; 16],
     /// The cache's chunks the activation placed in VRAM, in slot order.
     graph_cache_vram: [Option<crate::memory::ObjectId>; 64],
+    /// The program banks' VRAM copy, the program arena's layout.
+    graph_program_vram: Option<crate::memory::ObjectId>,
     /// The program list the graph model binds, in charged RAM that
     /// outlives the Code reading it.
     graph_programs: Option<crate::platform::objects::RamBuffer>,
@@ -226,6 +233,7 @@ impl Owner {
             graph_residency_done: false,
             graph_vram: [None; 16],
             graph_cache_vram: [None; 64],
+            graph_program_vram: None,
             graph_programs: None,
             native_upload: None,
             native_upload_started: false,
@@ -1026,11 +1034,46 @@ impl Owner {
                 // up before its first round reads the cache, and again after a
                 // park. A chunk that does not fit stays in RAM, mapped in
                 // place at its VA, as before.
+                // The program banks before the cache: every launch of every
+                // window fetches its code from them, and a RAM mapping is
+                // GPU-uncached (`page_tables::pte`, REGULAR_RW_ATOMIC_UNCACHED),
+                // so code in RAM costs each launch its fetches across PCIe (a
+                // one-row round: 1,954 launches in 78 to 98 ms of GPU time).
+                // The arena whole is the VRAM copy's initial content, mapped
+                // as staging; the model copies each bank up with the cache's
+                // chunks (`cache_placed`), which share one table of 64.
+                let program_banks = body.directory().program_banks() as usize;
+                let mut program_bytes = 0u64;
+                if groups.is_ok() && program_banks != 0 && program_banks < cache_vram_limit() {
+                    if let Some(bytes) = body.arena_bytes(0) {
+                        let bytes = (bytes + (2 << 20) - 1) & !((2 << 20) - 1);
+                        let (free, largest) = crate::platform::objects::with_memory(|m| {
+                            (m.stats(crate::memory::Tier::Vram).free_bytes,
+                             m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
+                        });
+                        if largest >= bytes && free >= bytes + reserve {
+                            if let Ok(id) = space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
+                                self.graph_program_vram = Some(id);
+                                program_bytes = bytes;
+                            }
+                        }
+                    }
+                }
+                puts(c"ROLE_GRAPH_PROGRAM_VRAM banks=");
+                envelope::role_hex(program_banks as u64);
+                puts(c" bytes=");
+                envelope::role_hex(program_bytes);
+                puts(c"\n");
+                let chunk_limit = if self.graph_program_vram.is_some() {
+                    cache_vram_limit() - program_banks
+                } else {
+                    cache_vram_limit()
+                };
                 let mut cache_vram = [None; 64];
                 let mut staged = 0usize;
                 let mut staged_bytes = 0u64;
                 if groups.is_ok() {
-                    for (c, cell) in cache_vram.iter_mut().enumerate().take(chunks) {
+                    for (c, cell) in cache_vram.iter_mut().enumerate().take(chunks.min(chunk_limit)) {
                         let Some((_, filled, _)) = body.cache_chunk(c) else { break };
                         let bytes = (filled + (2 << 20) - 1) & !((2 << 20) - 1);
                         let (free, largest) = crate::platform::objects::with_memory(|m| {
@@ -1058,7 +1101,9 @@ impl Owner {
                     puts(c"\n");
                 }
                 self.graph_cache_vram = cache_vram;
-                let count = count + staged;
+                let program_vram = self.graph_program_vram;
+                let program_staged = usize::from(program_vram.is_some());
+                let count = count + staged + program_staged;
                 let vram = self.graph_vram;
                 self.graph_residency = Some(groups.and_then(|_| super::activation::residency::Residency::new(count, |index| {
                     if index + STAGING >= count {
@@ -1085,14 +1130,20 @@ impl Owner {
                         let alias = directory.alias(index as u32).map_err(|_| crate::Error::Invalid)?;
                         let (object, _) = program_arena?;
                         return Ok(super::activation::residency::Part {
-                            object,
+                            object: program_vram.unwrap_or(object),
                             offset: super::program_base(&directory, alias.bank)
                                 .map_err(|_| crate::Error::Invalid)?,
                             bytes: directory.bank(alias.bank).map_err(|_| crate::Error::Invalid)?.bytes,
                             va: alias.va,
                         });
                     }
-                    let mut i = index - programs;
+                    // The program arena whole, as its VRAM copy's staging.
+                    if index < programs + program_staged {
+                        let (object, _) = program_arena?;
+                        let bytes = body.arena_bytes(0).ok_or(crate::Error::State)?;
+                        return Ok(super::activation::residency::Part { object, offset: 0, bytes, va: 0 });
+                    }
+                    let mut i = index - programs - program_staged;
                     for (n, (_, tensors)) in classes.iter().enumerate() {
                         for b in 0..tensors.banks() {
                             let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;
@@ -1157,6 +1208,28 @@ impl Owner {
                         }
                     } else if staged != 0 {
                         placed = Err(crate::Error::Invalid);
+                    }
+                    // Each program bank's VRAM copy and its staging, once a
+                    // bank: its aliases share the same bytes.
+                    if self.graph_program_vram.is_some() && placed.is_ok() {
+                        let directory = body.directory();
+                        let programs = directory.program_aliases();
+                        placed = residency.mapping(programs as usize).and_then(|m| {
+                            let staging = m.virtual_address();
+                            let mut seen = [false; 64];
+                            for a in 0..programs {
+                                let alias = directory.alias(a).map_err(|_| crate::Error::Invalid)?;
+                                let b = alias.bank as usize;
+                                if *seen.get(b).ok_or(crate::Error::Capacity)? {
+                                    continue;
+                                }
+                                seen[b] = true;
+                                let base = super::program_base(&directory, alias.bank).map_err(|_| crate::Error::Invalid)?;
+                                let bytes = directory.bank(alias.bank).map_err(|_| crate::Error::Invalid)?.bytes;
+                                body.model().cache_placed(alias.va, bytes, staging + base);
+                            }
+                            Ok(())
+                        });
                     }
                     if let Err(code) = placed {
                         self.boot.fail(envelope::role_now_ns());
