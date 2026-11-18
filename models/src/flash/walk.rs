@@ -65,7 +65,7 @@ pub const MAX_HELPERS: usize = 15;
 /// many of the misses whose blob the RAM tier holds in GPU-visible RAM run on
 /// the GPU like hits, reading their blobs across PCIe. A fixed split until a
 /// policy writes one.
-pub const GPU_SHARE: usize = 4;
+pub const GPU_SHARE: usize = 1;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
 pub const MAX_MISSES: usize = 80;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
