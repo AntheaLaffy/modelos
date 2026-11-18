@@ -426,3 +426,113 @@ impl<'graph, const P: usize, const N: usize, const O: usize, const R: usize>
         0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::{Job, Parameter};
+    use crate::memory::{Kind, ObjectMemory};
+    use crate::resources::{Range, Tier};
+
+    /// A Job over `P` parameters, each a weight and its two Adam moments of
+    /// `bytes`, all Tensor objects in one RAM range.
+    fn bound<const P: usize>(bytes: u64) -> (ObjectMemory<64, 8>, Job<P>) {
+        let mut memory = ObjectMemory::<64, 8>::new(7);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 1 << 20,
+                    // P parameters, 3 objects each, and one gradient each
+                    // allocated per open Round.
+                    bytes: (P as u64) * 4 * bytes,
+                },
+            )
+            .unwrap();
+        let mut parameters = [Parameter {
+            weight: memory.allocate(Kind::Tensor, Tier::Ram, bytes, 1).unwrap(),
+            first_moment: memory.allocate(Kind::Tensor, Tier::Ram, bytes, 1).unwrap(),
+            second_moment: memory.allocate(Kind::Tensor, Tier::Ram, bytes, 1).unwrap(),
+        }; P];
+        for parameter in parameters.iter_mut().skip(1) {
+            *parameter = Parameter {
+                weight: memory.allocate(Kind::Tensor, Tier::Ram, bytes, 1).unwrap(),
+                first_moment: memory.allocate(Kind::Tensor, Tier::Ram, bytes, 1).unwrap(),
+                second_moment: memory.allocate(Kind::Tensor, Tier::Ram, bytes, 1).unwrap(),
+            };
+        }
+        let job = Job::bind(&memory, parameters).expect("three Tensor objects a parameter");
+        (memory, job)
+    }
+
+    /// The design makes a Job the training unit (`docs/design.md` 9, 13, 23):
+    /// one open Round at a time, increasing Step ids, a gradient per
+    /// parameter for the Round's life, and the objects released when it
+    /// finishes. Each is a rule a serving path would silently break, so each
+    /// is asserted here rather than left to the one boot that might run it.
+    #[test]
+    fn a_round_owns_its_gradients_and_admits_one_at_a_time() {
+        let (mut memory, mut job) = bound::<2>(1024);
+        let before = memory.stats(Tier::Ram).free_bytes;
+
+        {
+            let mut round = job.begin::<8, 64, 8>(&mut memory, 1, Tier::Ram, 1).expect("step 1 opens");
+            assert!(round.parameter(0).is_some(), "a Round names its parameters");
+            assert!(round.parameter(2).is_none(), "and none past the bound count");
+            // A gradient each, distinct from every parameter object. The
+            // exclusivity of a Round is enforced by the borrow: `job` is held
+            // mutably, so no second `begin` can be written while this lives.
+            let gradients: std::vec::Vec<_> =
+                (0..2).map(|i| round.gradient(i).expect("a gradient a parameter")).collect();
+            assert_ne!(gradients[0], gradients[1], "one gradient a parameter");
+            for index in 0..2 {
+                let p = round.parameter(index).unwrap();
+                for id in [p.weight, p.first_moment, p.second_moment] {
+                    assert!(!gradients.contains(&id), "a gradient is not a parameter object");
+                }
+            }
+            // The Round took the gradient objects out of the table.
+            assert!(
+                memory.stats(Tier::Ram).free_bytes < before,
+                "the Round took its gradients from the table"
+            );
+            // A Step is Complete only once sealed: an open graph reports
+            // `Ready`, and `finish` refuses that with `Busy`.
+            assert!(!round.is_drained(), "an open graph is not drained");
+            round.seal().expect("an empty graph seals");
+            assert!(round.is_drained(), "a sealed empty graph has nothing in flight");
+            let status = round.finish::<64, 8>(&mut memory).expect("an empty Round finishes");
+            assert_eq!(status, crate::resources::Status::Complete);
+        }
+        assert!(!job.active(), "finishing releases the Job");
+        assert_eq!(job.fenced_updates(), 1, "a Complete Round is one fenced update");
+        // The gradients are back: the table holds exactly what it held before
+        // the Round, so a Job that leaked them would show it here.
+        assert_eq!(
+            memory.stats(Tier::Ram).free_bytes,
+            before,
+            "a finished Round returns its gradients"
+        );
+    }
+
+    /// A Step id must rise every Round: reusing one would let a late
+    /// completion from the earlier Round fence into the new one.
+    #[test]
+    fn a_round_will_not_reuse_a_step_id() {
+        let (mut memory, mut job) = bound::<1>(1024);
+        for id in 1..=2u64 {
+            let mut round = job.begin::<8, 64, 8>(&mut memory, id, Tier::Ram, 1).expect("increasing");
+            round.seal().unwrap();
+            round.finish::<64, 8>(&mut memory).unwrap();
+        }
+        assert_eq!(
+            job.begin::<8, 64, 8>(&mut memory, 2, Tier::Ram, 1).err(),
+            Some(super::Error::State),
+            "the last Step id is taken"
+        );
+        let mut round = job.begin::<8, 64, 8>(&mut memory, 3, Tier::Ram, 1).expect("above the last");
+        round.seal().unwrap();
+        round.finish::<64, 8>(&mut memory).unwrap();
+        assert_eq!(job.fenced_updates(), 3);
+    }
+}
