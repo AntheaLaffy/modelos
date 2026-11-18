@@ -1,0 +1,59 @@
+{
+ "engine": "modelos",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "reference_corpus": "bench/corpora/reference-corpus.jsonl",
+ "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "open_rates": [
+  192
+ ],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "open_shapes": [
+  "128/128"
+ ],
+ "oracle_provenance": {
+  "engine": "sglang-stock",
+  "version": "0.5.23",
+  "model": "Qwen3-0.6B BF16",
+  "source": "bench/corpora/reference-corpus.jsonl",
+  "boundary": "Retained stock original-worker B64 outputs for the same unique ShareGPT pool. ModelOS native path at main: 128/128 at 192 req/s, three 20 s traces with the 11-10 grid seeds, then one closed 128-request 128/128 batch with native kernel completion times (component profile, kernel_times). Completion count inclusion, ID/text mismatch report-only.",
+  "diagnostic": true
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/reference-corpus.jsonl",
+   "immutable": true
+  }
+ ],
+ "closed_shapes": [],
+ "gpu_paths": [
+  "native"
+ ],
+ "component_profiles": false,
+ "open_repeats": 3,
+ "loadgen_provenance": {
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "Shared carrier build host client; no per-baseline parser or counter implementation"
+ },
+ "reference_engine": "sglang-stock",
+ "kernel_times": true
+}

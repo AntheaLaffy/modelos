@@ -26,7 +26,7 @@ def main():
     args=parser.parse_args()
     if args.output.exists():
         parser.error('dry-run target job already exists; preserve its outputs')
-    spec=importlib.util.spec_from_file_location('modelos_actual_bench',ROOT/'bench/bench.py')
+    spec=importlib.util.spec_from_file_location('modelos_actual_bench',ROOT/'eval/bench/bench.py')
     bench=importlib.util.module_from_spec(spec);spec.loader.exec_module(bench)
     scene=bench.substitute(json.loads(bench.scene_path(args.experiment).read_text()),bench.data())
     observer=scene.get('timeline_capture',{})

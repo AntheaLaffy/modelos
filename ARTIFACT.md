@@ -20,16 +20,16 @@ one command for each table.
 ```
 
 `--dry-run` does everything a run does before a guest boots -- the manifest entry, the scene and its substitutions,
-the model and closed-reference checks, the frozen copy under `bench/scenes` -- and stops. It takes about 0.03 s per
+the model and closed-reference checks, the frozen copy under `eval/bench/scenes` -- and stops. It takes about 0.03 s per
 scene and needs no GPU lock, so a lane can check a scene on the seconds a check costs. `bench index` recovers rows
 for jobs that finished but whose line is absent (the index is a working-tree file, so a checkout or a rebase can
 lose one; the job directory, which is raw data, still holds the measurement).
 
 `bench run --claim` is the standard pass: no parameter changes, each engine in
 the one configuration its scene names. Every experiment runs this way; no
-config lives outside `bench/`.
+config lives outside `eval/bench/`.
 
-`bench run` freezes the scene into `bench/scenes/<experiment>.json` and records
+`bench run` freezes the scene into `eval/bench/scenes/<experiment>.json` and records
 that repository path in the results line, so every number traces back to the
 file that produced it. No scene, corpus or wrapper stays outside Git.
 
@@ -57,12 +57,12 @@ the plan freezes: vLLM 0.32.0, SGLang 0.5.23, TensorRT-LLM 1.2.1, Strata
 
 | Path | Contents |
 |---|---|
-| `bench/experiments/<claim>/<scene>.json` | one scene per number behind a claim |
-| `bench/corpora/` | small corpora, in Git |
-| `bench/data.toml` | every large input (models, packs, traces, environments), once, with source, revision and size |
-| `bench/manifest.toml` | experiments to claim, kind, results-line case, runtime, tolerance |
-| `bench/tables/<table>.toml` | paper table to the results lines that fill it |
-| `bench/scenes/` | the frozen scene each run used (written by `bench run`) |
+| `eval/bench/experiments/<claim>/<scene>.json` | one scene per number behind a claim |
+| `eval/bench/corpora/` | small corpora, in Git |
+| `eval/bench/data.toml` | every large input (models, packs, traces, environments), once, with source, revision and size |
+| `eval/bench/manifest.toml` | experiments to claim, kind, results-line case, runtime, tolerance |
+| `eval/bench/tables/<table>.toml` | paper table to the results lines that fill it |
+| `eval/bench/scenes/` | the frozen scene each run used (written by `bench run`) |
 | `results/index.jsonl` | every results line, one per run |
 
 A scene names data by `bench/data.toml` key (`{data:qwen3-0_6b_hf}`), never by
@@ -106,11 +106,11 @@ replacement for the real runs.
 ## Badges (ACM artifact review)
 
 - **Available**: everything needed is in this repository plus the inputs listed
-  in `bench/data.toml`; no config or wrapper lives outside Git.
+  in `eval/bench/data.toml`; no config or wrapper lives outside Git.
 - **Functional**: `./modelos bench run <experiment> --wait` runs end to end on
   the hardware above; `./modelos bench report headline` regenerates the table.
 - **Replicated**: a re-run must land inside each experiment's tolerance in
-  `bench/manifest.toml`; counts of models that fit must match exactly.
+  `eval/bench/manifest.toml`; counts of models that fit must match exactly.
 
 ## Rules from now on
 

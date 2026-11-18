@@ -1,0 +1,66 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "port": 8000,
+ "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "closed_shapes": [
+  [
+   "64/1",
+   1
+  ],
+  [
+   "512/1",
+   1
+  ],
+  [
+   "1024/1",
+   1
+  ]
+ ],
+ "closed_repeats": 5,
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "oracle_provenance": {
+  "engine": "ModelOS",
+  "diagnostic": true,
+  "boundary": "Short requests, Qwen3-0.6B at 64/1, 512/1 and 1024/1, closed loop, five repeats. ModelOS's side of the TensorRT-LLM control (design 'Why an OS, measured')."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/reference-corpus.jsonl",
+   "immutable": true
+  }
+ ],
+ "reference_corpus": "bench/corpora/reference-corpus.jsonl",
+ "reference_engine": "sglang-stock"
+}

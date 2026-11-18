@@ -30,7 +30,7 @@ class _Guest:
 
 class SceneCopyRoutes(unittest.TestCase):
     def test_real_four_model_corpus_maps_each_private_copy_to_its_own_route(self):
-        corpus='bench/corpora/qwen4-trace-hour.jsonl'
+        corpus='eval/bench/corpora/qwen4-trace-hour.jsonl'
         cases=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
         ids=_copy_model_ids(corpus,3)
         self.assertEqual(ids,['qwen3-0.6b-copy1','qwen3-0.6b-copy2','qwen3-0.6b-copy3'])
@@ -101,7 +101,7 @@ class SceneCopyRoutes(unittest.TestCase):
         self.assertIn("parking['cases']", scene_source)
 
     def test_parking_corpus_is_small_and_complete(self):
-        corpus = Path('bench/corpora/park-wake-128.jsonl')
+        corpus = Path('eval/bench/corpora/park-wake-128.jsonl')
         cases = [json.loads(line) for line in corpus.read_text().splitlines() if line.strip()]
         self.assertLessEqual(len(cases), 8, 'a wake check is bounded traffic, not a replay')
         self.assertGreaterEqual(len(cases), 1)
@@ -196,12 +196,12 @@ class SceneCopyRoutes(unittest.TestCase):
         # The measurement only compares with the standard B16 numbers if it uses the same sixteen inputs
         # and their original references. This is the corpus the standard closed client already uses.
         cases = [json.loads(line) for line in
-                 Path('bench/corpora/qwen3-8b-closed.jsonl').read_text().splitlines() if line.strip()]
+                 Path('eval/bench/corpora/qwen3-8b-closed.jsonl').read_text().splitlines() if line.strip()]
         short = [c for c in cases if c['shape'] == '128/128']
         self.assertEqual(len(short), 16)
         self.assertTrue(all(len(c['input_ids']) == 128 for c in short))
         self.assertTrue(all('sglang-stock' in c['references'] for c in short))
-        scene = json.loads(Path('bench/experiments/headline/qwen3-8b-source-b16.json').read_text())
+        scene = json.loads(Path('eval/bench/experiments/headline/qwen3-8b-source-b16.json').read_text())
         self.assertEqual(scene['corpus'], 'bench/corpora/qwen3-8b-closed.jsonl')
         self.assertEqual([list(x) for x in scene['closed_shapes']], [['128/128', 16]])
         self.assertEqual(scene['closed_repeats'], 5)

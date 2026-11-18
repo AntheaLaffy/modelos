@@ -1,0 +1,8 @@
+# Two model Images in one guest: what actually bound, per logical model.
+# `./modelos bench report many-model-images` regenerates this table.
+title = "Many-model host: two different Images in one guest, and what each Instance bound"
+mode = "images"
+columns = ["Results line", "Logical model", "Published as", "Image key", "Image bytes", "Requests", "Complete", "Forward"]
+line = ["probe-qwen2-mixed-modelos"]
+fields = ["line", "logical", "published", "image", "image_bytes", "requests", "complete", "forward"]
+note = "`bound_image` is the catalogue key of the Image an Instance actually loaded -- 1 is Qwen3-0.6B and 3 is Qwen3-8B, so a copy that silently fell back to the default would read 1 here. The `forward` column is the runtime's own verdict on composing that Image's forward step: `ok`, or the errno the guest printed (`stage=forward status=-95` is -EOPNOTSUPP). A row can bind and load and still fail to forward, which is the difference between 'resident' and 'servable'. Four requests, two per Image, 2 s apart: a load-path probe, not a measurement."

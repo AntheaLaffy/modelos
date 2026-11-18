@@ -1,0 +1,44 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "gpu",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "profile": "small",
+ "timeout_s": 600,
+ "reference_corpus": "bench/corpora/flash-state-2k1-reference.json",
+ "witness": {
+  "model": "Qwen3.8-Flash-Next",
+  "shapes": [
+   [
+    2048,
+    1,
+    1
+   ]
+  ],
+  "activate": {
+   "model": "Qwen3.8-Flash-Next"
+  },
+  "activate_note": "Flash is a carrier Image, not a native Instance copy, so the witness uses the named load control and the existing /generate body route. A `device` key would select the copies/retain path, which only accepts native Instances."
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "directory": true,
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/flash-state-2k1-reference.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  }
+ ],
+ "comment": "Function only, Flash 2K/1: two identical 2048-token/1-output requests must both produce token 332 and the text '**', judged against a reference taken from two independent sources (the retained Strata measured client and the independent original worker, input ids identical between them). Exercise completed Commit and initialized-version restoration. No speed, SLO, capacity or cache-hit claim; the prefix path is not wired yet.",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ]
+}

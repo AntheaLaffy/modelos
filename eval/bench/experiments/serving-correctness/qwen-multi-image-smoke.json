@@ -1,0 +1,24 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "gpu",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "profile": "offload",
+ "timeout_s": 180,
+ "corpus": "bench/corpora/multi-image-smoke.jsonl",
+ "multi_image_smoke": {
+  "copies": 3,
+  "image": 1,
+  "model": "Qwen3-0.6B"
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "directory": true,
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/multi-image-smoke.jsonl"
+  }
+ ]
+}

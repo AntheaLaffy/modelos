@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from bench import agreement
+from eval.bench import agreement
 
 
 class Agreement(unittest.TestCase):

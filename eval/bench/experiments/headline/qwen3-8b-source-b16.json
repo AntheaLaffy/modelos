@@ -1,0 +1,68 @@
+{
+ "artifacts": [
+  {
+   "immutable": true,
+   "path": "bench/corpora/qwen3-8b-closed.jsonl"
+  },
+  {
+   "immutable": true,
+   "path": "{data:venv_sglang}"
+  }
+ ],
+ "boundary": "One ModelOS owner, one guest. The carrier is the published Qwen3-0.6B v3 Image (device vda, key 1) and STAYS the default Instance but serves no traffic here; the measured model is Qwen3-8B (device vdb, key 3), activated by `POST /modelos/control/copies/post/<source>` where <source> is the runtime's own token for vdb, resolved from the guest's `/modelos/control/native-images` enumeration rather than assumed equal to the device ordinal. All 16 requests are routed to that Instance by numeric id (`POST /generate/<instance>`); the request body's model name does not route. The measurement is the STANDARD CLOSED B16 batch run five times through the selected Instance: `bench/corpora/qwen3-8b-closed.jsonl` is the original closed corpus (16 rows of shape 128/128 plus one 2048/128), and the standard client selects the 16 128/128 rows, issues each batch in one request carrying all sixteen prompts, repeats it `closed_repeats` times, and gates every stream against the original worker's `sglang-stock` reference. The replay path is not used for this scene, because a replay issues sequential arrivals and knows nothing about closed_shapes (Codex Turn88). `copies.json` records the published Instance name and the `bound_image` key it actually loaded, so a copy that fell back to the carrier's key 1 is visible as 1 rather than passing as an 8B.",
+ "client_environment": "{data:venv_sglang}",
+ "closed_repeats": 5,
+ "closed_shapes": [
+  [
+   "128/128",
+   16
+  ]
+ ],
+ "comment": "The standard Qwen3-8B B16 closed measurement, with the 8B selected from the carrier's SECOND native Image (device vdb) rather than being the carrier's default. The carrier stays the published Qwen3-0.6B so the same kernel and Image are reused; the 8B is activated from its own disk by `copies/post/<source>` and every request is routed by numeric Instance (`/generate/<id>`). Codex Turn87 asks for exactly this: source selection, not a body-model alias and not merely an attached disk.",
+ "corpus": "bench/corpora/qwen3-8b-closed.jsonl",
+ "engine": "modelos",
+ "expected_model": {
+  "catalog": {
+   "architecture": "qwen3",
+   "key": 1,
+   "name": "Qwen3-0.6B",
+   "source": "Qwen/Qwen3-0.6B"
+  },
+  "configuration": {
+   "hidden_size": 1024
+  }
+ },
+ "expected_models": [
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 3,
+    "name": "Qwen3-8B",
+    "source": "Qwen/Qwen3-8B"
+   },
+   "configuration": {
+    "hidden_size": 4096
+   },
+   "device": "vdb"
+  }
+ ],
+ "kind": "perf",
+ "long_corpus": "bench/corpora/qwen3-8b-closed.jsonl",
+ "measurement_policy": "operator157/158 completion counts; token/text differences report-only",
+ "profile": "small",
+ "python": "{data:venv_sglang}/bin/python",
+ "ready_timeout_s": 900,
+ "reference_engine": "sglang-stock",
+ "request_timeout_ms": 180000,
+ "scene": {
+  "closed_model": "qwen3-8b-half",
+  "model": "Qwen3-0.6B",
+  "model_names": {
+   "qwen3-8b-half": "Qwen3-8B"
+  },
+  "source_copies": {
+   "qwen3-8b-half": 2
+  }
+ },
+ "schema": "modelos-bench-scene-v1"
+}

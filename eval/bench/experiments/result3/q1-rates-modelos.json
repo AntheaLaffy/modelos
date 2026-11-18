@@ -1,0 +1,63 @@
+{
+ "engine": "modelos",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "reference_corpus": "bench/corpora/reference-corpus.jsonl",
+ "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "open_rates": [
+  32,
+  64,
+  96,
+  128,
+  160,
+  192,
+  224
+ ],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "open_shapes": [
+  "128/128",
+  "mixed"
+ ],
+ "oracle_provenance": {
+  "engine": "ModelOS",
+  "diagnostic": true,
+  "boundary": "Result 3: the q1 protocol (three 20 s traces, 99% within the interactive SLO, TTFT <= 500 ms and TPOT <= 30 ms) at 32..224 req/s for both 128/128 and mixed shapes. This is the experiment behind docs/osdi/plan.md result 3."
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/reference-corpus.jsonl",
+   "immutable": true
+  }
+ ],
+ "closed_shapes": [],
+ "gpu_paths": [
+  "native"
+ ],
+ "component_profiles": false,
+ "open_repeats": 3,
+ "loadgen_provenance": {
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "Shared carrier build host client; no per-baseline parser or counter implementation"
+ },
+ "reference_engine": "sglang-stock",
+ "kernel_times": true
+}

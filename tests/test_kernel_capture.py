@@ -25,7 +25,7 @@ class KernelCapture(unittest.TestCase):
             baseline.write_text('env > "$CAPTURE_TEST_ENV"\n')
             job = root / 'job'
             job.mkdir()
-            shutil.copyfile(ROOT / 'bench/scripts/kernel-capture.sh', job / 'guest.sh')
+            shutil.copyfile(ROOT / 'eval/bench/scripts/kernel-capture.sh', job / 'guest.sh')
             config = dict(library='/existing/observer.so', baseline_script=str(baseline), python_hooks=True, coherent_share=True)
             bin_dir = root / 'bin'
             bin_dir.mkdir()

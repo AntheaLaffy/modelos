@@ -29,7 +29,7 @@ scripts = {
     "control": "serve/client.py",
     "audit": "tools/audit.py",
     "perf": "eval/compare.py",
-    "bench": "bench/bench.py",
+    "bench": "eval/bench/bench.py",
     "replay": "eval/replay/main.py",
 }
 script = ROOT / scripts[args.command]

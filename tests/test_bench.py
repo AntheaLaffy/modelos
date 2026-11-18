@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from bench import bench
+from eval.bench import bench
 
 
 class BenchSubmission(unittest.TestCase):
@@ -316,7 +316,7 @@ class BenchSubmission(unittest.TestCase):
         # 47 Flash jobs measured garbled output and their numbers drove decisions for two days. The mark
         # lives in results/dispositions.json and the report excludes those jobs, so a withdrawn number
         # cannot come back by being the newest line for a case.
-        from bench.bench import invalid_jobs, ROOT
+        from eval.bench.bench import invalid_jobs, ROOT
         import json
         marked = invalid_jobs()
         self.assertTrue(marked, 'the 47 garbled jobs must be marked')

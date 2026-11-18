@@ -1,0 +1,87 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+ "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "measurement_policy": "INSTRUMENTED capture only: timings are not a floor benchmark; unchanged production kernels and standard shapes; no parameter sweep",
+ "closed_repeats": 1,
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "strata",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "closed_shapes": [
+  [
+   "128/128",
+   1
+  ]
+ ],
+ "oracle_provenance": {
+  "engine": "Strata 0.1.45.3",
+  "diagnostic": true,
+  "boundary": "Strata serving Qwen3.8-Flash-Next on the bench prompts under the capture hook: every kernel launch, copy, stream sync and host step with timestamps, as qwen3-8b-vllm-capture records them for vLLM."
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python"
+  },
+  {
+   "path": "bench/scripts/strata-flash-capture.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/modelos/assets/offload-original-worker-r2",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/reference-corpus.jsonl",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/strata-flash-capture.sh",
+ "disk": "{data:strata_pack}",
+ "timeline_capture": {
+  "library": "{data:vllm8b_capture_hook}/capture.so",
+  "cuda": "{data:cuda13_vllm}",
+  "baseline_script": "bench/scripts/strata-flash-capture.sh",
+  "cache_collector": "{data:vllm8b_capture_hook}/capture_cache.py"
+ },
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}",
+   "mount": "/model",
+   "device": "vdb"
+  }
+ ],
+ "headers": {
+  "Authorization": "Bearer modelos-local-benchmark"
+ },
+ "no_cache_flush": true,
+ "http_endpoint": "/v1/chat/completions",
+ "http_backend": "vllm",
+ "reference_corpus": "bench/corpora/reference-corpus.jsonl",
+ "reference_engine": "sglang-stock",
+ "gate_completion": false
+}

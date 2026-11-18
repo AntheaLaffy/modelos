@@ -1,0 +1,20 @@
+{
+ "engine": "modelos",
+ "scene": {
+  "model": "Qwen3-0.6B",
+  "copies": 3,
+  "replay_time_scale": 0.16666666666666666
+ },
+ "profile": "small",
+ "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+ "ready_timeout_s": 600,
+ "request_timeout_ms": 120000,
+ "artifacts": [
+  {
+   "path": "bench/corpora/qwen4-trace-hour.jsonl",
+   "immutable": true
+  }
+ ],
+ "measurement_policy": "operator157/158 completion counts; token/text differences report-only",
+ "boundary": "One ModelOS owner, one immutable Qwen3-0.6B model Image, default plus three private-weight/private-KV Instances; the 178 original trace requests keep their nominal relative arrival SHAPE, compressed 6x by scaling every arrival by 1/6 (the trace spans 3592 s and its first non-warmup request is at 166 s, so a few minutes at 1x is almost entirely idle: 27 of 178 requests fall in the first 10 minutes). Resident copy control, not dynamic sleep/parking policy or heterogeneous models. Arrivals are compressed, not the trace shortened."
+}

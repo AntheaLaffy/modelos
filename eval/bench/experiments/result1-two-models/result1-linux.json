@@ -1,0 +1,218 @@
+{
+ "lifecycle": {
+  "engine": "strata",
+  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+  "open_shapes": [],
+  "oracle_provenance": {
+   "engine": "Strata 0.1.45.3 + vLLM 0.32.0",
+   "boundary": "Result 1 on the DISTINCT corpus: the same five different ShareGPT Flash prompts as the ModelOS g176/g177 rows (bench/corpora/result1-linux-sharegpt.jsonl, 142-158 input and 128 output tokens, one Flash request per 10 s, each followed 500 ms later by one Qwen3-0.6B 128/128 request), replayed across Strata 0.1.45.3 and vLLM 0.32.0 serving together in one 32 GiB guest with the GPU passed through; the guest page cache is dropped (sync; 3 > /proc/vm/drop_caches) immediately before Strata starts; vLLM takes 0.12 of VRAM and Strata the remainder with 3 GiB headroom (whole-resident mode does not fit, as in result1-linux-fair-r1)."
+  },
+  "artifacts": [
+   {
+    "source": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "path": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+    "directory": false,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+    "path": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+    "directory": false,
+    "immutable": true
+   },
+   {
+    "source": "{data:strata_pack}",
+    "path": "{data:strata_pack}",
+    "directory": false,
+    "immutable": true
+   },
+   {
+    "source": "{data:qwen3-0_6b_hf}",
+    "path": "{data:qwen3-0_6b_hf}",
+    "directory": true,
+    "immutable": true
+   },
+   {
+    "source": "/workspaces/modelos/assets/offload-original-worker-r2",
+    "path": "/workspaces/modelos/assets/offload-original-worker-r2",
+    "directory": true,
+    "immutable": true
+   },
+   {
+    "source": "{data:venv_sglang}",
+    "path": "{data:venv_sglang}",
+    "directory": true,
+    "immutable": true
+   },
+   {
+    "source": "{data:venv_sglang}/bin/python",
+    "path": "{data:venv_sglang}/bin/python",
+    "directory": false
+   },
+   {
+    "source": "bench/corpora/result1-linux-sharegpt.jsonl",
+    "path": "bench/corpora/result1-linux-sharegpt.jsonl",
+    "directory": false,
+    "immutable": true
+   }
+  ],
+  "closed_shapes": [],
+  "component_profiles": false,
+  "closed_repeats": 5,
+  "disk": "{data:strata_pack}",
+  "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only",
+  "open_repeats": 3,
+  "loadgen_provenance": {
+   "commit": "ebb75b3b",
+   "source": "serve/eval/loadgen/main.cc",
+   "boundary": "Updated host client only; carrier Image retains build repo commit"
+  },
+  "headers": {
+   "Authorization": "Bearer modelos-local-benchmark"
+  },
+  "local_read_inputs": [
+   {
+    "source": "/workspaces/modelos/baselines/stock-root",
+    "local": "/var/tmp/modelos-timing/inputs/workspaces/modelos/baselines/stock-root"
+   }
+  ],
+  "lifecycle": {
+   "together": true,
+   "corpus": "bench/corpora/result1-linux-sharegpt.jsonl",
+   "models": [
+    {
+     "name": "Qwen3-0.6B",
+     "engine": "vllm",
+     "path": "{data:qwen3-0_6b_hf}",
+     "port": 8001,
+     "served_model": "perf",
+     "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+     "cold_files": [
+      "{data:qwen3-0_6b_hf}/model.safetensors"
+     ],
+     "model_id": "qwen3-0.6b",
+     "gpu_memory_utilization": 0.12
+    },
+    {
+     "name": "Qwen3.8-Flash-Next",
+     "engine": "strata",
+     "path": "/workspaces/modelos/assets/offload-original-worker-r2",
+     "port": 8000,
+     "health": "/health",
+     "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+     "corpus": "bench/corpora/lifecycle-flash-five-prompts-r1.jsonl",
+     "headers": {
+      "Authorization": "Bearer modelos-local-benchmark"
+     },
+     "argv": [
+      "{data:venv_sglang}/bin/python",
+      "-m",
+      "serve.server",
+      "--engine",
+      "strata",
+      "--config",
+      "{backend}/server.json",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8000"
+     ],
+     "env": {
+      "PYTHONPATH": "/workspaces/modelos/assets/offload-original-worker-r2/state/source:/workspaces/modelos/assets/offload-original-worker-r2/state/source/tools",
+      "STRATA_OFFLINE": "1",
+      "PYTHONDONTWRITEBYTECODE": "1"
+     },
+     "server_config": {
+      "exe": "/workspaces/modelos/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13/strata",
+      "args": [
+       "--pack",
+       "{model_disk}/pack",
+       "--native",
+       "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+       "--expert-profile",
+       "/workspaces/modelos/assets/offload-original-worker-r2/state/source/data/expert-profile.bin",
+       "--expert-cache",
+       "auto",
+       "--prefill",
+       "512",
+       "--spec",
+       "6",
+       "--spec-min-p",
+       "0.7",
+       "--mtp",
+       "{model_disk}/mtp/rt",
+       "--max-context",
+       "8192",
+       "--kv",
+       "int8",
+       "--ple-gguf",
+       "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+       "--batch",
+       "4",
+       "--batch-max-context",
+       "8192",
+       "--batch-mtp",
+       "--no-low-ram",
+       "--resident-experts",
+       "--eos-ids",
+       "2147483647",
+       "--prompt-cache",
+       "0"
+      ],
+      "cwd": "{backend}",
+      "log": "{backend}/engine.log",
+      "tokenizer": "{model_disk}/pack/tokenizer",
+      "model_name": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+      "arch": null,
+      "api_key": "modelos-local-benchmark",
+      "sampling": {
+       "temperature": 0,
+       "presence_penalty": 0,
+       "frequency_penalty": 0,
+       "repetition_penalty": 1
+      },
+      "env": {
+       "LD_LIBRARY_PATH": "/workspaces/modelos/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13:/usr/lib",
+       "STRATA_OFFLINE": "1",
+       "STRATA_SLOT_COPY_DIRECT": "1",
+       "STRATA_SLOT_COPY_BATCHSYNC": "1",
+       "STRATA_SLOT_CKPT_MOVE": "1",
+       "STRATA_QSA_SLOTS": "1",
+       "STRATA_ROUTE_TAIL_SKIP": "0",
+       "STRATA_RESIDENT_HEADROOM_GIB": "3"
+      }
+     },
+     "guest_cold_files": [
+      "{model_disk}/pack",
+      "{model_disk}/gguf",
+      "{model_disk}/mtp"
+     ],
+     "model_id": "qwen3.8-flash-next-iq3_s",
+     "api": "chat",
+     "drop_page_cache": true
+    }
+   ],
+   "disk_mount": true,
+   "client_environment": "{data:venv_sglang}",
+   "python": "{data:venv_sglang}/bin/python",
+   "served_model": "perf",
+   "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+   "open_rates": [
+    32,
+    64,
+    96,
+    128,
+    160,
+    192,
+    224
+   ],
+   "warmup_duration": 5,
+   "open_duration": 20,
+   "port": 8000
+  },
+  "client_environment": "{data:venv_sglang}",
+  "python": "{data:venv_sglang}/bin/python",
+  "served_model": "perf",
+  "port": 8000
+ }
+}

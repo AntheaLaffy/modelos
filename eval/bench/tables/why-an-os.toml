@@ -1,0 +1,37 @@
+# The "why an OS" controls: short requests against a C++ server.
+# `./modelos bench report why-an-os` regenerates this table.
+title = "Why an OS: short requests, Qwen3-0.6B (first token, closed loop, B1)"
+columns = ["Shape", "ModelOS", "TensorRT-LLM 1.2.1", "Ratio (ModelOS advantage)", "Lines"]
+mode = "pairs"
+
+# The three shapes are three traces of one run: select the trace by its
+# shape, so each row reports its own shape rather than the minimum.
+[[rows]]
+field_select = {"where" = "config.shape", "equals" = "64/1"}
+right_select = {"where" = "config.shape", "equals" = "64/1"}
+label = "64/1"
+left = "short-requests-modelos"
+right = "trtllm-short"
+field = ["measurements.measurements.ttft_p50_ms", "measurements.closed_loops.ttft_p50_ms"]
+right_field = ["measurements.measurements.ttft_p50_ms", "measurements.closed_loops.ttft_p50_ms"]
+ratio = "right/left"
+
+[[rows]]
+field_select = {"where" = "config.shape", "equals" = "512/1"}
+right_select = {"where" = "config.shape", "equals" = "512/1"}
+label = "512/1"
+left = "short-requests-modelos"
+right = "trtllm-short"
+field = ["measurements.measurements.ttft_p50_ms", "measurements.closed_loops.ttft_p50_ms"]
+ratio = "right/left"
+
+[[rows]]
+field_select = {"where" = "config.shape", "equals" = "1024/1"}
+right_select = {"where" = "config.shape", "equals" = "1024/1"}
+label = "1024/1"
+left = "short-requests-modelos"
+right = "trtllm-short"
+field = ["measurements.measurements.ttft_p50_ms", "measurements.closed_loops.ttft_p50_ms"]
+ratio = "right/left"
+
+note = "ModelOS rows are first-output latency (the token arrives); TensorRT-LLM rows are complete latency at one output token, which is the same boundary for 1-token answers. Both closed loop, B1."

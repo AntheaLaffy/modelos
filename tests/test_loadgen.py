@@ -272,7 +272,7 @@ async def main():
     print("recorded replay arbitrary lengths/ties/order/model routing PASS")
     # Preflight the committed multi-Instance smoke corpus with the real
     # compiled parser/transport before spending a GPU boot on its schema.
-    smoke = Path(__file__).resolve().parents[1] / "bench/corpora/multi-image-smoke.jsonl"
+    smoke = Path(__file__).resolve().parents[1] / "eval/bench/corpora/multi-image-smoke.jsonl"
     smoke_cfg = dict(config_row, engine="modelos", protocol="sglang", replay=str(smoke),
                      replay_time_scale=.000001, allow_missing_reference=True,
                      output=str(a.output / "multi-image-schema.json"),

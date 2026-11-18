@@ -1,0 +1,138 @@
+# Every large input the benchmark framework uses, once. Scenes name a key with
+# `{data:key}`; nothing else in bench/ carries an absolute data path.
+# `revision` is the upstream identity (commit, tag or sha256) where one exists.
+
+[data.qwen3-0_6b_hf]
+path = "/local-nvme/models/qwen3-0.6b/hf"
+kind = "model"
+source = "huggingface:Qwen/Qwen3-0.6B"
+revision = "local BF16 snapshot; 1.21 GB of weights, 1.51 GB on disk"
+size_gib = 1.5
+note = "The Qwen3-0.6B BF16 checkpoint every Qwen3-0.6B scene loads."
+
+[data.strata_pack]
+path = "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
+kind = "pack"
+source = "huggingface:ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF"
+revision = "ed59f92082b1e93c0e96d60a8b11aab089b52f09"
+size_gib = 100.0
+note = "The Strata-resident IQ3_S pack: Flash's Experts, the PLE table and the tokenizer. Mounted as a raw virtio device."
+
+[data.functions2021]
+path = "/workspaces/datasets/traces/functions2021-pool32.csv"
+kind = "trace"
+source = "Azure Functions 2021 invocation trace, day 1"
+revision = "32 app:func identities with 2..128 invocations (functions-selection.json beside it)"
+size_gib = 0.0002
+note = "Per-model arrivals for the many-model headline."
+
+[data.azure_conv]
+path = "/workspaces/datasets/traces/azure-conv.csv"
+kind = "trace"
+source = "Azure LLM inference conversation trace"
+revision = "19,366 requests with context and generated token counts"
+size_gib = 0.0007
+note = "Request lengths for the many-model headline."
+
+[data.sharegpt]
+path = "/workspaces/datasets/traces/sharegpt-first6000.jsonl"
+kind = "corpus"
+source = "ShareGPT (frozen 6000-conversation slice)"
+revision = "first 6000 rows; scenes draw distinct prompts of 120..160 tokens"
+size_gib = 0.005
+note = "Source of the distinct-prompt corpora; the derived corpora live in bench/corpora/."
+
+[data.venv_sglang]
+path = "/workspaces/venvs/perf-sglang"
+kind = "environment"
+source = "SGLang 0.5.23 with Torch 2.14.1+cu130"
+revision = "frozen venv"
+size_gib = 11.0
+
+[data.venv_vllm]
+path = "/workspaces/venvs/perf-vllm"
+kind = "environment"
+source = "vLLM 0.32.0 with Torch 2.13.0"
+revision = "frozen venv"
+size_gib = 7.4
+# Derived corpora, in Git under bench/corpora/ (small enough to version).
+[data.corpus_flash_sharegpt_5]
+path = "bench/corpora/flash-sharegpt-5.jsonl"
+kind = "corpus"
+source = "derived from {sharegpt} by flash-scenes/make-sharegpt.py"
+revision = "5 distinct prompts, 142..158 tokens, 128 output each"
+size_gib = 0.00005
+
+[data.corpus_flash_sharegpt_c4]
+path = "bench/corpora/flash-sharegpt-c4.jsonl"
+kind = "corpus"
+source = "derived from {sharegpt}"
+revision = "4 distinct prompts, 131..159 tokens"
+size_gib = 0.00005
+
+[data.corpus_qwen4_trace_hour]
+path = "bench/corpora/qwen4-trace-hour.jsonl"
+kind = "corpus"
+source = "derived from {functions2021} and {azure_conv}"
+revision = "busiest hour, 4 identities, 178 requests; text rebuilt 2026-11-14 as a real azure-conv prompt round-tripped at each row's declared length"
+size_gib = 0.00007
+note = "Until 2026-11-14 every one of the 178 rows carried the SAME 218-character placeholder while declaring 27..1024 tokens. `input_tokens` is metadata -- loadgen sends `text` verbatim (eval/loadgen/main.cc:181) -- so the whole hour really issued 43-token requests; the headline run reports corpus_unique_prompts 1, corpus_reused_requests 177. Rebuilt from eval/traces/azure-conv.jsonl: one contiguous real prefix per row at its declared length, checked by tokenizer round-trip, so declared shape and issued shape now agree."
+
+[data.corpus_qwen2_mixed_trace_hour]
+path = "bench/corpora/qwen2-mixed-trace-hour.jsonl"
+kind = "corpus"
+source = "derived from {functions2021} and {azure_conv}; the 111/67 split is the trace's own copy index"
+revision = "178 requests, two model identities; text rebuilt 2026-11-14"
+size_gib = 0.00007
+note = "Both halves keep the trace's natural lengths (27..1024; the 8B half has 29 distinct lengths and max 1024), each row's text a real azure-conv prompt round-tripped at that length. Earlier the 8B half used 128 only, because a chunked-prefill build rejected any prompt whose final chunk was not 128 or 2048 rows; d7e3db3d composes monolithic natural prefills and the restriction is gone."
+
+[data.qwen3-8b-hf]
+path = "/local-nvme/models/qwen3-8b-hf"
+kind = "model"
+source = "huggingface:Qwen/Qwen3-8B"
+revision = "b968826d9c46"
+size_gib = 16.0
+note = "The Qwen3-8B BF16 checkpoint: 5 shards, downloaded for the floor table's baseline row."
+
+[data.venv_trtllm]
+path = "/workspaces/venvs/perf-trtllm"
+kind = "environment"
+source = "TensorRT-LLM 1.2.1 with Torch 2.9.1+cu130"
+revision = "frozen venv"
+size_gib = 16.0
+
+[data.vllm8b_capture_hook]
+path = "/workspaces/core/vllm-8b-capture-tool-r7"
+kind = "host observer"
+source = "serve/kernels/capture.c + capture-elf.h + capture-links.h + capture-moves.h, compiled against installed CUDA 13 CUPTI; capture_cache.py observes original compiler artifacts"
+revision = "capture.json records the source commit; never a GPU kernel"
+size_gib = 0.001
+
+[data.cuda13_vllm]
+path = "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13"
+kind = "host toolchain"
+source = "installed NVIDIA CUDA 13 headers and CUPTI library in the vLLM environment"
+revision = "CUDA_VERSION 13000; used only to compile the host observer"
+size_gib = 1.0
+
+[data.qwen3-8b-reference]
+path = "/workspaces/modelos/jobs/bench-qwen3-8b-sglang-1794506030143002959/reference-corpus.jsonl"
+kind = "original-worker reference"
+source = "passing standard qwen3-8b-sglang run, 2026-11-12"
+revision = "qwen3-8b-sglang job bench-qwen3-8b-sglang-1794506030143002959, 2026-11-12"
+size_gib = 0.012785361148416996
+
+[data.agent_trace_swesmith]
+path = "bench/corpora/agent-trace-2k-swesmith.jsonl"
+kind = "corpus"
+source = "SWE-bench/SWE-smith problem_statement (HuggingFace data/train-00000-of-00011.parquet), 16 agent turns of 4-6 accumulated tool observations over a real GitHub issue"
+revision = "SWE-bench/SWE-smith main, 2026-11-14; input_tokens MEASURED with the Qwen3-0.6B tokenizer, 2084-2560 per turn"
+size_gib = 0.00017
+note = "Agent-loop shape: one growing prompt per turn (the issue plus the observations so far), 64 output tokens, arrivals 1.5 s apart. SemiAnalysis AgentX is not public (HF returns 401 for every id tried), so SWE-smith is the source; say so in any table that uses this."
+
+[data.qwen38-27b-nvfp4]
+path = "/local-nvme/models/qwen3.8-27b-nvfp4"
+kind = "model"
+source = "huggingface:RadixArk/Qwen3.8-27B-NVFP4"
+size_gib = 18.6
+note = "Qwen3.8-27B (qwen3_5: 48 Gated DeltaNet and 16 full-attention layers, dense MLP) in a ModelOpt NVFP4 W4A4 build with FP8 attention; downloaded 2026-11-16 for operator quote 332."

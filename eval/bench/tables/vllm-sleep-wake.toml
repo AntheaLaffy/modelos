@@ -1,0 +1,9 @@
+# vLLM sleep level 1: what a wake costs, on both bases, with the completed count as proof.
+# `./modelos bench report vllm-sleep-wake` regenerates this table.
+title = "vLLM sleep level 1: park and wake, measured twice"
+mode = "wake"
+columns = ["Results line", "Sample", "Wake to first token (ms)", "Control park->ready (ms)",
+           "Wake increment (ms)", "Token mismatches", "Completed"]
+line = ["vllm-sleep1"]
+fields = ["line", "sample", "wake_ms", "control_ms", "wake_increment_ms", "mismatches", "completed"]
+note = "`docs/osdi/plan.md` line 64 states vLLM sleep level 1 wake as 44.5 ms against ModelOS's 36.7 ms. Both are real but neither is what this table's first column measures, and reading them together was a 40x mistake waiting to happen. This table's `wake` column is control begin to the first token of a completed request: median 1798.2 ms over five samples, two independent runs agreeing (this one 2171.4/1798.2/1441.2/1813.5/1673.2 ms; `uefi-lifecycle-vllm-level1-gpu-r3` 1738.5/1408.1/1594.4/1462.8/1495.1 ms, median 1495.1). The 44.5 ms is close to the `wake increment` column -- 43.3 to 66.1 ms, median 48.0 -- which subtracts the control process's own park->ready time, and the manifest already records ModelOS's 36.7 ms as park->retained rather than a cold activation. The parked cost beside them: 6.51 GiB RSS, 1.00 GB VRAM, one CUDA context, 104 threads. Sleep really slept: the target's own log shows `Sleep mode freed 25.98 GiB memory` and `It took 0.067322 seconds to fall asleep`, and every sample woke to a request whose 128 output tokens matched the reference exactly, five of five."

@@ -1,0 +1,81 @@
+{
+ "engine": "modelos",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "corpus": "bench/corpora/reference-corpus.jsonl",
+ "reference_corpus": "bench/corpora/reference-corpus.jsonl",
+ "long_corpus": null,
+ "open_rates": [
+  192
+ ],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "open_shapes": [
+  "128/128"
+ ],
+ "oracle_provenance": {
+  "engine": "sglang-stock",
+  "version": "0.5.23",
+  "model": "Qwen3-0.6B BF16",
+  "source": "bench/corpora/reference-corpus.jsonl",
+  "boundary": "Qwen3-0.6B BF16 standard large-batch remeasurement: 128/128 B128, five isolated closed-loop repeats with the same client/corpus/cache flush as the floor scenes. Existing q1 three 20-second open traces at192req/s follow. Timed floor requests have kernel_times disabled. Completion counts gate; IDs/text report-only. Closed-loop corpus is the retained original-worker reference pool itself (identical ordered texts to the baseline corpus); reference_corpus alone is used only for open-loop traffic.",
+  "diagnostic": true
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/reference-corpus.jsonl",
+   "immutable": true
+  }
+ ],
+ "closed_shapes": [
+  [
+   "128/128",
+   128
+  ]
+ ],
+ "gpu_paths": [
+  "native"
+ ],
+ "component_profiles": false,
+ "open_repeats": 3,
+ "loadgen_provenance": {
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "Shared carrier build host client; no per-baseline parser or counter implementation"
+ },
+ "reference_engine": "sglang-stock",
+ "kernel_times": false,
+ "closed_repeats": 5,
+ "expected_model": {
+  "catalog": {
+   "name": "Qwen3-0.6B",
+   "key": 1,
+   "source": "Qwen/Qwen3-0.6B"
+  },
+  "configuration": {
+   "hidden_size": 1024,
+   "intermediate_size": 3072,
+   "num_hidden_layers": 28,
+   "num_attention_heads": 16,
+   "num_key_value_heads": 8,
+   "head_dim": 128,
+   "vocab_size": 151936
+  }
+ }
+}

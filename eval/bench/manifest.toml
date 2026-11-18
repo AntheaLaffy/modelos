@@ -1,0 +1,661 @@
+# Experiments -> the claim each one backs. `./modelos bench list` prints this.
+# Runtime is one run on g485 (RTX 5090, KVM + VFIO), including a no-op build.
+# `tolerance` is what a re-run may differ by and still count as reproduced.
+
+[experiment.qwen4-vllm-sleep1]
+claim = "Many-model host"
+kind = "gpu"
+case = "bench-headline-qwen4-vllm-sleep1"
+runtime = "~25 min (4 vLLM copies, serial load)"
+tolerance = "absolute tok/s within 15%; the count of models that fit is exact"
+backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; docs/osdi/plan.md line 57"
+baseline = "vLLM 0.32.0, four always-resident processes (scene `together: true` -> no --enable-sleep-mode, lifecycle.py:75) sharing one immutable model directory, one shared JIT cache and one 32 GiB UEFI guest. Retained control, NOT sleep level 1."
+[experiment.strata-sharegpt-c1-capture]
+claim = "Diagnostic: Flash prompt path"
+kind = "gpu"
+case = "strata-sharegpt-c1-capture"
+runtime = "~10 min"
+tolerance = "diagnostic: a timeline, not a floor row"
+backs = "experiments/flash-path/ (the matched Strata capture the floor lacks)"
+baseline = "uninstrumented: strata-sharegpt-1client"
+
+[experiment.qwen4-vllm-sleep1-parked]
+claim = "Many-model host"
+kind = "gpu"
+case = "bench-qwen4-vllm-sleep1-parked"
+runtime = "~25 min (4 vLLM copies with --enable-sleep-mode, serial load)"
+tolerance = "wake within 15%; the count of models that wake and serve is exact"
+backs = "item 2: the same four-copy host as the resident control, differing only in vLLM sleep mode"
+baseline = "bench-headline-qwen4-vllm-sleep1 (the identical four copies with together: true, which omits --enable-sleep-mode, 178/178 complete)"
+
+[experiment.agent-trace-qwen-0_6b]
+claim = "Result 3: concurrency at SLO rates"
+kind = "perf"
+case = "bench-agent-trace-qwen-0.6b"
+runtime = "~10 min (one guest, 16 turns)"
+tolerance = "first-token and per-token quantiles within 15%; completion count exact"
+backs = "flash item 0 (agent traces): TTFT p50/p90, ITL p90 and throughput on an agent loop's request shape, plus where the prompt tokens come from"
+baseline = "none yet: the SGLang agentic-trace shape is the intended cross-check, and SemiAnalysis AgentX is not publicly downloadable (HF returns 401 for every id tried), so this corpus is built from SWE-bench/SWE-smith problem statements with measured token counts"
+
+[experiment.headline-qwen4-modelos]
+claim = "Many-model host"
+kind = "perf"
+case = "bench-headline-qwen4-modelos"
+runtime = "~25 min (one guest, four model ids)"
+tolerance = "absolute tok/s within 15%; the count of models that fit is exact"
+backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; docs/osdi/plan.md line 57"
+baseline = "bench-headline-qwen4-vllm-sleep1: four ALWAYS-RESIDENT vLLM 0.32 processes (together: true, no sleep mode) on one immutable model dir, one 32 GiB guest, 178/178 complete, TTFT p99 38.48 ms (dispatch-based). Its README-level bound: nearest-rank original due->first p99 is 92.83 ms on the same 178 rows, so do not treat 38.48 as a matched compiled-client figure."
+
+# Rendered by `bench report many-model-images`; a copy that binds Image 3 and fails to forward reads exactly
+# like that, so "resident" is never mistaken for "servable".
+[experiment.probe-qwen2-mixed-modelos]
+claim = "Load path: an Instance from the second Image"
+kind = "perf"
+case = "bench-probe-qwen2-mixed-modelos"
+runtime = "~8 min (four requests, two per Image)"
+tolerance = "does the second Image activate and serve: the served count per Image is exact; its timings are not a measurement"
+backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'"
+baseline = "none; this probe only says whether the heterogeneous path works before spending a full run on it"
+
+[experiment.qwen3-8b-source-b16]
+claim = "The standard 8B B16 shape, measured on a model SELECTED from a second native Image"
+kind = "perf"
+case = "bench-qwen3-8b-source-b16"
+runtime = "~20 min (one guest, 8B activated from device 2, 16x128 prompts, five repeats)"
+tolerance = "does the selected Image serve the standard B16 shape: completion counts are exact; first-token and tpot are report-only here"
+backs = "docs/design.md 'Many-model host experiment' (quotes 225, 233); Codex Turn87's source-selection contract"
+baseline = "activation-modelos-qwen and qwen3-8b-closed carry the same standard B16 shape against the carrier's own checkpoint; this scene adds source selection, so a difference is the selection path, not the model"
+
+[experiment.headline-qwen2-mixed-modelos]
+claim = "Many-model host, two different Images"
+kind = "perf"
+case = "bench-headline-qwen2-mixed-modelos"
+runtime = "~30 min (one guest, two model Images)"
+tolerance = "the count of models that serve is exact; per-model TTFT is report-only, the two Images do different work per token"
+backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'"
+baseline = "bench-headline-qwen4-modelos (one Image, four Instances, 178/178) is the homogeneous control; this scene adds a SECOND Image. Needs build['model_disks'] with two entries."
+
+[experiment.flash-sharegpt-1client]
+claim = "Single-model floor"
+kind = "perf"
+case = "flash-sharegpt-5-1client"
+runtime = "~30 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/single-model-floor.md (Flash row); docs/osdi/plan.md line 58"
+baseline = "Strata 0.1.45.3 on the same corpus: strata-sharegpt-1client"
+
+[experiment.flash-sharegpt-c1-cpu-share-off]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "flash-sharegpt-c1-cpu-share-off"
+runtime = "~8 min"
+tolerance = "first token within the 15% run-to-run spread"
+backs = "experiments/flash-path/README.md (the CPU share)"
+
+[experiment.flash-sharegpt-c1-cpu-share-auto]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "flash-sharegpt-c1-cpu-share-auto"
+runtime = "~8 min"
+tolerance = "first token within the 15% run-to-run spread"
+backs = "experiments/flash-path/README.md (the CPU share)"
+
+[experiment.flash-sharegpt-c1-cpu-share-fixed450]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "flash-sharegpt-c1-cpu-share-fixed450"
+runtime = "~8 min"
+tolerance = "first token within the 15% run-to-run spread"
+backs = "experiments/flash-path/README.md (the CPU share)"
+
+[experiment.flash-sharegpt-c4-cpu-share-auto]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "flash-sharegpt-c4-cpu-share-auto"
+runtime = "~10 min"
+tolerance = "total tok/s within the 10% run-to-run spread"
+backs = "experiments/flash-path/README.md (the CPU share)"
+
+[experiment.flash-sharegpt-4clients]
+claim = "Single-model floor"
+kind = "perf"
+case = "flash-sharegpt-c4-run-g164"
+runtime = "~30 min"
+tolerance = "total tok/s within the 10% run-to-run spread"
+backs = "docs/osdi/single-model-floor.md (Flash row)"
+baseline = "Strata 0.1.45.3: strata-sharegpt-4clients"
+
+[experiment.strata-sharegpt-1client]
+claim = "Single-model floor"
+kind = "gpu"
+case = "strata-sharegpt-1client"
+runtime = "~20 min"
+tolerance = "first token within 15%"
+backs = "docs/osdi/single-model-floor.md (Strata column)"
+baseline = "none: this is the baseline"
+
+[experiment.strata-sharegpt-4clients]
+claim = "Single-model floor"
+kind = "gpu"
+case = "strata-sharegpt-4clients"
+runtime = "~20 min"
+tolerance = "total tok/s within 10%"
+backs = "docs/osdi/single-model-floor.md (Strata column)"
+baseline = "none: this is the baseline"
+
+[experiment.flash-qwen-strata]
+claim = "Result 1: two models on one GPU"
+kind = "perf"
+case = "flash-qwen-coexist-sharegpt-strata-g176"
+runtime = "~40 min"
+tolerance = "per-request tok/s within 15%"
+backs = "docs/osdi/plan.md result 1 row"
+baseline = "result1-linux (Strata + vLLM in one 32 GiB guest)"
+
+[experiment.flash-qwen-strata-spin]
+claim = "Diagnostic: serving correctness"
+kind = "perf"
+case = "flash-qwen-coexist-standard-spin-r3"
+runtime = "~40 min"
+tolerance = "same standard scene and carrier; report all five repeats"
+backs = "Coordinator 2026-11-13 02:10: one semaphore A/B, then close"
+baseline = "flash-qwen-strata (same Image, peer-aware device waits)"
+
+[experiment.flash-qwen-lru]
+claim = "Result 1: two models on one GPU"
+kind = "perf"
+case = "flash-qwen-coexist-sharegpt-lru-g177"
+runtime = "~40 min"
+tolerance = "per-request tok/s within 15%"
+backs = "docs/osdi/plan.md result 1 row, policy comparison"
+baseline = "flash-qwen-strata (strata policy, same build)"
+
+[experiment.result1-linux]
+claim = "Result 1: two models on one GPU"
+kind = "gpu"
+case = "result1-linux-sharegpt-distinct-r4"
+runtime = "~15 min"
+tolerance = "per-request tok/s within 15%"
+backs = "docs/osdi/plan.md result 1 row, Linux side"
+baseline = "flash-qwen-strata (ModelOS side)"
+
+[experiment.flash-qwen-idle]
+claim = "Diagnostic: serving correctness"
+kind = "perf"
+case = "g175-idle-regression"
+runtime = "~5 min"
+tolerance = "every request completes; timings diagnostic until independently qualified"
+backs = "g175 starvation and adaptive-placement identity regressions"
+baseline = "same scene and Image, before each serving change"
+
+[experiment.flash-qwen-policy48]
+claim = "Diagnostic: serving correctness"
+kind = "perf"
+case = "g175-policy48-regression"
+runtime = "~5 min"
+tolerance = "every request completes; timings diagnostic until independently qualified"
+backs = "g175 starvation and adaptive-placement identity regressions"
+baseline = "same scene and Image, before each serving change"
+
+[experiment.headline-qwen4-parkwake]
+claim = "Faster lifecycle"
+kind = "perf"
+case = "bench-headline-qwen4-parkwake"
+runtime = "~30 min (the many-model scene plus two retained park/wake cycles)"
+tolerance = "wake within 15%; the completed count of the 4 wake cases is exact"
+# Measured 2026-11-14 00:30 UTC, two cycles: park->retained 63.10 and 67.77 ms, wake->ready 45.62 and 45.54 ms,
+# each wake 4/4 complete. Rendered by `bench report many-model-parkwake`.
+backs = "docs/osdi/plan.md line 64 (wake after park: ModelOS 36.7 ms, vLLM sleep 1 44.5 ms); docs/design.md quote 225"
+baseline = "bench-headline-qwen4-modelos: the same four Instances with no park cycle; the 36.7 ms retained figure is park->retained and is not a cold-activation number"
+
+[experiment.vllm-sleep1]
+claim = "Faster lifecycle"
+kind = "gpu"
+case = "uefi-lifecycle-vllm-level1-gpu-r3"
+runtime = "~25 min"
+tolerance = "wake within 15%"
+backs = "docs/osdi/plan.md line 64 (wake after park: ModelOS 36.7 ms, vLLM sleep 1 44.5 ms); the headline simulation's parking baseline"
+baseline = "none: this is the baseline"
+
+[experiment.vllm-sleep2]
+claim = "Faster lifecycle"
+kind = "gpu"
+case = "uefi-lifecycle-vllm-level2-gpu-r1"
+runtime = "~25 min"
+tolerance = "wake within 15%"
+backs = "docs/osdi/plan.md line 64; the headline simulation's 1702 ms row"
+baseline = "none: this is the baseline"
+
+[experiment.sglang-level1]
+claim = "Single-model floor"
+kind = "gpu"
+case = "uefi-lifecycle-sglang-stock-level1"
+runtime = "~25 min"
+tolerance = "wake within 15%"
+backs = "docs/osdi/plan.md line 79 (activation baselines)"
+baseline = "none: this is the baseline"
+
+[experiment.qwen3-8b-vllm]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-vllm"
+runtime = "~20 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/single-model-floor.md (Qwen3-8B row: 128/128, 2048/128, 16 concurrent)"
+baseline = "none: this is the baseline"
+
+[experiment.qwen3-8b-sglang]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-sglang"
+runtime = "~20 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/single-model-floor.md (Qwen3-8B row)"
+baseline = "none: this is the baseline"
+
+[experiment.qwen38-27b-nvfp4-sglang]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-sglang"
+runtime = "~25 min"
+tolerance = "first token and tpot within 15%"
+backs = "Qwen3.8-27B NVFP4 row of the single-model floor (operator quote 332)"
+baseline = "none: this is the baseline"
+
+[experiment.q1-192-modelos]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-q1-192-modelos"
+runtime = "~25 min"
+tolerance = "fraction within the SLO per trace within 3 points"
+backs = "docs/osdi/single-model-floor.md (Qwen3-0.6B, q1 protocol at 192 req/s: ModelOS 1.0/1.0/0.972)"
+baseline = "q1-192-vllm"
+
+[experiment.q1-192-vllm]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-q1-192-vllm"
+runtime = "~25 min"
+tolerance = "fraction within the SLO per trace within 3 points"
+backs = "docs/osdi/single-model-floor.md (the 192 req/s row's vLLM side, 1.0/1.0/0.708)"
+baseline = "none: this is the baseline"
+
+[experiment.flash-prefix-c1-off]
+claim = "Diagnostic: Flash prefill controls"
+kind = "perf"
+case = "bench-flash-prefix-c1-off"
+runtime = "~3 min plus GPU queue"
+tolerance = "all requests complete; timing diagnostic until paired repeat"
+backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
+baseline = "flash-prefix-c1-off, same Image and policy knobs except resident_prefix"
+
+[experiment.flash-prefix-c1-on]
+claim = "Diagnostic: Flash prefill controls"
+kind = "perf"
+case = "bench-flash-prefix-c1-on"
+runtime = "~3 min plus GPU queue"
+tolerance = "all requests complete; timing diagnostic until paired repeat"
+backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
+baseline = "flash-prefix-c1-off, same Image and policy knobs except resident_prefix"
+
+[experiment.flash-prefix-c4-off]
+claim = "Diagnostic: Flash prefill controls"
+kind = "perf"
+case = "bench-flash-prefix-c4-off"
+runtime = "~3 min plus GPU queue"
+tolerance = "all requests complete; timing diagnostic until paired repeat"
+backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
+baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
+
+[experiment.flash-prefix-c4-on]
+claim = "Diagnostic: Flash prefill controls"
+kind = "perf"
+case = "bench-flash-prefix-c4-on"
+runtime = "~3 min plus GPU queue"
+tolerance = "all requests complete; timing diagnostic until paired repeat"
+backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
+baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
+
+[experiment.flash-place-c4-i2-s48]
+claim = "Diagnostic: Flash placement controls"
+kind = "perf"
+case = "bench-flash-place-c4-i2-s48"
+runtime = "~1 min plus GPU queue"
+tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
+backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
+baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
+
+[experiment.flash-place-c4-i4-s96]
+claim = "Diagnostic: Flash placement controls"
+kind = "perf"
+case = "bench-flash-place-c4-i4-s96"
+runtime = "~1 min plus GPU queue"
+tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
+backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
+baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
+
+[experiment.flash-place-c4-i4-s48]
+claim = "Diagnostic: Flash placement controls"
+kind = "perf"
+case = "bench-flash-place-c4-i4-s48"
+runtime = "~1 min plus GPU queue"
+tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
+backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
+baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
+
+[experiment.flash-place-c4-i8-s96]
+claim = "Diagnostic: Flash placement controls"
+kind = "perf"
+case = "bench-flash-place-c4-i8-s96"
+runtime = "~1 min plus GPU queue"
+tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
+backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
+baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
+
+[experiment.qwen-multi-image-smoke]
+claim = "Diagnostic: serving correctness"
+kind = "gpu"
+case = "bench-qwen-multi-image-smoke"
+runtime = "~3 min plus GPU queue"
+tolerance = "3 distinct Instances, 6/6 requests, park/wake transitions complete; no timing SLO"
+backs = "coordinator 2026-11-12 10:45: multi-Image prerequisite for density"
+baseline = "functional native copies of one checkpoint; one boot Image/guest; no density or quality claim"
+
+[experiment.witness-qwen3-8b]
+claim = "Diagnostic: serving correctness"
+kind = "gpu"
+case = "bench-witness-qwen3-8b"
+runtime = "~3 min plus GPU queue"
+tolerance = "one request, exact token ids and final text; no latency threshold"
+backs = "coordinator 2026-11-14: a function-only GPU witness A, B, C and E all reuse instead of a perf scene"
+baseline = "the reference worker's own tokens for the same request; no speed claim"
+
+[experiment.witness-flash-2k1]
+claim = "Diagnostic: serving correctness"
+kind = "gpu"
+case = "bench-witness-flash-2k1"
+runtime = "~4 min plus GPU queue"
+tolerance = "two identical 2048/1 requests, exact token id 332 and final text; no latency threshold"
+backs = "KV and DMA 2026-11-14: one function case that the C version-0/Commit path and the Rust Program/new-base path can both answer"
+baseline = "two independent sources for the same 2048-token request (retained Strata client and original worker); no speed claim"
+
+[experiment.witness-flash-prefix-park-ram]
+claim = "Diagnostic: committed RAM state survives model parking"
+kind = "gpu"
+case = "bench-witness-flash-prefix-park-ram"
+runtime = "~4 min plus GPU queue"
+tolerance = "four complete 2048/1 streams in two activations; output ratios and fenced prefix receipts reported, no timing threshold"
+backs = "Versioned full state and the same prefix radix across actual Image retirement/reactivation, with an unchanged independent workload"
+baseline = "existing two independent Strata references; no new reference run or speed claim"
+
+[experiment.smoke-fixed-share-128]
+claim = "Diagnostic: serving correctness under one fixed share table"
+kind = "gpu"
+case = "smoke-fixed-share-128"
+runtime = "~4 min plus GPU queue"
+tolerance = "every declared case completes its declared length over a terminated stream; the ratios against the previous HEAD's own output are reported, not thresholded. Its own scene because a SECOND activation of one model in one boot faults the guest (mos_strata_model_layer_routes, rip 0xffffffff81566d92, after the slot=7 restore; smoke r2 11-14)."
+backs = "the 15 UTC audit: a Flash run with a fixed share table against the previous HEAD's ModelOS output, so a token that moved points at a commit. Auto share is the same build against Strata in smoke-head-128."
+baseline = "Qwen3.8-Flash-Next at dc3f51eb on the same five ShareGPT prompts, 128 tokens; no latency claim"
+
+[experiment.smoke-head-128]
+claim = "Diagnostic: serving correctness"
+kind = "gpu"
+case = "smoke-head-128"
+runtime = "~8 min plus GPU queue"
+tolerance = "every declared case completes its declared length over a terminated stream; the common-prefix and agreement ratios are reported, not thresholded, because two reference runs of one engine pool to 0.850 (Strata cold against itself) and vLLM against SGLang to 0.732 on Qwen3-8B. Only the diverging Flash streams move between boots: `sg5-1` gave 24, 24 and 71 of 128 and `sg5-4` 49, 49 and 128 over three runs of one build, while `sg5-0` and `sg5-2` are 128/128 every time and 0.6B and 8B are identical across all three (53 and 11 of 128 on the 8B)."
+backs = "the 09 UTC audit's one HEAD function check (docs/todo.md:161), which replaces the old one-token oracle: Flash on five ShareGPT prompts at 128 tokens against cold Strata ids, and Qwen3-0.6B and Qwen3-8B on two prompts each at 128 tokens against vLLM ids. The 8B segment needs a build that emits two model disks (`--inputs /workspaces/core/mtp-many-inputs.json`); the repo default names one."
+baseline = "the reference engine's own output ids for the same prompts: cold Strata for Flash, vLLM for Qwen; no speed claim"
+
+[experiment.trtllm-short]
+claim = "Why an OS: short requests"
+kind = "perf"
+case = "bench-why-trtllm-short"
+runtime = "~15 min"
+tolerance = "first token and complete latency within 15%"
+backs = "docs/design.md 'Why an OS, measured: short requests against a C++ server (TensorRT-LLM)'"
+baseline = "none: this is the baseline; ModelOS rows are index:28-30 and conformance.md:96"
+
+[experiment.qwen3-8b-vllm-capture]
+claim = "Diagnostic: production schedule capture"
+kind = "perf"
+case = "bench-qwen3-8b-vllm-capture"
+runtime = "~10 min plus GPU queue"
+tolerance = "standard cases complete; Activity setup and dropped-record counts must be inspected"
+backs = "operator quote235: strict production parity before single-model optimization"
+baseline = "unchanged qwen3-8b-vllm server and standard shapes; instrumented timings are not performance results"
+
+# --- Paper experiments added per the 12:30 order: every table one command ---
+
+[experiment.cold-start-modelos]
+claim = "Cold start"
+kind = "perf"
+case = "bench-cold-start-modelos"
+runtime = "~10 min (five fresh guests)"
+tolerance = "QEMU start to first token within 10%"
+backs = "docs/osdi/plan.md line 64: ModelOS 6.83 s, guest resume to first token 3.38 s"
+baseline = "cold-start-criu, cold-start-sglang"
+
+[experiment.cold-start-criu]
+claim = "Cold start"
+kind = "gpu"
+case = "bench-cold-start-criu"
+runtime = "~15 min (five fresh guests)"
+tolerance = "within 10%"
+backs = "docs/osdi/plan.md line 64: CRIU restore 22.36 s and 19.04 s"
+baseline = "none: this is a baseline"
+
+[experiment.cold-start-sglang]
+claim = "Cold start"
+kind = "perf"
+case = "bench-cold-start-sglang"
+runtime = "~20 min (five fresh guests)"
+tolerance = "within 10%"
+backs = "docs/osdi/plan.md line 64: fresh SGLang 61.01 s and 57.54 s"
+baseline = "none: this is a baseline"
+
+[experiment.short-requests-modelos]
+claim = "Why an OS: short requests"
+kind = "perf"
+case = "bench-short-modelos"
+runtime = "~10 min"
+tolerance = "first token within 15%"
+backs = "docs/design.md 'Why an OS, measured: short requests against a C++ server'"
+baseline = "trtllm-short, short-requests-sglang"
+
+[experiment.short-requests-sglang]
+claim = "Why an OS: short requests"
+kind = "perf"
+case = "bench-short-sglang"
+runtime = "~15 min"
+tolerance = "first token within 15%"
+backs = "the same control's second baseline"
+baseline = "none: this is a baseline"
+
+[experiment.activation-modelos-qwen]
+claim = "Activation and idle cost"
+kind = "perf"
+case = "bench-activation-modelos-qwen"
+runtime = "~15 min"
+tolerance = "activate-to-ready within 15%"
+backs = "docs/osdi/plan.md result 5 (activation) and the headline simulation's 282.6 ms row"
+baseline = "activation-vllm-sleep1, activation-strata-fresh"
+
+[experiment.activation-vllm-sleep1]
+claim = "Activation and idle cost"
+kind = "gpu"
+case = "bench-activation-vllm-sleep1"
+runtime = "~15 min"
+tolerance = "within 15%"
+backs = "docs/osdi/plan.md line 40 (idle cost) and line 79 (activation baselines)"
+baseline = "none: this is a baseline"
+
+[experiment.activation-strata-fresh]
+claim = "Activation and idle cost"
+kind = "gpu"
+case = "bench-activation-strata-fresh"
+runtime = "~15 min"
+tolerance = "within 15%"
+backs = "docs/osdi/plan.md line 79"
+baseline = "none: this is a baseline"
+
+[experiment.q1-rates-modelos]
+claim = "Result 3: concurrency at SLO rates"
+kind = "perf"
+case = "bench-result3-q1-rates"
+runtime = "~60 min (7 rates x 2 shapes x 3 traces)"
+tolerance = "each rate's fraction within 3 points"
+backs = "docs/osdi/plan.md result 3 (q1 protocol at 32..224 req/s)"
+baseline = "the vLLM and SGLang q1 rows"
+
+[experiment.q1-rates-vllm]
+claim = "Result 3: concurrency at SLO rates"
+kind = "perf"
+case = "bench-result3-q1-rates-vllm"
+runtime = "~60 min (7 rates x 2 shapes x 3 traces)"
+tolerance = "each rate's fraction within 3 points"
+backs = "docs/osdi/plan.md result 3 (q1 protocol at 32..224 req/s), vLLM side"
+baseline = "none: this is the baseline"
+
+[experiment.q1-rates-sglang]
+claim = "Result 3: concurrency at SLO rates"
+kind = "perf"
+case = "bench-result3-q1-rates-sglang"
+runtime = "~60 min (7 rates x 2 shapes x 3 traces)"
+tolerance = "each rate's fraction within 3 points"
+backs = "docs/osdi/plan.md result 3 (q1 protocol at 32..224 req/s), SGLang side"
+baseline = "none: this is the baseline"
+
+[experiment.qwen3-8b-modelos]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-modelos"
+runtime = "~15 min"
+tolerance = "first token and tpot within run-to-run spread"
+backs = "docs/osdi/single-model-floor.md: isolated current-build Qwen3-8B baseline"
+baseline = "qwen3-8b-vllm and qwen3-8b-sglang, same three shapes and five repeats"
+
+[experiment.qwen3-06b-b128-modelos]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-06b-b128-modelos"
+runtime = "~10 min plus GPU queue"
+tolerance = "five-repeat completion-rate spread reported before optimization"
+backs = "Qwen3-0.6B large-batch current-build floor"
+baseline = "qwen3-06b-b128-vllm and qwen3-06b-b128-sglang"
+
+[experiment.qwen3-06b-b128-vllm]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-06b-b128-vllm"
+runtime = "~10 min plus GPU queue"
+tolerance = "five-repeat completion-rate spread reported before optimization"
+backs = "Qwen3-0.6B large-batch current-build floor"
+baseline = "qwen3-06b-b128-vllm"
+
+[experiment.qwen3-06b-b128-sglang]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-06b-b128-sglang"
+runtime = "~10 min plus GPU queue"
+tolerance = "five-repeat completion-rate spread reported before optimization"
+backs = "Qwen3-0.6B large-batch current-build strongest-engine floor"
+baseline = "qwen3-06b-b128-vllm, same B128 shape and five repeats"
+
+[experiment.strata-capture]
+claim = "Diagnostic: Flash prompt path"
+kind = "perf"
+case = "strata-capture-flash"
+runtime = "~15 min"
+tolerance = "n/a: a capture, not a measurement"
+backs = "operator quote 235: the Flash prompt path in strict parity with Strata"
+baseline = "none: this is the trace to match"
+
+[experiment.qwen3-8b-modelos-first]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-modelos-first"
+runtime = "~2 min"
+tolerance = "first observation, no statistical comparison"
+backs = "docs/todo.md: first actual ModelOS8B 128/128 B1 number"
+baseline = "qwen3-8b-vllm, same closed reference"
+
+[experiment.qwen3-8b-modelos-frame-b1]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen3-8b-modelos-frame-b1"
+runtime = "~2 min"
+tolerance = "affected B1 closed groups and separate device counters"
+backs = "8B live frame upload intervals"
+baseline = "core-qwen8b-codex-native-vllm032-r6 B1, unchanged original reference"
+
+[experiment.witness-flash-prefix-park-disk]
+claim = "Diagnostic: committed state moves through a writable disk cache across model parking"
+kind = "gpu"
+case = "bench-witness-flash-prefix-park-disk"
+runtime = "~4 min plus GPU queue"
+tolerance = "four complete 2048/1 streams across two activations; report output ratios and actual tier fences without timing thresholds"
+backs = "One ObjectMemory/Move and one prefix radix; RAM released after write+flush and refreshed after read before GPU remap"
+baseline = "existing two independent Strata references, no new reference run or speed claim"
+
+[experiment.qwen38-27b-nvfp4-sglang-capture]
+claim = "Diagnostic: native 27B program inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-sglang-capture"
+runtime = "~10 min"
+tolerance = "capture evidence only; token differences report-only"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "qwen38-27b-nvfp4-sglang run 7, same checkpoint and launcher settings"
+
+[experiment.qwen38-27b-nvfp4-source]
+claim = "Diagnostic: native 27B tensor and program inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-source"
+runtime = "~10 min"
+tolerance = "source bytes and ABI observations; timings diagnostic"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "Accepted stock 27B SGLang launcher; captures its original post-load storage"
+
+[experiment.qwen38-27b-nvfp4-linears]
+claim = "Diagnostic: native 27B B16 linear inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-linears"
+runtime = "~10 min"
+tolerance = "original method graphs and output samples; no HTTP timing requests"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "Accepted stock 27B SGLang launcher and checkpoint, original quantization methods"
+
+[experiment.qwen38-27b-nvfp4-fp8-graphs]
+claim = "Diagnostic: native 27B FP8 graph inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-fp8-graphs"
+runtime = "~10 min"
+tolerance = "original graph memory descriptors and argument ABI; differences report-only"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "Accepted stock 27B SGLang launcher; only three FP8 linear methods targeted"
+
+[experiment.qwen38-27b-nvfp4-prefill-inputs]
+claim = "Diagnostic: native 27B parallel prefill inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-prefill-inputs"
+runtime = "~10 min"
+tolerance = "original helper and large-row method ABI; all numerical differences report-only"
+backs = "docs/todo.md G6 under quote 336"
+baseline = "Accepted stock 27B SGLang launcher and checkpoint; no HTTP timing requests"
+
+[experiment.qwen38-27b-nvfp4-vllm]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-vllm"
+runtime = "~25 min"
+tolerance = "first token and tpot within 15%"
+backs = "Qwen3.8-27B NVFP4 row (operator quote 332)"
+baseline = "same checkpoint as qwen38-27b-nvfp4-sglang; SM120 feasibility recorded"
+
+[experiment.qwen38-27b-nvfp4-modelos]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-modelos"
+runtime = "~25 min"
+tolerance = "first token and tpot within 15%"
+backs = "Qwen3.8-27B NVFP4 row (operator quote 332)"
+baseline = "qwen38-27b-nvfp4-sglang run7 and same-checkpoint vLLM; three standard shapes/five repeats"

@@ -1,0 +1,69 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "port": 8000,
+ "corpus": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+ "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "closed_shapes": [
+  [
+   "128/1",
+   1
+  ]
+ ],
+ "closed_repeats": 1,
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "oracle_provenance": {
+  "engine": "ModelOS",
+  "diagnostic": true,
+  "boundary": "Activation from disk (unload, then load) of Qwen3-0.6B, five samples, one 128/1 request after each, no other Model serving: measured 2026-11-12 15:15 UTC activate-to-ready 298.0-314.1 ms, first token 512.3-523.2 ms, every sample 1/1 complete. The earlier 730.8-750.0 / 940.5-959.0 ms came from qwen-disk-activation-beside-flash, which had a resident Flash competing; it is not this scene, and it is not in this scene's numbers. Rendered by `bench report activation-disk`."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+   "immutable": true
+  }
+ ],
+ "scene": {
+  "model": "Qwen3-0.6B",
+  "activation_samples": 5,
+  "activation_storage": "disk"
+ },
+ "profile": "offload",
+ "ready_timeout_s": 600,
+ "request_timeout_ms": 120000,
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ]
+}

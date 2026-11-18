@@ -1869,7 +1869,7 @@ except BlockingIOError:sys.exit(7)
         self.assertNotIn('Path(cfg["corpus"]).read_text()', body)
         # A scene that carries a witness must not also promote to perf, or the
         # guest would run the timed measurement before the witness.
-        scene = json.loads((root / "bench/experiments/serving-correctness/"
+        scene = json.loads((root / "eval/bench/experiments/serving-correctness/"
                             "witness-qwen3-8b.json").read_text())
         self.assertIn("witness", scene)
         for key in ("scene", "replay", "replays", "closed_shapes", "open_rates"):

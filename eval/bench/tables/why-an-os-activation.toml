@@ -1,0 +1,24 @@
+# Activation and idle cost. `./modelos bench report why-an-os-activation`.
+title = "Activation from inactive to serving"
+columns = ["Experiment", "Activate to ready", "First token after activation", "Token mismatches"]
+line = ["activation-modelos-qwen", "activation-vllm-sleep1", "activation-strata-fresh"]
+# A perf job nests its numbers under measurements; a gpu job leaves them in
+# the activation receipt. The report tries the line, then `values`.
+# A lifecycle receipt names these control_to_ready_ns and
+# activation_to_first_ns; a ModelOS scene receipt, activate_to_*.
+fields = ["activation.samples.control_to_ready_ns|activation.samples.activate_to_ready_ns",
+          "activation.samples.activation_to_first_ns|activation.samples.activate_to_first_token_ns",
+          "activation.samples.token_mismatches"]
+mode = "dynamic"
+note = "Activation = control POST to the model's ready state over HTTP; the first-token column adds the client launch and a fresh 128-token prefill. Every row is a 32 GiB guest with the GPU passed through, shared host."
+
+# Rows measured before the standard pass, kept for comparison (see note).
+static_rows = [
+ ["ModelOS", "Qwen3-0.6B", "282.2-296.8 ms (median 284.0)", "496.4-512.0 ms", "index:result5-activation-qwen-alone"],
+ ["ModelOS beside resident Flash", "Qwen3-0.6B", "730.8-750.0 ms", "940.5-959.0 ms", "index:qwen-disk-activation-beside-flash (core-qwen-activation-nvme-r10)"],
+ ["ModelOS", "Qwen3.8-Flash-Next", "26.82-26.92 s (median 26.86)", "28.05-28.10 s", "index:result5-activation-flash-alone"],
+ ["vLLM 0.32.0 sleep level 1", "Qwen3-0.6B", "1.36-1.66 s", "1.41-1.74 s", "uefi-lifecycle-vllm-level1-gpu-r3 lifecycle/activation.json"],
+ ["vLLM 0.32.0 sleep level 2", "Qwen3-0.6B", "2.50-3.01 s", "2.55-3.07 s", "uefi-lifecycle-vllm-level2-gpu-r1 lifecycle/activation.json"],
+ ["ModelOS wake from park", "Qwen3-0.6B", "36.7-54.8 ms", "-", "index:core-wake-pte-batches-r1; plan line 64"],
+ ["vLLM sleep level 1 wake", "Qwen3-0.6B", "44.5-60.0 ms", "-", "uefi-lifecycle-vllm-level1-gpu-r3; plan line 64"],
+]

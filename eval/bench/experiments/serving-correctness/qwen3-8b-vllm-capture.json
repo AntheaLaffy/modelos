@@ -1,0 +1,81 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+ "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+ "measurement_policy": "INSTRUMENTED capture only: timings are not a floor benchmark; unchanged production kernels and standard shapes; no parameter sweep",
+ "closed_repeats": 5,
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "ebb75b3b",
+  "source": "serve/eval/loadgen/main.cc",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "vllm",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "closed_shapes": [
+  [
+   "128/128",
+   1
+  ],
+  [
+   "2048/128",
+   1
+  ],
+  [
+   "128/128",
+   16
+  ]
+ ],
+ "oracle_provenance": {
+  "engine": "vllm",
+  "diagnostic": true,
+  "boundary": "vLLM 0.32.0 original server invocation and standard floor shapes, with builder-only CUPTI observation. Record original cubins, all launch ABIs, GPU kernels/copies and host sync/API timestamps; no ModelOS parity or uninstrumented latency claim."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen3-8b-hf}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-8b.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "bench/scripts/kernel-capture.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:vllm8b_capture_hook}",
+   "directory": true,
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/kernel-capture.sh",
+ "disk": "{data:strata_pack}",
+ "timeline_capture": {
+  "library": "{data:vllm8b_capture_hook}/capture.so",
+  "cuda": "{data:cuda13_vllm}",
+  "baseline_script": "bench/scripts/vllm-8b.sh",
+  "cache_collector": "{data:vllm8b_capture_hook}/capture_cache.py"
+ }
+}

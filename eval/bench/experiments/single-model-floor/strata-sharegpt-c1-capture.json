@@ -1,0 +1,40 @@
+{
+ "strata_baseline": {
+  "bundle": "/workspaces/modelos/assets/offload-original-worker-r2",
+  "disk": "{data:strata_pack}",
+  "producer_commit": "20453130396430e139e062fbf5e9087a69b88b5c",
+  "client": {
+   "engine": "strata",
+   "python": "{data:venv_sglang}/bin/python",
+   "client_environment": "{data:venv_sglang}",
+   "artifacts": [
+    {
+     "path": "{data:venv_sglang}",
+     "immutable": true
+    },
+    {
+     "path": "{data:venv_sglang}/bin/python"
+    }
+   ]
+  },
+  "shapes": [
+   [
+    128,
+    128,
+    1
+   ]
+  ],
+  "repeats": 5,
+  "fresh_prompts": false,
+  "prompt_corpus": "bench/corpora/flash-sharegpt-5.jsonl",
+  "warmup_text": "bench/corpora/flash-sharegpt-warmup.json",
+  "model_source": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+  "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV",
+  "capture_hook": "/workspaces/core/flash-capture-clock-r2/capture.so",
+  "capture_preload": "/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13/lib/libcupti.so.13",
+  "environment": {
+   "MODELOS_KERNEL_CAPTURE": "/out",
+   "MODELOS_CAPTURE_TIMELINE": "1"
+  }
+ }
+}
