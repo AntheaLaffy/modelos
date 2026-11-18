@@ -1738,3 +1738,13 @@ command layout in 15.40 s: 127 hidden prompt inputs, the final sampled input
 and a decode retain the original Memory/Step/Version contract. The recorded
 payload projections are 158,105,600 then 158,138,368 bytes. GPU math, MMU
 visibility and final completions remain emulated in this carrier.
+
+
+The traced canonical debug build completes with status 0 in 23.29 s, and its
+new-Image native-request dry-run also returns 0
+(`qwen35-native-progress-build-r1/stages.jsonl`). At 02:36:44 UTC the worker
+is still blocked in `locks_lock_inode_wait` on the existing GPU flock;
+its own VM and guest serial log do not exist yet. The dispatcher’s 15-minute
+marker therefore describes queue delay, not a guest or GPU deadline failure.
+No duplicate job or device reset is submitted. The same queued request will
+supply the per-kernel observation when it acquires the original lease.
