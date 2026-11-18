@@ -476,52 +476,48 @@ impl Filler {
             ))
         }
     }
-    /// A slot to take for a blob the tier does not hold: the next one from
-    /// the hand that is neither pinned nor referenced since the hand last
-    /// passed it.
+    /// A slot to take for a blob the tier does not hold: one drawn at
+    /// random, skipping slots the request being served pins or has just
+    /// referenced.
     ///
-    /// The hand restarts at a different slot every time a request names
-    /// more misses than the tier has free slots, so the tier keeps a
-    /// random subset of the working set rather than the most recently
-    /// filled block of it. A walk is a cyclic scan of about 6,000 keys a
-    /// Round; over a pool smaller than that cycle a single fixed hand
-    /// lands on each slot just before its key comes round again and evicts
-    /// it, giving *zero* hits - the three-model scene's `held=0` in all 34
-    /// Rounds from a 512-slot tier (boot-1795022692333625774), against
-    /// co29's 6,912 slots for 5,103 misses, which fit and hit.
+    /// Every policy that scans slots in order is FIFO over the walk's
+    /// cyclic scan, and FIFO over a cycle longer than the pool keeps
+    /// *nothing*: each slot is evicted just before its key comes round
+    /// again. Measured on the three-model scene (0.6B and 8B resident):
+    /// `held=0` in all 34 Rounds from a 512-slot tier against ~6,300
+    /// distinct keys a Round (boot-1795022692333625774), and only 112 hits
+    /// from the same tier once the sweep merely started elsewhere
+    /// (boot-1795029701283042523). A random slot keeps a random sample of
+    /// the working set instead, which is the best a pool of 1.3 GB can do
+    /// for 15.6 GB of keys.
     fn victim(&self, clock: &mut [u8]) -> Option<u32> {
         let slots = self.pool_slots.get();
         if slots == 0 {
             return None;
         }
-        let h = self.hand.get();
-        for k in 0..2 * slots + 1 {
-            let at = if k == 0 { h % slots } else { (h + k) % slots };
+        let mut h = self.hand.get();
+        for _ in 0..2 * slots + 1 {
+            // xorshift32: no allocator, one multiply-free step.
+            h ^= h << 13;
+            h ^= h >> 17;
+            h ^= h << 5;
+            let at = h % slots;
             match clock[at as usize] {
-                0 => {
-                    self.hand.set((at + 1) % slots);
+                0 | 1 => {
+                    self.hand.set(h);
+                    clock[at as usize] = 0;
                     return Some(at);
                 }
-                1 => clock[at as usize] = 0,
                 _ => {}
             }
         }
+        self.hand.set(h);
         None
     }
-    /// Start the clock hand at a slot drawn from the request number: a
-    /// cyclic scan's every sweep begins at a different place.
+    /// Seed the draw: a request's own number, so no two requests walk the
+    /// same slot order.
     fn reshuffle(&self, request: u32) {
-        let slots = self.pool_slots.get();
-        if slots == 0 {
-            return;
-        }
-        // xorshift of the request: cheap, no allocator, and a different
-        // start per request.
-        let mut x = request.wrapping_mul(2_654_435_761) | 1;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.hand.set(x % slots);
+        self.hand.set(request.wrapping_mul(2_654_435_761) | 1);
     }
     /// Give each entry of the request its slot: the one that holds its blob
     /// already, or one the clock frees, which then needs a read.
