@@ -60,6 +60,12 @@ pub const ASSIST: u64 = 0x464c_4153;
 pub const ROUND: u64 = 0x464c_524e;
 /// Helper cores beside the walk's own: every other online AP, up to this.
 pub const MAX_HELPERS: usize = 15;
+/// The share over PCIe of the design's `probe` Join ("hits in VRAM, a share
+/// over PCIe, the rest on CPU workers"), in eighths of a step's misses: that
+/// many of the misses whose blob the RAM tier holds in GPU-visible RAM run on
+/// the GPU like hits, reading their blobs across PCIe. A fixed split until a
+/// policy writes one.
+pub const GPU_SHARE: usize = 4;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
 pub const MAX_MISSES: usize = 80;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
@@ -113,6 +119,11 @@ pub struct Fills {
     /// next layer up to its routing), and before the first doorbell.
     spent_gpu: AtomicU64,
     spent_first: AtomicU64,
+    /// Each pool chunk's GPU address where the GPU maps it (a cache chunk's
+    /// staging copy given to the tier), else 0.
+    gpu_chunks: [AtomicU64; POOL_CHUNKS],
+    /// The misses this round ran on the GPU over PCIe.
+    gpu_shared: AtomicU32,
     /// Each pool chunk's CPU address (0: none), `POOL_CHUNK` slots of
     /// `stride` bytes.
     chunks: [AtomicU64; POOL_CHUNKS],
@@ -233,6 +244,8 @@ impl Filler {
                 spent_gpu: AtomicU64::new(0),
                 spent_first: AtomicU64::new(0),
                 chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
+                gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
+                gpu_shared: AtomicU32::new(0),
                 filled: AtomicU32::new(0),
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
@@ -379,6 +392,10 @@ impl Filler {
         (self.fills.walked.load(Ordering::Acquire) >> 16) as u32
     }
     /// Whether the cache's RAM copies are the tier's already.
+    /// The misses the last round ran on the GPU over PCIe.
+    pub fn gpu_shared(&self) -> u64 {
+        u64::from(self.fills.gpu_shared.load(Ordering::Relaxed))
+    }
     pub fn given(&self) -> bool {
         self.given.get()
     }
@@ -386,15 +403,16 @@ impl Filler {
     /// the tier as chunks of their own: each that holds `POOL_CHUNK` blobs.
     ///
     /// # Safety
-    /// Owner core. Each range is RAM nothing else reads or writes again.
-    pub unsafe fn give(&self, ranges: &[(*mut u8, u64)]) -> u32 {
+    /// Owner core. Each range is RAM nothing else reads or writes again; its
+    /// third value is the range's GPU address (0: the GPU does not map it).
+    pub unsafe fn give(&self, ranges: &[(*mut u8, u64, u64)]) -> u32 {
         self.given.set(true);
         let stride = self.stride.get();
         if stride == 0 || !self.ready() {
             return 0;
         }
         let mut added = 0u32;
-        for &(at, bytes) in ranges {
+        for &(at, bytes, gpu) in ranges {
             if at.is_null() || bytes < stride * POOL_CHUNK as u64 {
                 continue;
             }
@@ -403,6 +421,7 @@ impl Filler {
                 break;
             }
             self.fills.chunks[c].store(at as u64, Ordering::Release);
+            self.fills.gpu_chunks[c].store(gpu, Ordering::Release);
             if let Some((_, _, clock)) = self.tier() {
                 for state in &mut clock[c * POOL_CHUNK..(c + 1) * POOL_CHUNK] {
                     *state = 0;
@@ -1115,6 +1134,58 @@ impl Walk {
             }
             groups += 1;
         }
+        if step == 0 {
+            fills.gpu_shared.store(0, Ordering::Relaxed);
+        }
+        // The share over PCIe: with misses and a GPU-visible tier, the blobs
+        // are in the pool before the plan is published, and up to
+        // `GPU_SHARE` eighths of the misses whose slot the GPU maps become
+        // groups like hits, at their slot's GPU address. The rest stay the
+        // CPU's, first in the board's lists. A slot is not reused before
+        // the next step's fill, which the GPU's next doorbell precedes.
+        let mut cpu = missed;
+        let mut fill_spent = 0u64;
+        let mut filled_early = false;
+        if missed != 0 && GPU_SHARE != 0 && fills.gpu_chunks.iter().any(|c| c.load(Ordering::Acquire) != 0) {
+            if fills.chunks[0].load(Ordering::Acquire) == 0 {
+                return Err(Error::Engine);
+            }
+            let before = super::runtime::now_ns();
+            self.fill(step, &misses[..missed])?;
+            fill_spent = super::runtime::now_ns().saturating_sub(before);
+            filled_early = true;
+            let budget = (missed * GPU_SHARE).div_ceil(8);
+            let (mut taken, mut kept) = (0usize, 0usize);
+            for k in 0..missed {
+                let expert = misses[k];
+                let slot = fills.slots[k].load(Ordering::Acquire);
+                let base = fills.gpu_chunks.get(slot as usize / POOL_CHUNK).map_or(0, |c| c.load(Ordering::Acquire));
+                if taken < budget && base != 0 {
+                    unsafe {
+                        self.ptr.add(groups).write_volatile(base + (slot as u64 % POOL_CHUNK as u64) * self.stride as u64);
+                        self.start.add(groups).write_volatile(entries as i32);
+                        for i in 0..n {
+                            if unsafe { self.ids.add(i).read_volatile() } == expert as i32 {
+                                self.dst.add(entries).write_volatile(i as i32);
+                                self.tok.add(entries).write_volatile((i / self.top_k as usize) as i32);
+                                // The GPU's row, as a hit's.
+                                core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
+                                entries += 1;
+                            }
+                        }
+                    }
+                    groups += 1;
+                    taken += 1;
+                } else {
+                    misses[kept] = expert;
+                    fills.entries[kept].store(expert, Ordering::Relaxed);
+                    fills.slots[kept].store(slot, Ordering::Relaxed);
+                    kept += 1;
+                }
+            }
+            cpu = kept;
+            fills.gpu_shared.fetch_add(taken as u32, Ordering::Relaxed);
+        }
         unsafe {
             self.start.add(groups).write_volatile(entries as i32);
             self.start2.write_volatile(entries as i32);
@@ -1127,20 +1198,23 @@ impl Walk {
             (*self.flag_a).store(step + 1, Ordering::Release);
             (*self.flag_b).store(step + 1, Ordering::Release);
         }
-        self.mark(step, 2, missed);
+        self.mark(step, 2, cpu);
         let planned = super::runtime::now_ns();
-        fills.spent_plan.fetch_add(planned.saturating_sub(started), Ordering::Relaxed);
-        if missed != 0 {
-            if fills.chunks[0].load(Ordering::Acquire) == 0 {
-                return Err(Error::Engine);
+        fills.spent_plan.fetch_add(planned.saturating_sub(started).saturating_sub(fill_spent), Ordering::Relaxed);
+        fills.spent_fill.fetch_add(fill_spent, Ordering::Relaxed);
+        if cpu != 0 {
+            if !filled_early {
+                if fills.chunks[0].load(Ordering::Acquire) == 0 {
+                    return Err(Error::Engine);
+                }
+                self.fill(step, &misses[..cpu])?;
+                fills.spent_fill.fetch_add(super::runtime::now_ns().saturating_sub(planned), Ordering::Relaxed);
             }
-            self.fill(step, &misses[..missed])?;
             let filled = super::runtime::now_ns();
-            fills.spent_fill.fetch_add(filled.saturating_sub(planned), Ordering::Relaxed);
-            if self.helpers > 0 && missed > 1 {
-                self.share(step, tokens, n, missed)?;
+            if self.helpers > 0 && cpu > 1 {
+                self.share(step, tokens, n, cpu)?;
             } else {
-                for (k, &expert) in misses[..missed].iter().enumerate() {
+                for (k, &expert) in misses[..cpu].iter().enumerate() {
                     self.mark(step, 4, k);
                     let slot = fills.slots[k].load(Ordering::Acquire) as usize;
                     self.compute(step, slot, expert as i32, tokens, n)?;

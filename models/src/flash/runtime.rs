@@ -1984,11 +1984,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             if self.uploaded.get() && !self.cache_uploads.is_empty() {
                 if let Some(filler) = self.filler {
                     if !filler.given() {
-                        let mut ranges = [(core::ptr::null_mut::<u8>(), 0u64); 64];
+                        // Each with its GPU address: the staging mapping the
+                        // copy read, through which the GPU can read a blob
+                        // the tier keeps there (the share over PCIe). The
+                        // program banks' staging is below a chunk's size,
+                        // so the tier takes none of it.
+                        let mut ranges = [(core::ptr::null_mut::<u8>(), 0u64, 0u64); 64];
                         let mut n = 0usize;
                         for &(_, bytes, staging) in self.cache_uploads.iter().take(ranges.len()) {
                             if let Ok(at) = ram_view(self.mappings, staging, bytes) {
-                                ranges[n] = (at, bytes);
+                                ranges[n] = (at, bytes, staging);
                                 n += 1;
                             }
                         }
@@ -2073,7 +2078,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         (b" reads=", f.reads), (b" refused=", u64::from(f.refused)),
                         (b" plan_us=", f.spent_plan / 1000), (b" fill_us=", f.spent_fill / 1000),
                         (b" compute_us=", f.spent_compute / 1000), (b" gpu_us=", f.spent_gpu / 1000),
-                        (b" first_us=", f.spent_first / 1000)]);
+                        (b" first_us=", f.spent_first / 1000), (b" gpu_share=", filler.gpu_shared())]);
                 }
                 // The drafts the head wrote for the window after this one.
                 let mut drafts = [0u32; MAX_WINDOW];
