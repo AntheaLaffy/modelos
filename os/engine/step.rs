@@ -332,8 +332,9 @@ pub struct Gpu<'a> {
     pub(crate) publishes_prefix: bool,
     pub(crate) mixed: bool,
     pub(crate) gather_ns: u64,
-    /// Nanoseconds the device reported it was busy with the last Step that
-    /// fenced. 0 means it reported none; the owner reads it into
+    /// Nanoseconds the devices reported they were busy with the last Step
+    /// that fenced: the sum of every node's own report, whichever device ran
+    /// it. 0 means none reported any; the owner reads it into
     /// `policy::Observation::busy_ns` at the fence.
     pub(crate) device_busy_ns: u64,
     pub(crate) bounds: Option<crate::Envelope>,
@@ -534,6 +535,9 @@ impl<'a> Gpu<'a> {
             core::slice::from_raw_parts(buffer.as_ptr().cast::<Node<'static>>(), filled)
         };
         self.count = batch.len();
+        // This Step's occupancy, not the previous one's: every node that
+        // completes below adds its own device's report.
+        self.device_busy_ns = 0;
         self.task = Some(Step::new(self.serial, nodes, batch)?);
         let task = self.task.as_mut().unwrap();
         match native.devices_mut() {
@@ -565,7 +569,9 @@ impl<'a> Gpu<'a> {
         if !task.is_drained() {
             match gpu.poll() {
                 Ok(Some(completion)) => {
-                    self.device_busy_ns = completion.busy_ns;
+                    self.device_busy_ns = self
+                        .device_busy_ns
+                        .saturating_add(completion.busy_ns);
                     task.complete(0, completion)?;
                 }
                 Ok(None) => {}
@@ -576,7 +582,15 @@ impl<'a> Gpu<'a> {
             }
             if let Some(cpu) = cpu.as_mut() {
                 match cpu.poll() {
-                    Ok(Some(completion)) => task.complete(1, completion)?,
+                    Ok(Some(completion)) => {
+                        // The CPU ring's occupancy is the Step's too: reading
+                        // only device 0 leaves a CPU-only round reporting a
+                        // zero, which a policy reads as "the device was idle".
+                        self.device_busy_ns = self
+                            .device_busy_ns
+                            .saturating_add(completion.busy_ns);
+                        task.complete(1, completion)?;
+                    }
                     Ok(None) => {}
                     Err(_) => {
                         task.quarantine();
