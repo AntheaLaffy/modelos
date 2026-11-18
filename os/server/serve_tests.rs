@@ -445,7 +445,7 @@ fn accept_uses_the_transports_socket_index_and_reuses_a_drained_slot() {
 
 #[test]
 fn a_full_instance_retains_the_original_body_until_a_slot_is_released() {
-    use crate::engine::objects::Admission;
+    use crate::engine::Admission;
     let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,1);
     let mut occupied=std::vec::Vec::new();
     for request in 1..=8 {

@@ -25,7 +25,7 @@ pub use owner::ModelGpu;
 /// own code, and a caller outside the engine names these, not their paths.
 pub use owner::{first_instance, instance_by_id, instance_next, ack_for, manage, Management};
 pub use owner_loop::{pass_once, admit, Live as OwnerLive, EVENTS as OWNER_EVENTS};
-pub use objects::{Engine as EnginePort, Event as EngineEvent, Handle, Instance as PortInstance};
+pub use objects::{Admission, Engine as EnginePort, Event as EngineEvent, Handle, Instance as PortInstance};
 
 /// Image lifecycle ownership and exact resource-binding publication.
 #[cfg(feature = "kernel")]
