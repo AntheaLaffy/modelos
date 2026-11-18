@@ -839,6 +839,8 @@ pub unsafe fn mos_prefix_victim(c: *const Cache, tier: u32) -> *mut Entry {
 }
 
 pub mod snapshot;
+mod movement;
+pub use movement::Migration;
 
 
 /// Instance accounting/configuration for the provider's original prefix owner.
@@ -851,3 +853,4 @@ pub struct Reservation {
     pub device: u64,
     pub publishes: u64,
 }
+

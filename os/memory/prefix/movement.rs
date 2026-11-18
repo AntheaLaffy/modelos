@@ -9,7 +9,7 @@ use crate::{disk::{BlockQueue,ObjectMove,MoveStatus},memory::{self,ObjectMemory,
 /// Stationary metadata for one frame move. It holds no second cache, allocator
 /// or transport and adds no polling loop. The existing owner calls one tick.
 #[must_use="Retain active radix metadata and ObjectMove through drainage/reset"]
-pub(crate) struct Migration<Q> {
+pub struct Migration<Q> {
     io:ObjectMove<Q>,item:[MoveItem;1],metadata:MoveOp,status:Option<MoveStatus>,
 }
 fn admission(error:memory::Error)->Error {

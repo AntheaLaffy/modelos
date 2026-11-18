@@ -5,6 +5,7 @@ use modelos_core::{gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCo
 use modelos_models::{qwen3::native::metadata::KvAssignment,qwen3_5::{image::Schema,state,checkpoint::Checkpoint}};
 use std::collections::BTreeMap;
 #[path="support/gpu_program.rs"]mod support;
+#[path="support/snapshot_disk.rs"]mod snapshot_disk;
 fn input()->(Vec<u8>,Vec<u8>,Vec<u8>) {
     let p=std::path::PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("published metadata"));
     (std::fs::read(p.join("header.bin")).unwrap(),std::fs::read(p.join("directory.bin")).unwrap(),std::fs::read(p.join("schema.bin")).unwrap())
@@ -16,7 +17,8 @@ fn encode(view:&Checkpoint<'_,'_>)->(Vec<u8>,Vec<Region>) {
     let l=view.layout();let mut schema=vec![0;l.schema_bytes];let mut regions=vec![Region::default();l.space.region_capacity as usize];
     assert_eq!(view.encode(&mut schema,&mut regions),Ok(l));(schema,regions)
 }
-fn fixture(roundtrip:bool) {
+fn fixture(roundtrip:bool) {fixture_tier(roundtrip,false)}
+fn fixture_tier(roundtrip:bool,disk:bool) {
     let(p,d,s)=input();let h=NativeHeader::parse(&p,u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();let schema=Schema::parse(&s,h.bind(&d).unwrap()).unwrap();
     let geometry=state::Layout::for_tokens(&schema,32).unwrap();let grown=state::Layout::for_tokens(&schema,64).unwrap();
     let mut owner=support::Owner::new();owner.memory.add_range(Tier::Ram,memory::Range{address:0x20000000,bytes:512<<20}).unwrap();
@@ -58,6 +60,12 @@ fn fixture(roundtrip:bool) {
         let mut saved=vec![0;frame.bytes as usize];for c in &copies {let src=&source_bytes[&c.source];let at=(c.destination-frame_map.virtual_address()) as usize;saved[at..at+c.bytes as usize].copy_from_slice(&src[..c.bytes as usize]);}
         let (error,save)=save.finish(&mut owner.memory,Completion{ticket:Ticket{step:52,..ticket},result:Ok(()),busy_ns:0},version,version).err().unwrap();assert_eq!(error,memory::prefix::snapshot::Error::Stale);
         let snapshot=save.finish(&mut owner.memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
+        saved[..prefix.len()].copy_from_slice(&prefix);
+        let (snapshot,frame_map,saved)=if disk {
+            snapshot_disk::roundtrip(&mut owner,snapshot,frame_map,saved)
+        }else{(snapshot,frame_map,saved)};
+        prefix.copy_from_slice(&saved[..l.schema_bytes]);
+        let payload=MappedRange::new(&frame_map,frame.payload,l.space.payload_bytes).unwrap();let release=MappedRange::new(&frame_map,frame.release,4).unwrap();
         let mut bad_header=target_header.clone();bad_header[80]^=1;let(error,snapshot)=unsafe{snapshot.prepare_restore(&mut owner.memory,logical_owner,&bad_header,&prefix,ticket)}.err().unwrap();assert_eq!(error,memory::prefix::snapshot::Error::Stale);
         let transfer=unsafe{snapshot.prepare_restore(&mut owner.memory,logical_owner,&target_header,&prefix,ticket)}.ok().unwrap();let plan=CopyPlan::new(&target_regions,&live,payload,Direction::Restore).unwrap();
         let mut copies=(0..plan.copy_count()).map(|_|DmaCopy{source:0,destination:0,release:0,bytes:0,value:0}).collect::<Vec<_>>();let mut commands=vec![0;plan.word_count()];plan.encode(&mut copies,&mut commands,release,100).unwrap();
@@ -76,3 +84,7 @@ fn hybrid_checkpoint_rebinds_gdn_and_kv_without_exposing_earlier_recurrence() {f
 #[test]
 #[ignore="set MODELOS_HYBRID_PREVIEW; full CPU payload simulation, no GPU transfer"]
 fn hybrid_current_state_round_trips_through_the_existing_snapshot_copy_plan() {fixture(true)}
+
+#[test]
+#[ignore="actual hybrid schema/complete payload; RAM/disk/DMA/flush completions EMULATED"]
+fn hybrid_snapshot_retains_its_version_through_disk_flush_and_fresh_ram_readback(){fixture_tier(true,true)}

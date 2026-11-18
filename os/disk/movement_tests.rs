@@ -181,9 +181,9 @@ fn an_unknown_flush_after_pin_handoff_retains_the_original_move_owners() {unsafe
     core::mem::forget(j); // The test has no actual reset or final flush fence.
 }}
 
-// The same original BlockQueue fixture above drives the Engine's joined
+// The same original BlockQueue fixture above drives Memory's joined
 // radix/ObjectMove owner. Payload/flush completion remain CPU emulation.
-use crate::{engine::prefix::movement::Migration,memory::prefix::{self as radix,snapshot::Snapshot},
+use crate::{memory::prefix::Migration,memory::prefix::{self as radix,snapshot::Snapshot},
     resources::{Completion,Ticket}};
 struct Cached {
     memory:ObjectMemory<16,16>,queue:Queue,snapshot:Snapshot,owner:memory::ObjectId,

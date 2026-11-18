@@ -1515,3 +1515,23 @@ checkpoint carries 158,138,368 bytes. One subsequent decode also completes.
 Fresh restore-target projections preserve their initial Version. No copy,
 restore publication or physical GPU operation is inferred from projection;
 uploads, arithmetic, MMU visibility and final fences remain emulated.
+
+
+The existing joined radix/ObjectMove migration leaf is now exposed by
+`memory::prefix::Migration`. Its implementation moves from the Engine prefix
+module to Memory; there is one implementation and no new transport or poll
+loop. Its twelve existing disk movement cases pass in under 0.01 s, covering
+queued flush, different RAM placement, namespace/write authority, cancellation,
+reader exclusion and uncertain completion. The freestanding check passes in
+2.97 s.
+
+A complete 27B checkpoint CPU fixture now exercises this same public capability
+between SAVE and RESTORE. It retires the original frame mapping, writes the
+entire frame through CacheQueue and ObjectMove, holds the flush incomplete,
+then reads into a different RAM address and creates a fresh GPU mapping.
+Snapshot identity and consumed Version remain the same; both radix tier
+accounting and ObjectMemory wait for the same transfer fence. The fixture uses
+synthetic state bytes and an emulated eight-slot BlockQueue, so this establishes
+no physical NVMe/GPU bandwidth, serving cache hit or native model output. Its
+actual full-frame execution is next. The serving Store still uses RAM only;
+physical cache-device admission and owner wiring remain outstanding.

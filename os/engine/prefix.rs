@@ -12,7 +12,6 @@ use crate::{Error,Result,Work,Identity,model::{CheckpointLayout,StateCopy,runtim
 
 #[cfg(feature="kernel")]
 use crate::{gpu::device::space::Space,image::activation::retirement::{Allocation,Retirement}};
-pub(crate) mod movement;
 
 struct Scope{cache:Box<index::Cache>}
 struct Frame{
