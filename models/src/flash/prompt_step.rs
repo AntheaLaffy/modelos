@@ -45,16 +45,23 @@ pub fn stages(
     prefix: u64,
     out: &mut [Stage],
 ) -> Result<usize> {
-    let (stages, count) = modelos_core::engine::prompt::stages(
+    // The engine's stages are its own type; the caller's buffer holds this
+    // module's, so one plan buffer stands between them and is no wider than
+    // the Step the pass will be placed in.
+    let mut planned =
+        [modelos_core::engine::prompt::Stage { layer: 0, program: 0, kind: 0 };
+         modelos_core::engine::prompt::MAX_STAGES];
+    let count = modelos_core::engine::prompt::stages(
         geometry.layers,
         geometry.attention_interval,
         prefix,
+        &mut planned,
     )
     .map_err(|_| Error::Invalid)?;
     if out.len() < count {
         return Err(Error::Capacity);
     }
-    for (slot, stage) in out.iter_mut().zip(&stages[..count]) {
+    for (slot, stage) in out.iter_mut().zip(&planned[..count]) {
         *slot = Stage { layer: stage.layer, kind: layer(stage.kind)?, program: stage.program };
     }
     Ok(count)
