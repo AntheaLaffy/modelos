@@ -422,6 +422,87 @@ fn the_slots_image_is_the_one_the_model_parsed() {
         .expect("an identity check alone accepts either placement");
 }
 
+/// Several Requests run one slot round: each gets a state slot of its own,
+/// its own row of the window, and - for a Request that has not run yet - a
+/// reset of that slot. This is design piece B's "several requests share one
+/// Program": the slot port and the window-slots template are the Image's,
+/// and the assignment is `FlashSlot::slot_rows`.
+#[test]
+fn several_requests_share_one_slot_round() {
+    use modelos_core::model::Runtime as _;
+    let Some(input) = physical_parts() else {
+        std::eprintln!("no Flash model disk; the slot round did not run");
+        return;
+    };
+    let model = Model::parse(&input).expect("the build's own Flash Image is admitted");
+    let live = model.live();
+    // The Image's own slots, and the window-slots template that runs one
+    // row of each: a round of several Requests needs both.
+    let slots = live.slots.count as usize;
+    assert!(slots > 1, "this Image declares {slots} state slot(s)");
+    let mut slot = FlashSlot::device_less(6, &model);
+    // The capacity is read at `load`, from the Image it validates.
+    let facts = model.facts();
+    let bounds = modelos_core::engine::objects::Envelope::declared(
+        &modelos_core::image::Envelope {
+            key: facts.key,
+            bytes: facts.bytes,
+            layers: facts.layers,
+            hidden: facts.hidden,
+            kv_heads: facts.kv_heads,
+            vocab: facts.vocab,
+            family: facts.family,
+            programs: facts.programs,
+            sequence: facts.sequence,
+            output: facts.output,
+            batch: facts.batch,
+            rows: facts.rows,
+        },
+        0,
+    )
+    .expect("the declared envelope");
+    let image = Image::graph(&facts, bounds.weights_device).expect("a graph Image identity");
+    slot.load(&image).expect("the model's own Image loads");
+    assert_eq!(slot.request_capacity, slots, "the Image's own slots");
+    // Two Requests with prompts, each wanting its first row.
+    let first = work(1, 1);
+    let second = work(2, 2);
+    slot.reserve(first, &[5u32, 6, 7], 4).unwrap();
+    slot.reserve(second, &[8u32, 9], 4).unwrap();
+    // The rule itself: one row of every live Request, each in a slot of its
+    // own, and a Request that has not run naming its slot for the reset.
+    let mut banks = [None; MAX_SLOTS];
+    let mut reset = [0usize; MAX_SLOTS];
+    let mut resets = 0usize;
+    slot.slot_rows(&mut banks, &mut reset, &mut resets).expect("two Requests fit");
+    let taken: std::vec::Vec<usize> = banks.iter().enumerate()
+        .filter(|(_, b)| b.is_some()).map(|(k, _)| k).collect();
+    assert_eq!(taken.len(), 2, "one row each");
+    assert_ne!(taken[0], taken[1], "each Request is in its own slot");
+    assert!(taken.iter().all(|&k| k < slots), "every slot is declared");
+    assert_eq!(resets, 2, "both Requests are new, so both slots are reset");
+    assert_eq!(&reset[..2], &taken[..], "each reset names the slot it clears");
+    // Each row is that Request's own first token, at its frontier.
+    for (r, (_, at, token)) in banks.iter().flatten().copied().enumerate() {
+        let expected = if r == 0 { 5 } else { 8 };
+        assert_eq!(at, 0, "request {r} runs its first row");
+        assert_eq!(token, expected, "request {r} stages its own first token");
+    }
+    // A Request past its own limit leaves no row: the slot window's row
+    // count is the live Requests', and a Request with nothing left is not
+    // one of them.
+    for request in [first, second] {
+        if let Some(held) = slot.requests.iter_mut().flatten().find(|r| r.work.handle == request.handle) {
+            held.frontier = 1000;
+        }
+    }
+    let mut banks = [None; MAX_SLOTS];
+    let mut reset = [0usize; MAX_SLOTS];
+    let mut resets = 0usize;
+    slot.slot_rows(&mut banks, &mut reset, &mut resets).expect("no live rows is not an error");
+    assert!(banks.iter().all(|b| b.is_none()), "no Request has a row left");
+}
+
 #[test]
 fn a_slot_builds_the_round_itself_when_none_was_queued() {
     use modelos_core::model::Runtime as _;

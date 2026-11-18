@@ -1150,6 +1150,47 @@ impl<'a> FlashSlot<'a> {
         }
         Err(Error::Capacity)
     }
+    /// One row of every live Request, each in a state slot of its own at
+    /// its frontier. A Request that has not run takes a free slot and names
+    /// it in `reset`, so its state is put back before the round (the
+    /// original's per-slot reset); one that ran keeps the slot it has.
+    ///
+    /// This is what makes several Requests share one Program (design piece
+    /// B): the row count is the live Requests', not one window's, and the
+    /// slots are the Image's own (`Live::slots`), so a Request holds its
+    /// state across rounds without the owner naming a slot.
+    fn slot_rows(
+        &self,
+        banks: &mut [Option<(usize, u32, u32)>; MAX_SLOTS],
+        reset: &mut [usize; MAX_SLOTS],
+        resets: &mut usize,
+    ) -> Result<()> {
+        let mut taken = [false; MAX_SLOTS];
+        for request in self.requests.iter().flatten() {
+            if let Some(k) = request.bank {
+                taken[k] = true;
+            }
+        }
+        for r in 0..self.requests.len() {
+            let Some(request) = self.requests[r].as_ref() else { continue };
+            let bank = match request.bank {
+                Some(k) => k,
+                None => {
+                    let k = (0..MAX_SLOTS).find(|&k| !taken[k]).ok_or(Error::Capacity)?;
+                    taken[k] = true;
+                    reset[*resets] = k;
+                    *resets += 1;
+                    k
+                }
+            };
+            let limit = (request.count + request.budget as usize).min(MAX_PROMPT - 1);
+            if (request.frontier as usize) < limit {
+                let at = request.frontier;
+                banks[bank] = Some((r, at, request.prompt[at as usize]));
+            }
+        }
+        Ok(())
+    }
     /// A bound slot's round: the captured `window` template for the round's
     /// rows, compiled through the one recorder and prepared on this slot's
     /// device under the key its one node names.
@@ -1273,30 +1314,7 @@ impl<'a> FlashSlot<'a> {
             // in its own state slot, each at its frontier. A Request starts
             // in a free slot, put back to its initial state.
             round.slots = true;
-            let mut taken = [false; MAX_SLOTS];
-            for request in self.requests.iter().flatten() {
-                if let Some(k) = request.bank {
-                    taken[k] = true;
-                }
-            }
-            for r in 0..self.requests.len() {
-                let Some(request) = self.requests[r].as_ref() else { continue };
-                let bank = match request.bank {
-                    Some(k) => k,
-                    None => {
-                        let k = (0..MAX_SLOTS).find(|&k| !taken[k]).ok_or(Error::Capacity)?;
-                        taken[k] = true;
-                        reset[resets] = k;
-                        resets += 1;
-                        k
-                    }
-                };
-                let limit = (request.count + request.budget as usize).min(MAX_PROMPT - 1);
-                if (request.frontier as usize) < limit {
-                    let at = request.frontier;
-                    round.banks[bank] = Some((r, at, request.prompt[at as usize]));
-                }
-            }
+            self.slot_rows(&mut round.banks, &mut reset, &mut resets)?;
             // The slot window: one row of each Request in its own state slot,
             // so the template holds at least `MAX_SLOTS` rows. Named by kind,
             // not by the capture's index, as every other selection is.
