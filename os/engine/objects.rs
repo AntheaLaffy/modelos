@@ -194,9 +194,11 @@ fn align(value: u64, to: u64) -> Result<u64> {
 pub struct Image {
     identity: Identity,
     bounds: Envelope,
-    /// Which representation this Image holds. Fixed when the Image is named,
-    /// so a later Step reads it here rather than from a live context.
-    format: crate::image::ImageFormat,
+    /// Whether this Image publishes a KV prefix. A native Image keeps its
+    /// state in KV pages and does; a graph Image keeps a running bank per slot
+    /// and restores none (the model's own `restore`), so it serializes no Step
+    /// for one. Fixed when the Image is named, like the rest of its identity.
+    publishes_prefix: bool,
     /// The model's own name, at most 255 bytes, as the Image directory
     /// spells it. A typed Instance is named from here, not from a context.
     name: [u8; 256],
@@ -209,7 +211,7 @@ impl Image {
         Self {
             identity,
             bounds,
-            format: crate::image::ImageFormat::Native,
+            publishes_prefix: true,
             name: [0; 256],
             state: ImageState::Candidate,
         }
@@ -302,7 +304,7 @@ impl Image {
             },
             bounds,
         );
-        image.format = crate::image::ImageFormat::Graph;
+        image.publishes_prefix = false;
         Ok(image)
     }
     /// Check the Image against the caller's expected identity and against its own
@@ -344,9 +346,9 @@ impl Image {
     pub fn bounds(&self) -> Envelope {
         self.bounds
     }
-    /// The representation the Image holds, fixed when it was named.
-    pub fn format(&self) -> crate::image::ImageFormat {
-        self.format
+    /// Whether this Image publishes a KV prefix, fixed when it was named.
+    pub fn publishes_prefix(&self) -> bool {
+        self.publishes_prefix
     }
     /// The model's name, copied from the Image directory at load and held for
     /// the Instance's whole life, so retirement keeps it readable.

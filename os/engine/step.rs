@@ -327,7 +327,9 @@ pub struct Gpu<'a> {
     pub(crate) prefix:crate::engine::prefix::Store,
     placement:Option<Placement>,
     pending: Option<Binding<'a>>,
-    pub(crate) format: u32,
+    /// Whether this Image publishes a KV prefix; a graph Image keeps a running
+    /// bank per slot and restores none, so its Steps are not serialized for one.
+    pub(crate) publishes_prefix: bool,
     pub(crate) mixed: bool,
     pub(crate) gather_ns: u64,
     /// Nanoseconds the device reported it was busy with the last Step that
@@ -353,7 +355,7 @@ impl<'a> Gpu<'a> {
             prefix:crate::engine::prefix::Store::new(),
             placement:None,
             pending: None,
-            format: 0,
+            publishes_prefix: true,
             mixed: false,
             gather_ns: 0,
             device_busy_ns: 0,

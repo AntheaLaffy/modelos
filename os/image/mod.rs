@@ -686,25 +686,6 @@ pub use payload::{ProgramPayload,NativePart};
 mod binding;
 pub use binding::{BoundTensor, MappedPart, NativeBinding};
 
-/// Program representation, independent of the catalogue's model identity.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageFormat {
-    Native = 1,
-    Graph = 2,
-}
-impl TryFrom<u32> for ImageFormat {
-    type Error = crate::image::Error;
-    fn try_from(value: u32) -> Result<Self> {
-        match value {
-            1 => Ok(Self::Native),
-            2 => Ok(Self::Graph),
-            _ => Err(Error::Invalid),
-        }
-    }
-}
-
-
 mod bank_binding;
 pub use bank_binding::{BankBinding, BankObject, BoundRange};
 

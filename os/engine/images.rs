@@ -386,7 +386,7 @@ pub unsafe fn bind_image(
             // A graph Image's state is a running bank per slot, not KV pages:
             // its model restores and saves no prefix (FlashSlot::restore), so
             // its Instance publishes none and its output is never held for one.
-            if instance.engine.format!=crate::image::ImageFormat::Graph as u32{
+            if instance.engine.publishes_prefix{
                 instance.engine.prefix.enable(owner,instance.engine.image_key,instance.image().identity())?;
             }
             Ok(())

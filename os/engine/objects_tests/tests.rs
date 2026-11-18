@@ -1021,12 +1021,13 @@ fn equal_size_images_use_their_admitted_keys_without_identity_collision(){
 }
 
 #[test]
-fn a_graph_image_carries_its_format_apart_from_its_identity() {
+fn a_graph_image_publishes_no_prefix_and_that_is_apart_from_its_identity() {
     // Same declared facts, two representations. The identity does not carry
-    // the format, so `validate` alone admits either; `format()` is what tells
-    // them apart, and every runtime compares it (`Qwen::validate_image`
-    // tests `ImageFormat::Native`). This pins that fact so a future change
-    // that drops the format check is caught.
+    // which one, so `validate` alone admits either; what differs is where the
+    // model keeps its state. A native Image keeps KV pages and a graph Image a
+    // running bank per slot, so it publishes no prefix and its Steps are not
+    // serialized for one. This pins that fact so a change that drops it is
+    // caught.
     let envelope = crate::image::Envelope {
         key: 2, bytes: 1 << 20, layers: 48, hidden: 2560, kv_heads: 8, vocab: 248320,
         family: 2, programs: 26, sequence: 8, output: 8, batch: 8, rows: 8,
@@ -1062,19 +1063,19 @@ fn a_graph_image_carries_its_format_apart_from_its_identity() {
     };
     let weights = 1 << 19;
     let graph = crate::engine::objects::Image::graph(&header, weights).unwrap();
-    assert_eq!(graph.format(), crate::image::ImageFormat::Graph);
+    assert!(!graph.publishes_prefix());
     let native = crate::engine::objects::Image::native(&envelope, weights).unwrap();
-    assert_eq!(native.format(), crate::image::ImageFormat::Native);
-    // The declared bounds are the same numbers; the representation is not,
-    // and the format lives in the Image rather than in its identity, so a
-    // runtime that compares identity alone must also compare `format()`.
+    assert!(native.publishes_prefix());
+    // The declared bounds are the same numbers; where the state lives is not,
+    // and that fact lives in the Image rather than in its identity, so a
+    // runtime that compares identity alone must also ask this.
     assert_eq!(graph.bounds().max_sequence, native.bounds().max_sequence);
     assert_eq!(graph.identity(), native.identity());
-    assert_ne!(graph.format(), native.format());
+    assert_ne!(graph.publishes_prefix(), native.publishes_prefix());
     let own = graph.identity();
     let mut admitted = crate::engine::objects::Image::graph(&header, weights).unwrap();
     admitted.validate(own).unwrap();
-    assert_eq!(admitted.format(), crate::image::ImageFormat::Graph);
+    assert!(!admitted.publishes_prefix());
     // A wrong identity is still refused, as for any Image.
     let mut refused = crate::engine::objects::Image::graph(&header, weights).unwrap();
     let mut other = own;

@@ -23,7 +23,7 @@ struct Entry {
     workspace_bytes:u64,
     id: u64,
     image: u64,
-    format: u32,
+    publishes_prefix: bool,
     next: *mut Entry,
     ready: bool,
     // Public model identity belongs to the logical Instance, including its
@@ -76,10 +76,10 @@ pub unsafe fn image_key(id:u64)->Result<u64> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     Ok((*p).image)
 }
-/// The Image format the Instance was loaded from.
-pub unsafe fn image_format(id:u64)->Result<crate::image::ImageFormat> {
+/// Whether the Instance's Image publishes a KV prefix, fixed at load.
+pub unsafe fn image_publishes_prefix(id:u64)->Result<bool> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
-    crate::image::ImageFormat::try_from((*p).format).map_err(|_|Error::Invalid)
+    Ok((*p).publishes_prefix)
 }
 unsafe fn workspace(entry:*mut Entry,image:&Image)->Result<InstanceWorkspace> {
     let layout=InstanceWorkspaceLayout::for_image(image)?;
@@ -105,21 +105,22 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     addr_of_mut!((*p).owner).write(owner);addr_of_mut!((*p).id).write(id);
     addr_of_mut!((*p).workspace_owner).write(ObjectId{namespace:0,slot:0,generation:0});
     addr_of_mut!((*p).workspace_bytes).write(0);
-    addr_of_mut!((*p).format).write(0);addr_of_mut!((*p).image).write(image_hint);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
+    addr_of_mut!((*p).publishes_prefix).write(true);addr_of_mut!((*p).image).write(image_hint);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).ready).write(false);addr_of_mut!(NEXT).write(id);
     let mut engine=Gpu::new();
     let prepared=prepare(&mut engine).and_then(|(key,image)| {
-        // Format and name are the Image's own; nothing is asked of a context.
-        let format=image.format() as u32;
+        // The prefix fact and the name are the Image's own; nothing is asked
+        // of a context.
+        let publishes_prefix=image.publishes_prefix();
         let name=image.name();
-        engine.format = format;
+        engine.publishes_prefix = publishes_prefix;
         // One Step carries ready prompts and ready decode rows together on a
         // native device; the C answered exactly "not Graph and a GPU exists".
         // Without a device there is no joint Step to carry them.
         engine.mixed = engine.native.as_ref().is_some_and(|native|native.mixed());
-        let storage=workspace(p,&image)?;Ok((key,image,name,format,storage))
+        let storage=workspace(p,&image)?;Ok((key,image,name,publishes_prefix,storage))
     });
-    let (image_key,image,name,format,storage)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
+    let (image_key,image,name,publishes_prefix,storage)=match prepared {Ok(prepared)=>prepared,Err(error)=> {
         if free_workspace(p).is_ok() && free_object(owner).is_ok() {return Err(error);}
         // Accepted/uncertain hardware still has an explicit owner even though
         // no usable Instance was published. Management can see and retire it.
@@ -127,7 +128,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
         addr_of_mut!(HEAD).write(p);
         return Err(Error::Quarantined);
     }};
-    addr_of_mut!((*p).format).write(format);addr_of_mut!((*p).image).write(image_key);
+    addr_of_mut!((*p).publishes_prefix).write(publishes_prefix);addr_of_mut!((*p).image).write(image_key);
     addr_of_mut!((*p).name).write(name);
     Instance::loaded_into((*p).instance.as_mut_ptr(),image,engine,policy,storage);
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(HEAD).write(p);

@@ -380,7 +380,7 @@ impl Compiler<'_> {
                 return Err(Error::Invalid);
             }
             if expected.identity() != image.identity()
-                || image.format() != modelos_core::image::ImageFormat::Native
+                || !image.publishes_prefix()
                 || expected.name() != image.name()
             {
                 return Err(Error::Invalid);

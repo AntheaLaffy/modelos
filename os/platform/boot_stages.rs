@@ -652,7 +652,7 @@ impl Owner {
                                     let instance = match image.instance() {
                                         Some(id) => id,
                                         None => {
-                                            crate::server::register_text(text, description.key, description.name, crate::image::ImageFormat::Graph)?;
+                                            crate::server::register_text(text, description.key, description.name, false)?;
                                             crate::engine::owner::create_graph_from_image(&model.facts(), description.name, image.graph_bytes()?, crate::Policy::RoundRobin)?
                                         }
                                     };
@@ -698,7 +698,7 @@ impl Owner {
                                     None => {
                                         let bounds = directory.envelope().map_err(|_| crate::Error::Invalid)?;
                                         let name = directory.name().map_err(|_| crate::Error::Invalid)?;
-                                        crate::server::register_text(text, bounds.key, name, crate::image::ImageFormat::Native)?;
+                                        crate::server::register_text(text, bounds.key, name, true)?;
                                         crate::engine::owner::create_from_image(&bounds, name, image.header()?.weights().bytes, crate::Policy::RoundRobin)?
                                     }
                                 };

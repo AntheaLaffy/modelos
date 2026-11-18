@@ -21,7 +21,7 @@ impl Engine for ModelGpu<'_> {
         }
         self.load_model(image)?;
         self.image_key = image.identity().layout;
-        self.format = image.format() as u32;
+        self.publishes_prefix = image.publishes_prefix();
         self.bounds = Some(image.bounds());
         self.quantum = image.bounds().prefill_quantum;
         self.identity = Some(image.identity());
@@ -100,7 +100,7 @@ impl Engine for ModelGpu<'_> {
     fn cancel_prefix_publish(&mut self,ticket:u64)->Result<()>{self.prefix.cancel(ticket)}
     fn invalidate_prefix(&mut self)->Result<()>{self.prefix.invalidate()}
     fn prefix_publications(&self)->u64{0}
-    fn prefix_restore_serializes_steps(&self)->bool{self.prefix.enabled()||self.format==image::ImageFormat::Graph as u32}
+    fn prefix_restore_serializes_steps(&self)->bool{self.prefix.enabled()||!self.publishes_prefix}
     fn cancel_prefix_restore(&mut self,ticket:u64)->Result<()>{self.prefix.cancel(ticket)}
     fn start_prefix_restore(&mut self,w:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore>{
         let ticket=self.serial.checked_add(1).ok_or(Error::Capacity)?;
@@ -318,13 +318,6 @@ pub unsafe fn instance_policy_name(id: u64) -> Result<*const core::ffi::c_char> 
 pub unsafe fn instance_policy_knob(id: u64) -> Result<()> {
     registry::get(id)?;
     Ok(())
-}
-/// Whether the Instance's Image is native.
-pub unsafe fn instance_is_native(id: u64) -> bool {
-    matches!(
-        registry::image_format(id),
-        Ok(crate::image::ImageFormat::Native)
-    )
 }
 /// The Instance after `after`, or `None` at the end of the registry.
 pub unsafe fn instance_next(after: u64) -> Result<Option<registry::Info>> {
