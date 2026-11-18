@@ -637,6 +637,13 @@ struct GraphRead {
     /// A cache part lands in the bounce arena first (its sector transfer
     /// writes bytes around it) and is copied to (chunk, offset) when drained.
     place: Option<(usize, u64)>,
+    /// The neighbours' bytes this read's sector rounding overwrote, kept with
+    /// the read rather than with the body: two reads in flight at once each
+    /// round their own ends, so the saved bytes belong to the one that
+    /// overwrote them. `[0..512)` is the front, `[512..1024)` the back.
+    saved: [u8; 1024],
+    saved_front: usize,
+    saved_back: usize,
 }
 
 /// A bank after its exact disk Step, as a slice of its arena.
@@ -693,13 +700,6 @@ pub struct GraphBody {
     extent_bytes: u64,
     zero_cursor: usize,
     zero_at: u64,
-    /// The arena bytes the live read's sector-rounded transfer writes
-    /// outside its payload: `leading` bytes in front and the rounding behind.
-    /// They belong to neighbouring spans, so they are saved before the read
-    /// is posted and put back once it drains.
-    saved: [u8; 1024],
-    saved_front: usize,
-    saved_back: usize,
     started: u64,
     /// The first and last time a load was seen in flight: the raw evidence
     /// a GB/s figure is computed from, not a claim.
@@ -795,9 +795,6 @@ impl GraphBody {
             extent_bytes: 0,
             zero_cursor: 0,
             zero_at: 0,
-            saved: [0; 1024],
-            saved_front: 0,
-            saved_back: 0,
             started: now,
             first_move: None,
             last_move: 0,
@@ -1040,6 +1037,9 @@ impl GraphBody {
                 zero,
                 weight,
                 place: None,
+                saved: [0; 1024],
+                saved_front: 0,
+                saved_back: 0,
             });
             let read = &mut *self.reads.add(count);
             if zero {
@@ -1105,6 +1105,9 @@ impl GraphBody {
                         (slot / self.cache_chunk) as usize,
                         u64::from(slot % self.cache_chunk) * self.cache_blob + part.destination,
                     )),
+                    saved: [0; 1024],
+                    saved_front: 0,
+                    saved_back: 0,
                 });
                 let read = &mut *self.reads.add(count);
                 let capacity = self.weight_disk.as_ref().ok_or(Error::State)?.capacity;
@@ -1295,10 +1298,10 @@ impl GraphBody {
                     self.site = 35;
                     return Err(Error::Capacity);
                 }
-                core::ptr::copy_nonoverlapping(base.add(start), self.saved.as_mut_ptr(), front);
-                core::ptr::copy_nonoverlapping(base.add(end), self.saved.as_mut_ptr().add(512), back);
-                self.saved_front = front;
-                self.saved_back = back;
+                core::ptr::copy_nonoverlapping(base.add(start), read.saved.as_mut_ptr(), front);
+                core::ptr::copy_nonoverlapping(base.add(end), read.saved.as_mut_ptr().add(512), back);
+                read.saved_front = front;
+                read.saved_back = back;
             }
             read.step = self.next;
             self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
@@ -1453,8 +1456,8 @@ impl GraphBody {
             let base = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?.pointer();
             let start = (read.destination - read.leading as u64) as usize;
             let end = (read.destination + read.bytes) as usize;
-            core::ptr::copy_nonoverlapping(self.saved.as_ptr(), base.add(start), self.saved_front);
-            core::ptr::copy_nonoverlapping(self.saved.as_ptr().add(512), base.add(end), self.saved_back);
+            core::ptr::copy_nonoverlapping(read.saved.as_ptr(), base.add(start), read.saved_front);
+            core::ptr::copy_nonoverlapping(read.saved.as_ptr().add(512), base.add(end), read.saved_back);
         }
         // A cache part goes from the bounce arena to its slot.
         let read = &*self.reads.add(self.current);
@@ -2439,6 +2442,9 @@ mod tests {
             zero: false,
             weight: false,
             place: None,
+            saved: [0; 1024],
+            saved_front: 0,
+            saved_back: 0,
         }];
         let base = reads.as_mut_ptr();
         let at = |offset: u64, bytes: u64| unsafe { super::code_at(base, 1, 1, offset, bytes) };
