@@ -28,8 +28,8 @@ fn record<T: Copy>(data: &[u8], at: u64) -> Result<T> {
 mod live;
 pub use live::{Draft, Live, Plan, Residency, Role};
 mod slots;
-mod tier;
-pub use tier::{ExpertPart,Experts, Format, Initial};
+mod experts_catalogue;
+pub use experts_catalogue::{ExpertPart, Experts, Format, Initial};
 
 /// Checked immutable architecture input, retained through Instance retirement.
 /// Constructing it acquires no resources and publishes no initialized state.
