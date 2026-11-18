@@ -147,7 +147,13 @@ fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
     if let Some(offset) = previous {
         let mut parent = read_qmd(&stage[offset..offset + 384]);
-        launch::chain_dependent(&mut parent, qmd_va, &mut words, false)?;
+        // A captured kernel may write system memory the CPU reads or writes
+        // next (a window's mapped ymiss rows, its doorbell): it keeps the
+        // system-scope CWD membar, so its writes are visible before the next
+        // launch runs. With the GPU-scope one, the window's zeroing of its
+        // own ymiss rows landed after the next step's doorbell, over rows the
+        // CPU share had just written (graph-native-route-r132 to r135).
+        launch::chain_dependent(&mut parent, qmd_va, &mut words, true)?;
         write_qmd(&mut stage[offset..offset + 384], &parent);
     }
     write_qmd(&mut stage[qmd..end], &words);
