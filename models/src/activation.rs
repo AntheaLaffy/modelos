@@ -791,7 +791,7 @@ pub struct Models;
 pub static FACTORY: Models = Models;
 impl modelos_core::model::Factory for Models {
     fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout> {
-        if directory.tensor_inline_named(b"modelos.qwen3_5").map_err(|_| Error::Invalid)?.is_some() {
+        if matches!(directory.tensor_inline_named(b"modelos.qwen3_5"), Ok(Some(_))) {
             return modelos_core::model::Factory::native_layout(&crate::qwen3_5::activation::FACTORY, directory);
         }
         Qwen::validate_native(directory)?;
@@ -850,7 +850,7 @@ impl modelos_core::model::Factory for Models {
         binding: NativeBinding<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-        if binding.directory().tensor_inline_named(b"modelos.qwen3_5").map_err(|_| Error::Invalid)?.is_some() {
+        if matches!(binding.directory().tensor_inline_named(b"modelos.qwen3_5"), Ok(Some(_))) {
             return modelos_core::model::Factory::bind_native(&crate::qwen3_5::activation::FACTORY, binding, storage);
         }
         let layout =
