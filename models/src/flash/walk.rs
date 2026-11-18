@@ -65,8 +65,8 @@ pub const MAX_HELPERS: usize = 15;
 /// many of the misses whose blob the RAM tier holds in GPU-visible RAM run on
 /// the GPU like hits, reading their blobs across PCIe. Off: the GPU reads a
 /// blob in place at about 19 GB/s against the CPU workers' 53 (4 of 8 made
-/// the GPU window 110 to 123 ms a round, ; 1 of 8 a
-/// warm first token 2.32 s against 2.09, ). The share pays once a copy
+/// the GPU window 110 to 123 ms a round, `graph-native-route-co19`; 1 of 8 a
+/// warm first token 2.32 s against 2.09, `co22`). The share pays once a copy
 /// engine moves its blobs to VRAM first.
 pub const GPU_SHARE: usize = 0;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
