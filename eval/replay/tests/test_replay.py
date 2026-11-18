@@ -38,9 +38,9 @@ def job(directory, log=LOG, observed=None):
 
 class Parse(unittest.TestCase):
     def test_values_may_be_lists_and_symbols(self):
-        kind, fields = events.parse_line(
+        role, kind, fields = events.parse_line(
             "ROLE_FLASH_PROMPT idx=0 tokens=1 2 3 policy=strata last=-1")
-        self.assertEqual(kind, "PROMPT")
+        self.assertEqual((role, kind), ("FLASH", "PROMPT"))
         self.assertEqual(fields["tokens"], (1, 2, 3))
         self.assertEqual(fields["policy"], "strata")
         self.assertEqual(fields["last"], -1)
@@ -48,6 +48,22 @@ class Parse(unittest.TestCase):
     def test_a_line_that_is_not_a_flash_event_is_not_one(self):
         self.assertIsNone(events.parse_line("ROLE_FLASH_HTTP_READY"))
         self.assertIsNone(events.parse_line("ordinary log text"))
+
+    def test_the_two_grammars_print_numbers_differently(self):
+        # The Flash stages print decimal; the graph stages print a fixed
+        # 16-digit hex field with no `0x` through put_hex. A reader that
+        # parsed one as the other would price a 16 ns Round at 22 ns or a
+        # 281-copy Round at 641, and neither would look wrong.
+        self.assertEqual(events.parse_line("ROLE_FLASH_DECODE step_ns=16000000")[2]["step_ns"],
+                         16000000)
+        fields = events.parse_line(
+            "t=00000005831f1e6f ROLE_GRAPH_ROUND prepared template=0000000000000002"
+            " t=00000005831f1e6f rows=0000000000000008 copies=0000000000000119")[2]
+        self.assertEqual(fields["t"], 23674691183)
+        self.assertEqual(fields["template"], 2)
+        self.assertEqual(fields["rows"], 8)
+        self.assertEqual(fields["copies"], 281)
+        self.assertEqual(fields["record"], "prepared")
 
     def test_a_prompt_owns_its_following_phase_lines(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -314,6 +330,54 @@ class Execution(unittest.TestCase):
         self.assertEqual([row["count"] for row in rows], [10, 20])
         self.assertEqual(rows[1]["span_ns"], 1000)
         self.assertEqual(rows[1]["execution_ns"], 0)
+
+class Rounds(unittest.TestCase):
+    """A graph run's own per-Round intervals."""
+
+    def test_a_round_prices_the_fence_interval_and_keeps_a_missing_one_a_gap(self):
+        log = (
+            "t=0000000100000000 ROLE_GRAPH_ROUND prepared template=0000000000000002"
+            " t=0000000100000000 rows=0000000000000008 kernels=000000000000084d"
+            " copies=0000000000000119 serial=0000000000000001 works=0000000000000001\n"
+            "t=0000000100000000 ROLE_GRAPH_ROUND fenced serial=0000000000000001"
+            " t=00000001000186a0\n"
+            "t=0000000100000000 ROLE_GRAPH_ROUND token=0000000000000029"
+            " rows=0000000000000008 serial=0000000000000001 accepted=0000000000000001"
+            " moved=0000000000000001\n"
+            # A second Round that prepares and never fences is a gap, not a
+            # fast Round: the device's observation never arrived.
+            "t=0000000100020000 ROLE_GRAPH_ROUND prepared template=0000000000000002"
+            " t=0000000100020000 rows=0000000000000008 serial=0000000000000002\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "log"
+            path.write_text(log)
+            rounds = list(events.rounds(path))
+        self.assertEqual(len(rounds), 2)
+        first, second = rounds
+        self.assertEqual(first["elapsed_ns"], 0x186a0, "1e5 ns between prepared and fenced")
+        self.assertEqual(first["template"], 2)
+        self.assertEqual(first["rows"], 8)
+        self.assertEqual(first["moved"], 1)
+        self.assertIsNone(second["elapsed_ns"], "an unfenced Round is a gap")
+
+    def test_the_rename_does_not_hide_the_earlier_runs(self):
+        # `5a9b9673` renamed the stages' log role from the model to the format
+        # on 11-18; a reader that knows only one name silently reads nothing
+        # from half the retained runs.
+        for role in ("FLASH", "GRAPH"):
+            log = (f"t=0000000100000000 ROLE_{role}_ROUND prepared"
+                   " template=0000000000000000 t=0000000100000000"
+                   " rows=0000000000000001 serial=0000000000000001\n"
+                   f"t=0000000100000000 ROLE_{role}_ROUND fenced"
+                   " serial=0000000000000001 t=00000001000003e8\n")
+            with tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary) / "log"
+                path.write_text(log)
+                rounds = list(events.rounds(path))
+            self.assertEqual(len(rounds), 1, role)
+            self.assertEqual(rounds[0]["elapsed_ns"], 1000, role)
+
 
 class Retained(unittest.TestCase):
     """Against a real job, when one is on this host."""

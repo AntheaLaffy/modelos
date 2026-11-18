@@ -34,35 +34,75 @@ _PATCHPOINT = "PATCHPOINT"
 # a numeric field and a reader asking for one must not see a guessed number.
 # A boot line begins `t=<ns> ` (the guest's own stamp since entry) and then
 # the role line; a log from before the stamps has no prefix, so both parse.
-_LINE = re.compile(r"^(?:t=\d+ )?ROLE_FLASH_([A-Z_]+) (.*)$")
+# A line is `ROLE_<ROLE>_<KIND>`, where the role names the format the run
+# booted and not the model: an Image's graph stages print `ROLE_GRAPH_*`
+# (`5a9b9673`, `4d5391d3`), the older Flash Stages `ROLE_FLASH_*`. The role is
+# returned with the kind so a reader that knows one grammar can say so rather
+# than silently matching nothing: `read` yields (role, kind, fields).
+_LINE = re.compile(r"^(?:t=(?P<stamp>[0-9a-fA-F]+) )?ROLE_([A-Z]+)_([A-Z_]+) (.*)$")
 _PAIR = re.compile(r"([a-z_]+)=(\S+(?: -?\d+)*)")
 
 
 def parse_line(text):
-    """(kind, {field: int}) for a Flash line, else None. Unknown kinds are kept:
-    a downstream reader that needs one decides, rather than the parser dropping it."""
+    """(role, kind, {field: int}) for a role line, else None. Unknown kinds are
+    kept: a downstream reader that needs one decides, rather than the parser
+    dropping it. The role is part of the answer because two formats' stages
+    share kind names neither guarantees."""
     match = _LINE.match(text.strip())
     if not match:
         return None
     fields = {}
-    for key, value in _PAIR.findall(match.group(2)):
-        try:
-            fields[key] = int(value)
-        except ValueError:
-            parts = value.split()
-            if all(_is_int(part) for part in parts):
-                fields[key] = tuple(int(part) for part in parts)
-            else:
-                fields[key] = value
-    return match.group(1), fields
+    if match.group("stamp"):
+        fields["stamp"] = _number(match.group("stamp"))
+    # A graph line puts its record's own name before the fields
+    # (`ROLE_GRAPH_ROUND fenced serial=1 t=...`); the older flash lines have
+    # no such word, so its absence is not an error.
+    body = match.group(4)
+    word = body.split(" ", 1)[0]
+    if word and "=" not in word:
+        fields["record"] = word
+    for key, value in _PAIR.findall(body):
+        number = _number(value)
+        if number is not None:
+            fields[key] = number
+            continue
+        parts = value.split()
+        numbers = [_number(part) for part in parts]
+        fields[key] = tuple(numbers) if all(n is not None for n in numbers) else value
+    return match.group(2), match.group(3), fields
 
 
-def _is_int(text):
-    return text.lstrip("-").isdigit()
+def _number(text):
+    """The integer a field prints, or None if it is not one.
+
+    The two grammars print numbers differently and a reader must not guess
+    between them. The older Flash stages print decimal (`copies=147`). The
+    graph stages print every value with a fixed 16-digit zero-padded hex field
+    and no `0x` (`t=00000005831f1e6f`, `template=0000000000000002`), because
+    they write through `put_hex` straight to the serial ring. A token that is
+    all decimal digits is ambiguous by construction -- `0000000000000010` is
+    10 decimal and 16 -- so a padded token that contains a hex-only letter is
+    read as hex, and an all-digit token of 16 characters or more is read as the
+    padded hex it is. Decimals in these logs are byte counts and nanosecond
+    totals that stay well under 16 digits, and a 16-digit decimal field would
+    be a value whose width the log never declares.
+    """
+    sign = -1 if text.startswith("-") else 1
+    text = text.lstrip("-")
+    if not text:
+        return None
+    if text.isdigit():
+        # 16+ digit all-decimal tokens are the graph grammar's padded hex.
+        if len(text) >= 16:
+            return sign * int(text, 16)
+        return sign * int(text, 10)
+    if all(c in "0123456789abcdefABCDEF" for c in text):
+        return sign * int(text, 16)
+    return None
 
 
 def read(path):
-    """Every parsed line of a serial log, in order, as (kind, fields)."""
+    """Every parsed line of a serial log, in order, as (role, kind, fields)."""
     with open(path, "r", errors="replace") as log:
         for text in log:
             parsed = parse_line(text)
@@ -83,7 +123,7 @@ def requests(path):
     """
     order = []
     current = None
-    for kind, fields in read(path):
+    for _role, kind, fields in read(path):
         if kind == _PROMPT:
             current = {"prompt": fields, "prefill": {}, "stages": {},
                        "first": {}, "speculation": {}, "decode": []}
@@ -121,7 +161,7 @@ def patchpoints(path):
     output is fenced scales with rows, the rest are the owner's own handshake.
     `rows` is the Step's row count, which is what a kernel's cost scales with.
     """
-    for kind, fields in read(path):
+    for _role, kind, fields in read(path):
         if kind != _PATCHPOINT:
             continue
         start, end = fields.get("start_ns"), fields.get("end_ns")
@@ -148,7 +188,7 @@ def execution(path):
     multi-client scene needs its own attribution.
     """
     by_step = {}
-    for kind, fields in read(path):
+    for _role, kind, fields in read(path):
         if kind != _PATCHPOINT:
             continue
         step = fields.get("step")
@@ -176,3 +216,73 @@ def execution(path):
                     # sits outside the first and last point as well.
                     "execution_fraction": (span - total) / span if span else None})
     return out
+
+
+def rounds(path):
+    """One record per graph Round, in the order the log wrote them.
+
+    The graph path's stages stamp each Round twice on its own clock: `prepared`
+    carries `t` when the Round's Program was compiled and its copies posted,
+    `fenced` carries `t` when the device's fence for that Round was observed.
+    The difference is the Round's wall time on the device, which is the one
+    measurement the `ROLE_FLASH_*` grammar never had for a graph run: it is a
+    whole-Round interval rather than an owner-handshake point, so it prices the
+    Round directly instead of summing waits and calling the total a cost.
+
+    `prepared` also carries the Round's shape -- `template`, `rows`,
+    `kernels`, `words`, `copies`, `split`, `works` -- which is what a policy
+    changes and what a table must key on. `token` carries the Round's own
+    outcome (`accepted`, `moved`, `nonfinite`), so a table can separate a
+    Round that moved the sequence from one that emitted nothing.
+
+    A log with no graph Rounds yields nothing, rather than a zero that would
+    read as a measured instant.
+    """
+    pending = None
+    for role, kind, fields in read(path):
+        # The role word changed on 11-18 (`5a9b9673`) from the model to the
+        # format: `ROLE_FLASH_ROUND` up to r155, `ROLE_GRAPH_ROUND` from r156.
+        # Both are this reader's Rounds; a run before either has none.
+        if role not in ("GRAPH", "FLASH") or kind != "ROUND":
+            continue
+        serial = fields.get("serial")
+        stamp = fields.get("t")
+        if isinstance(stamp, int) and isinstance(serial, int) and "template" in fields:
+            # A Round's `prepared` closes any Round that never fenced, which is
+            # a gap the table reports rather than dropping: the log wrote a
+            # preparation whose fence never arrived.
+            if pending is not None:
+                yield _close(pending)
+            pending = dict(serial=serial, prepared_ns=stamp,
+                           token=fields.get("token"), rows=fields.get("rows"),
+                           template=fields.get("template"),
+                           kernels=fields.get("kernels"), words=fields.get("words"),
+                           copies=fields.get("copies"), split=fields.get("split"),
+                           head=fields.get("head"), works=fields.get("works"),
+                           accepted=None, moved=None, nonfinite=None)
+        elif pending is not None:
+            # Every following ROUND line of this serial belongs to it: `fenced`
+            # stamps the device's observation, `token` reports the outcome.
+            pending.setdefault("_stamps", []).append((fields.get("record"), stamp, fields))
+    if pending is not None:
+        yield _close(pending)
+
+
+def _close(record):
+    """A Round's record, with the first fence or token line after its
+    preparation as its own, and the interval between the two stamps."""
+    stamps = record.pop("_stamps", [])
+    # A Round's own lines carry no record word on the `token` line (its first
+    # field IS `token=`, so nothing precedes it). So the fence is the line the
+    # word names, and the outcome is the line that reports one.
+    fenced = next((stamp for word, stamp, _ in stamps if word == "fenced"), None)
+    token = next((fields for _, _, fields in stamps
+                  if "accepted" in fields or "nonfinite" in fields), {})
+    if record.get("token") is None and token.get("token") is not None:
+        record["token"] = token.get("token")
+    for field in ("accepted", "moved", "nonfinite"):
+        if token.get(field) is not None:
+            record[field] = token[field]
+    record["fenced_ns"] = fenced
+    record["elapsed_ns"] = fenced - record["prepared_ns"] if fenced is not None else None
+    return record

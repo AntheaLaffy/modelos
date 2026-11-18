@@ -11,12 +11,31 @@ Op cost, and replays the job with no device present.
 
 ## Where the recording comes from
 
-The owner already writes it. `serve/core/engine.c` emits one `ROLE_FLASH_PROMPT`
-line per request, one `ROLE_FLASH_PREFILL_TIME` and `ROLE_FLASH_PREFILL_STAGES`
-line for its phases, and one `ROLE_FLASH_DECODE` line per report interval.
-`serve/offload/model.c` emits one `ROLE_FLASH_PATCHPOINT` line per (Step,
-publication, wait). Those lines were written for a human to read; `events.py`
-reads them back. Nothing in the guest changed for this.
+Two grammars, both in `guest/eval-boot.log`.
+
+The **old Flash Stages** (`serve/core/engine.c`, `serve/offload/model.c`, the
+C path) write one `ROLE_FLASH_PROMPT` line per request, one
+`ROLE_FLASH_PREFILL_TIME` and `ROLE_FLASH_PREFILL_STAGES` line for its phases,
+one `ROLE_FLASH_DECODE` line per report interval, and one
+`ROLE_FLASH_PATCHPOINT` line per (Step, publication, wait). Values are
+**decimal**.
+
+The **graph path** (`models/src/flash/runtime.rs`, the Rust path every run
+since r150 boots) writes `ROLE_GRAPH_ROUND prepared|fenced|token` once per
+Round, through `put_hex`, so every value is a **fixed 16-digit zero-padded hex
+field with no `0x`**, including the line's `t=` stamp. `events.rounds` reads
+them; `prepared` carries the Round's shape and its start stamp, `fenced` the
+device's observation of that Round's fence, `token` its outcome. The role word
+itself changed on 11-18 (`5a9b9673`) from the model to the format, so
+`ROLE_FLASH_ROUND` (to r155) and `ROLE_GRAPH_ROUND` (r156 on) are both read.
+
+A reader that parses one grammar as the other mis-prices silently: `tokens=10`
+is 10 in the Flash grammar and 16 in the graph one, and `0000000000000010`
+is the reverse. `events._number` uses the padded width and hex-only letters
+to tell them apart; both are pinned by `test_the_two_grammars_print_numbers_differently`.
+
+Neither grammar writes anything for the replay's benefit. Nothing in the guest
+changed for this.
 
 ## The per-Op cost table: paired device records
 
@@ -102,6 +121,35 @@ the sum a Step would be short by an order of magnitude.
    is what the replay divides by now. The line is emitted only under a
    speculative policy; without it one token per row is the stated assumption.
 
+## A graph run's Rounds
+
+`./modelos replay <job>` prints a Round table when the log has any:
+
+```
+ rounds  fenced    median      min       max
+     34      34   357.0ms  120.7ms  3448.7ms
+steady state (after the first round): 294.7ms
+
+ template  rows  rounds    median
+        0     1       2   129.9ms
+        2     7       2   432.1ms
+        2     8      30   435.8ms
+tokens accepted: 2; rounds that moved the sequence: 0 of 34
+```
+
+`prepared`→`fenced` is the whole Round on the device, not the sum of its
+handshakes, so it is the number a policy change moves and the number to
+compare across runs. The first Round carries the slot's Program compile and
+its copies and is named separately rather than averaged in. A Round that
+prepared and never fenced is reported as a gap and left out of the median.
+
+On the three retained graph runs (`r155`, `r156`, `r157`), the median Round
+is 353.6, 356.1 and 357.0 ms, and steady state 296.6, 297.0 and 294.7 ms:
+the 0.6B graph round is ~295 ms and the three runs agree within 1%. The job's
+own `fill_us`/`gpu_us` accounting reports ~411-416 ms a round, which is a
+different boundary (it includes the host's fill and poll around the fence),
+so the two are not interchangeable and neither replaces the other.
+
 ## What it predicts
 
 First-token time and per-token time, both compared against the job's own
@@ -176,7 +224,7 @@ the `DECODE` line's own `step_ns` instead.
 
 ## Layout
 
-- `events.py` -- the line grammar, `requests()` and `patchpoints()`.
+- `events.py` -- the line grammars, `requests()`, `patchpoints()`, `rounds()`.
 - `cost.py` -- the fit, its residual, and the rule that a thin fit is a
   constant rather than an interpolation.
 - `replay.py` -- the walk, the pricing, the patchpoint table and the comparison.

@@ -313,6 +313,11 @@ def job(log, observed_path, fit_logs=()):
     # The execution between points is what a table fitted from durations alone
     # cannot price, and it is per request rather than per Op.
     execution = events.execution(log)
+    # A graph run's own per-Round intervals: `prepared` to `fenced`, stamped by
+    # the stages themselves. A run before the graph path printed Rounds has
+    # none, and an empty list says so instead of a zero price.
+    rounds = list(events.rounds(log))
     return {"log": str(log), "requests": len(records), "cost_table": fitted,
             "patchpoints": patch_table, "patchpoints_unobserved": unobserved,
-            "execution": execution, "replay": predicted, "paired": compare(predicted, rows)}
+            "execution": execution, "rounds": rounds,
+            "replay": predicted, "paired": compare(predicted, rows)}

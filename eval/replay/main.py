@@ -124,6 +124,56 @@ def main(argv=None):
                   f"{'-' if fraction is None else format(100 * fraction, '.0f') + '%':>9}")
         print("span is first point start to last point end; the owner's poll"
               " sits outside it too")
+    # A graph run stamps each Round's own interval, `prepared` to `fenced`.
+    # That is the device's whole wall time for a Round rather than the sum of
+    # its handshakes, so it is the number a policy change moves and the number
+    # to compare across runs. Rounds before the fence are kept: a preparation
+    # whose fence never arrived is a gap, not a fast Round.
+    rounds = result.get("rounds") or []
+    if rounds:
+        fenced = [row for row in rounds if row["elapsed_ns"] is not None]
+        print(f"\n{'rounds':>7}{'fenced':>8}{'median':>10}{'min':>9}{'max':>10}")
+        def span(values):
+            values = sorted(values)
+            if not values:
+                return None, None, None
+            middle = len(values) // 2
+            # The median of an even count is the mean of the two middle
+            # values. These are bimodal (a Round that compiles and copies,
+            # and one that only replays), so picking one index would report
+            # a sample rather than the median.
+            median = (values[middle] if len(values) % 2
+                      else (values[middle - 1] + values[middle]) // 2)
+            return median, values[0], values[-1]
+        median, low, high = span([row["elapsed_ns"] for row in fenced])
+        def ms(value):
+            return "-" if value is None else f"{value / 1e6:.1f}ms"
+        print(f"{len(rounds):>7}{len(fenced):>8}{ms(median):>10}{ms(low):>9}{ms(high):>10}")
+        if len(fenced) < len(rounds):
+            print(f"{len(rounds) - len(fenced)} round(s) prepared with no fence; "
+                  "reported as gaps and left out of the median", flush=True)
+        # The first Round carries the slot's Program compile and its copies, so
+        # it is not comparable to the steady ones and is named rather than
+        # averaged in.
+        if len(fenced) > 1:
+            steady, _, _ = span([row["elapsed_ns"] for row in fenced[1:]])
+            print(f"steady state (after the first round): {ms(steady)}")
+        shapes = {}
+        for row in fenced:
+            key = (row.get("template"), row.get("rows"))
+            shapes.setdefault(key, []).append(row["elapsed_ns"])
+        print(f"\n{'template':>9}{'rows':>6}{'rounds':>8}{'median':>10}")
+        for (template, rows), values in sorted(shapes.items(), key=lambda i: str(i[0])):
+            median, _, _ = span(values)
+            print(f"{'-' if template is None else template:>9}"
+                  f"{'-' if rows is None else rows:>6}{len(values):>8}{ms(median):>10}")
+        # `accepted` counts the tokens the round's own acceptance took, and
+        # `moved` the rounds that changed the sequence; a speculative round can
+        # accept a token without moving. Report both rather than picking one.
+        accepted = sum(row.get("accepted") or 0 for row in rounds)
+        moving = sum(1 for row in rounds if row.get("moved"))
+        print(f"tokens accepted: {accepted}; rounds that moved the sequence: {moving}"
+              f" of {len(rounds)}")
     return 0
 
 
