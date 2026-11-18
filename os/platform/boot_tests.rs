@@ -247,7 +247,7 @@ mod image_stage {
     }
     impl super::super::ImageSource for OneImage {
         fn capacity(&self) -> u64 { self.disk }
-        fn read(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32> {
+        fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()> {
             self.reads.push((offset, out.len()));
             // Anything past the two regions is the Image's own zero tail.
             let (start, bytes) = if offset < 4096 {
@@ -255,10 +255,10 @@ mod image_stage {
             } else if offset >= self.offset {
                 (self.directory.as_ptr(), self.directory.len())
             } else {
-                return Err(-5);
+                return Err(crate::Error::Invalid);
             };
             let skip = (offset as usize) - if offset < 4096 { 0 } else { self.offset as usize };
-            if skip + out.len() > bytes { return Err(-5); }
+            if skip + out.len() > bytes { return Err(crate::Error::Invalid); }
             unsafe { core::ptr::copy_nonoverlapping(start.add(skip), out.as_mut_ptr(), out.len()) };
             Ok(())
         }

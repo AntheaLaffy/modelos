@@ -5,6 +5,7 @@ use super::{Handle, Move, ObjectId};
 
 /// Failure class of a core call; the control port maps each to an errno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Error {
     /// An argument, field or admission failed validation.
     Invalid,
@@ -18,6 +19,13 @@ pub enum Error {
     Engine,
     /// A fence outcome is uncertain; the reservation is retained until retried.
     Quarantined,
+}
+impl Error {
+    /// A stable number for a serial log line. The class is what a reader
+    /// matches; the number is the class's own order, never an errno.
+    pub const fn code(self) -> u64 {
+        self as u64
+    }
 }
 /// A core call's result: `Error` on the failure classes above.
 pub type Result<T> = core::result::Result<T, Error>;

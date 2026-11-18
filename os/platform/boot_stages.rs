@@ -360,7 +360,7 @@ impl Owner {
                             self.payloads_done = true;
                             self.boot.fail(envelope::role_now_ns());
                             puts(c"ROLE_SYSTEM_IMAGE_ERROR code=");
-                            envelope::role_hex(code as u64);
+                            envelope::role_hex(code.code());
                             puts(c"\n");
                         }
                     }

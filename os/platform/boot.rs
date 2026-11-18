@@ -123,7 +123,20 @@ pub trait ImageSource {
     /// The disk's length in bytes.
     fn capacity(&self) -> u64;
     /// Fill `out` with the bytes at `offset`, from the disk the Image is on.
-    fn read(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32>;
+    fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()>;
+}
+
+/// An Image parse failure as a step result, keeping its class: a field that
+/// failed admission, a format this build does not read, a span that is absent,
+/// an identity that disagrees with its mapping, or a partition not on the disk.
+fn image_error(error: crate::image::Error) -> crate::Error {
+    match error {
+        crate::image::Error::Invalid => crate::Error::Invalid,
+        crate::image::Error::Unsupported => crate::Error::Engine,
+        crate::image::Error::Missing => crate::Error::State,
+        crate::image::Error::Stale => crate::Error::Stale,
+        crate::image::Error::NoDevice => crate::Error::State,
+    }
 }
 
 /// The `image_metadata` stage over a disk: read the header page, then the
@@ -141,15 +154,15 @@ pub unsafe fn create_image_from<S: ImageSource>(
     source: &mut S,
     page: &mut [u8; PAGE_BYTES],
     directory: &mut [u8],
-) -> core::result::Result<(u64, [u8; 256]), i32> {
+) -> crate::Result<(u64, [u8; 256])> {
     let disk_bytes = source.capacity();
     source.read(0, page)?;
     // The header names the directory's offset and length; those are the only
     // words needed to read it.
-    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(|e|e as i32)?;
+    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(image_error)?;
     let range = header.directory();
     if range.bytes as usize > directory.len() {
-        return Err(-28);
+        return Err(crate::Error::Capacity);
     }
     source.read(range.offset, &mut directory[..range.bytes as usize])?;
     create_image(page, &directory[..range.bytes as usize], disk_bytes, crate::Policy::Deadline)
@@ -174,18 +187,18 @@ pub unsafe fn create_image(
     directory: &[u8],
     disk_bytes: u64,
     policy: crate::Policy,
-) -> core::result::Result<(u64, [u8; 256]), i32> {
-    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(|e|e as i32)?;
-    let bound = header.bind(directory).map_err(|e|e as i32)?;
-    let envelope = bound.envelope().map_err(|e|e as i32)?;
-    let name = bound.name().map_err(|e|e as i32)?;
+) -> crate::Result<(u64, [u8; 256])> {
+    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(image_error)?;
+    let bound = header.bind(directory).map_err(image_error)?;
+    let envelope = bound.envelope().map_err(image_error)?;
+    let name = bound.name().map_err(image_error)?;
     // The server's text binding is initialized in one place, by the
     // server root port the startup owner calls, which
     // runs for the Image a boot actually selects. A second copy here would
     // rebind the same component over the first, and only for the Images this
     // function happens to parse.
     let id = crate::engine::owner::create_from_image(&envelope, name, disk_bytes, policy)
-        .map_err(|_| -22)?;
+        .map_err(|_| crate::Error::Invalid)?;
     let mut recorded = [0u8; 256];
     recorded[..name.len()].copy_from_slice(name);
     Ok((id, recorded))

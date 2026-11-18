@@ -21,7 +21,23 @@ use core::{
     mem::{align_of, size_of},
     ptr,
 };
-type Result<T> = core::result::Result<T, i32>;
+type Result<T> = crate::Result<T>;
+
+/// An Image parse failure as this module's typed result, keeping its class.
+fn image_error(error: crate::image::Error) -> crate::Error {
+    match error {
+        crate::image::Error::Invalid => crate::Error::Invalid,
+        crate::image::Error::Unsupported => crate::Error::Engine,
+        crate::image::Error::Missing => crate::Error::State,
+        crate::image::Error::Stale => crate::Error::Stale,
+        crate::image::Error::NoDevice => crate::Error::State,
+    }
+}
+/// A partition translation failure: an offset outside the partition.
+fn partition_error(_: crate::image::Error) -> crate::Error {
+    crate::Error::Invalid
+}
+
 /// All original owners survive partial construction or possible DMA failure.
 /// No destructor drops pins, frees memory, resets a controller or grants Ready.
 #[must_use = "Retain the same original source and imported Scope through all users"]
@@ -46,7 +62,7 @@ impl<S: ImageSource> System<S> {
     /// ImageSource reads return only after DMA drainage/CPU visibility. No
     /// consumer writes this catalogue or metadata, or original boot placements,
     /// while their retained owners are live. Failure is not a reset/fence.
-    pub unsafe fn open(source: S, block_bytes: u32) -> core::result::Result<Self, (i32, Self)> {
+    pub unsafe fn open(source: S, block_bytes: u32) -> core::result::Result<Self, (crate::Error, Self)> {
         let mut system = Self {
             source: Some(source),
             partition: None,
@@ -67,52 +83,52 @@ impl<S: ImageSource> System<S> {
         // Namespace::new supports 512 through 4096-byte logical blocks. This
         // stack block is that wire geometry, not a catalogue-size bound.
         if !block_bytes.is_power_of_two() || !(512..=4096).contains(&block_bytes) {
-            return Err(-22);
+            return Err(crate::Error::Invalid);
         }
         let mut block = [0u8; 4096];
         let block = &mut block[..block_bytes as usize];
-        let source = self.source.as_mut().ok_or(-22)?;
+        let source = self.source.as_mut().ok_or(crate::Error::State)?;
         let capacity = source.capacity();
         source.read(block_bytes as u64, block)?;
-        let header = Header::parse(block, capacity, block_bytes).map_err(|e|e as i32)?;
+        let header = Header::parse(block, capacity, block_bytes).map_err(image_error)?;
         let array = header.entry_read();
-        let owned = RamBuffer::allocate(4, array.bytes, 4096).map_err(|_| -12)?;
+        let owned = RamBuffer::allocate(4, array.bytes, 4096).map_err(|_| crate::Error::Capacity)?;
         self.arrays = Some(owned);
         let target = core::slice::from_raw_parts_mut(
             self.arrays.as_ref().unwrap().pointer(),
             array.bytes as usize,
         );
         source.read(array.address, target)?;
-        let partition = header.image(&target[..header.entry_bytes()]).map_err(|e|e as i32)?;
+        let partition = header.image(&target[..header.entry_bytes()]).map_err(image_error)?;
         self.partition = Some(partition);
-        source.read(partition.translate(0, block_bytes as u64).map_err(|e|e as i32)?, block)?;
-        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes).map_err(|e|e as i32)?;
+        source.read(partition.translate(0, block_bytes as u64).map_err(partition_error)?, block)?;
+        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes).map_err(image_error)?;
         let retained =
-            (n as u64).checked_add(block_bytes as u64 - 1).ok_or(-22)? & !(block_bytes as u64 - 1);
+            (n as u64).checked_add(block_bytes as u64 - 1).ok_or(crate::Error::Capacity)? & !(block_bytes as u64 - 1);
         if retained > partition.range().bytes || retained > isize::MAX as u64 {
-            return Err(-22);
+            return Err(crate::Error::Capacity);
         }
-        self.header = Some(RamBuffer::allocate(4, retained, 4096).map_err(|_| -12)?);
+        self.header = Some(RamBuffer::allocate(4, retained, 4096).map_err(|_| crate::Error::Capacity)?);
         let cpu = self.header.as_ref().unwrap().pointer();
         source.read(
-            partition.translate(0, retained).map_err(|e|e as i32)?,
+            partition.translate(0, retained).map_err(partition_error)?,
             core::slice::from_raw_parts_mut(cpu, retained as usize),
         )?;
         // Both aliases refer to the SAME original pinned allocation, retained
         // by System for boot lifetime. No public API exports this static slice.
         let catalogue =
-            BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes).map_err(|e|e as i32)?;
-        let count = catalogue.ram_count().map_err(|e|e as i32)?;
-        let slots = count.checked_mul(size_of::<Slot>()).ok_or(-22)?;
+            BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes).map_err(image_error)?;
+        let count = catalogue.ram_count().map_err(image_error)?;
+        let slots = count.checked_mul(size_of::<Slot>()).ok_or(crate::Error::Capacity)?;
         let extent_at = slots
             .checked_add(align_of::<SourceExtent>() - 1)
-            .ok_or(-22)?
+            .ok_or(crate::Error::Capacity)?
             & !(align_of::<SourceExtent>() - 1);
         let bytes = extent_at
             .checked_add(size_of::<SourceExtent>())
-            .ok_or(-22)?;
+            .ok_or(crate::Error::Capacity)?;
         if count == 0 || bytes > isize::MAX as usize {
-            return Err(-22);
+            return Err(crate::Error::Capacity);
         }
         self.metadata = Some(
             RamBuffer::allocate(
@@ -120,7 +136,7 @@ impl<S: ImageSource> System<S> {
                 bytes as u64,
                 align_of::<Slot>().max(align_of::<SourceExtent>()) as u64,
             )
-            .map_err(|_| -12)?,
+            .map_err(|_| crate::Error::Capacity)?,
         );
         let metadata = self.metadata.as_ref().unwrap().pointer();
         for i in 0..count {
@@ -134,7 +150,7 @@ impl<S: ImageSource> System<S> {
             Ok(scope) => self.scope = Some(scope),
             Err((_, scope)) => {
                 self.scope = Some(scope);
-                return Err(-22);
+                return Err(crate::Error::Invalid);
             }
         }
         let object = objects::with_memory(|memory| {
@@ -145,21 +161,21 @@ impl<S: ImageSource> System<S> {
             memory.add_range(Tier::Disk, range)?;
             memory.import(Kind::Program, Tier::Disk, range)
         })
-        .map_err(|_| -22)?;
+        .map_err(|_| crate::Error::Invalid)?;
         self.source_object = Some(object);
-        self.source_pin = Some(objects::with_memory(|m| m.pin(object)).map_err(|_| -22)?);
+        self.source_pin = Some(objects::with_memory(|m| m.pin(object)).map_err(|_| crate::Error::Invalid)?);
         // This metadata transfer fenced before reads returned. Only that exact
         // temporary array allocation is retired; catalogue and Scope remain.
         let arrays = self.arrays.take().unwrap();
         if let Err((_, arrays)) = arrays.retire() {
             self.arrays = Some(arrays);
-            return Err(-16);
+            return Err(crate::Error::State);
         }
         Ok(())
     }
     /// Parsed catalogue is metadata only, never loaded bootstrap/model bytes.
     pub fn catalogue(&self) -> Result<&BootCatalogue<'_>> {
-        Ok(self.scope.as_ref().ok_or(-16)?.catalogue())
+        Ok(self.scope.as_ref().ok_or(crate::Error::State)?.catalogue())
     }
     /// Actual original system Image partition; no model geometry is inferred.
     pub fn partition(&self) -> Option<Partition> {
@@ -185,21 +201,21 @@ impl<S: ImageSource + BlockQueue> System<S> {
             || self.source_pin.is_none()
             || self.extent.is_null()
         {
-            return Err(-22);
+            return Err(crate::Error::Invalid);
         }
-        let source = self.source.take().ok_or(-16)?;
+        let source = self.source.take().ok_or(crate::Error::State)?;
         let capacity = source.capacity();
         let extents = unsafe { core::slice::from_raw_parts(self.extent, 1) };
         let queue = match ExtentQueue::try_new(source, extents, capacity) {
             Ok(q) => q,
             Err((_, source)) => {
                 self.source = Some(source);
-                return Err(-22);
+                return Err(crate::Error::Invalid);
             }
         };
         // max_bytes has already been admitted; Device::new has no I/O/failure
         // branch left. Do not fabricate a new queue or return a lost owner.
-        let disk = DiskDevice::new(queue, max_bytes).map_err(|_| -22)?;
+        let disk = DiskDevice::new(queue, max_bytes).map_err(|_| crate::Error::Invalid)?;
         Ok(Parts {
             scope: self.scope.as_ref().unwrap(),
             source: self.source_pin.as_ref().unwrap(),

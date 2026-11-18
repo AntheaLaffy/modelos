@@ -511,8 +511,15 @@ impl ImageSource for Disk {
     fn capacity(&self) -> u64 {
         self.namespace_bytes
     }
-    fn read(&mut self, offset: u64, out: &mut [u8]) -> core::result::Result<(), i32> {
-        self.read_at(offset, out)
+    fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()> {
+        // `read_at` reports the device's own class as a POSIX-style code; the
+        // stage only needs to know a read failed, and this keeps the code's
+        // own class rather than folding it into one.
+        self.read_at(offset, out).map_err(|code| match code {
+            -22 => crate::Error::Invalid,
+            -28 => crate::Error::Capacity,
+            _ => crate::Error::Engine,
+        })
     }
 }
 
