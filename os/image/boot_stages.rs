@@ -662,7 +662,7 @@ impl Owner {
                                     image.take_graph(instance)
                                 }) {
                                 Ok(parts) => {
-                                    puts(c"ROLE_FLASH_INSTANCE registered id=");
+                                    puts(c"ROLE_GRAPH_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);
                                     puts(c"; banks_pending\n");
                                     self.body = Some(match super::activation::body::GraphBody::new(
@@ -676,7 +676,7 @@ impl Owner {
                                 }
                                 Err(code) => {
                                     self.boot.fail(envelope::role_now_ns());
-                                    puts(c"ROLE_FLASH_INSTANCE_ERROR handoff_code=");
+                                    puts(c"ROLE_GRAPH_INSTANCE_ERROR handoff_code=");
                                     envelope::role_hex(code as u64);
                                     puts(c"; owners_retained\n");
                                 }
@@ -779,7 +779,7 @@ impl Owner {
             Some(Ok(super::activation::body::Body::Graph(body))) => match body.poll(envelope::role_now_ns()) {
                 Ok(true) => {
                     self.graph_body_done = true;
-                    puts(c"ROLE_FLASH_BODY disk_steps_complete loads=");
+                    puts(c"ROLE_GRAPH_BODY disk_steps_complete loads=");
                     envelope::role_hex(body.load_count() as u64);
                     puts(c" bytes=");
                     envelope::role_hex(body.bytes_read());
@@ -826,12 +826,12 @@ impl Owner {
                     // The weight source disk, to the model for its own reads.
                     match body.hand_over_weights() {
                         Ok(adopted) => {
-                            puts(c"ROLE_FLASH_WEIGHTS adopted=");
+                            puts(c"ROLE_GRAPH_WEIGHTS adopted=");
                             envelope::role_hex(adopted as u64);
                             puts(c"\n");
                         }
                         Err(code) => {
-                            puts(c"ROLE_FLASH_WEIGHTS_ERROR code=");
+                            puts(c"ROLE_GRAPH_WEIGHTS_ERROR code=");
                             envelope::role_hex(code as u64);
                             puts(c"\n");
                         }
@@ -841,7 +841,7 @@ impl Owner {
                 Err(code) => {
                     self.graph_body_done = true;
                     self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_BODY_ERROR code=");
+                    puts(c"ROLE_GRAPH_BODY_ERROR code=");
                     envelope::role_hex(code as u64);
                     puts(c" site=");
                     envelope::role_hex(body.site() as u64);
@@ -858,7 +858,7 @@ impl Owner {
             Some(Err((code, super::activation::body::Body::Graph(body)))) => {
                 self.graph_body_done = true;
                 self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_FLASH_BODY_ERROR prepare_code=");
+                puts(c"ROLE_GRAPH_BODY_ERROR prepare_code=");
                 envelope::role_hex(*code as u64);
                 puts(c" weight_loads=");
                 envelope::role_hex(body.weight_loads() as u64);
@@ -873,7 +873,7 @@ impl Owner {
             Some(Err((code, _))) => {
                 self.graph_body_done = true;
                 self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_FLASH_BODY_ERROR prepare_code=");
+                puts(c"ROLE_GRAPH_BODY_ERROR prepare_code=");
                 envelope::role_hex(*code as u64);
                 puts(c"; owners_retained\n");
             }
@@ -1008,7 +1008,7 @@ impl Owner {
                             Err(_) => break,
                         }
                     }
-                    puts(c"ROLE_FLASH_VRAM groups=");
+                    puts(c"ROLE_GRAPH_VRAM groups=");
                     envelope::role_hex(placed as u64);
                     puts(c" of=");
                     envelope::role_hex(groups as u64);
@@ -1049,7 +1049,7 @@ impl Owner {
                             Err(_) => break,
                         }
                     }
-                    puts(c"ROLE_FLASH_CACHE_VRAM chunks=");
+                    puts(c"ROLE_GRAPH_CACHE_VRAM chunks=");
                     envelope::role_hex(staged as u64);
                     puts(c" of=");
                     envelope::role_hex(chunks as u64);
@@ -1132,7 +1132,7 @@ impl Owner {
                 if let Some(Err(code)) = self.graph_residency.as_ref() {
                     self.graph_residency_done = true;
                     self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_RESIDENCY_ERROR code=");
+                    puts(c"ROLE_GRAPH_RESIDENCY_ERROR code=");
                     envelope::role_hex(*code as u64);
                     puts(c"; owners_retained\n");
                 }
@@ -1160,12 +1160,12 @@ impl Owner {
                     }
                     if let Err(code) = placed {
                         self.boot.fail(envelope::role_now_ns());
-                        puts(c"ROLE_FLASH_RESIDENCY_ERROR code=");
+                        puts(c"ROLE_GRAPH_RESIDENCY_ERROR code=");
                         envelope::role_hex(code as u64);
                         puts(c" cache_staging; owners_retained\n");
                         return;
                     }
-                    puts(c"ROLE_FLASH_RESIDENCY mapped parts=");
+                    puts(c"ROLE_GRAPH_RESIDENCY mapped parts=");
                     envelope::role_hex(residency.count() as u64);
                     // Every tier's Objects share one record table.
                     puts(c" objects=");
@@ -1178,7 +1178,7 @@ impl Owner {
                 Err(code) => {
                     self.graph_residency_done = true;
                     self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_RESIDENCY_ERROR code=");
+                    puts(c"ROLE_GRAPH_RESIDENCY_ERROR code=");
                     envelope::role_hex(code as u64);
                     puts(c" mmu=");
                     envelope::role_hex(residency.mmu_error().map_or(0, |e| e as u64 + 1));
@@ -1352,7 +1352,7 @@ impl Owner {
                 if let Err(code) = self.graph_code_start() {
                     self.native_code_done = true;
                     self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_FLASH_CODE_ERROR start_code=");
+                    puts(c"ROLE_GRAPH_CODE_ERROR start_code=");
                     envelope::role_hex(code as u64);
                     puts(c" site=");
                     envelope::role_hex(self.graph_code_site as u64);
@@ -1370,7 +1370,7 @@ impl Owner {
                     // The graph form's answer to `graph_code_pending`: its
                     // bindings and programs came from the Image's kernel list,
                     // through the same Code the native form uses.
-                    puts(c"ROLE_FLASH_CODE graph_bound bindings=");
+                    puts(c"ROLE_GRAPH_CODE graph_bound bindings=");
                     envelope::role_hex(self.graph_code_bindings as u64);
                     puts(c"; graph_acceptance_pending\n");
                 }
@@ -1595,7 +1595,7 @@ impl Owner {
                             envelope::role_hex(a.layout().push_words as u64);
                             puts(c"; context_and_model_execution_pending\n");
                             if self.graph_residency_done {
-                                puts(c"ROLE_FLASH_ACCEPTANCE bound instance=");
+                                puts(c"ROLE_GRAPH_ACCEPTANCE bound instance=");
                                 envelope::role_hex(a.instance());
                                 puts(c"; graph_execution_pending\n");
                             }

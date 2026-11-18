@@ -455,7 +455,7 @@ impl<'a> FlashSlot<'a> {
         let rings = self.cpu.as_mut().ok_or(Error::State)?;
         let (index, free) = rings.rings.iter_mut().enumerate().skip(1).find(|(_, r)| r.is_none()).ok_or(Error::Capacity)?;
         *free = Some(ring);
-        note(b"ROLE_FLASH_HELPER ring=", &[(b"", index as u64), (b" round=", u64::from(self.walk_round))]);
+        note(b"ROLE_GRAPH_HELPER ring=", &[(b"", index as u64), (b" round=", u64::from(self.walk_round))]);
         Ok(())
     }
     /// The cache's chunks the activation placed in VRAM; each is copied up
@@ -479,7 +479,7 @@ impl<'a> FlashSlot<'a> {
                     ram_view(self.mappings, va, 4)
                         .map_or(u64::MAX, |p| u64::from(unsafe { p.cast::<u32>().read_volatile() }))
                 };
-                note(b"ROLE_FLASH_ROUND waiting serial=", &[(b"", self.serial), (b" passes=", self.passes),
+                note(b"ROLE_GRAPH_ROUND waiting serial=", &[(b"", self.serial), (b" passes=", self.passes),
                     (b" completed=", u64::from(program.progress().unwrap_or(0))),
                     (b" kernels=", program.recording().kernels as u64),
                     (b" seq=", word(roles.seq.va)), (b" flag=", word(roles.flag.va)),
@@ -487,7 +487,7 @@ impl<'a> FlashSlot<'a> {
                 // Where the walk is and what the owner has read for it.
                 if let Some(filler) = self.filler {
                     let f = filler.state();
-                    note(b"ROLE_FLASH_FILLS requested=", &[(b"", u64::from(f.requested)),
+                    note(b"ROLE_GRAPH_FILLS requested=", &[(b"", u64::from(f.requested)),
                         (b" filled=", u64::from(f.filled)), (b" layer=", u64::from(f.layer)),
                         (b" count=", u64::from(f.count)), (b" failed=", u64::from(f.failed)),
                         (b" progress=", u64::from(f.progress)), (b" refused=", u64::from(f.refused)),
@@ -1144,7 +1144,7 @@ impl<'a> FlashSlot<'a> {
         let _ = self.prepared.take();
         let first = batch[0];
         let refuse = |site: u64, code: u64| {
-            note(b"ROLE_FLASH_ROUND prepare_error site=", &[(b"", site), (b" code=", code),
+            note(b"ROLE_GRAPH_ROUND prepare_error site=", &[(b"", site), (b" code=", code),
                 (b" position=", u64::from(first.position)), (b" works=", batch.len() as u64)]);
         };
         let mut round = Round {
@@ -1443,7 +1443,7 @@ impl<'a> FlashSlot<'a> {
                 request.bank = Some(to);
             }
         }
-        note(b"ROLE_FLASH_ROUND prepared template=", &[(b"", u64::from(index)), (b" t=", now_ns()), (b" rows=", round.rows as u64),
+        note(b"ROLE_GRAPH_ROUND prepared template=", &[(b"", u64::from(index)), (b" t=", now_ns()), (b" rows=", round.rows as u64),
             (b" kernels=", recording.kernels as u64), (b" words=", recording.words as u64), (b" serial=", serial),
             (b" copies=", copied as u64), (b" head=", round.head.map_or(0, |(_, i)| u64::from(i) + 1)),
             (b" split=", u64::from(split.unwrap_or(0))), (b" works=", batch.len() as u64)]);
@@ -1923,7 +1923,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 device.clear_prepared()?;
             }
             self.storage = self.program.take().map(Compiled::into_storage);
-            note(b"ROLE_FLASH_ROUND fenced serial=", &[(b"", self.serial), (b" t=", now_ns())]);
+            note(b"ROLE_GRAPH_ROUND fenced serial=", &[(b"", self.serial), (b" t=", now_ns())]);
             // Once a round's copies have put the cache's chunks in VRAM,
             // their RAM copies join the Expert bank's RAM tier, and no later
             // activation copies them up again: the VRAM chunks stay with the
@@ -1977,7 +1977,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     }
                 }
                 let active = round.banks.iter().fold(0u64, |m, b| (m << 1) | u64::from(b.is_some()));
-                note(b"ROLE_FLASH_SLOTS serial=", &[(b"", self.serial), (b" picks=", picks), (b" active=", active)]);
+                note(b"ROLE_GRAPH_SLOTS serial=", &[(b"", self.serial), (b" picks=", picks), (b" active=", active)]);
             } else if !round.held {
                 if !round.decided {
                     if round.meet {
@@ -2011,12 +2011,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     }
                 }
                 let token = if round.emitted_count > 0 { u64::from(round.emitted[0]) } else { 0 };
-                note(b"ROLE_FLASH_ROUND token=", &[(b"", token), (b" rows=", rows), (b" serial=", self.serial),
+                note(b"ROLE_GRAPH_ROUND token=", &[(b"", token), (b" rows=", rows), (b" serial=", self.serial),
                     (b" picks=", picks), (b" picks_hi=", picks_hi), (b" nonfinite=", nonfinite),
                     (b" accepted=", round.emitted_count as u64), (b" moved=", moved)]);
                 if let Some(filler) = self.filler {
                     let f = filler.state();
-                    note(b"ROLE_FLASH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
+                    note(b"ROLE_GRAPH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
                         (b" reads=", f.reads), (b" refused=", u64::from(f.refused)),
                         (b" plan_us=", f.spent_plan / 1000), (b" fill_us=", f.spent_fill / 1000),
                         (b" compute_us=", f.spent_compute / 1000), (b" gpu_us=", f.spent_gpu / 1000),

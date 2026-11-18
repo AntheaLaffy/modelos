@@ -65,11 +65,11 @@ MODES['graph-image'] = dict(
         'ROLE_GPU_BOOTSTRAP fenced_complete',
         'ROLE_NATIVE_CATALOGUE exhausted',
         'ROLE_NATIVE_IMAGE graph_admitted',
-        'ROLE_FLASH_INSTANCE registered',
+        'ROLE_GRAPH_INSTANCE registered',
         # The body stage is the one that reads the Image's own banks, so a
         # pass must reach its own marker: without it the guest stops at the
         # instance registration and says nothing about the reads.
-        'ROLE_FLASH_BODY disk_steps_complete',
+        'ROLE_GRAPH_BODY disk_steps_complete',
         # The body finishing is not the bind: the class arenas are mapped on
         # a pass after the last load, and a mapping's fence finishes on the
         # pass after that. A job that stopped at the body line never saw
@@ -77,8 +77,8 @@ MODES['graph-image'] = dict(
         # `graph_upload_pending` and no registry line at all). Since the merge
         # into the native path the arenas are mapped in place, then the same
         # Code, Resources and Acceptance bind the Flash Instance.
-        'ROLE_FLASH_RESIDENCY mapped',
-        'ROLE_FLASH_ACCEPTANCE bound'),
+        'ROLE_GRAPH_RESIDENCY mapped',
+        'ROLE_GRAPH_ACCEPTANCE bound'),
     # After the walk, one request to the Flash Instance (the second the
     # catalogue binds): a three-token prompt and four output tokens, so the
     # decode rounds after the prompt run too.
@@ -149,9 +149,9 @@ FAILURES = {
 FAILURES['native-request'] = FAILURES['gpu-bootstrap'] + ('ROLE_NATIVE_ROUND prepare_error',)
 FAILURES['graph-image'] = FAILURES['gpu-bootstrap'] + (
     'ROLE_NATIVE_IMAGE_ERROR',
-    'ROLE_FLASH_BODY_ERROR',
-    'ROLE_FLASH_RESIDENCY_ERROR',
-    'ROLE_FLASH_CODE_ERROR')
+    'ROLE_GRAPH_BODY_ERROR',
+    'ROLE_GRAPH_RESIDENCY_ERROR',
+    'ROLE_GRAPH_CODE_ERROR')
 FAILURES['native-placement'] = FAILURES['native-request']
 FAILURES['graph-image-strata'] = FAILURES['graph-image']
 FAILURES['graph-image-decode'] = FAILURES['graph-image']
@@ -390,7 +390,7 @@ def run(job, config, result, vm):
         # The Flash Instance is whichever the catalogue bound it as: its own
         # acceptance line names it (0.6B and 8B come first when both load).
         import re
-        bound = re.search(r'ROLE_FLASH_ACCEPTANCE bound instance=([0-9a-f]+)', log)
+        bound = re.search(r'ROLE_GRAPH_ACCEPTANCE bound instance=([0-9a-f]+)', log)
         if bound:
             spec['instance'] = int(bound.group(1), 16)
         if spec.get('clients', 1) > 1:

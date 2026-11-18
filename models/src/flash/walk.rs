@@ -387,7 +387,7 @@ impl Filler {
         self.experts.set(experts);
         *self.reader.get() = Some(reader);
         self.stride.set(stride);
-        super::runtime::note(b"ROLE_FLASH_RAM_TIER slots=", &[(b"", have as u64), (b" stride=", stride),
+        super::runtime::note(b"ROLE_GRAPH_RAM_TIER slots=", &[(b"", have as u64), (b" stride=", stride),
             (b" free=", free)]);
         // The PLE table, and its first read: the original's own probe row.
         if let Ok(ple) = model.ple_object() {
@@ -442,7 +442,7 @@ impl Filler {
             self.pool_slots.set(((c + 1) * POOL_CHUNK) as u32);
             added += POOL_CHUNK as u32;
         }
-        super::runtime::note(b"ROLE_FLASH_RAM_TIER given=", &[(b"", u64::from(added)),
+        super::runtime::note(b"ROLE_GRAPH_RAM_TIER given=", &[(b"", u64::from(added)),
             (b" slots=", u64::from(self.pool_slots.get())), (b" ranges=", ranges.len() as u64)]);
         added
     }
@@ -606,7 +606,7 @@ impl Filler {
                         let matches = out[..8] == ple::PROBE_HEAD[..] && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
                         fills.probe.store(if matches { 1 } else { 2 }, Ordering::Relaxed);
                         self.probe_pending.set(false);
-                        super::runtime::note(b"ROLE_FLASH_PLE_PROBE row=", &[(b"", u64::from(ple::PROBE_ROW)),
+                        super::runtime::note(b"ROLE_GRAPH_PLE_PROBE row=", &[(b"", u64::from(ple::PROBE_ROW)),
                             (b" match=", u64::from(matches)), (b" first_bits=", u64::from(out[0].to_bits())),
                             (b" last_bits=", u64::from(out[ple::HEAD_DIM - 1].to_bits()))]);
                     }
