@@ -94,7 +94,10 @@ const MAX_SLOTS: usize = 4;
 
 /// Storage for one request's prompt. This is an array's length, not a
 /// policy: the admitted limit is the Image's own context, read at `load`.
-pub const MAX_PROMPT: usize = 4096;
+/// Both Images shipped so far declare context 8192, so the array must hold
+/// that much; a slot in a fixed frame has no allocator to grow into, and
+/// `load` refuses an Image whose context the array cannot hold.
+pub const MAX_PROMPT: usize = 8192;
 
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub struct FlashSlot<'a> {
@@ -357,7 +360,8 @@ pub(super) fn note(label: &[u8], values: &[(&[u8], u64)]) {
 }
 
 /// Storage for one Instance's request slots. The admitted count is the Live
-/// port's own `plan.cap`; this is the array's length.
+/// port's own `slots.count`; this is the array's length, and `load` refuses
+/// a Live port whose slot count it cannot hold.
 pub const MAX_REQUESTS: usize = 8;
 
 impl<'a> FlashSlot<'a> {
@@ -1467,10 +1471,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // less the one the next token needs, and the rows its Plan holds.
         // They are read once, here, so `reserve` needs no model.
         let live = self.model().live();
-        let context = usize::try_from(self.model().image().description().context).unwrap_or(usize::MAX);
-        self.longest_prompt = context.saturating_sub(1).min(MAX_PROMPT);
-        // A Request a state slot: a slot window runs one row of each.
-        self.request_capacity = (live.slots.count as usize).clamp(1, MAX_SLOTS);
+        let context = usize::try_from(self.model().image().description().context)
+            .map_err(|_| Error::Invalid)?;
+        // The array is this slot's storage, so an Image whose context it
+        // cannot hold is refused here rather than silently shortened: a
+        // prompt the Image admits must be one this runtime can store.
+        let longest = context.saturating_sub(1);
+        if longest > MAX_PROMPT || usize::try_from(live.slots.count).map_or(true, |n| n > MAX_REQUESTS) {
+            return Err(Error::Capacity);
+        }
+        self.longest_prompt = longest;
+        // A Request a state slot: a slot window runs one row of each. The
+        // window's own ceiling is the rows it was sized for.
+        self.request_capacity = (live.slots.count as usize).min(MAX_SLOTS);
         Ok(())
     }
     fn retain_binding(&mut self, activation_id: u64) {
@@ -1532,19 +1545,23 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(())
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        // The limits were read from the Image at `load`: its context is the
+        // The limit was read from the Image at `load`: its context is the
         // positions it declares, one of which the next token needs, which is
         // the same rule `Envelope::declared` applies to a native Image.
-        // The array is the ceiling however the field was set: a limit larger
-        // than the storage would let the copy below run past its end.
+        // `MAX_PROMPT` is not a second policy beside it but the length of the
+        // array the copy below writes into, which a device-less slot's field
+        // may name past.
         if prompt.is_empty()
-            || prompt.len() > self.longest_prompt.min(MAX_PROMPT)
+            || prompt.len() > MAX_PROMPT
+            || prompt.len() > self.longest_prompt
             || budget == 0
         {
             return Err(Error::Invalid);
         }
         // The Plan declares the rows one round holds, which is the request
         // count its workspace was sized for.
+        // `MAX_REQUESTS` is the table's length, as `MAX_PROMPT` is the
+        // array's: a field naming more than it holds is still bounded by it.
         if self.requests.iter().flatten().count() >= self.request_capacity.min(MAX_REQUESTS) {
             return Err(Error::Capacity);
         }

@@ -306,6 +306,44 @@ fn physical_parts() -> Option<std::vec::Vec<u8>> {
 }
 
 #[test]
+fn the_admitted_prompt_is_the_images_own_context() {
+    use modelos_core::model::Runtime as _;
+    // The Image declares the positions it can hold, which is the whole of
+    // what a prompt may fill. A storage-length clamp would shorten it
+    // silently, admitting a prompt the Image allows only up to the array's
+    // old 4096 and refusing the rest.
+    let Some(input) = physical_parts() else {
+        std::eprintln!("no Flash model disk; the context case did not run");
+        return;
+    };
+    let model = Model::parse(&input).expect("the build's own Flash Image is admitted");
+    let facts = model.facts();
+    let bounds = modelos_core::engine::objects::Envelope::declared(
+        &modelos_core::image::Envelope {
+            key: facts.key, bytes: facts.bytes, layers: facts.layers,
+            hidden: facts.hidden, kv_heads: facts.kv_heads, vocab: facts.vocab,
+            family: facts.family, programs: facts.programs, sequence: facts.sequence,
+            output: facts.output, batch: facts.batch, rows: facts.rows,
+        },
+        0,
+    )
+    .expect("the declared envelope");
+    let image = Image::graph(&facts, bounds.weights_device).expect("a graph Image identity");
+    let declared = usize::try_from(model.image().description().context).expect("a declared context");
+    let mut slot = FlashSlot::device_less(6, &model);
+    slot.load(&image).expect("the build's own Image loads");
+    assert_eq!(slot.longest_prompt, declared - 1, "every declared position but the next token's");
+    assert_eq!(slot.request_capacity, model.live().slots.count as usize, "the Live port's own slots");
+    // The last row the Image admits is a prompt this slot stores and hands back.
+    let longest = std::vec![7u32; slot.longest_prompt];
+    slot.reserve(work(1, 1), &longest, 4).expect("the Image's own longest prompt is admitted");
+    assert_eq!(slot.prompt(work(1, 1)).expect("the retained copy").len(), longest.len());
+    slot.release(work(1, 1)).unwrap();
+    assert!(slot.reserve(work(2, 2), &std::vec![7u32; slot.longest_prompt + 1], 4).is_err(),
+        "one position past the Image's context is refused");
+}
+
+#[test]
 fn the_slots_image_is_the_one_the_model_parsed() {
     use modelos_core::model::Runtime as _;
     let Some(input) = physical_parts() else {
