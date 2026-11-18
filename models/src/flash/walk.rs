@@ -103,11 +103,6 @@ pub struct Fills {
     /// nonzero once a walk failed: the helpers' signals to stop.
     walked: AtomicU64,
     abort: AtomicU32,
-    /// DIAGNOSTIC: round walks running now, walks that started while
-    /// another ran, and helper computes during which the walk moved on.
-    running: AtomicU32,
-    overlap: AtomicU32,
-    late: AtomicU32,
     /// Nanoseconds the walk spent this round planning (to flagA and flagB),
     /// waiting for its fills, and computing its CPU share.
     spent_plan: AtomicU64,
@@ -215,20 +210,7 @@ pub struct Filler {
     pub(super) tables: UnsafeCell<Option<RamBuffer>>,
 }
 
-/// DIAGNOSTIC: one running round walk, counted down when it returns.
-struct Running<'f>(&'f AtomicU32);
-impl Drop for Running<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
 impl Filler {
-    /// DIAGNOSTIC: walks that overlapped (low half) and late helper
-    /// computes (high half), since boot.
-    pub fn concurrency(&self) -> u64 {
-        u64::from(self.fills.overlap.load(Ordering::Relaxed)) | u64::from(self.fills.late.load(Ordering::Relaxed)) << 32
-    }
     pub const fn new() -> Self {
         Self {
             fills: Fills {
@@ -245,9 +227,6 @@ impl Filler {
                 board_error: AtomicU32::new(0),
                 walked: AtomicU64::new(0),
                 abort: AtomicU32::new(0),
-                running: AtomicU32::new(0),
-                overlap: AtomicU32::new(0),
-                late: AtomicU32::new(0),
                 spent_plan: AtomicU64::new(0),
                 spent_fill: AtomicU64::new(0),
                 spent_compute: AtomicU64::new(0),
@@ -881,12 +860,8 @@ impl Walk {
             let expert = fills.entries[entry as usize].load(Ordering::Relaxed) as i32;
             let slot = fills.slots[entry as usize].load(Ordering::Relaxed) as usize;
             self.mark(step, 4, entry as usize);
-            let before = fills.walked.load(Ordering::Acquire);
             if self.compute(step, slot, expert, tokens, pairs).is_err() {
                 fills.board_error.store(1, Ordering::Release);
-            }
-            if fills.walked.load(Ordering::Acquire) != before {
-                fills.late.fetch_add(1, Ordering::Relaxed);
             }
             fills.board_done.fetch_add(1, Ordering::AcqRel);
         }
@@ -1019,10 +994,6 @@ impl Walk {
         let round = args & !0xffff;
         let (seq, flag) = unsafe { (&*self.seq, &*self.flag) };
         let fills = unsafe { &*self.fills };
-        if fills.running.fetch_add(1, Ordering::AcqRel) != 0 {
-            fills.overlap.fetch_add(1, Ordering::Relaxed);
-        }
-        let _running = Running(&fills.running);
         let mut raised = super::runtime::now_ns();
         for k in 0..steps {
             while seq.load(Ordering::Acquire) < k + 1 {
