@@ -20,6 +20,12 @@ pub use worker::enable_role_fpu;
 pub mod owner;
 
 pub use owner::ModelGpu;
+/// The serving owner's pass and the registered Instances it advances, as the
+/// one interface a server uses: the modules above stay open for the engine's
+/// own code, and a caller outside the engine names these, not their paths.
+pub use owner::{first_instance, instance_by_id, instance_next, ack_for, manage, Management};
+pub use owner_loop::{pass_once, admit, Live as OwnerLive, EVENTS as OWNER_EVENTS};
+pub use objects::{Engine as EnginePort, Event as EngineEvent, Handle, Instance as PortInstance};
 
 /// Image lifecycle ownership and exact resource-binding publication.
 #[cfg(feature = "kernel")]

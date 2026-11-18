@@ -7,7 +7,7 @@
 //! the caller supplies. It keeps no storage of its own, so the owner's one
 //! set of connections and buffers is the only one there is.
 
-use crate::engine::objects::{Engine, Event, Handle, Instance};
+use crate::engine::{EngineEvent as Event, EnginePort as Engine, Handle, PortInstance as Instance};
 use crate::server::stage::{Connection, Phase};
 use crate::server::body::{self, Request};
 use crate::server::event;
@@ -364,19 +364,19 @@ pub fn control_reply(
         if !c.used||c.phase!=Phase::Body||c.body!=0{continue;}
         let stats=c.route==http::Route::Stats;
         let management=match c.route{
-            http::Route::Park(id)=>Some((id,crate::engine::owner::Management::Park)),
-            http::Route::Activate(id)=>Some((id,crate::engine::owner::Management::Activate)),
-            http::Route::Instance(id)=>Some((id,crate::engine::owner::Management::State)),
-            http::Route::PrefixFlush(id)=>Some((id,crate::engine::owner::Management::FlushPrefix)),
+            http::Route::Park(id)=>Some((id,crate::engine::Management::Park)),
+            http::Route::Activate(id)=>Some((id,crate::engine::Management::Activate)),
+            http::Route::Instance(id)=>Some((id,crate::engine::Management::State)),
+            http::Route::PrefixFlush(id)=>Some((id,crate::engine::Management::FlushPrefix)),
             _=>None,
         };
         if !stats&&management.is_none(){continue;}
         if c.control_reply.is_none(){if let Some((id,action))=management{
-            c.control_reply=Some(match crate::engine::owner::manage(id,action){
+            c.control_reply=Some(match crate::engine::manage(id,action){
                 Ok(info)=>super::stage::ControlReply{accepted:true,instance:info.id,state:info.state,live:info.live,error:0},
                 Err(error)=>{
                     // Inspect only: never repeat the failed state-changing action.
-                    let info=crate::engine::owner::manage(id,crate::engine::owner::Management::State).ok();
+                    let info=crate::engine::manage(id,crate::engine::Management::State).ok();
                     super::stage::ControlReply{accepted:false,instance:id,
                         state:info.as_ref().map_or(0,|v|v.state),live:info.as_ref().map_or(0,|v|v.live),error:error as u32}
                 },

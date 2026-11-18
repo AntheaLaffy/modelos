@@ -10,7 +10,7 @@
 //! Request that hit it: the ones already admitted still run rather than being
 //! rolled back.
 
-use crate::engine::objects::{Handle, Instance};
+use crate::engine::{Handle, PortInstance as Instance};
 use crate::server::body::Request;
 use crate::{Error, Result};
 
@@ -27,7 +27,7 @@ pub fn admit<E>(
     handles: &mut [Handle],
 ) -> Result<(usize, Option<(usize, Error)>)>
 where
-    E: crate::engine::objects::Engine,
+    E: crate::engine::EnginePort,
 {
     if handles.len() < requests.len() {
         return Err(Error::Capacity);
@@ -35,7 +35,7 @@ where
     let queue = instance.queue();
     let mut admitted = 0;
     for (index, request) in requests.iter().enumerate() {
-        match crate::engine::owner_loop::admit(
+        match crate::engine::admit(
             instance,
             session,
             request.id,

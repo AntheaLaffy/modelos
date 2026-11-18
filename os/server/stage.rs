@@ -34,7 +34,7 @@ pub fn drain(
             // Cancellation's owner acknowledgement already releases it;
             // successful publication only moved Completing to Done.
             if event.cancelled { Ok(()) } else {
-                crate::engine::owner::ack_for(instance,event.session,event.handle,now)
+                crate::engine::ack_for(instance,event.session,event.handle,now)
             }
         })
             .map(|written| written > 0)
@@ -242,7 +242,7 @@ pub fn frames(budget: u32) -> u32 {
 /// the engine each keep their own: the server's are the wire's, and
 /// `owner_loop::Live` holds what a pass advances.
 pub struct Live {
-    pub engine: crate::engine::owner_loop::Live,
+    pub engine: crate::engine::OwnerLive,
     /// The connections this stage serves, and the buffers one read admits
     /// from. Growth retains existing sessions and partial input.
     connections: Vec<Connection>,
@@ -263,7 +263,7 @@ impl Live {
     /// the existing allocator backed by original ObjectMemory/pinned regions.
     pub fn new() -> Self {
         Self {
-            engine: crate::engine::owner_loop::Live::new(),
+            engine: crate::engine::OwnerLive::new(),
             connections: vec![Connection::EMPTY; MIN_CONNECTIONS],
             input: vec![0; INPUT_BYTES*MIN_CONNECTIONS],
             requests: [crate::server::body::Request {
@@ -339,7 +339,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
         &mut live.session,
         now,
     );
-    let pass = crate::engine::owner_loop::pass_once(&mut live.engine, now);
+    let pass = crate::engine::pass_once(&mut live.engine, now);
     // A pass that failed published what it reached before failing, and the
     // drain still runs: a token already pledged leaves rather than waits for
     // the next pass to notice it.
@@ -379,16 +379,16 @@ impl Capacity {
             events=events.checked_add(publications).ok_or(crate::Error::Capacity)?;
         }
         let connections=requests.checked_mul(2).and_then(|n|n.checked_add(1)).ok_or(crate::Error::Capacity)?;
-        Ok(Self{connections:connections.max(MIN_CONNECTIONS),events:events.max(crate::engine::owner_loop::EVENTS)})
+        Ok(Self{connections:connections.max(MIN_CONNECTIONS),events:events.max(crate::engine::OWNER_EVENTS)})
     }
 }
 /// Registry-owned Image facts; called only by the serialized serving owner.
 #[cfg(all(feature="kernel",not(test)))]
 unsafe fn required_capacity()->crate::Result<Capacity> {
     let(mut requests,mut events,mut after)=(0usize,0usize,0u64);
-    while let Some(info)=crate::engine::owner::registry::next(after)? {
+    while let Some(info)=crate::engine::instance_next(after)? {
         after=info.id;
-        if let Ok(instance)=crate::engine::owner::registry::get(info.id) {
+        if let Ok(instance)=crate::engine::instance_by_id(info.id) {
             requests=requests.checked_add(instance.image().bounds().max_batch).ok_or(crate::Error::Capacity)?;
             events=events.checked_add(instance.event_capacity()).ok_or(crate::Error::Capacity)?;
         }
@@ -497,7 +497,7 @@ pub fn admit_ready(
             // Instance, which is the Image the boot built.
             crate::server::http::Route::Generate(ordinal) => {
                 if ordinal==0 {
-                    match unsafe { crate::engine::owner::first_instance() } {
+                    match unsafe { crate::engine::first_instance() } {
                         Some(id) => id,
                         None => break,
                     }
@@ -508,7 +508,7 @@ pub fn admit_ready(
         };
         // Safety: the registry is the same `'static` set `pass` borrows, and
         // this borrow ends before `pass` runs.
-        let Ok(instance) = (unsafe { crate::engine::owner::instance_by_id(id) }) else {
+        let Ok(instance) = (unsafe { crate::engine::instance_by_id(id) }) else {
             continue;
         };
         // A parked model is activated by this existing request's demand. Keep
