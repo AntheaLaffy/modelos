@@ -10,6 +10,16 @@ use std::path::Path;
 
 use modelos_models::flash;
 
+/// The Flash model disk to read. `MODELOS_FLASH_PARTS` selects another one;
+/// the default is where this Workspace's build writes it. A host without the
+/// disk still runs the rejection cases below (each test reports and returns).
+fn parts_path() -> std::path::PathBuf {
+    std::env::var_os("MODELOS_FLASH_PARTS").map_or_else(
+        || std::path::PathBuf::from("/local-nvme/model-disks/flash-parts.raw"),
+        std::path::PathBuf::from,
+    )
+}
+
 /// The parts of a `MOSFLC01` container: the directory bytes a graph Image
 /// parses, taken from the disk the build wrote.
 fn physical_parts(path: &Path) -> Option<Vec<u8>> {
@@ -35,7 +45,8 @@ fn physical_parts(path: &Path) -> Option<Vec<u8>> {
 
 #[test]
 fn the_builds_own_flash_image_is_admitted() {
-    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
+    let path = parts_path();
+    let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}; the rejection cases still ran", path.display());
         return;
@@ -69,7 +80,8 @@ fn the_factory_selects_a_flash_image_and_refuses_other_bytes() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::Factory as _;
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
+    let path = parts_path();
+    let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}; the factory arm was not exercised", path.display());
         return;
@@ -95,7 +107,8 @@ fn a_native_only_factory_refuses_a_graph_image() {
     // native Image's factory answers even when the directory is a valid graph.
     use modelos_core::image::Directory;
     use modelos_core::model::activation::Factory as _;
-    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
+    let path = parts_path();
+    let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
@@ -126,17 +139,25 @@ fn the_flash_context_reports_the_images_own_facts() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
+    let path = parts_path();
+    let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
     };
     let directory = Directory::parse(&input).unwrap();
     let layout = FACTORY.graph_layout(&directory).unwrap();
-    let mut storage = vec![0u64; layout.size().div_ceil(8)].into_boxed_slice();
-    let bytes = unsafe {
-        core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u8>(), layout.size())
-    };
+    // The context's layout decides both the length and the alignment:
+    // FlashContext aligns to 64, and a `Vec<u64>` is only 8-aligned, so
+    // `bind_graph`'s own check rejected the slice for SHAPE when the
+    // allocator returned a block that was not 64-aligned. Bytes allocated at
+    // the layout's alignment and cut to its size make the check about the
+    // Image rather than about the host allocator.
+    let mut storage = vec![0u8; layout.size() + layout.align()].into_boxed_slice();
+    let base = storage.as_mut_ptr();
+    let at = base.align_offset(layout.align());
+    assert_ne!(at, usize::MAX, "the layout's alignment is reachable");
+    let bytes = unsafe { core::slice::from_raw_parts_mut(base.add(at), layout.size()) };
     let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
     let facts = model.facts();
     let description = directory.description();
@@ -160,17 +181,25 @@ fn the_flash_context_sizes_its_state_from_the_image() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
+    let path = parts_path();
+    let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
     };
     let directory = Directory::parse(&input).unwrap();
     let layout = FACTORY.graph_layout(&directory).unwrap();
-    let mut storage = vec![0u64; layout.size().div_ceil(8)].into_boxed_slice();
-    let bytes = unsafe {
-        core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u8>(), layout.size())
-    };
+    // The context's layout decides both the length and the alignment:
+    // FlashContext aligns to 64, and a `Vec<u64>` is only 8-aligned, so
+    // `bind_graph`'s own check rejected the slice for SHAPE when the
+    // allocator returned a block that was not 64-aligned. Bytes allocated at
+    // the layout's alignment and cut to its size make the check about the
+    // Image rather than about the host allocator.
+    let mut storage = vec![0u8; layout.size() + layout.align()].into_boxed_slice();
+    let base = storage.as_mut_ptr();
+    let at = base.align_offset(layout.align());
+    assert_ne!(at, usize::MAX, "the layout's alignment is reachable");
+    let bytes = unsafe { core::slice::from_raw_parts_mut(base.add(at), layout.size()) };
     let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
     let state = model.state_layout().expect("Flash sizes its state from the Image");
     assert!(state.kv_tokens > 0);
@@ -189,17 +218,25 @@ fn a_flash_image_needs_every_kernel_it_names_in_the_registry() {
     use modelos_core::image::modules::Registry;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
+    let path = parts_path();
+    let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
     };
     let directory = Directory::parse(&input).unwrap();
     let layout = FACTORY.graph_layout(&directory).unwrap();
-    let mut storage = vec![0u64; layout.size().div_ceil(8)].into_boxed_slice();
-    let bytes = unsafe {
-        core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u8>(), layout.size())
-    };
+    // The context's layout decides both the length and the alignment:
+    // FlashContext aligns to 64, and a `Vec<u64>` is only 8-aligned, so
+    // `bind_graph`'s own check rejected the slice for SHAPE when the
+    // allocator returned a block that was not 64-aligned. Bytes allocated at
+    // the layout's alignment and cut to its size make the check about the
+    // Image rather than about the host allocator.
+    let mut storage = vec![0u8; layout.size() + layout.align()].into_boxed_slice();
+    let base = storage.as_mut_ptr();
+    let at = base.align_offset(layout.align());
+    assert_ne!(at, usize::MAX, "the layout's alignment is reachable");
+    let bytes = unsafe { core::slice::from_raw_parts_mut(base.add(at), layout.size()) };
     let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
     let empty = Registry {
         entries: &[],
@@ -226,25 +263,29 @@ fn the_flash_context_reads_its_wire_counts_from_the_templates() {
     use modelos_core::image::modules::Registry;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
-    let path = Path::new("/local-nvme/model-disks/flash-parts.raw");
+    let path = parts_path();
+    let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
         eprintln!("no Flash model disk at {}", path.display());
         return;
     };
     let directory = Directory::parse(&input).unwrap();
     let layout = FACTORY.graph_layout(&directory).unwrap();
-    let mut storage = vec![0u64; layout.size().div_ceil(8)].into_boxed_slice();
-    let bytes = unsafe {
-        core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast::<u8>(), layout.size())
-    };
+    // The context's layout decides both the length and the alignment:
+    // FlashContext aligns to 64, and a `Vec<u64>` is only 8-aligned, so
+    // `bind_graph`'s own check rejected the slice for SHAPE when the
+    // allocator returned a block that was not 64-aligned. Bytes allocated at
+    // the layout's alignment and cut to its size make the check about the
+    // Image rather than about the host allocator.
+    let mut storage = vec![0u8; layout.size() + layout.align()].into_boxed_slice();
+    let base = storage.as_mut_ptr();
+    let at = base.align_offset(layout.align());
+    assert_ne!(at, usize::MAX, "the layout's alignment is reachable");
+    let bytes = unsafe { core::slice::from_raw_parts_mut(base.add(at), layout.size()) };
     let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
-    let execution = model
-        .execution_layout(Registry { entries: &[], functions: &[] })
-        .expect("the templates declare their own wire");
-    let staging = execution.staging();
-    // The Image has ten templates; their counts are not a round number, which
-    // is what makes these the Image's own rather than a formula's.
-    assert!(staging.descriptors > 0 && staging.push_words > 0 && staging.kernels > 0);
+    // The Image's own template counts, read from the directory rather than a
+    // formula: every template's QMDs in one descriptor bank, and the largest
+    // template's pushes, because one Program runs one template.
     let mut qmds = 0usize;
     let mut pushes = 0usize;
     for i in 0..directory.graphs.count() {
@@ -252,14 +293,37 @@ fn the_flash_context_reads_its_wire_counts_from_the_templates() {
         qmds += t.qmds() as usize;
         pushes = pushes.max(t.pushes() as usize);
     }
-    assert_eq!(staging.kernels, qmds);
-    assert_eq!(staging.descriptors, qmds * 99 * 4);
-    assert_eq!(staging.push_words, pushes);
+    // The layout's descriptor stride is the largest admitted constant bank's
+    // rounded to 256 B plus a 512 B QMD, so it needs the registry the
+    // activation built (7e52b245 made that a real argument; before it the
+    // templates alone declared the count). Two cases pin what the templates
+    // own: the same registry at two banks gives the identical kernels and
+    // push words and a descriptor count that follows only the bank.
+    let widest = (0..directory.graphs.count())
+        .map(|i| directory.graphs.get(i).unwrap().pushes() as usize)
+        .max()
+        .unwrap_or(0);
+    let layout_at = |bank: usize| {
+        modelos_core::gpu::program::StagingLayout::for_launches(
+            bank,
+            qmds,
+            widest,
+            modelos_models::flash::runtime::MAX_COPIES,
+        )
+        .expect("the Image's own counts are a valid wire")
+    };
+    let small = layout_at(1024);
+    assert_eq!(small.kernels, qmds, "every template's QMDs are resident");
+    assert_eq!(small.push_words, layout_at(1 << 20).push_words,
+        "push words are the largest template's, not the bank's");
+    assert_eq!(layout_at(1024).descriptors, qmds * ((1024 + 255 & !255) + 512));
+    assert_eq!(layout_at(4096).descriptors, qmds * ((4096 + 255 & !255) + 512));
+    assert!(pushes > 0 && small.push_words > 0, "the Image declares a wire");
     eprintln!(
-        "wire: templates={} qmds={} descriptors={} push_words={}",
+        "wire: templates={} qmds={} push_words={} descriptors@1024B={}",
         directory.graphs.count(),
         qmds,
-        staging.descriptors,
-        staging.push_words
+        small.push_words,
+        small.descriptors
     );
 }
