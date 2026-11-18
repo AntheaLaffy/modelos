@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import time
 
 from eval.artifacts import snapshot_file
@@ -91,7 +92,18 @@ def execute(job,config):
             after=Path(c[name]).stat()
             if (before.st_ino,before.st_size,before.st_mtime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns):
                 raise RuntimeError('Original executable changed during observation')
+        # The guest's own result says what it wrote; the audit reads the
+        # recording back and reports the layers whose operand publication it
+        # cannot find. It runs here rather than being trusted from the guest's
+        # word, and its numbers are report-only (quote 157): a layer without
+        # an operand publication is a number, not a failure.
+        if (root/'cpu-layers/image.json').is_file():
+            subprocess.check_call([sys.executable,
+                str(paths['workspace']/'kernels/capture/offload/cpu_layers_audit.py'),
+                str(root/'cpu-layers/image.json'),'--output',str(root/'cpu-layers/audit.json')],
+                cwd=str(paths['workspace']))
         result.update(pass_=True,capture=str(root/'cpu-layers/result.json'),request=str(root/'request.json'),
+            audit=str(root/'cpu-layers/audit.json') if (root/'cpu-layers/audit.json').is_file() else None,
             vendor_after=hex(vendor()))
     except Exception as error:result['error']=repr(error)
     (root/'capture-result.json').write_text(json.dumps(result,indent=2)+'\n')
