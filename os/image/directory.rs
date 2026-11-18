@@ -316,6 +316,10 @@ impl<'a> Directory<'a> {
     /// rather than a second copy of it.
     pub fn input(&self) -> &'a [u8] { self.input }
     pub fn controls(&self) -> &Tensors<'a> { &self.controls }
+    /// The prompt part's own file offset in this Image. Module bodies a
+    /// prompt names are at this offset plus their prompt-relative offset;
+    /// a constant would only hold for the Image it was measured on.
+    pub fn prompt_offset(&self) -> u64 { self.prompt.offset }
     pub fn part(&self, part: Part) -> Result<Option<&'a [u8]>> {
         let span = match part {
             Part::State => self.state, Part::Tokenizer => self.text,

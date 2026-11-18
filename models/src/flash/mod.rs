@@ -57,11 +57,11 @@ impl<'a> Model<'a> {
         let module = self.prompt.module_source(kernel.module).map_err(|_| Error::Invalid)?;
         Ok(Some(modelos_core::image::KernelBinding {
             bank: kernel.module,
-            // The runtime's `programs` container indexes modules from its own
-            // origin, one constant before the bodies.
+            // The prompt part's own file origin in this Image, plus the
+            // module's offset inside that part.
             offset: module
                 .offset
-                .checked_add(modelos_core::image::MODULE_BASE)
+                .checked_add(self.image.prompt_offset())
                 .ok_or(Error::Invalid)?,
             bytes: module.bytes,
             function_only: false,
@@ -87,7 +87,7 @@ impl<'a> Model<'a> {
             bank: module,
             offset: source
                 .offset
-                .checked_add(modelos_core::image::MODULE_BASE)
+                .checked_add(self.image.prompt_offset())
                 .ok_or(Error::Invalid)?,
             bytes: source.bytes,
             function_only: true,
