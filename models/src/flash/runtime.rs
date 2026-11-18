@@ -1923,7 +1923,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 device.clear_prepared()?;
             }
             self.storage = self.program.take().map(Compiled::into_storage);
-            note(b"ROLE_GRAPH_ROUND fenced serial=", &[(b"", self.serial), (b" t=", now_ns())]);
+            // Where the round's Experts came from: `held` is misses the RAM
+            // tier answered without a read, `reads` is the ones that reached
+            // the disk, and `slots` the RAM tier's own slot count. Printed
+            // here rather than only at 1M passes, so a run shorter than ten
+            // minutes says which tier served it.
+            let held = self.filler.map_or((0, 0, 0), |f| {
+                let s = f.state();
+                (s.held, s.reads, u64::from(s.slots))
+            });
+            note(b"ROLE_GRAPH_ROUND fenced serial=", &[(b"", self.serial), (b" t=", now_ns()),
+                (b" held=", held.0), (b" reads=", held.1), (b" tier=", held.2)]);
             // Once a round's copies have put the cache's chunks in VRAM,
             // their RAM copies join the Expert bank's RAM tier, and no later
             // activation copies them up again: the VRAM chunks stay with the
