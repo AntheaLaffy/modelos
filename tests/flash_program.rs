@@ -3485,15 +3485,16 @@ fn every_template_lists_the_same_launches_in_order() {
 /// itself is the `actual` test's prefill block, which needs that test's
 /// uploaded modules, staging and local storage.
 ///
-/// It also carries the prefill's *own* staging, which is what a round would
-/// fill instead of the Verifier's 8-row token port: the capture records
-/// `prefill:group_ids` (20,480 B = 512 rows x 10 top_k x 4) and
-/// `prefill:group_inputs`, and the prefill fills them from the tokens it is
-/// handed (`src/prefill/prefill.cpp`: `tok_host`, then `tok_up.upload`),
-/// never from `h_tok`. They are mapped in the Image's bank with the ports,
-/// but `live_roles` admits only `src/core/verify.cpp:h_*`, so the runtime
-/// cannot name them yet: that, and the round's row arrays, are what keeps a
-/// prefill to a window's rows.
+/// It also carries the prefill's *own* CPU roles: `prefill:group_ids`
+/// (20,480 B = 512 rows x 10 top_k x 4) and `prefill:group_inputs`
+/// (45,328 B), both mapped in the Image's bank alongside the ports. They are
+/// not pre-staged inputs though — `group_ids` is the routing result the
+/// prefill's own CPU writes each layer, and the tokens come to it as an
+/// argument, filled into a pinned `tok_host` and uploaded to a
+/// `cudaMalloc`'d `tok_dev` (`src/prefill/prefill.cpp`), never read from the
+/// Verifier's `h_tok`. So a prefill round stages the tokens and positions a
+/// window stages, but keeps its own row count: what bounds it is the round's
+/// `MAX_WINDOW` arrays and `stage_inputs`' port check, not a missing role.
 #[test]
 fn a_prefill_template_compiles_through_the_same_recorder() {
     // The compile branch needs the Image itself, so this test reads the same
