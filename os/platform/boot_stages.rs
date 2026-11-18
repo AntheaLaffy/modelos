@@ -68,8 +68,8 @@ const STAGES: [unsafe fn(&mut Owner); 15] = [
     Owner::gpu_restore,
     Owner::native_image,
     Owner::native_body,
-    Owner::flash_body,
-    Owner::flash_residency,
+    Owner::graph_body,
+    Owner::graph_residency,
     Owner::native_upload_start,
     Owner::native_upload,
     Owner::native_code_start,
@@ -147,24 +147,24 @@ pub struct Owner {
     body_done: bool,
     /// Whether that body was a graph Image's, which the residency and
     /// programs stages below belong to.
-    flash_body: bool,
-    flash_body_done: bool,
+    graph_body: bool,
+    graph_body_done: bool,
     /// The last step graph_code_start reached, beside its refusal.
-    flash_code_site: u8,
+    graph_code_site: u8,
     /// The graph body's tensor and control arenas, mapped for the GPU in
     /// place; they stand where a native Image's uploaded parts stand.
-    flash_residency: Option<core::result::Result<
+    graph_residency: Option<core::result::Result<
         crate::image::activation::residency::Residency,
         crate::Error,
     >>,
-    flash_residency_done: bool,
+    graph_residency_done: bool,
     /// The VRAM that holds a graph Image's VRAM-tier banks (`vram_groups`).
-    flash_vram: [Option<crate::memory::ObjectId>; 16],
+    graph_vram: [Option<crate::memory::ObjectId>; 16],
     /// The cache's chunks the activation placed in VRAM, in slot order.
-    flash_cache_vram: [Option<crate::memory::ObjectId>; 64],
+    graph_cache_vram: [Option<crate::memory::ObjectId>; 64],
     /// The program list the graph model binds, in charged RAM that
     /// outlives the Code reading it.
-    flash_programs: Option<crate::platform::objects::RamBuffer>,
+    graph_programs: Option<crate::platform::objects::RamBuffer>,
     native_upload: Option<core::result::Result<
         crate::image::activation::upload::Upload<'static>,
         (crate::engine::objects::Error, Option<crate::image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
@@ -216,14 +216,14 @@ impl Owner {
             native_tokenizer: None,
             body: None,
             body_done: false,
-            flash_body: false,
-            flash_body_done: false,
-            flash_code_site: 0,
-            flash_residency: None,
-            flash_residency_done: false,
-            flash_vram: [None; 16],
-            flash_cache_vram: [None; 64],
-            flash_programs: None,
+            graph_body: false,
+            graph_body_done: false,
+            graph_code_site: 0,
+            graph_residency: None,
+            graph_residency_done: false,
+            graph_vram: [None; 16],
+            graph_cache_vram: [None; 64],
+            graph_programs: None,
             native_upload: None,
             native_upload_started: false,
             native_upload_done: false,
@@ -272,8 +272,8 @@ impl Owner {
             self.restore_done,
             self.native_image_done,
             self.body_done,
-            self.flash_body_done,
-            self.flash_residency_done,
+            self.graph_body_done,
+            self.graph_residency_done,
             self.native_upload_started,
             self.native_upload_done,
             self.native_code_started,
@@ -564,9 +564,9 @@ impl Owner {
         // A graph Image's loaded parts are its body and in-place residency;
         // a native Image's are its body and upload. Code, Resources and
         // Acceptance are the same owners either way.
-        let graph=self.flash_residency_done;
+        let graph=self.graph_residency_done;
         let loaded=if graph {
-            matches!(self.body,Some(Ok(_))) && matches!(self.flash_residency,Some(Ok(_))) && self.flash_programs.is_some()
+            matches!(self.body,Some(Ok(_))) && matches!(self.graph_residency,Some(Ok(_))) && self.graph_programs.is_some()
         } else {
             matches!(self.body,Some(Ok(_))) && matches!(self.native_upload,Some(Ok(_)))
         };
@@ -587,8 +587,8 @@ impl Owner {
                     body@crate::image::activation::body::Body::Graph(_)=>body,
                     crate::image::activation::body::Body::Native(_)=>return Err(crate::Error::State),
                 },
-                self.flash_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-                self.flash_programs.take().ok_or(crate::Error::State)?,
+                self.graph_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
+                self.graph_programs.take().ok_or(crate::Error::State)?,
                 code,resources,acceptance)
         } else {
             crate::engine::Completed::new(image,
@@ -610,7 +610,7 @@ impl Owner {
             self.native_code_started=false;self.native_code_done=false;
             self.native_resources_started=false;self.native_resources_done=false;
             self.native_acceptance_started=false;self.native_acceptance_done=false;
-            self.flash_body_done=false;self.flash_residency_done=false;
+            self.graph_body_done=false;self.graph_residency_done=false;
         }
         Ok(())
     }
@@ -669,7 +669,7 @@ impl Owner {
                                         Ok(body) => Ok(crate::image::activation::body::Body::Graph(body)),
                                         Err((e, body)) => Err((e, crate::image::activation::body::Body::Graph(body))),
                                     });
-                                    self.flash_body = true;
+                                    self.graph_body = true;
                                 }
                                 Err(code) => {
                                     self.boot.fail(envelope::role_now_ns());
@@ -715,7 +715,7 @@ impl Owner {
                                     Ok(body) => Ok(crate::image::activation::body::Body::Native(body)),
                                     Err((e, body)) => Err((e, crate::image::activation::body::Body::Native(body))),
                                 });
-                                self.flash_body = false;
+                                self.graph_body = false;
                             }
                             Err(code) => {
                                 self.body_done = true;
@@ -768,14 +768,14 @@ impl Owner {
     }
 
     /// A graph Image's own banks, through the same reader and Step.
-    unsafe fn flash_body(&mut self) {
-        if self.flash_body_done {
+    unsafe fn graph_body(&mut self) {
+        if self.graph_body_done {
             return;
         }
         match self.body.as_mut() {
             Some(Ok(crate::image::activation::body::Body::Graph(body))) => match body.poll(envelope::role_now_ns()) {
                 Ok(true) => {
-                    self.flash_body_done = true;
+                    self.graph_body_done = true;
                     puts(c"ROLE_FLASH_BODY disk_steps_complete loads=");
                     envelope::role_hex(body.load_count() as u64);
                     puts(c" bytes=");
@@ -836,7 +836,7 @@ impl Owner {
                 }
                 Ok(false) => {}
                 Err(code) => {
-                    self.flash_body_done = true;
+                    self.graph_body_done = true;
                     self.boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_FLASH_BODY_ERROR code=");
                     envelope::role_hex(code as u64);
@@ -853,7 +853,7 @@ impl Owner {
             },
             Some(Ok(crate::image::activation::body::Body::Native(_))) => {}
             Some(Err((code, crate::image::activation::body::Body::Graph(body)))) => {
-                self.flash_body_done = true;
+                self.graph_body_done = true;
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_FLASH_BODY_ERROR prepare_code=");
                 envelope::role_hex(*code as u64);
@@ -868,7 +868,7 @@ impl Owner {
                 puts(c"; owners_retained\n");
             }
             Some(Err((code, _))) => {
-                self.flash_body_done = true;
+                self.graph_body_done = true;
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_FLASH_BODY_ERROR prepare_code=");
                 envelope::role_hex(*code as u64);
@@ -937,8 +937,8 @@ impl Owner {
     /// Map the graph body's tensor and control arenas for the GPU, once its
     /// disk Steps drained. The program arena is not mapped: the one module
     /// loader uploads the modules straight from the Image's bytes.
-    unsafe fn flash_residency(&mut self) {
-        if self.flash_residency_done || !self.flash_body_done {
+    unsafe fn graph_residency(&mut self) {
+        if self.graph_residency_done || !self.graph_body_done {
             return;
         }
         let (Some(Ok(crate::image::activation::body::Body::Graph(body))), Some(Ok(space))) =
@@ -949,7 +949,7 @@ impl Owner {
         if body.failed().is_some() {
             return;
         }
-        match self.flash_residency.as_mut() {
+        match self.graph_residency.as_mut() {
             None => {
                 // Every tensor and control bank, at each alias VA the Image
                 // declares for it; part `i` is the `i`-th alias in class
@@ -998,7 +998,7 @@ impl Owner {
                         }
                         match space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
                             Ok(id) => {
-                                self.flash_vram[g] = Some(id);
+                                self.graph_vram[g] = Some(id);
                                 placed += 1;
                                 bytes_placed += bytes;
                             }
@@ -1054,10 +1054,10 @@ impl Owner {
                     envelope::role_hex(staged_bytes);
                     puts(c"\n");
                 }
-                self.flash_cache_vram = cache_vram;
+                self.graph_cache_vram = cache_vram;
                 let count = count + staged;
-                let vram = self.flash_vram;
-                self.flash_residency = Some(groups.and_then(|_| crate::image::activation::residency::Residency::new(count, |index| {
+                let vram = self.graph_vram;
+                self.graph_residency = Some(groups.and_then(|_| crate::image::activation::residency::Residency::new(count, |index| {
                     if index + STAGING >= count {
                         let class = index + STAGING - count;
                         let (object, _) = arenas[class]?;
@@ -1126,8 +1126,8 @@ impl Owner {
                     }
                     Err(crate::Error::Invalid)
                 })));
-                if let Some(Err(code)) = self.flash_residency.as_ref() {
-                    self.flash_residency_done = true;
+                if let Some(Err(code)) = self.graph_residency.as_ref() {
+                    self.graph_residency_done = true;
                     self.boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_FLASH_RESIDENCY_ERROR code=");
                     envelope::role_hex(*code as u64);
@@ -1136,10 +1136,10 @@ impl Owner {
             }
             Some(Ok(residency)) => match residency.poll(space) {
                 Ok(true) => {
-                    self.flash_residency_done = true;
+                    self.graph_residency_done = true;
                     // Each VRAM chunk and its staging, to the model that
                     // copies it up.
-                    let staged = self.flash_cache_vram.iter().take_while(|c| c.is_some()).count();
+                    let staged = self.graph_cache_vram.iter().take_while(|c| c.is_some()).count();
                     let mut placed = Ok(());
                     if let (Some(declared), Some(first)) =
                         (body.model().cache(), residency.count().checked_sub(STAGING + staged))
@@ -1173,7 +1173,7 @@ impl Owner {
                 }
                 Ok(false) => {}
                 Err(code) => {
-                    self.flash_residency_done = true;
+                    self.graph_residency_done = true;
                     self.boot.fail(envelope::role_now_ns());
                     puts(c"ROLE_FLASH_RESIDENCY_ERROR code=");
                     envelope::role_hex(code as u64);
@@ -1191,7 +1191,7 @@ impl Owner {
     /// same pool. Resources and Acceptance follow it unchanged.
     unsafe fn graph_code_start(&mut self) -> crate::Result<()> {
         let (Some(Ok(crate::image::activation::body::Body::Graph(body))), Some(Ok(residency))) =
-            (self.body.as_ref(), self.flash_residency.as_ref())
+            (self.body.as_ref(), self.graph_residency.as_ref())
         else {
             return Err(crate::Error::State);
         };
@@ -1200,14 +1200,14 @@ impl Owner {
         let capacity = 512usize;
         let bindings_bytes = capacity * core::mem::size_of::<crate::image::KernelBinding<'static>>();
         let programs_bytes = capacity * core::mem::size_of::<crate::image::Program<'static>>();
-        self.flash_code_site = 1;
+        self.graph_code_site = 1;
         let storage = crate::platform::objects::RamBuffer::allocate(
             4,
             (bindings_bytes + programs_bytes) as u64,
             16,
         )
         .map_err(|_| crate::Error::Capacity)?;
-        self.flash_code_site = 2;
+        self.graph_code_site = 2;
         let base = storage.pointer();
         let bindings = core::slice::from_raw_parts_mut(
             base.cast::<crate::image::KernelBinding<'static>>(),
@@ -1225,7 +1225,7 @@ impl Owner {
             core::ptr::write(&mut programs[i], b.program());
         }
         let programs: &'static [crate::image::Program<'static>] = programs;
-        self.flash_programs = Some(storage);
+        self.graph_programs = Some(storage);
         let input = body.input();
         let payload = crate::image::ProgramPayload::new(
             crate::image::FileRange { offset: 0, bytes: input.len() as u64 },
@@ -1238,9 +1238,9 @@ impl Owner {
         let (Some(Ok(space)), Some(Ok(channels))) = (self.gpu_space.as_mut(), self.native_channels.as_mut()) else {
             return Err(crate::Error::State);
         };
-        self.flash_code_site = 3;
+        self.graph_code_site = 3;
         let taken = channels.take_compute().map_err(|_| crate::Error::Capacity)?;
-        self.flash_code_site = 4;
+        self.graph_code_site = 4;
         self.native_code = Some(crate::image::activation::code::Code::new_graph(
             crate::image::Programs::Bound { list: programs, key: model.facts().key },
             payload,
@@ -1342,8 +1342,8 @@ impl Owner {
 
     /// Start code once the upload fenced.
     unsafe fn native_code_start(&mut self) {
-        if self.flash_residency_done && !self.native_code_started {
-            if matches!(self.flash_residency, Some(Ok(_))) {
+        if self.graph_residency_done && !self.native_code_started {
+            if matches!(self.graph_residency, Some(Ok(_))) {
                 self.native_code_started = true;
                 if let Err(code) = self.graph_code_start() {
                     self.native_code_done = true;
@@ -1351,7 +1351,7 @@ impl Owner {
                     puts(c"ROLE_FLASH_CODE_ERROR start_code=");
                     envelope::role_hex(code as u64);
                     puts(c" site=");
-                    envelope::role_hex(self.flash_code_site as u64);
+                    envelope::role_hex(self.graph_code_site as u64);
                     let ram = crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Ram));
                     puts(c" objects=");
                     envelope::role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
@@ -1583,10 +1583,10 @@ impl Owner {
                             puts(c" push_words=");
                             envelope::role_hex(a.layout().push_words as u64);
                             puts(c"; context_and_model_execution_pending\n");
-                            if self.flash_residency_done {
+                            if self.graph_residency_done {
                                 puts(c"ROLE_FLASH_ACCEPTANCE bound instance=");
                                 envelope::role_hex(a.instance());
-                                puts(c"; flash_execution_pending\n");
+                                puts(c"; graph_execution_pending\n");
                             }
                             puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
                             envelope::role_hex(a.instance());
