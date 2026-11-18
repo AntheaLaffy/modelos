@@ -47,6 +47,19 @@ pub struct Move {
     destination: Location,
 }
 impl Move {
+    /// A stand-in with no backing, for a node slot a Step may not fill: the
+    /// array a Step is built from is fixed-length, and only the first
+    /// `len` entries reach it. Never posted, never drained.
+    pub const EMPTY: Move = Move {
+        object: Object {
+            id: ObjectId { namespace: 0, slot: 0, generation: 0 },
+            kind: Kind::Tensor,
+            location: Location { tier: Tier::Ram, address: 0 },
+            bytes: 0,
+            version: 0,
+        },
+        destination: Location { tier: Tier::Ram, address: 0 },
+    };
     /// Only OS mechanisms construct a plan after retaining its backing. The
     /// Memory transaction still validates its exact pending Object/version.
     pub(crate) fn reserved(object: Object, destination: Location) -> Self {

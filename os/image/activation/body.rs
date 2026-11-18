@@ -679,7 +679,12 @@ pub struct GraphBody {
     count: usize,
     current: usize,
     next: u64,
-    step: Option<Step<'static, 1, 0>>,
+    /// The Step carrying this pass's reads: one node each, so several lanes
+    /// can hold a read at once. `step_base` is the read index its first node
+    /// was built for, `step_len` how many reads it carries.
+    step: Option<Step<'static, LANES, 0>>,
+    step_base: usize,
+    step_len: usize,
     /// Whether the live Step posts to the weight source disk.
     step_weight: bool,
     failed: Option<Error>,
@@ -785,6 +790,8 @@ impl GraphBody {
             current: 0,
             next,
             step: None,
+            step_base: 0,
+            step_len: 0,
             step_weight: false,
             failed: None,
             weight: 0,
@@ -1234,166 +1241,100 @@ impl GraphBody {
             return Ok(true);
         }
         if self.step.is_none() {
-            let read = &mut *self.reads.add(self.current);
-            // One reservation at a time: a `Move` is pending on its
-            // DESTINATION object until its Step commits, so every plan in a
-            // class would otherwise collide on that class's one arena.
-            let target = self.arenas[read.arena].buffer.as_ref().ok_or_else(|| {
-                self.site = 21;
-                Error::State
-            })?;
-            // A fresh pin for the same reason the arena gets one: a Move
-            // that committed onto this object moved it, and the version the
-            // lease was taken at is no longer the object's.
-            let (source_id, first) = if read.weight {
-                let disk = self.weight_disk.as_ref().ok_or_else(|| {
-                    self.site = 22;
-                    Error::State
-                })?;
-                (disk._pin.object(), read.source.offset & !511)
-            } else {
-                (self.source.object(), read.source.offset & !511)
-            };
-            // The arena's stored lease is the one `from_object` took; every
-            // committed Move bumps its version, so a fresh pin is what the
-            // plan's own version check needs.
-            let arena_object = target.object();
-            let plan = objects::with_memory(|m| {
-                let lease = m.pin(source_id)?;
-                let target = m.pin(arena_object)?;
-                // The transfer starts at the sector the image's offset falls
-                // in, so the payload lands `leading` bytes into it. The
-                // destination is the earlier sector boundary, which keeps the
-                // payload at `read.destination` exactly as the Image names it.
-                let destination = read.destination - read.leading as u64;
-                let plan = m.copy_range(&lease, &target, first, destination, read.transfer);
-                // `copy_range` reserves nothing: the arena stays alive
-                // through its RamBuffer's own pin, which `from_object` took.
-                // This extra pin only supplied a current version, so it is
-                // returned here; a Move's commit bumps the object's version,
-                // which is why the stored lease cannot be reused.
-                let _ = m.unpin(target);
-                let _ = m.unpin(lease);
-                plan
-            })
-            .map_err(|e| {
-                self.site = 16 + e as u8;
-                Error::Invalid
-            })?;
-            read.plan.write(plan);
-            // The transfer starts `leading` bytes before the payload and ends
-            // at a sector boundary after it; those bytes are a neighbour's.
-            // graph-native-route-r47: span 1162's payload starts 336 bytes
-            // into its sector, and its read wrote 336 foreign bytes over the
-            // end of layer 3's v projection (row 511 of 512), whose one
-            // non-finite output the Hadamard rotation spread over its head.
-            {
-                let base = target.pointer();
-                let start = (read.destination - read.leading as u64) as usize;
-                let end = (read.destination + read.bytes) as usize;
-                let stop = start + read.transfer as usize;
-                let front = read.leading as usize;
-                let back = stop.saturating_sub(end);
-                if front > 512 || back > 512 {
-                    self.site = 35;
-                    return Err(Error::Capacity);
-                }
-                core::ptr::copy_nonoverlapping(base.add(start), read.saved.as_mut_ptr(), front);
-                core::ptr::copy_nonoverlapping(base.add(end), read.saved.as_mut_ptr().add(512), back);
-                read.saved_front = front;
-                read.saved_back = back;
-            }
-            read.step = self.next;
+            // Build the next Step: `new_step` plans every read it carries, so
+            // the plan a node borrows is written before the Step names it.
+            self.step_weight = unsafe { (*self.reads.add(self.current)).weight };
+            let step_id = self.next;
             self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
-            self.step_weight = read.weight;
-            let plan: &'static Move = &*self.plan_ptr();
-            let step_id = read.step;
-            self.step = Some(Step::new(
-                step_id,
-                &[Node {
-                    // The node's device indexes the slice `post_ready` is
-                    // given, and this Step posts to exactly one disk: the
-                    // metadata disk, or the weight source when the load is
-                    // a logical offset into it. It is index 0 in both.
-                    device: 0,
-                    op: Op::Move { plan },
-                    after: &[],
-                }],
-                &[],
-            )
-            .map_err(|_| {
-                // 20: constructing the Step. `Step::open` refuses only a
-                // zero id, so report the id the body was handed.
+            self.step_base = self.current;
+            let step = self.new_step(step_id).map_err(|e| {
                 self.site = 20;
                 self.diagnostic = step_id;
-                Error::Invalid
-            })?);
+                e
+            })?;
+            self.step = Some(step);
         }
-        let read = &*self.reads.add(self.current);
-        let plan: &'static Move = &*read.plan.as_ptr();
-        let step = self.step.as_mut().unwrap();
+        let step_len = self.step_len;
+        let first = self.step_base;
+        let head = unsafe { &*self.reads.add(first) };
         let weight = self.step_weight;
         // Only the Step's own disk is polled. Polling the other one too and
         // taking whichever answered first hands this Step a completion that
         // belongs to no Step of its own — the device then holds it owed, and
         // its next post is refused `Uncertain` (measured: r12, site 26).
-        let from_meta = if weight {
-            None
-        } else {
-            self.disk.poll().map_err(|e| {
-                self.site = 23;
-                self.diagnostic = e as u64
-                    | (self.disk.site() as u64) << 8
-                    | (self.disk.cause() as u64) << 16
-                    | (self.disk.queue_site() as u64) << 24;
-                Error::State
-            })?
-        };
-        let from_weight = match self.weight_disk.as_mut() {
-            Some(disk) if weight => disk.device().poll().map_err(|e| {
-                self.site = 24;
-                // A poll error names only "quarantined"; the device's own
-                // marker says which of its checks quarantined it.
-                self.diagnostic = e as u64
-                    | (disk.device_ref().site() as u64) << 8
-                    | (disk.device_ref().cause() as u64) << 16
-                    | (disk.device_ref().queue_site() as u64) << 24;
-                // The span and the disk it was refused against, so "the
-                // transport took no bytes" names the address that failed.
-                self.span = read.source.offset
-                    | (read.transfer & 0xffff_ffff) << 32;
-                self.extent_bytes = disk.capacity;
-                Error::State
-            })?,
-            _ => None,
-        };
-        let completion = if weight { from_weight } else { from_meta };
-        if let Some(completion) = completion {
+        //
+        // Every lane the Step names is polled, because each node was posted
+        // to its own lane; a completion carries the node's ticket, so
+        // `complete` files it under the read that owns that node.
+        if weight {
+            let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
+            for lane in 0..step_len {
+                let completion = disk.devices[lane].as_mut().ok_or(Error::State)?.poll().map_err(|e| {
+                    self.site = 24;
+                    // A poll error names only "quarantined"; the device's own
+                    // marker says which of its checks quarantined it.
+                    self.diagnostic = e as u64
+                        | (disk.devices[lane].as_ref().map_or(0, |d| d.site() as u64)) << 8
+                        | (disk.devices[lane].as_ref().map_or(0, |d| d.cause() as u64)) << 16
+                        | (disk.devices[lane].as_ref().map_or(0, |d| d.queue_site() as u64)) << 24;
+                    // The span and the disk it was refused against, so "the
+                    // transport took no bytes" names the address that failed.
+                    self.span = head.source.offset | (head.transfer & 0xffff_ffff) << 32;
+                    self.extent_bytes = disk.capacity;
+                    Error::State
+                })?;
+                if let Some(completion) = completion {
+                    let step = self.step.as_mut().ok_or(Error::State)?;
+                    step.complete(lane, completion).map_err(|e| {
+                        self.site = 25;
+                        self.diagnostic = e as u64;
+                        Error::State
+                    })?;
+                }
+            }
+        } else if let Some(completion) = self.disk.poll().map_err(|e| {
+            self.site = 23;
+            self.diagnostic = e as u64
+                | (self.disk.site() as u64) << 8
+                | (self.disk.cause() as u64) << 16
+                | (self.disk.queue_site() as u64) << 24;
+            Error::State
+        })? {
+            let step = self.step.as_mut().ok_or(Error::State)?;
             step.complete(0, completion).map_err(|e| {
                 self.site = 25;
                 self.diagnostic = e as u64;
                 Error::State
             })?;
         }
+        let step = self.step.as_mut().ok_or(Error::State)?;
         if step.status() != Status::Complete {
             if weight {
                 let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
-                post_or_refuse(step, &mut [disk.device()],
-                    &mut self.site, &mut self.diagnostic)?;
+                disk.post_lanes(step, &mut self.site, &mut self.diagnostic)?;
             } else {
                 post_or_refuse(step, &mut [&mut self.disk],
                     &mut self.site, &mut self.diagnostic)?;
             }
             return Ok(false);
         }
-        let node = step.drained_node(0).map_err(|e| {
+        // One read drains per pass, in the Step's own node order: `current`
+        // names it, and its node is the one whose op index is its offset
+        // from `step_base`.
+        let node_index = (self.current - first) as u16;
+        let node = step.drained_node(node_index).map_err(|e| {
             self.site = 27;
             self.diagnostic = e as u64;
             Error::Stale
         })?;
+        // The draining read is `current`, and its node is the lane it was
+        // posted to, so the node's device is that read's lane rather than 0.
+        let read = unsafe { &*self.reads.add(self.current) };
+        let plan: &'static Move = unsafe { &*read.plan.as_ptr() };
+        let lane = (self.current - first) as usize;
         if step.id() != read.step
             || !step.batch().is_empty()
-            || node.device != 0
+            || node.device != lane
             || !matches!(node.op, Op::Move { plan: p } if ptr::eq(p, plan))
         {
             return Err(Error::Stale);
@@ -1466,8 +1407,14 @@ impl GraphBody {
             let to = self.cache[chunk].as_ref().ok_or(Error::State)?.pointer();
             core::ptr::copy_nonoverlapping(from.add(read.destination as usize), to.add(at as usize), read.bytes as usize);
         }
-        self.step = None;
         self.current += 1;
+        // The Step carries several reads: it retires with the last of them,
+        // and until then the next pass drains the next one from the same
+        // fenced Step.
+        if self.current >= first + step_len {
+            self.step = None;
+            self.step_len = 0;
+        }
         Ok(false)
     }
     /// Hand the weight source disk, once every load drained, to the model
@@ -1524,6 +1471,145 @@ impl GraphBody {
     /// The live plan's address, for the Step that borrows it.
     fn plan_ptr(&self) -> *const Move {
         unsafe { (*self.reads.add(self.current)).plan.as_ptr() }
+    }
+    /// Build the Step that carries this pass's reads: the one at `step_base`
+    /// plus every following read whose sector-rounded span does not touch the
+    /// previous one's, up to `LANES` nodes.
+    ///
+    /// Two reads may share a Step only when their rounded spans are
+    /// disjoint, because each read's rounding writes up to 512 bytes into its
+    /// own neighbours and restores those bytes when it drains; overlapping
+    /// spans would let one read's restore undo the other's payload (r47).
+    /// Bank `n` starts a `BANK_ALIGN` base past bank `n`'s end with a
+    /// `BANK_GAP` of 1024 between them, so distinct banks never touch; spans
+    /// inside one bank can, and those stay in separate Steps.
+    fn new_step(&mut self, step_id: u64) -> Result<Step<'static, LANES, 0>> {
+        let mut nodes: [Option<Node<'static>>; LANES] = [None; LANES];
+        let weight = unsafe { (*self.reads.add(self.step_base)).weight };
+        // A Step names one node a lane, and the weight disk may have opened
+        // fewer than LANES queues, so the lanes are what it actually has.
+        let lanes = if weight {
+            self.weight_disk.as_ref().map_or(1, |d| d.lanes)
+        } else {
+            1
+        };
+        // Which of the following reads may share this Step with the one at
+        // `step_base`: `group_len` owns that rule and is tested directly.
+        let len = {
+            let reads = self.reads;
+            let base = self.step_base;
+            let count = self.count;
+            group_len(count, base, lanes, |index| {
+                let read = unsafe { &*reads.add(index) };
+                // A zero fill is written, not posted; a read on the other
+                // disk is another Step's, because this Step posts to one
+                // device slice.
+                if read.zero || read.weight != weight {
+                    return None;
+                }
+                let start = read.destination - read.leading as u64;
+                Some((read.arena, start, start + read.transfer))
+            })
+        };
+        for index in self.step_base..self.step_base + len {
+            unsafe { self.plan_read(index)? };
+            let plan: &'static Move = unsafe { &*self.reads.add(index).as_ref().unwrap().plan.as_ptr() };
+            nodes[index - self.step_base] = Some(Node {
+                // The node's device indexes the slice `post_ready` is given:
+                // the read in slot `n` goes to lane `n`, so two lanes hold
+                // two reads of the same Step at once. No two reads in one
+                // Step share a lane, so each post is a separate queue.
+                device: index - self.step_base,
+                op: Op::Move { plan },
+                after: &[],
+            });
+        }
+        let mut packed: [Node<'static>; LANES] = [const {
+            Node {
+                device: 0,
+                op: Op::Move {
+                    plan: &crate::resources::Move::EMPTY,
+                },
+                after: &[],
+            }
+        }; LANES];
+        for (slot, node) in nodes.iter().flatten().enumerate() {
+            packed[slot] = *node;
+        }
+        self.step_len = len;
+        Step::new(step_id, &packed[..len], &[]).map_err(|_| Error::Invalid)
+    }
+    /// Plan one read: reserve its Move into the class arena, save the
+    /// neighbours' bytes its sector rounding will overwrite, and record the
+    /// Step id it is posted under.
+    ///
+    /// # Safety
+    /// Owner core, before the Step that posts this read is built.
+    unsafe fn plan_read(&mut self, index: usize) -> Result<()> {
+        let read = &mut *self.reads.add(index);
+        let target = self.arenas[read.arena].buffer.as_ref().ok_or_else(|| {
+            self.site = 21;
+            Error::State
+        })?;
+        // A fresh pin: a Move that committed onto this object moved it, and
+        // the version the lease was taken at is no longer the object's.
+        let (source_id, first) = if read.weight {
+            let disk = self.weight_disk.as_ref().ok_or_else(|| {
+                self.site = 22;
+                Error::State
+            })?;
+            (disk._pin.object(), read.source.offset & !511)
+        } else {
+            (self.source.object(), read.source.offset & !511)
+        };
+        let arena_object = target.object();
+        let plan = objects::with_memory(|m| {
+            let lease = m.pin(source_id)?;
+            let target = m.pin(arena_object)?;
+            // The transfer starts at the sector the image's offset falls in,
+            // so the payload lands `leading` bytes into it. The destination is
+            // the earlier sector boundary, which keeps the payload at
+            // `read.destination` exactly as the Image names it.
+            let destination = read.destination - read.leading as u64;
+            let plan = m.copy_range(&lease, &target, first, destination, read.transfer);
+            // `copy_range` reserves nothing: the arena stays alive through
+            // its RamBuffer's own pin. This extra pin only supplied a current
+            // version, so it is returned here; a Move's commit bumps the
+            // object's version, which is why the stored lease cannot be
+            // reused.
+            let _ = m.unpin(target);
+            let _ = m.unpin(lease);
+            plan
+        })
+        .map_err(|e| {
+            self.site = 16 + e as u8;
+            Error::Invalid
+        })?;
+        read.plan.write(plan);
+        // The transfer starts `leading` bytes before the payload and ends at a
+        // sector boundary after it; those bytes are a neighbour's.
+        // graph-native-route-r47: span 1162's payload starts 336 bytes into
+        // its sector, and its read wrote 336 foreign bytes over the end of
+        // layer 3's v projection (row 511 of 512), whose one non-finite
+        // output the Hadamard rotation spread over its head.
+        {
+            let base = target.pointer();
+            let start = (read.destination - read.leading as u64) as usize;
+            let end = (read.destination + read.bytes) as usize;
+            let stop = start + read.transfer as usize;
+            let front = read.leading as usize;
+            let back = stop.saturating_sub(end);
+            if front > 512 || back > 512 {
+                self.site = 35;
+                return Err(Error::Capacity);
+            }
+            core::ptr::copy_nonoverlapping(base.add(start), read.saved.as_mut_ptr(), front);
+            core::ptr::copy_nonoverlapping(base.add(end), read.saved.as_mut_ptr().add(512), back);
+            read.saved_front = front;
+            read.saved_back = back;
+        }
+        read.step = self.next;
+        Ok(())
     }
     pub fn load_count(&self) -> usize {
         self.count
@@ -1856,6 +1942,28 @@ impl WeightDisk {
     fn device_ref(&self) -> &crate::disk::DiskDevice<WeightQueue> {
         self.devices[0].as_ref().expect("lane 0 exists once opened")
     }
+    /// Post a Step's ready nodes, one node a lane in node order.
+    ///
+    /// A Step names lanes 0..`lanes`, so the devices handed to `post_ready`
+    /// are exactly those, in the same order the nodes use.
+    fn post_lanes(
+        &mut self,
+        step: &mut Step<'_, LANES>,
+        site: &mut u8,
+        diagnostic: &mut u64,
+    ) -> Result<()> {
+        let mut devices = self.devices.iter_mut();
+        let mut lanes: [&mut (dyn Device + '_); LANES] = core::array::from_fn(|_| {
+            // A Step names lanes 0..`self.lanes`, and every one below
+            // `self.lanes` was opened, so each `expect` here holds.
+            let device: &mut crate::disk::DiskDevice<WeightQueue> = devices
+                .next()
+                .and_then(|cell| cell.as_mut())
+                .expect("a named lane is open");
+            device as &mut (dyn Device + '_)
+        });
+        post_or_refuse(step, &mut lanes[..self.lanes], site, diagnostic)
+    }
 }
 
 /// The weight source disk after the body's own loads. A model that reads its
@@ -2078,8 +2186,8 @@ fn status_code(status: Status) -> u64 {
         Status::Quarantined => 6,
     }
 }
-fn post_or_refuse(
-    step: &mut Step<'_, 1>,
+fn post_or_refuse<const N: usize>(
+    step: &mut Step<'_, N>,
     devices: &mut [&mut dyn Device],
     site: &mut u8,
     diagnostic: &mut u64,
@@ -2144,6 +2252,37 @@ unsafe fn code_at(
     None
 }
 
+/// How many of the reads starting at `base` one Step may carry: the first
+/// read plus as many as follow whose sector-rounded spans do not touch the
+/// previous one's, capped at `lanes`.
+///
+/// Two reads may share a Step only when their rounded spans are disjoint:
+/// each read's rounding writes up to 512 bytes into its neighbours and
+/// restores them when it drains, so overlapping spans would let one read's
+/// restore undo the other's payload (`graph-native-route-r47`). Banks sit a
+/// `BANK_GAP` of 1024 bytes apart on `BANK_ALIGN` boundaries, so reads in
+/// distinct banks never touch; two spans inside one bank may.
+///
+/// `span` answers a read's `(arena, start, end)`, or `None` when the read is
+/// not one this Step may carry (a zero fill, or a read on the other disk).
+fn group_len(count: usize, base: usize, lanes: usize, mut span: impl FnMut(usize) -> Option<(usize, u64, u64)>) -> usize {
+    let Some((mut arena, mut last_start, mut last_end)) = span(base) else {
+        return 0;
+    };
+    let mut len = 1usize;
+    while len < lanes && base + len < count {
+        let Some((next_arena, start, end)) = span(base + len) else {
+            break;
+        };
+        if next_arena == arena && start < last_end && last_start < end {
+            break;
+        }
+        (arena, last_start, last_end) = (next_arena, start, end);
+        len += 1;
+    }
+    len
+}
+
 fn class(bank: GraphBank) -> usize {
     match bank {
         GraphBank::Program(_) => PROGRAM,
@@ -2155,8 +2294,44 @@ fn class(bank: GraphBank) -> usize {
 #[cfg(test)]
 mod tests {
     extern crate std;
-    use super::{Plan, PlanError, FRONT, MODULE_BASE};
+    use super::{group_len, Plan, PlanError, FRONT, MODULE_BASE};
     use crate::image::FileRange;
+
+    /// Two reads share a Step only when their rounded spans are disjoint.
+    /// This is the rule that lets the body keep several reads in flight: a
+    /// body that grouped overlapping reads would let one read's restore of
+    /// the neighbour bytes it rounded over undo the other's payload, which is
+    /// exactly `graph-native-route-r47`. A grouping that refused every pair
+    /// would be correct but would never gain anything, so both halves are
+    /// asserted.
+    #[test]
+    fn only_sector_disjoint_reads_share_a_step() {
+        // `span` is indexed by read; each entry is a rounded span.
+        let spans = [
+            (1, 0u64, 4096u64),
+            // Its byte 4095 is read 0's byte 4095: the two overlap, so the
+            // second cannot share a Step with the first.
+            (1, 2048, 6144),
+            // A different bank never touches: `BANK_GAP` keeps them apart.
+            (2, 0, 4096),
+            // Past the first, disjoint from it and from read 2's bank.
+            (1, 4096, 8192),
+        ];
+        let span = |i: usize| spans.get(i).copied();
+        // Read 1 starts inside read 0's span: separate Steps.
+        assert_eq!(group_len(spans.len(), 0, 4, span), 1, "an overlapping read waits");
+        // Starting at read 1 (its own arena), read 2 is a third arena and
+        // read 3 is past read 1, so all three are disjoint and fit.
+        assert_eq!(group_len(spans.len(), 1, 4, span), 3, "another bank may share");
+        // Reads 0, 2 and 3: 0 and 2 are disjoint arenas, and 3 starts at
+        // 0's end, which does not overlap it.
+        let order = [(1usize, 0u64, 4096u64), (2, 0, 4096), (1, 4096, 8192)];
+        assert_eq!(group_len(3, 0, 4, |i| Some(order[i])), 3, "disjoint reads fill lanes");
+        // The lane count caps the group even when every read is disjoint.
+        assert_eq!(group_len(3, 0, 2, |i| Some(order[i])), 2, "capped at the lanes");
+        // A read the Step may not carry stops the scan.
+        assert_eq!(group_len(3, 0, 4, |i| if i == 1 { None } else { Some(order[i]) }), 1);
+    }
 
     /// A graph Image's modules are its own ELF CUBINs, and the model's
     /// `prog_offset` names them through a container that is NOT where their
