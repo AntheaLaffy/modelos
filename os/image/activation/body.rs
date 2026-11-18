@@ -806,7 +806,7 @@ pub use crate::disk::weights::{
     FRONT, LANES, Plan, PlanError, READER_BOUNCE, ReaderLane, WeightDisk, WeightReader,
 };
 #[cfg(feature = "kernel")]
-use crate::disk::weights::{post_or_refuse, status_code};
+use crate::disk::weights::post_or_refuse;
 /// The same constant the model uses to name its modules, re-exported so a
 /// reader of this module finds it where the bind uses it.
 pub use crate::image::MODULE_BASE;
