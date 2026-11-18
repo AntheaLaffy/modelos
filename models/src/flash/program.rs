@@ -531,31 +531,36 @@ impl<'image> Model<'image> {
             let split = rendezvous.map(|(launch, _, _)| launch);
             let mut local = 0u32;
             for rank in 0..count {
-                for q in rank_scan(rank, count) {
-                    if template.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {
-                        continue;
-                    }
-                    let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
-                    if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
-                        continue;
-                    }
-                    local += 1;
-                    if split == Some(local) {
-                        meet(sequence)?;
-                    }
-                    ordinal += 1;
-                    // The launch before the rendezvous publishes `forward`
-                    // through its second release, so it reports no ordinal.
-                    // Every `PROGRESS_EVERY`th launch reports its ordinal, not
-                    // every one: each report is a release with a memory
-                    // barrier (03 UTC audit on 11-17, G9).
-                    let progress = if split == Some(local + 1) || ordinal % PROGRESS_EVERY != 0 {
-                        None
-                    } else {
-                        Some((cell_va, ordinal))
-                    };
-                    sequence.captured(&words, progress)?;
+                // One QMD carries each rank (the ranks are a permutation of
+                // the QMD indices), so the first QMD of that rank in the
+                // in-order scan is the launch. Stopping at it is what makes
+                // the scan cost one comparison a launch instead of a pass
+                // over the whole template.
+                let Some(q) = rank_scan(rank, count)
+                    .find(|&q| template.rank(q).map(|r| r == rank).unwrap_or(false))
+                else {
+                    continue;
+                };
+                let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
+                if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
+                    continue;
                 }
+                local += 1;
+                if split == Some(local) {
+                    meet(sequence)?;
+                }
+                ordinal += 1;
+                // The launch before the rendezvous publishes `forward`
+                // through its second release, so it reports no ordinal.
+                // Every `PROGRESS_EVERY`th launch reports its ordinal, not
+                // every one: each report is a release with a memory
+                // barrier (03 UTC audit on 11-17, G9).
+                let progress = if split == Some(local + 1) || ordinal % PROGRESS_EVERY != 0 {
+                    None
+                } else {
+                    Some((cell_va, ordinal))
+                };
+                sequence.captured(&words, progress)?;
             }
             if split == Some(local + 1) {
                 meet(sequence)?;
@@ -564,10 +569,13 @@ impl<'image> Model<'image> {
                 let head = self.image().graphs.get(draft).map_err(|_| gpu::Error::Invalid)?;
                 let n = head.qmds();
                 for rank in 0..n {
-                    for q in rank_scan(rank, n) {
-                        if head.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {
-                            continue;
-                        }
+                    // As above: one QMD carries each rank.
+                    let Some(q) = rank_scan(rank, n)
+                        .find(|&q| head.rank(q).map(|r| r == rank).unwrap_or(false))
+                    else {
+                        continue;
+                    };
+                    {
                         let words = head.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
                         if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
                             continue;
