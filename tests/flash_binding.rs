@@ -4,8 +4,17 @@ use modelos_core::{image::{BankObject,BankBinding},gpu::page_tables::{Hardware,M
     ObjectMemory,Kind,Tier,Location,Range,state::Region}};
 use modelos_models::{flash};
 use std::{collections::BTreeMap,fs::File,io::{Read,Seek,SeekFrom}};
+/// The Flash parts disk to read. `MODELOS_FLASH_PARTS` selects another one;
+/// the default is where this Workspace's build writes it.
+fn parts_path()->String{
+    std::env::var("MODELOS_FLASH_PARTS").unwrap_or_else(|_|{
+        let default="/local-nvme/model-disks/flash-parts.raw";
+        eprintln!("MODELOS_FLASH_PARTS unset; reading {default}");
+        default.to_string()
+    })
+}
 fn current()->Vec<u8>{
-    let mut f=File::open("/local-nvme/model-disks/flash-parts.raw").unwrap();let mut h=[0;512];f.read_exact(&mut h).unwrap();
+    let mut f=File::open(parts_path()).unwrap();let mut h=[0;512];f.read_exact(&mut h).unwrap();
     let n=|at|u64::from_le_bytes(h[at..at+8].try_into().unwrap());let at=n(48);let bytes=n(56);
     let mut data=vec![0;bytes as usize];f.seek(SeekFrom::Start(at)).unwrap();f.read_exact(&mut data).unwrap();data
 }

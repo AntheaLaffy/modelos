@@ -27,9 +27,14 @@ use support::Owner;
 /// The Workspace's own Flash parts disk, or the one `MODELOS_FLASH_PARTS`
 /// names. A capture that carries a template kind this disk lacks (the prefill
 /// Program) is a different Image, and the recorder is the same code.
+/// The Flash parts disk to read. `MODELOS_FLASH_PARTS` selects another one;
+/// the default is where this Workspace's build writes it.
 fn parts_path() -> String {
-    std::env::var("MODELOS_FLASH_PARTS")
-        .unwrap_or_else(|_| "/local-nvme/model-disks/flash-parts.raw".to_string())
+    std::env::var("MODELOS_FLASH_PARTS").unwrap_or_else(|_| {
+        let default = "/local-nvme/model-disks/flash-parts.raw";
+        eprintln!("MODELOS_FLASH_PARTS unset; reading {default}");
+        default.to_string()
+    })
 }
 
 fn current() -> Vec<u8> {
@@ -52,13 +57,27 @@ fn staging<'a>(
     signal: &'a UnsafeCell<u32>,
     local: LocalStorage,
 ) -> Storage<'a> {
+    staging_wide(m, stage, push, signal, local, 1 << 20)
+}
+
+/// The same storage over a descriptor bank of `descriptors` bytes, for a
+/// template wider than the round's default MiB (`prefill` rows 512 is 165,528
+/// QMDs). `m` must cover `descriptors + 4096 + 4`.
+fn staging_wide<'a>(
+    m: &'a Mapping,
+    stage: &'a mut [u8],
+    push: &'a mut [u32],
+    signal: &'a UnsafeCell<u32>,
+    local: LocalStorage,
+    descriptors: u64,
+) -> Storage<'a> {
     Storage {
-        descriptors: MappedRange::new(m, 0, 1 << 20).unwrap(),
+        descriptors: MappedRange::new(m, 0, descriptors).unwrap(),
         descriptor_source: None,
         descriptor_bytes: stage,
-        push: MappedRange::new(m, 1 << 20, 4096).unwrap(),
+        push: MappedRange::new(m, descriptors, 4096).unwrap(),
         push_words: push,
-        signal: MappedRange::new(m, (1 << 20) + 4096, 4).unwrap(),
+        signal: MappedRange::new(m, descriptors + 4096, 4).unwrap(),
         signal_cpu: signal,
         value: 91,
         windows: DriverWindows {
@@ -776,10 +795,10 @@ fn actual() {
         fourth.rows(),
         fourth.qmds()
     );
-    // Descriptors: one 128-byte QMD each plus the 64-byte progress cell the
-    // recorder keeps at the staging's end. Sized from the template so a wide
-    // capture's kind is reachable too.
-    let fourth_bound = (fourth.qmds() as usize).saturating_mul(128) + 64;
+    // Descriptors: one 384-byte QMD each, 256-aligned, plus the 64-byte
+    // progress cell the recorder keeps at the staging's end. Sized from the
+    // template so a wide capture's kind is reachable too.
+    let fourth_bound = (fourth.qmds() as usize).saturating_mul(384 + 256) + 64;
     if fourth_bound <= stage.len() {
     {
         let operands = [&host, &device, &io];
@@ -806,6 +825,42 @@ fn actual() {
             fourth.qmds()
         );
     }
+    }
+    // The widest prefill, compiled through this same recorder with a
+    // descriptor bank that holds its QMDs. A capture that recorded the
+    // prefill Program has one; the Workspace's disk has none, which is why
+    // `template_for` answers `Capacity` above 8 rows there.
+    if let Some(prefill) = (0..model.image().graphs.count())
+        .filter(|&i| model.image().graphs.get(i).unwrap().kind() == 4)
+        .max_by_key(|&i| model.image().graphs.get(i).unwrap().rows())
+    {
+        let wide = model.image().graphs.get(prefill).unwrap();
+        // 384 B a QMD, 256-aligned, then the 64 B progress cell.
+        let bound = u64::from(wide.qmds()) * (384 + 256) + 64;
+        let bank = owner.map_in(Tier::Ram, 0x3000000000, bound + 4096 + 4);
+        let mut stage = vec![0; bound as usize];
+        let mut push = [0u32; 1024];
+        let signal = UnsafeCell::new(0);
+        let operands = [&host, &device, &io];
+        let program = model
+            .compile_template(
+                prefill,
+                Registry { entries: &entries, functions: &functions },
+                staging_wide(&bank, &mut stage, &mut push, &signal, local, bound),
+                Key { program: 40, segment: 0, bindings: 7 },
+                &work,
+                &operands,
+                &[],
+                None,
+                None,
+            )
+            .unwrap();
+        // One recording kernel per QMD with a nonzero grid, so the count is at
+        // most the template's own and more than the window's.
+        let kernels = program.recording().kernels;
+        eprintln!("prefill template {} rows {} qmds {} recorded {kernels}", prefill, wide.rows(), wide.qmds());
+        assert!(kernels > 0 && kernels <= wide.qmds() as u32);
+        assert!(program.recording().bytes <= bound as usize);
     }
     if let Some(window) = pick(0) {
         let operands = [&host, &device, &io];
