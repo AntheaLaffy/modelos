@@ -3484,6 +3484,16 @@ fn every_template_lists_the_same_launches_in_order() {
 /// `template_for` answers `Capacity` for rows above 8 there. The compile
 /// itself is the `actual` test's prefill block, which needs that test's
 /// uploaded modules, staging and local storage.
+///
+/// It also carries the prefill's *own* staging, which is what a round would
+/// fill instead of the Verifier's 8-row token port: the capture records
+/// `prefill:group_ids` (20,480 B = 512 rows x 10 top_k x 4) and
+/// `prefill:group_inputs`, and the prefill fills them from the tokens it is
+/// handed (`src/prefill/prefill.cpp`: `tok_host`, then `tok_up.upload`),
+/// never from `h_tok`. They are mapped in the Image's bank with the ports,
+/// but `live_roles` admits only `src/core/verify.cpp:h_*`, so the runtime
+/// cannot name them yet: that, and the round's row arrays, are what keeps a
+/// prefill to a window's rows.
 #[test]
 fn a_prefill_template_compiles_through_the_same_recorder() {
     // The compile branch needs the Image itself, so this test reads the same
