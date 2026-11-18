@@ -1156,7 +1156,7 @@ impl Walk {
                 }
             }
             fills.spent_compute.fetch_add(super::runtime::now_ns().saturating_sub(filled), Ordering::Relaxed);
-            if (0..watched).any(|i| id(i) != ids0[i]) {
+            if (0..watched).any(|i| unsafe { self.ids.add(i).read_volatile() } != ids0[i]) {
                 fills.ids_changed.fetch_add(1 << 16, Ordering::Relaxed);
             }
             // DIAGNOSTIC: every row the CPU share wrote, read back now and
