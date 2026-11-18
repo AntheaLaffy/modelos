@@ -338,11 +338,7 @@ impl<'a> FlashContext<'a> {
         // ring of its own, with its own scratch (the "every stage on every
         // core" rule, and the design's CPU workers).
         let helpers = (core as usize - 1).min(flash::walk::MAX_HELPERS);
-        // Each helper's scratch is followed by a gap: the vendor kernels'
-        // vector stores may run past the last array they are given (DIAGNOSTIC
-        // r123-r126: a helper's overrun into the next one's input would make
-        // its Expert's result depend on timing).
-        let scratch_bytes = ((core::mem::size_of::<flash::walk::Scratch>() as u64) + (64 << 10) + 4095) & !4095;
+        let scratch_bytes = core::mem::size_of::<flash::walk::Scratch>() as u64;
         if helpers != 0 && (*self.helper_scratch.get()).is_none() {
             if let Ok(buffer) = modelos_core::platform::objects::RamBuffer::allocate(2, scratch_bytes * helpers as u64, 4096) {
                 core::ptr::write_bytes(buffer.pointer(), 0, (scratch_bytes * helpers as u64) as usize);

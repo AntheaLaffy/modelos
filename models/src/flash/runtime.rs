@@ -1857,24 +1857,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     (b" accepted=", round.emitted_count as u64), (b" moved=", moved)]);
                 if let Some(filler) = self.filler {
                     let f = filler.state();
-                    {
-                    // DIAGNOSTIC: per-step hashes, eight steps a line.
-                    let (x, y) = filler.hashes(48);
-                    for line in 0..6usize {
-                        let mut v = [(b"" as &[u8], 0u64); 9];
-                        v[0] = (b"", line as u64);
-                        for j in 0..8 {
-                            let k = line * 8 + j;
-                            v[1 + j] = (b" ", u64::from(x[k] & 0xffff) << 16 | u64::from(y[k] & 0xffff));
-                        }
-                        note(b"ROLE_FLASH_HASH line=", &v);
-                    }
-                }
-                note(b"ROLE_FLASH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
+                    note(b"ROLE_FLASH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
                         (b" reads=", f.reads), (b" refused=", u64::from(f.refused)),
                         (b" plan_us=", f.spent_plan / 1000), (b" fill_us=", f.spent_fill / 1000),
                         (b" compute_us=", f.spent_compute / 1000), (b" gpu_us=", f.spent_gpu / 1000),
-                        (b" first_us=", f.spent_first / 1000), (b" overwritten=", filler.overwritten())]);
+                        (b" first_us=", f.spent_first / 1000)]);
                 }
                 // The drafts the head wrote for the window after this one.
                 let mut drafts = [0u32; MAX_WINDOW];
