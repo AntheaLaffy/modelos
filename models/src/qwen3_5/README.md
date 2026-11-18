@@ -372,3 +372,15 @@ original job; the long input comes from the retained corpus by case ID. Native
 request input uses `bench/corpora/qwen35-nvfp4/reference.json` with the existing
 `native-request` mode. The benchmark entries use the existing three isolated
 floor shapes and five repeats, without new boot/request machinery.
+
+
+`python3 -m models.qwen3_5.quantization INVENTORY --fp4-bindings FP4_JSON
+--tma --output OBSERVATION` records the original 2,048-row TMA quantizer
+separately from native serving. Its CUtensorMap is at parameter offset 128:
+180 semantic bytes occupy a 256-byte bank, including a 76-byte alignment
+hole. The extractor checks the original ELF ABI and joins input/scale/output
+tensor flow to the same graph's following GEMM. It preserves the opaque
+original descriptor and installs no new runtime Op or Image entry. The
+source fixture's public Entry/Sequence CPU case uses emulated uploads and
+fresh observed address fields; physical loading and numerical execution
+remain unqualified.

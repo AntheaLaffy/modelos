@@ -79,3 +79,44 @@ fn fused_activation_retains_two_inputs_and_each_experts_mask_and_scale() {
     }
     f.m=31;assert!(matches!(f.build(&v),Err(Error::Invalid)));
 }
+
+#[test]
+#[ignore="original TMA modules; EMULATED upload/MMU/data, source ABI qualification only"]
+fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
+    use modelos_core::gpu::{Cubin,entry,launch::LocalStorage,program::{KernelBinding,Sequence,StagingLayout}};
+    let raw=include_bytes!("fixtures/qwen35-tma-quantization.bin");assert_eq!(&raw[..8],b"MOSTMQB1");let mut p=&raw[8..];let count=word(&mut p) as usize;assert_eq!(count,2);
+    let mut cases=Vec::new();
+    for _ in 0..count {
+        let n=word(&mut p) as usize;let mut f=&p[..n];p=&p[n..];let header:[u32;16]=core::array::from_fn(|_|word(&mut f));
+        let spans:Vec<_>=(0..4).map(|_|(wide(&mut f),wide(&mut f))).collect();assert_eq!((header[12],header[13],header[14],header[15]),(256,180,128,128));assert_eq!(f.len(),256);assert_eq!(&f[52..128],&[0;76]);
+        cases.push((header,spans,f.to_vec()));
+    }
+    assert!(p.is_empty());let programs:Vec<_>=include_str!("fixtures/qwen35-tma-programs.txt").lines().map(|l|l.split_once('\t').unwrap()).collect();assert_eq!(programs.len(),count);
+    let blobs:Vec<_>=programs.iter().map(|(path,_)|std::fs::read(path).unwrap()).collect();let mut owner=support::Owner::new();let mut code=Vec::new();let mut loaded_modules=Vec::new();let mut bank_bytes=0;
+    for (i,blob) in blobs.iter().enumerate() {
+        let c=Cubin::parse(blob).unwrap();let r=entry::requirements(c,programs[i].1).unwrap();assert_eq!((r.parameter_base,r.parameter_bytes),(896,256));bank_bytes=bank_bytes.max(r.constant0_bytes);
+        let parameter=c.kernel(programs[i].1).unwrap().parameters().nth(9).unwrap().unwrap();assert_eq!((parameter.offset,parameter.bytes),(128,128));
+        let mapping=owner.map(0x800000000+i as u64*(32<<20),c.image_bytes().unwrap() as u64);let mut loaded=vec![0;c.image_bytes().unwrap()];c.load(&mut loaded,mapping.virtual_address()).unwrap();loaded_modules.push(loaded);code.push(mapping);
+    }
+    let layout=StagingLayout::for_launches(bank_bytes,2,2,0).unwrap();let descriptors=owner.map(0xa00000000,layout.descriptors as u64);let constants=owner.map(0x900000000,8192);
+    let local_map=owner.map(0xb00000000,LocalStorage::requirements(16,512).unwrap().1);let local=LocalStorage{address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:16,tpc_slots:512};
+    let signal=owner.map(0xc00000000,4096);let windows=entry::DriverWindows{shared:0xd00000000,local:0xe00000000};let mut stage=vec![0;layout.descriptors];let mut push=vec![0;layout.push_words];
+    let mut sequence=Sequence::new(&mut stage,descriptors.virtual_address(),&mut push,&windows,&local,signal.virtual_address(),91,true).unwrap();let mut tensors=Vec::new();
+    for(i,(h,spans,source)) in cases.iter().enumerate() {
+        let mut packet=source.clone();let mut bank=vec![0;bank_bytes];
+        for (role,(_,bytes)) in spans.iter().enumerate() {
+            let map=owner.map(0x1000000000+(i*4+role) as u64*(128<<20),*bytes);let view=MappedRange::new(&map,0,*bytes).unwrap();
+            let at=16+role*8;packet[at..at+8].copy_from_slice(&view.address().to_le_bytes());
+            if role==0 {packet[128..136].copy_from_slice(&view.address().to_le_bytes());}
+            tensors.push(map);
+        }
+        // This fixture edits explicit observed argument/descriptor address
+        // fields only. It is not a runtime TMA descriptor implementation.
+        let binding=unsafe{KernelBinding::after_module_upload(&blobs[i],programs[i].1,&code[i],&mut bank,constants.virtual_address()+i as u64*4096,&windows)}.unwrap();
+        sequence.kernel(&binding.resources(),binding.template(),&packet,[h[5],h[6],h[7]],[h[8],h[9],h[10]],h[11]).unwrap();
+    }
+    let result=sequence.finish().unwrap();assert_eq!((result.kernels,result.roots,result.copies),(2,1,0));
+    assert_eq!(&stage[896+52..1024],&[0;76]);assert_eq!(&stage[1024..1032],&0x1000000000u64.to_le_bytes());
+    println!("original_TMA_quantizers=2 parameter_bytes=512 semantic_bytes=360 alignment_holes=152 common_sequence_bytes={} push_words={} roots={}; original modules/CB0 encoding, EMULATED upload/data/MMU/tails, no native TMA qualification",result.bytes,result.words,result.roots);
+    for m in tensors{owner.retire(m);}owner.retire(signal);owner.retire(local_map);owner.retire(constants);owner.retire(descriptors);for m in code{owner.retire(m);}
+}

@@ -1375,3 +1375,39 @@ the current shared tree; the protected composition file is unchanged. This
 is a reviewable integration handoff, with no alternate factory owner, boot
 Image or Ready path. Kernel compilation of that patch is still the file
 owner's work after application.
+
+
+The original large-row NVFP4 quantizer now has a separate source-evidence
+extractor (`quantization --tma`). It joins the two actual replayed 2,048-row
+linear graphs to their loaded BF16 input views, named input-scale owners and
+following blockscaled GEMM input/scale descriptors. Columns are 5,120 and
+17,408. Each original launch is grid 128 × 1 × 1, block 288 × 1 × 1, with
+66,560 bytes of dynamic shared memory. Original ELF and observed launch
+parameter layouts agree.
+
+The compiler places the opaque 128-byte CUtensorMap argument at parameter
+offset 128. Ordinary fields end at offset 52, leaving a 76-byte alignment
+hole. Thus each complete parameter bank occupies 256 bytes, although its
+semantic fields sum to 180 bytes. Concatenating those fields would produce
+the wrong ABI. The source encoder describes a BF16 rank-three tensor with
+dimensions [64, 2048, K/64], byte strides [2K, 128], tile [64, 16, 8] and
+128-byte swizzling. Original descriptor bytes remain in the raw observation;
+the extractor does not supply a new descriptor encoder.
+
+Three focused Python cases pass in under 0.01 s, covering the sparse compiler
+layout, both witnessed geometries and descriptor/input identity. The actual
+source extraction takes 0.16 s and writes a 788-byte two-case bank under
+`qwen35-tma-quant-source-r1/quantizers-joined.bin`, with explicit provenance in
+its adjacent JSON. A small source ABI fixture is committed for reproduction.
+The scoped Rust common-loader/Sequence case compiles in 0.25 s; execution is
+next. It relocates explicit observed address fields in a CPU fixture and does
+not constitute a runtime TMA descriptor implementation.
+
+Original cuobjdump output is retained in the same job, including the target
+SASS and ELF metadata. The target SASS uses `UTMALDG.3D ... desc[URZ]` and
+`desc[UR4]`; this differs from the explicit global CB0 descriptor-address
+flow observed for nvjet. These are observations, not evidence of a loader
+failure or a qualified native TMA launch. Its loading requirements still
+need physical qualification. The serving recipe and sole model Image remain
+unchanged and continue to use the original plain NVFP4 quantizer. No native
+request, TTFT or numerical result follows from this source ABI work.

@@ -1,0 +1,325 @@
+{
+  "format": "modelos-qwen35-tma-quantization-source-v1",
+  "inventory": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-prefill-inputs-r1/kernel-inventory.json",
+  "cases": [
+    {
+      "name": "_ZN12tensorrt_llm7kernels28quantize_with_block_size_tmaILNS_26BlockScaleQuantizationTypeE0E13__nv_bfloat16Li16ELb0ELb0ELb0ELb0ESt17integral_constantIbLb0EEEEviiiiPKT0_PKfPjSB_N10flashinfer20QuantizationSFLayoutE14CUtensorMap_st",
+      "module": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-prefill-inputs-r1/kernel-capture/module-298-46.cubin",
+      "phase": "linear-B2048-I3-template",
+      "linear": "model.layers.0.mlp.gate_up_proj",
+      "input": {
+        "name": "input",
+        "address": 139603690389504,
+        "bytes": 20971520,
+        "shape": [
+          2048,
+          5120
+        ],
+        "stride": [
+          5120,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "shape": [
+        1,
+        2048,
+        5120,
+        5120,
+        0
+      ],
+      "grid": [
+        128,
+        1,
+        1
+      ],
+      "block": [
+        288,
+        1,
+        1
+      ],
+      "shared": 66560,
+      "parameter_bytes": 256,
+      "semantic_bytes": 180,
+      "fields": [
+        {
+          "index": 0,
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "index": 1,
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "index": 2,
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "index": 3,
+          "offset": 12,
+          "bytes": 4
+        },
+        {
+          "index": 4,
+          "offset": 16,
+          "bytes": 8
+        },
+        {
+          "index": 5,
+          "offset": 24,
+          "bytes": 8
+        },
+        {
+          "index": 6,
+          "offset": 32,
+          "bytes": 8
+        },
+        {
+          "index": 7,
+          "offset": 40,
+          "bytes": 8
+        },
+        {
+          "index": 8,
+          "offset": 48,
+          "bytes": 4
+        },
+        {
+          "index": 9,
+          "offset": 128,
+          "bytes": 128
+        }
+      ],
+      "hole": {
+        "offset": 52,
+        "bytes": 76,
+        "normalization": "zero-filled by explicit parameter offsets"
+      },
+      "views": [
+        {
+          "address": 139603690389504,
+          "bytes": 20971520
+        },
+        {
+          "address": 139605990478336,
+          "bytes": 4
+        },
+        {
+          "address": 139602652299264,
+          "bytes": 5242880
+        },
+        {
+          "address": 139602673270784,
+          "bytes": 655360
+        }
+      ],
+      "scale_sources": [
+        "model.layers.0.mlp.gate_up_proj.input_scale_inv"
+      ],
+      "gemm_sources": {
+        "weight": [
+          "model.layers.0.mlp.gate_up_proj.weight",
+          "model.layers.0.mlp.gate_up_proj.weight"
+        ],
+        "weight_scale": [
+          "model.layers.0.mlp.gate_up_proj.weight_scale",
+          "model.layers.0.mlp.gate_up_proj.weight_scale_interleaved",
+          "model.layers.0.mlp.gate_up_proj.weight_scale",
+          "model.layers.0.mlp.gate_up_proj.weight_scale_interleaved"
+        ],
+        "alpha": [
+          "model.layers.0.mlp.gate_up_proj.alpha",
+          "model.layers.0.mlp.gate_up_proj.alpha"
+        ]
+      },
+      "source_tensor_map": {
+        "rank": 3,
+        "dtype": "BF16",
+        "dimensions": [
+          64,
+          2048,
+          80
+        ],
+        "strides_bytes": [
+          10240,
+          128
+        ],
+        "tile": [
+          64,
+          16,
+          8
+        ],
+        "element_strides": [
+          1,
+          1,
+          1
+        ],
+        "swizzle_bytes": 128
+      },
+      "native_binding": "not installed; opaque descriptor and original instruction loading still require qualification"
+    },
+    {
+      "name": "_ZN12tensorrt_llm7kernels28quantize_with_block_size_tmaILNS_26BlockScaleQuantizationTypeE0E13__nv_bfloat16Li16ELb0ELb0ELb0ELb0ESt17integral_constantIbLb0EEEEviiiiPKT0_PKfPjSB_N10flashinfer20QuantizationSFLayoutE14CUtensorMap_st",
+      "module": "/workspaces/modelos/jobs/bench-qwen38-27b-nvfp4-prefill-inputs-r1/kernel-capture/module-298-46.cubin",
+      "phase": "linear-B2048-I4-template",
+      "linear": "model.layers.0.mlp.down_proj",
+      "input": {
+        "name": "input",
+        "address": 139601603723264,
+        "bytes": 71303168,
+        "shape": [
+          2048,
+          17408
+        ],
+        "stride": [
+          17408,
+          1
+        ],
+        "dtype": "torch.bfloat16"
+      },
+      "shape": [
+        1,
+        2048,
+        17408,
+        17408,
+        0
+      ],
+      "grid": [
+        128,
+        1,
+        1
+      ],
+      "block": [
+        288,
+        1,
+        1
+      ],
+      "shared": 66560,
+      "parameter_bytes": 256,
+      "semantic_bytes": 180,
+      "fields": [
+        {
+          "index": 0,
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "index": 1,
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "index": 2,
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "index": 3,
+          "offset": 12,
+          "bytes": 4
+        },
+        {
+          "index": 4,
+          "offset": 16,
+          "bytes": 8
+        },
+        {
+          "index": 5,
+          "offset": 24,
+          "bytes": 8
+        },
+        {
+          "index": 6,
+          "offset": 32,
+          "bytes": 8
+        },
+        {
+          "index": 7,
+          "offset": 40,
+          "bytes": 8
+        },
+        {
+          "index": 8,
+          "offset": 48,
+          "bytes": 4
+        },
+        {
+          "index": 9,
+          "offset": 128,
+          "bytes": 128
+        }
+      ],
+      "hole": {
+        "offset": 52,
+        "bytes": 76,
+        "normalization": "zero-filled by explicit parameter offsets"
+      },
+      "views": [
+        {
+          "address": 139601603723264,
+          "bytes": 71303168
+        },
+        {
+          "address": 139605990479360,
+          "bytes": 4
+        },
+        {
+          "address": 139601675026432,
+          "bytes": 17825792
+        },
+        {
+          "address": 139602652299264,
+          "bytes": 2228224
+        }
+      ],
+      "scale_sources": [
+        "model.layers.0.mlp.down_proj.input_scale_inv"
+      ],
+      "gemm_sources": {
+        "weight": [
+          "model.layers.0.mlp.down_proj.weight",
+          "model.layers.0.mlp.down_proj.weight"
+        ],
+        "weight_scale": [
+          "model.layers.0.mlp.down_proj.weight_scale",
+          "model.layers.0.mlp.down_proj.weight_scale_interleaved",
+          "model.layers.0.mlp.down_proj.weight_scale",
+          "model.layers.0.mlp.down_proj.weight_scale_interleaved"
+        ],
+        "alpha": [
+          "model.layers.0.mlp.down_proj.alpha",
+          "model.layers.0.mlp.down_proj.alpha"
+        ]
+      },
+      "source_tensor_map": {
+        "rank": 3,
+        "dtype": "BF16",
+        "dimensions": [
+          64,
+          2048,
+          272
+        ],
+        "strides_bytes": [
+          34816,
+          128
+        ],
+        "tile": [
+          64,
+          16,
+          8
+        ],
+        "element_strides": [
+          1,
+          1,
+          1
+        ],
+        "swizzle_bytes": 128
+      },
+      "native_binding": "not installed; opaque descriptor and original instruction loading still require qualification"
+    }
+  ],
+  "boundary": "Actual compiler ABI, original source geometry, loaded scale owners and output-to-GEMM joins only. No native TMA quantizer binding, Image change, GPU numerical comparison or request timing"
+}

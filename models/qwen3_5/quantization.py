@@ -14,6 +14,77 @@ from kernels.capture.recording.inventory import elf_sections,parameter_layout
 def pad(n,a):return (n+a-1)//a*a
 
 
+def tma_packet(node):
+    """Compiler-declared parameter offsets, including the grid-constant hole.
+
+    This is source evidence, not a native launch constructor. The original
+    CUtensorMap stays opaque and its actual bytes remain in the observation.
+    """
+    fields=[(p['index'],p['offset'],p['size']) for p in node['parameters']]
+    expected=[(i,i*4,4) for i in range(4)]+[(i,16+(i-4)*8,8) for i in range(4,8)]+[(8,48,4),(9,128,128)]
+    if fields!=expected:raise ValueError('Original TMA quantizer has another compiler parameter layout')
+    raw=packed(node['parameters'])
+    b,m,k,pk=struct.unpack_from('<4I',raw)
+    layout=struct.unpack_from('<I',raw,48)[0]
+    if b!=1 or m!=2048 or k not in (5120,17408) or pk!=k or layout!=0:
+        raise ValueError('Original TMA quantizer needs another witnessed shape/layout')
+    x,s,y,sf=struct.unpack_from('<4Q',raw,16)
+    # The source make_3d_tma_copy_desc receives the same input pointer. This
+    # comparison observes that encoding in the captured opaque descriptor; it
+    # does not infer roles by scanning arbitrary parameter words.
+    if struct.unpack_from('<Q',raw,128)[0]!=x:
+        raise ValueError('Original TMA descriptor and explicit input argument differ')
+    return raw,(b,m,k,pk,layout),[(x,b*m*k*2),(s,4 if s else 0),(y,b*m*pk//2),(sf,b*pad(m,128)*pad(pk,64)//16)]
+
+
+def decode_tma(inventory,fp4_bindings):
+    data,tensors,events=fp8_context(inventory,linear_variants=True)
+    owners=json.loads((Path(data['run'])/'linears/linears.json').read_text())['cases']
+    gems=json.loads(Path(fp4_bindings).read_text())['cases']
+    graphs=source_graphs(events,linear_variants=True)
+    nodes=[(g['pid'],g['phase'],n) for g in graphs for n in g['nodes']]
+    positions=[i for i,(_,_,n) in enumerate(nodes) if 'MainloopSm120TmaWarpSpecializedBlockScaled' in n.get('name','')]
+    if len(positions)!=len(gems):raise ValueError('FP4 operand bank belongs to another graph')
+    indexed=list(zip(positions,gems));raw=bytearray(struct.pack('<8sI',b'MOSTMQB1',0));reports=[]
+    for at,(pid,phase,node) in enumerate(nodes):
+        name=node.get('name','')
+        if 'quantize_with_block_size_tma' not in name:continue
+        signature=subprocess.check_output(['c++filt',name],text=True).strip()
+        expected=['(tensorrt_llm::BlockScaleQuantizationType)0','__nv_bfloat16','16',*['false']*4,'std::integral_constant<bool, false>']
+        if arguments(signature,'quantize_with_block_size_tma')!=expected:
+            raise ValueError('Original TMA quantizer has another source specialization')
+        packet,shape,views=tma_packet(node);b,m,k,pk,layout=shape
+        position,gem=next((i,g) for i,g in indexed if i>at)
+        if nodes[position][:2]!=(pid,phase):raise ValueError('Original TMA quantizer has no following GEMM in its own graph')
+        owner=next(c for c in owners if c['template_phase']==phase)
+        if owner['input']['address']!=views[0][0] or owner['input']['shape']!=[m,k] or owner['input']['stride']!=[k,1]:
+            raise ValueError('Original TMA input differs from its loaded linear input view')
+        if (gem['patches'][0]['source_address'],gem['patches'][2]['source_address'],gem['inner'],gem['rows'])!=(views[2][0],views[3][0],pk,b*m):
+            raise ValueError('Original TMA outputs differ from following GEMM operands')
+        scales=sorted({t['name'] for t in tensors['tensors'] if t['address']==views[1][0] and t['bytes']>=4})
+        if views[1][0] and not scales:raise ValueError('Original TMA input scale has no exported tensor owner')
+        launch=next(r for r in data['launches'] if (r.get('function'),r['pid'],r['name'])==(node['function'],pid,name) and r['parameters'])
+        if len(launch['module_paths'])!=1:raise ValueError('Original TMA quantizer module identity is unresolved')
+        module=Path(launch['module_paths'][0]);sections=elf_sections(module)[0]
+        if parameter_layout(sections,name)!=[(p['index'],p['offset'],p['size']) for p in node['parameters']]:
+            raise ValueError('Original TMA quantizer ELF and graph ABI differ')
+        frame=struct.pack('<16I',b,m,k,pk,layout,*node['grid'],*node['block'],node['dynamic_shared'],len(packet),180,128,128)
+        frame+=b''.join(struct.pack('<QQ',a,n) for a,n in views)+packet
+        raw+=struct.pack('<I',len(frame))+frame
+        reports.append(dict(name=name,module=str(module),phase=phase,linear=owner['name'],input=owner['input'],shape=list(shape),
+            grid=node['grid'],block=node['block'],shared=node['dynamic_shared'],parameter_bytes=len(packet),semantic_bytes=180,
+            fields=[dict(index=p['index'],offset=p['offset'],bytes=p['size']) for p in node['parameters']],
+            hole=dict(offset=52,bytes=76,normalization='zero-filled by explicit parameter offsets'),
+            views=[dict(address=a,bytes=n) for a,n in views],scale_sources=scales,gemm_sources=gem['sources'],
+            source_tensor_map=dict(rank=3,dtype='BF16',dimensions=[64,b*m,(k+63)//64],strides_bytes=[k*2,128],
+                                  tile=[64,16,8],element_strides=[1,1,1],swizzle_bytes=128),
+            native_binding='not installed; opaque descriptor and original instruction loading still require qualification'))
+    if not reports:raise ValueError('No original replayed TMA quantizer')
+    struct.pack_into('<I',raw,8,len(reports))
+    return bytes(raw),dict(format='modelos-qwen35-tma-quantization-source-v1',inventory=str(Path(inventory).resolve()),cases=reports,
+        boundary='Actual compiler ABI, original source geometry, loaded scale owners and output-to-GEMM joins only. No native TMA quantizer binding, Image change, GPU numerical comparison or request timing')
+
+
 def decode(inventory,fp4_bindings,*,linear_variants=False):
     data,tensors,events=fp8_context(inventory,linear_variants=linear_variants)
     gems=json.loads(Path(fp4_bindings).read_text())['cases']
@@ -71,10 +142,13 @@ def decode(inventory,fp4_bindings,*,linear_variants=False):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('inventory',type=Path)
     p.add_argument('--fp4-bindings',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
-    p.add_argument('--linear-variants',action='store_true');a=p.parse_args()
-    raw,report=decode(a.inventory,a.fp4_bindings,linear_variants=a.linear_variants)
+    p.add_argument('--linear-variants',action='store_true')
+    p.add_argument('--tma',action='store_true',help='Record the original large-row TMA ABI as source evidence only')
+    a=p.parse_args()
+    raw,report=(decode_tma(a.inventory,a.fp4_bindings) if a.tma else
+                decode(a.inventory,a.fp4_bindings,linear_variants=a.linear_variants))
     a.output.write_bytes(raw);a.output.with_suffix('.json').write_text(json.dumps(report,indent=2)+'\n')
-    print(json.dumps(dict(cases=len(report['cases']),bytes=len(raw),kinds=report['kinds'],boundary=report['boundary'])))
+    print(json.dumps(dict(cases=len(report['cases']),bytes=len(raw),kinds=report.get('kinds'),boundary=report['boundary'])))
 
 
 if __name__=='__main__':main()
