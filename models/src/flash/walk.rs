@@ -401,6 +401,13 @@ impl Filler {
     pub fn last_round(&self) -> u32 {
         (self.fills.walked.load(Ordering::Acquire) >> 16) as u32
     }
+    /// A round's start, before its Ops exist: clear the `abort` a failed
+    /// walk raised for its own round's helpers. Raised once and never
+    /// cleared, it made every later round's helpers return at once, so the
+    /// walk computed every miss alone for the rest of the boot.
+    pub fn open_round(&self) {
+        self.fills.abort.store(0, Ordering::Release);
+    }
     /// Whether the cache's RAM copies are the tier's already.
     /// The misses the last round ran on the GPU over PCIe.
     pub fn gpu_shared(&self) -> u64 {

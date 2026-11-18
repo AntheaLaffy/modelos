@@ -1514,6 +1514,9 @@ impl<'a> FlashSlot<'a> {
         }
         let seq = unsafe { &*self.port(live.roles.seq.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
         let flag = unsafe { &*self.port(live.roles.flag.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
+        if let Some(filler) = self.filler {
+            filler.open_round();
+        }
         self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
         let round = u64::from(self.walk_round) << 16;
         // The round's walk is one Op: it waits for each step's doorbell and
