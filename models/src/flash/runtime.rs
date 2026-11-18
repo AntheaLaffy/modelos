@@ -359,6 +359,50 @@ pub(super) fn note(label: &[u8], values: &[(&[u8], u64)]) {
     let _ = (label, values);
 }
 
+/// What a refusal has to be able to hand back: one `Storage`.
+///
+/// `compile_template` takes the `Storage` by value and consumes it, and
+/// `Storage` is not `Clone` because it holds `&mut` slices. Every member
+/// that is not `Copy` borrows storage the slot owns for its whole life, so
+/// its pointer and length rebuild the same borrow; the `Copy` members are
+/// kept whole.
+struct Keep<'a> {
+    timing: Option<modelos_core::gpu::program::Timing<'a>>,
+    descriptors: modelos_core::gpu::checkpoint::MappedRange<'a>,
+    descriptor_source: Option<modelos_core::gpu::checkpoint::MappedRange<'a>>,
+    descriptor_bytes: *mut u8,
+    descriptor_len: usize,
+    push: modelos_core::gpu::checkpoint::MappedRange<'a>,
+    push_words: *mut u32,
+    push_len: usize,
+    signal: modelos_core::gpu::checkpoint::MappedRange<'a>,
+    signal_cpu: &'a core::cell::UnsafeCell<u32>,
+    value: u32,
+    windows: (u64, u64),
+    local: modelos_core::gpu::launch::LocalStorage,
+    initialize_context: bool,
+}
+impl<'a> Keep<'a> {
+    /// The same borrows the moved `Storage` held. Safety: the slot owns this
+    /// storage for its whole life and no other borrow of it outlived the
+    /// compile, so rebuilding from the recorded pointers restores exactly it.
+    unsafe fn restore(&self) -> Storage<'a> {
+        Storage {
+            timing: self.timing,
+            descriptors: self.descriptors,
+            descriptor_source: self.descriptor_source,
+            descriptor_bytes: core::slice::from_raw_parts_mut(self.descriptor_bytes, self.descriptor_len),
+            push: self.push,
+            push_words: core::slice::from_raw_parts_mut(self.push_words, self.push_len),
+            signal: self.signal,
+            signal_cpu: self.signal_cpu,
+            value: self.value,
+            windows: modelos_core::gpu::entry::DriverWindows { shared: self.windows.0, local: self.windows.1 },
+            local: self.local,
+            initialize_context: self.initialize_context,
+        }
+    }
+}
 /// Storage for one Instance's request slots. The admitted count is the Live
 /// port's own `slots.count`; this is the array's length, and `load` refuses
 /// a Live port whose slot count it cannot hold.
@@ -1267,49 +1311,121 @@ impl<'a> FlashSlot<'a> {
         }
         let registry = self.registry.ok_or(Error::State).inspect_err(|e| refuse(2, *e as u64))?;
         let storage = self.storage.take().ok_or(Error::State).inspect_err(|e| refuse(3, *e as u64))?;
+        // From here the storage is out of the field and `compile_template`
+        // consumes it, so a refusal would leave the slot with none: it would
+        // answer `State` at this same check (site 3) for the rest of its life,
+        // not for one round. Every non-`Copy` member is a borrowed slice, so
+        // the parts below are enough to hand it back.
+        let keep = Keep {
+            timing: storage.timing,
+            descriptors: storage.descriptors,
+            descriptor_source: storage.descriptor_source,
+            descriptor_bytes: storage.descriptor_bytes.as_mut_ptr(),
+            descriptor_len: storage.descriptor_bytes.len(),
+            push: storage.push,
+            push_words: storage.push_words.as_mut_ptr(),
+            push_len: storage.push_words.len(),
+            signal: storage.signal,
+            signal_cpu: storage.signal_cpu,
+            value: storage.value,
+            windows: (storage.windows.shared, storage.windows.local),
+            local: storage.local,
+            initialize_context: storage.initialize_context,
+        };
         let key = Key { program: u64::from(index) + 1, segment: 0, bindings: self.activation_id };
         // The rendezvous: a single-sequence window publishes its picks before
         // its commit, and the commit and the draft head wait for the owner's
         // verdict. A slot window's commit is known before it runs.
         round.value = (serial & 0x3fff_ffff) as u32;
-        let [(fm, fo, fw), (vm, vo, vw)] = self.flags().inspect_err(|e| refuse(9, *e as u64))?;
+        let [(fm, fo, fw), (vm, vo, vw)] = match self.flags() {
+            Ok(flags) => flags,
+            Err(error) => {
+                refuse(9, error as u64);
+                self.storage = Some(unsafe { keep.restore() });
+                return Err(error);
+            }
+        };
         let forward = unsafe {
             modelos_core::gpu::program::CoherentFlag::after_prepare(
-                modelos_core::gpu::checkpoint::MappedRange::new(fm, fo, 4).map_err(|_| Error::Invalid)?, fw, round.value)
-        }
-        .map_err(|e| {
-            refuse(10, e as u64);
-            Error::Invalid
-        })?;
+                match modelos_core::gpu::checkpoint::MappedRange::new(fm, fo, 4) {
+                    Ok(range) => range,
+                    Err(_) => {
+                        refuse(10, Error::Invalid as u64);
+                        self.storage = Some(unsafe { keep.restore() });
+                        return Err(Error::Invalid);
+                    }
+                }, fw, round.value)
+        };
+        let forward = match forward {
+            Ok(flag) => flag,
+            Err(error) => {
+                refuse(10, error as u64);
+                self.storage = Some(unsafe { keep.restore() });
+                return Err(Error::Invalid);
+            }
+        };
         let verdict = unsafe {
             modelos_core::gpu::program::CoherentFlag::after_prepare(
-                modelos_core::gpu::checkpoint::MappedRange::new(vm, vo, 4).map_err(|_| Error::Invalid)?, vw, round.value)
-        }
-        .map_err(|e| {
-            refuse(11, e as u64);
-            Error::Invalid
-        })?;
+                match modelos_core::gpu::checkpoint::MappedRange::new(vm, vo, 4) {
+                    Ok(range) => range,
+                    Err(_) => {
+                        refuse(11, Error::Invalid as u64);
+                        self.storage = Some(unsafe { keep.restore() });
+                        return Err(Error::Invalid);
+                    }
+                }, vw, round.value)
+        };
+        let verdict = match verdict {
+            Ok(flag) => flag,
+            Err(error) => {
+                refuse(11, error as u64);
+                self.storage = Some(unsafe { keep.restore() });
+                return Err(Error::Invalid);
+            }
+        };
         let split = if round.slots {
             None
         } else {
             // A rendezvous where something runs after the picks: the
             // window's commit, or the draft head after a window that commits
             // itself.
-            let (commit, launches) = self.commit_launch(index).inspect_err(|e| refuse(12, *e as u64))?;
+            let (commit, launches) = match self.commit_launch(index) {
+                Ok(value) => value,
+                Err(error) => {
+                    refuse(12, error as u64);
+                    self.storage = Some(unsafe { keep.restore() });
+                    return Err(error);
+                }
+            };
             commit.or(round.head.map(|_| launches + 1))
         };
         round.meet = split.is_some();
         let model = self.model();
-        let program = model
-            .compile_template(index, registry, storage, key, batch, self.mappings, &copies[..copied],
-                split.map(|s| (s, &forward, &verdict)), round.head.map(|(_, i)| i))
-            .map_err(|e| {
-                refuse(4, e as u64);
-                Error::Invalid
-            })?;
+        let program = match model.compile_template(
+            index, registry, storage, key, batch, self.mappings,
+            &copies[..copied], split.map(|s| (s, &forward, &verdict)), round.head.map(|(_, i)| i),
+        ) {
+            Ok(program) => program,
+            Err(error) => {
+                // The compile consumed the storage; the snapshot hands the
+                // same borrows back, so the next round is not refused for it.
+                refuse(4, error as u64);
+                self.storage = Some(unsafe { keep.restore() });
+                return Err(Error::Invalid);
+            }
+        };
         let recording = program.recording();
-        let submission = unsafe { program.owner_submission(self.mappings) }.inspect_err(|e| refuse(5, *e as u64))?;
+        // The program is adopted before the submission borrows it, so a
+        // refusal below hands both it and the storage back.
         self.program = Some(program);
+        let submission = match unsafe { self.program.as_ref().unwrap().owner_submission(self.mappings) } {
+            Ok(submission) => submission,
+            Err(error) => {
+                refuse(5, error as u64);
+                self.storage = self.program.take().map(Compiled::into_storage);
+                return Err(Error::Invalid);
+            }
+        };
         let prepared = match self.device.as_mut() {
             Some(device) => device.prepare(submission),
             None => Err(Error::State),
