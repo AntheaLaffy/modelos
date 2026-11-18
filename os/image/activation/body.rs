@@ -2072,14 +2072,16 @@ mod tests {
 
     /// A graph Image's modules are its own ELF CUBINs, and the model's
     /// `prog_offset` names them through a container that is NOT where their
-    /// bodies sit: one constant separates the two, the same constant for
-    /// every module. That is the whole promise the registry bind rests on.
+    /// bodies sit: the prompt part's own file origin separates the two, and
+    /// it is the same origin for every module. That is the whole promise the
+    /// registry bind rests on.
     ///
     /// The shipped Image's 24 module offsets are listed here as the prompt
     /// reports them; the check is that each one's body parses as a CUBIN at
-    /// `prog_offset + MODULE_BASE` and that consecutive bodies are exactly
-    /// one module apart - so a wrong constant, or a body out of order,
-    /// fails.
+    /// that origin plus its offset and that consecutive bodies are exactly
+    /// one module apart - so a wrong origin, or a body out of order, fails.
+    /// `MODULE_BASE` is kept as the number the origin was measured on, and
+    /// the last assertion is the identity between the two.
     #[test]
     fn the_shipped_modules_are_elf_bodies_one_constant_past_their_offsets() {
         extern crate std;
@@ -2087,15 +2089,20 @@ mod tests {
         let Ok(data) = std::fs::read(path) else {
             return;
         };
-        // Part 8 of the manifest: the graph Image, at 54,526,464 B.
-        let at = 54_526_464usize;
-        let span = 642_781_184usize;
+        // The graph Image inside the parts container, found through the
+        // container's own header rather than a literals pair: a second build
+        // puts its directory elsewhere (the r10 G2 build: 790,163,968 B).
+        let u64at = |o: usize| u64::from_le_bytes(data[o..o + 8].try_into().unwrap());
+        let (at, span) = (u64at(48) as usize, u64at(56) as usize);
         let Some(image) = data.get(at..at + span) else {
             return;
         };
         let Ok(directory) = crate::image::Directory::parse(image) else {
             return;
         };
+        // Where this Image's prompt part begins: the constant was measured on
+        // one Image and only holds for that one.
+        let base = directory.prompt_offset();
         // No ELF anywhere in the programs part: the container is not code,
         // so `bank index -> module` is not a division.
         let programs = directory.program_bytes() as usize;
@@ -2112,28 +2119,28 @@ mod tests {
             50_764_240, 51_758_072,
         ];
         for (index, offset) in OFFSETS.iter().enumerate() {
-            let body = MODULE_BASE + offset;
+            let body = base + offset;
             let Some(rest) = image.get(body as usize..) else {
                 panic!("module {index} is inside the Image")
             };
             assert!(
                 crate::gpu::Cubin::parse(rest).is_ok(),
-                "module {index} parses as a CUBIN at prog_offset + MODULE_BASE"
+                "module {index} parses as a CUBIN at the prompt part's own origin"
             );
             if index + 1 < OFFSETS.len() {
                 // Where the next module's own offset says its body begins.
                 assert_eq!(
                     body + (OFFSETS[index + 1] - offset),
-                    MODULE_BASE + OFFSETS[index + 1],
+                    base + OFFSETS[index + 1],
                     "module {index}'s body length is the next module's distance"
                 );
             }
         }
         // And the container's own last byte is exactly the last body's.
         assert_eq!(
-            MODULE_BASE + OFFSETS[23],
+            base + OFFSETS[23],
             584_451_752 + 51_758_072,
-            "the last module body sits where the constants say"
+            "the Image that constant was measured on: the last body sits where it says"
         );
     }
 
@@ -2176,7 +2183,7 @@ mod tests {
     }
 
     /// Read the prompt's module and kernel tables.
-    pub(super) fn prompt(data: &'static [u8]) -> Prompt {
+    pub(super) fn prompt(data: &'static [u8], origin: u64) -> Prompt {
         let u32at = |o: usize| {
             u32::from_le_bytes(data[o..o + 4].try_into().unwrap())
         };
@@ -2207,7 +2214,9 @@ mod tests {
         for index in 0..header.modules {
             let o = header.module_at as usize + index as usize * 16;
             modules.push((
-                u64::from_le_bytes(data[o..o + 8].try_into().unwrap()) + MODULE_BASE,
+                // The prompt part's own origin, not the constant measured on
+                // one Image: this fixture reads whichever Image it is given.
+                u64::from_le_bytes(data[o..o + 8].try_into().unwrap()) + origin,
                 u64::from_le_bytes(data[o + 8..o + 16].try_into().unwrap()),
             ));
         }
