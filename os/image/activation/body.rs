@@ -706,8 +706,13 @@ pub struct GraphBody {
     first_move: Option<u64>,
     last_move: u64,
     /// The Image's own model, which names every kernel and module the
-    /// registry binds. A graph Image has no upload stage, so the banks in
-    /// these arenas ARE the modules.
+    /// registry binds. This body fills the arenas by direct DMA, but its
+    /// banks do not bind themselves: the activation hands this body's
+    /// program arena to the one native Code stage as operands
+    /// (`Code::new_graph`, boot_stages' graph code start), which relocates
+    /// and uploads them through the same loader and Step a native Image's
+    /// modules use. So a graph Image has no second upload path, only a body
+    /// that fills its banks first.
     model: &'static dyn crate::model::Model<'static>,
     /// The Image's own directory: it names each bank's CUBIN, length and
     /// alias VA, which is everything a registry binding needs from the Image.
