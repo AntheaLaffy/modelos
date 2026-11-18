@@ -3,8 +3,8 @@
 //! the Ops the owner appends to its open Step.
 //!
 //! This is the composition the model was missing. The builders recorded
-//! each mechanism on its own (`flash::program`, `flash::expert`,
-//! `flash::linear`, `flash::qsa`, `flash::gdn`); nothing walked a layer and
+//! each mechanism on its own (`flash::program`, `flash::linear`,
+//! `flash::gdn`); nothing walked a layer and
 //! emitted its Ops in order. `Forward::build` does that, and it takes its
 //! order from `prompt_step::stages`, which is the engine's own placement, so
 //! the plan a model follows and the nodes the engine posts are one list.

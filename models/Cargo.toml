@@ -69,10 +69,6 @@ name = "flash_linear"
 path = "../tests/flash_linear.rs"
 
 [[test]]
-name = "flash_mmq"
-path = "../tests/flash_mmq.rs"
-
-[[test]]
 name = "qwen_metadata"
 path = "../tests/qwen_metadata.rs"
 

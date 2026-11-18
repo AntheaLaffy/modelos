@@ -45,6 +45,14 @@ fn physical_parts(path: &Path) -> Option<Vec<u8>> {
 
 #[test]
 fn the_builds_own_flash_image_is_admitted() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(the_builds_own_flash_image_is_admitted_body)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn the_builds_own_flash_image_is_admitted_body() {
     let path = parts_path();
     let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
@@ -77,6 +85,14 @@ fn bytes_that_are_not_a_graph_image_are_refused() {
 }
 #[test]
 fn the_factory_selects_a_flash_image_and_refuses_other_bytes() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(the_factory_selects_a_flash_image_and_refuses_other_bytes_body)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn the_factory_selects_a_flash_image_and_refuses_other_bytes_body() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::Factory as _;
     use modelos_models::activation::FACTORY;
@@ -136,6 +152,16 @@ fn a_native_only_factory_refuses_a_graph_image() {
 
 #[test]
 fn the_flash_context_reports_the_images_own_facts() {
+    // Parsing an Image builds its whole measured plan; that is deeper
+    // than a test thread's default stack, as in `flash_program`.
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(the_flash_context_reports_the_images_own_facts_body)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn the_flash_context_reports_the_images_own_facts_body() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
@@ -178,6 +204,16 @@ fn the_flash_context_reports_the_images_own_facts() {
 
 #[test]
 fn the_flash_context_sizes_its_state_from_the_image() {
+    // Parsing an Image builds its whole measured plan; that is deeper
+    // than a test thread's default stack, as in `flash_program`.
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(the_flash_context_sizes_its_state_from_the_image_body)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn the_flash_context_sizes_its_state_from_the_image_body() {
     use modelos_core::image::Directory;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
@@ -214,6 +250,16 @@ fn the_flash_context_sizes_its_state_from_the_image() {
 
 #[test]
 fn a_flash_image_needs_every_kernel_it_names_in_the_registry() {
+    // Parsing an Image builds its whole measured plan; that is deeper
+    // than a test thread's default stack, as in `flash_program`.
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(a_flash_image_needs_every_kernel_it_names_in_the_registry_body)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn a_flash_image_needs_every_kernel_it_names_in_the_registry_body() {
     use modelos_core::image::Directory;
     use modelos_core::image::modules::Registry;
     use modelos_core::model::activation::{Factory as _, Model as _};
@@ -259,6 +305,14 @@ fn a_flash_image_needs_every_kernel_it_names_in_the_registry() {
 
 #[test]
 fn the_flash_context_reads_its_wire_counts_from_the_templates() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(the_flash_context_reads_its_wire_counts_from_the_templates_body)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn the_flash_context_reads_its_wire_counts_from_the_templates_body() {
     use modelos_core::image::Directory;
     use modelos_core::image::modules::Registry;
     use modelos_core::model::activation::{Factory as _, Model as _};
