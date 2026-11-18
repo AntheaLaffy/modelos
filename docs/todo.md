@@ -484,7 +484,7 @@ Standing direction: "One table records the best number each capability has ever 
 | 7 | Models together beyond VRAM | Flash 46.9 to 64.3 tok/s against Strata plus vLLM 27.8 to 38.7 | Flash, 0.6B and 8B bound in one boot; Flash serves with 8B resident, 97.1 s to the first token of the 128-token prompt (`r100`, one run) | Flash's speed (row 6), then the scene |
 | 8 | Agent traces with prefix cache and disk offload | no recorded number | RAM tier works: in `c-native-prefix-ram-r2` (one run), SAVE and RESTORE each move 63 inputs (7.2 MB) across a park and reactivation of the same Instance. The second request prefills only the 65-row suffix, both requests are exact, and POST to the first SSE is 3.845 ms against 5.113 ms. Disk tier not yet | C: the disk tier, then agent traces |
 | 9 | What the OS-only policies add | no recorded number | not run | E |
-| 10 | Memory left for the model | no recorded number | not measured | the measurement |
+| 10 | Memory left for the model | no recorded number | VRAM: **31.44 GiB** free before any model (graph-native-route-co29, ROLE_MEMORY before_models, c1bd48ad: vram_total = vram_free = 0x7dc000000); RAM: 29.17 of 31.97 GiB free. Linux with vLLM 0.85 on the same GPU, Qwen3-8B (bench-qwen3-8b-vllm-1794505586996242640): weights 15.27 GiB and KV 9.61, and by its own count 13.58 GiB of KV to fill the GPU, so at most 28.85 GiB for weights and KV. Boundary: one boot and one vLLM record; a model's own workspace (Flash reserves 4.1 GB of local memory) comes out of the 31.44 | the standard run: the same models, repeated, on both sides |
 
 ## After the 15 UTC audit on 11-16 (16:56 UTC)
 Audit `detour-2026-11-16T15.md`. The coordinator checked each finding against the tree, the jobs and the operator's words (quote 320).
