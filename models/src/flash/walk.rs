@@ -88,15 +88,15 @@ pub struct Fills {
     entries: [AtomicU32; MAX_MISSES],
     /// The pool slot that holds each entry's blob, once filled.
     slots: [AtomicU32; MAX_MISSES],
-    /// The CPU share's board: the generation (bits 32 up) and the next entry
-    /// to take, the step, tokens, pairs and entries of that generation, how
-    /// many are computed, and whether one failed. The walk sets it per step;
-    /// it and its helpers take entries from it.
+    /// The CPU share's board: the generation (bits 32 up), its entry count
+    /// (bits 16 to 31) and the next entry to take (bits 0 to 15), the step,
+    /// tokens, pairs and entries of that generation, how many are computed,
+    /// and whether one failed. The walk sets it per step; it and its helpers
+    /// take entries from it.
     board: AtomicU64,
     board_step: AtomicU32,
     board_tokens: AtomicU32,
     board_pairs: AtomicU32,
-    board_count: AtomicU32,
     board_done: AtomicU32,
     board_error: AtomicU32,
     /// The last step the walk ran, as `(round << 16) | (step + 1)`, and
@@ -241,7 +241,6 @@ impl Filler {
                 board_step: AtomicU32::new(0),
                 board_tokens: AtomicU32::new(0),
                 board_pairs: AtomicU32::new(0),
-                board_count: AtomicU32::new(0),
                 board_done: AtomicU32::new(0),
                 board_error: AtomicU32::new(0),
                 walked: AtomicU64::new(0),
@@ -833,11 +832,22 @@ impl Walk {
         fills.board_step.store(step, Ordering::Relaxed);
         fills.board_tokens.store(tokens as u32, Ordering::Relaxed);
         fills.board_pairs.store(pairs as u32, Ordering::Relaxed);
-        fills.board_count.store(count as u32, Ordering::Relaxed);
         fills.board_done.store(0, Ordering::Relaxed);
         fills.board_error.store(0, Ordering::Relaxed);
+        if count > MAX_MISSES || count >= 1 << 16 {
+            return Err(Error::Capacity);
+        }
+        // The count is in the board word with the generation, so an entry is
+        // taken only while its own generation is open. With the count in a
+        // field of its own, a helper that found the last generation fully
+        // taken could read this one's larger count before the generation
+        // moved, take one past the old end, compute it over a mix of the two
+        // steps and count it as done for this one: rows of `ymiss` changed
+        // after they were written and the walk raised `flag` while a helper
+        // was still writing (`late` 18 and 23 in graph-native-route-co11
+        // and co12; picks differing at 1 to 3 of 256 positions a boot).
         let generation = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
-        fills.board.store(generation << 32, Ordering::Release);
+        fills.board.store(generation << 32 | (count as u64) << 16, Ordering::Release);
         self.take(generation);
         while fills.board_done.load(Ordering::Acquire) < count as u32 {
             core::hint::spin_loop();
@@ -860,8 +870,8 @@ impl Walk {
             let step = fills.board_step.load(Ordering::Relaxed);
             let tokens = fills.board_tokens.load(Ordering::Relaxed) as usize;
             let pairs = fills.board_pairs.load(Ordering::Relaxed) as usize;
-            let count = fills.board_count.load(Ordering::Relaxed);
-            let entry = cursor as u32;
+            let count = (cursor >> 16) as u32 & 0xffff;
+            let entry = cursor as u32 & 0xffff;
             if entry >= count || entry as usize >= MAX_MISSES {
                 return;
             }
