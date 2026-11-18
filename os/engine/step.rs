@@ -16,7 +16,7 @@ use crate::{ActivationState, ActivationStep, Phase};
 
 /// The largest node count one round may publish: every stage the planner can
 /// place, since a graph round's Ops follow its stages one for one.
-pub const ROUND_NODES: usize = crate::engine::prompt::MAX_STAGES;
+pub const ROUND_NODES: usize = 514;
 
 /// One graph node: the device that runs `op` plus the earlier node indices in
 /// this Step that must complete first. Every `after` entry must be below the

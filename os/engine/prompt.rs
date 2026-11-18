@@ -16,10 +16,13 @@
 use crate::engine::step::{Device, Node, Op, Step, Ticket};
 use crate::Result;
 
-/// The deepest Image this planner places, and the stages that depth needs:
-/// one recurrence and one Expert walk per layer, plus layer 0's two.
-pub const MAX_LAYERS: usize = 256;
-pub const MAX_STAGES: usize = MAX_LAYERS * 2 + 2;
+/// The stages one pass holds, which is one round's node ceiling: the Image's
+/// depth bounds a pass (one recurrence and one Expert walk a layer, plus layer
+/// 0's two) and `place` refuses one wider than the Step it holds. `MAX_LAYERS`
+/// is the depth that fills this exactly, for a model that keeps a stage a
+/// layer; nothing here needs a ceiling of its own.
+pub const MAX_STAGES: usize = crate::engine::step::ROUND_NODES;
+pub const MAX_LAYERS: usize = (MAX_STAGES - 2) / 2;
 
 /// Place a chunk's layers into one Step. `layers` is the Image's depth and
 /// `interval` its attention interval, both from the geometry the Image
@@ -39,8 +42,9 @@ pub fn plan<'a, const N: usize, const B: usize>(
     if layers == 0 || interval == 0 {
         return Err(crate::Error::Invalid);
     }
-    let (stages, count) = stages(layers, interval, first_program)?;
-    place(step, &stages[..count])
+    let mut planned = [Stage { layer: 0, program: 0, kind: 0 }; MAX_STAGES];
+    let count = stages(layers, interval, first_program, &mut planned)?;
+    place(step, &planned[..count])
 }
 
 /// One stage of a prompt pass: the Program's ordinal and its layer's kind.
@@ -63,19 +67,22 @@ pub struct Stage {
 /// full-attention one when `layer % interval == interval - 1`, which is the
 /// convention the model's builders enforce; every layer ends with the Expert
 /// walk that reads the routing it wrote.
+/// `out` must hold one entry a stage; a deeper Image than it can hold is
+/// refused, which is the Step's own capacity and nothing else.
 pub fn stages(
     layers: u32,
     interval: u32,
     first_program: u64,
-) -> Result<([Stage; MAX_STAGES], usize)> {
-    if layers == 0 || interval == 0 || layers as usize > MAX_LAYERS {
+    out: &mut [Stage],
+) -> Result<usize> {
+    if layers == 0 || interval == 0 {
         return Err(crate::Error::Invalid);
     }
-    let mut out = [Stage { layer: 0, program: 0, kind: 0 }; MAX_STAGES];
+    let capacity = out.len();
     let mut at = 0;
     let mut program = first_program;
     let mut push = |layer: u32, kind: u8, program: &mut u64| -> Result<()> {
-        if at == MAX_STAGES {
+        if at == capacity {
             return Err(crate::Error::Capacity);
         }
         out[at] = Stage { layer, program: *program, kind };
@@ -91,7 +98,7 @@ pub fn stages(
         push(layer, if layer % interval == interval - 1 { 3 } else { 2 }, &mut program)?;
         push(layer, 4, &mut program)?;
     }
-    Ok((out, at))
+    Ok(at)
 }
 
 /// Place stages as one Step's nodes.

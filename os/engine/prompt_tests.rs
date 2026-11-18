@@ -143,8 +143,9 @@ fn the_full_attention_layer_lands_on_the_interval_boundary() {
     run(&mut step, &mut device).unwrap();
     // Layer 0: embedding, PLE, gated recurrence, walk. Layer 1 is the
     // interval boundary, so its recurrence is the full-attention one.
-    let placed = stages(2, 2, 0).unwrap();
-    let kinds: std::vec::Vec<u8> = placed.0[..placed.1].iter().map(|s| s.kind).collect();
+    let mut placed = [Stage { layer: 0, program: 0, kind: 0 }; MAX_STAGES];
+    let count = stages(2, 2, 0, &mut placed).unwrap();
+    let kinds: std::vec::Vec<u8> = placed[..count].iter().map(|s| s.kind).collect();
     assert_eq!(kinds, std::vec![0, 1, 2, 4, 3, 4]);
     assert_eq!(device.last_programs, std::vec![0, 1, 2, 3, 4, 5]);
 }
