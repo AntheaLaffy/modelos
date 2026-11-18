@@ -550,7 +550,19 @@ def _run(job):
                             timing_disk=build["disk"], firmware_disk=build["disk"], nvme=True,
                             gpu=inputs["gpu"], role_memory_mib=inputs["role_memory_mib"],
                             data_disks=disks) as vm:
-                    boot_run(job, inputs, r, vm)
+                    try:
+                        boot_run(job, inputs, r, vm)
+                    except Exception as error:
+                        # An opted-in native diagnostic keeps this SAME guest
+                        # alive until its original refusal has a debugger stack.
+                        # It neither retries the request nor changes its result.
+                        if inputs.get("observe_owner"):
+                            try:
+                                from eval.observe_failure import observe
+                                r["boot_failure_observation"] = observe(vm, job, elf, error)
+                            except Exception as observation_error:
+                                r["boot_failure_observation"] = dict(error=repr(observation_error))
+                        raise
             else:
                 required = [job/"oracle.json", job/"loadgen"]
                 if inputs["build"]:required += [inputs["build"]["disk"], job/"bzImage"]
@@ -818,6 +830,8 @@ def enqueue(job, inputs, wait, commit):
         names += ["eval/producer.py", "kernels/capture/replay.py"]
     if inputs.get('observe_logits'):
         names += ['eval/observe_logits.py','tests/observe_logits_gdb.py','tests/support/gpu_observation.py']
+    if inputs.get('observe_owner'):
+        names += ['eval/observe_failure.py', 'tests/owner_progress.py']
     # One checkout, for every job (AGENTS.md: one worktree). A job runs from
     # the workspace itself and records the commit it submitted plus the exact
     # diff, so what it ran is readable without a second copy of the tree. The

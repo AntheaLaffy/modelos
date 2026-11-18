@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+"""Same-guest debugger evidence after an opted-in native boot/request refusal.
+
+The caller still holds the original build/GPU leases and VM. There is no
+request retry, new guest, breakpoint, guest-memory write or numerical gate.
+"""
+import json
+from pathlib import Path
+import subprocess
+import time
+from eval.result import save
+
+
+def observe(vm, job, kernel, error):
+    root = Path(job) / 'boot-failure-observation'
+    root.mkdir(exist_ok=True)
+    receipt = dict(observed=False, original_error=repr(error),
+        started_monotonic_ns=time.monotonic_ns(), kernel=str(kernel),
+        boundary='Original failed native guest via QMP gdbserver; debugger halts after failure to read registers, all CPU stacks and instruction bytes. No memory write, retry, new boot, reference gate or performance claim')
+    was_running = False
+    try:
+        receipt['status_before'] = vm.qmp('query-status')
+        was_running = receipt['status_before'].get('running', False)
+        receipt['cpus'] = vm.qmp('query-cpus-fast')
+        receipt['pci'] = vm.qmp('query-pci')
+        endpoint = root / 'debug.sock'
+        receipt['server'] = vm.qmp('human-monitor-command', {'command-line':
+            'gdbserver unix:' + str(endpoint) + ',server=on,wait=off'})
+        script = root / 'observe.gdb'
+        script.write_text('set pagination off\nset confirm off\nset remotetimeout 5\n'
+            + 'file ' + json.dumps(str(kernel)) + '\n'
+            + 'target remote ' + str(endpoint) + '\n'
+            + 'info threads\nthread apply all bt 12\n'
+            + 'info registers\nx /32gx $rsp\nx /16i $pc\ndetach\nquit\n')
+        with (root / 'gdb.log').open('w') as log:
+            result = subprocess.run(['gdb', '-q', '-nx', '-batch', '-x', str(script)],
+                stdout=log, stderr=subprocess.STDOUT, timeout=20)
+        receipt.update(debugger_returncode=result.returncode, observed=result.returncode == 0)
+    except Exception as failure:
+        receipt['error'] = repr(failure)
+    finally:
+        # A failed debugger may have stopped the vCPUs before it detached.
+        # Restore only a VM that was actually running at observation entry.
+        if was_running:
+            try:
+                receipt['resume'] = vm.qmp('cont')
+            except Exception as failure:
+                receipt['resume_error'] = repr(failure)
+        receipt['ended_monotonic_ns'] = time.monotonic_ns()
+        save(root / 'result.json', receipt)
+    return receipt

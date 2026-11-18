@@ -1625,3 +1625,34 @@ The next confirmation builds the one canonical boot carrier with
 `models/qwen3_5/boot.json` and debug information. Its dry-run selects only
 the existing 27B model disk as `vda`, no graph model and no second build or
 Image copy. Native first output and comparison numbers remain unmeasured.
+
+
+## First native carrier and same-boot failure evidence
+
+The canonical debug system build completes with status 0 in 22.74 s
+(`qwen35-native-system-build-r1/done.json`). Its receipt names
+`models/qwen3_5/boot.json`, the sole 27B model disk as `vda`, 32,768 MiB
+of role RAM and the existing boot base. It replaces the prior boot Image;
+no model tensor disk or kernel source/build is copied. This is a successful
+build, with no GPU activation or native output claim.
+
+The existing `--observe-owner` native diagnostic now also retains debugger
+evidence when the original boot/request controller raises. Before the
+original VM exits, `eval/observe_failure.py` opens that VM's QMP gdbserver,
+reads CPU stacks, registers and current instruction bytes against the leased
+canonical ELF, and writes its receipt and transcript under
+`boot-failure-observation/`. It installs no breakpoint and writes no guest
+memory. A debugger timeout is bounded to 20 s; a VM that was running is
+resumed, an already paused VM is kept paused, and an observation error cannot
+replace the original controller error. This diagnostic cannot qualify timings.
+Three new host cases plus three existing owner-observation cases pass in
+0.012 s, without any actual VM or GPU. The initial integration test overmocked
+the global subprocess helper, causing a fixture-only record error; isolating
+that fixture's result envelope fixes the test.
+
+The first native request dry-run passes with the unchanged original
+`sharegpt-4-128-fcbcdcbf395c` case, 128 inputs and 128 expected outputs,
+`eval/bench/corpora/qwen35-nvfp4/reference.json`, B1 and the existing 600 s
+boot deadline. It enables owner observation for same-boot diagnosis; its
+wall times are diagnostic, not the number-5 benchmark. Native output,
+mismatch rate and first divergence are still pending actual GPU execution.
