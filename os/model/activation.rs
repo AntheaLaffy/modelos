@@ -90,7 +90,7 @@ pub trait Factory {
     ///
     /// `directory` is the parsed graph Image; a graph Image's own parts are
     /// the schema, so the factory validates them rather than a name.
-    fn graph_layout(&self, _directory: &crate::image::Directory<'_>) -> Result<Layout> {
+    fn graph_layout(&self, _directory: &crate::Directory<'_>) -> Result<Layout> {
         Err(Error::Invalid)
     }
     /// Construct the graph model in the same charged metadata frame.
@@ -100,7 +100,7 @@ pub trait Factory {
     /// with the Image bytes and mappings through every returned user.
     unsafe fn bind_graph<'a>(
         &self,
-        _directory: &crate::image::Directory<'a>,
+        _directory: &crate::Directory<'a>,
         _storage: &'a mut [u8],
     ) -> Result<&'a dyn Model<'a>> {
         Err(Error::Invalid)
@@ -178,7 +178,7 @@ pub trait Model<'a> {
     /// model supplies this list and `os` parses no prompt format. Fills
     /// `out` in the model's own order and returns how many it wrote; a model
     /// whose Image directory already names its entries writes none.
-    fn kernel_bindings(&self, out: &mut [crate::image::KernelBinding<'a>]) -> Result<usize> {
+    fn kernel_bindings(&self, out: &mut [crate::KernelBinding<'a>]) -> Result<usize> {
         let _ = out;
         Ok(0)
     }
@@ -187,7 +187,7 @@ pub trait Model<'a> {
     /// generic local and shared addresses from (constant bank 0 at 0x2f8 and
     /// 0x2f0), so the context must set the same ones. `None`: any windows the
     /// activation leases, which it writes into the constants it builds.
-    fn driver_windows(&self) -> Option<crate::gpu::entry::DriverWindows> {
+    fn driver_windows(&self) -> Option<crate::gpu::DriverWindows> {
         None
     }
     /// Local memory each thread of this Image's own captured launches needs,
@@ -225,8 +225,8 @@ pub trait Model<'a> {
     #[cfg(feature = "kernel")]
     fn adopt_weights(
         &self,
-        reader: crate::image::activation::body::WeightReader,
-    ) -> Option<crate::image::activation::body::WeightReader> {
+        reader: crate::WeightReader,
+    ) -> Option<crate::WeightReader> {
         Some(reader)
     }
     /// Transfer the same compiler/Channel into the OS runtime interface.

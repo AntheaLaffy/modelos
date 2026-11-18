@@ -19,6 +19,15 @@ pub use engine::objects::{
 };
 pub use resources::{ExecutionError as Error, ExecutionResult as Result, Work};
 pub use engine::{policy, step, training, worker};
+/// The Step contract a model's own device implements, and the two names a
+/// model's activation signature carries: the parsed directory it binds
+/// against, its kernel bindings, and the reader of its own weights.
+pub use step::Step;
+pub use resources::Device;
+pub use gpu::channel::Channel;
+pub use image::{Directory, KernelBinding};
+#[cfg(feature = "kernel")]
+pub use image::activation::body::WeightReader;
 pub mod disk;
 /// The NIC and the stack over it are the kernel build's: they map device
 /// BARs and poll real rings. A lib test supplies its own transport.

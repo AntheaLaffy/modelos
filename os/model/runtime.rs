@@ -22,7 +22,7 @@ pub trait DrainedStep {
     fn is_drained(&self) -> bool;
     fn status(&self) -> Status;
 }
-impl<const N: usize, const B: usize> DrainedStep for crate::step::Step<'_, N, B> {
+impl<const N: usize, const B: usize> DrainedStep for crate::Step<'_, N, B> {
     fn step_id(&self) -> u64 {
         self.id()
     }
@@ -129,7 +129,7 @@ pub trait Runtime<'a> {
     /// CPU Ops (Flash's per-layer walks), the CPU device over the worker
     /// rings it was given at activation. A round's Step posts to both and
     /// polls both.
-    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::engine::Device>) {
+    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
         (self.device_mut(), None)
     }
     /// Owner-pass work a round in flight depends on (Flash's missed Expert
@@ -202,7 +202,7 @@ pub trait Runtime<'a> {
     fn descriptors(&self) -> Option<&[u8]>;
     /// Detach the original idle device and all compiler operand views. Refusal
     /// retains the same runtime. The Image owner still owns backing/mappings.
-    fn detach(&mut self)->Result<crate::gpu::channel::Channel<'a>>;
+    fn detach(&mut self)->Result<crate::Channel<'a>>;
     /// True only when no current Program or accepted reader needs drainage.
     fn is_idle(&self) -> bool;
 }
@@ -236,7 +236,7 @@ pub(crate) struct Native<'a> {
 }
 impl<'a> Native<'a> {
     pub(crate) fn activation_id(&self)->u64{self.port.activation_id()}
-    pub(crate) fn detach(self)->core::result::Result<crate::gpu::channel::Channel<'a>,(Error,Self)>{
+    pub(crate) fn detach(self)->core::result::Result<crate::Channel<'a>,(Error,Self)>{
         match self.port.detach(){Ok(channel)=>Ok(channel),Err(error)=>Err((error,self))}
     }
     pub(crate) fn queue_id(&self) -> u32 {
@@ -249,7 +249,7 @@ impl<'a> Native<'a> {
     pub(crate) fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         self.port.device_mut()
     }
-    pub(crate) fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::engine::Device>) {
+    pub(crate) fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
         self.port.devices_mut()
     }
     pub(crate) fn service(&mut self) -> Result<()> {
