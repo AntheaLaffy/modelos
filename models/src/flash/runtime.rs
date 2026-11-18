@@ -453,21 +453,29 @@ impl<'a> FlashSlot<'a> {
             }
         }
     }
-    /// The rows of the largest `window` template, which bounds one round.
-    /// A slot with no model has no templates; it keeps the storage's bound.
+    /// The rows of the widest template one Request's round can run - a
+    /// `window` or the `prefill` that carries a longer prompt - which bounds
+    /// one round. A slot with no model has no templates; it keeps the
+    /// storage's bound.
     fn largest_window(&self) -> Result<u32> {
         let Some(model) = self.model else {
             return Ok(MAX_REQUESTS as u32);
         };
         let graphs = &model.image().graphs;
         let mut rows = 0;
+        let mut window = 0;
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
             if template.kind() == modelos_core::image::TEMPLATE_WINDOW {
+                window = window.max(template.rows());
+                rows = rows.max(template.rows());
+            } else if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
                 rows = rows.max(template.rows());
             }
         }
-        if rows == 0 {
+        // A round is still one template: without a window there is no round
+        // shape here, and the widest of what the Image does carry bounds it.
+        if window == 0 {
             return Err(Error::Invalid);
         }
         Ok(rows)
@@ -1046,20 +1054,27 @@ impl<'a> FlashSlot<'a> {
         round.decided = true;
         Ok(())
     }
-    /// The `window` template with the fewest rows that holds `rows`.
+    /// The template with the fewest rows that holds `rows`, among the kinds
+    /// that run one Request's own rows: a `window` first, then the `prefill`
+    /// a wider round needs. The kinds are ordered, so a prompt longer than
+    /// the widest window is still served when the Image carries a prefill;
+    /// one with no such template keeps the window's `Capacity`.
     fn template_for(&self, rows: u32) -> Result<u32> {
         let graphs = &self.model().image().graphs;
-        let mut best: Option<(u32, u32)> = None;
-        for index in 0..graphs.count() {
-            let template = graphs.get(index).map_err(|_| Error::Invalid)?;
-            if template.kind() == modelos_core::image::TEMPLATE_WINDOW
-                && template.rows() >= rows
-                && best.is_none_or(|(_, fewest)| template.rows() < fewest)
-            {
-                best = Some((index, template.rows()));
+        for kind in [modelos_core::image::TEMPLATE_WINDOW, modelos_core::image::TEMPLATE_PREFILL] {
+            let mut best: Option<(u32, u32)> = None;
+            for index in 0..graphs.count() {
+                let template = graphs.get(index).map_err(|_| Error::Invalid)?;
+                if template.kind() == kind
+                    && template.rows() >= rows
+                    && best.is_none_or(|(_, fewest)| template.rows() < fewest)
+                {
+                    best = Some((index, template.rows()));
+                }
             }
+            if let Some((index, _)) = best { return Ok(index); }
         }
-        best.map(|(index, _)| index).ok_or(Error::Capacity)
+        Err(Error::Capacity)
     }
     /// A bound slot's round: the captured `window` template for the round's
     /// rows, compiled through the one recorder and prepared on this slot's

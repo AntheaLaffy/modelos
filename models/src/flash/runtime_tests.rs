@@ -305,6 +305,41 @@ fn physical_parts() -> Option<std::vec::Vec<u8>> {
     Some(input)
 }
 
+/// The G2 probe build, when this host has it: the one Image family with
+/// `prefill` templates (505 and 512 rows) and no window wider than 8.
+fn probe_g2_parts() -> Option<std::vec::Vec<u8>> {
+    std::fs::read(
+        "/workspaces/core/g2-probe/cold-w8-slots-prefill-r10/strata-model-initialization.bin",
+    )
+    .ok()
+}
+
+#[test]
+fn a_prompt_wider_than_every_window_selects_the_prefill_template() {
+    use modelos_core::model::Runtime as _;
+    // A Family with `prefill` templates must reach them: the window kinds
+    // stop at 8 rows, so a longer prompt's round is only servable if the
+    // selection and the round's own bound both see the prefill kind.
+    let Some(input) = probe_g2_parts() else {
+        std::eprintln!("no G2 probe Image; the prefill selection case did not run");
+        return;
+    };
+    let model = Model::parse(&input).expect("the probe Image is admitted");
+    let slot = FlashSlot::device_less(6, &model);
+    // The widest template this Image carries is a prefill, not a window.
+    assert_eq!(slot.largest_window().expect("a round shape exists"), 512);
+    // 512 rows has its own template, and anything between 9 and 505 takes
+    // the 505-row one rather than failing at the window's 8.
+    for (rows, expected) in [(9u32, 505u32), (505, 505), (512, 512)] {
+        let index = slot.template_for(rows).expect("a template holds these rows");
+        let template = model.image().graphs.get(index).expect("the index is a template");
+        assert_eq!(template.kind(), modelos_core::image::TEMPLATE_PREFILL, "rows {rows}");
+        assert_eq!(template.rows(), expected, "the fewest rows that holds {rows}");
+    }
+    // One row past the widest template still refuses.
+    assert!(slot.template_for(513).is_err(), "no template holds 513 rows");
+}
+
 #[test]
 fn the_admitted_prompt_is_the_images_own_context() {
     use modelos_core::model::Runtime as _;
