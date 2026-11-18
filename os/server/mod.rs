@@ -31,7 +31,7 @@ pub fn register_text(
         use crate::log::{write_str, role_hex};
         write_str(match native {
             true => c"ROLE_NATIVE_TEXT ready binding=",
-            false => c"ROLE_FLASH_TEXT ready binding=",
+            false => c"ROLE_GRAPH_TEXT ready binding=",
         }.as_ptr().cast());
         role_hex(binding as u64); write_str(c" bytes=".as_ptr().cast());
         role_hex(tokenizer.len() as u64);
