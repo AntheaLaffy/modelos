@@ -81,13 +81,11 @@ pub const MAX_ROWS: usize = 8;
 const POOL_CHUNK: usize = 256;
 const POOL_CHUNKS: usize = 64;
 /// The chunks the adoption allocates itself; given chunks come after them.
-#[cfg(feature = "kernel")]
 const OWN_CHUNKS: usize = 16;
 const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// (layer, Expert) keys the tier can name: 64 layers of 512 Experts.
 const MAX_KEYS: usize = 64 * 512;
 /// RAM the tier leaves free for the other Instances' activations.
-#[cfg(feature = "kernel")]
 const POOL_RESERVE: u64 = 2 << 30;
 
 /// The walk's request for missed Experts' blobs, and the owner's answer.
@@ -390,6 +388,59 @@ impl Filler {
     }
     pub fn ready(&self) -> bool {
         unsafe { (*self.pool.get())[0].is_some() }
+    }
+    /// Take more of the RAM that has become free since adoption: the pool
+    /// was sized when the other Instances still held theirs, so a model
+    /// that parks hands the tier nothing otherwise. Returns the slots added.
+    ///
+    /// # Safety
+    /// Owner core, between Rounds: nothing reads the pool while this runs.
+    pub unsafe fn grow(&self) -> u32 {
+        let stride = self.stride.get();
+        if stride == 0 || !self.ready() {
+            return 0;
+        }
+        let free = modelos_core::platform::objects::with_memory(|m| {
+            m.stats(modelos_core::memory::Tier::Ram).free_bytes
+        });
+        let want = ((free.saturating_sub(POOL_RESERVE) / stride) as usize)
+            .clamp(MAX_MISSES, OWN_CHUNKS * POOL_CHUNK);
+        let have = self.pool_slots.get() as usize;
+        if want <= have {
+            return 0;
+        }
+        let chunks = &mut *self.pool.get();
+        let used = have / POOL_CHUNK;
+        let mut added = 0usize;
+        let mut next = have;
+        while next < want && used + added / POOL_CHUNK < chunks.len() {
+            let chunk_index = next / POOL_CHUNK;
+            if chunks[chunk_index].is_none() {
+                let slots = (want - next).min(POOL_CHUNK);
+                match RamBuffer::allocate(2, stride * slots as u64, 2 << 20) {
+                    Ok(buffer) => {
+                        let at = buffer.pointer() as u64;
+                        chunks[chunk_index] = Some(buffer);
+                        self.fills.chunks[chunk_index].store(at, Ordering::Release);
+                        if let Some((_, _, clock)) = self.tier() {
+                            let chunk = &mut clock[chunk_index * POOL_CHUNK..(chunk_index + 1) * POOL_CHUNK];
+                            chunk[..slots].fill(0);
+                            chunk[slots..].fill(3);
+                        }
+                        added += slots;
+                        self.pool_slots.set((chunk_index * POOL_CHUNK + slots) as u32);
+                    }
+                    Err(_) => break,
+                }
+            }
+            next = (next / POOL_CHUNK + 1) * POOL_CHUNK;
+        }
+        let slots = self.pool_slots.get();
+        if added != 0 {
+            super::runtime::note(b"ROLE_GRAPH_RAM_TIER grown=", &[(b"", added as u64),
+                (b" slots=", u64::from(slots))]);
+        }
+        added as u32
     }
     /// The CPU address of pool slot `slot`.
     fn slot_address(&self, slot: u32) -> Option<*mut u8> {

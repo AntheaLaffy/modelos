@@ -1972,6 +1972,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 device.clear_prepared()?;
             }
             self.storage = self.program.take().map(Compiled::into_storage);
+            // A Round that missed more than the tier holds means RAM the
+            // tier could use went free since it sized itself: another
+            // Instance parked, or one's activation released. Take it now,
+            // between Rounds, so the next one hits where this one read.
+            if let Some(filler) = self.filler {
+                unsafe { filler.grow() };
+            }
             // Where the round's Experts came from: `held` is misses the RAM
             // tier answered without a read, `reads` is the ones that reached
             // the disk, and `slots` the RAM tier's own slot count. Printed
