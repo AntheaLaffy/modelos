@@ -17,16 +17,6 @@ use core::{
     mem::{align_of, size_of, MaybeUninit},
     ptr,
 };
-struct Read {
-    kind: NativePart,
-    source: FileRange,
-    buffer: Option<RamBuffer>,
-    plan: MaybeUninit<Move>,
-    leading: usize,
-    logical: usize,
-    transfer: u64,
-    step: u64,
-}
 /// Same original RAM backing after its exact disk Step. Only logical bytes
 /// belong to the immutable payload; transfer/page padding is not model data.
 pub struct LoadedPart {
@@ -234,7 +224,8 @@ impl Placed {
         };
         self.waiting_ram = None;
         self.reads.add(index).write(Read {
-            kind,
+            bank: LoadBank::Tensor(0),
+            kind: Some(kind),
             source,
             buffer: Some(buffer),
             plan: MaybeUninit::uninit(),
@@ -242,6 +233,16 @@ impl Placed {
             logical,
             transfer,
             step: self.next,
+            // A native read owns its backing, so nothing else describes it.
+            bytes: transfer,
+            arena: 0,
+            destination: 0,
+            zero: false,
+            weight: false,
+            place: None,
+            saved: [0; 1024],
+            saved_front: 0,
+            saved_back: 0,
         });
         self.prepared += 1;
         let read = &mut *self.reads.add(index);
@@ -447,7 +448,7 @@ impl Placed {
     fn raw_part(&self, kind: NativePart) -> Result<LoadedPart> {
         for index in 0..self.prepared {
             let read = unsafe { &*self.reads.add(index) };
-            if read.kind == kind {
+            if read.kind == Some(kind) {
                 if index >= self.current {
                     return Err(Error::State);
                 }
@@ -516,7 +517,7 @@ impl Placed {
             return Ok(None);
         }
         let read = unsafe { &*self.reads.add(at) };
-        if read.kind != kind
+        if read.kind != Some(kind)
             || read.source != StagingRanges::new(kind, self.source(kind))?.get(index)?
         {
             return Err(Error::Stale);
@@ -542,7 +543,7 @@ impl Placed {
             return Err(Error::State);
         }
         Ok((0..self.prepared)
-            .filter(|&i| unsafe { (*self.reads.add(i)).kind == kind })
+            .filter(|&i| unsafe { (*self.reads.add(i)).kind == Some(kind) })
             .count())
     }
     /// Same immutable charged source, never a fabricated contiguous CPU view.
@@ -551,7 +552,7 @@ impl Placed {
             return Err(Error::State);
         }
         let i = (0..self.prepared)
-            .filter(|&i| unsafe { (*self.reads.add(i)).kind == kind })
+            .filter(|&i| unsafe { (*self.reads.add(i)).kind == Some(kind) })
             .nth(index)
             .ok_or(Error::Invalid)?;
         let r = unsafe { &*self.reads.add(i) };
@@ -605,9 +606,10 @@ impl Placed {
             return "staging";
         }
         match unsafe { (*self.reads.add(self.current)).kind } {
-            NativePart::Weights => "weights",
-            NativePart::Rotary => "rotary",
-            NativePart::Programs => "programs",
+            Some(NativePart::Weights) => "weights",
+            Some(NativePart::Rotary) => "rotary",
+            Some(NativePart::Programs) => "programs",
+            None => "banks",
         }
     }
     /// Retire opaque payload staging only after every GPU source reader retired.
@@ -653,8 +655,15 @@ struct Arena {
 }
 
 /// One load's retained owners, from its plan to its drained Step.
-struct GraphRead {
+struct Read {
     bank: LoadBank,
+    /// Which of a native Image's three extents this read stages, when the
+    /// Image is native; a graph read names banks instead.
+    kind: Option<NativePart>,
+    /// A native read owns one backing of its own, which it retains until
+    /// `retire` releases it; a graph read lands in an `arena` instead, and
+    /// the two are never both set.
+    buffer: Option<RamBuffer>,
     bytes: u64,
     /// Which arena the destination lives in, and where inside it.
     arena: usize,
@@ -710,7 +719,7 @@ pub struct GraphBody {
     weight_disk: Option<WeightDisk>,
     /// The reader over it, when the model handed it back.
     retained: Option<WeightReader>,
-    reads: *mut GraphRead,
+    reads: *mut Read,
     count: usize,
     current: usize,
     next: u64,
@@ -1093,14 +1102,14 @@ impl GraphBody {
         }
         let bytes = self
             .count
-            .checked_mul(size_of::<GraphRead>())
+            .checked_mul(size_of::<Read>())
             .filter(|n| *n > 0 && *n <= isize::MAX as usize)
             .ok_or(Error::Capacity)?;
         self.metadata = Some(
-            RamBuffer::allocate(4, bytes as u64, align_of::<GraphRead>() as u64)
+            RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64)
                 .map_err(|_| Error::Capacity)?,
         );
-        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<GraphRead>();
+        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         let mut count = 0usize;
         // Zero fills first, then reads: 491 of the Image's zero spans are
         // followed by a payload span they overlap, and every zero byte lies
@@ -1130,8 +1139,10 @@ impl GraphBody {
                 return Err(Error::Invalid);
             }
             let class = class(load.bank);
-            self.reads.add(count).write(GraphRead {
+            self.reads.add(count).write(Read {
                 bank: load.bank,
+                kind: None,
+                buffer: None,
                 bytes: load.bytes,
                 arena: class,
                 destination: load.destination_offset,
@@ -1195,8 +1206,10 @@ impl GraphBody {
             let n = self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
             for part in &parts[..n] {
                 let source = FileRange { offset: part.logical, bytes: part.bytes };
-                self.reads.add(count).write(GraphRead {
+                self.reads.add(count).write(Read {
                     bank: LoadBank::Tensor(u32::MAX),
+                    kind: None,
+                    buffer: None,
                     bytes: part.bytes,
                     arena: BOUNCE,
                     destination: BOUNCE_FRONT,
@@ -2332,7 +2345,7 @@ pub static BIND_RIGHT: core::sync::atomic::AtomicU64 = core::sync::atomic::Atomi
 /// `reads` points at `count` initialized `Read` values and `drained` is at
 /// most `count`.
 unsafe fn code_at(
-    reads: *mut GraphRead,
+    reads: *mut Read,
     count: usize,
     drained: usize,
     offset: u64,
@@ -2705,13 +2718,15 @@ mod tests {
     /// answers matter as much as its one success.
     #[test]
     fn a_module_body_resolves_to_the_arena_offset_that_holds_it() {
-        use super::{GraphRead, FRONT, TENSOR};
+        use super::{Read, FRONT, TENSOR};
         use core::mem::MaybeUninit;
         // One drained read: file [1000, 1000 + 4096) went to arena offset
         // 2 MiB + 512, class TENSOR - the shape the plan produces for a
         // tensor bank whose payload does not start at its own offset.
-        let mut reads = [GraphRead {
+        let mut reads = [Read {
             bank: crate::image::LoadBank::Tensor(3),
+            kind: None,
+            buffer: None,
             bytes: 4096,
             arena: TENSOR,
             destination: (2 << 20) + FRONT,
