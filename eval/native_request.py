@@ -14,7 +14,7 @@ from eval.boundary import parse_stream
 from eval.gates import Oracle
 from eval.result import save
 
-REFERENCE = Path(__file__).resolve().parents[1] / 'bench/corpora/qwen3-0.6b-smoke-reference.json'
+REFERENCE = Path(__file__).resolve().parents[1] / 'eval/bench/corpora/qwen3-0.6b-smoke-reference.json'
 
 
 def first_divergence(expected, actual):
