@@ -427,11 +427,10 @@ impl<'image> Model<'image> {
             // acquires in the pushbuffer (G8; design: "Device semaphores
             // replace spin kernels at every rendezvous"). A wait is the launch
             // whose first argument is one of those flags; its second is the
-            // value. A window with a host rendezvous keeps its waits: its
-            // publication needs the launch before the meet in the run.
+            // value. The launch right before a host rendezvous stays one: the
+            // meet publishes through that launch's second release.
             let roles = &self.live().roles;
             let flags = [roles.flag.va, roles.flag_a.va, roles.flag_b.va];
-            let lower = rendezvous.is_none();
             let mut wait_program: Option<(u32, u32)> = None;
             for rank in 0..count {
                 // One QMD carries each rank (the ranks are a permutation of
@@ -452,7 +451,7 @@ impl<'image> Model<'image> {
                 if split == Some(local) {
                     meet(sequence)?;
                 }
-                if lower {
+                if split != Some(local + 1) {
                     let program = (words[32], words[33] & 0x1f_ffff);
                     if wait_program.is_none_or(|p| p == program) {
                         if let Some((role, value)) = wait_of(self, operands, &words, &flags) {
