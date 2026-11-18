@@ -15,6 +15,24 @@ use modelos_core::{engine::{Node, Op, Step},gpu::{
         program::{overlap, CoherentFlag, KernelBinding, Recording, Sequence, Storage},
     },Work};
 type Result<T> = gpu::Result<T>;
+
+/// The QMDs to test for launch `rank`, in the order the rank-by-rank scan
+/// reaches them: from where that rank sits in a template already in launch
+/// order (a sorted template's nth QMD is its nth launch), wrapping once to
+/// cover the QMDs that arrived early.
+///
+/// A capture writes its QMDs in launch order, so a template in order costs
+/// one comparison a rank. Scanning the whole template once per rank instead
+/// is quadratic in the QMD count, which a window's ~2,000 QMDs hide and a
+/// `prefill` template's 165,528 do not. Both visit the same QMDs in the same
+/// order, so the recorded Program is identical.
+fn rank_scan(
+    rank: u32,
+    count: u32,
+) -> core::iter::Chain<core::ops::Range<u32>, core::ops::Range<u32>> {
+    let at = rank.min(count);
+    (at..count).chain(0..at)
+}
 /// The one registry the activation built: `image::modules`'s entries and
 /// functions over this Image's uploaded modules. A Flash kernel's entry is the
 /// one whose source is `Model::kernel_binding`'s record for it.
@@ -513,7 +531,7 @@ impl<'image> Model<'image> {
             let split = rendezvous.map(|(launch, _, _)| launch);
             let mut local = 0u32;
             for rank in 0..count {
-                for q in 0..count {
+                for q in rank_scan(rank, count) {
                     if template.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {
                         continue;
                     }
@@ -546,7 +564,7 @@ impl<'image> Model<'image> {
                 let head = self.image().graphs.get(draft).map_err(|_| gpu::Error::Invalid)?;
                 let n = head.qmds();
                 for rank in 0..n {
-                    for q in 0..n {
+                    for q in rank_scan(rank, n) {
                         if head.rank(q).map_err(|_| gpu::Error::Invalid)? != rank {
                             continue;
                         }

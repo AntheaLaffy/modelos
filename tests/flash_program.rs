@@ -877,12 +877,22 @@ fn actual() {
                 None,
             )
             .unwrap();
-        // 1,948 QMDs of `window` rows 1 with 15 zero grids leave 1,933
-        // launched kernels on the Workspace's disk; a capture's own window
-        // rows 1 has whatever it recorded, so the count is the template's.
+        // Every QMD with a nonzero grid is one launched kernel: 1,948 QMDs
+        // of `window` rows 1 with 15 zero grids leave 1,933 on the
+        // Workspace's disk. A capture's own window rows 1 has whatever it
+        // recorded, so the count is derived from that template.
         let w = model.image().graphs.get(window).unwrap();
-        assert!(program.recording().kernels > 0
-            && (program.recording().kernels as u32) <= w.qmds());
+        let live = (0..w.qmds())
+            .filter(|&q| {
+                let words = w.qmd(q).unwrap().words;
+                words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0
+            })
+            .count();
+        assert_eq!(program.recording().kernels as usize, live, "window template {window}");
+        if live == 1933 {
+            // The Workspace's own disk, where this count has a name.
+            assert_eq!(w.qmds(), 1948);
+        }
     }
     for sharing in [false, true] {
         rows.choice = u32::from(sharing);
