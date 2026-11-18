@@ -1411,3 +1411,14 @@ failure or a qualified native TMA launch. Its loading requirements still
 need physical qualification. The serving recipe and sole model Image remain
 unchanged and continue to use the original plain NVFP4 quantizer. No native
 request, TTFT or numerical result follows from this source ABI work.
+
+
+The TMA common-loader/Sequence case now passes in 0.31 s. Both original
+CUBINs load on the host, their 512 total argument bytes occupy the correct
+CB0 locations, and two calls encode into 3,456 descriptor bytes and 21 push
+words with one root. Uploads, physical data, MMU visibility and completion
+remain emulated; this establishes no native TMA execution or numerical result.
+The first fixture run failed because it selected the tenth ELF parameter by
+iteration position; this original metadata lists parameters in reverse ordinal
+order. Selecting ordinal 9 fixes the fixture. No loader or runtime code changes;
+the named failed run and corrected log both remain in the source job.

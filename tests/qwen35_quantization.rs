@@ -95,7 +95,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
     let blobs:Vec<_>=programs.iter().map(|(path,_)|std::fs::read(path).unwrap()).collect();let mut owner=support::Owner::new();let mut code=Vec::new();let mut loaded_modules=Vec::new();let mut bank_bytes=0;
     for (i,blob) in blobs.iter().enumerate() {
         let c=Cubin::parse(blob).unwrap();let r=entry::requirements(c,programs[i].1).unwrap();assert_eq!((r.parameter_base,r.parameter_bytes),(896,256));bank_bytes=bank_bytes.max(r.constant0_bytes);
-        let parameter=c.kernel(programs[i].1).unwrap().parameters().nth(9).unwrap().unwrap();assert_eq!((parameter.offset,parameter.bytes),(128,128));
+        let parameter=c.kernel(programs[i].1).unwrap().parameters().map(|p|p.unwrap()).find(|p|p.ordinal==9).unwrap();assert_eq!((parameter.offset,parameter.bytes),(128,128));
         let mapping=owner.map(0x800000000+i as u64*(32<<20),c.image_bytes().unwrap() as u64);let mut loaded=vec![0;c.image_bytes().unwrap()];c.load(&mut loaded,mapping.virtual_address()).unwrap();loaded_modules.push(loaded);code.push(mapping);
     }
     let layout=StagingLayout::for_launches(bank_bytes,2,2,0).unwrap();let descriptors=owner.map(0xa00000000,layout.descriptors as u64);let constants=owner.map(0x900000000,8192);
