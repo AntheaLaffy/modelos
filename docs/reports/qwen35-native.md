@@ -1358,3 +1358,20 @@ RSS is 36,118,581,248 bytes under the 36,507,222,016-byte watchdog budget,
 without kernel enforcement. The same-checkpoint second baseline is now
 measured on SM120; no healthy rerun is needed. Native factory routing and
 physical native requests/timing remain outstanding.
+
+A scoped composition-root test now reproduces the remaining native routing
+gap directly from the sole disk's actual header and directory. The private
+hybrid factory admits the schema with a 1,272-byte, eight-byte-aligned context,
+64 layers and key 4. The executable composition factory returns named
+`Invalid` from native_layout; the test fails in 0.66 s before any GPU setup.
+Its second half will also exercise bind_native and state geometry once routing
+is supplied. The test is data-dependent and ignored by default. An initial
+fixture compile tried to compare the Header type without its Eq/Debug traits;
+explicit public-field comparison fixes the fixture, and both logs remain.
+
+The concrete two-method delegation patch is retained in the lane directory
+as `qwen35-composition-delegate.patch`. `git apply --check` succeeds against
+the current shared tree; the protected composition file is unchanged. This
+is a reviewable integration handoff, with no alternate factory owner, boot
+Image or Ready path. Kernel compilation of that patch is still the file
+owner's work after application.

@@ -153,3 +153,18 @@ fn native_parallel_prompts_commit_known_spans_and_decode_with_one_owner(){
 fn native_parallel_prompt_cancel_retains_in_place_writer(){
     std::thread::Builder::new().stack_size(16<<20).spawn(||drive_case(1,true,false,Some((256,128)))).unwrap().join().unwrap();
 }
+
+#[test]
+#[ignore="actual sole 27B Image; composition factory routing, CPU metadata/MMU fixture only"]
+fn composition_factory_binds_the_actual_hybrid_image_contract(){
+    use std::io::{Read,Seek,SeekFrom};
+    let path=std::env::var("MODELOS_QWEN35_IMAGE").expect("sole native Image");let mut file=std::fs::File::open(path).unwrap();let total=file.metadata().unwrap().len();let mut header=vec![0;4096];file.read_exact(&mut header).unwrap();
+    let h=modelos_core::image::NativeHeader::parse(&header,total).unwrap();let extent=h.directory();let mut raw=vec![0;extent.bytes as usize];file.seek(SeekFrom::Start(extent.offset)).unwrap();file.read_exact(&mut raw).unwrap();let directory=h.bind(&raw).unwrap();
+    let private=FACTORY.native_layout(&directory).expect("private hybrid factory admits the published schema");
+    println!("private hybrid layout bytes={} align={} layers={} key={}; composition routing before GPU activation",private.size(),private.align(),directory.metadata().layers,directory.metadata().key);
+    let layout=modelos_models::activation::FACTORY.native_layout(&directory).unwrap_or_else(|error|panic!("composition native_layout: {error:?}"));
+    let mut owner=support::Owner::new();let weights=owner.map(0x100000000,h.weights().bytes);let rotary=owner.map(0x1000000000,h.rotary().bytes);let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];
+    let mut words=vec![0u64;layout.size().div_ceil(8)];assert!(layout.align()<=8);let storage=unsafe{std::slice::from_raw_parts_mut(words.as_mut_ptr().cast(),layout.size())};
+    let model=unsafe{modelos_models::activation::FACTORY.bind_native(NativeBinding::new(directory,&parts).unwrap(),storage)}.unwrap_or_else(|error|panic!("composition bind_native: {error:?}"));
+    let f=model.facts();let expected=directory.metadata();assert_eq!((f.key,f.hidden,f.layers,f.vocab,f.batch,f.rows),(expected.key,expected.hidden,expected.layers,expected.vocab,expected.batch,expected.rows));assert_eq!(model.state_layout().unwrap().kv_bytes,7219937280);unsafe{model.retire()};owner.retire(weights);owner.retire(rotary);
+}
