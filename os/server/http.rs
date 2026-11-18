@@ -51,6 +51,29 @@ pub enum Route {
     Unknown,
 }
 
+impl Route {
+    /// Whether the control plane answers this route.
+    ///
+    /// A route the owner classifies and nothing answers is a client waiting
+    /// out its timeout, which is how three scene requests hung (the Instance
+    /// snapshot, the profile reset, the GPU path). `Generate` is the one
+    /// classified route a different stage answers: `stage::drain` frames it,
+    /// so the control plane must leave it alone. `Unknown` is answered 404.
+    pub fn control_plane(self) -> bool {
+        match self {
+            Route::Generate(_) | Route::Unknown => false,
+            Route::Control(_)
+            | Route::Park(_)
+            | Route::Activate(_)
+            | Route::Instance(_)
+            | Route::PrefixFlush(_)
+            | Route::Stats
+            | Route::ProfileReset { .. }
+            | Route::GpuPath(_) => true,
+        }
+    }
+}
+
 /// What one pass over a connection's buffered bytes concluded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Progress {

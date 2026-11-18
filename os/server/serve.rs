@@ -376,13 +376,12 @@ pub fn control_reply(
         // the Instance snapshot a scene polls. Only the control one is a
         // model table; the counter frame keeps its own answer.
         let stats=control==Some(http::ControlPath::Stats);
-        // A classified route is answered: the counter frame, the Image
-        // list, a management receipt, or - for a control verb with no
-        // handler of its own - the fixed control-plane receipt, which is
-        // what a scene's `POST /modelos/control/<verb>` reads back.
+        // Every route the control plane owns is answered here. A classified
+        // route with no answer is a client waiting out its timeout, which is
+        // how three scene requests hung (the Instance snapshot, the profile
+        // reset, the GPU path).
+        if !c.route.control_plane() { continue; }
         let counters = http::Route::Stats==c.route;
-        let receipt = control==Some(http::ControlPath::Other);
-        if !counters && !stats && !sources && !receipt && management.is_none() { continue; }
         if c.control_reply.is_none(){if let Some((id,action))=management{
             c.control_reply=Some(match crate::engine::manage(id,action){
                 Ok(info)=>super::stage::ControlReply{accepted:true,instance:info.id,state:info.state,live:info.live,error:0},
@@ -449,6 +448,16 @@ pub fn control_reply(
             }
             write!(&mut writer,"]}}").map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]
+        }else if counters {
+            // The engine counter frame the boot receipt reads. Its body is
+            // `{"control_plane":true}` until an engine stamps the counters;
+            // `boot.py` gates on exactly that field.
+            b"{\"control_plane\":true}"
+        }else if matches!(c.route, http::Route::ProfileReset{..} | http::Route::GpuPath(_)) {
+            // `{}` is what both verbs answered: a profile reset acknowledges,
+            // and a path selection acknowledges. The engine reads neither
+            // back; `job.py` and `native.py` require `json()=={}` on the path.
+            b"{}"
         }else{b"{\"control_plane\":true}"};
         let head=http::content_length(body.len(),out).ok_or(Error::Capacity)?;
         if head+body.len()>out.len(){return Err(Error::Capacity)}
