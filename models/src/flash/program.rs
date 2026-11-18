@@ -2,10 +2,7 @@
 //! Original Flash invocations -> same retained device Program and Engine Op.
 //! Architecture stages share this recorder; full forward composition remains
 //! unfinished. No owner loop, allocator, transport, GPU arithmetic or Commit.
-use super::{
-    decision::{self, ChoiceInput, ChoiceOp, RowsInput},
-    Model, Prompt,
-};
+use super::{Model, Prompt};
 use modelos_core::{engine::{Node, Op, Step},gpu::{
         self,
         checkpoint::MappedRange,
@@ -305,111 +302,6 @@ impl<'image> Model<'image> {
             }
         }
         Err(gpu::Error::Invalid)
-    }
-    /// Complete original device choice (when enabled), then stable Rows/order,
-    /// guarded placement and bounds, in ONE GPU Program with ONE tail release.
-    /// Policy values remain owner-written input data; this compiler chooses none.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_route<'a>(
-        &'a self,
-        input: &ChoiceInput,
-        rows: &RowsInput,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Route<'a, 'image>> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
-        let capacity = self
-            .prompt()
-            .chunk()
-            .checked_mul(g.top_k)
-            .ok_or(gpu::Error::Bounds)?;
-        let (roles, place) = self.prompt().routing_roles().map_err(|_| gpu::Error::Invalid)?;
-        if input.roles != roles
-            || rows.place_role != place
-            || input.cpu_patches > g.experts
-            || input.gpu_patches > g.experts
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        if input.experts != g.experts
-            || rows.top_k != g.top_k
-            || rows.rows == 0
-            || rows.rows > self.prompt().chunk()
-            || input.entries > capacity
-            || batch.is_empty()
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        if self.validate_work(batch)? != rows.rows {
-            return Err(gpu::Error::Invalid);
-        }
-        let layout =
-            decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
-        let choice = decision::choice_layout(input.experts, input.entries)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let entries = u64::from(rows.rows)
-            .checked_mul(u64::from(rows.top_k))
-            .ok_or(gpu::Error::Bounds)?;
-        let ranges = [
-            locate(operands, input.host, layout.host_bytes)?,
-            locate(operands, input.device, layout.device_bytes)?,
-            locate(operands, input.counts, u64::from(input.experts) * 4)?,
-            locate(operands, rows.ids, entries * 4)?,
-            locate(operands, rows.slot, entries * 4)?,
-            locate(operands, rows.src, entries * 4)?,
-            locate(operands, rows.bounds, (u64::from(input.experts) + 1) * 4)?,
-        ];
-        storage.validate()?;
-        for (i, &range) in ranges.iter().enumerate() {
-            if ranges[..i].iter().any(|&old| overlap(old, range))
-                || [storage.descriptors, storage.push, storage.signal]
-                    .iter()
-                    .any(|&private| overlap(private, range))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        let mut failure = None;
-        let program = self.record(registry, storage, key, batch, operands, |sink| {
-            let mut emit = |op: &ChoiceOp| {
-                sink(Call {
-                    index: op.role,
-                    parameters: &op.args[..op.used as usize],
-                    grid: [op.grid, 1, 1],
-                    block: [op.block, 1, 1],
-                    shared: op.shared,
-                })
-                .map_err(|e| {
-                    failure = Some(e);
-                    modelos_core::Error::Invalid
-                })
-            };
-            let result = (|| {
-                if rows.choice != 0 {
-                    decision::compose_choice(input, &mut emit)?;
-                }
-                decision::compose_rows(input, rows, &mut emit)
-            })();
-            if let Some(error) = failure {
-                return Err(error);
-            }
-            result.map_err(|_| gpu::Error::Invalid)
-        })?;
-        Ok(Route {
-            program,
-            order: input.device + layout.order,
-            flags: input.device + choice.device_flags,
-            bounds: rows.bounds,
-            slot: rows.slot,
-            source_rows: rows.src,
-        })
     }
     pub(super) fn validate_work(&self, batch: &[Work]) -> Result<u32> {
         if batch.is_empty() {

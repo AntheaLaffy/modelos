@@ -3,7 +3,6 @@
 use modelos_core::{Error, Result};
 /// Flash-owned state schema, live page maps and checkpoint Region planning.
 pub mod state;
-pub mod decision;
 mod prompt;
 pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule};
 /// The layer kinds a prompt pass places, and one layer's identity.
@@ -235,10 +234,6 @@ impl<'a> Model<'a> {
 pub mod program;
 
 pub mod linear;
-
-pub mod hc;
-
-pub mod gdn;
 
 /// CPU selection and existing queue Ops over original fenced MoE routing data.
 pub mod cpu_layer;
