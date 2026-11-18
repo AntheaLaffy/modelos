@@ -63,9 +63,12 @@ pub const MAX_HELPERS: usize = 15;
 /// The share over PCIe of the design's `probe` Join ("hits in VRAM, a share
 /// over PCIe, the rest on CPU workers"), in eighths of a step's misses: that
 /// many of the misses whose blob the RAM tier holds in GPU-visible RAM run on
-/// the GPU like hits, reading their blobs across PCIe. A fixed split until a
-/// policy writes one.
-pub const GPU_SHARE: usize = 1;
+/// the GPU like hits, reading their blobs across PCIe. Off: the GPU reads a
+/// blob in place at about 19 GB/s against the CPU workers' 53 (4 of 8 made
+/// the GPU window 110 to 123 ms a round, ; 1 of 8 a
+/// warm first token 2.32 s against 2.09, ). The share pays once a copy
+/// engine moves its blobs to VRAM first.
+pub const GPU_SHARE: usize = 0;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
 pub const MAX_MISSES: usize = 80;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
