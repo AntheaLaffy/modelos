@@ -765,7 +765,7 @@ impl<'a> Native<'a> {
     pub(crate) unsafe fn restore(
         &self,
         work: Work,
-        version: &modelos_core::memory::state::Version,
+        version: &modelos_core::memory::Version,
         step: &dyn ActivationStep,
     ) -> Result<()> {
         if !self.is_idle()
@@ -778,7 +778,7 @@ impl<'a> Native<'a> {
         }
         self.compiler.inputs.restore(work, version)
     }
-    pub(crate) fn version(&self, work: Work) -> Result<modelos_core::memory::state::Version> {
+    pub(crate) fn version(&self, work: Work) -> Result<modelos_core::memory::Version> {
         if self.in_place_failed {return Err(Error::Quarantined);}
         Ok(self.compiler.inputs.reservation(work)?.version())
     }
@@ -792,7 +792,7 @@ impl<'a> Native<'a> {
         if self.compiler.model.hybrid(){return Ok(self.hybrid_checkpoint(w,copy)?.map(|v|v.layout()));}
         Ok(Some(self.checkpoint_view(w,copy)?.layout()))
     }
-    pub(crate) fn checkpoint(&self,w:Work,copy:modelos_core::model::runtime::StateCopy,schema:&mut[u8],regions:&mut[modelos_core::memory::state::Region])->Result<modelos_core::model::runtime::CheckpointLayout>{
+    pub(crate) fn checkpoint(&self,w:Work,copy:modelos_core::model::runtime::StateCopy,schema:&mut[u8],regions:&mut[modelos_core::memory::Region])->Result<modelos_core::model::runtime::CheckpointLayout>{
         if self.compiler.model.hybrid(){return self.hybrid_checkpoint(w,copy)?.ok_or(Error::State)?.encode(schema,regions);}
         self.checkpoint_view(w,copy)?.encode(schema,regions)
     }
@@ -829,7 +829,7 @@ fn kv_error(error: modelos_core::memory::Error) -> Error {
 }
 fn kv_work(
     step: &dyn modelos_core::model::DrainedStep,
-    reservation: &modelos_core::memory::state::kv::KvReservation,
+    reservation: &modelos_core::memory::KvReservation,
 ) -> Result<Work> {
     if reservation.writer() != Some(step.step_id()) {
         return Err(Error::Stale);
@@ -852,7 +852,7 @@ fn kv_work(
 /// pending Step is permitted: this function refuses it before touching Memory.
 pub unsafe fn commit_kv_for_step<const N: usize, const B: usize>(
     step: &modelos_core::step::Step<'_, N, B>,
-    reservation: &modelos_core::memory::state::kv::KvReservation,
+    reservation: &modelos_core::memory::KvReservation,
     tokens: &[i32],
     keep: u32,
 ) -> Result<()> {
@@ -877,7 +877,7 @@ pub unsafe fn commit_kv_for_step<const N: usize, const B: usize>(
 /// as commit_kv_for_step. A pending Step is refused, never treated as a fence.
 pub unsafe fn abort_kv_for_step(
     step: &dyn modelos_core::model::DrainedStep,
-    reservation: &modelos_core::memory::state::kv::KvReservation,
+    reservation: &modelos_core::memory::KvReservation,
 ) -> Result<()> {
     if !step.is_drained() {
         return Err(if step.status() == modelos_core::step::Status::Quarantined {

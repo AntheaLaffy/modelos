@@ -33,7 +33,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
     // EMULATED initialization/data fences only; no hardware readiness claim.
     unsafe {r.initialize_after_fence()}.unwrap();r.begin_write(9,0,3).unwrap();unsafe {r.commit_after_fence(9,&[10,11,12],3)}.unwrap();
     let mut slots=vec![0;r.capacity() as usize];r.write_slots(&mut slots).unwrap();let assignment=KvAssignment::from_memory(&r,&slots,&map).unwrap();
-    let empty=modelos_core::memory::state::Region {address:99,..Default::default()};let mut regions=vec![empty;128];
+    let empty=modelos_core::memory::Region {address:99,..Default::default()};let mut regions=vec![empty;128];
     let (count,payload)=layout.checkpoint_regions(&schema,1,&assignment,&mut regions).unwrap();
     assert_eq!((count,payload),(128,154042368));let [conv,ssm]=layout.cell_bytes();
     assert_eq!(regions[0].address,map.virtual_address()+conv);assert_eq!(regions[0].bytes,conv);assert_eq!(regions[1].bytes,ssm);

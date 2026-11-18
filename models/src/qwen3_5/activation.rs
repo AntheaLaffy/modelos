@@ -2,7 +2,7 @@
 //! Hybrid architecture ports in the Image owner's charged frames. The native
 //! Qwen compiler/runtime owns execution, reservations and Commit for both.
 use core::{alloc::Layout,cell::UnsafeCell,mem::{align_of,size_of}};
-use modelos_core::{gpu::{channel::Channel,checkpoint::MappedRange,execution::Flight,page_tables::Mapping,program::Storage},image::{modules::Registry,Header,NativeBinding,NativeDirectory},memory::state::kv::ReservationSource,model::{self as port},ActivationStep,Error,Result};
+use modelos_core::{gpu::{channel::Channel,checkpoint::MappedRange,execution::Flight,page_tables::Mapping,program::Storage},image::{modules::Registry,Header,NativeBinding,NativeDirectory},memory::ReservationSource,model::{self as port},ActivationStep,Error,Result};
 use crate::qwen3::execution::{Binding,Inputs,InputsLayout,Readback,RuntimeSlot};
 use super::{Model,binding::{self,Layer},image::Schema,metadata,rounds::Rounds,sampling,state,workspace};
 fn invalid(_:modelos_core::gpu::Error)->Error {Error::Invalid}

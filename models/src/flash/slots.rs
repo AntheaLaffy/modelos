@@ -29,9 +29,9 @@ pub(super) fn validate(data:&[u8],l:&Live)->Result<()> {
     }
     Ok(())
 }
-pub(super) fn bank<'a>(data:&'a[u8],l:&Live,slot:u32)->Result<modelos_core::memory::state::Bank<'a>> {
+pub(super) fn bank<'a>(data:&'a[u8],l:&Live,slot:u32)->Result<modelos_core::memory::Bank<'a>> {
     bank_for(data,l,slot)
 }
-fn bank_for<'a>(data:&'a[u8],l:&Live,slot:u32)->Result<modelos_core::memory::state::Bank<'a>>{
-    modelos_core::memory::state::Bank::new(data.get(l.slots.rows as usize..).ok_or(Error::Invalid)?,l.slots.count,slot).map_err(|_| Error::Invalid)
+fn bank_for<'a>(data:&'a[u8],l:&Live,slot:u32)->Result<modelos_core::memory::Bank<'a>>{
+    modelos_core::memory::Bank::new(data.get(l.slots.rows as usize..).ok_or(Error::Invalid)?,l.slots.count,slot).map_err(|_| Error::Invalid)
 }

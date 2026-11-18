@@ -15,7 +15,7 @@ use modelos_core::{gpu::{
         execution::Flight,
         page_tables::Mapping,
         program::{StagingLayout, Storage},
-    },image::{modules::Registry, Header, NativeBinding, NativeDirectory},memory::state::kv::ReservationSource,ActivationState,ActivationStep,Error,Result};
+    },image::{modules::Registry, Header, NativeBinding, NativeDirectory},memory::ReservationSource,ActivationState,ActivationStep,Error,Result};
 use core::{alloc::Layout, cell::UnsafeCell};
 
 /// Qwen's checked tensor view for typed Program producers. The factory retains

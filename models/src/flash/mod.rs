@@ -226,7 +226,7 @@ impl<'a> Model<'a> {
             .map_err(|error| if error == modelos_core::image::Error::Stale { Error::Stale } else { Error::Invalid })
     }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
-    pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::state::Bank<'_>> {
+    pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::Bank<'_>> {
         slots::bank(self.slot_data, &self.live, slot)
     }
 }

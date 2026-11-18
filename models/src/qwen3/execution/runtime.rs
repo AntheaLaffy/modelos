@@ -3,7 +3,7 @@
 //! These states own the original binding/device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
 use super::{Binding, Native, Round};
-use modelos_core::{gpu::execution::GpuDevice,memory::state::Version,model::{self as os_model, ProgramInfo, Runtime},step::Node,ActivationStep,Error,Image,Phase,Result,Work};
+use modelos_core::{gpu::execution::GpuDevice,memory::Version,model::{self as os_model, ProgramInfo, Runtime},step::Node,ActivationStep,Error,Image,Phase,Result,Work};
 
 /// The schema of copied immutable Qwen round arguments across the OS port.
 pub struct RoundType;
@@ -139,7 +139,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn checkpoint_layout(&self,w:Work,copy:os_model::StateCopy)->Result<Option<os_model::CheckpointLayout>>{
         self.native().checkpoint_layout(w,copy)
     }
-    fn checkpoint(&self,w:Work,copy:os_model::StateCopy,schema:&mut[u8],regions:&mut[modelos_core::memory::state::Region])->Result<os_model::CheckpointLayout>{
+    fn checkpoint(&self,w:Work,copy:os_model::StateCopy,schema:&mut[u8],regions:&mut[modelos_core::memory::Region])->Result<os_model::CheckpointLayout>{
         self.native().checkpoint(w,copy,schema,regions)
     }
     fn info(&self) -> Option<ProgramInfo> {

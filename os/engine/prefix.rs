@@ -20,13 +20,13 @@ struct Frame{
     buffer:Option<RamBuffer>,
     #[cfg(feature="kernel")]mapping:Allocation,
     #[cfg(feature="kernel")]last:Option<Retirement>,
-    regions:Vec<crate::memory::state::Region>,schema:Vec<u8>,refs:Vec<&'static Mapping>,
+    regions:Vec<crate::memory::Region>,schema:Vec<u8>,refs:Vec<&'static Mapping>,
     snapshot:Option<Snapshot>,valid:bool,planned:bool,
 }
 impl Frame{
     fn charge(&self)->u64{
         size_of::<Self>()as u64+(self.key.capacity()*4+self.schema.capacity()
-            +self.regions.capacity()*size_of::<crate::memory::state::Region>()
+            +self.regions.capacity()*size_of::<crate::memory::Region>()
             +self.refs.capacity()*size_of::<&Mapping>())as u64
             +if self.planned||self.buffer.is_some(){self.frame.bytes}else{0}
     }
@@ -104,7 +104,7 @@ impl Store{
             let Some(layout)=native.checkpoint_layout(work,StateCopy::SavePrefix(n))?else{return Ok(PrefixPublish::Skipped)};
             let frame=crate::gpu::frame_layout(layout.space).map_err(|_|Error::Invalid)?;
             let estimate=frame.bytes+size_of::<Frame>()as u64+size_of::<index::Cache>()as u64+u64::from(n)*4
-                +u64::from(layout.space.region_capacity)*size_of::<crate::memory::state::Region>()as u64
+                +u64::from(layout.space.region_capacity)*size_of::<crate::memory::Region>()as u64
                 +layout.schema_bytes as u64;
             if self.bytes().checked_add(estimate).is_some_and(|b|b<=self.limit){
                 let scope=self.scope(scope)?;
@@ -114,7 +114,7 @@ impl Store{
                 self.frames.try_reserve(1).map_err(|_|Error::Capacity)?;
                 let mut key=Vec::new();key.try_reserve_exact(n as usize).map_err(|_|Error::Capacity)?;key.extend_from_slice(&prompt[..n as usize]);
                 let mut regions=Vec::new();regions.try_reserve_exact(layout.space.region_capacity as usize).map_err(|_|Error::Capacity)?;
-                regions.resize(layout.space.region_capacity as usize,crate::memory::state::Region::default());
+                regions.resize(layout.space.region_capacity as usize,crate::memory::Region::default());
                 let mut schema=Vec::new();schema.try_reserve_exact(layout.schema_bytes).map_err(|_|Error::Capacity)?;schema.resize(layout.schema_bytes,0);
                 // Nodes/Entry are fresh raw metadata in the original heap. The
                 // Box keeps every intrusive pointer stable across Vec growth.
@@ -313,7 +313,7 @@ mod tests{
         let owner=memory.allocate(MemoryKind::Program,Tier::Ram,4096,4096).unwrap();
         let mut store=Store::new();store.enable(owner,9,Identity{weights:[1;32],code:[2;32],layout:9,platform:1,adapter:3}).unwrap();store.budget(1<<20);
         let scope=store.scope(7).unwrap();let version=Version{epoch:2,position:2,history:[9,10],valid:1,reserved:0};
-        let space=SchemaWorkspace{records:32,regions:32,bytes:32+size_of::<memory::state::Region>()as u64*2,region_capacity:2,map_capacity:0,map_bytes:0,payload_bytes:16};
+        let space=SchemaWorkspace{records:32,regions:32,bytes:32+size_of::<memory::Region>()as u64*2,region_capacity:2,map_capacity:0,map_bytes:0,payload_bytes:16};
         let frame=crate::gpu::frame_layout(space).unwrap();let layout=CheckpointLayout{version,frozen:version,schema_bytes:32,space};
         let object=memory.allocate(MemoryKind::Program,Tier::Ram,frame.bytes,4096).unwrap();let schema=alloc::vec![5;32];let mut prefix=[0;32];let ticket=Ticket{step:9,op:0};
         let save=Snapshot::prepare_save(&mut memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();

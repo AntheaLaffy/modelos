@@ -11,7 +11,7 @@ pub struct KvAssignment<'a> {
     request: u32,
     slots: &'a [u32],
     pool: &'a Mapping,
-    reservation: &'a modelos_core::memory::state::kv::KvReservation,
+    reservation: &'a modelos_core::memory::KvReservation,
 }
 impl<'a> KvAssignment<'a> {
     /// Bind the SAME Memory reservation and actual mapped Object generation.
@@ -19,7 +19,7 @@ impl<'a> KvAssignment<'a> {
     /// lives. IDs must be the exact private span emitted by Memory, not caller
     /// integers. Valid Version still depends on the provider's actual fences.
     pub fn from_memory(
-        reservation: &'a modelos_core::memory::state::kv::KvReservation,
+        reservation: &'a modelos_core::memory::KvReservation,
         slots: &'a [u32],
         pool: &'a Mapping,
     ) -> Result<Self> {
@@ -48,7 +48,7 @@ impl<'a> KvAssignment<'a> {
     }
 
     /// The exact non-Copy Memory owner, retained through writer retirement.
-    pub(crate) fn reservation(&self) -> &'a modelos_core::memory::state::kv::KvReservation {
+    pub(crate) fn reservation(&self) -> &'a modelos_core::memory::KvReservation {
         self.reservation
     }
     /// Existing logical reservation, not a generated slot or physical address.

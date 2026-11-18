@@ -134,7 +134,7 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
         assert_eq!(gpu.reserve(admission, &prompt, 1), Err(Error::State));
         if w.position > 0 {
             let n = w.position as usize;
-            let version = modelos_core::memory::state::Version {
+            let version = modelos_core::memory::Version {
                 epoch: 1,
                 position: n as u64,
                 history: [
@@ -300,7 +300,7 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
                 };
                 assert_eq!(committed.history, expected); // NOT sampled 17+i.
                 if project {
-                    use modelos_core::{model::StateCopy,memory::state::Region};
+                    use modelos_core::{model::StateCopy,memory::Region};
                     let layout=gpu.request_checkpoint_layout(*w,StateCopy::Save).unwrap().unwrap();
                     assert_eq!(layout.version,committed);
                     let mut schema=vec![0xa5;layout.schema_bytes];

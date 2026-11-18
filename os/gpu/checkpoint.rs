@@ -126,7 +126,7 @@ impl<'a> CopyPlan<'a>{
 
 /// All private staging and payload for one committed version, in one charged
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
-pub fn frame_layout(space: crate::memory::state::SchemaWorkspace) -> Result<FrameLayout> {
+pub fn frame_layout(space: crate::memory::SchemaWorkspace) -> Result<FrameLayout> {
     use core::mem::size_of;
     let add=|a:u64,b:u64|a.checked_add(b).ok_or(Error::Bounds);
     let mul=|a:u64,b:u64|a.checked_mul(b).ok_or(Error::Bounds);

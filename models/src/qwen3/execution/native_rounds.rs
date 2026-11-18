@@ -70,7 +70,7 @@ impl<'a> NativeRounds<'a> {
             norm_abi: workspace::norm_abi(registry).map_err(|_| Error::Invalid)?,
         })
     }
-    pub(super) fn checkpoint<'r>(&'r self,reservation:&'r modelos_core::memory::state::kv::KvReservation,
+    pub(super) fn checkpoint<'r>(&'r self,reservation:&'r modelos_core::memory::KvReservation,
         live:&'r[&'r Mapping],copy:modelos_core::model::runtime::StateCopy,prompt:&[u32])->Result<qwen3::checkpoint::KvCheckpoint<'r>>{
         let facts=self.model.facts();
         qwen3::checkpoint::KvCheckpoint::new(qwen3::checkpoint::mapping(live,reservation)?,

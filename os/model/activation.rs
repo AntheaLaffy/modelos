@@ -12,7 +12,7 @@ use crate::{
         program::{StagingLayout, Storage},
     },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
-    memory::state::kv::ReservationSource,
+    memory::ReservationSource,
     ActivationStep, Error, Result,
 };
 use core::{alloc::Layout, cell::UnsafeCell};

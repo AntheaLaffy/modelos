@@ -2,7 +2,7 @@
 //! Owner-held Flash checkpoint geometry. No allocation, transport or device code.
 //! Descriptors and page maps remain immutable through planning; output is
 //! published only after whole validation. A plan is not a Commit/cache receipt.
-pub use modelos_core::memory::state::{Region, SchemaWorkspace};
+pub use modelos_core::memory::{Region, SchemaWorkspace};
 use core::{
     mem::{align_of, size_of},
     ptr,

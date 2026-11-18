@@ -4,7 +4,7 @@
 //! original copy/MMU device. A layout is neither a snapshot nor a cache hit.
 use super::native::model::Layer;
 use modelos_core::{gpu::{checkpoint::MappedRange,page_tables::Mapping},
-    memory::state::{kv::KvReservation,Region,SchemaWorkspace,Version},
+    memory::KvReservation, memory::Region, memory::SchemaWorkspace, memory::Version,
     model::runtime::{CheckpointLayout,StateCopy},Error,Result};
 
 const SCHEMA_BYTES:usize=32;

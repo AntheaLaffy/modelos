@@ -338,7 +338,7 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
 
 #[test]
 fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool(){
-    use modelos_core::memory::state::kv::KvBacking;
+    use modelos_core::memory::KvBacking;
     let mut m=memory();
     let mut old=KvPool::<8>::allocate(&mut m,Tier::Vram,4096,4096,64,1).unwrap();
     let old_id=old.object();let live=old.reserve(&mut m,handle(0),7,32,32).unwrap();
@@ -371,7 +371,7 @@ fn an_unaffordable_growth_leaves_old_pool_and_other_backing_untouched(){
 
 #[test]
 fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim(){
-    use modelos_core::memory::state::kv::KvBacking;
+    use modelos_core::memory::KvBacking;
     let mut m=memory();let backing=KvBacking::reserve(&mut m,Tier::Vram,4096,4096,64,1).unwrap();
     let id=backing.object();let pin=m.pin(id).unwrap();
     let(error,backing)=backing.retire(&mut m).err().unwrap();assert_eq!(error,Error::Busy);assert_eq!(backing.object(),id);

@@ -235,12 +235,12 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
         3 + prompt_lengths.iter().map(|n| u64::from(n + output_budget)).sum::<u64>());
     let tensor_bytes = (kv_slots * kv * 2 + 255) & !255;
     let mut kv_pool=if state_tokens.is_some(){
-        let backing=memory::state::kv::KvBacking::reserve(&mut owner.memory,memory::Tier::Vram,
+        let backing=memory::KvBacking::reserve(&mut owner.memory,memory::Tier::Vram,
             (tensor_bytes*2*u64::from(facts.layers)+4095)&!4095,2<<20,(kv_slots-1)as u32,1).unwrap();
         let charge=owner.memory.stats(memory::Tier::Vram).allocated_bytes;
-        let pool=memory::state::kv::KvPool::<1024>::from_backing(&owner.memory,backing).ok().unwrap();
+        let pool=memory::KvPool::<1024>::from_backing(&owner.memory,backing).ok().unwrap();
         assert_eq!(owner.memory.stats(memory::Tier::Vram).allocated_bytes,charge);pool
-    }else{memory::state::kv::KvPool::<1024>::allocate(
+    }else{memory::KvPool::<1024>::allocate(
         &mut owner.memory,
         memory::Tier::Vram,
         (tensor_bytes * 2 * u64::from(facts.layers) + 4095) & !4095,
@@ -596,7 +596,7 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     // Actual ObjectMemory allocation/pins and PTE mapping, but physical pool
     // initialization, its CPU alias and device/MMU visibility are EMULATED.
     let mut kv_source =
-        unsafe { memory::state::kv::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
+        unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
             .unwrap();
     let inputs=if bridge {
         unsafe{modelos_core::model::activation::Model::initialize_inputs(os_model,

@@ -44,9 +44,9 @@ impl<'a> BankBinding<'a>{
     }
 }
 
-fn bank_error(error: crate::memory::state::BankError) -> Error {
+fn bank_error(error: crate::memory::BankError) -> Error {
     match error {
-        crate::memory::state::BankError::Invalid => Error::Invalid,
-        crate::memory::state::BankError::Missing => Error::Missing,
+        crate::memory::BankError::Invalid => Error::Invalid,
+        crate::memory::BankError::Missing => Error::Missing,
     }
 }

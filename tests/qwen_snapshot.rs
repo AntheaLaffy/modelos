@@ -12,7 +12,7 @@ fn layers(base:u64,stride:u64)->[Layer;2]{
         output_weight:0,post_norm:0,gate_up_weight:0,down_weight:0})
 }
 fn handle(slot:u32)->Handle{Handle{slot,generation:1}}
-fn freeze(r:&memory::state::kv::KvReservation){unsafe{
+fn freeze(r:&memory::KvReservation){unsafe{
     r.initialize_after_fence().unwrap();r.begin_write(41,0,128).unwrap();
     r.commit_after_fence(41,&[7i32;128],128).unwrap();
 }}

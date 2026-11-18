@@ -211,11 +211,11 @@ impl Cached {
     unsafe fn new()->Self {
         let mut memory=ObjectMemory::new(73);memory.add_range(Tier::Ram,Range{address:4096,bytes:32768}).unwrap();
         memory.add_range(Tier::Disk,Range{address:BASE,bytes:32768}).unwrap();let queue=Queue::with_capacity(32768);
-        let space=memory::state::SchemaWorkspace{records:32,regions:32,bytes:32+core::mem::size_of::<memory::state::Region>()as u64,region_capacity:1,
+        let space=memory::SchemaWorkspace{records:32,regions:32,bytes:32+core::mem::size_of::<memory::Region>()as u64,region_capacity:1,
             map_capacity:0,map_bytes:0,payload_bytes:512};let frame=crate::gpu::frame_layout(space).unwrap();
         let object=memory.allocate(Kind::KvBlock,Tier::Ram,frame.bytes,4096).unwrap();
         let owner=memory.allocate(Kind::Program,Tier::Ram,512,512).unwrap();
-        let version=memory::state::Version{epoch:7,position:3,history:[8,9],valid:1,reserved:0};
+        let version=memory::Version{epoch:7,position:3,history:[8,9],valid:1,reserved:0};
         let ticket=Ticket{step:9,op:0};let schema=[19;32];let mut prefix=[0;32];
         let save=Snapshot::prepare_save(&mut memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();
         queue.0.borrow_mut().ram[..32].copy_from_slice(&prefix);

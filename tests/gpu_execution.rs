@@ -128,8 +128,8 @@ fn admission_preserves_original_channel_and_never_guesses_a_program_mapping(){
 }
 
 use modelos_core::gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy};
-fn region(address:u64,bytes:u64,mirror:u64)->memory::state::Region{
-    memory::state::Region{address,bytes,offset:0,mirror,role:7,layer:13}
+fn region(address:u64,bytes:u64,mirror:u64)->memory::Region{
+    memory::Region{address,bytes,offset:0,mirror,role:7,layer:13}
 }
 #[test]
 fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_step(){

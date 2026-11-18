@@ -433,7 +433,7 @@ impl<'a> Gpu<'a> {
         self.native.as_mut().ok_or(Error::State)?.queue(round)
     }
     /// A private metadata observation, not a checkpoint or copied KV lease.
-    pub fn request_version(&self, work: Work) -> Result<crate::memory::state::Version> {
+    pub fn request_version(&self, work: Work) -> Result<crate::memory::Version> {
         self.native.as_ref().ok_or(Error::State)?.version(work)
     }
     /// Image lends its original Space/mappings after binding and through park.
@@ -454,7 +454,7 @@ impl<'a> Gpu<'a> {
     }
     /// Fill caller-charged schema/ranges. The owning Flight keeps this Request
     /// and the same Mapping/Version frozen through all later transfer fences.
-    pub fn encode_request_checkpoint(&self,work:Work,copy:crate::model::StateCopy,schema:&mut[u8],regions:&mut[crate::memory::state::Region])->Result<crate::model::CheckpointLayout>{
+    pub fn encode_request_checkpoint(&self,work:Work,copy:crate::model::StateCopy,schema:&mut[u8],regions:&mut[crate::memory::Region])->Result<crate::model::CheckpointLayout>{
         if self.task.is_some(){return Err(Error::State)}
         self.native.as_ref().ok_or(Error::State)?.checkpoint(work,copy,schema,regions)
     }
@@ -464,7 +464,7 @@ impl<'a> Gpu<'a> {
     pub unsafe fn restore_request_prefix(
         &mut self,
         work: Work,
-        version: &crate::memory::state::Version,
+        version: &crate::memory::Version,
         step: &dyn crate::ActivationStep,
     ) -> Result<()> {
         if self.task.is_some() {

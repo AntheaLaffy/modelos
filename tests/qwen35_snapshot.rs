@@ -10,7 +10,7 @@ fn input()->(Vec<u8>,Vec<u8>,Vec<u8>) {
     let p=std::path::PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("published metadata"));
     (std::fs::read(p.join("header.bin")).unwrap(),std::fs::read(p.join("directory.bin")).unwrap(),std::fs::read(p.join("schema.bin")).unwrap())
 }
-fn freeze(r:&memory::state::kv::KvReservation) {
+fn freeze(r:&memory::KvReservation) {
     unsafe{r.initialize_after_fence().unwrap();r.begin_write(41,0,3).unwrap();r.commit_after_fence(41,&[10,11,12],3).unwrap();}
 }
 fn encode(view:&Checkpoint<'_,'_>)->(Vec<u8>,Vec<Region>) {

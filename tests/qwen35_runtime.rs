@@ -89,7 +89,7 @@ fn drive_case(rows:u32,cancel:bool,project:bool,parallel:Option<(u32,u32)>) {
         assert!(out.iter().all(|&v|v==if sampled{17}else{0}));
         for w in &work {let v=gpu.request_version(*w).unwrap();assert_eq!(v.position,(position+consumed) as u64);assert_eq!(v.history[1],if position<prompt_len{input_tokens[(position+consumed-1) as usize] as i32}else{17});}
         if project && position<prompt_len {
-            use modelos_core::{model::StateCopy,memory::state::Region};
+            use modelos_core::{model::StateCopy,memory::Region};
             let saved=gpu.request_checkpoint_layout(work[0],StateCopy::Save).unwrap().unwrap();
             assert_eq!(saved.version,gpu.request_version(work[0]).unwrap());assert_eq!(saved.frozen,saved.version);
             assert_eq!((saved.schema_bytes,saved.space.region_capacity),(336,128));

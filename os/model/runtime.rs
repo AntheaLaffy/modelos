@@ -3,7 +3,7 @@
 //! storage; the engine owns scheduling, its Step and completion publication.
 use crate::{
     gpu::execution::{GpuDevice, Key},
-    memory::state::{Version, Region, SchemaWorkspace},
+    memory::Version, memory::Region, memory::SchemaWorkspace,
     step::{Node, Step},
     resources::Status,
     ActivationStep, Error, Image, Phase, Result, Work,

@@ -97,6 +97,6 @@ fn caller_frame_sizing_reports_typed_backend_errors(){
     use modelos_core::gpu::{frame_layout,Error as GpuError};
     let schema=schema();
     let space=schema_workspace(raw(&schema),schema.len()as u64*8,0).unwrap();
-    assert_eq!(frame_layout(modelos_core::memory::state::SchemaWorkspace{records:space.records|1,..space}),Err(GpuError::Invalid));
-    assert_eq!(frame_layout(modelos_core::memory::state::SchemaWorkspace{payload_bytes:u64::MAX&!3,..space}),Err(GpuError::Bounds));
+    assert_eq!(frame_layout(modelos_core::memory::SchemaWorkspace{records:space.records|1,..space}),Err(GpuError::Invalid));
+    assert_eq!(frame_layout(modelos_core::memory::SchemaWorkspace{payload_bytes:u64::MAX&!3,..space}),Err(GpuError::Bounds));
 }

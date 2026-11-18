@@ -19,7 +19,7 @@ use modelos_core::{
         program::Storage,
     },
     step::ROUND_NODES,
-    memory::state::Version,
+    memory::Version,
     model::{self as os_model, DrainedStep, ProgramInfo, Runtime},
     step::{self, Node, Op},
     ActivationStep, Error, Image, Phase, Result, Work,
