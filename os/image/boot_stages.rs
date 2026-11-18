@@ -454,6 +454,21 @@ impl Owner {
                             self.gpu_space = Some(crate::gpu::device::space::Space::new(gpu));
                             if matches!(self.gpu_space, Some(Ok(_))) {
                                 puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
+                                // Number 10's ModelOS side, a record and not a gate:
+                                // what each tier holds once the OS and the GPU are
+                                // up, before any model activates.
+                                let (vram, ram) = crate::platform::objects::with_memory(|m| {
+                                    (m.stats(crate::memory::Tier::Vram), m.stats(crate::memory::Tier::Ram))
+                                });
+                                puts(c"ROLE_MEMORY before_models vram_total=");
+                                envelope::role_hex(vram.total_bytes);
+                                puts(c" vram_free=");
+                                envelope::role_hex(vram.free_bytes);
+                                puts(c" ram_total=");
+                                envelope::role_hex(ram.total_bytes);
+                                puts(c" ram_free=");
+                                envelope::role_hex(ram.free_bytes);
+                                puts(c"\n");
                                 self.native_channels = Some(gpu.take_channels());
                                 match self.native_channels.as_ref().unwrap() {
                                     Ok(channels) => {
