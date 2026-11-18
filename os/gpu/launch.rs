@@ -191,10 +191,11 @@ pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result
 /// this Program's chain schedules from ever starting. QMD_GROUP_ID is 63 and
 /// QMD_TYPE and NUM_SUB_TASKS_PER_TASK stay the capture's: a thread block
 /// cluster launch is QMD_TYPE 3 to 5 with its CGA sizes in word 64, and as
-/// type 2 its cluster barriers never complete. Word 10's dependents and self
-/// copy are the chain's; its CWD_MEMBAR_TASK_CHASING_ENABLE (bit 30) and the
-/// CWD_MEMBAR_TYPE (word 19) stay the capture's, as CUDA ran the launch: the
-/// capture asks a GPU-scope membar of 2,088 of `window-8`'s 2,093 QMDs. Its
+/// type 2 its cluster barriers never complete. Word 10 is the chain's: the
+/// capture's CWD_MEMBAR_TASK_CHASING_ENABLE (bit 30) made a Flash round 8 to
+/// 10 ms slower (graph-native-route-co6 against co7). The CWD_MEMBAR_TYPE
+/// (word 19) stays the capture's, a GPU-scope membar on 2,088 of `window-8`'s
+/// 2,093 QMDs; a system-scope one on every launch measured the same. Its
 /// release becomes this Program's: release0 one word with a SYS membar to
 /// `release_address`, no release1 (`q[9] == 11`).
 ///
@@ -213,7 +214,7 @@ pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32,
     }
     let mut w = *q;
     w[..9].fill(0);
-    w[10] = q[10] & (1 << 30);
+    w[10] = 0;
     w[4] = q[4] & (0x7f << 23);
     for (hi, lo, value) in [
         (149, 144, 63),

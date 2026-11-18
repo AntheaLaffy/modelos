@@ -147,8 +147,8 @@ fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
     if let Some(offset) = previous {
         let mut parent = read_qmd(&stage[offset..offset + 384]);
-        // The consumer keeps its captured scheduling words (CWD membar type
-        // and task chasing), as CUDA ran it; only its producer's link is new.
+        // The consumer keeps its captured CWD membar type, as CUDA ran it;
+        // only its producer's link is new.
         launch::chain(&mut parent, qmd_va)?;
         write_qmd(&mut stage[offset..offset + 384], &parent);
     }
@@ -735,7 +735,7 @@ mod encoding_tests {
         assert_eq!(first[12],((base+512)>>8) as u32);assert_eq!(second[12],0);
         assert_eq!(second[9]&0xffff,11);assert_eq!(second[17],91);
         assert_eq!(u64::from(second[15])|(u64::from(second[16]&0x1ffffff)<<32),op.release_address);
-        assert_eq!(second[10],1<<30);
+        assert_eq!(second[10],0);
         // The second reports its ordinal through release1; the first has none.
         assert_eq!((second[9]>>16,second[24],second[25],second[26]),(11,0x00040000,6,2));
         assert_eq!(first[9]>>16,0);
