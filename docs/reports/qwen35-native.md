@@ -1689,3 +1689,52 @@ scoped observer ownership/error-path host tests pass; offline inspection of
 the canonical ELF confirms the actual registry, ring and runtime field paths.
 The next GPU job is a targeted diagnostic with this added evidence, using
 the same original case and boot carrier, rather than an algorithm change.
+
+
+## First completed native GDN segment and the next unresolved segment
+
+`qwen35-native-first-r2` again binds the actual 27B Image and submits the
+original B1 request once, receives HTTP 200 and no SSE token before the
+unchanged deadline. Its same-boot collector now retains the complete current
+Program: 1,458 kernels, 81 roots, 978 copies and a 127-input hidden-state
+Work, corresponding to the before-tail cache boundary. The actual primary
+signal is 776, while its final Step value is 1.
+
+The retained CPU push and QMD bytes join that value to real execution:
+the first 17-kernel compute root publishes 773, then three padding copies
+publish 774, 775 and 776. The next compute root should publish 777 and has
+24 kernels, global ordinals 18 through 41. Thus the first GDN segment and
+those copies completed, while the next root remains unresolved. This proves
+completion boundaries, not numerical correctness of those kernels. The
+root includes the output NVjet specialization, the first NVFP4 MLP and the
+following GDN block; these data cannot yet identify one stalled entry.
+`boot-failure-observation/command-boundary.json` keeps the decoded source
+names, launch geometry and raw provenance. VF MMU ring GET/PUT are both
+zero; the original notifier-page bytes are retained without calling them a
+new decoded hardware fault.
+
+An optional `Sequence::trace_kernels` diagnostic now uses the existing QMD
+release1 encoder to write each generated kernel's ordinal. It preserves the
+primary release, dependent links, copy ordering and original Step completion.
+The hybrid bring-up caller explicitly enables it and reserves one word at
+the end of its same charged coherent command arena, outside the slice used
+for actual commands. No allocation, queue, polling owner, GPU kernel or
+second runtime is added. The original path's recorded push has no timestamp
+reports, so this diagnostic uses that command-tail word, not an assumed
+active timer payload. The collector reads the original full arena's last
+word. Remove the explicit hybrid enable and extra reserved word before
+qualifying performance; per-kernel SYS release stores change observation
+cost and may affect ordering.
+
+Five scoped Sequence CPU cases pass, including ordinals spanning two
+compute roots around a copy, preserved primary release, unchanged final
+value and invalid-alias refusal. The freestanding model check passes in
+3.21 s. These are descriptor/lifetime checks, with no physical kernel or
+hang-fix claim. One canonical debug rebuild and one targeted GPU diagnostic
+will establish the last completed ordinal on this same request.
+
+The actual hybrid RuntimeSlot CPU carrier also passes with the traced
+command layout in 15.40 s: 127 hidden prompt inputs, the final sampled input
+and a decode retain the original Memory/Step/Version contract. The recorded
+payload projections are 158,105,600 then 158,138,368 bytes. GPU math, MMU
+visibility and final completions remain emulated in this carrier.

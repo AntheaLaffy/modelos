@@ -209,6 +209,7 @@ pub struct Sequence<'a> {
     initialize: bool,
     signal: u64,
     timing: Option<u64>,
+    progress: Option<u64>,
     final_value: u32,
     next: u32,
     run_value: u32,
@@ -259,6 +260,7 @@ impl<'a> Sequence<'a> {
             initialize,
             signal,
             timing: None,
+            progress: None,
             final_value: value,
             next: 1,
             run_value: 0,
@@ -276,11 +278,28 @@ impl<'a> Sequence<'a> {
         if self.failed || self.kernels!=0 || self.timing.is_some() || address==0 || address&15!=0
             || address.checked_add(32).is_none_or(|end|end>1<<57)
             || address < self.signal+4 && self.signal < address+32
+            || self.progress.is_some_and(|at|address<at+4&&at<address+32)
             || address < self.base+self.stage.len() as u64 && self.base < address+32 {
             self.failed=true;return Err(Error::Invalid);
         }
         dma::semaphore(address,0,true)?;
         self.timing=Some(address);Ok(())
+    }
+    /// Optional diagnostic ordinal written by each generated QMD's original
+    /// release1. It is never the Step completion or a Version publication.
+    /// No new command, allocation, queue or host post is introduced.
+    /// # Safety
+    /// The owner retains an initialized coherent four-byte word at address,
+    /// disjoint from every command/descriptor/timing/data operand and the
+    /// primary release until all accepted writers drain, including failure.
+    pub unsafe fn trace_kernels(&mut self,address:u64)->Result<()> {
+        if self.failed||self.kernels!=0||self.progress.is_some()||address==0||address&3!=0||address>=1<<57
+            || address==self.signal
+            || address<self.base+self.stage.len() as u64&&self.base<address+4
+            || self.timing.is_some_and(|at|address<at+32&&at<address+4) {
+            return Err(Error::Invalid);
+        }
+        self.progress=Some(address);Ok(())
     }
     fn start_timing(&mut self)->Result<()> {
         if self.kernels==0 {
@@ -422,6 +441,12 @@ impl<'a> Sequence<'a> {
                 first_root: 1,
             },
         )?;
+        if let Some(address)=self.progress {
+            let at=usize::try_from(self.list.last.ok_or(Error::Invalid)?).map_err(|_|Error::Bounds)?;
+            let tail=&mut self.stage[at..at+384];let mut words=read_qmd(tail);
+            dma::secondary_release(&mut words,address,count,false)?;
+            write_qmd(tail,&words);
+        }
         self.kernels = count;
         Ok(())
     }
@@ -657,6 +682,29 @@ mod encoding_tests {
         let before=stage.0;let state=list;
         assert!(encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).is_err());
         assert_eq!(list,state);assert_eq!(stage.0,before);
+    }
+    #[test]
+    fn generated_trace_keeps_ordinals_across_copy_roots_without_changing_completion() {
+        let mut stage=Stage([0;8192]);let mut push=[0u32;128];let op=op();let p=prototype();
+        let template=[0;0x380+1144];let parameters=[0;1144];let base=0x500000000;let flag=0x60000b000;
+        let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
+        assert!(unsafe{sequence.trace_kernels(op.release_address)}.is_err());
+        assert!(unsafe{sequence.trace_kernels(base)}.is_err());
+        assert!(unsafe{sequence.trace_kernels(flag+1)}.is_err());
+        unsafe{sequence.trace_kernels(flag)}.unwrap();
+        sequence.kernel(&p,&template,&parameters,op.grid,op.block,0).unwrap();
+        assert!(unsafe{sequence.trace_kernels(flag+4)}.is_err());
+        sequence.kernel(&p,&template,&parameters,op.grid,op.block,0).unwrap();
+        sequence.copy(0x700000000,0x710000000,4096).unwrap();
+        sequence.kernel(&p,&template,&parameters,op.grid,op.block,0).unwrap();
+        let done=sequence.finish().unwrap();assert_eq!((done.kernels,done.roots,done.copies),(3,2,1));
+        for(i,offset)in[2048,4608,7168].into_iter().enumerate(){
+            let q=read_qmd(&stage.0[offset..offset+384]);
+            assert_eq!(&q[24..28],&[flag as u32,(flag>>32) as u32,i as u32+1,0]);
+            assert_eq!(q[9]>>16&15,11);
+            assert_eq!(q[9]&1,if i==0{0}else{1});
+            if i==2{assert_eq!(q[17],91);}
+        }
     }
     #[test]
     fn captured_qmds_keep_their_code_and_take_this_programs_chain_and_release() {

@@ -40,7 +40,9 @@ impl Model<'_> {
             .and_then(|n|n.checked_add(tails)).and_then(|n|n.checked_add(f.batch as usize))
             .and_then(|n|n.checked_add(copies_for(f.batch as u64*f.hidden as u64*2).ok()?)).and_then(|n|n.checked_add(1)).ok_or(Error::Bounds)?;
         let bank=registry.entries.iter().map(|e|e.resources().constant0_bytes).max().ok_or(Error::Missing)?;
-        StagingLayout::for_launches(bank,kernels,kernels,copies)
+        let mut layout=StagingLayout::for_launches(bank,kernels,kernels,copies)?;
+        layout.push_words=layout.push_words.checked_add(1).ok_or(Error::Bounds)?;
+        Ok(layout)
     }
 }
 impl<'image> Model<'image> {
@@ -85,7 +87,18 @@ impl<'image> Model<'image> {
         }
         if let Some(data)=&upload {data.validate(&storage,operands)?;}
         let descriptors=storage.descriptors;let push=storage.push;let signal=storage.signal;
-        let mut sequence=Sequence::new(storage.descriptor_bytes,descriptors.address(),storage.push_words,&storage.windows,&storage.local,signal.address(),storage.value,storage.initialize_context)?;
+        // Bring-up observation: reserve one word from this SAME charged
+        // coherent command arena. It is outside the encoder's command slice
+        // and is never a completion flag or sampled result. Remove this
+        // explicit trace before qualifying serving performance.
+        let tail=storage.push_words.len().checked_sub(1).ok_or(Error::Bounds)?;
+        storage.push_words[tail]=0;
+        let progress=push.address().checked_add(tail as u64*4).ok_or(Error::Bounds)?;
+        let mut sequence=Sequence::new(storage.descriptor_bytes,descriptors.address(),&mut storage.push_words[..tail],&storage.windows,&storage.local,signal.address(),storage.value,storage.initialize_context)?;
+        // Storage::validate and the compiler's existing retained Mapping/Step
+        // contract keep this unposted tail disjoint and alive through drain.
+        unsafe{sequence.trace_kernels(progress)?;}
+
         if let Some(source)=storage.descriptor_source {sequence.upload_descriptors(source.address())?;}
         if let Some(timing)=storage.timing {sequence.time_interval(timing.range().address())?;}
         if let Some(data)=upload {sequence.copy(data.source.address(),data.destination.address(),data.bytes)?;}

@@ -401,3 +401,14 @@ Instance passes that smaller request into its existing prefill planner,
 freezes/copies the current prefix, then runs the final input and output head.
 Scope-zero requests retain their full row budget. This makes the existing
 current-only checkpoint codec reachable without inventing an older GDN state.
+
+
+Bring-up currently enables `Sequence::trace_kernels` in `compile_mode` and
+reserves one extra push word in `staging_layout`. That word is the same
+owner's coherent command-arena tail, excluded from command encoding; original
+QMD release1 writes kernel ordinals there. It is diagnostic metadata, never a
+Step fence or a model result. The first untraced GPU run completed root 0 and
+three following copies (signal 776) but not root 1 (777, kernel ordinals
+18–41). Remove the explicit trace enable, tail reservation and extra staging
+word before reporting serving performance. Original GPU kernel bodies and
+primary completion/Version handling are unchanged.

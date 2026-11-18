@@ -86,6 +86,10 @@ def observe(directory):
                 receipt['native'] = result
                 result['signal'] = dict(cpu=int(storage['signal_cpu']), expected=int(storage['value']),
                     actual=struct.unpack('<I', read(int(storage['signal_cpu']), 4))[0])
+                progress_cpu=int(storage['push_words']['data_ptr'])+(int(storage['push_words']['length'])-1)*4
+                result['progress_tail'] = dict(cpu=progress_cpu,
+                    actual=struct.unpack('<I',read(progress_cpu,4))[0],
+                    boundary='Reserved diagnostic tail word only in explicitly traced native builds; never a Step fence or a completed output')
                 result['descriptors'] = save_bytes('descriptors.bin', int(storage['descriptor_bytes']['data_ptr']), int(encoding['used']))
                 result['push'] = save_bytes('push.bin', int(storage['push_words']['data_ptr']), int(encoding['words'])*4)
                 region = storage['descriptors']
