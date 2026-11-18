@@ -829,7 +829,9 @@ fn actual() {
     // The widest prefill, compiled through this same recorder with a
     // descriptor bank that holds its QMDs. A capture that recorded the
     // prefill Program has one; the Workspace's disk has none, which is why
-    // `template_for` answers `Capacity` above 8 rows there.
+    // `template_for` answers `Capacity` above 8 rows there. Everything after
+    // this block reads this capture's GDN geometry, so a capture published
+    // from another model shows its compile there and stops past it.
     if let Some(prefill) = (0..model.image().graphs.count())
         .filter(|&i| model.image().graphs.get(i).unwrap().kind() == 4)
         .max_by_key(|&i| model.image().graphs.get(i).unwrap().rows())
@@ -855,11 +857,18 @@ fn actual() {
                 None,
             )
             .unwrap();
-        // One recording kernel per QMD with a nonzero grid, so the count is at
-        // most the template's own and more than the window's.
         let kernels = program.recording().kernels;
         eprintln!("prefill template {} rows {} qmds {} recorded {kernels}", prefill, wide.rows(), wide.qmds());
-        assert!(kernels > 0 && kernels <= wide.qmds() as u32);
+        // One launched kernel per QMD with a nonzero grid: 165,528 QMDs of
+        // `prefill` rows 512 with 110,352 zero grids leave 55,176 on the
+        // capture published from cold-w8-slots-prefill-r10.
+        let live = (0..wide.qmds())
+            .filter(|&q| {
+                let words = wide.qmd(q).unwrap().words;
+                words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0
+            })
+            .count();
+        assert_eq!(kernels as usize, live, "prefill template {prefill}");
         assert!(program.recording().bytes <= bound as usize);
     }
     if let Some(window) = pick(0) {
@@ -3466,19 +3475,22 @@ fn every_template_lists_the_same_launches_in_order() {
     }
 }
 
-/// A capture that recorded the prefill Program: the same recorder compiles its
-/// rows-512 template, and the entry set is the Image's own modules rather than
-/// the prompt role's kernel list.
+/// What a capture that recorded the prefill Program carries: a kind 4 template
+/// of rows 505 and 512, 769 distinct live source VAs in the wider one, and the
+/// selection rule `template_for` follows — the width, and `Capacity` past it.
 ///
-/// Skipped unless `MODELOS_FLASH_PREFILL_PARTS` names such a container; the
+/// Skipped unless `MODELOS_FLASH_PARTS` names such a container; the
 /// Workspace's own parts disk carries no `prefill` template, which is why
-/// `template_for` answers `Capacity` for rows above 8 there.
+/// `template_for` answers `Capacity` for rows above 8 there. The compile
+/// itself is the `actual` test's prefill block, which needs that test's
+/// uploaded modules, staging and local storage.
 #[test]
 fn a_prefill_template_compiles_through_the_same_recorder() {
-    let Ok(path) = std::env::var("MODELOS_FLASH_PREFILL_PARTS") else {
-        eprintln!("no prefill container named; the Workspace's disk has no kind 4");
-        return;
-    };
+    // The compile branch needs the Image itself, so this test reads the same
+    // disk `MODELOS_FLASH_PARTS` names; a disk with no kind 4 skips. The
+    // Workspace's own parts disk carries none, which is why `template_for`
+    // answers `Capacity` above 8 rows there.
+    let path = parts_path();
     use modelos_core::image::{modules::Registry, ProgramPayload};
     use modelos_models::flash::program::Entry;
     let mut f = File::open(&path).unwrap();
@@ -3495,8 +3507,11 @@ fn a_prefill_template_compiles_through_the_same_recorder() {
     // that answers "past every template" is the widest.
     let prefill = (0..graphs.count())
         .filter(|&i| graphs.get(i).unwrap().kind() == 4)
-        .max_by_key(|&i| graphs.get(i).unwrap().rows())
-        .expect("the capture recorded a prefill template");
+        .max_by_key(|&i| graphs.get(i).unwrap().rows());
+    let Some(prefill) = prefill else {
+        eprintln!("{path} carries no prefill template; the compile branch does not run");
+        return;
+    };
     let template = graphs.get(prefill).unwrap();
     eprintln!("prefill: index {} rows {} qmds {}", prefill, template.rows(), template.qmds());
     assert!(template.rows() > 8, "a prefill template holds more than a window");
