@@ -75,6 +75,15 @@ A warm 8-row round was 120 to 140 ms: the CPU share 77 to 101 ms (`compute_us`),
 - **The share over PCIe, measured at 13:35 UTC (`91ba259a`, off since `5f54337d`).** The RAM tier's given chunks are the cache chunks' staging copies, which the GPU maps, so `give` keeps each chunk's GPU address, and with `GPU_SHARE` eighths the walk fills before it publishes the plan and hands that share of the misses whose slot the GPU maps to the GPU as groups like hits, at the slot's GPU address. Read in place, a blob costs the GPU far more than the CPU workers: 4 of 8 (`co19`, `co20`, about 723 misses a round on the GPU) made the GPU window 110 to 123 ms a round and the first token 3.70 s after a park; 1 of 8 (`co22`) 2.32 s, against 2.09 with none (`co17`, `co23`). That is about 19 GB/s for the GPU's in-place reads against about 53 GB/s for the CPU workers over the same RAM. The share pays once a copy engine moves its blobs to VRAM first (a Move of the design's memory item, not a kernel's in-place read); the mechanism stays, `GPU_SHARE` 0.
 - Picks with the share on differ between the two requests of one boot (321, then 279): the GPU's and the CPU's Expert kernels round differently, and which misses the GPU takes depends on the tier's state.
 
+## Quote 343: performance stops; function and code first (14:48 UTC on 11-18)
+The operator, after the list of the 12 UTC review's verified findings: "停掉 性能, 确保功能和代码合理". It supersedes the orders of 14:30 and 14:40 (quotes 341 and 342 stand: the omp lane does the work, the coordinator supervises every half hour).
+
+- **Stopped:** the copy-engine share over PCIe, the body's lanes for speed, G9's second part, G4's device plan, and every tuning step or speed measurement as a goal. Numbers stay recorded where a function step produces them; none is chased.
+- **Order for the omp lane** (COORDINATION.md, 14:50 UTC):
+  1. Function at HEAD: `tests/qwen_native_program` passes again (`81c19cb4` caps the Step's prefill rows to `policy::plan`'s rows, 106 and 85 of 128), every suite green.
+  2. Code: the 12 UTC review's steps 1 to 11 (the section below): one Body, the boot stages as the owner's activation Step in `os/engine`, one tier and one reader, one GDN, `engine/training.rs` wired or deleted, `os/model` on resources only and models on os's root interfaces, the `strata::` export names, `flash/ple.rs`'s facts from the Image, the `i32` errors, the `/local-nvme` paths; the Flash composition path (about 4,892 lines without a caller outside tests) wired as the second producer or deleted, one recorded decision.
+  3. Function the design names that no boot has shown: a prompt through the prefill template in a boot (G2 as function: the right first token against the reference, speed not a goal); several live prompts each through its own rows; Flash parked and reactivated with its VRAM chunks moved down. G6, 27B's first token, stays Codex's after 05:36 UTC on 11-19.
+
 ## After the 12 UTC review on 11-18 (14:31 UTC)
 Review `review-2026-11-18T12.md` (HEAD `c0c0bfde`, before the afternoon's commits). Each finding checked at HEAD `7d914d8e` (quote 320).
 
