@@ -581,6 +581,14 @@ impl Owner {
             Some((index,source))=>{
                 puts(c"ROLE_NATIVE_CATALOGUE source_index=");envelope::role_hex(index as u64);
                 puts(c"; same_activation_owner\n");
+                // Publish this source so the control plane can name it: a
+                // copy request names `slot + 1`, and the row carries the
+                // device and the admission the request will need.
+                let (device, bytes) = match source {
+                    image::ModelSource::Native { image } => (image.device, image.bytes),
+                    image::ModelSource::Graph { initializer, .. } => (initializer.device, initializer.bytes),
+                };
+                unsafe { crate::engine::owner::publish_source(index as u64, u64::from(device), bytes) };
                 self.native_image=Some(image::activation::Activation::open(source,first_step,envelope::role_now_ns(),self.models));
             },
             None=>{

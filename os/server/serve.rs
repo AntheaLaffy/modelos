@@ -370,7 +370,8 @@ pub fn control_reply(
             http::Route::PrefixFlush(id)=>Some((id,crate::engine::Management::FlushPrefix)),
             _=>None,
         };
-        if !stats&&management.is_none(){continue;}
+        let sources=match c.route{crate::server::http::Route::Control{native_images:true}=>true,_=>false};
+        if !stats&&management.is_none()&&!sources{continue;}
         if c.control_reply.is_none(){if let Some((id,action))=management{
             c.control_reply=Some(match crate::engine::manage(id,action){
                 Ok(info)=>super::stage::ControlReply{accepted:true,instance:info.id,state:info.state,live:info.live,error:0},
@@ -392,6 +393,25 @@ pub fn control_reply(
             }}
             let mut writer=Json{bytes:&mut json,used:0};
             write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"state\":{},\"live\":{},\"error\":{}}}",reply.accepted,reply.instance,reply.state,reply.live,reply.error).map_err(|_|Error::Capacity)?;
+            let used=writer.used;&json[..used]
+        }else if sources {
+            // The catalogue's sources as the boot published them. `source` is
+            // the token a copy request names, which is `slot + 1`; the row
+            // carries the device and the bytes an admission will need, so
+            // nothing here re-reads an Image header to answer.
+            use core::fmt::Write;
+            struct Json<'a>{bytes:&'a mut[u8],used:usize}
+            impl core::fmt::Write for Json<'_>{fn write_str(&mut self,text:&str)->core::fmt::Result{
+                let end=self.used.checked_add(text.len()).filter(|n|*n<=self.bytes.len()).ok_or(core::fmt::Error)?;
+                self.bytes[self.used..end].copy_from_slice(text.as_bytes());self.used=end;Ok(())
+            }}
+            let mut writer=Json{bytes:&mut json,used:0};
+            write!(&mut writer,"{{\"native_sources\":[") .map_err(|_| Error::Capacity)?;
+            for (at,row) in crate::engine::sources().iter().enumerate() {
+                if at != 0 { write!(&mut writer,",").map_err(|_| Error::Capacity)?; }
+                write!(&mut writer,"{{\"source\":{},\"slot\":{},\"device\":{},\"bytes\":{}}}",row.slot+1,row.slot,row.device,row.bytes).map_err(|_| Error::Capacity)?;
+            }
+            write!(&mut writer,"]}}").map_err(|_| Error::Capacity)?;
             let used=writer.used;&json[..used]
         }else{b"{\"control_plane\":true}"};
         let head=http::content_length(body.len(),out).ok_or(Error::Capacity)?;

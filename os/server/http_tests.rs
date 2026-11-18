@@ -63,7 +63,7 @@ fn a_control_route_needs_no_body_and_a_doubled_length_is_a_conflict() {
     let (bytes, have) = head("POST /modelos/control/drain HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
     match http::head(&bytes, have, http::HEAD_BYTES) {
         http::Progress::Complete { route, body, .. } => {
-            assert_eq!(route, http::Route::Control);
+            assert_eq!(route, http::Route::Control { native_images: false });
             assert_eq!(body, 0);
         }
         other => panic!("expected a complete head, got {:?}", other),
@@ -86,6 +86,22 @@ fn the_profile_and_gpu_path_routes_parse() {
     match http::head(&bytes, have, http::HEAD_BYTES) {
         http::Progress::Complete { route, .. } => {
             assert_eq!(route, http::Route::ProfileReset { kernels: true })
+        }
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+    // The one control path whose answer is a list, told apart at classification
+    // so its reply never re-parses the line.
+    let (bytes, have) = head("GET /modelos/control/native-images HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, .. } => {
+            assert_eq!(route, http::Route::Control { native_images: true })
+        }
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+    let (bytes, have) = head("GET /modelos/control/drain HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, .. } => {
+            assert_eq!(route, http::Route::Control { native_images: false })
         }
         other => panic!("expected a complete head, got {:?}", other),
     }

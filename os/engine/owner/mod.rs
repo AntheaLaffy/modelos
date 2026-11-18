@@ -545,6 +545,32 @@ pub unsafe fn prefix_stats_of(instance: u64) -> Option<PrefixStats> {
     registry::get(instance).ok().map(|s| s.prefix_stats())
 }
 
+/// One catalogue source as the control plane reports it: the token a copy
+/// request names (`slot + 1`), the device carrying the Image, and the bytes
+/// the Image declares. The boot publishes these as it enumerates, so the
+/// serving pass answers `GET /modelos/control/native-images` without holding
+/// the catalogue, which lives behind the boot's own system pointer.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SourceRow { pub slot: u64, pub device: u64, pub bytes: u64 }
+
+const SOURCE_ROWS: usize = 8;
+static mut SOURCES: [SourceRow; SOURCE_ROWS] = [SourceRow { slot: 0, device: 0, bytes: 0 }; SOURCE_ROWS];
+static mut SOURCE_COUNT: usize = 0;
+
+/// Record one enumerated source. Called once per Image, in catalogue order.
+pub unsafe fn publish_source(slot: u64, device: u64, bytes: u64) {
+    let at = SOURCE_COUNT;
+    if at >= SOURCE_ROWS { return }
+    SOURCES[at] = SourceRow { slot, device, bytes };
+    SOURCE_COUNT = at + 1;
+}
+
+/// The sources enumerated so far, in catalogue order.
+pub fn sources() -> &'static [SourceRow] {
+    unsafe { core::slice::from_raw_parts((&raw const SOURCES).cast::<SourceRow>(), SOURCE_COUNT) }
+}
+
 /// Existing Instance lifecycle commands, serialized by the serving owner.
 #[derive(Clone,Copy)]
 pub enum Management{State,Park,Activate,FlushPrefix}

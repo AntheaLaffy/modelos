@@ -18,7 +18,10 @@ pub enum Route {
     /// `POST /generate` and `POST /generate/<instance>`; carries the ordinal.
     Generate(u64),
     /// `GET|POST /modelos/control/<name>`: a control request, no body.
-    Control,
+    /// `native_images` is the one path whose answer is a list rather than a
+    /// management receipt, so the route carries which one it is and the reply
+    /// does not have to re-parse the line it was classified from.
+    Control { native_images: bool },
     /// Existing Instance lifecycle: command acceptance is not completion.
     Park(u64),
     Activate(u64),
@@ -144,10 +147,12 @@ pub fn route(line: &[u8]) -> Route {
             return match ordinal(&rest[..end]).filter(|id|*id!=0){Some(id)=>match kind{0=>Route::Park(id),1=>Route::Activate(id),2=>Route::Instance(id),_=>Route::PrefixFlush(id)},None=>Route::Unknown}
         }
     }
-    if after(line, b"GET /modelos/control/").is_some()
-        || after(line, b"POST /modelos/control/").is_some()
-    {
-        return Route::Control;
+    if let Some(rest) = after(line, b"GET /modelos/control/") {
+        let end = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
+        return Route::Control { native_images: &rest[..end] == b"native-images" };
+    }
+    if after(line, b"POST /modelos/control/").is_some() {
+        return Route::Control { native_images: false };
     }
     if after(line, b"GET /modelos_stats ").is_some() {
         return Route::Stats;

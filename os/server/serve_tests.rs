@@ -318,6 +318,41 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     assert_eq!(t.bytes.len(), old);
 }
 #[test]
+fn the_native_images_route_lists_what_the_boot_published() {
+    // Two rows, in the boot's own order. `source` is `slot + 1` because that
+    // is the token `POST /modelos/control/copies/post/<source>` names, and a
+    // scene that reads this list must be able to use a row without a second
+    // conversion step.
+    unsafe {
+        crate::engine::owner::publish_source(4, 1, 1_381_466_112);
+        crate::engine::owner::publish_source(5, 2, 16_453_160_960);
+    }
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::Control { native_images: true };
+    let mut t = wired(b"");
+    let mut out = [0u8; 512];
+    for _ in 0..100 {
+        control_reply(&mut t, &mut c, &mut out).unwrap();
+        if c[0].phase == Phase::Head {
+            break;
+        }
+    }
+    let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
+    assert!(
+        text.contains(
+            concat!(
+                "{\"native_sources\":[",
+                "{\"source\":5,\"slot\":4,\"device\":1,\"bytes\":1381466112},",
+                "{\"source\":6,\"slot\":5,\"device\":2,\"bytes\":16453160960}]}"
+            )
+        ),
+        "reply was {text}"
+    );
+}
+
+#[test]
 fn stats_reply_does_not_admit_generate_or_claim_model_readiness() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
