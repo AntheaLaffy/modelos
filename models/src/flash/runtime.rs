@@ -1662,13 +1662,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // cannot hold is refused here rather than silently shortened: a
         // prompt the Image admits must be one this runtime can store.
         let longest = context.saturating_sub(1);
-        if longest > MAX_PROMPT || usize::try_from(live.slots.count).map_or(true, |n| n > MAX_REQUESTS) {
+        // A slot window runs one row of each state slot (`stage_slots`'
+        // own bank array), so an Image naming more slots than that array
+        // holds is refused here rather than served with fewer, as its
+        // context and request count already are.
+        let slots = usize::try_from(live.slots.count).map_or(usize::MAX, |n| n);
+        if longest > MAX_PROMPT || slots > MAX_REQUESTS || slots > MAX_SLOTS {
             return Err(Error::Capacity);
         }
         self.longest_prompt = longest;
-        // A Request a state slot: a slot window runs one row of each. The
-        // window's own ceiling is the rows it was sized for.
-        self.request_capacity = (live.slots.count as usize).min(MAX_SLOTS);
+        self.request_capacity = slots;
         Ok(())
     }
     fn retain_binding(&mut self, activation_id: u64) {
