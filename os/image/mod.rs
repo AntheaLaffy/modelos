@@ -671,6 +671,11 @@ mod tensors;
 
 mod graphs;
 
+/// The Image-activation stages, polled one per owner pass. They live beside
+/// the activations they build: a stage fills a body, maps a residency and
+/// binds a Code, which are this module's own operations.
+pub mod boot_stages;
+
 // The module root is the Rust interface. Parsed views borrow the immutable
 // Image, while allocation, activation Steps and retirement belong to Engine.
 pub use directory::{Alias, Description, Directory, Part, ProgramBank};

@@ -8,7 +8,6 @@ pub mod envelope;
 /// The boot, as stages the owner loop polls: one ordered list, each stage
 /// owning one owner for its whole life.
 #[cfg(feature = "kernel")]
-pub mod boot_stages;
 
 
 /// The allocator ports the registry calls, over `os/memory`'s one object table.
