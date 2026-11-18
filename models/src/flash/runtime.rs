@@ -1514,11 +1514,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.prepared = Some(forward);
         Ok(())
     }
-    /// The format is the discriminator `Identity` does not carry: a native
-    /// Image with these same numbers is a different model, so both are
-    /// checked, and the identity is rebuilt from the Image this model parsed.
+    /// Where the state lives is the discriminator `Identity` does not carry: a
+    /// native Image with these same numbers keeps KV pages, this model keeps a
+    /// running bank per slot, so both are checked, and the identity is rebuilt
+    /// from the Image this model parsed.
     fn validate_image(&self, image: &Image) -> Result<()> {
-        if image.format() != modelos_core::image::ImageFormat::Graph {
+        if image.publishes_prefix() {
             return Err(Error::Invalid);
         }
         let expected = Image::graph(&self.model().facts(), image.bounds().weights_device)?;
