@@ -476,21 +476,52 @@ impl Filler {
             ))
         }
     }
-    /// A slot to take for a blob the tier does not hold: the next one in
-    /// clock order that is neither pinned nor referenced since the hand last
+    /// A slot to take for a blob the tier does not hold: the next one from
+    /// the hand that is neither pinned nor referenced since the hand last
     /// passed it.
+    ///
+    /// The hand restarts at a different slot every time a request names
+    /// more misses than the tier has free slots, so the tier keeps a
+    /// random subset of the working set rather than the most recently
+    /// filled block of it. A walk is a cyclic scan of about 6,000 keys a
+    /// Round; over a pool smaller than that cycle a single fixed hand
+    /// lands on each slot just before its key comes round again and evicts
+    /// it, giving *zero* hits - the three-model scene's `held=0` in all 34
+    /// Rounds from a 512-slot tier (boot-1795022692333625774), against
+    /// co29's 6,912 slots for 5,103 misses, which fit and hit.
     fn victim(&self, clock: &mut [u8]) -> Option<u32> {
         let slots = self.pool_slots.get();
-        for _ in 0..2 * slots + 1 {
-            let h = self.hand.get();
-            self.hand.set((h + 1) % slots);
-            match clock[h as usize] {
-                0 => return Some(h),
-                1 => clock[h as usize] = 0,
+        if slots == 0 {
+            return None;
+        }
+        let h = self.hand.get();
+        for k in 0..2 * slots + 1 {
+            let at = if k == 0 { h % slots } else { (h + k) % slots };
+            match clock[at as usize] {
+                0 => {
+                    self.hand.set((at + 1) % slots);
+                    return Some(at);
+                }
+                1 => clock[at as usize] = 0,
                 _ => {}
             }
         }
         None
+    }
+    /// Start the clock hand at a slot drawn from the request number: a
+    /// cyclic scan's every sweep begins at a different place.
+    fn reshuffle(&self, request: u32) {
+        let slots = self.pool_slots.get();
+        if slots == 0 {
+            return;
+        }
+        // xorshift of the request: cheap, no allocator, and a different
+        // start per request.
+        let mut x = request.wrapping_mul(2_654_435_761) | 1;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.hand.set(x % slots);
     }
     /// Give each entry of the request its slot: the one that holds its blob
     /// already, or one the clock frees, which then needs a read.
@@ -669,6 +700,10 @@ impl Filler {
                 self.cursor.set(0);
                 self.landed.set(0);
                 self.need_count.set(0);
+                // A new request's evictions start somewhere else: a scan
+                // larger than the tier must not lose every key it just
+                // filled (see `victim`).
+                self.reshuffle(requested);
                 let layer = fills.layer.load(Ordering::Relaxed);
                 let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
                 self.assign(layer, count)?;
