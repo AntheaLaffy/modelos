@@ -73,5 +73,8 @@ Thumbs.db
 *.swp
 *.swo
 
-# Resolved submission scenes are retained locally as run evidence.
+# Resolved submission scenes are retained locally as run evidence. The runner
+# freezes them under `eval/bench/scenes/` (bench.py's BENCH), so both the
+# current path and the pre-move root path stay ignored.
+/eval/bench/scenes/
 /bench/scenes/
