@@ -99,7 +99,7 @@ impl<'c> Code<'c> {
         factory: &'static dyn Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let parts = tensors.tensor_parts().map_err(|e| (e, None))?;
-        let directory = body.directory().map_err(|e| (e, None))?;
+        let directory = body.native_directory().map_err(|e| (e, None))?;
         let payload = body.program_payload().map_err(|e| (e, None))?;
         let layout = Layout::for_image(&crate::image::Programs::Native(directory), payload)
             .map_err(|_| (Error::Invalid, None))?;

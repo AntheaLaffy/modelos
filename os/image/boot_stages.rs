@@ -609,19 +609,13 @@ impl Owner {
         let acceptance=self.native_acceptance.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
         let held=if graph {
             crate::engine::Completed::from_graph(image,
-                match self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)? {
-                    body@super::activation::body::Body::Graph(_)=>body,
-                    super::activation::body::Body::Native(_)=>return Err(crate::Error::State),
-                },
+                self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
                 self.graph_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
                 self.graph_programs.take().ok_or(crate::Error::State)?,
                 code,resources,acceptance)
         } else {
             crate::engine::Completed::new(image,
-                match self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)? {
-                    body@super::activation::body::Body::Native(_)=>body,
-                    super::activation::body::Body::Graph(_)=>return Err(crate::Error::State),
-                },
+                self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
                 self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
                 code,resources,acceptance)
         };
@@ -688,12 +682,12 @@ impl Owner {
                                     puts(c"ROLE_GRAPH_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);
                                     puts(c"; banks_pending\n");
-                                    self.body = Some(match super::activation::body::GraphBody::new(
+                                    self.body = Some(match super::activation::body::GraphBody::new_graph(
                                         parts,
                                         envelope::role_now_ns(),
                                     ) {
-                                        Ok(body) => Ok(super::activation::body::Body::Graph(body)),
-                                        Err((e, body)) => Err((e, super::activation::body::Body::Graph(body))),
+                                        Ok(body) => Ok(super::activation::body::Body::one(body)),
+                                        Err((e, body)) => Err((e, super::activation::body::Body::one(body))),
                                     });
                                     self.graph_body = true;
                                 }
@@ -734,12 +728,12 @@ impl Owner {
                                 puts(c"ROLE_NATIVE_INSTANCE registered id=");
                                 envelope::role_hex(parts.instance);
                                 puts(c"; activating\n");
-                                self.body = Some(match super::activation::body::Placed::new(
+                                self.body = Some(match super::activation::body::GraphBody::new_native(
                                     parts,
                                     envelope::role_now_ns(),
                                 ) {
-                                    Ok(body) => Ok(super::activation::body::Body::Native(body)),
-                                    Err((e, body)) => Err((e, super::activation::body::Body::Native(body))),
+                                    Ok(body) => Ok(super::activation::body::Body::one(body)),
+                                    Err((e, body)) => Err((e, super::activation::body::Body::one(body))),
                                 });
                                 self.graph_body = false;
                             }
@@ -799,7 +793,7 @@ impl Owner {
             return;
         }
         match self.body.as_mut() {
-            Some(Ok(super::activation::body::Body::Graph(body))) => match body.poll(envelope::role_now_ns()) {
+            Some(Ok(super::activation::body::Body::One(body))) if !body.is_native() => match body.poll_graph(envelope::role_now_ns()) {
                 Ok(true) => {
                     self.graph_body_done = true;
                     puts(c"ROLE_GRAPH_BODY disk_steps_complete loads=");
@@ -877,8 +871,8 @@ impl Owner {
                     puts(c"; owners_retained\n");
                 }
             },
-            Some(Ok(super::activation::body::Body::Native(_))) => {}
-            Some(Err((code, super::activation::body::Body::Graph(body)))) => {
+            Some(Ok(super::activation::body::Body::One(_))) => {}
+            Some(Err((code, super::activation::body::Body::One(body)))) => {
                 self.graph_body_done = true;
                 self.boot.fail(envelope::role_now_ns());
                 puts(c"ROLE_GRAPH_BODY_ERROR prepare_code=");
@@ -910,8 +904,9 @@ impl Owner {
             match self.body.as_mut() {
                 // A graph body's own stage reports the rest; this one is the
                 // native Image's.
-                Some(Ok(super::activation::body::Body::Graph(_))) => {}
-                Some(Ok(super::activation::body::Body::Native(body))) => match body.poll(envelope::role_now_ns()) {
+                Some(Ok(super::activation::body::Body::One(body))) if !body.is_native() => {}
+                Some(Ok(super::activation::body::Body::One(_))) => {}
+                Some(Ok(super::activation::body::Body::One(body))) if body.is_native() => match body.poll_native(envelope::role_now_ns()) {
                     Ok(true) => {
                         self.body_done = true;
                         puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
@@ -967,7 +962,7 @@ impl Owner {
         if self.graph_residency_done || !self.graph_body_done {
             return;
         }
-        let (Some(Ok(super::activation::body::Body::Graph(body))), Some(Ok(space))) =
+        let (Some(Ok(super::activation::body::Body::One(body))), Some(Ok(space))) =
             (self.body.as_ref(), self.gpu_space.as_mut())
         else {
             return;
@@ -1281,7 +1276,7 @@ impl Owner {
     /// bytes, its arenas as the tensor parts, a compute channel from the
     /// same pool. Resources and Acceptance follow it unchanged.
     unsafe fn graph_code_start(&mut self) -> crate::Result<()> {
-        let (Some(Ok(super::activation::body::Body::Graph(body))), Some(Ok(residency))) =
+        let (Some(Ok(super::activation::body::Body::One(body))), Some(Ok(residency))) =
             (self.body.as_ref(), self.graph_residency.as_ref())
         else {
             return Err(crate::Error::State);
@@ -1355,7 +1350,8 @@ impl Owner {
                 self.gpu_space.as_mut(),
                 self.native_channels.as_mut(),
             ) {
-                let super::activation::body::Body::Native(body) = body else { return };
+                let super::activation::body::Body::One(body) = body else { return };
+                if !body.is_native() { return };
                 self.native_upload_started = true;
                 match channels.take_compute() {
                     Ok(channel) => {
@@ -1385,7 +1381,8 @@ impl Owner {
             if let (Some(upload), Some(Ok(body)), Some(Ok(space))) =
                 (self.native_upload.as_mut(), self.body.as_ref(), self.gpu_space.as_mut())
             {
-                let super::activation::body::Body::Native(body) = body else { return };
+                let super::activation::body::Body::One(body) = body else { return };
+                if !body.is_native() { return };
                 match upload {
                     Ok(upload) => match upload.poll(body, space, envelope::role_now_ns()) {
                         Ok(true) => {
@@ -1471,7 +1468,8 @@ impl Owner {
                 self.native_upload.as_mut(),
                 self.gpu_space.as_mut(),
             ) {
-                let super::activation::body::Body::Native(body) = body else { return };
+                let super::activation::body::Body::One(body) = body else { return };
+                if !body.is_native() { return };
                 self.native_code_started = true;
                 self.native_code = Some(super::activation::code::Code::new(
                     body,

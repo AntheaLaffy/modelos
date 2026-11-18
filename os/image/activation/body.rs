@@ -39,94 +39,75 @@ impl LoadedPart {
         unsafe { core::slice::from_raw_parts(self.owner.pointer().add(self.leading), self.logical) }
     }
 }
+/// A native Image's body, as the one `GraphBody` above stages it.
+pub type Placed = GraphBody;
 /// One retained body activation. No automatic destructor releases the reader,
 /// source pin, current accepted Move, RAM or failed partial allocations.
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
-pub struct Placed {
-    parts: Parts,
-    /// The native header and its parsed directory, taken from `parts` once
-    /// so a read is planned without unwrapping the bag every pass.
-    header: NativeHeader,
-    directory: NativeDirectory<'static>,
-    metadata: Option<RamBuffer>,
-    reads: *mut Read,
-    count: usize,
-    prepared: usize,
-    current: usize,
-    next: u64,
-    step: Option<Step<'static, 1, 0>>,
-    failed: Option<Error>,
-    done: bool,
-    started: u64,
-    waiting_ram: Option<core::alloc::Layout>,
-    reading_reported: bool,
-    first_dma: Option<u64>,
-    read_started: Option<u64>,
-    last_dma: u64,
-    read_ns: u64,
-    read_bytes: u64,
+
+/// One arena's retained backing, its extent, and its Step bookkeeping.
+struct Arena {
+    buffer: Option<RamBuffer>,
+    /// Bytes the plan's destinations reach, which is what the arena holds.
+    bytes: u64,
+    loads: u32,
+    zeroed: u32,
 }
-impl Placed {
+
+/// One load's retained owners, from its plan to its drained Step.
+struct Read {
+    bank: LoadBank,
+    /// Which of a native Image's three extents this read stages, when the
+    /// Image is native; a graph read names banks instead.
+    kind: Option<NativePart>,
+    /// A native read owns one backing of its own, which it retains until
+    /// `retire` releases it; a graph read lands in an `arena` instead, and
+    /// the two are never both set.
+    buffer: Option<RamBuffer>,
+    bytes: u64,
+    /// Which arena the destination lives in, and where inside it.
+    arena: usize,
+    destination: u64,
+    source: FileRange,
+    plan: MaybeUninit<Move>,
+    leading: usize,
+    logical: usize,
+    transfer: u64,
+    step: u64,
+    /// Written here rather than read: no device is posted for it.
+    zero: bool,
+    /// Read through the weight source disk rather than the metadata disk.
+    weight: bool,
+    /// A cache part lands in the bounce arena first (its sector transfer
+    /// writes bytes around it) and is copied to (chunk, offset) when drained.
+    place: Option<(usize, u64)>,
+    /// The neighbours' bytes this read's sector rounding overwrote, kept with
+    /// the read rather than with the body: two reads in flight at once each
+    /// round their own ends, so the saved bytes belong to the one that
+    /// overwrote them. `[0..512)` is the front, `[512..1024)` the back.
+    saved: [u8; 1024],
+    saved_front: usize,
+    saved_back: usize,
+}
+
+impl GraphBody {
     /// Consume the metadata owner's SAME reader and namespace exactly once.
     /// # Safety
     /// Serialized owner after actual metadata reads/direct-map setup. Every
     /// source/target is private and pinned through all accepted DMA and later
     /// GPU readers. Non-reused Step IDs continue from that metadata owner.
-    pub unsafe fn new(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+    pub unsafe fn new_native(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
         let (header, directory) = match parts.directory.header() {
             Some(native) => native,
             None => {
-                let body = Self {
-                    parts,
-                    // Unused on this path: the body already carries its
-                    // failure and is returned for the caller to drain.
-                    header: unsafe { core::mem::zeroed() },
-                    directory: unsafe { core::mem::zeroed() },
-                    metadata: None,
-                    reads: ptr::null_mut(),
-                    count: 0,
-                    prepared: 0,
-                    current: 0,
-                    next,
-                    step: None,
-                    failed: Some(Error::Invalid),
-                    done: false,
-                    started: now,
-                    waiting_ram: None,
-                    reading_reported: false,
-                    first_dma: None,
-                    read_started: None,
-                    last_dma: 0,
-                    read_ns: 0,
-                    read_bytes: 0,
-                };
-                return Err((Error::Invalid, body));
+                return Err((Error::Invalid, Self::without_handoff(parts, now)));
             }
         };
-        let mut body = Self {
-            parts,
-            header,
-            directory,
-            metadata: None,
-            reads: ptr::null_mut(),
-            count: 0,
-            prepared: 0,
-            current: 0,
-            next,
-            step: None,
-            failed: None,
-            done: false,
-            started: now,
-            waiting_ram: None,
-            reading_reported: false,
-            first_dma: None,
-            read_started: None,
-            last_dma: 0,
-            read_ns: 0,
-            read_bytes: 0,
-        };
-        match body.prepare() {
+        let mut body = Self::with_native_plan(parts, now)?;
+        body.bag_header = Some(header);
+        body.native_directory = Some(directory);
+        match body.prepare_native_parts() {
             Ok(()) => Ok(body),
             Err(e) => {
                 body.failed = Some(e);
@@ -134,12 +115,12 @@ impl Placed {
             }
         }
     }
-    unsafe fn prepare(&mut self) -> Result<()> {
+    unsafe fn prepare_native_parts(&mut self) -> Result<()> {
         // The one plan, not a second list: a native header's three extents are
         // three single-bank class loads, and this body reads that plan.
         // The header's own extents are the plan; its declared disk is what
         // bounds them, which the activation already admitted.
-        let plan = Loads::native(self.header, self.header.weights(), u64::MAX)
+        let plan = Loads::native(self.header_of(), self.header_of().weights(), u64::MAX)
             .map_err(|_| Error::Invalid)?;
         let mut loads = [(NativePart::Weights, FileRange { offset: 0, bytes: 0 }); 3];
         for (index, kind) in [NativePart::Weights, NativePart::Rotary, NativePart::Programs]
@@ -173,7 +154,7 @@ impl Placed {
     /// Prepare one original immutable target, ahead of the current DMA.
     /// The descriptor frame is already charged and stationary; preparing a
     /// different record cannot mutate the Move borrowed by the current Step.
-    unsafe fn prepare_read(&mut self) -> Result<bool> {
+    unsafe fn prepare_native_read_impl(&mut self) -> Result<bool> {
         let index = self.prepared;
         if index >= self.count {
             return Err(Error::State);
@@ -181,9 +162,9 @@ impl Placed {
         let mut piece = index;
         let mut selected = None;
         for (kind, whole) in [
-            (NativePart::Weights, self.header.weights()),
-            (NativePart::Rotary, self.header.rotary()),
-            (NativePart::Programs, self.header.programs()),
+            (NativePart::Weights, self.header_of().weights()),
+            (NativePart::Rotary, self.header_of().rotary()),
+            (NativePart::Programs, self.header_of().programs()),
         ] {
             let ranges = StagingRanges::new(kind, whole)?;
             let count = ranges.len()?;
@@ -248,28 +229,14 @@ impl Placed {
         let read = &mut *self.reads.add(index);
         let target = read.buffer.as_ref().unwrap();
         let plan = objects::with_memory(|m| {
-            m.copy_range(self.parts.source, target.lease()?, first, 0, transfer)
+            m.copy_range(self.source, target.lease()?, first, 0, transfer)
         })
         .map_err(|_| Error::Invalid)?;
         read.plan.write(plan);
         self.next += 1;
         Ok(true)
     }
-    /// The exact failed backing admission, before any new DMA was posted.
-    pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
-        self.waiting_ram
-    }
-    /// No parked backing can satisfy admission. Preserve any accepted Step
     /// for drainage/reset rather than fabricating a read or freeing its target.
-    pub(crate) fn refuse_ram(&mut self) {
-        self.failed = Some(Error::Capacity);
-        if let Some(step) = self.step.as_mut() {
-            if !step.is_drained() {
-                step.quarantine();
-            }
-        }
-    }
-    /// Actual charged immutable RAM bytes and current Object generations.
     /// This is valid only after every source read has fenced.
     pub(crate) fn retained_ram(&self) -> Result<(usize, u64)> {
         if !self.done || self.failed.is_some() || self.prepared != self.count || self.step.is_some()
@@ -292,7 +259,6 @@ impl Placed {
         }
         Ok((self.prepared, bytes))
     }
-    /// Continue from the same pinned immutable Objects after all old GPU
     /// users retired. No disk read or payload copy occurs here.
     pub(crate) fn resume_ram(&mut self, next: u64, now: u64) -> Result<()> {
         self.retained_ram()?;
@@ -305,7 +271,7 @@ impl Placed {
     }
     /// One original Device/Step action per existing owner pass. Cancellation
     /// deadline is policy and never retires source/target or fabricates data.
-    pub fn poll(&mut self, now: u64) -> Result<bool> {
+    pub fn poll_native(&mut self, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -319,7 +285,7 @@ impl Placed {
             }
             return Err(Error::Quarantined);
         }
-        let result = unsafe { self.advance(now) };
+        let result = unsafe { self.advance_native(now) };
         if let Err(e) = result {
             self.failed = Some(e);
             if let Some(s) = self.step.as_mut() {
@@ -330,12 +296,12 @@ impl Placed {
         }
         result
     }
-    unsafe fn advance(&mut self, now: u64) -> Result<bool> {
+    unsafe fn advance_native(&mut self, now: u64) -> Result<bool> {
         // One new backing per pass, at most one record ahead of the current
         // read. Disk completions and other Instances are serviced between
         // these allocations instead of preparing the whole model at once.
         if self.prepared < self.count && self.prepared <= self.current.saturating_add(1) {
-            self.prepare_read()?;
+            self.prepare_native_read_impl()?;
         }
         if self.current == self.prepared && self.current != self.count {
             return Ok(false);
@@ -345,11 +311,12 @@ impl Placed {
             let payload = ProgramPayload::new(programs.source, programs.bytes())
                 .map_err(|_| Error::Invalid)?;
             payload
-                .validate(&self.directory)
+                .validate(&self.native_directory.ok_or(Error::State)?)
                 .map_err(|_| Error::Invalid)?;
-            for index in 0..self.directory.metadata().program_count {
+            for index in 0..self.native_directory.ok_or(Error::State)?.metadata().program_count {
                 let program = self
-                    .directory
+                    .native_directory
+                    .ok_or(Error::State)?
                     .program(index)
                     .map_err(|_| Error::Invalid)?;
                 crate::gpu::Cubin::parse(payload.module(program).map_err(|_| Error::Invalid)?)
@@ -361,7 +328,7 @@ impl Placed {
                     .as_ptr()
                     .cast(),
             );
-            crate::log::role_hex(self.parts.instance);
+            crate::log::role_hex(self.instance);
             crate::log::write_str(c" logical_transfer_bytes=".as_ptr().cast());
             crate::log::role_hex(self.read_bytes);
             crate::log::write_str(c" first_accepted_ns=".as_ptr().cast());
@@ -389,16 +356,16 @@ impl Placed {
             )?);
         }
         let step = self.step.as_mut().unwrap();
-        let completion = self.parts.disk.poll()?;
-        if completion.is_some() || self.parts.disk.in_flight() {
+        let completion = self.disk.poll()?;
+        if completion.is_some() || self.disk.in_flight() {
             self.first_dma.get_or_insert(now);
             self.read_started.get_or_insert(now);
         }
-        if !self.reading_reported && (completion.is_some() || self.parts.disk.in_flight()) {
+        if !self.reading_reported && (completion.is_some() || self.disk.in_flight()) {
             // Once per body, after the original transport accepted data.
             // Serial positions can then place SSE events inside activation.
             crate::log::write_str(c"ROLE_NATIVE_BODY reading instance=".as_ptr().cast());
-            crate::log::role_hex(self.parts.instance);
+            crate::log::role_hex(self.instance);
             crate::log::write_str(c" disk_step=".as_ptr().cast());
             crate::log::role_hex(read.step);
             crate::log::write_str(c"; original_transport_accepted\n".as_ptr().cast());
@@ -408,7 +375,7 @@ impl Placed {
             step.complete(0, completion)?;
         }
         if step.status() != Status::Complete {
-            step.post_ready(&mut [&mut self.parts.disk])?;
+            step.post_ready(&mut [&mut self.disk])?;
             return Ok(false);
         }
         let node = step.drained_node(0)?;
@@ -473,19 +440,18 @@ impl Placed {
         }
         Ok(p)
     }
-    /// Identity of the stationary read records, pinned Image and registered
     /// Instance. A movable Placed handle does not change these owners.
     pub(super) fn upload_identity(&self) -> Result<(ObjectId, ObjectId, u64)> {
         Ok((
             self.metadata.as_ref().ok_or(Error::State)?.object(),
-            self.parts.source.object(),
-            self.parts.instance,
+            self.source.object(),
+            self.instance,
         ))
     }
     /// An original disk Move still owns accepted DMA. Observation only;
     /// it grants no access to a source that has not passed `fenced_part`.
     pub fn disk_in_flight(&self) -> bool {
-        self.parts.disk.in_flight()
+        self.disk.in_flight()
     }
     /// Declared count, without granting access to any unwritten source bytes.
     pub fn piece_count(&self, kind: NativePart) -> Result<usize> {
@@ -532,9 +498,9 @@ impl Placed {
     /// Original complete logical Image extent, independent of staging pieces.
     pub fn source(&self, kind: NativePart) -> FileRange {
         match kind {
-            NativePart::Weights => self.header.weights(),
-            NativePart::Rotary => self.header.rotary(),
-            NativePart::Programs => self.header.programs(),
+            NativePart::Weights => self.header_of().weights(),
+            NativePart::Rotary => self.header_of().rotary(),
+            NativePart::Programs => self.header_of().programs(),
         }
     }
     /// Number of fully fenced staging pieces for this exact logical part.
@@ -571,18 +537,14 @@ impl Placed {
     /// Logical Instance registered at the one metadata handoff. Identity is
     /// retained on failure; it never supplies a resource or Ready capability.
     pub fn instance(&self) -> u64 {
-        self.parts.instance
-    }
-    /// The parked native body's own failure, as the enum reports it.
-    pub fn failed_error(&self) -> Option<Error> {
-        self.failed
+        self.instance
     }
     /// Same admitted directory for the subsequent binding factory.
-    pub fn directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
+    pub fn native_directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        Ok(self.directory)
+        Ok(self.native_directory.ok_or(Error::State)?)
     }
     /// Nonoverlapping GPU continuation after ALL reserved disk Step IDs,
     /// including reads not prepared yet. This grants no data readiness.
@@ -595,7 +557,7 @@ impl Placed {
             .ok_or(Error::Capacity)
     }
     /// Current actual part for a failure diagnostic, not a readiness receipt.
-    pub fn phase(&self) -> &'static str {
+    pub fn phase_native(&self) -> &'static str {
         if self.waiting_ram.is_some() {
             return "ram_admission";
         }
@@ -616,7 +578,7 @@ impl Placed {
     /// # Safety
     /// Upload, code, model views and every original Step using these bytes are
     /// drained and will never read them again; retain refusal ownership.
-    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
+    pub(crate) unsafe fn retire_native(&mut self) -> Result<bool> {
         if self
             .step
             .as_ref()
@@ -635,59 +597,22 @@ impl Placed {
         Ok(true)
     }
     /// Transfer the SAME drained reader back to its original Image owner.
-    pub(crate) fn into_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
+    pub(crate) fn into_native_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
         if self.metadata.is_some() || self.prepared != 0 || self.step.is_some() {
             return Err((Error::State, self));
         }
-        let mut parts = self.parts;
-        parts.next_step = next;
-        Ok(parts)
+        let (Some(header), Some(directory)) = (self.bag_header, self.native_directory) else {
+            return Err((Error::State, self));
+        };
+        Ok(Parts {
+            disk: self.disk,
+            source: self.source,
+            directory: super::ParsedParts::Native(header, directory),
+            graph: None,
+            next_step: next,
+            instance: self.instance,
+        })
     }
-}
-
-/// One arena's retained backing, its extent, and its Step bookkeeping.
-struct Arena {
-    buffer: Option<RamBuffer>,
-    /// Bytes the plan's destinations reach, which is what the arena holds.
-    bytes: u64,
-    loads: u32,
-    zeroed: u32,
-}
-
-/// One load's retained owners, from its plan to its drained Step.
-struct Read {
-    bank: LoadBank,
-    /// Which of a native Image's three extents this read stages, when the
-    /// Image is native; a graph read names banks instead.
-    kind: Option<NativePart>,
-    /// A native read owns one backing of its own, which it retains until
-    /// `retire` releases it; a graph read lands in an `arena` instead, and
-    /// the two are never both set.
-    buffer: Option<RamBuffer>,
-    bytes: u64,
-    /// Which arena the destination lives in, and where inside it.
-    arena: usize,
-    destination: u64,
-    source: FileRange,
-    plan: MaybeUninit<Move>,
-    leading: usize,
-    logical: usize,
-    transfer: u64,
-    step: u64,
-    /// Written here rather than read: no device is posted for it.
-    zero: bool,
-    /// Read through the weight source disk rather than the metadata disk.
-    weight: bool,
-    /// A cache part lands in the bounce arena first (its sector transfer
-    /// writes bytes around it) and is copied to (chunk, offset) when drained.
-    place: Option<(usize, u64)>,
-    /// The neighbours' bytes this read's sector rounding overwrote, kept with
-    /// the read rather than with the body: two reads in flight at once each
-    /// round their own ends, so the saved bytes belong to the one that
-    /// overwrote them. `[0..512)` is the front, `[512..1024)` the back.
-    saved: [u8; 1024],
-    saved_front: usize,
-    saved_back: usize,
 }
 
 /// A bank after its exact disk Step, as a slice of its arena.
@@ -729,6 +654,13 @@ pub struct GraphBody {
     step: Option<Step<'static, LANES, 0>>,
     step_base: usize,
     step_len: usize,
+    /// Reads whose backing is allocated and whose `Move` is written. A
+    /// graph body prepares every one in `prepare`; a native body prepares
+    /// them one ahead so a 1.5 GiB payload never holds RAM all at once.
+    prepared: usize,
+    /// The backing admission a native read is waiting on, so the Engine can
+    /// shed a drained parked body's RAM and retry.
+    waiting_ram: Option<core::alloc::Layout>,
     /// Whether the live Step posts to the weight source disk.
     step_weight: bool,
     failed: Option<Error>,
@@ -762,10 +694,26 @@ pub struct GraphBody {
     /// and uploads them through the same loader and Step a native Image's
     /// modules use. So a graph Image has no second upload path, only a body
     /// that fills its banks first.
-    model: &'static dyn crate::model::Model<'static>,
+    /// A native Image has none: its programs are its executable, which
+    /// `Upload`/`Code` take from the extents instead.
+    model: Option<&'static dyn crate::model::Model<'static>>,
+    /// The native header, kept from the bag: a native body plans its three
+    /// extents from it every pass, and a graph body has none.
+    bag_header: Option<NativeHeader>,
+    /// A native body's own retained directory, which `Upload` and `Code`
+    /// bind against; a graph body reads its own `directory`.
+    native_directory: Option<NativeDirectory<'static>>,
+    /// Whether the first accepted native transport has been reported.
+    reading_reported: bool,
+    /// The first and last accepted native DMA, and the read wall time.
+    first_dma: Option<u64>,
+    read_started: Option<u64>,
+    last_dma: u64,
+    read_ns: u64,
+    read_bytes: u64,
     /// The Image's own directory: it names each bank's CUBIN, length and
     /// alias VA, which is everything a registry binding needs from the Image.
-    directory: crate::image::Directory<'static>,
+    directory: Option<crate::image::Directory<'static>>,
     instance: u64,
 }
 
@@ -808,7 +756,7 @@ impl GraphBody {
     /// source and destination is private and stays pinned through all
     /// accepted DMA and later GPU readers. Step ids continue from the
     /// metadata owner's.
-    pub unsafe fn new(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+    pub unsafe fn new_graph(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
         // `take_graph` is the only source of this bag, so it carries the
         // handoff; a native bag reached here is a caller bug, and the body
@@ -849,6 +797,8 @@ impl GraphBody {
             step_base: 0,
             step_len: 0,
             step_weight: false,
+            prepared: 0,
+            waiting_ram: None,
             failed: None,
             weight: 0,
             site: 0,
@@ -861,8 +811,16 @@ impl GraphBody {
             started: now,
             first_move: None,
             last_move: 0,
-            model: handoff.model,
-            directory,
+            model: Some(handoff.model),
+            bag_header: None,
+            native_directory: None,
+            reading_reported: false,
+            first_dma: None,
+            read_started: None,
+            last_dma: 0,
+            read_ns: 0,
+            read_bytes: 0,
+            directory: Some(directory),
             instance: parts.instance,
         };
         match body.prepare(&directory) {
@@ -871,6 +829,238 @@ impl GraphBody {
                 body.failed = Some(e);
                 Err((e, body))
             }
+        }
+    }
+
+    /// A native Image's body: the header's three extents as the plan, in one
+    /// arena with a backing each, and the Image's own reader as the disk.
+    ///
+    /// This is `GraphBody::new` with one arena instead of four and no cache:
+    /// both stage through the same `Read` array and drain through the same
+    /// loop, because a native header's extents *are* a plan (`ImageLoads`
+    /// turns them into the same `{bank, destination, source}` records).
+    pub unsafe fn native(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+        let mut body = Self::with_native_plan(parts, now)?;
+        match body.prepare_native() {
+            Ok(()) => Ok(body),
+            Err(e) => {
+                body.failed = Some(e);
+                Err((e, body))
+            }
+        }
+    }
+
+    /// The body a native Image starts from, before any read is planned.
+    unsafe fn with_native_plan(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+        let next = parts.next_step;
+        let (header, _) = match parts.directory.header() {
+            Some(native) => native,
+            None => return Err((Error::State, Self::without_handoff(parts, now))),
+        };
+        let body = Self {
+            disk: parts.disk,
+            source: parts.source,
+            segment: ModelSource::Native {
+                image: crate::image::BootSegment {
+                    kind: 0, device: 0, physical: 0, bytes: 0, sector: 0, crc: 0,
+                    source_device: 0,
+                },
+            },
+            metadata: None,
+            disk_object: ObjectId { namespace: 0, slot: 0, generation: 0 },
+            part: header.programs(),
+            // One arena holds a native Image's extents: its banks are single
+            // banks of TENSOR and PROGRAM, laid out by `ImageLoads`.
+            arenas: [
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+            ],
+            cache_slots: 0,
+            cache_blob: 0,
+            cache_chunk: 0,
+            cache: [const { None }; MAX_CACHE_CHUNKS],
+            weight_disk: None,
+            retained: None,
+            reads: ptr::null_mut(),
+            count: 0,
+            current: 0,
+            next,
+            step: None,
+            step_base: 0,
+            step_len: 0,
+            step_weight: false,
+            prepared: 0,
+            waiting_ram: None,
+            failed: None,
+            weight: 0,
+            site: 0,
+            diagnostic: 0,
+            done: false,
+            span: 0,
+            extent_bytes: 0,
+            zero_cursor: 0,
+            zero_at: 0,
+            started: now,
+            first_move: None,
+            last_move: 0,
+            model: None,
+            bag_header: Some(header),
+            native_directory: None,
+            reading_reported: false,
+            first_dma: None,
+            read_started: None,
+            last_dma: 0,
+            read_ns: 0,
+            read_bytes: 0,
+            directory: None,
+            instance: parts.instance,
+        };
+        Ok(body)
+    }
+
+    /// Plan a native Image's three extents into `Read` records.
+    ///
+    /// The header's extents are the plan (`ImageLoads::new` turns them into
+    /// the same `{bank, destination, source}` records a graph directory
+    /// produces), and each staging piece is one record with its own backing.
+    unsafe fn prepare_native(&mut self) -> Result<()> {
+        let header = self.header_of();
+        let plan = Loads::native(header, header.weights(), u64::MAX)
+            .and_then(|plan| Ok(plan))
+            .map_err(|_| Error::Invalid)?;
+        let mut pieces = 0usize;
+        let mut extents = [(NativePart::Weights, FileRange { offset: 0, bytes: 0 }); 3];
+        for (index, kind) in [NativePart::Weights, NativePart::Rotary, NativePart::Programs]
+            .into_iter()
+            .enumerate()
+        {
+            extents[index] = (
+                kind,
+                match &plan {
+                    Loads::Native(native) => native.covers(index as u32).map_err(|_| Error::Invalid)?,
+                    Loads::Graph(_) => return Err(Error::Invalid),
+                },
+            );
+        }
+        for (kind, whole) in extents {
+            pieces = pieces
+                .checked_add(StagingRanges::new(kind, whole)?.len()?)
+                .ok_or(Error::Capacity)?;
+        }
+        if self.next == 0 || self.next.checked_add(pieces as u64).is_none() {
+            return Err(Error::Capacity);
+        }
+        let bytes = pieces
+            .checked_mul(size_of::<Read>())
+            .filter(|n| *n > 0 && *n <= isize::MAX as usize)
+            .ok_or(Error::Capacity)?;
+        self.metadata = Some(
+            RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64)
+                .map_err(|_| Error::Capacity)?,
+        );
+        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
+        self.count = pieces;
+        // One arena holds every extent: `ImageLoads` already placed each
+        // bank at its own 2 MiB base inside it.
+        for (kind, whole) in extents {
+            let ranges = StagingRanges::new(kind, whole)?;
+            for index in 0..ranges.len()? {
+                let source = ranges.get(index)?;
+                let (class, destination) = match kind {
+                    NativePart::Programs => (PROGRAM, 0),
+                    _ => (TENSOR, 0),
+                };
+                let placed = (*self.reads.add(self.prepared)).destination;
+                let _ = (placed, destination);
+                self.reads.add(self.prepared).write(Read {
+                    bank: LoadBank::Tensor(0),
+                    kind: Some(kind),
+                    source,
+                    buffer: None,
+                    plan: MaybeUninit::uninit(),
+                    leading: 0,
+                    logical: usize::try_from(source.bytes).map_err(|_| Error::Capacity)?,
+                    transfer: source.bytes,
+                    step: self.next,
+                    bytes: source.bytes,
+                    arena: class,
+                    destination: 0,
+                    zero: false,
+                    weight: false,
+                    place: None,
+                    saved: [0; 1024],
+                    saved_front: 0,
+                    saved_back: 0,
+                });
+                self.prepared += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether this body stages a native Image's extents rather than a
+    /// graph directory's banks.
+    pub fn is_native(&self) -> bool {
+        self.bag_header.is_some()
+    }
+    /// Plan the next native read, one ahead of the current one so a 1.5 GiB
+    /// payload never holds RAM all at once.
+    unsafe fn prepare_native_read(&mut self) -> Result<bool> {
+        Ok(false)
+    }
+    /// The exact failed backing admission, before any new DMA was posted.
+    /// No parked backing can satisfy admission. Preserve any accepted Step
+    /// for drainage/reset rather than fabricating a read or freeing its target.
+    pub(crate) fn refuse_ram(&mut self) {
+        self.failed = Some(Error::Capacity);
+        if let Some(step) = self.step.as_mut() {
+            if !step.is_drained() {
+                step.quarantine();
+            }
+        }
+    }
+    /// The body's own failure, as the enum reports it.
+    pub fn failed_error(&self) -> Option<Error> {
+        self.failed
+    }
+    /// Current actual part for a failure diagnostic, not a readiness receipt.
+    pub fn phase(&self) -> &'static str {
+        if self.waiting_ram.is_some() {
+            return "ram_admission";
+        }
+        if self.failed.is_some() {
+            return "failed";
+        }
+        if self.done {
+            return "done";
+        }
+        if self.current >= self.prepared {
+            return "staging";
+        }
+        match unsafe { (*self.reads.add(self.current)).kind } {
+            Some(NativePart::Weights) => "weights",
+            Some(NativePart::Rotary) => "rotary",
+            Some(NativePart::Programs) => "programs",
+            None => "banks",
+        }
+    }
+
+    /// The exact failed backing admission, before any new DMA was posted.
+    pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
+        self.waiting_ram
+    }
+    /// The model this Image's factory retained, when the Image is a graph's.
+    pub fn model_option(&self) -> Option<&'static dyn crate::model::Model<'static>> {
+        self.model
+    }
+
+    /// The native header this body was built from.
+    fn header_of(&self) -> NativeHeader {
+        match self.bag_header {
+            Some(header) => header,
+            None => unsafe { core::mem::zeroed() },
         }
     }
 
@@ -909,6 +1099,8 @@ impl GraphBody {
             step_base: 0,
             step_len: 0,
             step_weight: false,
+            prepared: 0,
+            waiting_ram: None,
             failed: Some(Error::State),
             weight: 0,
             site: 1,
@@ -921,8 +1113,16 @@ impl GraphBody {
             started: now,
             first_move: None,
             last_move: 0,
-            model: unsafe { core::mem::zeroed() },
-            directory: unsafe { core::mem::zeroed() },
+            model: None,
+            bag_header: None,
+            native_directory: None,
+            reading_reported: false,
+            first_dma: None,
+            read_started: None,
+            last_dma: 0,
+            read_ns: 0,
+            read_bytes: 0,
+            directory: None,
             instance: parts.instance,
         }
     }
@@ -1005,7 +1205,8 @@ impl GraphBody {
         // RAM left after the class arenas holds, beside a reserve.
         const LARGE: u64 = 2 << 20;
         let mut wanted = 0u32;
-        if let Some(cache) = self.model.cache() {
+        let Some(model) = self.model else { return Ok(()) };
+        if let Some(cache) = model.cache() {
             let planned_ram: u64 = self.arenas.iter().map(|a| (a.bytes + LARGE - 1) & !(LARGE - 1)).sum();
             let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
             let budget = free.saturating_sub(planned_ram).saturating_sub(CACHE_RESERVE);
@@ -1014,7 +1215,7 @@ impl GraphBody {
                 let mut most = 0u64;
                 for slot in 0..wanted {
                     let mut parts = [crate::model::CachePart::default(); 3];
-                    let n = self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+                    let n = model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
                     for part in &parts[..n] {
                         if part.bytes == 0 || part.destination + part.bytes > cache.blob {
                             self.site = 41;
@@ -1086,7 +1287,7 @@ impl GraphBody {
             self.cache_slots = filled;
             for slot in 0..filled {
                 let mut parts = [crate::model::CachePart::default(); 3];
-                cache_parts += self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+                cache_parts += model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
             }
             self.weight = self.weight.checked_add(cache_parts as u32).ok_or(Error::Capacity)?;
         }
@@ -1203,7 +1404,7 @@ impl GraphBody {
         // copied to its slot when its Step drains.
         for slot in 0..self.cache_slots {
             let mut parts = [crate::model::CachePart::default(); 3];
-            let n = self.model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
+            let n = model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
             for part in &parts[..n] {
                 let source = FileRange { offset: part.logical, bytes: part.bytes };
                 self.reads.add(count).write(Read {
@@ -1247,7 +1448,7 @@ impl GraphBody {
                 count += 1;
             }
         }
-        self.model.cache_filled(self.cache_slots);
+        model.cache_filled(self.cache_slots);
         self.count = count;
         // Zero fills are BOUNDED work in `poll`, not a loop here: the plan
         // asks for 2.0 GB of zeros, and filling them in one pass holds the
@@ -1272,7 +1473,7 @@ impl GraphBody {
     }
 
     /// One bounded Step action per owner pass.
-    pub fn poll(&mut self, now: u64) -> Result<bool> {
+    pub fn poll_graph(&mut self, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -1563,7 +1764,7 @@ impl GraphBody {
             reads: 0,
             site: 0,
         };
-        match self.model.adopt_weights(reader) {
+        match self.model.ok_or(Error::State)?.adopt_weights(reader) {
             None => Ok(true),
             Some(back) => {
                 self.retained = Some(back);
@@ -1772,21 +1973,6 @@ impl GraphBody {
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }
-    /// The activation's Instance, as `Placed::instance`.
-    pub fn instance(&self) -> u64 {
-        self.instance
-    }
-    /// The Step id after every disk Step this body posted, as
-    /// `Placed::next_step_id`; only after the body completed.
-    pub fn next_step_id(&self) -> Result<u64> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
-        if !self.done {
-            return Err(Error::State);
-        }
-        Ok(self.next)
-    }
     /// One arena's extent, for a caller that maps it.
     pub fn arena(&self, class: usize) -> Result<(ObjectId, u64)> {
         let arena = self.arenas.get(class).ok_or(Error::Invalid)?;
@@ -1812,16 +1998,16 @@ impl GraphBody {
     /// The model this body's Image was admitted for, which is what names the
     /// kernels inside each bank.
     pub fn model(&self) -> &'static dyn crate::model::Model<'static> {
-        self.model
+        self.model.expect("a graph body carries its model")
     }
     /// The Image's own directory.
     pub fn directory(&self) -> crate::image::Directory<'static> {
-        self.directory
+        self.directory.expect("a graph body carries its directory")
     }
     /// One program bank's loaded CUBIN: the arena alias's own bytes at the
     /// plan destination, which is what a registry binds.
     pub fn program_bank(&self, index: u32) -> Result<LoadedBank> {
-        if index >= self.directory.program_banks() {
+        if index >= self.directory().program_banks() {
             return Err(Error::Invalid);
         }
         self.bank(index as usize)
@@ -1849,25 +2035,25 @@ impl GraphBody {
         // with the part's disk base instead found nothing, and not
         // translating at all matched a tensor span 41 MB away in the wrong
         // arena at a 44 residue.
-        let disk = offset.checked_sub(self.directory.program_bytes())?;
+        let disk = offset.checked_sub(self.directory().program_bytes())?;
         // Safety: `reads` holds `count` initialized entries by construction
         // and `current` never exceeds `count`.
         unsafe { code_at(self.reads, self.count, self.current, disk, bytes) }
     }
     /// The Image's own admitted bytes, which hold its ELF module bodies.
     pub fn input(&self) -> &'static [u8] {
-        self.directory.input()
+        self.directory().input()
     }
     /// How many program banks the Image's directory names.
     pub fn banks(&self) -> u32 {
-        self.directory.program_banks()
+        self.directory().program_banks()
     }
     /// The alias VA the Image maps bank `index` at, which is where a
     /// registry finds that bank's module.
     pub fn bank_alias(&self, index: u32) -> Option<u64> {
-        let aliases = self.directory.program_aliases();
+        let aliases = self.directory().program_aliases();
         for n in 0..aliases {
-            if let Ok(alias) = self.directory.alias(n) {
+            if let Ok(alias) = self.directory().alias(n) {
                 if alias.bank == index {
                     return Some(alias.va);
                 }
@@ -2781,43 +2967,37 @@ mod tests {
 /// own `poll`, `instance` and step-ID promises, so the caller asks one type.
 #[must_use = "Retain the loaded parts through their Steps and later GPU users"]
 pub enum Body {
-    Native(Placed),
-    Graph(GraphBody),
+    One(GraphBody),
 }
 impl Body {
+    /// The one body, over either Image format.
+    pub fn one(body: GraphBody) -> Self {
+        Self::One(body)
+    }
     pub fn instance(&self) -> u64 {
-        match self {
-            Self::Native(body) => body.instance(),
-            Self::Graph(body) => body.instance(),
-        }
+        match self { Self::One(body) => body.instance() }
     }
     pub fn poll(&mut self, now: u64) -> Result<bool> {
         match self {
-            Self::Native(body) => body.poll(now),
-            Self::Graph(body) => body.poll(now),
+            Self::One(body) if body.is_native() => body.poll_native(now),
+            Self::One(body) => body.poll_graph(now),
         }
     }
     pub fn next_step_id(&self) -> Result<u64> {
-        match self {
-            Self::Native(body) => body.next_step_id(),
-            Self::Graph(body) => body.next_step_id(),
-        }
+        match self { Self::One(body) => body.next_step_id() }
     }
     pub fn failed(&self) -> Option<Error> {
-        match self {
-            Self::Native(body) => body.failed_error(),
-            Self::Graph(body) => body.failed(),
-        }
+        match self { Self::One(body) => body.failed_error() }
     }
-    /// Retire the native body's staging one buffer at a time; a graph body's
-    /// arenas are its residency, so it is never shed here.
+    /// Retire the staging one buffer at a time; a graph body's arenas are
+    /// its residency, so it is never shed here.
     ///
     /// # Safety
-    /// As `Placed::retire`.
+    /// Upload, Code, model views and every Step using these bytes drained.
     pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
         match self {
-            Self::Native(body) => unsafe { body.retire() },
-            Self::Graph(_) => Ok(true),
+            Self::One(body) if body.is_native() => unsafe { body.retire_native() },
+            Self::One(_) => Ok(true),
         }
     }
     /// The native parts after their staging retired; a graph body keeps its
@@ -2825,44 +3005,45 @@ impl Body {
     pub(crate) fn into_parts(self, next: u64)
         -> core::result::Result<Parts, (Error, Self)> {
         match self {
-            Self::Native(body) => body.into_parts(next).map_err(|(e, body)| (e, Self::Native(body))),
-            graph @ Self::Graph(_) => Err((Error::State, graph)),
+            Self::One(body) if body.is_native() =>
+                body.into_native_parts(next).map_err(|(e, body)| (e, Self::One(body))),
+            one => Err((Error::State, one)),
         }
     }
     /// Actual charged immutable RAM, on a native body.
     pub(crate) fn retained_ram(&self) -> Result<(usize, u64)> {
         match self {
-            Self::Native(body) => body.retained_ram(),
-            Self::Graph(_) => Err(Error::State),
+            Self::One(body) if body.is_native() => body.retained_ram(),
+            Self::One(_) => Err(Error::State),
+        }
+    }
+    /// Refuse a native body's pending backing admission.
+    pub(crate) fn refuse_ram(&mut self) {
+        if let Self::One(body) = self {
+            body.refuse_ram();
         }
     }
     /// The failed backing admission waiting for RAM, on a native body.
     pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
         match self {
-            Self::Native(body) => body.ram_demand(),
-            Self::Graph(_) => None,
-        }
-    }
-    pub(crate) fn refuse_ram(&mut self) {
-        if let Self::Native(body) = self {
-            body.refuse_ram();
+            Self::One(body) if body.is_native() => body.ram_demand(),
+            Self::One(_) => None,
         }
     }
     /// The model this Image's parts declare, when the model is a graph's.
     pub fn model(&self) -> Option<&'static dyn crate::model::Model<'static>> {
         match self {
-            Self::Native(_) => None,
-            Self::Graph(body) => Some(body.model()),
+            Self::One(body) => body.model_option(),
         }
     }
     /// The program container's own bytes, which Code parses as modules.
     pub fn input(&self) -> Result<&'static [u8]> {
         match self {
-            Self::Native(body) => {
+            Self::One(body) if body.is_native() => {
                 let programs = body.part(NativePart::Programs)?;
                 Ok(programs.bytes())
             }
-            Self::Graph(body) => Ok(body.input()),
+            Self::One(body) => Ok(body.input()),
         }
     }
 }
