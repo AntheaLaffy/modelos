@@ -4,7 +4,7 @@
 //! One owner CPU port aggregates the existing per-AP SPSC rings. Registry
 //! entries name only this concrete production backend, never arbitrary code.
 use super::{Expert, ProductionKernels};
-use crate::{engine::worker::{CpuDevice, CpuKernels, CpuQueue, Worker}, memory::{Location, Object}, Error, Result, engine::Rows};
+use crate::{engine::{CpuDevice, CpuKernels, CpuQueue, Worker}, memory::{Location, Object}, Error, Result, engine::Rows};
 use core::{cell::UnsafeCell, ptr, sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering}};
 use crate::platform::processor::{CPUS, MAX_CPUS};
 

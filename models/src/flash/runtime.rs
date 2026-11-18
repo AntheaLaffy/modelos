@@ -169,11 +169,11 @@ pub struct FlashSlot<'a> {
 /// in `args` bits 48 up) to that helper's ring. Every ring has one slot, so a
 /// helper's round Op holds its AP until the round's last step.
 pub struct CpuRings<'a> {
-    rings: [Option<modelos_core::engine::worker::CpuDevice<'a, 1>>; 1 + super::walk::MAX_HELPERS],
+    rings: [Option<modelos_core::engine::CpuDevice<'a, 1>>; 1 + super::walk::MAX_HELPERS],
     poll: usize,
 }
 impl<'a> CpuRings<'a> {
-    fn new(walk: modelos_core::engine::worker::CpuDevice<'a, 1>) -> Self {
+    fn new(walk: modelos_core::engine::CpuDevice<'a, 1>) -> Self {
         let mut rings = [const { None }; 1 + super::walk::MAX_HELPERS];
         rings[0] = Some(walk);
         Self { rings, poll: 0 }
@@ -419,7 +419,7 @@ impl<'a> FlashSlot<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
-        cpu: Option<modelos_core::engine::worker::CpuDevice<'a, 1>>,
+        cpu: Option<modelos_core::engine::CpuDevice<'a, 1>>,
         filler: Option<&'a super::walk::Filler>,
     ) -> Self {
         Self {
@@ -451,7 +451,7 @@ impl<'a> FlashSlot<'a> {
         }
     }
     /// A helper's ring, beside the walk's.
-    pub fn add_helper(&mut self, ring: modelos_core::engine::worker::CpuDevice<'a, 1>) -> Result<()> {
+    pub fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
         let rings = self.cpu.as_mut().ok_or(Error::State)?;
         let (index, free) = rings.rings.iter_mut().enumerate().skip(1).find(|(_, r)| r.is_none()).ok_or(Error::Capacity)?;
         *free = Some(ring);

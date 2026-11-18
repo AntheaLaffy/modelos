@@ -32,7 +32,7 @@
 //! capturing 5090's 30.5 GiB); `bind` rewrites those past what was filled as
 //! misses, and with none filled every Expert is a miss.
 use modelos_core::{
-    engine::worker::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
+    engine::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
     Error, Result,
 };
 #[cfg(feature = "kernel")]

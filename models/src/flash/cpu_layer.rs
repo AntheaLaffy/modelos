@@ -158,8 +158,8 @@ impl<'a> Layer<'a> {
     /// the cores the caller provisioned and no wider. Each completion is
     /// checked against the ticket it belongs to, so a ring that reports
     /// another pair's work is a stale completion rather than a silent pass.
-    pub fn run_workers(&self, devices: &mut [modelos_core::engine::worker::CpuDevice<'_, 1>]) -> Result<()> {
-        use modelos_core::engine::worker::CpuPool;
+    pub fn run_workers(&self, devices: &mut [modelos_core::engine::CpuDevice<'_, 1>]) -> Result<()> {
+        use modelos_core::engine::CpuPool;
         use modelos_core::step::{Device, Posted, Ticket};
         let mut port = CpuPool::new(devices)?;
         let mut next = 0usize;
@@ -282,7 +282,7 @@ impl super::Model<'_> {
 mod tests {
     extern crate std;
     use super::*;
-    use modelos_core::{engine::worker::{CpuKernels, CpuQueue},step::{Device, Posted, Ticket}};
+    use modelos_core::{engine::{CpuKernels, CpuQueue},step::{Device, Posted, Ticket}};
     struct Recorder {
         calls: std::vec::Vec<(u64, u32)>,
     }
@@ -369,7 +369,7 @@ mod tests {
         let (a_device, mut a_worker) = first.split().unwrap();
         let (b_device, mut b_worker) = second.split().unwrap();
         let mut devices = [a_device, b_device];
-        let mut port = modelos_core::engine::worker::CpuPool::new(&mut devices).unwrap();
+        let mut port = modelos_core::engine::CpuPool::new(&mut devices).unwrap();
         use modelos_core::step::Device;
         let first_route = layer.route(0).unwrap().unwrap();
         let second_route = layer.route(1).unwrap().unwrap();

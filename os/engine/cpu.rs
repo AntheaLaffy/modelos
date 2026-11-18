@@ -10,7 +10,7 @@ mod ffi;
 mod support;
 #[allow(dead_code)]
 mod abi { include!(concat!(env!("OUT_DIR"), "/cpu_abi.rs")); }
-use crate::{engine::worker::CpuKernels, step::Rows, Error, Result};
+use crate::{engine::CpuKernels, step::Rows, Error, Result};
 use core::{ffi::c_void, ptr};
 
 /// Operations in the registered production CPU backend.
