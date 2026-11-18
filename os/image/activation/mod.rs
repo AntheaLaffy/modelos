@@ -26,13 +26,7 @@ enum Phase {
     Done,
     Taken,
 }
-struct Read {
-    buffer: RamBuffer,
-    plan: MaybeUninit<Move>,
-    leading: usize,
-    logical: usize,
-    step: u64,
-}
+use body::{one_read, staged, Read};
 struct State {
     disk: Option<Source>,
     unbound: Option<ModelDisk>,
@@ -292,23 +286,17 @@ impl Activation {
         let buffer = RamBuffer::allocate(4, total, 4096).map_err(|_| Error::Capacity)?;
         let id = state.next;
         state.next = state.next.checked_add(1).ok_or(Error::Capacity)?;
-        self.read.write(Read {
-            buffer,
-            plan: MaybeUninit::uninit(),
-            leading,
-            logical,
-            step: id,
-        });
+        self.read.write(unsafe { one_read(buffer, leading, logical, id) });
         state.read_live = true;
         let current = &mut *self.read;
+        let held = current
+            .buffer
+            .as_ref()
+            .ok_or(Error::State)?
+            .lease()
+            .map_err(|_| Error::State)?;
         let plan = objects::with_memory(|m| {
-            m.copy_range(
-                state.source_pin.as_ref().unwrap(),
-                current.buffer.lease()?,
-                first,
-                0,
-                total,
-            )
+            m.copy_range(state.source_pin.as_ref().unwrap(), held, first, 0, total)
         })
         .map_err(|_| Error::Invalid)?;
         current.plan.write(plan);
@@ -374,21 +362,10 @@ impl Activation {
         {
             return Err(Error::Stale);
         }
-        objects::with_memory(|m| {
-            let o = m.get(current.buffer.object())?;
-            if o.location.tier != Tier::Ram
-                || o.location.address != plan.destination().address
-                || o.bytes < plan.object().bytes
-            {
-                return Err(crate::memory::Error::Stale);
-            }
-            Ok(())
-        })
-        .map_err(|_| Error::Stale)?;
-        let bytes: &'static [u8] = core::slice::from_raw_parts(
-            current.buffer.pointer().add(current.leading),
-            current.logical,
-        );
+        staged(current)?;
+        let buffer = current.buffer.as_ref().ok_or(Error::State)?;
+        let bytes: &'static [u8] =
+            core::slice::from_raw_parts(buffer.pointer().add(current.leading), current.logical);
         self.step = None; // release the exact Move borrow before moving its backing holder.
         let read = ptr::read(self.read);
         state.read_live = false;
@@ -397,7 +374,7 @@ impl Activation {
                 let capacity = objects::with_memory(|m| m.get(state.source_id.unwrap()))
                     .map_err(|_| Error::Stale)?
                     .bytes;
-                state.header_buffer = Some(read.buffer);
+                state.header_buffer = read.buffer;
                 if let Some(part) = state.part {
                     if read.logical != part.bytes as usize {
                         return Err(Error::Invalid);
@@ -417,7 +394,7 @@ impl Activation {
                 Ok(false)
             }
             Phase::Directory => {
-                state.directory_buffer = Some(read.buffer);
+                state.directory_buffer = read.buffer;
                 let directory = state
                     .header
                     .unwrap()

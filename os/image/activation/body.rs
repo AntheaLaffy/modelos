@@ -22,8 +22,8 @@ use core::{
 pub struct LoadedPart {
     pub source: FileRange,
     pub owner: &'static RamBuffer,
-    leading: usize,
-    logical: usize,
+    pub(super) leading: usize,
+    pub(super) logical: usize,
 }
 impl LoadedPart {
     /// Whole original backing identity, not an address-derived copy.
@@ -47,33 +47,33 @@ pub type Placed = GraphBody;
 
 /// One arena's retained backing, its extent, and its Step bookkeeping.
 struct Arena {
-    buffer: Option<RamBuffer>,
+    pub(super) buffer: Option<RamBuffer>,
     /// Bytes the plan's destinations reach, which is what the arena holds.
-    bytes: u64,
+    pub(super) bytes: u64,
     loads: u32,
     zeroed: u32,
 }
 
 /// One load's retained owners, from its plan to its drained Step.
-struct Read {
-    bank: LoadBank,
+pub(super) struct Read {
+    pub(super) bank: LoadBank,
     /// Which of a native Image's three extents this read stages, when the
     /// Image is native; a graph read names banks instead.
     kind: Option<NativePart>,
     /// A native read owns one backing of its own, which it retains until
     /// `retire` releases it; a graph read lands in an `arena` instead, and
     /// the two are never both set.
-    buffer: Option<RamBuffer>,
+    pub(super) buffer: Option<RamBuffer>,
     bytes: u64,
     /// Which arena the destination lives in, and where inside it.
     arena: usize,
     destination: u64,
     source: FileRange,
-    plan: MaybeUninit<Move>,
-    leading: usize,
-    logical: usize,
-    transfer: u64,
-    step: u64,
+    pub(super) plan: MaybeUninit<Move>,
+    pub(super) leading: usize,
+    pub(super) logical: usize,
+    pub(super) transfer: u64,
+    pub(super) step: u64,
     /// Written here rather than read: no device is posted for it.
     zero: bool,
     /// Read through the weight source disk rather than the metadata disk.
@@ -88,6 +88,59 @@ struct Read {
     saved: [u8; 1024],
     saved_front: usize,
     saved_back: usize,
+}
+
+/// One `Move` read's destination, as both readers check it: the plan's
+/// object covers what the read transfers, and it is RAM at the planned
+/// address. The transport's own queue already validated the source.
+pub(super) fn staged(read: &Read) -> Result<()> {
+    let plan = unsafe { &*read.plan.as_ptr() };
+    let buffer = read.buffer.as_ref().ok_or(Error::State)?;
+    unsafe {
+        objects::with_memory(|m| {
+            let o = m.get(buffer.object())?;
+            if o.location.tier != Tier::Ram
+                || o.location.address != plan.destination().address
+                || o.bytes < read.transfer
+                || plan.object().bytes != read.transfer
+            {
+                return Err(crate::memory::Error::Stale);
+            }
+            Ok(())
+        })
+    }
+    .map_err(|_| Error::Stale)?;
+    Ok(())
+}
+
+/// One read with its own backing, as a metadata stage stages it: no bank,
+/// no arena, one `Move` from the queue's source to this buffer.
+pub(super) unsafe fn one_read(
+    buffer: RamBuffer,
+    leading: usize,
+    logical: usize,
+    step: u64,
+) -> Read {
+    Read {
+        bank: LoadBank::Program(0),
+        kind: None,
+        buffer: Some(buffer),
+        bytes: logical as u64,
+        arena: PROGRAM,
+        destination: 0,
+        source: FileRange { offset: 0, bytes: logical as u64 },
+        plan: MaybeUninit::uninit(),
+        leading,
+        logical,
+        transfer: logical as u64,
+        step,
+        zero: false,
+        weight: false,
+        place: None,
+        saved: [0; 1024],
+        saved_front: 0,
+        saved_back: 0,
+    }
 }
 
 impl GraphBody {
@@ -386,19 +439,7 @@ impl GraphBody {
         {
             return Err(Error::Stale);
         }
-        let buffer = read.buffer.as_ref().ok_or(Error::State)?;
-        objects::with_memory(|m| {
-            let o = m.get(buffer.object())?;
-            if o.location.tier != Tier::Ram
-                || o.location.address != plan.destination().address
-                || o.bytes < read.transfer
-                || plan.object().bytes != read.transfer
-            {
-                return Err(crate::memory::Error::Stale);
-            }
-            Ok(())
-        })
-        .map_err(|_| Error::Stale)?;
+        staged(read)?;
         self.read_bytes = self
             .read_bytes
             .checked_add(read.transfer)
