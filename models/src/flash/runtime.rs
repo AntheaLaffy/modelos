@@ -462,21 +462,32 @@ impl<'a> FlashSlot<'a> {
             return Ok(MAX_REQUESTS as u32);
         };
         let graphs = &model.image().graphs;
+        // A round's rows are staged into the Live port's own token array, so
+        // a template wider than that array cannot run: `stage_inputs` refuses
+        // a span past it. The bound is therefore the port's rows, and a wider
+        // template (a prefill) only widens a round once the port can carry it.
+        let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
         let mut rows = 0;
         let mut window = 0;
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
+            let fits = template.rows() <= port;
             if template.kind() == modelos_core::image::TEMPLATE_WINDOW {
                 window = window.max(template.rows());
-                rows = rows.max(template.rows());
-            } else if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
+                if fits {
+                    rows = rows.max(template.rows());
+                }
+            } else if template.kind() == modelos_core::image::TEMPLATE_PREFILL && fits {
                 rows = rows.max(template.rows());
             }
         }
         // A round is still one template: without a window there is no round
-        // shape here, and the widest of what the Image does carry bounds it.
+        // shape here, so the Image's own windows are the floor.
         if window == 0 {
             return Err(Error::Invalid);
+        }
+        if rows == 0 {
+            return Err(Error::Capacity);
         }
         Ok(rows)
     }
