@@ -17,8 +17,12 @@ import batch_window as bw
 
 SLOTS = 4
 DELTA = {0: 0, 1: -0x10000000, 2: -0x20000000, 3: -0x30000000, 'pad': -0x40000000}
-SNAP0 = 0x7ef6ddfb7a00   # layer 0's indexer tail snapshot (1536 B = the whole tail, 3 rows of 512 B; layers 1536 B apart)
+# Layer 0's indexer tail snapshot is the x word of the first idx_snap launch (1536 B = the whole tail, 3 rows of
+# 512 B; layers 1536 B apart). Its absolute VA belongs to one capture (0x7ef6ddfb7a00 in the 20261105 one,
+# 0x7f3041fb7a00 in the 20261118 one), so it is read from the launch that names it, not written down.
+SNAP0_FALLBACK = 0x7ef6ddfb7a00
 SNAP_OFF = 0x1000
+SNAP0 = SNAP0_FALLBACK   # rebound per capture by plan()
 SNAP_LAYERS = 16
 PORTS_BASE = None         # GPU address of io.commit (H2D-fed each window from the CPU role)
 PORTS_ROLE_OFFSET = 64
@@ -115,9 +119,25 @@ def gdn_group_table(p, rec, base_state, nslots):
     put_i(p, off + 192, nslots)
 
 
+def snap0(m, recs):
+    """Layer 0's indexer tail snapshot VA, from the first launch that takes it (n == 96)."""
+    for r in recs:
+        if 'q36_engine' not in r.full_name or not r.region:
+            continue
+        p = bytes(region_bytes(m, r.region))
+        if struct.unpack_from('<q', p, PARAM_BASE + 16)[0] != 96:
+            continue
+        return struct.unpack_from('<Q', p, PARAM_BASE)[0]
+    return SNAP0_FALLBACK
+
+
 def plan(m, ports_va, only=None, noparams=False):
+    global SNAP0
     recs = load(m)
-    session = next(b for b in m.banks if b[2] == bw.SESSION_ALLOC)
+    SNAP0 = snap0(m, recs)
+    session = bw.session_bank(m.banks, [
+        bytes(region_bytes(m, r.region))[PARAM_BASE:PARAM_BASE+2048]
+        for r in recs if r.region])
     out, expansions = [], {}
     perrow = collections.Counter()
     base_state = None

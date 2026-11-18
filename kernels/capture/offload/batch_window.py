@@ -10,12 +10,17 @@ advance by first*stride, the row-counting grid axis becomes the group's rows.
 This file holds the splice/clone machinery, the recipes decoded so far, and a verifier. Kernels without a recipe are
 reported, not guessed.  Usage: batch_window.py [--slots 4]
 """
-import argparse, struct, sys
+import argparse, collections, struct, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from window_map import WindowMap, short, PARAM_BASE
 
+# The session banks are a capture's five contiguous 236-MiB allocations; their
+# NVOS32 handles differ between captures (290..294 in the 20261105 one,
+# 1543504529..1543504537 in the 20261118 one), so the bank is found by that
+# size, and the handle is only a fallback for a capture whose handles are those.
 SESSION_ALLOC = 290
+SESSION_BYTES = 247463936
 # word index = 8-byte index in the kernel's parameter block; ptr = relocate as session/row pointer
 #   ('s', i): session pointer      ('r', i, stride_bytes): row pointer advanced by first*stride_bytes
 #   grid axis that counts rows: 0..2 ; kind of grid edit: 'n' (= rows) or '2n'
@@ -51,6 +56,32 @@ RECIPES = {
 GENERIC = ('block_topk_cluster', 'attn_merge_v2')
 
 
+def session_bank(banks, params=()):
+    """The session bank among `banks` (va_lo, va_hi, allocation) tuples.
+
+    A capture has five banks of `SESSION_BYTES`; one is the per-slot session
+    state and another is the spare the padding rows use, so the size alone does
+    not name it. The handle only does for the capture it was read off, and there
+    the window's own parameter words settle it best: the session bank is the one
+    they point into most (`params` is that list of parameter blocks).
+    """
+    shared = [b for b in banks if b[1] - b[0] == SESSION_BYTES]
+    if not shared:
+        return next(b for b in banks if b[2] == SESSION_ALLOC)
+    if any(b[2] == SESSION_ALLOC for b in shared):
+        return next(b for b in shared if b[2] == SESSION_ALLOC)
+    if not params:
+        raise ValueError('A session bank needs the window parameter words to tell it from the spare')
+    hits = collections.Counter()
+    for block in params:
+        for k in range(0, len(block) - 7, 8):
+            value = struct.unpack_from('<Q', block, k)[0]
+            for bank in shared:
+                if bank[0] <= value < bank[1]:
+                    hits[bank[2]] += 1
+    return next(b for b in shared if b[2] == hits.most_common(1)[0][0])
+
+
 def session_words(params, bank):
     return [k for k in range(0, len(params)-7, 8) if bank[0] <= struct.unpack_from('<Q', params, k)[0] < bank[1]]
 
@@ -63,7 +94,7 @@ def main():
     ap.add_argument('--slots', type=int, default=4)
     a = ap.parse_args()
     m = WindowMap(a.family, a.cubins, a.template)
-    session = next(b for b in m.banks if b[2] == SESSION_ALLOC)
+    session = session_bank(m.banks)
     todo, done, generic, clones = {}, {}, 0, 0
     for q in m.qmds():
         name = short(q['name'])
