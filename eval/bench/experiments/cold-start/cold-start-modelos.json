@@ -23,7 +23,7 @@
  },
  "loadgen_provenance": {
   "commit": "ebb75b3b",
-  "source": "serve/eval/loadgen/main.cc",
+  "source": "eval/perf_client.py",
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "modelos",
