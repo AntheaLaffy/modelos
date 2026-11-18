@@ -2351,8 +2351,15 @@ mod tests {
     #[test]
     fn the_shipped_modules_are_elf_bodies_one_constant_past_their_offsets() {
         extern crate std;
-        let path = "/local-nvme/model-disks/flash-parts.raw";
-        let Ok(data) = std::fs::read(path) else {
+        // The Flash parts disk: `MODELOS_FLASH_PARTS` when set, else where
+        // this Workspace's build writes it. A host without the disk cannot
+        // run this check, and says so rather than passing quietly.
+        let path = std::env::var_os("MODELOS_FLASH_PARTS").map_or_else(
+            || std::path::PathBuf::from("/local-nvme/model-disks/flash-parts.raw"),
+            std::path::PathBuf::from,
+        );
+        let Ok(data) = std::fs::read(&path) else {
+            std::eprintln!("skipping: no Flash parts disk at {}", path.display());
             return;
         };
         // The graph Image inside the parts container, found through the

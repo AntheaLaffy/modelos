@@ -7,12 +7,11 @@ use modelos_models::{qwen3::Model};
 mod model_modules;
 #[path = "support/gpu_program.rs"]
 mod support;
+#[path = "support/paths.rs"]
+mod paths;
 fn actual() {
-    for path in [
-        "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
-        "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin",
-    ] {
-        let (h, data, payload_bytes) = support::current(path);
+    for path in [paths::native_image("0.6b"), paths::native_image("8b")] {
+        let (h, data, payload_bytes) = support::current(&paths::present(path));
         let directory = h.bind(&data).unwrap();
         let mut owner = support::Owner::new();
         let weights = owner.map(0x100000000, h.weights().bytes);

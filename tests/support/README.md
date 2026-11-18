@@ -5,6 +5,14 @@ one place and the tests read it back through the same functions.
 
 ## What it is
 
+`paths.rs` is the one place a Rust test names a host root: it reads the
+repository's `paths.toml`, so a test builds `{local_nvme}/assets/...` or
+`{boot_base}/compiled/plan.bin` from the same configuration the CLI and the
+queued workers read. `present` asserts the file exists, so a test that needs
+an asset names the one it wanted instead of returning quietly on a host
+without it; `flash_parts` honours `MODELOS_FLASH_PARTS` as the Flash tests
+already did.
+
 `flash_image.py` encodes a Flash Image: `encode`, `source_catalog`,
 `programs` and `tensors` produce the catalogue, Program and tensor bytes the
 Rust readers are tested against. `checkpoint.py` builds a placement object
@@ -17,7 +25,8 @@ itself.
 ## Public interface
 
 `flash_image.{encode, source_catalog, programs, tensors}`,
-`checkpoint.placement_object`, and `window`'s record builders.
+`checkpoint.placement_object`, `window`'s record builders, and
+`paths::{root, asset, boot_asset, native_image, flash_parts, present}`.
 
 ## Depends on
 

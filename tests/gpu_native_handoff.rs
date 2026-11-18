@@ -13,7 +13,12 @@ use modelos_core::{
 use std::cell::UnsafeCell;
 #[path = "support/gpu_program.rs"]
 mod support;
-const PLAN: &str = "/local-nvme/assets/native-capacity-boot-r3/compiled/plan.bin";
+#[path = "support/paths.rs"]
+mod paths;
+/// The boot base's compiled plan, from `paths.toml`.
+fn plan() -> String {
+    paths::present(paths::boot_asset("compiled/plan.bin"))
+}
 fn first(tape: &[u8]) -> Vec<u8> {
     let mut at = 0;
     while at < tape.len() {
@@ -31,7 +36,7 @@ fn set(w: &mut [u8], i: usize, n: u64) {
 }
 #[test]
 fn original_bootstrap_records_and_native_identity_rejections() {
-    let tape = std::fs::read(PLAN).unwrap();
+    let tape = std::fs::read(plan()).unwrap();
     let views = Contexts::parse(&tape).unwrap();
     assert!(!views.is_empty());
     assert_eq!(views.get(0).unwrap().role(), Role::Compute);
@@ -81,7 +86,7 @@ unsafe fn bytes(words: &[UnsafeCell<u64>]) -> &[UnsafeCell<u8>] {
 }
 #[test]
 fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() {
-    let tape = std::fs::read(PLAN).unwrap();
+    let tape = std::fs::read(plan()).unwrap();
     let mut at = 0;
     let mut wire = loop {
         let kind = u32::from_le_bytes(tape[at..at + 4].try_into().unwrap());

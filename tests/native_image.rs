@@ -6,8 +6,10 @@ use modelos_models::{qwen3};
 use image::{NativeHeader,NativeBinding,MappedPart,FileRange};
 use memory::{Error,Kind,Location,ObjectMemory,Range,Tier};
 use std::{collections::BTreeMap,fs::File,io::{Read,Seek,SeekFrom}};
+#[path = "support/paths.rs"]
+mod paths;
 fn current(model:&str)->(NativeHeader,Vec<u8>) {
-    let path=format!("/local-nvme/assets/qwen3-{model}-native-image-runtime-v3-r1/image.bin");
+    let path=paths::present(paths::native_image(model));
     let mut f=File::open(path).unwrap();let size=f.metadata().unwrap().len();let mut page=[0;4096];
     f.read_exact(&mut page).unwrap();assert!(NativeHeader::parse(&page,size-4096).is_err());
     let header=NativeHeader::parse(&page,size).unwrap();let span=header.directory();
@@ -52,7 +54,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
     for(name,hidden,layers)in[("0.6b",1024,28),("8b",4096,36)] {
         let(header,data)=current(name);let directory=header.bind(&data).unwrap();let mut owner=Owner::new();
         let envelope=directory.envelope().unwrap();
-        let disk=std::fs::metadata(format!("/local-nvme/assets/qwen3-{name}-native-image-runtime-v3-r1/image.bin")).unwrap().len();
+        let disk=std::fs::metadata(paths::present(paths::native_image(name))).unwrap().len();
         assert_eq!(envelope.bytes,disk);
         assert_ne!(envelope.bytes,data.len() as u64);
         assert_eq!(envelope.key,directory.metadata().key);
@@ -119,7 +121,7 @@ fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
     data[tensor_at+16..tensor_at+24].copy_from_slice(&(payload.len() as u64).to_le_bytes());
     data[tensor_at+24..tensor_at+32].fill(0);data[tensor_at+32..tensor_at+36].copy_from_slice(&image::RAW_BYTES.to_le_bytes());
     data[tensor_at+36..tensor_at+40].copy_from_slice(&inline.to_le_bytes());
-    let mut stream=File::open("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin").unwrap();let mut page=[0;4096];stream.read_exact(&mut page).unwrap();
+    let mut stream=File::open(paths::present(paths::native_image("0.6b"))).unwrap();let mut page=[0;4096];stream.read_exact(&mut page).unwrap();
     let locator=page.windows(8).position(|s|s==b"MOSDESC1").unwrap();let bytes=(old.directory().offset+total+4095)&!4095;
     page[16..24].copy_from_slice(&bytes.to_le_bytes());page[locator+16..locator+24].copy_from_slice(&total.to_le_bytes());
     let header=NativeHeader::parse(&page,bytes).unwrap();let d=header.bind(&data).unwrap();

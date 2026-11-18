@@ -20,6 +20,8 @@ use std::cell::UnsafeCell;
 mod model_modules;
 #[path = "support/model_owner.rs"]
 mod model_owner;
+#[path = "support/paths.rs"]
+mod paths;
 #[path = "support/gpu_program.rs"]
 mod support;
 use support::{current, Owner};
@@ -63,7 +65,7 @@ fn staging<'a>(
     }
 }
 fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
-    actual_image("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin", counts, sample, automatic, bridge);
+    actual_image(&paths::present(paths::native_image("0.6b")), counts, sample, automatic, bridge);
 }
 fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
     actual_image_budget(path,counts,sample,automatic,bridge,2);
@@ -905,7 +907,7 @@ fn actual_image_factory_context_prefill128_decode1(){
 #[test]
 fn actual_image_8b_factory_context_prefill128_decode1(){
     std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[128],true,true,true))
+        .spawn(||actual_image(&paths::present(paths::native_image("8b")), &[128],true,true,true))
         .unwrap().join().unwrap();
 }
 
@@ -914,21 +916,21 @@ fn actual_image_8b_factory_context_prefill128_decode1(){
 #[test]
 fn actual_image_8b_batch16_decode() {
     std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[1;16],true,false,false))
+        .spawn(||actual_image(&paths::present(paths::native_image("8b")), &[1;16],true,false,false))
         .unwrap().join().unwrap();
 }
 
 #[test]
 fn actual_image_8b_batch16_prefill_rows128() {
     std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[8;16],true,false,false))
+        .spawn(||actual_image(&paths::present(paths::native_image("8b")), &[8;16],true,false,false))
         .unwrap().join().unwrap();
 }
 
 #[test]
 fn actual_image_8b_automatic_late_prefill_with_decode() {
     std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image("/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin", &[8;16],true,true,true))
+        .spawn(||actual_image(&paths::present(paths::native_image("8b")), &[8;16],true,true,true))
         .unwrap().join().unwrap();
 }
 
@@ -937,7 +939,7 @@ fn actual_image_8b_automatic_late_prefill_with_decode() {
 #[test]
 fn actual_image_06b_automatic_batch128_late_prefill_with_decode() {
     std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin", &[2;128],true,true,true))
+        .spawn(||actual_image(&paths::present(paths::native_image("0.6b")), &[2;128],true,true,true))
         .unwrap().join().unwrap();
 }
 
@@ -948,7 +950,7 @@ fn actual_image_06b_automatic_batch128_unequal_short_prompts() {
     std::thread::Builder::new().stack_size(16<<20).spawn(|| {
         let lengths=[1,2,3,7,17,31,32];
         let counts:Vec<_>=(0..128).map(|i|lengths[i%lengths.len()]).collect();
-        actual_image_budget("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",&counts,true,true,true,32);
+        actual_image_budget(&paths::present(paths::native_image("0.6b")),&counts,true,true,true,32);
     }).unwrap().join().unwrap();
 }
 
@@ -959,7 +961,7 @@ fn actual_image_06b_automatic_batch128_unequal_short_prompts() {
 #[test]
 fn actual_image_06b_http128_waits_for_the_original_kv_pool(){
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
-        actual_image_pool("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
+        actual_image_pool(&paths::present(paths::native_image("0.6b")),
             &[128;32],true,true,true,128,true,None);
     }).unwrap().join().unwrap();
 }
@@ -971,7 +973,7 @@ fn actual_image_06b_http128_waits_for_the_original_kv_pool(){
 #[test]
 fn actual_image_06b_http128_uses_owner_selected_state_capacity(){
     std::thread::Builder::new().stack_size(16<<20).spawn(||{
-        actual_image_pool("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
+        actual_image_pool(&paths::present(paths::native_image("0.6b")),
             &[128;64],true,true,true,128,true,Some(128*(128+128)));
     }).unwrap().join().unwrap();
 }
@@ -979,7 +981,7 @@ fn actual_image_06b_http128_uses_owner_selected_state_capacity(){
 #[test]
 fn actual_image_06b_checkpoint_uses_the_bound_runtime_state_codec(){
     std::thread::Builder::new().stack_size(32<<20).spawn(||{
-        actual_image_projection("/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
+        actual_image_projection(&paths::present(paths::native_image("0.6b")),
             &[128],false,true,true,1,false,None,true);
     }).unwrap().join().unwrap();
 }

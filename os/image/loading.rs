@@ -466,6 +466,7 @@ impl<'a> NativeLoads<'a> {
 #[cfg(test)]
 mod tests {
     extern crate std;
+    use std::format;
     use super::{GraphBank, GraphSource, NativeLoads, BANK_ALIGN};
     use super::super::NativeHeader;
 
@@ -475,18 +476,32 @@ mod tests {
     /// fail here against the real Image rather than a fixture.
     #[test]
     fn a_native_image_plans_its_three_header_extents_in_order() {
-        for path in [
-            "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
-            // Its programs extent ends 288 bytes into a sector, so this one
-            // pins the rounded bank against a real Image.
-            "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin",
-        ] {
-            plan_one(path);
+        // The host's assets root, from `paths.toml`'s `local_nvme`. The
+        // 8B Image's programs extent ends 288 bytes into a sector, so it pins
+        // the rounded bank against a real Image as well as the 0.6B's plan.
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("a crate manifest has a parent")
+            .join("paths.toml");
+        let root = std::fs::read_to_string(&assets)
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.trim().strip_prefix("local_nvme")?.trim().strip_prefix('='))
+                    .map(|value| std::path::PathBuf::from(value.trim().trim_matches('"')))
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("/local-nvme"));
+        for model in ["0.6b", "8b"] {
+            let path = root
+                .join("assets")
+                .join(format!("qwen3-{model}-native-image-runtime-v3-r1/image.bin"));
+            plan_one(&path);
         }
     }
 
-    fn plan_one(path: &str) {
+    fn plan_one(path: &std::path::Path) {
         let Ok(mut file) = std::fs::File::open(path) else {
+            std::eprintln!("skipping: no Image at {}", path.display());
             return;
         };
         use std::io::{Read, Seek, SeekFrom};

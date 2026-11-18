@@ -13,6 +13,8 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
 };
+#[path = "support/paths.rs"]
+mod paths;
 fn p32(b: &mut [u8], n: usize, x: u32) {
     b[n..n + 4].copy_from_slice(&x.to_le_bytes());
 }
@@ -507,9 +509,8 @@ fn catalogue_cursor_and_actual_native_staging_keep_all_source_extents() {
     memory.add_range(Tier::Ram,Range{address:1536<<20,bytes:(16<<30)-(1536<<20)}).unwrap();
     memory.add_range(Tier::Ram,Range{address:18<<30,bytes:14<<30}).unwrap();
     let mut pieces=0;
-    for path in ["/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1/image.bin",
-        "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1/image.bin"] {
-        let mut f=File::open(path).unwrap();let mut page=[0;4096];f.read_exact(&mut page).unwrap();
+    for path in [paths::native_image("0.6b"), paths::native_image("8b")] {
+        let mut f=File::open(paths::present(path)).unwrap();let mut page=[0;4096];f.read_exact(&mut page).unwrap();
         let h=NativeHeader::parse(&page,f.metadata().unwrap().len()).unwrap();
         if h.weights().bytes>14<<30 {
             assert!(memory.allocate(Kind::Program,Tier::Ram,h.weights().bytes,2<<20).is_err());
