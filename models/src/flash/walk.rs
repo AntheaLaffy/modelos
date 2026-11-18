@@ -141,6 +141,9 @@ pub struct Fills {
     /// round, and the last step's GPU rows.
     rowhash: [AtomicU32; MAX_MISSES],
     overwritten: AtomicU32,
+    /// DIAGNOSTIC: steps whose mapped `ids` changed after the step began
+    /// (low half: by the end of the plan; high half: by the end of compute).
+    ids_changed: AtomicU32,
     hit_rows: [AtomicU64; 2],
 }
 
@@ -230,6 +233,10 @@ impl Filler {
     pub fn overwritten(&self) -> u64 {
         u64::from(self.fills.overwritten.load(Ordering::Relaxed))
     }
+    /// DIAGNOSTIC: steps whose `ids` changed during the step.
+    pub fn ids_changed(&self) -> u64 {
+        u64::from(self.fills.ids_changed.load(Ordering::Relaxed))
+    }
     pub const fn new() -> Self {
         Self {
             fills: Fills {
@@ -264,6 +271,7 @@ impl Filler {
                 bad_y: AtomicU32::new(0),
                 rowhash: [const { AtomicU32::new(0) }; MAX_MISSES],
                 overwritten: AtomicU32::new(0),
+                ids_changed: AtomicU32::new(0),
                 hit_rows: [const { AtomicU64::new(0) }; 2],
             },
             #[cfg(feature = "kernel")]
@@ -1066,9 +1074,15 @@ impl Walk {
         }
         if step == 0 {
             fills.overwritten.store(0, Ordering::Relaxed);
+            fills.ids_changed.store(0, Ordering::Relaxed);
         }
         let mut miss_rows = 0u128;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
+        let watched = n.min(MAX_MISSES);
+        let mut ids0 = [0i32; MAX_MISSES];
+        for i in 0..watched {
+            ids0[i] = id(i);
+        }
         let (mut groups, mut entries) = (0usize, 0usize);
         let mut misses = [0u32; MAX_MISSES];
         let mut missed = 0usize;
@@ -1114,6 +1128,9 @@ impl Walk {
             self.counts.add(1).write_volatile(entries as i32);
             self.counts.add(2).write_volatile(0);
         }
+        if (0..watched).any(|i| id(i) != ids0[i]) {
+            fills.ids_changed.fetch_add(1, Ordering::Relaxed);
+        }
         fence(Ordering::SeqCst);
         unsafe {
             (*self.flag_a).store(step + 1, Ordering::Release);
@@ -1139,6 +1156,9 @@ impl Walk {
                 }
             }
             fills.spent_compute.fetch_add(super::runtime::now_ns().saturating_sub(filled), Ordering::Relaxed);
+            if (0..watched).any(|i| id(i) != ids0[i]) {
+                fills.ids_changed.fetch_add(1 << 16, Ordering::Relaxed);
+            }
             // DIAGNOSTIC: every row the CPU share wrote, read back now and
             // again 100 us later, against what was written.
             for pass in 0..2u32 {

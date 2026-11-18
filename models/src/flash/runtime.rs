@@ -1878,7 +1878,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         (b" reads=", f.reads), (b" refused=", u64::from(f.refused)),
                         (b" plan_us=", f.spent_plan / 1000), (b" fill_us=", f.spent_fill / 1000),
                         (b" compute_us=", f.spent_compute / 1000), (b" gpu_us=", f.spent_gpu / 1000),
-                        (b" first_us=", f.spent_first / 1000), (b" overwritten=", filler.overwritten())]);
+                        (b" first_us=", f.spent_first / 1000), (b" overwritten=", filler.overwritten()), (b" ids_changed=", filler.ids_changed())]);
                 }
                 // The drafts the head wrote for the window after this one.
                 let mut drafts = [0u32; MAX_WINDOW];
