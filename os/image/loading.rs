@@ -102,13 +102,13 @@ impl StagingRanges {
 
 /// Bank identities are local to the selected Image, never physical addresses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GraphBank {
+pub enum LoadBank {
     Program(u32),
     Tensor(u32),
     Control(u32),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GraphSource {
+pub enum LoadSource {
     Zero,
     Disk {
         device: u32,
@@ -176,18 +176,18 @@ pub fn class_extent(tensors: &Tensors<'_>) -> ImageResult<u64> {
         .ok_or(ImageError::Invalid)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GraphLoad {
-    pub bank: GraphBank,
+pub struct ImageLoad {
+    pub bank: LoadBank,
     pub destination_offset: u64,
     pub bytes: u64,
-    pub source: GraphSource,
+    pub source: LoadSource,
 }
 /// Source/initialization view consumed by the ONE Engine activation Step.
 /// Counts come from the Image; no fixed bank array, allocation, DMA/IO submit
 /// loop or Ready publication. Actual device capacity/identity/read-only leases,
 /// payload CRCs and the initialization/mapping/Program fences belong to that
 /// Step. Parsing the directory or constructing this plan proves none of them.
-pub struct GraphLoads<'a, 'image> {
+pub struct ImageLoads<'a, 'image> {
     directory: &'a Directory<'image>,
     programs: BootSegment,
     initializer: BootSegment,
@@ -195,7 +195,7 @@ pub struct GraphLoads<'a, 'image> {
     loads: u32,
     sources: Sources<'image>,
 }
-impl<'a, 'image> GraphLoads<'a, 'image> {
+impl<'a, 'image> ImageLoads<'a, 'image> {
     pub fn new(
         source: ModelSource,
         directory: &'a Directory<'image>,
@@ -274,7 +274,7 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
     pub fn load_count(&self) -> u32 {
         self.loads
     }
-    fn read(segment: BootSegment, offset: u64, bytes: u64) -> ImageResult<GraphSource> {
+    fn read(segment: BootSegment, offset: u64, bytes: u64) -> ImageResult<LoadSource> {
         if bytes == 0 || offset > segment.bytes || bytes > segment.bytes - offset {
             return Err(ImageError::Invalid);
         }
@@ -284,7 +284,7 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
             .and_then(|n| n.checked_add(offset))
             .ok_or(ImageError::Invalid)?;
         offset.checked_add(bytes).ok_or(ImageError::Invalid)?;
-        Ok(GraphSource::Disk {
+        Ok(LoadSource::Disk {
             device: segment.device,
             range: FileRange { offset, bytes },
         })
@@ -294,7 +294,7 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
         tensors: &Tensors<'_>,
         index: u32,
         control: bool,
-    ) -> ImageResult<GraphLoad> {
+    ) -> ImageResult<ImageLoad> {
         let span = tensors.initialization(index)?;
         let bank = (0..tensors.banks())
             .find(|&i| {
@@ -304,14 +304,14 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
             })
             .ok_or(ImageError::Invalid)?;
         let source = match span.source {
-            Initialization::Zero => GraphSource::Zero,
+            Initialization::Zero => LoadSource::Zero,
             Initialization::Payload(offset) => {
                 Self::read(self.initializer, offset, span.bytes)?
             }
             Initialization::Source(offset) => {
                 // Source offsets are logical. The same admitted catalogue
                 // supplies the existing read-only ExtentQueue's physical map.
-                GraphSource::LogicalDisk {
+                LoadSource::LogicalDisk {
                     device: self.source_device,
                     range: FileRange {
                         offset,
@@ -320,11 +320,11 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
                 }
             }
         };
-        Ok(GraphLoad {
+        Ok(ImageLoad {
             bank: if control {
-                GraphBank::Control(bank)
+                LoadBank::Control(bank)
             } else {
-                GraphBank::Tensor(bank)
+                LoadBank::Tensor(bank)
             },
             // The span's offset is inside its own bank.
             destination_offset: bank_base(tensors, bank)?
@@ -338,15 +338,15 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
     /// an existing disk/zero/DMA Op at that bank's owner-reserved offset. Gaps
     /// stay uninitialized, not implicitly zero or safe to read. The enclosing
     /// activation owns all reservations and waits for every real final fence.
-    pub fn load(&self, index: u32) -> ImageResult<GraphLoad> {
+    pub fn load(&self, index: u32) -> ImageResult<ImageLoad> {
         if index >= self.loads {
             return Err(ImageError::Invalid);
         }
         let programs = self.directory.program_banks();
         if index < programs {
             let bank = self.directory.bank(index)?;
-            return Ok(GraphLoad {
-                bank: GraphBank::Program(index),
+            return Ok(ImageLoad {
+                bank: LoadBank::Program(index),
                 // Each program bank has its own page-aligned base, so it can
                 // be mapped in place at its alias VA.
                 destination_offset: program_base(self.directory, index)?,
@@ -377,7 +377,7 @@ impl<'a, 'image> GraphLoads<'a, 'image> {
 pub struct NativeLoads<'a> {
     header: NativeHeader,
     source: FileRange,
-    loads: [GraphLoad; 3],
+    loads: [ImageLoad; 3],
     covers: [FileRange; 3],
     _marker: core::marker::PhantomData<&'a ()>,
 }
@@ -388,15 +388,15 @@ impl<'a> NativeLoads<'a> {
         }
         let parts = [header.weights(), header.rotary(), header.programs()];
         let banks = [
-            GraphBank::Tensor(0),
-            GraphBank::Tensor(1),
-            GraphBank::Program(0),
+            LoadBank::Tensor(0),
+            LoadBank::Tensor(1),
+            LoadBank::Program(0),
         ];
-        let mut loads = [GraphLoad {
-            bank: GraphBank::Tensor(0),
+        let mut loads = [ImageLoad {
+            bank: LoadBank::Tensor(0),
             destination_offset: 0,
             bytes: 0,
-            source: GraphSource::Zero,
+            source: LoadSource::Zero,
         }; 3];
         // The three extents are the payload in order, each inside the Image,
         // and no pair of them overlaps: a native Image has no aliases inside
@@ -420,11 +420,11 @@ impl<'a> NativeLoads<'a> {
                 return Err(ImageError::Invalid);
             }
             previous = end;
-            loads[index] = GraphLoad {
+            loads[index] = ImageLoad {
                 bank,
                 destination_offset: BANK_ALIGN * (index as u64 + 1),
                 bytes: bank_bytes,
-                source: GraphSource::Disk {
+                source: LoadSource::Disk {
                     device: 0,
                     range: part,
                 },
@@ -447,7 +447,7 @@ impl<'a> NativeLoads<'a> {
     pub fn load_count(&self) -> u32 {
         3
     }
-    pub fn load(&self, index: u32) -> ImageResult<GraphLoad> {
+    pub fn load(&self, index: u32) -> ImageResult<ImageLoad> {
         self.loads
             .get(index as usize)
             .copied()
@@ -467,7 +467,7 @@ impl<'a> NativeLoads<'a> {
 mod tests {
     extern crate std;
     use std::format;
-    use super::{GraphBank, GraphSource, NativeLoads, BANK_ALIGN};
+    use super::{LoadBank, LoadSource, NativeLoads, BANK_ALIGN};
     use super::super::NativeHeader;
 
     /// The shipped native 0.6B Image's header names its payload in three
@@ -518,7 +518,7 @@ mod tests {
         let header = NativeHeader::parse(&page, bytes).unwrap();
         let loads = NativeLoads::new(header, span, bytes).expect("the shipped Image plans");
         let parts = [header.weights(), header.rotary(), header.programs()];
-        let banks = [GraphBank::Tensor(0), GraphBank::Tensor(1), GraphBank::Program(0)];
+        let banks = [LoadBank::Tensor(0), LoadBank::Tensor(1), LoadBank::Program(0)];
         assert_eq!(loads.load_count(), 3);
         for (index, (part, bank)) in parts.into_iter().zip(banks).enumerate() {
             let load = loads.load(index as u32).unwrap();
@@ -534,7 +534,7 @@ mod tests {
                 "each bank starts at a 2 MiB base, so it maps with large leaves"
             );
             match load.source {
-                GraphSource::Disk { device, range } => {
+                LoadSource::Disk { device, range } => {
                     assert_eq!(device, 0);
                     assert_eq!(range, part, "the read is the header's own extent");
                 }
@@ -555,7 +555,7 @@ mod tests {
 /// differently, but both end as `<bank, destination, source>` loads: the
 /// loader below reads this, not the format.
 pub enum Loads<'a, 'image> {
-    Graph(GraphLoads<'a, 'image>),
+    Graph(ImageLoads<'a, 'image>),
     Native(NativeLoads<'a>),
 }
 impl<'a, 'image> Loads<'a, 'image> {
@@ -565,7 +565,7 @@ impl<'a, 'image> Loads<'a, 'image> {
         metadata_capacity: u64,
         source_capacity: u64,
     ) -> ImageResult<Self> {
-        GraphLoads::new(source, directory, metadata_capacity, source_capacity).map(Self::Graph)
+        ImageLoads::new(source, directory, metadata_capacity, source_capacity).map(Self::Graph)
     }
     pub fn native(header: NativeHeader, source: FileRange, disk_bytes: u64) -> ImageResult<Self> {
         NativeLoads::new(header, source, disk_bytes).map(Self::Native)
@@ -576,7 +576,7 @@ impl<'a, 'image> Loads<'a, 'image> {
             Self::Native(native) => native.load_count(),
         }
     }
-    pub fn load(&self, index: u32) -> ImageResult<GraphLoad> {
+    pub fn load(&self, index: u32) -> ImageResult<ImageLoad> {
         match self {
             Self::Graph(graph) => graph.load(index),
             Self::Native(native) => native.load(index),
@@ -592,7 +592,7 @@ impl<'a, 'image> Loads<'a, 'image> {
     /// The loads that read the weight source rather than the metadata disk.
     pub fn weight_loads(&self) -> u32 {
         (0..self.count())
-            .filter(|&i| matches!(self.load(i), Ok(GraphLoad { source: GraphSource::LogicalDisk { .. }, .. })))
+            .filter(|&i| matches!(self.load(i), Ok(ImageLoad { source: LoadSource::LogicalDisk { .. }, .. })))
             .count() as u32
     }
 }

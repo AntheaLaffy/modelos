@@ -77,30 +77,48 @@ pub struct Activation {
 pub struct Parts {
     pub disk: Source,
     pub source: &'static Lease,
-    pub header: NativeHeader,
-    pub directory: NativeDirectory<'static>,
+    /// The Image's own layout: a native header names three extents, a graph
+    /// directory names banks that alias. One bag carries either, so the body
+    /// above it reads one plan whichever the Image is.
+    pub directory: ParsedParts,
+    /// A graph Image's own handoff: the catalogue placement the plan
+    /// re-checks, the admitted metadata extent that bounds it, the
+    /// initializer part, and the model its factory retained. `None` for a
+    /// native Image, whose header names all of it.
+    pub graph: Option<GraphHandoff>,
     pub next_step: u64,
     /// Same logical registry owner; metadata alone grants no admission.
     pub instance: u64,
 }
-/// A graph Image's admitted handoff: the source pin and reader the
-/// activation already owns, the parsed directory, and the registered
-/// Instance. A graph Image's parts are named by its own directory rather
-/// than by a native header, so this is not a `Parts`.
-pub struct GraphParts {
-    pub disk: Source,
-    pub source: &'static Lease,
-    /// The catalogue's own placement, which the body's plan re-checks.
+/// What a graph Image's activation hands its body beside the shared bag.
+#[derive(Clone, Copy)]
+pub struct GraphHandoff {
     pub segment: ModelSource,
-    /// The admitted metadata disk object, whose length bounds the plan.
     pub disk_object: ObjectId,
-    /// The initializer part's extent, which bounds a payload read.
     pub part: FileRange,
-    pub directory: crate::image::Directory<'static>,
-    /// Context in the original charged Activation frame, retained with its pin.
     pub model: &'static dyn crate::model::Model<'static>,
-    pub next_step: u64,
-    pub instance: u64,
+}
+/// An Image's parsed layout, as the activation's header or directory names it.
+#[derive(Clone, Copy)]
+pub enum ParsedParts {
+    Native(NativeHeader, NativeDirectory<'static>),
+    Graph(crate::image::Directory<'static>),
+}
+impl ParsedParts {
+    /// The native header, which only a native Image has.
+    pub fn header(self) -> Option<(NativeHeader, NativeDirectory<'static>)> {
+        match self {
+            Self::Native(header, directory) => Some((header, directory)),
+            Self::Graph(_) => None,
+        }
+    }
+    /// The graph directory, which only a graph Image has.
+    pub fn graph(self) -> Option<crate::image::Directory<'static>> {
+        match self {
+            Self::Graph(directory) => Some(directory),
+            Self::Native(..) => None,
+        }
+    }
 }
 fn align(n: usize, a: usize) -> Result<usize> {
     n.checked_add(a - 1)
@@ -428,7 +446,10 @@ impl Activation {
     pub(crate) fn return_parts(&mut self,parts:Parts)->core::result::Result<(),(Error,Parts)>{
         let state=unsafe{&mut*self.state};
         if state.phase!=Phase::Taken||state.disk.is_some()||state.instance!=Some(parts.instance)
-            ||state.directory.is_none_or(|d|d.metadata().key!=parts.directory.metadata().key){return Err((Error::State,parts))}
+            ||match parts.directory {
+                ParsedParts::Native(_, d) => state.directory.is_none_or(|own| own.metadata().key!=d.metadata().key),
+                ParsedParts::Graph(d) => state.graph.as_ref().is_none_or(|own| own.description().key!=d.description().key),
+            } {return Err((Error::State,parts))}
         state.disk=Some(parts.disk);state.next=parts.next_step;state.phase=Phase::Done;Ok(())
     }
     /// Which check of the disk below this activation quarantined it, as
@@ -505,7 +526,7 @@ impl Activation {
 
     /// Transfer the same admitted graph reader after the caller registers its
     /// Instance. Context, source and mappings remain in their original owners.
-    pub fn take_graph(&mut self, instance: u64) -> Result<GraphParts> {
+    pub fn take_graph(&mut self, instance: u64) -> Result<crate::image::activation::Parts> {
         let model = self.graph_model()?;
         let state = unsafe { &mut *self.state };
         if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
@@ -521,9 +542,10 @@ impl Activation {
         state.instance = Some(instance);
         state.phase = Phase::Taken;
         let part = state.part.ok_or(Error::State)?;
-        Ok(GraphParts {
-            disk, source, model, segment, disk_object, part,
-            directory, next_step: state.next, instance,
+        Ok(Parts {
+            disk, source, directory: ParsedParts::Graph(directory),
+            graph: Some(GraphHandoff { segment, disk_object, part, model }),
+            next_step: state.next, instance,
         })
     }
 
@@ -543,7 +565,8 @@ impl Activation {
         state.instance = Some(instance);
         state.phase = Phase::Taken;
         Ok(Parts {
-            disk, source, header, directory,
+            disk, source, directory: ParsedParts::Native(header, directory),
+            graph: None,
             next_step: state.next, instance,
         })
     }

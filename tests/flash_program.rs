@@ -370,7 +370,7 @@ fn actual() {
     drop(reordered);
     // Actual cold-parts descriptors with synthetic CPU fixture device IDs.
     // The common Image planner consumes Graph, not a family-specific build.
-    use modelos_core::image::{BootSegment, GraphBank, GraphSource, ModelSource};
+    use modelos_core::image::{BootSegment, LoadBank, LoadSource, ModelSource};
     let mut parts = File::open(parts_path()).unwrap();
     let mut head = [0u8; 512];
     parts.read_exact(&mut head).unwrap();
@@ -464,14 +464,14 @@ fn actual() {
     for index in 0..plan.load_count() {
         let load = plan.load(index).unwrap();
         let bytes = match load.bank {
-            GraphBank::Program(i) => {
+            LoadBank::Program(i) => {
                 kinds[0] += 1;
                 let b = model.image().bank(i).unwrap();
                 let base = modelos_core::image::program_base(model.image(), i).unwrap();
                 assert_eq!(load.destination_offset, base);
                 assert_eq!(
                     load.source,
-                    GraphSource::Disk {
+                    LoadSource::Disk {
                         device: 17,
                         range: modelos_core::image::FileRange {
                             offset: programs.sector * 512 + b.source,
@@ -484,14 +484,14 @@ fn actual() {
             }
             // A tensor or control bank sits at its own base in its class
             // arena, so its loads land between that base and its end.
-            GraphBank::Tensor(i) => {
+            LoadBank::Tensor(i) => {
                 kinds[1] += 1;
                 let t = &model.image().tensors;
                 let base = modelos_core::image::bank_base(t, i).unwrap();
                 assert!(load.destination_offset >= base);
                 base + t.bank(i).unwrap().bytes
             }
-            GraphBank::Control(i) => {
+            LoadBank::Control(i) => {
                 kinds[2] += 1;
                 let t = model.image().controls();
                 let base = modelos_core::image::bank_base(t, i).unwrap();
@@ -501,8 +501,8 @@ fn actual() {
         };
         assert!(load.destination_offset <= bytes && load.bytes <= bytes - load.destination_offset);
         match load.source {
-            GraphSource::Zero => zero += load.bytes,
-            GraphSource::LogicalDisk { device, range } => {
+            LoadSource::Zero => zero += load.bytes,
+            LoadSource::LogicalDisk { device, range } => {
                 assert_eq!(device, 11);
                 assert_eq!(load.bytes, range.bytes);
                 assert!(
@@ -511,7 +511,7 @@ fn actual() {
                 );
                 disk[1] += range.bytes;
             }
-            GraphSource::Disk { device, range } => {
+            LoadSource::Disk { device, range } => {
                 assert_eq!(load.bytes, range.bytes);
                 assert_eq!(device, 17);
                 let (slot, capacity) = (0, total);

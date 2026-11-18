@@ -4,11 +4,11 @@
 //! a graph directory names banks that alias each other, so each class gets one
 //! arena. Both end as the same `<bank, destination, source>` plan (`Loads`),
 //! and the two bodies below read it.
-use super::{GraphParts, Parts};
+use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
-    image::{loading::{GraphBank, GraphLoads, GraphSource, Loads, StagingRanges}, FileRange, ModelSource,
-        NativePart, ProgramPayload},
+    image::{loading::{LoadBank, ImageLoads, LoadSource, Loads, StagingRanges}, FileRange, ModelSource,
+        NativeDirectory, NativeHeader, NativePart, ProgramPayload},
     memory::{Move, ObjectId, Tier},
     platform::objects::{self, RamBuffer},
     Error, Result,
@@ -54,6 +54,10 @@ impl LoadedPart {
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
 pub struct Placed {
     parts: Parts,
+    /// The native header and its parsed directory, taken from `parts` once
+    /// so a read is planned without unwrapping the bag every pass.
+    header: NativeHeader,
+    directory: NativeDirectory<'static>,
     metadata: Option<RamBuffer>,
     reads: *mut Read,
     count: usize,
@@ -80,8 +84,40 @@ impl Placed {
     /// GPU readers. Non-reused Step IDs continue from that metadata owner.
     pub unsafe fn new(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
+        let (header, directory) = match parts.directory.header() {
+            Some(native) => native,
+            None => {
+                let body = Self {
+                    parts,
+                    // Unused on this path: the body already carries its
+                    // failure and is returned for the caller to drain.
+                    header: unsafe { core::mem::zeroed() },
+                    directory: unsafe { core::mem::zeroed() },
+                    metadata: None,
+                    reads: ptr::null_mut(),
+                    count: 0,
+                    prepared: 0,
+                    current: 0,
+                    next,
+                    step: None,
+                    failed: Some(Error::Invalid),
+                    done: false,
+                    started: now,
+                    waiting_ram: None,
+                    reading_reported: false,
+                    first_dma: None,
+                    read_started: None,
+                    last_dma: 0,
+                    read_ns: 0,
+                    read_bytes: 0,
+                };
+                return Err((Error::Invalid, body));
+            }
+        };
         let mut body = Self {
             parts,
+            header,
+            directory,
             metadata: None,
             reads: ptr::null_mut(),
             count: 0,
@@ -113,7 +149,7 @@ impl Placed {
         // three single-bank class loads, and this body reads that plan.
         // The header's own extents are the plan; its declared disk is what
         // bounds them, which the activation already admitted.
-        let plan = Loads::native(self.parts.header, self.parts.header.weights(), u64::MAX)
+        let plan = Loads::native(self.header, self.header.weights(), u64::MAX)
             .map_err(|_| Error::Invalid)?;
         let mut loads = [(NativePart::Weights, FileRange { offset: 0, bytes: 0 }); 3];
         for (index, kind) in [NativePart::Weights, NativePart::Rotary, NativePart::Programs]
@@ -155,9 +191,9 @@ impl Placed {
         let mut piece = index;
         let mut selected = None;
         for (kind, whole) in [
-            (NativePart::Weights, self.parts.header.weights()),
-            (NativePart::Rotary, self.parts.header.rotary()),
-            (NativePart::Programs, self.parts.header.programs()),
+            (NativePart::Weights, self.header.weights()),
+            (NativePart::Rotary, self.header.rotary()),
+            (NativePart::Programs, self.header.programs()),
         ] {
             let ranges = StagingRanges::new(kind, whole)?;
             let count = ranges.len()?;
@@ -308,11 +344,10 @@ impl Placed {
             let payload = ProgramPayload::new(programs.source, programs.bytes())
                 .map_err(|_| Error::Invalid)?;
             payload
-                .validate(&self.parts.directory)
+                .validate(&self.directory)
                 .map_err(|_| Error::Invalid)?;
-            for index in 0..self.parts.directory.metadata().program_count {
+            for index in 0..self.directory.metadata().program_count {
                 let program = self
-                    .parts
                     .directory
                     .program(index)
                     .map_err(|_| Error::Invalid)?;
@@ -496,9 +531,9 @@ impl Placed {
     /// Original complete logical Image extent, independent of staging pieces.
     pub fn source(&self, kind: NativePart) -> FileRange {
         match kind {
-            NativePart::Weights => self.parts.header.weights(),
-            NativePart::Rotary => self.parts.header.rotary(),
-            NativePart::Programs => self.parts.header.programs(),
+            NativePart::Weights => self.header.weights(),
+            NativePart::Rotary => self.header.rotary(),
+            NativePart::Programs => self.header.programs(),
         }
     }
     /// Number of fully fenced staging pieces for this exact logical part.
@@ -546,7 +581,7 @@ impl Placed {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        Ok(self.parts.directory)
+        Ok(self.directory)
     }
     /// Nonoverlapping GPU continuation after ALL reserved disk Step IDs,
     /// including reads not prepared yet. This grants no data readiness.
@@ -619,7 +654,7 @@ struct Arena {
 
 /// One load's retained owners, from its plan to its drained Step.
 struct GraphRead {
-    bank: GraphBank,
+    bank: LoadBank,
     bytes: u64,
     /// Which arena the destination lives in, and where inside it.
     arena: usize,
@@ -648,7 +683,7 @@ struct GraphRead {
 
 /// A bank after its exact disk Step, as a slice of its arena.
 pub struct LoadedBank {
-    pub bank: GraphBank,
+    pub bank: LoadBank,
     pub object: ObjectId,
     pub bytes: &'static [u8],
 }
@@ -764,15 +799,27 @@ impl GraphBody {
     /// source and destination is private and stays pinned through all
     /// accepted DMA and later GPU readers. Step ids continue from the
     /// metadata owner's.
-    pub unsafe fn new(parts: GraphParts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+    pub unsafe fn new(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
+        // `take_graph` is the only source of this bag, so it carries the
+        // handoff; a native bag reached here is a caller bug, and the body
+        // reports it through the same failure path as a read.
+        let super::ParsedParts::Graph(directory) = parts.directory else {
+            return Err((Error::State, Self::without_handoff(parts, now)));
+        };
+        let handoff = match parts.graph {
+            Some(handoff) => handoff,
+            None => {
+                return Err((Error::State, Self::without_handoff(parts, now)));
+            }
+        };
         let mut body = Self {
             disk: parts.disk,
             source: parts.source,
-            segment: parts.segment,
+            segment: handoff.segment,
             metadata: None,
-            disk_object: parts.disk_object,
-            part: parts.part,
+            disk_object: handoff.disk_object,
+            part: handoff.part,
             arenas: [
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
@@ -805,16 +852,69 @@ impl GraphBody {
             started: now,
             first_move: None,
             last_move: 0,
-            model: parts.model,
-            directory: parts.directory,
+            model: handoff.model,
+            directory,
             instance: parts.instance,
         };
-        match body.prepare(&parts.directory) {
+        match body.prepare(&directory) {
             Ok(()) => Ok(body),
             Err(e) => {
                 body.failed = Some(e);
                 Err((e, body))
             }
+        }
+    }
+
+    /// A body carrying a caller's wrong bag: every read field empty and the
+    /// failure recorded, so the caller drains it exactly as it drains any other.
+    fn without_handoff(parts: Parts, now: u64) -> Self {
+        Self {
+            disk: parts.disk,
+            source: parts.source,
+            segment: ModelSource::Native {
+                image: crate::image::BootSegment {
+                    kind: 0, device: 0, physical: 0, bytes: 0, sector: 0, crc: 0,
+                    source_device: 0,
+                },
+            },
+            metadata: None,
+            disk_object: ObjectId { namespace: 0, slot: 0, generation: 0 },
+            part: FileRange { offset: 0, bytes: 0 },
+            arenas: [
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+            ],
+            cache_slots: 0,
+            cache_blob: 0,
+            cache_chunk: 0,
+            cache: [const { None }; MAX_CACHE_CHUNKS],
+            weight_disk: None,
+            retained: None,
+            reads: ptr::null_mut(),
+            count: 0,
+            current: 0,
+            next: parts.next_step,
+            step: None,
+            step_base: 0,
+            step_len: 0,
+            step_weight: false,
+            failed: Some(Error::State),
+            weight: 0,
+            site: 1,
+            diagnostic: 0,
+            done: false,
+            span: 0,
+            extent_bytes: 0,
+            zero_cursor: 0,
+            zero_at: 0,
+            started: now,
+            first_move: None,
+            last_move: 0,
+            model: unsafe { core::mem::zeroed() },
+            directory: unsafe { core::mem::zeroed() },
+            instance: parts.instance,
         }
     }
 
@@ -845,7 +945,7 @@ impl GraphBody {
         let declared = crate::image::Sources::parse(catalogue)
             .map_err(|_| { self.site = 4; Error::Invalid })?
             .capacity();
-        let loads = GraphLoads::new(self.segment, directory, metadata, declared)
+        let loads = ImageLoads::new(self.segment, directory, metadata, declared)
             .map_err(|_| { self.site = 5; Error::Invalid })?;
         let planned = loads.load_count();
         if planned == 0 {
@@ -856,8 +956,8 @@ impl GraphBody {
         // The plan's destinations are the Image's own layout, so this is a
         // measurement of that layout, never a guessed capacity.
         for index in 0..planned {
-            let load: crate::image::loading::GraphLoad = loads.load(index).map_err(|_| { self.site = 7; Error::Invalid })?;
-            if let GraphSource::LogicalDisk { .. } = load.source {
+            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| { self.site = 7; Error::Invalid })?;
+            if let LoadSource::LogicalDisk { .. } = load.source {
                 self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
             }
             let class = class(load.bank);
@@ -866,10 +966,10 @@ impl GraphBody {
             // the plan below is going to admit — computed the same way here,
             // or `copy_range`'s destination bound refuses the last span.
             let leading = match load.source {
-                GraphSource::Disk { range, .. } | GraphSource::LogicalDisk { range, .. } => {
+                LoadSource::Disk { range, .. } | LoadSource::LogicalDisk { range, .. } => {
                     (range.offset & 511) as u64
                 }
-                GraphSource::Zero => 0,
+                LoadSource::Zero => 0,
             };
             let transfer = load
                 .bytes
@@ -1008,12 +1108,12 @@ impl GraphBody {
         // measured 0). So the payload read is what those bytes finally hold,
         // and applying zeros during this pass would erase them.
         for index in 0..planned {
-            let load: crate::image::loading::GraphLoad = loads.load(index).map_err(|_| { self.site = 9; Error::Invalid })?;
+            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| { self.site = 9; Error::Invalid })?;
             let (source, zero, weight) = match load.source {
-                GraphSource::Disk { range, .. } => (range, false, false),
+                LoadSource::Disk { range, .. } => (range, false, false),
                 // "Zero fill is an Op, never borrowed captured live memory":
                 // the bytes are written here, and no device is posted.
-                GraphSource::Zero => (
+                LoadSource::Zero => (
                     FileRange {
                         offset: 0,
                         bytes: load.bytes,
@@ -1023,7 +1123,7 @@ impl GraphBody {
                 ),
                 // A logical offset into the weight source: the same Move,
                 // preserved by that device's own ExtentQueue.
-                GraphSource::LogicalDisk { range, .. } => (range, false, true),
+                LoadSource::LogicalDisk { range, .. } => (range, false, true),
             };
             if !zero && load.bytes == 0 {
                 self.site = 10;
@@ -1096,7 +1196,7 @@ impl GraphBody {
             for part in &parts[..n] {
                 let source = FileRange { offset: part.logical, bytes: part.bytes };
                 self.reads.add(count).write(GraphRead {
-                    bank: GraphBank::Tensor(u32::MAX),
+                    bank: LoadBank::Tensor(u32::MAX),
                     bytes: part.bytes,
                     arena: BOUNCE,
                     destination: BOUNCE_FRONT,
@@ -2286,11 +2386,11 @@ fn group_len(count: usize, base: usize, lanes: usize, mut span: impl FnMut(usize
     len
 }
 
-fn class(bank: GraphBank) -> usize {
+fn class(bank: LoadBank) -> usize {
     match bank {
-        GraphBank::Program(_) => PROGRAM,
-        GraphBank::Tensor(_) => TENSOR,
-        GraphBank::Control(_) => CONTROL,
+        LoadBank::Program(_) => PROGRAM,
+        LoadBank::Tensor(_) => TENSOR,
+        LoadBank::Control(_) => CONTROL,
     }
 }
 
@@ -2611,7 +2711,7 @@ mod tests {
         // 2 MiB + 512, class TENSOR - the shape the plan produces for a
         // tensor bank whose payload does not start at its own offset.
         let mut reads = [GraphRead {
-            bank: crate::image::GraphBank::Tensor(3),
+            bank: crate::image::LoadBank::Tensor(3),
             bytes: 4096,
             arena: TENSOR,
             destination: (2 << 20) + FRONT,
