@@ -1459,3 +1459,23 @@ module or tail movement. Private inline metadata grows from 268,700 to
 because the common directory grows. Tensor/program-bank offsets stay fixed.
 In-place publication and one scoped common compiler/runtime confirmation
 are next; physical native requests remain pending protected-root routing.
+
+
+The TMA Image publication completes successfully (`qwen35-tma-quant-image-publish-r1`):
+all four driver stages return zero. The sole disk keeps inode 4884232 and is
+20,327,653,376 bytes. No tail bytes move and no tensor/program-bank offset
+changes. The actual reader admits 49 Programs, 47 kernels, two callables and
+21 templates. Module activation retains 68,912,544 charged staging bytes and
+45 container copies; no new module container was added.
+
+Whole-prompt common Compiled/Submission/Step confirmation passes in 14.81 s.
+The 2,048-row sampled/hidden programs use 2,696,064 / 2,686,592 descriptor bytes
+with three / one roots. They select 128 original TMA quantizers. The 128-row
+programs retain 2,667,392 / 2,657,920 bytes with 83 / 81 roots and select none.
+The same Engine/RuntimeSlot/Memory case passes in 45.79 s: B1 consumes a
+2,048-token prompt then decodes; B16 consumes all sixteen 128-token prompts
+then decodes; a 256-token prompt is split into hidden and sampled steps.
+Each Request's consumed Version advances only after the emulated final fence.
+These are CPU construction/control results with emulated physical data,
+uploads and completions. Native GPU numerical comparison and performance
+remain unmeasured; the executable composition root still lacks hybrid routing.
