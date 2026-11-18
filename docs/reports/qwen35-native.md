@@ -1565,3 +1565,29 @@ bounds to the Move reservation. Fourteen disk movement CPU cases pass in under
 a full queued/flush-completed Move using the admitted queue. The freestanding
 core check passes in 4.18 s. Device discovery and serving Store migration are
 still unwired; these checks do not claim a physical disk-tier cache.
+
+
+Disk-hit readback now has an explicit ownership handoff in the same Migration.
+`begin_for_read` consumes the lookup's exact sole radix reader while the frame
+moves from disk to RAM. New lookup remains hidden during MOVING. A completed
+or fenced-cancelled move reconnects that original reader to the resulting
+entry epoch; `take_reader` returns it only after the terminal data fence.
+Admission refusal restores the caller's original lease. Other readers exclude
+the move, and uncertain I/O retains the reader and both backings. This adds no
+new key lookup, fabricated reader, cache index or polling loop.
+
+All seventeen disk movement CPU cases pass in under 0.01 s, including the
+three new reader handoff cases for success/invalidation, refusal/cancellation,
+and accepted-but-uncertain readback. The freestanding core check passes in
+1.80 s. The uncertain-I/O fixture first injected its fault before the transport
+had accepted a data command; it now observes actual queue admission before
+injecting uncertainty. Both logs remain.
+
+The complete 27B frame fixture is updated to use this same reader handoff.
+Its recompilation currently encounters a concurrent Flash prompt interface
+change: prompt_step.rs:48 still calls the new engine::prompt::stages with
+three arguments and destructures a pair, whereas it now takes caller-owned
+stage storage. That Flash source is owned by the other lane and remains
+untouched. The new reader handoff has core CPU coverage; its full model-frame
+rerun is pending that compile fix. Physical cache admission and serving Store
+migration/readback remain outstanding.

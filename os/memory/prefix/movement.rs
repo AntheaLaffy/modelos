@@ -4,13 +4,13 @@
 //! it remaps the actual RAM destination before a model can restore its state.
 use core::pin::Pin;
 use crate::{disk::{BlockQueue,ObjectMove,MoveStatus},memory::{self,ObjectMemory,Lease,Range,Tier,
-    prefix::{Entry,MoveItem,MoveOp,Backing,snapshot::Snapshot}},Error,Result};
+    prefix::{Entry,MoveItem,MoveOp,Backing,Lease as Reader,snapshot::Snapshot}},Error,Result};
 
 /// Stationary metadata for one frame move. It holds no second cache, allocator
 /// or transport and adds no polling loop. The existing owner calls one tick.
 #[must_use="Retain active radix metadata and ObjectMove through drainage/reset"]
 pub struct Migration<Q> {
-    io:ObjectMove<Q>,item:[MoveItem;1],metadata:MoveOp,status:Option<MoveStatus>,
+    io:ObjectMove<Q>,item:[MoveItem;1],metadata:MoveOp,status:Option<MoveStatus>,reader:Option<Reader>,
 }
 fn admission(error:memory::Error)->Error {
     match error {
@@ -26,7 +26,7 @@ impl<Q:BlockQueue> Migration<Q> {
     pub fn new(queue:Q,max_bytes:u32)->Result<Self> {
         Ok(Self{io:ObjectMove::new(queue,max_bytes)?,
             item:[MoveItem{entry:core::ptr::null_mut(),target:Backing::default()}],
-            metadata:MoveOp::new(),status:None})
+            metadata:MoveOp::new(),status:None,reader:None})
     }
     pub fn status(&self)->Option<MoveStatus>{self.status}
     pub fn is_drained(&self)->bool{
@@ -46,6 +46,7 @@ impl<Q:BlockQueue> Migration<Q> {
         source:&mut Option<Lease>,tier:Tier,within:Option<Range>,
         alignment:u64,target_handle:u64,step_id:u64)->Result<()> {
         let j=self.get_unchecked_mut();
+        if j.reader.is_some(){return Err(Error::State)}
         if entry.is_null(){return Err(Error::Invalid)}
         if j.status.is_some(){
             if !j.is_drained(){return Err(Error::State)}
@@ -81,6 +82,41 @@ impl<Q:BlockQueue> Migration<Q> {
             }
         }
     }
+    /// Exchange the lookup's exact sole reader for disk readback ownership.
+    /// Normal refusal restores that same caller lease. Success/uncertainty
+    /// retains it here; take_reader returns it after the terminal data fence.
+    /// Other readers exclude movement, and no new key lookup is performed.
+    /// # Safety
+    /// As begin. The caller owns this exact, un-copied radix reader, with no
+    /// CPU/GPU payload aliases to the disk frame. Exclude invalidation while
+    /// MOVING; it can hide new lookup once the original reader returns.
+    pub unsafe fn begin_for_read<const O:usize,const R:usize>(mut self:Pin<&mut Self>,
+        memory:&mut ObjectMemory<O,R>,snapshot:&Snapshot,reader:&mut Option<Reader>,
+        within:Option<Range>,alignment:u64,target_handle:u64,step_id:u64)->Result<()> {
+        let lease=reader.as_ref().ok_or(Error::State)?;let entry=lease.entry;
+        if entry.is_null()||(*entry).cache.is_null()||(*entry).epoch!=lease.epoch{return Err(Error::Stale)}
+        if (*entry).phase!=super::READY||(*entry).readers!=1{return Err(Error::State)}
+        if (*entry).backing.tier!=Tier::Disk as u32{return Err(Error::Invalid)}
+        let previous=self.as_ref().get_ref();
+        if previous.reader.is_some()||previous.status.is_some()&&!previous.is_drained(){return Err(Error::State)}
+        let held=reader.take();(*entry).readers=0;
+        let mut no_cpu_pin=None;
+        let result=self.as_mut().begin(memory,snapshot,entry,&mut no_cpu_pin,Tier::Ram,within,alignment,target_handle,step_id);
+        let j=self.get_unchecked_mut();
+        if result.is_ok()||j.metadata.active!=0 {
+            j.reader=held;
+        }else{
+            // An unposted admission rollback keeps the original entry epoch.
+            (*entry).readers=1;*reader=held;
+        }
+        result
+    }
+    /// Return the retained original lookup borrow; this is no model restore,
+    /// GPU mapping or Request Version publication. Uncertain I/O keeps it here.
+    pub fn take_reader(self:Pin<&mut Self>)->Result<Option<Reader>> {
+        if !self.is_drained(){return Err(Error::State)}
+        Ok(unsafe{self.get_unchecked_mut()}.reader.take())
+    }
     pub fn cancel(self:Pin<&mut Self>)->Result<()> {
         unsafe{Pin::new_unchecked(&mut self.get_unchecked_mut().io)}.cancel()
     }
@@ -100,6 +136,13 @@ impl<Q:BlockQueue> Migration<Q> {
                 // Physical ownership is known, but no mismatched radix ledger
                 // is allowed to reappear as a ready cache hit.
                 j.status=Some(MoveStatus::Quarantined);return Err(admission(error))
+            }
+            if let Some(reader)=j.reader.as_mut(){
+                let entry=reader.entry;
+                if (*entry).phase!=super::READY||(*entry).readers!=0 {
+                    j.status=Some(MoveStatus::Quarantined);return Err(Error::State)
+                }
+                (*entry).readers=1;reader.epoch=(*entry).epoch;
             }
         }
         j.status=Some(status);Ok(status)

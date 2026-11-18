@@ -325,6 +325,38 @@ fn unknown_cache_flush_keeps_the_radix_hidden_and_both_original_extents_owned() 
     assert_eq!(c.cache.used[Tier::Disk as usize],original.bytes);core::mem::forget(op);
 }}
 
+#[test]
+fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence(){unsafe{
+    let mut c=Cached::new();let mut op=c.operation();let mut source=Some(c.memory.pin(c.snapshot.object()).unwrap());
+    op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,None,4096,11,91).unwrap();assert_eq!(c.drain(&mut op),MoveStatus::Committed);
+    let(found,lease)=c.acquire();assert_eq!(found,1);let old=lease.epoch;let mut reader=Some(lease);let version=c.snapshot.version();
+    op.as_mut().begin_for_read(&mut c.memory,&c.snapshot,&mut reader,None,4096,12,92).unwrap();assert!(reader.is_none());assert_eq!(c.acquire().0,0);
+    assert_eq!(op.as_mut().take_reader().err(),Some(Error::State));assert_eq!(c.drain(&mut op),MoveStatus::Committed);
+    let mut returned=op.as_mut().take_reader().unwrap().unwrap();assert_eq!(returned.entry,&mut*c.entry as *mut _);assert_eq!(returned.epoch,c.entry.epoch);assert_ne!(returned.epoch,old);assert_eq!(c.entry.readers,1);assert_eq!(c.snapshot.version(),version);
+    // Flush hides future lookup but the original readback reader survives.
+    radix::invalidate_entry(&mut*c.entry).unwrap();assert_eq!(c.acquire().0,0);assert_eq!(radix::mos_prefix_release(&mut returned),0);assert_eq!(radix::mos_prefix_remove(&mut*c.entry),0);
+}}
+#[test]
+fn readback_refusal_and_cancellation_preserve_the_original_reader_epoch(){unsafe{
+    let mut c=Cached::new();let mut op=c.operation();let mut source=Some(c.memory.pin(c.snapshot.object()).unwrap());
+    op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,None,4096,11,101).unwrap();assert_eq!(c.drain(&mut op),MoveStatus::Committed);
+    let(_,lease)=c.acquire();let old=lease.epoch;let mut reader=Some(lease);let(_,mut other)=c.acquire();
+    assert_eq!(op.as_mut().begin_for_read(&mut c.memory,&c.snapshot,&mut reader,None,4096,12,102),Err(Error::State));assert_eq!(c.entry.readers,2);assert_eq!(reader.as_ref().unwrap().epoch,old);assert_eq!(radix::mos_prefix_release(&mut other),0);
+    let used=c.cache.used;
+    assert_eq!(op.as_mut().begin_for_read(&mut c.memory,&c.snapshot,&mut reader,Some(Range{address:4096,bytes:512}),4096,12,102),Err(Error::Capacity));assert_eq!(c.cache.used,used);assert_eq!(c.entry.readers,1);assert_eq!(reader.as_ref().unwrap().epoch,old);
+    op.as_mut().begin_for_read(&mut c.memory,&c.snapshot,&mut reader,None,4096,12,103).unwrap();op.as_mut().cancel().unwrap();assert_eq!(c.drain(&mut op),MoveStatus::Cancelled);
+    let mut returned=op.as_mut().take_reader().unwrap().unwrap();assert_eq!(returned.epoch,old);assert_eq!(c.entry.readers,1);assert_eq!(c.entry.backing.tier,Tier::Disk as u32);assert_eq!(radix::mos_prefix_release(&mut returned),0);
+}}
+#[test]
+fn uncertain_readback_keeps_the_lookup_reader_and_both_backings(){unsafe{
+    let mut c=Cached::new();let mut op=c.operation();let mut source=Some(c.memory.pin(c.snapshot.object()).unwrap());
+    op.as_mut().begin(&mut c.memory,&c.snapshot,&mut*c.entry,&mut source,Tier::Disk,None,4096,11,111).unwrap();assert_eq!(c.drain(&mut op),MoveStatus::Committed);
+    let(_,lease)=c.acquire();let mut reader=Some(lease);
+    op.as_mut().begin_for_read(&mut c.memory,&c.snapshot,&mut reader,None,4096,12,112).unwrap();op.as_mut().poll(&mut c.memory).unwrap();op.as_mut().poll(&mut c.memory).unwrap();assert!(c.queue.0.borrow().pending);c.queue.0.borrow_mut().unknown=true;
+    assert_eq!(op.as_mut().poll(&mut c.memory).unwrap(),MoveStatus::Quarantined);assert!(reader.is_none());assert_eq!(op.as_mut().take_reader().err(),Some(Error::State));assert!(!op.is_drained());assert_eq!(c.acquire().0,0);assert_eq!(c.memory.pin(c.snapshot.object()).err(),Some(memory::Error::Busy));
+    core::mem::forget(op); // No actual device reset or known final fence.
+}}
+
 
 #[test]
 fn a_transfer_reports_the_time_the_device_held_it() {unsafe {

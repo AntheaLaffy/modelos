@@ -64,12 +64,14 @@ pub fn roundtrip(owner:&mut Owner,snapshot:Snapshot,mapping:modelos_core::gpu::p
     let expected=q.0.borrow_mut().ram.remove(&original.location.address).unwrap();
     let write_mismatches=expected.iter().zip(&q.0.borrow().disk).filter(|(a,b)|a!=b).count();
     let destination=original.location.address+original.bytes+4096;q.0.borrow_mut().ram.insert(destination,vec![0xcc;original.bytes as usize]);
-    movement.as_mut().begin(&mut owner.memory,&snapshot,&mut*entry,&mut pin,Tier::Ram,Some(Range{address:destination,bytes:original.bytes}),4096,3,72).unwrap();
+    assert_eq!(radix::mos_prefix_acquire(&mut*cache,&identity,prompt.as_ptr(),4,&mut lease),1);let mut reader=Some(lease);
+    movement.as_mut().begin_for_read(&mut owner.memory,&snapshot,&mut reader,Some(Range{address:destination,bytes:original.bytes}),4096,3,72).unwrap();assert!(reader.is_none());
     assert_eq!(owner.memory.pin(id).err(),Some(memory::Error::Busy));
     for _ in 0..ticks{status=movement.as_mut().poll(&mut owner.memory).unwrap();if status!=MoveStatus::Pending{break}}assert_eq!(status,MoveStatus::Committed);
     let observed=q.0.borrow_mut().ram.remove(&destination).unwrap();let read_mismatches=expected.iter().zip(&observed).filter(|(a,b)|a!=b).count();
     assert_eq!(owner.memory.get(id).unwrap().location.address,destination);assert_eq!(entry.backing.tier,Tier::Ram as u32);assert_eq!(cache.used[Tier::Disk as usize],0);assert_eq!(snapshot.version(),version);
-    assert_eq!(radix::mos_prefix_acquire(&mut*cache,&identity,prompt.as_ptr(),4,&mut lease),1);assert_eq!(radix::mos_prefix_release(&mut lease),0);assert_eq!(radix::mos_prefix_remove(&mut*entry),0);
+    let mut lease=movement.as_mut().take_reader().unwrap().unwrap();assert_eq!(lease.entry,&mut*entry as *mut _);assert_eq!(lease.epoch,entry.epoch);
+    assert_eq!(radix::mos_prefix_release(&mut lease),0);assert_eq!(radix::mos_prefix_remove(&mut*entry),0);
     let new_mapping=owner.map_object(id,old_va+(1<<32));assert_ne!(new_mapping.virtual_address(),old_va);
     let io=q.0.borrow();println!("hybrid_frame_Move bytes={} writes={} reads={} flushes={} peak_in_flight={} write_byte_differences={write_mismatches} read_byte_differences={read_mismatches}; SAME Snapshot/Migration/CacheQueue/ObjectMemory, changed RAM/GPU placement; payload/DMA/flush EMULATED, no physical disk/GPU/cache-hit claim",original.bytes,io.writes,io.reads,io.flushes,io.peak);
     (snapshot,new_mapping,observed)
