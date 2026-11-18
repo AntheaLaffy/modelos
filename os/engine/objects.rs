@@ -1947,17 +1947,6 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
         )
     }
     fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()> {
-        // The policy's `plan` hook reads the queue and the budget only, and
-        // caps the Step to the rows this Image's own capacity fits; a Step
-        // of the ready count is what it would otherwise post.
-        let request = crate::engine::policy::Request {
-            request: 0,
-            instance: 0,
-            deadline: 0,
-            work: u64::from(prefill),
-        };
-        let plan = crate::engine::policy::plan(&self.queue(), &request, u64::MAX, self.image.bounds.max_batch as u64);
-        let prefill = u32::try_from(prefill).unwrap_or(u32::MAX).min(plan.rows.max(1));
         self.configure_step_budget(StepBudget {
             prefill_tokens: tokens,
             prefill_batch: prefill as usize,
