@@ -96,7 +96,7 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     let done = seq.finish().unwrap();
     assert_eq!(
         (done.kernels, done.roots, done.copies, done.words),
-        (3, 3, 0, 55)
+        (3, 3, 0, 61)
     );
     let first = qmd(&stage, 1024);
     let middle = qmd(&stage, 2560);
@@ -115,19 +115,19 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     assert_eq!(tail[9], 11);
     assert_eq!(middle[9], 11);
     assert_eq!(
-        &push[21..27],
+        &push[23..29],
         &launch::acquire_pushbuffer(0x60000a000, 1).unwrap()
     );
     assert_eq!(
-        &push[35..41],
+        &push[39..45],
         &launch::acquire_pushbuffer(0x60000a000, 2).unwrap()
     );
     assert_eq!(
-        &push[41..47],
+        &push[45..51],
         &launch::acquire_external_pushbuffer(x.range().address(), 9).unwrap()
     );
     assert_eq!(
-        &push[47..55],
+        &push[51..61],
         &modelos_core::gpu::program::root(0x500001000, true).unwrap()
     );
     // New roots retain SYS CWD barriers and data invalidations after waits.
@@ -185,7 +185,7 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
         .unwrap();
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0)
         .unwrap();
-    assert_eq!(seq.finish().unwrap().words, 58);
+    assert_eq!(seq.finish().unwrap().words, 62);
     let packet = modelos_core::gpu::dma::DmaCopy {
         source: 0x600020000,
         destination: 0x600030000,
@@ -195,9 +195,9 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
     }
     .build()
     .unwrap();
-    assert_eq!(&push[27..44], &packet);
+    assert_eq!(&push[29..46], &packet);
     assert_eq!(
-        &push[44..50],
+        &push[46..52],
         &launch::acquire_external_pushbuffer(flag.range().address(), 7).unwrap()
     );
     assert_eq!(qmd(&stage, 1024)[17], 1);
@@ -278,7 +278,7 @@ fn resident_descriptors_publish_before_one_dependent_root() {
         seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0).unwrap();
     }
     let done = seq.finish().unwrap();
-    assert_eq!((done.kernels, done.roots, done.copies, done.words), (2, 1, 1, 44));
+    assert_eq!((done.kernels, done.roots, done.copies, done.words), (2, 1, 1, 46));
     let copy = modelos_core::gpu::dma::DmaCopy {
         source: 0x400000000, destination: 0x500000000,
         bytes: done.bytes as u32, release: 0x60000a000, value: 1,
@@ -291,7 +291,7 @@ fn resident_descriptors_publish_before_one_dependent_root() {
     let tail = qmd(&stage, 2560);
     assert_eq!(first[17], 2);
     assert_eq!(tail[17], 91);
-    assert_eq!(&push[30..44], &launch::pushbuffer_with_windows(done.first_root,
+    assert_eq!(&push[30..46], &launch::pushbuffer_with_windows(done.first_root,
         w.local, w.shared).unwrap());
 }
 
@@ -383,7 +383,7 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
     seq.kernel(&e,&[0;0x388],&[0;8],[1,1,1],[256,1,1],0).unwrap();
     let done=seq.finish().unwrap();
     assert_eq!((done.roots,done.kernels,done.copies),(1,1,0));
-    assert_eq!(done.words,8+modelos_core::gpu::program::Timing::PUSH_WORDS);
+    assert_eq!(done.words,10+modelos_core::gpu::program::Timing::PUSH_WORDS);
     let tail=qmd(&stage,(done.first_root-0x500000000) as usize);
     assert_ne!(tail[17],91,"QMD is an intermediate dependency, not the ticket release");
     assert_eq!(&push[..8],&modelos_core::gpu::dma::semaphore(reports,0,true).unwrap());

@@ -61,8 +61,8 @@ impl StagingLayout {
 
 /// Publish a root for already uploaded immutable descriptors. The first root
 /// keeps global instruction/constant/data refresh; later roots keep data.
-pub fn root(address:u64, first:bool) -> Result<[u32;8]> {
+pub fn root(address:u64, first:bool) -> Result<[u32;10]> {
     let mut words=launch::pushbuffer(address)?;
-    if !first { words[3]&=!((1<<0)|(1<<12)); }
+    if !first { words[5]&=!((1<<0)|(1<<12)); }
     Ok(words)
 }

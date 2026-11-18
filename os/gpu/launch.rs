@@ -236,8 +236,9 @@ pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32,
     Ok(w)
 }
 /// Link two adjacent compute Ops at the producer's hardware completion.
-/// NVIDIA clcec0qmd.h QMDv5 dependent0 INVALIDATE_COPY_SCHEDULE refreshes
-/// the newly uploaded consumer descriptor. Only a chain tail publishes the
+/// NVIDIA clcec0qmd.h QMDv5 dependent0 QMD_SCHEDULE: the root's
+/// INVALIDATE_SKED_CACHES already dropped any stale copy of the consumer,
+/// as the captured graphs schedule theirs. Only a chain tail publishes the
 /// SYS release; copy-engine/CPU consumers must wait for that actual tail.
 /// Both descriptors and all their backing remain leased until that release.
 pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
@@ -252,7 +253,7 @@ pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
     }
     let mut next = *qmd;
     set(&mut next, 415, 384, consumer >> 8)?;
-    set(&mut next, 339, 337, 3)?;
+    set(&mut next, 339, 337, 1)?;
     // All descriptors/banks were uploaded before the root. Permit hardware
     // to fetch the consumer early; its scheduling still waits for completion.
     // clcec0qmd.h DEPENDENT_QMD0_PREFETCH, not a relaxed data dependency.
@@ -289,13 +290,21 @@ pub fn chain_dependent(parent: &mut [u32; 96], address: u64,
 /// A root launch on an already initialized compute subchannel 1. Owner must
 /// publish Program/CB/QMD writes before this pushbuffer, then GPPut, then ring
 /// the inherited channel token. QMD address is a 32-bit count of 256-byte units.
-pub fn pushbuffer(qmd_address: u64) -> Result<[u32; 8]> {
+///
+/// Every root first drops SKED's cached QMD copies (NVCEC0
+/// INVALIDATE_SKED_CACHES, 0x298), as the C system's graph prefix did: the
+/// root's chain was written into descriptor storage an earlier Program may
+/// have run from, so its dependents are then scheduled with QMD_SCHEDULE
+/// and fetched fresh, without an invalidate and copy at every launch.
+pub fn pushbuffer(qmd_address: u64) -> Result<[u32; 10]> {
     if qmd_address & 255 != 0 || qmd_address >= 1 << 40 {
         return Err(Error::Invalid);
     }
     Ok([
         0x20012000,
         0xcec0,
+        0x20012000 | (0x298 / 4),
+        0,
         0x20012000 | (0x21c / 4),
         0x1011,
         0x20012000 | (0x2b4 / 4),
@@ -312,7 +321,7 @@ pub fn pushbuffer(qmd_address: u64) -> Result<[u32; 8]> {
 /// A window starts on a 16 MiB boundary: the CUDA driver placed a captured
 /// local window at 0x7eff41000000 (the Flash Image's graph context), which
 /// the same methods programmed.
-pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Result<[u32; 14]> {
+pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Result<[u32; 16]> {
     let root = pushbuffer(qmd_address)?;
     if local == 0
         || shared == 0
@@ -323,7 +332,7 @@ pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Res
     {
         return Err(Error::Invalid);
     }
-    let mut push = [0; 14];
+    let mut push = [0; 16];
     push[..2].copy_from_slice(&root[..2]);
     push[2..8].copy_from_slice(&[
         0x20022000 | (0x7b0 / 4),

@@ -232,7 +232,7 @@ pub fn apply(q: &mut [u8], stride: usize, count: usize, va: u64, p: &mut [u32], 
         let mut root=launch::pushbuffer(target)?;
         // The wait's own counter never receives a triggering arrival. Carry
         // its outgoing action to its child, including a child's counter join.
-        root[7]=operation;
+        root[9]=operation;
         let end=dma::timestamp_pushbuffer(signal+16)?;
         let end_ready=launch::acquire_external_pushbuffer(signal+16,1)?;
         for packet in [predecessor.as_slice(),flag.as_slice(),end.as_slice(),end_ready.as_slice(),root.as_slice()] {

@@ -1003,7 +1003,7 @@ fn actual() {
             .unwrap();
         let record = route.recording();
         assert_eq!(record.kernels, count);
-        assert_eq!((record.roots, record.copies, record.words), (1, 0, 21));
+        assert_eq!((record.roots, record.copies, record.words), (1, 0, 23));
         let mut resources = vec![&frame, &local_map, &host, &device, &io];
         resources.extend(code.iter());
         assert!(unsafe { route.submission(&[&frame]) }.is_err());
@@ -1136,7 +1136,7 @@ fn actual() {
         let record = compiled.recording();
         assert_eq!(
             (record.kernels, record.roots, record.copies, record.words),
-            (2, 1, 0, 21)
+            (2, 1, 0, 23)
         );
         let mut retained = vec![&weight, &data_map, &scratch, &frame, &local_map];
         retained.extend(code.iter());
@@ -1317,7 +1317,7 @@ fn actual() {
             record.kernels,
             if m < 33 { 6 } else { 5 } - u32::from(normalized)
         );
-        assert_eq!((record.roots, record.copies, record.words), (1, 0, 21));
+        assert_eq!((record.roots, record.copies, record.words), (1, 0, 23));
         let mut retained = operands.clone();
         retained.extend([&frame, &local_map]);
         retained.extend(code.iter());
@@ -1391,7 +1391,7 @@ fn actual() {
             let record = compiled.recording();
             assert_eq!(
                 (record.kernels, record.roots, record.copies, record.words),
-                (1, 1, 0, 21)
+                (1, 1, 0, 23)
             );
             let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
             let mut fifo = [0u64; 4];
@@ -1600,7 +1600,7 @@ fn actual() {
             };
             assert_eq!(
                 (record.kernels, record.roots, record.copies, record.words),
-                (count, 1, 0, 21)
+                (count, 1, 0, 23)
             );
             let raw = model
                 .image()
@@ -1736,7 +1736,7 @@ fn actual() {
                     compiled.recording().roots,
                     compiled.recording().words
                 ),
-                (total, 1, 21)
+                (total, 1, 23)
             );
             drain_program(&compiled, &retained, &signal);
             println!("actual Flash complete GDN half slot{slot} rows{m}: {total} original kernels/one root/Step/post; CPU only");
@@ -2020,7 +2020,7 @@ fn actual() {
                     compiled.recording().roots,
                     compiled.recording().words
                 ),
-                (count, 1, 21)
+                (count, 1, 23)
             );
             let pages = binding
                 .range(
@@ -2121,7 +2121,7 @@ fn actual() {
                     compiled.recording().roots,
                     compiled.recording().words
                 ),
-                (total, 1, 21)
+                (total, 1, 23)
             );
             drain_program(&compiled, &retained, &signal);
             println!("actual Flash complete QSA half slot{slot} position{position} rows{m}: {total} original kernels/one root/Step/post; CPU only");
@@ -2304,7 +2304,7 @@ fn actual() {
                     compiled.recording().roots,
                     compiled.recording().words
                 ),
-                (1, 1, 21)
+                (1, 1, 23)
             );
             let args = active_arguments(&model, &compiled, &frame, &entries);
             assert_eq!(args[0].1.len(), 76);
@@ -2365,7 +2365,7 @@ fn actual() {
                     compiled.recording().roots,
                     compiled.recording().words
                 ),
-                (2 + u32::from(plan.fixup), 1, 21)
+                (2 + u32::from(plan.fixup), 1, 23)
             );
             let args = active_arguments(&model, &compiled, &frame, &entries);
             assert_eq!((args[0].0, args[0].1.len()), (48, 224));
@@ -2423,7 +2423,7 @@ fn actual() {
                     2 + u32::from(plan.fixup),
                     1,
                     copies,
-                    21 + 23 * copies as usize
+                    23 + 23 * copies as usize
                 )
             );
             let args = active_arguments(&model, &compiled, &frame, &entries);
@@ -2766,7 +2766,7 @@ fn actual() {
                 compiled.recording().roots,
                 compiled.recording().words
             ),
-            (7 + m.div_ceil(8), 1, 21)
+            (7 + m.div_ceil(8), 1, 23)
         );
         let args = active_arguments(&model, &compiled, &frame, &entries);
         let gates: Vec<_> = args.iter().filter(|(i, _)| *i == 57).collect();
@@ -2847,7 +2847,7 @@ fn actual() {
                 compiled.recording().copies,
                 compiled.recording().words
             ),
-            (9 + m.div_ceil(8), 2, 1, 64)
+            (9 + m.div_ceil(8), 2, 1, 68)
         );
         assert!(compiled.step(2049, 0).is_err());
         let args = active_arguments(&model, &compiled, &frame, &entries);
@@ -2863,7 +2863,7 @@ fn actual() {
         .unwrap();
         assert_eq!(&compiled.push_words()[..17], &packet);
         assert_eq!(
-            &compiled.push_words()[50..56],
+            &compiled.push_words()[52..58],
             &gpu::launch::acquire_external_pushbuffer(x.range().address(), x.value()).unwrap()
         );
         assert!(unsafe { compiled.submission(&retained[..retained.len() - 1]) }.is_err());
@@ -3014,7 +3014,7 @@ fn actual() {
                     compiled.recording().roots,
                     compiled.recording().words
                 ),
-                (if fused { 1 } else { 2 }, 1, 21)
+                (if fused { 1 } else { 2 }, 1, 23)
             );
             let args = active_arguments(&model, &compiled, &frame, &entries);
             assert_eq!(args[0].0, if fused { 22 } else { 23 });
@@ -3125,7 +3125,7 @@ fn actual() {
                 compiled.recording().roots,
                 compiled.recording().words
             ),
-            (rows + 1, 1, 21)
+            (rows + 1, 1, 23)
         );
         let args = active_arguments(&model, &compiled, &frame, &entries);
         for t in 0..rows as usize {
@@ -3329,7 +3329,7 @@ fn actual() {
                         compiled.recording().roots,
                         compiled.recording().words
                     ),
-                    (rows.div_ceil(128) * if extra_low { 12 } else { 10 }, 1, 21)
+                    (rows.div_ceil(128) * if extra_low { 12 } else { 10 }, 1, 23)
                 );
                 let args = active_arguments(&model, &compiled, &frame, &entries);
                 for (i, a) in &args {

@@ -683,8 +683,8 @@ mod encoding_tests {
         encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).unwrap();
         let later=read_qmd(&stage.0[7168..7552]);
         assert_eq!(later[14]&(63<<24),15<<24);assert_eq!(later[19]>>16&3,3);
-        assert_eq!(later[17],92);assert_eq!(root(list.root,true).unwrap()[3],0x1011);
-        assert_eq!(root(list.root,false).unwrap()[3],0x10);
+        assert_eq!(later[17],92);assert_eq!(root(list.root,true).unwrap()[5],0x1011);
+        assert_eq!(root(list.root,false).unwrap()[5],0x10);
         let before=stage.0;let state=list;
         assert!(encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).is_err());
         assert_eq!(list,state);assert_eq!(stage.0,before);
@@ -765,12 +765,12 @@ mod encoding_tests {
         sequence.copy(0x600020000,0x600030000,4096).unwrap();
         sequence.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
         let done=sequence.finish().unwrap();
-        assert_eq!((done.kernels,done.roots,done.copies,done.words),(2,2,1,58));
+        assert_eq!((done.kernels,done.roots,done.copies,done.words),(2,2,1,62));
         assert_eq!(read_qmd(&stage.0[2048..2432])[17],1);
         assert_eq!(read_qmd(&stage.0[4608..4992])[17],91);
-        assert_eq!(&push[21..27],&launch::acquire_pushbuffer(op.release_address,1).unwrap());
-        assert_eq!(&push[44..50],&launch::acquire_pushbuffer(op.release_address,2).unwrap());
-        assert_eq!(&push[50..58],&root(base+4608,true).unwrap());
+        assert_eq!(&push[23..29],&launch::acquire_pushbuffer(op.release_address,1).unwrap());
+        assert_eq!(&push[46..52],&launch::acquire_pushbuffer(op.release_address,2).unwrap());
+        assert_eq!(&push[52..62],&root(base+4608,true).unwrap());
         // A caller may choose 1 as the final ticket value. Intermediate
         // producers must skip it (and its initialized complement).
         let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,1,true).unwrap();
@@ -780,7 +780,7 @@ mod encoding_tests {
         seq.finish().unwrap();
         assert_eq!(read_qmd(&stage.0[2048..2432])[17],2);
         assert_eq!(read_qmd(&stage.0[4608..4992])[17],1);
-        assert_eq!(&push[21..27],&launch::acquire_pushbuffer(op.release_address,2).unwrap());
+        assert_eq!(&push[23..29],&launch::acquire_pushbuffer(op.release_address,2).unwrap());
         // An ignored invalid transfer must not publish an incomplete plan.
         let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,false).unwrap();
         seq.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();

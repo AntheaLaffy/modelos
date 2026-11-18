@@ -478,7 +478,7 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     );
     assert_eq!(
         compiled.push_words().len(),
-        21 + ((compiled.root_count() - 1) as usize) * 14 + (copies as usize + 1) * 23
+        23 + ((compiled.root_count() - 1) as usize) * 16 + (copies as usize + 1) * 23
             + if timing.is_some() {modelos_core::gpu::program::Timing::PUSH_WORDS} else {0}
     );
     if !sample {
