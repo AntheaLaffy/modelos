@@ -1320,38 +1320,41 @@ impl<'a> FlashSlot<'a> {
         let steps = (0..template.waits())
             .filter(|&w| template.wait(w).is_ok_and(|w| w.flag == live.roles.flag.va))
             .count();
-        if 1 + steps > nodes.len() || 1 + steps > PREDECESSORS.len() {
+        if 2 > nodes.len() || steps > 0xffff {
             return Err(Error::Capacity);
         }
         let seq = unsafe { &*self.port(live.roles.seq.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
         let flag = unsafe { &*self.port(live.roles.flag.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
         self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
         let round = u64::from(self.walk_round) << 16;
-        for k in 0..steps {
-            let value = k as u32 + 1;
-            let producer = unsafe { modelos_core::resources::Producer::after_prepare(seq, value) }?;
-            let release = unsafe { modelos_core::resources::Release::after_prepare(flag, value) }?;
-            nodes[1 + k] = Node {
+        // The round's walk is one Op: it waits for each step's doorbell and
+        // raises `flag` itself (`walk::ROUND`); its own producer is the first
+        // doorbell and its release the last step's `flag`.
+        if steps != 0 {
+            let producer = unsafe { modelos_core::resources::Producer::after_prepare(seq, 1) }?;
+            let release = unsafe { modelos_core::resources::Release::after_prepare(flag, steps as u32) }?;
+            nodes[1] = Node {
                 device: 1,
                 op: Op::Cpu {
-                    kernel: super::walk::WALK,
-                    args: round | k as u64,
+                    kernel: super::walk::ROUND,
+                    args: round | steps as u64,
                     rows: modelos_core::resources::Rows { first: 0, count: rows },
                     producer,
                     release,
                 },
-                after: if k == 0 { &[] } else { &PREDECESSORS[1 + k] },
+                after: &[],
             };
         }
+        let walks = usize::from(steps != 0);
         // One Op a helper, for the whole round: it computes the missed
         // Experts the walk puts on the board, from the first step to the
         // last, on its own AP.
         let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
-        if steps == 0 || helpers == 0 || 1 + steps + helpers > nodes.len() {
-            return Ok(1 + steps);
+        if steps == 0 || helpers == 0 || 1 + walks + helpers > nodes.len() {
+            return Ok(1 + walks);
         }
         for j in 0..helpers {
-            nodes[1 + steps + j] = Node {
+            nodes[1 + walks + j] = Node {
                 device: 1,
                 op: Op::Cpu {
                     kernel: super::walk::ASSIST,
@@ -1363,7 +1366,7 @@ impl<'a> FlashSlot<'a> {
                 after: &[],
             };
         }
-        Ok(1 + steps + helpers)
+        Ok(1 + walks + helpers)
     }
     pub fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
         Self {
@@ -1854,10 +1857,24 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     (b" accepted=", round.emitted_count as u64), (b" moved=", moved)]);
                 if let Some(filler) = self.filler {
                     let f = filler.state();
-                    note(b"ROLE_FLASH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
+                    {
+                    // DIAGNOSTIC: per-step hashes, eight steps a line.
+                    let (x, y) = filler.hashes(48);
+                    for line in 0..6usize {
+                        let mut v = [(b"" as &[u8], 0u64); 9];
+                        v[0] = (b"", line as u64);
+                        for j in 0..8 {
+                            let k = line * 8 + j;
+                            v[1 + j] = (b" ", u64::from(x[k] & 0xffff) << 16 | u64::from(y[k] & 0xffff));
+                        }
+                        note(b"ROLE_FLASH_HASH line=", &v);
+                    }
+                }
+                note(b"ROLE_FLASH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
                         (b" reads=", f.reads), (b" refused=", u64::from(f.refused)),
                         (b" plan_us=", f.spent_plan / 1000), (b" fill_us=", f.spent_fill / 1000),
-                        (b" compute_us=", f.spent_compute / 1000)]);
+                        (b" compute_us=", f.spent_compute / 1000), (b" gpu_us=", f.spent_gpu / 1000),
+                        (b" first_us=", f.spent_first / 1000), (b" overwritten=", filler.overwritten())]);
                 }
                 // The drafts the head wrote for the window after this one.
                 let mut drafts = [0u32; MAX_WINDOW];

@@ -52,6 +52,12 @@ pub const HELD: u64 = 0x464c_4844;
 /// helper's index (bits 48 up), the round (bits 16 to 47) and the round's
 /// steps (bits 0 to 15).
 pub const ASSIST: u64 = 0x464c_4153;
+/// A round's whole walk as one Op on the walk's AP: for each step it waits
+/// for the step's doorbell (`seq` reaches k + 1), runs the step and raises
+/// `flag` to k + 1 itself, so no step waits for the owner's pass to post it
+/// (design B: no per-layer host wait in the pass). `args` is the round (bits
+/// 16 up) and the round's steps (bits 0 to 15).
+pub const ROUND: u64 = 0x464c_524e;
 /// Helper cores beside the walk's own: every other online AP, up to this.
 pub const MAX_HELPERS: usize = 15;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
@@ -102,6 +108,22 @@ pub struct Fills {
     spent_plan: AtomicU64,
     spent_fill: AtomicU64,
     spent_compute: AtomicU64,
+    /// Nanoseconds the walk waited for the GPU this round: from raising one
+    /// step's `flag` to the next step's doorbell (the GPU's combine and the
+    /// next layer up to its routing), and before the first doorbell.
+    spent_gpu: AtomicU64,
+    spent_first: AtomicU64,
+    /// DIAGNOSTIC: each step's hash of its MoE input rows (`x`) and of the
+    /// CPU share's output rows (`ymiss`), printed when the round fences.
+    pub(super) xhash: [AtomicU32; 64],
+    pub(super) yhash: [AtomicU32; 64],
+    /// DIAGNOSTIC: each written ymiss row's hash, and how many rows were
+    /// found changed after the CPU share wrote them (low half at once, high
+    /// half 100 us later), this round.
+    rowhash: [AtomicU32; MAX_MISSES],
+    pub(super) overwritten: AtomicU32,
+    /// DIAGNOSTIC: the last step's GPU (hit) rows.
+    hit_rows: [AtomicU64; 2],
     /// Each pool chunk's CPU address (0: none), `POOL_CHUNK` slots of
     /// `stride` bytes.
     chunks: [AtomicU64; POOL_CHUNKS],
@@ -149,6 +171,8 @@ pub struct FillState {
     pub spent_plan: u64,
     pub spent_fill: u64,
     pub spent_compute: u64,
+    pub spent_gpu: u64,
+    pub spent_first: u64,
 }
 
 /// The owner half: reads the requested blobs from the weight source disk into
@@ -197,7 +221,29 @@ pub struct Filler {
     pub(super) tables: UnsafeCell<Option<RamBuffer>>,
 }
 
+/// FNV-1a over `count` floats' bits (DIAGNOSTIC).
+fn hash_floats(at: *const f32, count: usize) -> u32 {
+    let mut h = 0x811c_9dc5u32;
+    for i in 0..count {
+        h = (h ^ unsafe { at.add(i).read_volatile() }.to_bits()).wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
 impl Filler {
+    /// DIAGNOSTIC: rows found changed after the CPU share wrote them.
+    pub fn overwritten(&self) -> u64 {
+        u64::from(self.fills.overwritten.load(Ordering::Relaxed))
+    }
+    /// DIAGNOSTIC: the round's per-step hashes of `x` and `ymiss`.
+    pub fn hashes(&self, steps: usize) -> ([u32; 64], [u32; 64]) {
+        let (mut x, mut y) = ([0u32; 64], [0u32; 64]);
+        for k in 0..steps.min(64) {
+            x[k] = self.fills.xhash[k].load(Ordering::Relaxed);
+            y[k] = self.fills.yhash[k].load(Ordering::Relaxed);
+        }
+        (x, y)
+    }
     pub const fn new() -> Self {
         Self {
             fills: Fills {
@@ -218,6 +264,13 @@ impl Filler {
                 spent_plan: AtomicU64::new(0),
                 spent_fill: AtomicU64::new(0),
                 spent_compute: AtomicU64::new(0),
+                spent_gpu: AtomicU64::new(0),
+                spent_first: AtomicU64::new(0),
+                xhash: [const { AtomicU32::new(0) }; 64],
+                yhash: [const { AtomicU32::new(0) }; 64],
+                rowhash: [const { AtomicU32::new(0) }; MAX_MISSES],
+                overwritten: AtomicU32::new(0),
+                hit_rows: [const { AtomicU64::new(0) }; 2],
                 chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 filled: AtomicU32::new(0),
                 failed: AtomicU32::new(0),
@@ -515,6 +568,8 @@ impl Filler {
             spent_plan: f.spent_plan.load(Ordering::Relaxed),
             spent_fill: f.spent_fill.load(Ordering::Relaxed),
             spent_compute: f.spent_compute.load(Ordering::Relaxed),
+            spent_gpu: f.spent_gpu.load(Ordering::Relaxed),
+            spent_first: f.spent_first.load(Ordering::Relaxed),
         }
     }
     /// One bounded action per owner pass: finish the read in flight, or post
@@ -659,6 +714,8 @@ pub struct Walk {
     tok: *mut i32,
     ptr: *mut u64,
     start2: *mut i32,
+    seq: *const AtomicU32,
+    flag: *const AtomicU32,
     flag_a: *const AtomicU32,
     flag_b: *const AtomicU32,
     x: *const f32,
@@ -752,6 +809,8 @@ impl Walk {
             tok: array(3)?.cast(),
             ptr: array(4)?.cast(),
             start2: array(6)?.cast(),
+            seq: view(roles.seq.va, 4)?.cast(),
+            flag: view(roles.flag.va, 4)?.cast(),
             flag_a: view(roles.flag_a.va, 4)?.cast(),
             flag_b: view(roles.flag_b.va, 4)?.cast(),
             x: view(roles.x.va, roles.x.bytes)?.cast(),
@@ -912,6 +971,7 @@ impl Walk {
                     self.ymiss.add(i * self.width),
                     self.width,
                 );
+                (&*self.fills).rowhash[i].store(hash_floats(jobs[0].output().as_ptr().add(token * self.width), self.width), Ordering::Release);
             }
         }
         Ok(())
@@ -946,11 +1006,42 @@ impl Walk {
         unsafe { &*self.fills }.progress.store(step << 16 | phase << 8 | (slot as u32 & 0xff), Ordering::Relaxed);
     }
     fn walk(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        if kernel == ROUND {
+            return self.walk_round(args, rows);
+        }
         let result = self.walk_step(kernel, args, rows);
         if result.is_ok() && kernel == WALK {
             unsafe { &*self.fills }.walked.fetch_max(args + 1, Ordering::Release);
         }
         result
+    }
+    /// Every step of a round (`ROUND`): wait for its doorbell, run it, raise
+    /// `flag`. A walk that fails leaves `flag` where it was; the helpers stop
+    /// on `abort`.
+    fn walk_round(&mut self, args: u64, rows: Rows) -> Result<()> {
+        let steps = (args & 0xffff) as u32;
+        let round = args & !0xffff;
+        let (seq, flag) = unsafe { (&*self.seq, &*self.flag) };
+        let fills = unsafe { &*self.fills };
+        let mut raised = super::runtime::now_ns();
+        for k in 0..steps {
+            while seq.load(Ordering::Acquire) < k + 1 {
+                core::hint::spin_loop();
+            }
+            let waited = super::runtime::now_ns().saturating_sub(raised);
+            if k == 0 {
+                fills.spent_gpu.store(0, Ordering::Relaxed);
+                fills.spent_first.store(waited, Ordering::Relaxed);
+            } else {
+                fills.spent_gpu.fetch_add(waited, Ordering::Relaxed);
+            }
+            self.walk_step(WALK, round | u64::from(k), rows)?;
+            unsafe { &*self.fills }.walked.fetch_max(round | u64::from(k + 1), Ordering::Release);
+            fence(Ordering::SeqCst);
+            flag.store(k + 1, Ordering::Release);
+            raised = super::runtime::now_ns();
+        }
+        Ok(())
     }
     fn walk_step(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
         if kernel == HELD {
@@ -989,6 +1080,14 @@ impl Walk {
         {
             fills.bad_x.store(step + 1, Ordering::Relaxed);
         }
+        if (step as usize) < 64 {
+            fills.xhash[step as usize].store(hash_floats(self.x, tokens * self.width), Ordering::Relaxed);
+            fills.yhash[step as usize].store(0, Ordering::Relaxed);
+        }
+        if step == 0 {
+            fills.overwritten.store(0, Ordering::Relaxed);
+        }
+        let mut miss_rows = 0u128;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let (mut groups, mut entries) = (0usize, 0usize);
         let mut misses = [0u32; MAX_MISSES];
@@ -1006,6 +1105,11 @@ impl Walk {
             if slot < 0 || !self.cache {
                 misses[missed] = expert as u32;
                 missed += 1;
+                for i in first..n {
+                    if id(i) == expert {
+                        miss_rows |= 1u128 << i;
+                    }
+                }
                 continue;
             }
             unsafe {
@@ -1055,12 +1159,44 @@ impl Walk {
                 }
             }
             fills.spent_compute.fetch_add(super::runtime::now_ns().saturating_sub(filled), Ordering::Relaxed);
+            if (step as usize) < 64 {
+                fills.yhash[step as usize].store(hash_floats(self.ymiss, n * self.width), Ordering::Relaxed);
+                // DIAGNOSTIC r132-r134: every row the CPU share wrote, read back
+                // now and again a little later, against what was written.
+                for pass in 0..2u32 {
+                    if pass == 1 {
+                        let until = super::runtime::now_ns() + 100_000;
+                        while super::runtime::now_ns() < until {
+                            core::hint::spin_loop();
+                        }
+                    }
+                    for i in 0..n {
+                        if miss_rows & (1u128 << i) == 0 {
+                            continue;
+                        }
+                        let want = fills.rowhash[i].load(Ordering::Acquire);
+                        if hash_floats(unsafe { self.ymiss.add(i * self.width) }, self.width) != want {
+                            // bits 0-7: rows changed; 8-15: of them all zero;
+                            // 16-23: of them a GPU row the step before; 24-31:
+                            // found only at the second look.
+                            let row = unsafe { self.ymiss.add(i * self.width) };
+                            let zero = (0..self.width).all(|j| unsafe { row.add(j).read_volatile() }.to_bits() == 0);
+                            let before = fills.hit_rows[i / 64].load(Ordering::Relaxed) & (1u64 << (i % 64)) != 0;
+                            fills.overwritten.fetch_add(1 + (u32::from(zero) << 8) + (u32::from(before) << 16)
+                                + (pass << 24), Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
             if fills.bad_y.load(Ordering::Relaxed) == 0
                 && (0..n * self.width).any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())
             {
                 fills.bad_y.store(step + 1, Ordering::Relaxed);
             }
         }
+        let hits = ((1u128 << n) - 1) & !miss_rows;
+        fills.hit_rows[0].store(hits as u64, Ordering::Relaxed);
+        fills.hit_rows[1].store((hits >> 64) as u64, Ordering::Relaxed);
         // Layer 0's release lets layer 1 copy the `ple` port: its rows first.
         if step == 0 {
             self.mark(step, 6, 0);
