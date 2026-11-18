@@ -160,7 +160,17 @@ impl<'a> Graphs<'a> {
         Ok(Template { data: self.data, wire: self.template(index)? })
     }
 }
+/// The template kinds, in the wire order `kernels/capture/image/
+/// program_templates.py` writes them: `KINDS.index(kind)`. A template
+/// carries the number, so a reader names it rather than comparing to 0.
+pub const WINDOW: u32 = 0;
+pub const WINDOW_SLOTS: u32 = 1;
+pub const DRAFT_PROMPT: u32 = 2;
+pub const DRAFT: u32 = 3;
+pub const PREFILL: u32 = 4;
+
 impl<'a> Template<'a> {
+    /// The kind's wire number; compare with the constants above.
     pub fn kind(&self) -> u32 { self.wire.kind }
     pub fn rows(&self) -> u32 { self.wire.rows }
     pub fn qmds(&self) -> u32 { self.wire.qmd_count }

@@ -463,7 +463,7 @@ impl<'a> FlashSlot<'a> {
         let mut rows = 0;
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
-            if template.kind() == 0 {
+            if template.kind() == modelos_core::image::TEMPLATE_WINDOW {
                 rows = rows.max(template.rows());
             }
         }
@@ -1052,7 +1052,7 @@ impl<'a> FlashSlot<'a> {
         let mut best: Option<(u32, u32)> = None;
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
-            if template.kind() == 0
+            if template.kind() == modelos_core::image::TEMPLATE_WINDOW
                 && template.rows() >= rows
                 && best.is_none_or(|(_, fewest)| template.rows() < fewest)
             {

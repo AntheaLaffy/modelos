@@ -677,6 +677,9 @@ pub use directory::{Alias, Description, Directory, Part, ProgramBank};
 pub use graphs::{
     Context as ProgramContext, Counter as GraphCounter, Fence as GraphFence, Graphs,
     Push as GraphPush, Qmd as GraphQmd, Template as GraphTemplate, Wait as GraphWait,
+    DRAFT as TEMPLATE_DRAFT, DRAFT_PROMPT as TEMPLATE_DRAFT_PROMPT,
+    PREFILL as TEMPLATE_PREFILL, WINDOW as TEMPLATE_WINDOW,
+    WINDOW_SLOTS as TEMPLATE_WINDOW_SLOTS,
 };
 pub use tensors::{Bank as TensorBank, InitSpan, Initialization, Span as TensorSpan, Tensors};
 
