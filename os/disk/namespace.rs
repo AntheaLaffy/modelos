@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! An exclusively admitted writable cache namespace on the existing queue.
 use super::BlockQueue;
-use crate::{step::Posted,memory::Location,Error,Result};
+use crate::{step::Posted,memory::{self,Location,ObjectMemory,Range,Tier},Error,Result};
 
 pub struct CacheQueue<Q> { queue: Q, base: u64, bytes: u64 }
 impl<Q: BlockQueue> CacheQueue<Q> {
@@ -13,6 +13,23 @@ impl<Q: BlockQueue> CacheQueue<Q> {
         queue.validate_write(0, bytes)?;
         Ok(Self { queue, base, bytes })
     }
+    /// Introduce an exclusively owned cache medium into the SAME physical
+    /// object table. Validate write authority before reserving its namespace;
+    /// no command or Move is posted here. A refusal returns the original queue.
+    /// `namespace` describes this device's logical Disk-tier byte addresses.
+    pub fn admit<const O:usize,const R:usize>(queue:Q,namespace:Range,memory:&mut ObjectMemory<O,R>)
+        ->core::result::Result<Self,(Error,Q)> {
+        if namespace.bytes==0||namespace.address.checked_add(namespace.bytes).is_none(){return Err((Error::Invalid,queue));}
+        if let Err(error)=queue.validate_write(0,namespace.bytes){return Err((error,queue));}
+        if let Err(error)=memory.add_range(Tier::Disk,namespace){
+            let error=match error{memory::Error::Capacity|memory::Error::NoSpace=>Error::Capacity,_=>Error::Invalid};
+            return Err((error,queue));
+        }
+        Ok(Self{queue,base:namespace.address,bytes:namespace.bytes})
+    }
+    /// Destination bounds for the original ObjectMemory Move reservation.
+    /// This value is geometry, not another allocator or device capability.
+    pub fn namespace(&self)->Range{Range{address:self.base,bytes:self.bytes}}
     fn offset(&self, address: u64, bytes: u64) -> Result<u64> {
         let offset = address.checked_sub(self.base).ok_or(Error::Invalid)?;
         if bytes == 0 || offset >= self.bytes || bytes > self.bytes - offset {

@@ -41,6 +41,24 @@ fn memory()->ObjectMemory<16,16> {let mut m=ObjectMemory::new(33);
 fn job(q:Queue)->Pin<Box<ObjectMove<CacheQueue<Queue>>>> {
     Box::pin(ObjectMove::new(CacheQueue::new(q,BASE,4096).unwrap(),1024).unwrap())
 }
+
+#[test]
+fn writable_cache_admission_uses_the_original_object_namespace_and_queue(){unsafe{
+    let mut m=ObjectMemory::<16,16>::new(33);m.add_range(Tier::Ram,Range{address:4096,bytes:4096}).unwrap();
+    let q=Queue::new();let range=Range{address:BASE,bytes:4096};
+    let queue=CacheQueue::admit(q.clone(),range,&mut m).ok().unwrap();assert_eq!(queue.namespace(),range);assert_eq!(m.stats(Tier::Disk).total_bytes,4096);
+    let(error,returned)=CacheQueue::admit(q.clone(),range,&mut m).err().unwrap();assert_eq!(error,Error::Invalid);assert!(Rc::ptr_eq(&returned.0,&q.0));
+    assert_eq!(m.stats(Tier::Disk).total_bytes,4096);assert_eq!(q.0.borrow().writes,0);assert!(!q.0.borrow().pending);
+    let id=m.allocate(Kind::Tensor,Tier::Ram,4096,4096).unwrap();let mut op=Box::pin(ObjectMove::new(queue,1024).unwrap());
+    op.as_mut().begin_within(&mut m,id,Tier::Disk,4096,Some(range),73).unwrap();assert_eq!(drain(&mut op,&mut m,&q),MoveStatus::Committed);
+    assert_eq!(m.get(id).unwrap().location,memory::Location{tier:Tier::Disk,address:BASE});assert_eq!(q.0.borrow().flushes,1);m.free(id).unwrap();
+}}
+#[test]
+fn cache_write_authority_refusal_returns_the_queue_without_reserving_memory(){
+    let mut m=ObjectMemory::<16,16>::new(33);let q=Queue::new();q.0.borrow_mut().writable=false;
+    let(error,returned)=CacheQueue::admit(q.clone(),Range{address:BASE,bytes:4096},&mut m).err().unwrap();
+    assert_eq!(error,Error::Invalid);assert!(Rc::ptr_eq(&returned.0,&q.0));assert_eq!(m.stats(Tier::Disk).total_bytes,0);assert_eq!(q.0.borrow().writes,0);
+}
 fn drain(j:&mut Pin<Box<ObjectMove<CacheQueue<Queue>>>>,m:&mut ObjectMemory<16,16>,q:&Queue)->MoveStatus {
     for _ in 0..32 {q.0.borrow_mut().ready=true;let status=unsafe{j.as_mut().poll(m).unwrap()};
         if status!=MoveStatus::Pending{return status;}}

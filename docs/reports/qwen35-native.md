@@ -1535,3 +1535,33 @@ synthetic state bytes and an emulated eight-slot BlockQueue, so this establishes
 no physical NVMe/GPU bandwidth, serving cache hit or native model output. Its
 actual full-frame execution is next. The serving Store still uses RAM only;
 physical cache-device admission and owner wiring remain outstanding.
+
+
+The full-frame CPU disk round trip now passes with both existing hybrid
+snapshot cases (three cases, 4.95 s). The frame is 154,071,040 bytes, of which
+154,042,368 bytes are model state. The emulated queue executes 37 writes,
+one deliberately delayed flush and 37 reads, reaching eight commands in flight.
+Whole-frame write and read differences are both zero; the restored 128-region
+state payload also has zero byte differences. RAM placement and the frame's GPU
+mapping change, while the same Snapshot and semantic Version survive. These
+are synthetic bytes and CPU-emulated disk/DMA/flush, with no physical bandwidth,
+serving-cache-hit or model-output result.
+
+The first two fixture attempts undercounted radix RAM metadata and received
+SPACE (-28). Exact capacity includes Cache, Node arena, Entry and token key,
+as well as the backing. A subsequent attempt exposed the fixture's exact-key
+lookup: prefix reuse needs one unconsumed input, so lookup now supplies a
+four-token prompt for its three-token cached prefix. Both issues were in the
+fixture. A concurrent M6 edit also briefly stopped models compilation at
+qwen3/execution/mod.rs:383 and flash/runtime.rs:1524, which still used the
+removed Image::format method; the owning lane updated those callers. No
+protected source was changed by this work. Every failed log remains.
+
+CacheQueue now offers admission into that same ObjectMemory namespace.
+It validates the original queue's write authority before adding the Disk-tier
+range, returns the original queue on refusal, and provides the exact namespace
+bounds to the Move reservation. Fourteen disk movement CPU cases pass in under
+0.01 s, including namespace collision, read-only refusal without allocation and
+a full queued/flush-completed Move using the admitted queue. The freestanding
+core check passes in 4.18 s. Device discovery and serving Store migration are
+still unwired; these checks do not claim a physical disk-tier cache.
