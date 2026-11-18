@@ -417,7 +417,15 @@ impl Filler {
         self.given.get()
     }
     /// The RAM copies of the cache's VRAM chunks, `(address, bytes)`, join
-    /// the tier as chunks of their own: each that holds `POOL_CHUNK` blobs.
+    /// the tier as chunks of their own, each with as many blobs as its bytes
+    /// hold.
+    ///
+    /// A range need not hold a whole `POOL_CHUNK`: with the RAM tight (a
+    /// bigger model resident beside Flash) each cache chunk is smaller than
+    /// one tier chunk, and requiring a whole one discarded every range - the
+    /// tier then kept nothing (`boot-1795013799435075370`: `given=0`, 26
+    /// ranges offered, `held=0` in all 34 Rounds). A chunk's unused tail is
+    /// marked never-taken, exactly as adoption marks a partial last chunk.
     ///
     /// # Safety
     /// Owner core. Each range is RAM nothing else reads or writes again; its
@@ -430,22 +438,26 @@ impl Filler {
         }
         let mut added = 0u32;
         for &(at, bytes, gpu) in ranges {
-            if at.is_null() || bytes < stride * POOL_CHUNK as u64 {
+            let holds = (bytes / stride) as usize;
+            if at.is_null() || holds == 0 {
                 continue;
             }
             let c = self.pool_slots.get() as usize / POOL_CHUNK;
             if c >= POOL_CHUNKS {
                 break;
             }
+            let slots = holds.min(POOL_CHUNK);
             self.fills.chunks[c].store(at as u64, Ordering::Release);
             self.fills.gpu_chunks[c].store(gpu, Ordering::Release);
             if let Some((_, _, clock)) = self.tier() {
-                for state in &mut clock[c * POOL_CHUNK..(c + 1) * POOL_CHUNK] {
-                    *state = 0;
-                }
+                let chunk = &mut clock[c * POOL_CHUNK..(c + 1) * POOL_CHUNK];
+                chunk[..slots].fill(0);
+                // Past what this range holds: never taken, so `victim` never
+                // hands out a slot that points past the range.
+                chunk[slots..].fill(3);
             }
             self.pool_slots.set(((c + 1) * POOL_CHUNK) as u32);
-            added += POOL_CHUNK as u32;
+            added += slots as u32;
         }
         super::runtime::note(b"ROLE_GRAPH_RAM_TIER given=", &[(b"", u64::from(added)),
             (b" slots=", u64::from(self.pool_slots.get())), (b" ranges=", ranges.len() as u64)]);
