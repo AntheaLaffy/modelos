@@ -1504,3 +1504,14 @@ is prepared to consume 127 hidden inputs, project that exact current state,
 consume the last input with sampling, then decode. Its GPU data and fences
 will be emulated; execution is next. Physical RAM/disk reuse on 27B and Flash
 remains unmeasured, as does native 27B output.
+
+
+The actual hybrid RuntimeSlot boundary case passes in 15.25 s
+(`qwen35-prefix-boundary-host-r1/runtime.log`). Its first Step consumes 127
+inputs without sampling, using 1,458 kernels, then exposes a 128-region,
+336-byte-schema checkpoint carrying 158,105,600 payload bytes. After the last
+input, 982 kernels produce the sampled token and the current 128-input
+checkpoint carries 158,138,368 bytes. One subsequent decode also completes.
+Fresh restore-target projections preserve their initial Version. No copy,
+restore publication or physical GPU operation is inferred from projection;
+uploads, arithmetic, MMU visibility and final fences remain emulated.
