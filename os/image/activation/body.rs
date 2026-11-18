@@ -916,24 +916,6 @@ impl GraphBody {
         }
     }
 
-    /// A native Image's body: the header's three extents as the plan, in one
-    /// arena with a backing each, and the Image's own reader as the disk.
-    ///
-    /// This is `GraphBody::new` with one arena instead of four and no cache:
-    /// both stage through the same `Read` array and drain through the same
-    /// loop, because a native header's extents *are* a plan (`ImageLoads`
-    /// turns them into the same `{bank, destination, source}` records).
-    pub unsafe fn native(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
-        let mut body = Self::with_native_plan(parts, now)?;
-        match body.prepare_native() {
-            Ok(()) => Ok(body),
-            Err(e) => {
-                body.failed = Some(e);
-                Err((e, body))
-            }
-        }
-    }
-
     /// The body a native Image starts from, before any read is planned.
     unsafe fn with_native_plan(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
@@ -1009,81 +991,6 @@ impl GraphBody {
     /// The header's extents are the plan (`ImageLoads::new` turns them into
     /// the same `{bank, destination, source}` records a graph directory
     /// produces), and each staging piece is one record with its own backing.
-    unsafe fn prepare_native(&mut self) -> Result<()> {
-        let header = self.header_of();
-        let plan = Loads::native(header, header.weights(), u64::MAX)
-            .and_then(|plan| Ok(plan))
-            .map_err(|_| Error::Invalid)?;
-        let mut pieces = 0usize;
-        let mut extents = [(NativePart::Weights, FileRange { offset: 0, bytes: 0 }); 3];
-        for (index, kind) in [NativePart::Weights, NativePart::Rotary, NativePart::Programs]
-            .into_iter()
-            .enumerate()
-        {
-            extents[index] = (
-                kind,
-                match &plan {
-                    Loads::Native(native) => native.covers(index as u32).map_err(|_| Error::Invalid)?,
-                    Loads::Graph(_) => return Err(Error::Invalid),
-                },
-            );
-        }
-        for (kind, whole) in extents {
-            pieces = pieces
-                .checked_add(StagingRanges::new(kind, whole)?.len()?)
-                .ok_or(Error::Capacity)?;
-        }
-        if self.next == 0 || self.next.checked_add(pieces as u64).is_none() {
-            return Err(Error::Capacity);
-        }
-        let bytes = pieces
-            .checked_mul(size_of::<Read>())
-            .filter(|n| *n > 0 && *n <= isize::MAX as usize)
-            .ok_or(Error::Capacity)?;
-        self.metadata = Some(
-            RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64)
-                .map_err(|_| Error::Capacity)?,
-        );
-        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
-        self.count = pieces;
-        // One arena holds every extent: `ImageLoads` already placed each
-        // bank at its own 2 MiB base inside it.
-        for (kind, whole) in extents {
-            let ranges = StagingRanges::new(kind, whole)?;
-            for index in 0..ranges.len()? {
-                let source = ranges.get(index)?;
-                let (class, destination) = match kind {
-                    NativePart::Programs => (PROGRAM, 0),
-                    _ => (TENSOR, 0),
-                };
-                let placed = (*self.reads.add(self.prepared)).destination;
-                let _ = (placed, destination);
-                self.reads.add(self.prepared).write(Read {
-                    bank: LoadBank::Tensor(0),
-                    kind: Some(kind),
-                    source,
-                    buffer: None,
-                    plan: MaybeUninit::uninit(),
-                    leading: 0,
-                    logical: usize::try_from(source.bytes).map_err(|_| Error::Capacity)?,
-                    transfer: source.bytes,
-                    step: self.next,
-                    bytes: source.bytes,
-                    arena: class,
-                    destination: 0,
-                    zero: false,
-                    weight: false,
-                    place: None,
-                    saved: [0; 1024],
-                    saved_front: 0,
-                    saved_back: 0,
-                });
-                self.prepared += 1;
-            }
-        }
-        Ok(())
-    }
-
     /// Whether this body stages a native Image's extents rather than a
     /// graph directory's banks.
     pub fn is_native(&self) -> bool {
