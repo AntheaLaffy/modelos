@@ -794,22 +794,6 @@ impl Walk {
             helpers: 0,
         })
     }
-    /// DIAGNOSTIC: the CPU addresses of the ports the CPU share writes and
-    /// reads, this walk's scratch, and the helpers' scratch, on one line, to
-    /// check that no two overlap (rows of `ymiss` found changed after the
-    /// CPU share wrote them, co1 to co3).
-    pub fn note_ranges(&self, helpers: u64, helper_bytes: u64) {
-        super::runtime::note(b"ROLE_GRAPH_RANGES ymiss=", &[
-            (b"", self.ymiss as u64),
-            (b" width=", self.width as u64),
-            (b" x=", self.x as u64),
-            (b" ids=", self.ids as u64),
-            (b" scratch=", self.scratch as u64),
-            (b" scratch_bytes=", core::mem::size_of::<Scratch>() as u64),
-            (b" helpers=", helpers),
-            (b" helper_bytes=", helper_bytes),
-        ]);
-    }
     /// A helper's walk: the same views, its own scratch.
     pub fn helper(&self, scratch: *mut Scratch) -> Self {
         let mut walk = self.clone();
