@@ -345,6 +345,9 @@ impl<'a> FlashContext<'a> {
                 *self.helper_scratch.get() = Some(buffer);
             }
         }
+        if let Some(buffer) = (*self.helper_scratch.get()).as_ref() {
+            walk.note_ranges(buffer.pointer() as u64, scratch_bytes * helpers as u64);
+        }
         let mut started = 0usize;
         if let Some(buffer) = (*self.helper_scratch.get()).as_ref() {
             for h in 0..helpers {
