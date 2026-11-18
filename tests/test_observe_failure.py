@@ -17,9 +17,14 @@ class FailureObservationTests(unittest.TestCase):
                 calls.append((command, arguments))
                 if monitor_error:
                     raise OSError('original monitor unavailable')
-                return dict(running=running) if command == 'query-status' else {}
+                if command == 'query-status':
+                    return dict(running=running)
+                if command == 'query-pci':
+                    return [dict(id=dict(vendor=0x10de), regions=[dict(bar=0, type='memory', size=0x4000000, address=0x80000000)])]
+                return {}
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
+            (root/'inputs.json').write_text(json.dumps(dict(build={}, native_request=dict(image_key=4))))
             with patch('eval.observe_failure.subprocess.run', side_effect=debugger_error,
                        return_value=subprocess.CompletedProcess(['gdb'], 0)) as run:
                 receipt = observe(Monitor(), root, Path('/canonical/vmlinux'), ValueError('named refusal'))
@@ -32,6 +37,7 @@ class FailureObservationTests(unittest.TestCase):
             else:
                 script = (root/'boot-failure-observation/observe.gdb').read_text()
                 self.assertIn('thread apply all bt 12', script)
+                self.assertIn('observe_native_failure_gdb.py', script)
                 self.assertIn('detach\nquit', script)
                 self.assertTrue(any(c == 'human-monitor-command' and 'gdbserver unix:' in a['command-line'] for c,a in calls))
                 self.assertEqual(any(c == 'cont' for c,_ in calls), running)

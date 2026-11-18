@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: MIT
+"""Read original retained native metadata after failure, inside the same GDB.
+
+Only existing CPU/direct-map aliases are read. No inferior call, breakpoint,
+PRAMIN selector, MMU write, resource release or request retry is performed.
+"""
+import json
+from pathlib import Path
+import struct
+import gdb
+
+DIRECT = 0xffff888000000000
+
+
+def observe(directory):
+    root = Path(directory)
+    config = json.loads((root/'inputs.json').read_text())
+    inferior = gdb.selected_inferior()
+    receipt = dict(observed=False, boundary=__doc__)
+    gdb.execute('set language c')
+
+    def read(address, count):
+        return bytes(inferior.read_memory(address, count))
+
+    def save_bytes(name, address, count):
+        (root/name).write_bytes(read(address, count))
+        return dict(path=name, cpu=address, bytes=count)
+
+    def attempt(name, run):
+        try:
+            receipt[name] = run()
+        except Exception as error:
+            receipt[name+'_error'] = repr(error)
+
+    def symbol(name):
+        return (gdb.lookup_global_symbol(name) or gdb.lookup_static_symbol(name)).value()
+
+    def ring():
+        data = symbol('modelos_core::log::ring::DATA')
+        head = symbol('modelos_core::log::ring::HEAD')
+        count = struct.unpack('<Q', read(int(head.address), 8))[0]
+        if count > int(data.type.sizeof):
+            raise ValueError('Original ring HEAD exceeds its actual backing')
+        return save_bytes('native-ring.log', int(data.address), count)
+
+    def channels():
+        contexts = config['build']['bringup_component']['native_context']
+        contexts = [contexts, *contexts.get('channels', [])]
+        result = []
+        for index, context in enumerate(contexts):
+            result.append(dict(token=context['token'], error=save_bytes(
+                'channel-'+str(index)+'-error.bin', DIRECT+context['error_physical'], context['error_bytes'])))
+        return result
+
+    def mmio():
+        bar = config['bar0']
+        # The original driver's VF replayable MMU fault-ring registers. Reads
+        # retain their raw values and neither acknowledge nor clear a fault.
+        return {hex(offset): struct.unpack('<I', read(DIRECT+bar+offset, 4))[0]
+                for offset in (0xb8300c, 0xb83020, 0xb83024, 0xb83028, 0xb8302c, 0xb83030)}
+
+    def native():
+        target = config['image_key']
+        entry = symbol('modelos_core::engine::owner::registry::HEAD')
+        seen = set()
+        while int(entry) != 0:
+            if int(entry) in seen:
+                raise ValueError('Original registry contains a cycle')
+            seen.add(int(entry))
+            current = entry.dereference()
+            if int(current['image']) == target and bool(current['ready']):
+                kind = gdb.lookup_type('modelos_core::engine::objects::Instance<modelos_core::engine::step::Gpu>')
+                instance = current['instance'].address.cast(kind.pointer()).dereference()
+                engine = instance['engine']
+                port = engine['native']['Some']['__0']['port']
+                slot_type = gdb.lookup_type('modelos_models::qwen3::execution::runtime::RuntimeSlot')
+                slot = port['pointer'].cast(slot_type.pointer()).dereference()
+                model = slot['state']['Native']['__0']
+                program = model['current']['Some']['__0']
+                storage, encoding = program['storage'], program['encoding']
+                result = dict(instance=int(current['id']), image=target, runtime_cpu=int(slot.address),
+                    native_cpu=int(model.address), queue=int(model['queue_id']),
+                    encoding={name:int(encoding[name]) for name in ('root','used','words','kernels','roots','copies')})
+                # Preserve already read metadata even if one later optional
+                # view is unavailable in this optimized artifact.
+                receipt['native'] = result
+                result['signal'] = dict(cpu=int(storage['signal_cpu']), expected=int(storage['value']),
+                    actual=struct.unpack('<I', read(int(storage['signal_cpu']), 4))[0])
+                result['descriptors'] = save_bytes('descriptors.bin', int(storage['descriptor_bytes']['data_ptr']), int(encoding['used']))
+                result['push'] = save_bytes('push.bin', int(storage['push_words']['data_ptr']), int(encoding['words'])*4)
+                region = storage['descriptors']
+                result['descriptor_va'] = int(region['mapping'].dereference()['va'])+int(region['offset'])
+                batch = program['batch']
+                result['work'] = [{field:int(batch['data_ptr'][i][field]) for field in
+                    ('request','position','count','token')} for i in range(int(batch['length']))]
+                device = model['device']
+                result['channel'] = dict(put=int(device['channel']['put']), next=int(device['channel']['next']),
+                    quarantined=bool(device['quarantined']))
+                aliases = device['channel']['aliases']
+                result['userd'] = save_bytes('userd.bin', int(aliases['userd']), int(aliases['userd_bytes']))
+                result['fifo'] = save_bytes('fifo.bin', int(aliases['fifo']), int(aliases['entries'])*8)
+                entries = encoding['registry']['entries']
+                result['entries'] = []
+                for i in range(int(entries['length'])):
+                    kernel = entries['data_ptr'][i]['kernel']
+                    name = kernel['_name']
+                    result['entries'].append(dict(name=read(int(name['data_ptr']),int(name['length'])).decode(),
+                        resources={field:int(kernel['resources'][field]) for field in
+                            ('program','code_bytes','registers','shared_section_bytes','local_bytes','parameter_base','parameter_bytes')}))
+                return result
+            entry = current['next']
+        raise ValueError('Requested Image has no original ready registry entry')
+
+    attempt('ring', ring)
+    attempt('channels', channels)
+    attempt('mmio', mmio)
+    attempt('native', native)
+    receipt['observed'] = 'native' in receipt
+    (root/'native.json').write_text(json.dumps(receipt, indent=2)+'\n')

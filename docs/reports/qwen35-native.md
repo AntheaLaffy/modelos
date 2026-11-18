@@ -1656,3 +1656,36 @@ The first native request dry-run passes with the unchanged original
 boot deadline. It enables owner observation for same-boot diagnosis; its
 wall times are diagnostic, not the number-5 benchmark. Native output,
 mismatch rate and first divergence are still pending actual GPU execution.
+
+
+## First actual GPU binding and unresolved completion
+
+`qwen35-native-first-r1` reaches the actual 27B native binding: the original
+bootstrap, model body reads, weights, 49 Programs (47 kernels and two helper
+functions), local state, 7,219,937,280 state bytes and inputs all fence.
+The original Instance reports key 4 and work-data readiness. The unchanged
+128/128 B1 case submits once and receives HTTP 200, but receives zero SSE
+events/tokens before the original 600 s deadline. It does not complete.
+No output mismatch rate or performance number can be inferred from this run.
+
+Same-boot QMP gdbserver observation succeeds (return code 0): the BSP is in
+`GpuDevice::poll`, reached through `Gpu::poll_gpu`, the original Instance and
+owner loop. Seven APs are idle. The 585 retained QMP progress samples and
+`boot-failure-observation/gdb.log` show a pending GPU completion, without
+identifying the stalled model entry. Peak supervised tree RSS is
+34,530,021,376 bytes under 36,507,222,016; the kernel cgroup limit is false,
+so this is the existing RSS-watchdog boundary. A compact receipt is
+`qwen35-native-first-r1/first-native-summary.json`.
+
+The first failure collector omitted the current Program/release value,
+unflushed log ring and original channel error pages. The extended optional
+collector reads those retained CPU aliases through the leased ELF's DWARF,
+plus raw VF MMU fault-ring registers, without an inferior call, breakpoint,
+PRAMIN selector change, mapping write or resource release. It saves the
+original descriptor and push bytes and entry names/resources, so an accepted
+command's completion boundary can be joined to its source entry. This is
+additional failure evidence, with no claim that the hang is fixed. Three
+scoped observer ownership/error-path host tests pass; offline inspection of
+the canonical ELF confirms the actual registry, ring and runtime field paths.
+The next GPU job is a targeted diagnostic with this added evidence, using
+the same original case and boot carrier, rather than an algorithm change.

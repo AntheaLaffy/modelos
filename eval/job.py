@@ -831,7 +831,8 @@ def enqueue(job, inputs, wait, commit):
     if inputs.get('observe_logits'):
         names += ['eval/observe_logits.py','tests/observe_logits_gdb.py','tests/support/gpu_observation.py']
     if inputs.get('observe_owner'):
-        names += ['eval/observe_failure.py', 'tests/owner_progress.py']
+        names += ['eval/observe_failure.py', 'eval/observe_logits.py',
+                  'tests/observe_native_failure_gdb.py', 'tests/owner_progress.py']
     # One checkout, for every job (AGENTS.md: one worktree). A job runs from
     # the workspace itself and records the commit it submitted plus the exact
     # diff, so what it ran is readable without a second copy of the tree. The
