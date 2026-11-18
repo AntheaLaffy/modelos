@@ -1591,3 +1591,37 @@ stage storage. That Flash source is owned by the other lane and remains
 untouched. The new reader handoff has core CPU coverage; its full model-frame
 rerun is pending that compile fix. Physical cache admission and serving Store
 migration/readback remain outstanding.
+
+
+## Composition routing and full-frame reader confirmation
+
+The public composition factory now delegates the actual 27B Image to its
+private architecture factory (`cfc32f20`). The scoped host case
+`composition_factory_binds_the_actual_hybrid_image_contract` passes in 1.55 s
+(build 0.59 s), using the sole 20,327,653,376-byte Image. It exercises both
+public `native_layout` and `bind_native`: the 1,272-byte, alignment-8 context
+reports the Image's key 4, 64 layers and complete model geometry, with
+7,219,937,280 bytes of state. These are CPU metadata/MMU fixtures; no GPU
+activation, output token or serving time is established. The retained receipt
+is `qwen35-composition-host-r1/factory-r3.log`; earlier named `Invalid`
+refusals remain as raw evidence.
+
+The full 27B Snapshot fixture now uses the original lookup reader handoff
+through disk readback. `qwen35-disk-snapshot-host-r1/reader-fixture-r2.log`
+passes in 5.03 s: 154,071,040 frame bytes, 154,042,368 payload bytes,
+37 writes, one held queued flush, 37 reads and eight commands in flight.
+Write, read and restored payload byte differences are all zero. The exact
+reader returns with the resulting Entry epoch before its release; the same
+Snapshot and semantic Version survive changed RAM and GPU virtual placement.
+All bytes, DMA, flush and MMU completion are emulated; this is no physical
+disk cache hit or bandwidth measurement.
+
+One batched core CPU confirmation after namespace admission and reader
+handoff passes 427 kernel-feature library cases, zero failures, in 0.79 s
+(`prefix-disk-core-confirm-r1/core.log`, terminal status 0). It establishes no
+physical device, model request or performance result.
+
+The next confirmation builds the one canonical boot carrier with
+`models/qwen3_5/boot.json` and debug information. Its dry-run selects only
+the existing 27B model disk as `vda`, no graph model and no second build or
+Image copy. Native first output and comparison numbers remain unmeasured.
