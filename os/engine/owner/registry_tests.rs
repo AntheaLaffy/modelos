@@ -124,7 +124,7 @@ fn an_instance_created_from_an_image_alone_awaits_its_activation() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let id = crate::engine::owner::create_from_image(
-            &header, b"typed-from-image", 1 << 18, Policy::Deadline)
+            crate::engine::owner::Header::Native(&header), b"typed-from-image", 1 << 18, Policy::Deadline)
             .expect("the Image alone must be enough");
         let instance = get(id).unwrap();
         assert_eq!(instance.image().bounds().max_batch, 2);

@@ -184,7 +184,7 @@ pub unsafe fn create_image(
     // runs for the Image a boot actually selects. A second copy here would
     // rebind the same component over the first, and only for the Images this
     // function happens to parse.
-    let id = crate::engine::owner::create_from_image(&envelope, name, disk_bytes, policy)
+    let id = crate::engine::owner::create_from_image(crate::engine::owner::Header::Native(&envelope), name, disk_bytes, policy)
         .map_err(|_| crate::Error::Invalid)?;
     let mut recorded = [0u8; 256];
     recorded[..name.len()].copy_from_slice(name);

@@ -607,18 +607,18 @@ impl Owner {
         let code=self.native_code.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
         let resources=self.native_resources.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
         let acceptance=self.native_acceptance.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
-        let held=if graph {
-            crate::engine::Completed::from_graph(image,
-                self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-                self.graph_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-                self.graph_programs.take().ok_or(crate::Error::State)?,
-                code,resources,acceptance)
+        // A graph Image retains its residency and the bank its programs are
+        // read from; a native one retains the upload that staged it.
+        let body=self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let (upload,residency)=if graph {
+            let residency=self.graph_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+            let programs=self.graph_programs.take().ok_or(crate::Error::State)?;
+            (None,Some((residency,programs)))
         } else {
-            crate::engine::Completed::new(image,
-                self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-                self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?,
-                code,resources,acceptance)
+            let upload=self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+            (Some(upload),None)
         };
+        let held=crate::engine::Completed::new(image,body,upload,code,resources,acceptance,residency);
         match self.retained_activations.as_mut().ok_or(crate::Error::State)?.push(held){
             Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
         }
@@ -673,7 +673,7 @@ impl Owner {
                                         Some(id) => id,
                                         None => {
                                             crate::server::register_text(text, description.key, description.name, false)?;
-                                            crate::engine::owner::create_graph_from_image(&model.facts(), description.name, image.graph_bytes()?, crate::Policy::RoundRobin)?
+                                            crate::engine::owner::create_from_image(crate::engine::owner::Header::Graph(&model.facts()), description.name, image.graph_bytes()?, crate::Policy::RoundRobin)?
                                         }
                                     };
                                     image.take_graph(instance)
@@ -719,7 +719,7 @@ impl Owner {
                                         let bounds = directory.envelope().map_err(|_| crate::Error::Invalid)?;
                                         let name = directory.name().map_err(|_| crate::Error::Invalid)?;
                                         crate::server::register_text(text, bounds.key, name, true)?;
-                                        crate::engine::owner::create_from_image(&bounds, name, image.header()?.weights().bytes, crate::Policy::RoundRobin)?
+                                        crate::engine::owner::create_from_image(crate::engine::owner::Header::Native(&bounds), name, image.header()?.weights().bytes, crate::Policy::RoundRobin)?
                                     }
                                 };
                                 image.take_parts(instance)

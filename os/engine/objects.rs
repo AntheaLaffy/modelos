@@ -219,39 +219,13 @@ impl Image {
     /// An Image whose envelope and identity come from its own header, never
     /// from a live context. `weights` is what the model's weights occupy in
     /// each tier; the caller knows it from the parsed model.
-    pub fn native(header:&crate::image::Envelope, weights:u64)->Result<Self> {
-        let bounds=Envelope::declared(header,weights)?;
-        // The catalogue key names the Image. Disk length and geometry are
-        // additional admitted fields, never a size-based substitute for it.
-        if header.key==0||header.bytes==0{return Err(Error::Invalid);}
-        let mut layout=[0u8;32];
-        for (i,word) in [header.key,header.bytes,u64::from(header.layers),u64::from(header.vocab)]
-            .iter().enumerate()
-        {
-            layout[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
-        }
-        let mut code=[0u8;32];
-        for (i,word) in [u64::from(header.family), u64::from(header.programs),
-            u64::from(header.sequence), u64::from(header.rows)].iter().enumerate()
-        {
-            code[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
-        }
-        Ok(Self::candidate(Identity {
-            weights:layout,
-            code,
-            layout:header.key,
-            platform:120,
-            adapter:3,
-        },bounds))
-    }
-    /// The Instance identity a graph Image declares.
     ///
-    /// A graph Image names itself the same way — catalogue key, Image bytes,
-    /// depth, vocabulary in the weights word; family, program banks, sequence
-    /// and rows in the code word — and differs only in its format, so a
-    /// native and a graph Image can never satisfy each other's expected
-    /// identity.
-    pub fn graph(header: &crate::image::Header, weights: u64) -> Result<Self> {
+    /// A native and a graph Image name themselves the same way - catalogue
+    /// key, Image bytes, depth, vocabulary in the weights word; family,
+    /// program banks, sequence and rows in the code word - so they differ
+    /// only in `publishes_prefix`, and a native and a graph Image can never
+    /// satisfy each other's expected identity.
+    pub fn from_header(header: &crate::image::Header, weights: u64, publishes_prefix: bool) -> Result<Self> {
         let envelope = crate::image::Envelope {
             key: header.key,
             bytes: header.bytes,
@@ -266,45 +240,43 @@ impl Image {
             batch: header.batch,
             rows: header.rows,
         };
-        let bounds = Envelope::declared(&envelope, weights)?;
-        if header.key == 0 || header.bytes == 0 {
-            return Err(Error::Invalid);
-        }
-        let mut layout = [0u8; 32];
-        for (i, word) in [
-            header.key,
-            header.bytes,
-            u64::from(header.layers),
-            u64::from(header.vocab),
-        ]
-        .iter()
-        .enumerate()
+        Self::declared(&envelope, weights, publishes_prefix)
+    }
+    /// A native Image from the header its own envelope decodes to.
+    pub fn native(header: &crate::image::Envelope, weights: u64) -> Result<Self> {
+        Self::declared(header, weights, true)
+    }
+    /// A graph Image, whose rows are the capture's, from its header.
+    pub fn graph(header: &crate::image::Header, weights: u64) -> Result<Self> {
+        Self::from_header(header, weights, false)
+    }
+    /// The same Image from an envelope already held: a native Image's
+    /// decoded header, before its directory is parsed.
+    pub fn declared(envelope: &crate::image::Envelope, weights: u64, publishes_prefix: bool) -> Result<Self> {
+        let bounds=Envelope::declared(envelope,weights)?;
+        // The catalogue key names the Image. Disk length and geometry are
+        // additional admitted fields, never a size-based substitute for it.
+        if envelope.key==0||envelope.bytes==0{return Err(Error::Invalid);}
+        let mut layout=[0u8;32];
+        for (i,word) in [envelope.key,envelope.bytes,u64::from(envelope.layers),u64::from(envelope.vocab)]
+            .iter().enumerate()
         {
-            layout[i * 8..i * 8 + 8].copy_from_slice(&word.to_le_bytes());
+            layout[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
         }
-        let mut code = [0u8; 32];
-        for (i, word) in [
-            u64::from(header.family),
-            u64::from(header.programs),
-            u64::from(header.sequence),
-            u64::from(header.rows),
-        ]
-        .iter()
-        .enumerate()
+        let mut code=[0u8;32];
+        for (i,word) in [u64::from(envelope.family), u64::from(envelope.programs),
+            u64::from(envelope.sequence), u64::from(envelope.rows)].iter().enumerate()
         {
-            code[i * 8..i * 8 + 8].copy_from_slice(&word.to_le_bytes());
+            code[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
         }
-        let mut image = Self::candidate(
-            Identity {
-                weights: layout,
-                code,
-                layout: header.key,
-                platform: 120,
-                adapter: 3,
-            },
-            bounds,
-        );
-        image.publishes_prefix = false;
+        let mut image=Self::candidate(Identity {
+            weights:layout,
+            code,
+            layout:envelope.key,
+            platform:120,
+            adapter:3,
+        },bounds);
+        image.publishes_prefix=publishes_prefix;
         Ok(image)
     }
     /// Check the Image against the caller's expected identity and against its own

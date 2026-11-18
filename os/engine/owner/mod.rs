@@ -186,6 +186,13 @@ pub unsafe fn request_memory_headroom() -> [u64; 2] {
     }
     total
 }
+/// The header an Image is named from: a native Image's decoded envelope, or
+/// a graph Image's own header. They differ in `publishes_prefix` alone, so
+/// a native and a graph Image never satisfy each other's identity.
+pub enum Header<'a> {
+    Native(&'a crate::image::Envelope),
+    Graph(&'a crate::image::Header),
+}
 /// Create an Instance from the Image alone: no C context, no source copy.
 ///
 /// The boot knows three things about the Image - its header, its directory
@@ -194,41 +201,22 @@ pub unsafe fn request_memory_headroom() -> [u64; 2] {
 /// occupy in each tier; a caller that has parsed the model knows it.
 ///
 /// # Safety
-/// `directory` must be the Image directory the header locates, live for this
-/// call; the envelope and name are copied out of it.
+/// Serialized boot owner; called once, before any Step.
 pub unsafe fn create_from_image(
-    header: &crate::image::Envelope,
+    header: Header<'_>,
     name: &[u8],
     weights: u64,
     policy: Policy,
 ) -> Result<u64> {
-    let mut image = Image::native(header, weights)?.named(name)?;
+    let mut image = match header {
+        Header::Native(envelope) => Image::declared(envelope, weights, true)?,
+        Header::Graph(header) => Image::from_header(header, weights, false)?,
+    }
+    .named(name)?;
     let identity = image.identity();
     image.validate(identity)?;
     registry::prepare(identity.layout, policy, move |engine| {
         // The typed engine holds the Image it was loaded from, and no context.
-        engine.load(&image)?;
-        Ok((identity.layout, image))
-    })
-}
-/// Register the Instance a graph Image declares.
-///
-/// A graph Image carries its own directory, and that directory's words - key,
-/// context, vocabulary, geometry - are the Image's identity. `family` is the
-/// graph family, so a native and a graph Image can never satisfy each other.
-/// `weights` is the device extent the catalogue placed it on.
-/// # Safety
-/// Serialized boot owner; called once, before any Step.
-pub unsafe fn create_graph_from_image(
-    header: &crate::image::Header,
-    name: &[u8],
-    weights: u64,
-    policy: Policy,
-) -> Result<u64> {
-    let mut image = Image::graph(header, weights)?.named(name)?;
-    let identity = image.identity();
-    image.validate(identity)?;
-    registry::prepare(identity.layout, policy, move |engine| {
         engine.load(&image)?;
         Ok((identity.layout, image))
     })

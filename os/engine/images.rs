@@ -47,20 +47,17 @@ struct Graph {
     programs: crate::image::Programs<'static>,
 }
 impl Completed {
-    /// Retain the same original owners, without copying or reconstructing them.
-    pub fn new(image:Activation,body:Body,upload:Upload<'static>,code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
+    /// Retain the same original owners, without copying or reconstructing
+    /// them. A native Image has an upload and no residency; a graph Image a
+    /// residency and its programs' bank, and no upload.
+    pub fn new(image:Activation,body:Body,upload:Option<Upload<'static>>,code:Code<'static>,
+        resources:Resources<'static>,acceptance:Acceptance,
+        residency:Option<(Residency,crate::platform::objects::RamBuffer)>)->Self {
         let instance=body.instance();let state_tokens=resources.kv_tokens();
-        Self{image,body:Some(body),upload:Some(upload),code:Some(code),graph:None,resources:Some(resources),acceptance:Some(acceptance),
-            channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
-    }
-    /// Retain a graph Image's owners: the same Code, Resources and
-    /// Acceptance, over its body and in-place residency.
-    pub fn from_graph(image:Activation,body:Body,residency:Residency,programs:crate::platform::objects::RamBuffer,
-        code:Code<'static>,resources:Resources<'static>,acceptance:Acceptance)->Self {
-        let instance=body.instance();let state_tokens=resources.kv_tokens();
-        let list=code.programs();
-        Self{image,body:Some(body),upload:None,code:Some(code),graph:Some(Graph{residency,_programs:programs,programs:list}),
-            resources:Some(resources),acceptance:Some(acceptance),
+        let graph=residency.map(|(residency,_programs)|{
+            Graph{residency,_programs,programs:code.programs()}
+        });
+        Self{image,body:Some(body),upload,code:Some(code),graph,resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
     fn validate(&self)->Result<()> {
