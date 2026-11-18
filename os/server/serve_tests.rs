@@ -292,7 +292,10 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    c[0].route = crate::server::http::Route::Stats;
+    // An unhandled control path: its answer is fixed text, so this test is
+    // about the reply's short writes and its repeat, not about a table whose
+    // rows other tests in this binary also register.
+    c[0].route = crate::server::http::Route::Control(crate::server::http::ControlPath::Other);
     let mut t = Short {
         bytes: std::vec::Vec::new(),
         again: true,
@@ -330,7 +333,7 @@ fn the_native_images_route_lists_what_the_boot_published() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    c[0].route = crate::server::http::Route::Control { native_images: true };
+    c[0].route = crate::server::http::Route::Control(crate::server::http::ControlPath::NativeImages);
     let mut t = wired(b"");
     let mut out = [0u8; 512];
     for _ in 0..100 {

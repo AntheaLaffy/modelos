@@ -11,6 +11,19 @@ pub const HEAD_BYTES: usize = 16 << 10;
 /// The largest body `/generate` accepts. Context limits belong to the Image.
 pub const BODY_BYTES: usize = 128 << 10;
 
+/// The control paths the owner answers. A path it does not name is
+/// `Unknown`, and the owner answers 404 rather than a fabricated receipt.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ControlPath {
+    /// `GET /modelos/control/native-images`: the catalogue's Image list.
+    NativeImages,
+    /// `GET /modelos/control/stats`: the Instance snapshot every scene
+    /// reads before it names an Instance to unload, load or address.
+    Stats,
+    /// A `control/` path this build has no handler for.
+    Other,
+}
+
 /// The route a request line names. Anything the owner does not serve is
 /// `Unknown`, which it answers 404 to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,10 +31,10 @@ pub enum Route {
     /// `POST /generate` and `POST /generate/<instance>`; carries the ordinal.
     Generate(u64),
     /// `GET|POST /modelos/control/<name>`: a control request, no body.
-    /// `native_images` is the one path whose answer is a list rather than a
-    /// management receipt, so the route carries which one it is and the reply
-    /// does not have to re-parse the line it was classified from.
-    Control { native_images: bool },
+    /// The path after `control/` names which answer it gets, so the reply
+    /// does not have to re-parse the line it was classified from: the
+    /// catalogue's Image list, or the Instance snapshot.
+    Control(ControlPath),
     /// Existing Instance lifecycle: command acceptance is not completion.
     Park(u64),
     Activate(u64),
@@ -149,10 +162,18 @@ pub fn route(line: &[u8]) -> Route {
     }
     if let Some(rest) = after(line, b"GET /modelos/control/") {
         let end = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
-        return Route::Control { native_images: &rest[..end] == b"native-images" };
+        // The path, not the first segment after `control/`, decides the
+        // answer: `stats` and `native-images` are both one segment, and a
+        // prefix match on `/modelos/control/` alone would have answered
+        // `stats` with the Image list.
+        return Route::Control(match &rest[..end] {
+            b"native-images" => ControlPath::NativeImages,
+            b"stats" => ControlPath::Stats,
+            _ => ControlPath::Other,
+        });
     }
     if after(line, b"POST /modelos/control/").is_some() {
-        return Route::Control { native_images: false };
+        return Route::Control(ControlPath::Other);
     }
     if after(line, b"GET /modelos_stats ").is_some() {
         return Route::Stats;

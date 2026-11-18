@@ -63,7 +63,7 @@ fn a_control_route_needs_no_body_and_a_doubled_length_is_a_conflict() {
     let (bytes, have) = head("POST /modelos/control/drain HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
     match http::head(&bytes, have, http::HEAD_BYTES) {
         http::Progress::Complete { route, body, .. } => {
-            assert_eq!(route, http::Route::Control { native_images: false });
+            assert_eq!(route, http::Route::Control(http::ControlPath::Other));
             assert_eq!(body, 0);
         }
         other => panic!("expected a complete head, got {:?}", other),
@@ -94,14 +94,23 @@ fn the_profile_and_gpu_path_routes_parse() {
     let (bytes, have) = head("GET /modelos/control/native-images HTTP/1.1\r\n\r\n");
     match http::head(&bytes, have, http::HEAD_BYTES) {
         http::Progress::Complete { route, .. } => {
-            assert_eq!(route, http::Route::Control { native_images: true })
+            assert_eq!(route, http::Route::Control(http::ControlPath::NativeImages))
         }
         other => panic!("expected a complete head, got {:?}", other),
     }
     let (bytes, have) = head("GET /modelos/control/drain HTTP/1.1\r\n\r\n");
     match http::head(&bytes, have, http::HEAD_BYTES) {
         http::Progress::Complete { route, .. } => {
-            assert_eq!(route, http::Route::Control { native_images: false })
+            assert_eq!(route, http::Route::Control(http::ControlPath::Other))
+        }
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+    // `stats` is a control path, not the engine counters: a prefix match on
+    // `/modelos/control/` alone answered it with the Image list.
+    let (bytes, have) = head("GET /modelos/control/stats HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, .. } => {
+            assert_eq!(route, http::Route::Control(http::ControlPath::Stats))
         }
         other => panic!("expected a complete head, got {:?}", other),
     }

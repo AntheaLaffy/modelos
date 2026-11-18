@@ -9,7 +9,7 @@
    "path": "{data:strata_pack}"
   }
  ],
- "boundary": "One ModelOS owner, ONE guest, THREE model Images built into the boot Image: two native sources (device 1 = Qwen3-0.6B, device 2 = Qwen3-8B) and one graph source (Flash, `Qwen3.8-Flash-Next`, whose Image is the `MOSFLC01` parts container on the model-disks device). `source_copies` activates the 8B from device 2 and the Flash Instance from its own row, both resolved through `GET /modelos/control/native-images` rather than a hardcoded source token, and each request carries its own Image name (`model_names`). The receipt's `native_catalog` covers native Images only, so `expected_models` names the 8B's disk `vdb` and the Flash Image is named by the boundary plus the row it serves: its parts container is `model_disks[2].parts_disk` (`vdc`), catalog `Qwen3.8-Flash-Next` key 2 architecture `flash`. Three requests, one per Image, 2 s apart: 0.6B 128/64, 8B 128/64, Flash 158/128, each the shape its own single-model scene uses. Answers 'does one host serve three different Images, in two formats, at once' - counts and first tokens are the measurement, latencies are report-only because the three do different work per token. Same build inputs as the three-model boot this lane runs (`kernels/capture/image/inputs.json`), which already carries both native Images and the graph one.",
+ "boundary": "One ModelOS owner, ONE guest, THREE model Images built into the boot Image: two native sources (device 1 = Qwen3-0.6B, device 2 = Qwen3-8B) and one graph source (Flash, `Qwen3.8-Flash-Next`, whose Image is the `MOSFLC01` parts container on the model-disks device). The boot registers all three Instances itself (`ROLE_NATIVE_INSTANCE registered id=1,2`, `ROLE_GRAPH_INSTANCE registered id=3`), so the scene names each row's Instance in `model_instances` and each row's Image in `model_names`; no copy activation is posted. Three requests, one per Image, 2 s apart: 0.6B 128/64, 8B 128/64, Flash 158/128, each the shape its own single-model scene uses. Answers 'does one host serve three different Images, in two formats, at once' - counts and first tokens are the measurement, latencies are report-only because the three do different work per token. Same build inputs as the three-model boot this lane runs (`kernels/capture/image/inputs.json`).",
  "corpus": "bench/corpora/qwen3-mixed-3model-probe.jsonl",
  "engine": "modelos",
  "expected_model": {
@@ -49,7 +49,8 @@
    "qwen3.8-flash-next-iq3_s": "Qwen3.8-Flash-Next"
   },
   "replay_time_scale": 1.0,
-  "source_copies": {
+  "model_instances": {
+   "qwen3-0.6b-half": 1,
    "qwen3-8b-half": 2,
    "qwen3.8-flash-next-iq3_s": 3
   }

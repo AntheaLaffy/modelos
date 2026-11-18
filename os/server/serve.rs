@@ -362,7 +362,7 @@ pub fn control_reply(
     let mut moved = 0;
     for (index, c) in connections.iter_mut().enumerate() {
         if !c.used||c.phase!=Phase::Body||c.body!=0{continue;}
-        let stats=c.route==http::Route::Stats;
+        let control=match c.route{http::Route::Control(path)=>Some(path),_=>None};
         let management=match c.route{
             http::Route::Park(id)=>Some((id,crate::engine::Management::Park)),
             http::Route::Activate(id)=>Some((id,crate::engine::Management::Activate)),
@@ -370,8 +370,19 @@ pub fn control_reply(
             http::Route::PrefixFlush(id)=>Some((id,crate::engine::Management::FlushPrefix)),
             _=>None,
         };
-        let sources=match c.route{crate::server::http::Route::Control{native_images:true}=>true,_=>false};
-        if !stats&&management.is_none()&&!sources{continue;}
+        let sources=control==Some(http::ControlPath::NativeImages);
+        // Two different requests: `GET /modelos_stats` is the engine counter
+        // frame the boot receipt reads, and `GET /modelos/control/stats` is
+        // the Instance snapshot a scene polls. Only the control one is a
+        // model table; the counter frame keeps its own answer.
+        let stats=control==Some(http::ControlPath::Stats);
+        // A classified route is answered: the counter frame, the Image
+        // list, a management receipt, or - for a control verb with no
+        // handler of its own - the fixed control-plane receipt, which is
+        // what a scene's `POST /modelos/control/<verb>` reads back.
+        let counters = http::Route::Stats==c.route;
+        let receipt = control==Some(http::ControlPath::Other);
+        if !counters && !stats && !sources && !receipt && management.is_none() { continue; }
         if c.control_reply.is_none(){if let Some((id,action))=management{
             c.control_reply=Some(match crate::engine::manage(id,action){
                 Ok(info)=>super::stage::ControlReply{accepted:true,instance:info.id,state:info.state,live:info.live,error:0},
@@ -383,18 +394,24 @@ pub fn control_reply(
                 },
             });
         }}
-        // One row is `{"source":N,"slot":N,"device":N,"bytes":N},`: four
-        // u64s as at most 20 digits each, the fixed text, and the comma. The
-        // buffer is sized from the table `sources()` reads, so a fourth Image
-        // is a capacity of the array, not a silent truncation here.
+        use core::fmt::Write;
+        struct Json<'a>{bytes:&'a mut[u8],used:usize}
+        impl core::fmt::Write for Json<'_>{fn write_str(&mut self,text:&str)->core::fmt::Result{
+            let end=self.used.checked_add(text.len()).filter(|n|*n<=self.bytes.len()).ok_or(core::fmt::Error)?;
+            self.bytes[self.used..end].copy_from_slice(text.as_bytes());self.used=end;Ok(())
+        }}
+        // The names a lifecycle row reports, in `state_code`'s order, so a
+        // scene and the log call the same state the same thing.
+        fn state_name(code:u64)->&'static str {
+            match code{0=>"unloaded",1=>"ready",2=>"quiescing",3=>"drained",
+                4=>"failed",5=>"retained",6=>"restoring",7=>"parking",8=>"activating",_=>"failed"}
+        }
+        // A source row is `{"source":N,"slot":N,"device":N,"bytes":N},`: four
+        // u64s as at most 20 digits each. A model row adds an id string and
+        // four numbers. The buffer covers the larger table the two can
+        // produce, sized from `SOURCE_ROWS` so the array is the only limit.
         let mut json=[0u8; 64 + crate::engine::SOURCE_ROWS * 128];
         let body:&[u8]=if let Some(reply)=c.control_reply{
-            use core::fmt::Write;
-            struct Json<'a>{bytes:&'a mut[u8],used:usize}
-            impl core::fmt::Write for Json<'_>{fn write_str(&mut self,text:&str)->core::fmt::Result{
-                let end=self.used.checked_add(text.len()).filter(|n|*n<=self.bytes.len()).ok_or(core::fmt::Error)?;
-                self.bytes[self.used..end].copy_from_slice(text.as_bytes());self.used=end;Ok(())
-            }}
             let mut writer=Json{bytes:&mut json,used:0};
             write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"state\":{},\"live\":{},\"error\":{}}}",reply.accepted,reply.instance,reply.state,reply.live,reply.error).map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]
@@ -403,12 +420,6 @@ pub fn control_reply(
             // the token a copy request names, which is `slot + 1`; the row
             // carries the device and the bytes an admission will need, so
             // nothing here re-reads an Image header to answer.
-            use core::fmt::Write;
-            struct Json<'a>{bytes:&'a mut[u8],used:usize}
-            impl core::fmt::Write for Json<'_>{fn write_str(&mut self,text:&str)->core::fmt::Result{
-                let end=self.used.checked_add(text.len()).filter(|n|*n<=self.bytes.len()).ok_or(core::fmt::Error)?;
-                self.bytes[self.used..end].copy_from_slice(text.as_bytes());self.used=end;Ok(())
-            }}
             let mut writer=Json{bytes:&mut json,used:0};
             write!(&mut writer,"{{\"native_sources\":[") .map_err(|_| Error::Capacity)?;
             for (at,row) in crate::engine::sources().iter().enumerate() {
@@ -416,6 +427,27 @@ pub fn control_reply(
                 write!(&mut writer,"{{\"source\":{},\"slot\":{},\"device\":{},\"bytes\":{}}}",row.slot+1,row.slot,row.device,row.bytes).map_err(|_| Error::Capacity)?;
             }
             write!(&mut writer,"]}}").map_err(|_| Error::Capacity)?;
+            let used=writer.used;&json[..used]
+        }else if stats {
+            // The Instance snapshot every scene reads before it names one to
+            // unload, load or address. The rows are the registry's own: the
+            // id a route takes, the Image key it bound, the state name the
+            // lifecycle uses, and whether it holds live Requests.
+            let mut writer=Json{bytes:&mut json,used:0};
+            write!(&mut writer,"{{\"models\":[").map_err(|_|Error::Capacity)?;
+            let mut after=0u64;
+            let mut first=true;
+            // Safety: the owner core runs every registry read, and this reply
+            // is written on that same core between two engine passes.
+            while let Ok(Some(info))=unsafe{crate::engine::instance_next(after)} {
+                after=info.id;
+                if !first { write!(&mut writer,",").map_err(|_|Error::Capacity)?; }
+                first=false;
+                let name=unsafe{crate::engine::instance_name(info.id)}.unwrap_or("unknown");
+                write!(&mut writer,"{{\"id\":\"{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
+                    name,info.id,state_name(info.state),info.image,info.live).map_err(|_|Error::Capacity)?;
+            }
+            write!(&mut writer,"]}}").map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]
         }else{b"{\"control_plane\":true}"};
         let head=http::content_length(body.len(),out).ok_or(Error::Capacity)?;
