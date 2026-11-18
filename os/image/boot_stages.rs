@@ -151,6 +151,8 @@ pub struct Owner {
     graph_body_done: bool,
     /// The last step graph_code_start reached, beside its refusal.
     graph_code_site: u8,
+    /// The Image's kernel bindings the graph form bound, for its log line.
+    graph_code_bindings: usize,
     /// The graph body's tensor and control arenas, mapped for the GPU in
     /// place; they stand where a native Image's uploaded parts stand.
     graph_residency: Option<core::result::Result<
@@ -219,6 +221,7 @@ impl Owner {
             graph_body: false,
             graph_body_done: false,
             graph_code_site: 0,
+            graph_code_bindings: 0,
             graph_residency: None,
             graph_residency_done: false,
             graph_vram: [None; 16],
@@ -1217,6 +1220,7 @@ impl Owner {
             core::ptr::write(b, super::KernelBinding { bank: 0, offset: 0, bytes: 0, function_only: false, symbol: b"" });
         }
         let count = model.kernel_bindings(bindings)?;
+        self.graph_code_bindings = count;
         let programs = core::slice::from_raw_parts_mut(
             base.add(bindings_bytes).cast::<super::Program<'static>>(),
             count,
@@ -1362,6 +1366,13 @@ impl Owner {
                     puts(c" ram_largest=");
                     envelope::role_hex(ram.largest_free);
                     puts(c"; owners_retained\n");
+                } else {
+                    // The graph form's answer to `graph_code_pending`: its
+                    // bindings and programs came from the Image's kernel list,
+                    // through the same Code the native form uses.
+                    puts(c"ROLE_FLASH_CODE graph_bound bindings=");
+                    envelope::role_hex(self.graph_code_bindings as u64);
+                    puts(c"; graph_acceptance_pending\n");
                 }
             }
             return;
