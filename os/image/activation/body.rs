@@ -2007,7 +2007,7 @@ fn post_or_refuse(
 /// A bind refusal that carries the two numbers the comparison used, so a boot
 /// line names the check rather than a class.
 fn refuse(site: u64, left: u64, right: u64) -> Error {
-    use core::sync::atomic::{AtomicU64, Ordering};
+    use core::sync::atomic::Ordering;
     BIND_SITE.store(site, Ordering::Relaxed);
     BIND_LEFT.store(left, Ordering::Relaxed);
     BIND_RIGHT.store(right, Ordering::Relaxed);

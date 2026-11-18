@@ -306,3 +306,29 @@ fn unknown_cache_flush_keeps_the_radix_hidden_and_both_original_extents_owned() 
     assert_eq!(c.cache.used[Tier::Ram as usize],used[Tier::Ram as usize]);
     assert_eq!(c.cache.used[Tier::Disk as usize],original.bytes);core::mem::forget(op);
 }}
+
+
+#[test]
+fn a_transfer_reports_the_time_the_device_held_it() {unsafe {
+    // `Completion::busy_ns` is the device's own occupancy: the owner loop reports it and a Step's
+    // observation carries it. A zero from a device that held a transfer is a number nobody measured.
+    // The clock the completion is measured against is calibrated at boot; a host test states it.
+    crate::platform::envelope::set_ticks_per_second(2_500_000_000);
+    let mut m=memory();let id=m.allocate(Kind::KvBlock,Tier::Ram,1536,512).unwrap();
+    let object=m.get(id).unwrap();
+    let q=Queue::new();
+    let mut device=DiskDevice::new(CacheQueue::new(q.clone(),BASE,4096).unwrap(),512).unwrap();
+    let plan=crate::memory::Move::reserved(object,crate::memory::Location{tier:Tier::Disk,address:BASE});
+    assert_eq!(Device::post(&mut device,Ticket{step:1,op:0},&Op::Move{plan:&plan},&[]).unwrap(),
+        Posted::Accepted);
+    // The first pass issues the command; the transport then holds it. The completion measures
+    // across that hold, so its duration cannot be the number the post started at.
+    assert_eq!(Device::poll(&mut device).unwrap(),None);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    q.0.borrow_mut().ready=true;
+    let completion=loop {
+        if let Some(completion)=Device::poll(&mut device).unwrap() { break completion; }
+        q.0.borrow_mut().ready=true;
+    };
+    assert!(completion.busy_ns>=1_000_000,"the held transfer's occupancy, not a zero: {}",completion.busy_ns);
+}}

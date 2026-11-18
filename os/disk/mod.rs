@@ -103,6 +103,9 @@ struct Transfer {
     remaining: u64,
     write: bool,
     memory_tier:Tier,
+    /// The clock when the transport accepted this transfer: the completion's
+    /// `busy_ns` is the time the device held it.
+    posted_ns: u64,
 }
 pub struct DiskDevice<Q> {
     queue: Q,
@@ -197,10 +200,11 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         Error::Quarantined
     }
     fn finish(&mut self, result: Result<()>) -> Option<Completion> {
+        let now = unsafe { crate::platform::envelope::role_now_ns() };
         self.active.take().map(|r| Completion {
             ticket: r.ticket,
             result,
-            busy_ns: 0,
+            busy_ns: now.saturating_sub(r.posted_ns),
         })
     }
 }
@@ -225,6 +229,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             remaining: object.bytes,
             write,
             memory_tier:if write{object.location.tier}else{destination.tier},
+            posted_ns: unsafe { crate::platform::envelope::role_now_ns() },
         });
         Ok(Posted::Accepted)
     }

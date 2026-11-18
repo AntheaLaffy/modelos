@@ -16,7 +16,7 @@ use crate::{
     },
     image::{MappedPart, NativePart},
     memory::{self, Kind, ObjectId, Tier},
-    platform::objects::{self, RamBuffer},
+    platform::objects::RamBuffer,
     Error, Result,
 };
 use core::{

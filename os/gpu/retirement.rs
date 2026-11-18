@@ -19,6 +19,9 @@ enum State<F> {
 pub struct Unmap<F> {
     state: State<F>,
     ticket: Option<Ticket>,
+    /// The clock when this Step's unmap was accepted: the completion's
+    /// `busy_ns` is how long the mapping took to retire.
+    posted_ns: u64,
     op: Op<'static>,
     quiet: Quiescent,
     error: Option<memory::Error>,
@@ -36,6 +39,7 @@ impl<F> Unmap<F> {
         Self {
             state: State::Mapped(mapping),
             ticket: None,
+            posted_ns: 0,
             op,
             quiet: Quiescent::after_work_fence(),
             error: None,
@@ -116,6 +120,7 @@ impl<F, H: Hardware<Fence = F>, const O: usize, const R: usize, const T: usize> 
             Ok(pending) => {
                 self.owner.state = State::Pending(pending);
                 self.owner.ticket = Some(ticket);
+                self.owner.posted_ns = unsafe { crate::platform::envelope::role_now_ns() };
                 Ok(Posted::Accepted)
             }
             Err((error, mapping)) => {
@@ -138,7 +143,8 @@ impl<F, H: Hardware<Fence = F>, const O: usize, const R: usize, const T: usize> 
                         Ok(Some(Completion {
                             ticket: self.owner.ticket.take().ok_or(Error::State)?,
                             result: Ok(()),
-                            busy_ns: 0,
+                            busy_ns: unsafe { crate::platform::envelope::role_now_ns() }
+                                .saturating_sub(self.owner.posted_ns),
                         }))
                     }
                     Err((memory::Error::Busy, pending)) => {

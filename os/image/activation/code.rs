@@ -11,7 +11,7 @@ use crate::{
         execution::{Flight, GpuDevice, Key},
     },
     image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},
-    memory::{self, Kind, ObjectId, Tier},
+    memory::{self, Kind, Tier},
     model::activation::{Factory,Model},
     gpu::device::{channels::Taken,space::Space},
     platform::{
