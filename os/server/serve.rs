@@ -413,8 +413,20 @@ pub fn control_reply(
         let counters = http::Route::Stats==c.route;
         if c.control_reply.is_none(){if let Some(id)=unload.flatten(){
             // Safety: the registry is the owner core's, entered between passes.
-            c.control_reply=Some(match unsafe{crate::engine::stop_for(id).and_then(|()|crate::engine::instance_destroy(id))}{
-                Ok(())=>super::stage::ControlReply{accepted:true,instance:id,state:0,live:0,error:0},
+            // Unload retires the Instance but KEEPS its entry: `0` is the
+            // registry's "unloaded", a scene reads that row, and `load`
+            // rebuilds the model over the same identity. Destroying the entry
+            // (`instance_destroy`) left no row to read and no Identity for
+            // `load` to restore, which is how a scene that unloads and loads
+            // one model in a boot got `Model never registered` (job
+            // `bench-activation-modelos-qwen-1795058654287751688`: the
+            // retained owner then polled a destroyed entry and logged
+            // `ROLE_IMAGE placement_failed code=1`).
+            c.control_reply=Some(match unsafe{crate::engine::stop_for(id)}{
+                Ok(())=>{
+                    let state=unsafe{crate::engine::instance_by_id(id)}.map_or(0,|s|crate::engine::owner::registry::state_code(s.state()));
+                    super::stage::ControlReply{accepted:true,instance:id,state,live:0,error:0}
+                }
                 Err(error)=>{
                     let info=unsafe{crate::engine::instance_by_id(id)}.ok().map(|s|[crate::engine::owner::registry::state_code(s.state()),s.accounting().live]);
                     super::stage::ControlReply{accepted:false,instance:id,

@@ -911,6 +911,22 @@ impl<E: Engine> Instance<E> {
         // A just-registered Instance activates from `Activating`; one that was
         // parked activates from `Retained`. Both post the engine's own
         // empty-batch placement Step, which is the fence readiness waits on.
+        // An unloaded Instance keeps its entry and its Image: the entry's
+        // state is `0` ("unloaded") rather than gone, so `load` reaches here
+        // with `Retired` and the same resident placement rebuilds the model
+        // over the retained owner's body, upload and program list. That is
+        // the C's unload/load pair, where `load` re-posted the Image from
+        // disk to the same service.
+        if self.state == InstanceState::Retired {
+            self.reload()?;
+            self.state = InstanceState::Activating;
+        }
+        // `reload` refills the engine from the Image and publishes `Ready`,
+        // which is a claim this Instance has not earned after an unload: the
+        // C's `load` re-posted the Image and waited for the placement. The
+        // resident placement below rebuilds the body, resources and
+        // acceptance over the same retained owner and fences the activation,
+        // so the state it starts from is `Activating`.
         if !matches!(self.state, InstanceState::Retained | InstanceState::Activating)
             || self.activation.is_some()
         {

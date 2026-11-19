@@ -768,6 +768,37 @@ fn repeated_model_reload_preserves_handles_counts_and_releases_every_reservation
         stale = Some(h);
     }
 }
+
+#[test]
+fn activate_resumes_a_retired_instance_through_the_same_placement() {
+    // `unload` retires the Instance and keeps its entry: `0` is the
+    // registry's "unloaded". `load` must bring it back through a real
+    // fencing placement, not publish `Ready` from the reload alone. This is
+    // the pair a scene posts as `/modelos/control/unload/<name>` then
+    // `/modelos/control/load/<name>`.
+    let mut c = instance(Policy::Deadline, 1);
+    c.quiesce().unwrap();
+    let mut events = [None; TEST_ROWS];
+    while c.accounting().live != 0 {
+        let n = c.advance(&mut events).unwrap();
+        for e in events[..n].iter().flatten() {
+            c.acknowledge(e.session, e.handle, 0).unwrap();
+            if e.terminal {
+                c.acknowledge(e.session, e.handle, 0).unwrap();
+            }
+        }
+    }
+    assert_eq!(c.state(), InstanceState::Drained, "quiesce closes admission and drains to Drained");
+    c.retire().unwrap();
+    assert_eq!(c.state(), InstanceState::Retired);
+    c.activate().unwrap();
+    assert_eq!(c.state(), InstanceState::Restoring);
+    // The placement the reload posted is the resident one: the retained
+    // body's weights stay where the copy put them.
+    assert_eq!(c.engine.placement, [0, 1], "one resident placement, none copied");
+    assert!(c.poll_placement().unwrap());
+    assert_eq!(c.state(), InstanceState::Ready);
+}
 /// Records each Step and accepts decode rows inside a Prefill Step.
 struct Mixed {
     cpu: Cpu,
