@@ -2584,3 +2584,12 @@ OMP随后`bench-flash-sharegpt-1client-1795112338316796967`过了bootstrap：原
 框架按原600s deadline结束1，无手动终止或wait-timeout；全部原始数据保留。RSS峰34,660,864,000B，watch预算36,507,222,016B，cgroup busy，无聚合硬限制。3次原1,213,401,088B DMA为80.003416/26.100856/27.064121ms，两次activate_begin→activated为614.140560/665.374223ms，边界分列。服务连接容量257、事件容量128；BSP原只读采样仍在server accept/read/admission循环；旧采样器只留下Some成员缺失错误，没有原Native字段，不能据此区分未绑定Engine和空闲current.None。原逻辑假设current.Some，确实无法记录空闲Native；空日志环读取0字节也被GDB拒绝。
 
 只读观察修复保留空闲Native及空ring，并独立读取原registry Instance状态/计数/请求槽、模型InputSlot和原server连接阶段；各来源失败不擦掉另一个来源，全部使用同guest/ELF的DWARF，不执行inferior调用、写内存、断点、GPU重试或新owner。新增空闲Program/空ring回归和原监视器生命周期共4项0.011s通过，CPU夹具不证明物理准入状态。此提交不更改生产准入、资源界限或调度行为；下一次同169输入诊断只区分尚未观察的传输/准入/后端容量原因，不凭猜测加界限。
+
+
+### 2026-11-19T19:22:04.771540+00:00 — r5将剩余9个等待定位到Instance准入之前
+
+`qwen06-growth-reactivation-r5`（实际carrier fbbc4a4b，含808bebfe观察器）同169个不同原128/128输入再次完成160/169、20,480输出、156次RAM SAVE、0 RESTORE；两次增长16384/32768都激活，零storage/placement/prefix_service失败。9个未完成case索引这次为156、159、161、162、163、164、165、166、167，和r4不相同，不能归因固定提示内容。原600s后框架退出1，无wait-timeout或手动停止，raw保留。RSS峰34,684,039,168B/watch36,507,222,016B/cgroup busy、无聚合硬限制。1,213,401,088B DMA为78.992859/26.481186/26.084901ms；两次activate_begin→activated为615.450668/669.889120ms。不是性能场景或数值一致性证明。
+
+同一guest的只读DWARF证据：Instance Ready；accounting admitted=160、released=160、live=0；128个Core请求项全部None，模型128个InputSlot reservation也全部None，assigned=0；当前Program/Step/Flight以及prefix pending/moving全部None。Core与Native输入容量同为128，准入cursor32，generation最大65，没有耗尽或槽位数失配。host计费3,525,674,560B，prefix limit29,489,427,072B。因此剩余9个没有进入Instance，当前阻塞不是KV槽位泄漏、未完成GPU Step或Snapshot复制。
+
+server元数据读到257连接/session171，但RawVec的内部指针是u8，旧观察器没有先转换成原Connection类型，索引后组件解码失败；不能把空connections数组当没有活动连接。观察修复按原DWARF类型cast，并保留原连接表字节及字段位移、各连接原输入span前2048字节（明确只是一段前缀，非完整body声明），另外独立读取原TCP状态；不改生产网络/准入/容量。新增夹具让Vec底层为u8指针且容量标量位于指针之前，确认按Connection类型索引并保留raw；原独立故障/空闲观察测试共5项0.014s通过。日志位于`qwen06-growth-reactivation-build-r5/typed-vector-observer-tests.log`。接下来同169输入的单次功能诊断确认请求停在收包、HTTP解析还是原准入连接状态，未观察前不猜改TCP或调度。

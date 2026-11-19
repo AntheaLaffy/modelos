@@ -88,6 +88,12 @@ class FailureObservationTests(unittest.TestCase):
 
 class IdleNativeObservationTests(unittest.TestCase):
     def test_idle_program_and_empty_ring_are_retained_independently(self):
+        self.observe_idle_metadata()
+
+    def test_connection_vec_casts_the_allocator_byte_pointer_before_indexing(self):
+        self.observe_idle_metadata(server=True)
+
+    def observe_idle_metadata(self, server=False):
         # Model only the DWARF reads available to the original observer. No
         # inferior execution or hardware is simulated by these metadata values.
         import importlib.util
@@ -119,12 +125,38 @@ class IdleNativeObservationTests(unittest.TestCase):
             self.assertGreater(count, 0)
             reads.append((address,count))
             return bytes(count)
+        connection_kind = types.SimpleNamespace(pointer=lambda:'original Connection *',
+            sizeof=8, fields=lambda:[])
+        phase = Value(number=3); phase.type.code=3
+        connection = Value(used=True, phase=phase)
+        class BytePointer(Value):
+            def __getitem__(self, index): return 0  # allocator's u8, not a Connection
+            def cast(self, kind):
+                self_test.assertEqual(kind,'original Connection *')
+                return TypedPointer(number=self.number)
+        class TypedPointer(Value):
+            def __getitem__(self, index):
+                self_test.assertEqual(index,0)
+                return connection
+        self_test = self
+        byte_pointer = BytePointer(number=4096); byte_pointer.type.code=1
+        def wrapper(**members):
+            value=Value(**members)
+            value.type.fields=lambda:[types.SimpleNamespace(name=name) for name in members]
+            return value
+        capacity=Value(number=2048);capacity.type.code=3
+        def vec(data,count):return Value(buf=wrapper(inner=wrapper(capacity=capacity,ptr=data)),len=count)
+        live=Value(connections=vec(byte_pointer,1), input=vec(byte_pointer,2048),session=171)
+        frame=types.SimpleNamespace(name=lambda:'modelos_core::server::stage::pass_once',
+            read_var=lambda name:live)
         fake = types.SimpleNamespace(error=GdbError, execute=lambda *a,**k:None,
             selected_inferior=lambda:types.SimpleNamespace(read_memory=read),
             lookup_global_symbol=lambda name:types.SimpleNamespace(value=lambda:symbols[name]),
-            lookup_type=lambda name:types.SimpleNamespace(pointer=lambda:None),
-            newest_frame=lambda:None, TYPE_CODE_PTR=1, TYPE_CODE_REF=2,
-            TYPE_CODE_INT=3, TYPE_CODE_BOOL=4, TYPE_CODE_ENUM=5, TYPE_CODE_ARRAY=7)
+            lookup_type=lambda name:connection_kind if name=='modelos_core::server::stage::Connection'
+                else types.SimpleNamespace(pointer=lambda:None),
+            newest_frame=lambda:frame if server else None, TYPE_CODE_PTR=1, TYPE_CODE_REF=2,
+            TYPE_CODE_INT=3, TYPE_CODE_BOOL=4, TYPE_CODE_ENUM=5, TYPE_CODE_ARRAY=7,
+            TYPE_CODE_STRUCT=6, TYPE_CODE_UNION=8)
         with tempfile.TemporaryDirectory() as folder, patch.dict('sys.modules', {'gdb':fake}):
             root=Path(folder)
             (root/'inputs.json').write_text(json.dumps(dict(repository=str(Path(__file__).resolve().parents[1]),
@@ -145,5 +177,12 @@ class IdleNativeObservationTests(unittest.TestCase):
             self.assertTrue(reads)
             # A missing server frame or partial owner metadata must not erase
             # the independent idle-model and channel observations.
-            self.assertIn('server_error',result)
+            if server:
+                self.assertNotIn('server_error',result)
+                self.assertEqual(result['server']['connections'][0]['phase']['value'],3)
+                self.assertEqual(result['server']['raw']['cpu'],4096)
+                self.assertEqual((root/'connections.bin').stat().st_size,8)
+                self.assertEqual((root/'connection-input-prefixes.bin').stat().st_size,2048)
+            else:
+                self.assertIn('server_error',result)
             self.assertIn('channels',result)

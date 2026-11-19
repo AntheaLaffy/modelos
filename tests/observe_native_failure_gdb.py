@@ -13,6 +13,30 @@ import gdb
 DIRECT = 0xffff888000000000
 
 
+def vector(value, element_type=None):
+    """Read Vec metadata; RawVec's allocator pointer can be byte-typed."""
+    def pointer(part, depth=8):
+        kind = part.type.strip_typedefs()
+        if kind.code == gdb.TYPE_CODE_PTR:
+            return part
+        if kind.code not in (gdb.TYPE_CODE_STRUCT, gdb.TYPE_CODE_UNION):
+            return None
+        if depth:
+            for field in kind.fields():
+                if field.name:
+                    found = pointer(part[field.name], depth-1)
+                    if found is not None:
+                        return found
+        return None
+    count = int(value['len'])
+    data = pointer(value['buf'])
+    if data is None:
+        raise ValueError('Original Vec has no allocator pointer')
+    if element_type is not None:
+        data = data.cast(element_type.pointer())
+    return count, data
+
+
 def observe(directory):
     root = Path(directory)
     config = json.loads((root/'inputs.json').read_text())
@@ -129,34 +153,29 @@ def observe(directory):
             entry = current['next']
         return result
 
-    def vector(value):
-        # Find the Vec's own typed pointer through its allocator wrappers.
-        # No layout offsets or copied/stale addresses are guessed.
-        def pointer(part, depth=8):
-            kind = part.type.strip_typedefs()
-            if kind.code == gdb.TYPE_CODE_PTR:
-                return part
-            if depth:
-                for field in kind.fields():
-                    if field.name:
-                        found = pointer(part[field.name], depth-1)
-                        if found is not None:
-                            return found
-            return None
-        count = int(value['len'])
-        data = pointer(value['buf'])
-        if data is None:
-            raise ValueError('Original Vec has no typed data pointer')
-        return count, data
-
     def server_owner():
         frame = gdb.newest_frame()
         while frame:
             if frame.name() == 'modelos_core::server::stage::pass_once':
                 live = frame.read_var('live').dereference()
-                count, data = vector(live['connections'])
+                kind = gdb.lookup_type('modelos_core::server::stage::Connection')
+                count, data = vector(live['connections'], kind)
                 result = dict(count=count, session=int(live['session']), connections=[])
                 receipt['server'] = result
+                result['raw'] = save_bytes('connections.bin', int(data), count*int(kind.sizeof))
+                result['layout'] = dict(bytes=int(kind.sizeof), fields=[
+                    dict(name=f.name, bitpos=f.bitpos, type=str(f.type), bytes=int(f.type.sizeof))
+                    for f in kind.fields() if f.name])
+                input_count, input_data = vector(live['input'])
+                stride = input_count//count if count else 0
+                # Keep each original socket's retained head/wire even if the
+                # client closes just before this failure observation. This
+                # is an explicitly bounded prefix, not a complete body claim.
+                kept = min(stride, 2048)
+                (root/'connection-input-prefixes.bin').write_bytes(b''.join(
+                    read(int(input_data)+i*stride, kept) for i in range(count)))
+                result['input_prefixes'] = dict(path='connection-input-prefixes.bin',
+                    stride=stride, kept_per_connection=kept, count=count)
                 for index in range(min(count, 1024)):
                     connection = data[index]
                     if bool(connection['used']):
@@ -167,6 +186,31 @@ def observe(directory):
                 return result
             frame = frame.older()
         raise ValueError('Original server Live is unavailable in the stopped stack')
+
+    def transport_owner():
+        kind = gdb.lookup_type('modelos_core::net::stack::Stack')
+        stack = symbol('modelos_core::net::stack::STACK').address.cast(kind.pointer()).dereference()
+        result = fields(stack, ('listener','empty','now','nic','full_snapshots'))
+        receipt['transport'] = result
+        count, phase = vector(stack['phase'])
+        result['phases'] = save_bytes('tcp-owner-phases.bin', int(phase), count)
+        storage = stack['sockets']['sockets']['Owned']['__0']
+        kind = gdb.lookup_type('smoltcp::iface::socket_set::SocketStorage')
+        count, slots = vector(storage, kind)
+        result['count'] = count
+        result['raw'] = save_bytes('tcp-sockets.bin', int(slots), count*int(kind.sizeof))
+        result['sockets'] = []
+        for index in range(min(count, 1024)):
+            row = dict(index=index)
+            result['sockets'].append(row)
+            try:
+                item = slots[index]['inner']['Some']['__0']
+                tcp = item['socket']['Tcp']['__0']
+                row.update(fields(tcp, ('state','tuple','local_seq_no','remote_seq_no',
+                    'remote_last_seq','remote_last_ack','rx_buffer','tx_buffer','assembler'), 4))
+            except Exception as error:
+                row['error'] = repr(error)
+        return result
 
     def ring():
         data = symbol('modelos_core::log::ring::DATA')
@@ -286,6 +330,7 @@ def observe(directory):
 
     attempt('owners', model_owner)
     attempt('server', server_owner)
+    attempt('transport', transport_owner)
     attempt('ring', ring)
     attempt('channels', channels)
     attempt('mmio', mmio)
