@@ -2495,3 +2495,12 @@ qwen35-native-stages-r4全阶段0，原盘52program/50records登记完成（新�
 真实原module→同ModelGPU/RuntimeSlot/Memory/Step案例B1及B16共31.10s通过：单token hidden-prefill1458kernels→sampled-prefill1462→真正decode982/1030。所有Version/known-input Commit仍等原Step fence；GPU数据/math/activation/fence在CPU是模拟。单token warm写取消案例15.76s通过，保留原Program/writer/pins并quarantine，不暴露旧Version；127-token prefix→1token tail的真实当前态checkpoint案例15.90s通过（consumed128/128regions/payload158138368B schema一致，投影不是物理copy/restore或Version发布）。freestanding release1.32s通过。只重测受本修改影响的phase/ownership子集，未跑性能或健康baseline。
 
 下一ONE功能诊断保持原125IDs/128output reference、124+1缓存分割和所有请求/缓存设置，确认改变的是prompt尾程序而非输入条件。同一原Image52program不变；driver只重建canonical carrier、Dwarf/actualcarrier dryrun、一次原请求，保留hidden137尾、sampled137尾、两阶段真实命令收据。当前完整输出改善尚无GPU证据，仍报上一119/128/first7，不提前宣称正确。
+
+
+## 2026-11-19T16:46:28.500729+00:00 — 单 token 阶段已证，首差缩到 GDN chunk 内续算
+
+qwen35-native-stages-r5结束0，原125IDs/128输出全部完成；118/128差异（92.1875%），firstindex7 expected1865/actual830，旧119/128及标准9098/11520不改写。RSS34585001984/watch36507222016B/nohardcgroup，无wait-timeout/进程停止，无性能数字。第一Hidden123仍137项全0差异。新tail Work124,count1已实际提交48组prefill KKT/State/Output和16个causalattention（rows1/blocks1/grid1,1,4），没有原decode packedGDN/GEMV。该阶段修复e6f2e4b1生效。
+
+末行QKVZ与BA gate现均0差异，首个不同从投影缩到GDN output2212/6144/max0.015625/mean1.0683501488510197e-5，之后放大至层63output5058/5120/max20.5。真实原GPU程序没改；现在比较的是原125整段chunk计算与cache策略强行124+1的中间chunk续算。将由模型从自身原prefill chunk元数据给出preferred cache截点，避免OS固定选择prompt-1；不是宣称任意旧Snapshot无效，也不改变已有restore/Version/Codec支持。
+
+决定：按docs/design.md的模型自带state group/commit规则，新增很小的只读preferred-prefix提示，从模型NativePort经原Gpu Engine到原prefill预算计算；默认保持其他模型原行为，GDN选择原chunk的完整边界（125例为64+61）。没有新owner/loop/GPU数学，不改原benchmark输入/预算/reference/cache设置。此工作需要跨旧brief的runtime窄端口，已在共享COORDINATION声明单writer小范围；不改Flash实现或其资源处理，保留全部旧方法。2b/copies顺序仍在27B之后。
