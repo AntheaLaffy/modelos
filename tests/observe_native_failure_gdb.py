@@ -94,10 +94,20 @@ def observe(directory):
                 receipt['native'] = result
                 result['signal'] = dict(cpu=int(storage['signal_cpu']), expected=int(storage['value']),
                     actual=struct.unpack('<I', read(int(storage['signal_cpu']), 4))[0])
-                progress_cpu=int(storage['push_words']['data_ptr'])+(int(storage['push_words']['length'])-1)*4
-                result['progress_tail'] = dict(cpu=progress_cpu,
-                    actual=struct.unpack('<I',read(progress_cpu,4))[0],
-                    boundary='Reserved diagnostic tail word only in explicitly traced native builds; never a Step fence or a completed output')
+                # The optional bring-up trace is gone from normal builds.
+                # Only classify the tail as progress when this actual final
+                # QMD has release1 explicitly targeting that retained word.
+                tail=int(storage['push_words']['length'])-1
+                progress_cpu=int(storage['push_words']['data_ptr'])+tail*4
+                push_region=storage['push']
+                progress_va=int(push_region['mapping'].dereference()['va'])+int(push_region['offset'])+tail*4
+                last=read(int(storage['descriptor_bytes']['data_ptr'])+int(encoding['used'])-384,384)
+                q=struct.unpack('<96I',last)
+                traced=bool(q[9]>>16&1) and (q[24]|((q[25]&0x1ffffff)<<32))==progress_va
+                result['progress_tail'] = dict(enabled=traced,
+                    boundary='Only an actual QMD release1 to the reserved tail is a diagnostic trace; never a Step fence or completed output')
+                if traced:
+                    result['progress_tail'].update(cpu=progress_cpu,actual=struct.unpack('<I',read(progress_cpu,4))[0])
                 result['descriptors'] = save_bytes('descriptors.bin', int(storage['descriptor_bytes']['data_ptr']), int(encoding['used']))
                 result['push'] = save_bytes('push.bin', int(storage['push_words']['data_ptr']), int(encoding['words'])*4)
                 region = storage['descriptors']

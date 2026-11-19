@@ -61,6 +61,55 @@ def top_values(data, sampled, candidates=()):
 
 
 
+def sampled_product(current):
+    """The actual Product variant, so hidden prompt retirements are not outputs."""
+    try:
+        return int(current['encoding']['product']['Tokens']['__0'])
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def kernel_parameters(push, descriptors, base, program, parameter_base, parameter_bytes):
+    """Follow the current CPU command roots and return one original entry's banks.
+
+    These unpublished source bytes retain the completed Program's actual CB0
+    relocations. No device read, reconstruction of model layout or code change.
+    """
+    words = struct.unpack('<%dI' % (len(push)//4), push)
+    roots = []
+    at = 0
+    while at < len(words):
+        header = words[at]
+        count = header >> 16 & 8191
+        if at+count+1 > len(words):
+            raise ValueError('Truncated original command packet')
+        if header >> 29 == 1 and (header & 8191)*4 == 0x2b4:
+            roots.extend(word << 8 for word in words[at+1:at+1+count])
+        at += count+1
+    def span(address, count):
+        offset = address-base
+        if offset < 0 or count > len(descriptors)-offset:
+            raise ValueError('Original descriptor operand outside retained source')
+        return descriptors[offset:offset+count]
+    result = []
+    seen = set()
+    for address in roots:
+        while address:
+            if address in seen:
+                raise ValueError('Original command descriptor cycle or duplicate root')
+            seen.add(address)
+            bits = int.from_bytes(span(address,384),'little')
+            field = lambda hi,lo: bits >> lo & ((1 << (hi-lo+1))-1)
+            if field(471,468) != 5:
+                raise ValueError('Original root is not a QMDv5')
+            if field(1076,1024) << 4 == program:
+                cb0 = field(1394,1344) << 6
+                result.append(dict(qmd=address,cb0=cb0,
+                    parameters=span(cb0+parameter_base,parameter_bytes)))
+            address = field(415,384) << 8 if field(336,336) else 0
+    return result
+
+
 def program_values(current, read):
     """Inspect this artifact's typed current Program and its original CE slot.
 

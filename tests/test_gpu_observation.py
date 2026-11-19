@@ -6,10 +6,50 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock
 from eval.observe_logits import gpu_bar0,Observation as GuestObservation
-from tests.support.gpu_observation import top_values,translate,program_values,fault_values
+from tests.support.gpu_observation import top_values,translate,program_values,fault_values,kernel_parameters,sampled_product
 
 
 class Observation(unittest.TestCase):
+    def test_sampled_product_skips_hidden_prompt_retirements(self):
+        hidden=dict(encoding=dict(product=dict(Hidden={'__0':0x1000})))
+        sampled=dict(encoding=dict(product=dict(Tokens={'__0':0x2000})))
+        self.assertIsNone(sampled_product(hidden))
+        self.assertEqual(sampled_product(sampled),0x2000)
+
+    def test_original_cast_bank_is_found_across_chained_and_ce_separated_roots(self):
+        base=0x40000000
+        descriptors=bytearray(8192)
+        def qmd(at, program, cb0, child=0):
+            bits=0
+            for hi,lo,value in ((471,468,5),(1076,1024,program>>4),
+                                (1394,1344,cb0>>6),(336,336,int(bool(child))),
+                                (415,384,child>>8)):
+                bits |= value << lo
+            descriptors[at:at+384]=bits.to_bytes(384,'little')
+        qmd(0,0x10000000,base+1024,base+512)
+        qmd(512,0x20000000,base+1536)
+        qmd(4096,0x30000000,base+6144)
+        args=struct.pack('<QIIQIIQQ',0x80000000,248320,248320,0x90000000,248320,0,0,0)
+        descriptors[1536+896:1536+896+48]=args
+        # Root packet, unrelated CE packet, second root. Its CB0 is not the cast's.
+        push=struct.pack('<7I',0x200120ad,base>>8,0x20020100,3,4,
+                         0x200120ad,(base+4096)>>8)
+        found=kernel_parameters(push,descriptors,base,0x20000000,896,48)
+        self.assertEqual(found,[dict(qmd=base+512,cb0=base+1536,parameters=args)])
+        self.assertEqual(kernel_parameters(push,descriptors,base,0x70000000,896,48),[])
+
+    def test_original_command_bank_bounds_and_cycles_are_observation_errors(self):
+        base=0x40000000
+        bits=(5<<468)|(1<<336)|((base>>8)<<384)
+        descriptors=bits.to_bytes(384,'little')
+        push=struct.pack('<2I',0x200120ad,base>>8)
+        with self.assertRaisesRegex(ValueError,'cycle'):
+            kernel_parameters(push,descriptors,base,0x1000,896,48)
+        with self.assertRaisesRegex(ValueError,'Truncated'):
+            kernel_parameters(push[:4],descriptors,base,0x1000,896,48)
+        with self.assertRaisesRegex(ValueError,'outside'):
+            kernel_parameters(push,descriptors[:300],base,0x1000,896,48)
+
     def test_nonreplayable_fault_retains_address_engine_and_original_dma_words(self):
         vf=0xb80000; physical=0x470000000
         regs={vf+0x3080:0x12345002,vf+0x3084:9,vf+0x3088:0x12345241,

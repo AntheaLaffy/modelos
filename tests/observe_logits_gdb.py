@@ -11,9 +11,47 @@ import traceback
 import gdb
 
 
-def locate(native):
+def locate(native,read):
     """Read fields through this artifact's DWARF, without executing a method."""
     compiler=native['compiler']
+    try:
+        hybrid=compiler['hybrid']['Some']['__0']
+    except (KeyError,gdb.error):
+        hybrid=None
+    if hybrid is not None:
+        from tests.support.gpu_observation import kernel_parameters
+        current=native['current']['Some']['__0']
+        storage,encoding=current['storage'],current['encoding']
+        entries=compiler['registry']['entries']
+        matches=[]
+        for i in range(int(entries['length'])):
+            entry=entries['data_ptr'][i]['kernel']
+            name=entry['_name']
+            name=read(int(name['data_ptr']),int(name['length']))
+            if name==b'softcap_inplace_logits_kernel':
+                matches.append(entry['resources'])
+        if len(matches)!=1:
+            raise ValueError('Hybrid logits observation needs its sole original cast entry')
+        entry=matches[0]
+        descriptors=read(int(storage['descriptor_bytes']['data_ptr']),int(encoding['used']))
+        push=read(int(storage['push_words']['data_ptr']),int(encoding['words'])*4)
+        region=storage['descriptors']
+        base=int(region['mapping'].dereference()['va'])+int(region['offset'])
+        banks=kernel_parameters(push,descriptors,base,int(entry['program']),
+            int(entry['parameter_base']),int(entry['parameter_bytes']))
+        if len(banks)!=1 or len(banks[0]['parameters'])!=48:
+            raise ValueError('Hybrid sampled Program needs one original 48-byte logit cast')
+        bank=banks[0]
+        head,count,stride,logits=struct.unpack_from('<QIIQ',bank['parameters'])
+        mapping=hybrid['workspace']['mapping'].dereference()
+        identity=mapping['id']
+        return dict(architecture='qwen3_5',mapping=dict(va=int(mapping['va']),bytes=int(mapping['bytes']),
+            granule=int(mapping['granule']),root_tier=int(mapping['root']['tier']),
+            root_address=int(mapping['root']['address'])),
+            object={k:int(identity[k]) for k in ('namespace','slot','generation')},
+            channel=int(native['queue_id']),vocabulary=count,logits_address=logits,head_address=head,
+            cast_qmd=bank['qmd'],cast_cb0=bank['cb0'],cast_input_stride=stride,
+            readback_cpu=int(compiler['readback']['cpu']['data_ptr']))
     automatic=compiler['automatic']['Some']['__0']
     forward=automatic['forward'].dereference()['Some']['__0']['config']
     mapping=automatic['workspace']['mapping'].dereference()
@@ -31,7 +69,7 @@ def observe(directory):
     root = Path(directory)
     config = json.loads((root/'inputs.json').read_text())
     sys.path.insert(0,config['repository'])
-    from tests.support.gpu_observation import DIRECT, translate, top_values, program_values
+    from tests.support.gpu_observation import DIRECT, translate, top_values, program_values, sampled_product
     captured = {}
     inferior = gdb.selected_inferior()
     gdb.execute('set language c')
@@ -60,13 +98,25 @@ def observe(directory):
             # The stopped frame's typed DWARF, not guessed field offsets,
             # describes the original model-owned compiler/argument frame.
             native = int(gdb.parse_and_eval('$rdi'))
+            current=value(native)['current']['Some']['__0']
+            # One output may follow several hidden prompt continuation Steps.
+            # Use this retained Program's actual Product, not retirement ordinal.
+            try:
+                product=sampled_product(current)
+            except gdb.error:
+                product=None
+            if product is None:
+                return False
             self.count += 1
             if self.count == config['step']+1:
-                current=value(native)['current']['Some']['__0']
                 batch=current['batch'];work=batch['data_ptr'].dereference()
                 captured.update(step_id=int(current['key']['bindings']),
                     work={name:int(work[name]) for name in ('request','position','count','token')})
                 captured.update(program_values(current,read))
+                try:
+                    captured['located']=locate(value(native),read)
+                except Exception as error:
+                    captured['locate_error']=repr(error)
                 Finished(gdb.newest_frame(),native)
                 self.enabled=False
             return False
@@ -79,8 +129,9 @@ def observe(directory):
         gdb.execute('continue')
         if 'native' not in captured:
             raise RuntimeError('Guest stopped before the requested model retirement')
-        native = value(captured['native'])
-        located=locate(native)
+        if 'located' not in captured:
+            raise RuntimeError(captured.get('locate_error','Original operand metadata unavailable'))
+        located=captured['located']
         receipt.update(native_address=captured['native'],retirement_result=captured['result'],
             step_id=captured['step_id'],work=captured['work'],**located,bar0_physical=config['bar0'])
         receipt.update({field:captured[field] for field in
