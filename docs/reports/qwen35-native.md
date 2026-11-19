@@ -2793,3 +2793,14 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 原因是函数探针使用了日志词parked作为控制API状态值。server::serve::state_name对code5返回retained，而model_state按实际字符串匹配，因此park已完成但探针一直等待不可能的parked。此前CPU假的wait接受任意状态词，漏掉这个契约错误。现探针等待retained；新的契约fixture只接受owner实际ready/retained值，旧实现实测3项失败，修正后32个scene/copy/lifecycle/placement相关测试0.436s通过，原before/after日志位于jobs/agent-disk-function-host-r3。未改OS park/activate或原16回合设置。
 
 r3现场作业已运行约8分多钟，lane的15分钟超时包含之前等待共享build锁；guest没有重复错误且原16已完成，未手动杀其frontend/perf/qemu，也不把缺少probe回执称模型失败。让原600s控制等待自然给出终态并保留所有raw；下一次r4沿同一锁顺序重试修正后的流程。现场write/flush不等于完成Disk→RAM和模型RESTORE，最终磁盘功能仍待确认。21:49协调新增的模块复用与逐阶段wake测试排在磁盘函数之后，不启动baseline或性能campaign。
+
+
+### 2026-11-19T22:15:09.606877+00:00 — agent原16回合与物理磁盘prefix恢复完整闭环
+
+`agent-trace-qwen-0_6b-disk-function-r4`实际fc1f6fe1，selected build、实际carrier预检及job均0，done/perf-done pass_True。原committed配置的3copies、16SWEsmith回合、每条64输出、原输入文本/到达间隔/scale保持不变；16/16 HTTP/SSE完成、1024输出，独立reference unavailable16/16。额外原首行agent-2k-00单独记录1/1完成64输出，不能叫原benchmark多了第17回合。原请求URL/generate选registry首项copy4，探针也控制同一Instance4。
+
+真实原Move：Instance4/Object330/generation1/248197120B，RAM→Disk写入及flush committed，随后park→retained→activate→Ready，同Object/gen/bytes Disk→RAM committed，模型原prefix restore consumed2164、payload248184832B，原请求完整完成。write begin→commit77339198ns，read begin→commit27662020ns；是Move数据/flush/ownerpoll区间，排除前置MMU与后置模型restore，不当原始NVMe吞吐或serving性能。原首行两次ModelOS输出64/64 IDs及text相同（0/64差异），这是跨磁盘恢复的同模型重复，不替代独立参考。
+
+launcher实际vdb可写卷536870912B位于/local-nvme/timing/writable/...，原cache=none/io_uring，宿主预检dm0→nvme0n1p3→nvme0n1为NVMe；退出导出的cache-output-0.raw同536870912B保留。内存树RSS峰34508709888B/watch36507222016B，cgroup busy无硬聚合限额。原trace/单probe/Move/控制/缓存原始数据全部保留，无手动kill。此前r3自然结束为retained状态等待错误，原writeflush保留但无readback，不混入r4成功证据。
+
+agent内disk函数现在有实际硬件闭环；不由此推论多Store同时命中、所有三副本服务、无heldImage load或27B B16/long数值已解决。按21:49协调顺序，下一项先复用park留下的已relocated模块（或保留resident），补生命周期测试，再同原0.6B128/128做一次逐stage park/wake；不修改论文、design、场景或发起baseline性能campaign。
