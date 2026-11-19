@@ -144,7 +144,7 @@ pub struct Owner {
     native_sources: image::loading::NativeSources,
     retained_activations: Option<crate::engine::Retained>,
     cache_probed:bool,
-    prefix_cache:Option<crate::engine::prefix::Medium<crate::disk::virtio_blk::ModelDisk>>,
+    prefix_cache:Option<crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk>>,
     prefix_disk_bytes:u64,
     prefix_cache_after:u64,
     refused_activation: Option<crate::engine::Completed>,
@@ -307,7 +307,7 @@ impl Owner {
                 if let Some(queue)=cache {
                     let bytes=queue.bytes();
                     match crate::platform::objects::with_memory(|memory|
-                        crate::engine::prefix::Medium::admit(queue,crate::memory::Range{address:2<<48,bytes},memory,4<<20)) {
+                        crate::memory::tier::Medium::admit(queue,crate::memory::Range{address:2<<48,bytes},memory,4<<20)) {
                         Ok(medium)=>{self.prefix_disk_bytes=bytes;self.prefix_cache=Some(medium);puts(c"ROLE_PREFIX_CACHE admitted bytes=");envelope::role_hex(bytes);puts(c"; original_writable_queue\n");},
                         Err(error)=>{puts(c"ROLE_PREFIX_CACHE refused code=");envelope::role_hex(error as u64);puts(c"\n");},
                     }

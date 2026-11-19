@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: MIT
-//! The Expert bank's RAM tier: the blobs a model's walks missed, kept
-//! between rounds by (layer, Expert) in a pool the owner fills.
+//! One memory tier service for retained model state and Expert banks.
 //!
-//! Moved here from `models/src/flash/walk.rs` with G5 (docs/todo.md:46): the
+//! Prefix Store owns Snapshot frames, tier migration and original transfer
+//! Steps here; Engine borrows its port and supplies its Model/MMU capabilities.
+//! The existing Expert bank pool retains blobs by (layer, Expert). Both use
+//! the same canonical ObjectMemory and original owner passes.
+//!
+//! The Expert pool moved from `models/src/flash/walk.rs` with G5 (docs/todo.md:46): the
 //! pool, its key tables and its eviction policy are `os`'s, not one model's.
 //! The walk keeps the request channel (`Fills`) and the pool chunks' GPU
 //! addresses, because its kernels read them; this tier owns the chunks'
 //! RAM, the tables, and which slot a key is in.
+mod prefix;
+mod migration;
+pub(crate) use prefix::{Store,Medium};
+pub use migration::Migration;
+
 use crate::{
     memory::Tier,
     platform::objects::{self, RamBuffer},

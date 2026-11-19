@@ -95,7 +95,7 @@ impl<Q:BlockQueue> Migration<Q> {
         within:Option<Range>,alignment:u64,target_handle:u64,step_id:u64)->Result<()> {
         let lease=reader.as_ref().ok_or(Error::State)?;let entry=lease.entry;
         if entry.is_null()||(*entry).cache.is_null()||(*entry).epoch!=lease.epoch{return Err(Error::Stale)}
-        if (*entry).phase!=super::READY||(*entry).readers!=1{return Err(Error::State)}
+        if (*entry).phase!=crate::memory::prefix::READY||(*entry).readers!=1{return Err(Error::State)}
         if (*entry).backing.tier!=Tier::Disk as u32{return Err(Error::Invalid)}
         let previous=self.as_ref().get_ref();
         if previous.reader.is_some()||previous.status.is_some()&&!previous.is_drained(){return Err(Error::State)}
@@ -139,7 +139,7 @@ impl<Q:BlockQueue> Migration<Q> {
             }
             if let Some(reader)=j.reader.as_mut(){
                 let entry=reader.entry;
-                if (*entry).phase!=super::READY||(*entry).readers!=0 {
+                if (*entry).phase!=crate::memory::prefix::READY||(*entry).readers!=0 {
                     j.status=Some(MoveStatus::Quarantined);return Err(Error::State)
                 }
                 (*entry).readers=1;reader.epoch=(*entry).epoch;

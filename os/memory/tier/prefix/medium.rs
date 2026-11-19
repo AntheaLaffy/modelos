@@ -4,7 +4,7 @@
 use super::{Store,Kind};
 use alloc::boxed::Box;
 use core::pin::Pin;
-use crate::{disk::{BlockQueue,CacheQueue,MoveStatus},memory::{ObjectId,ObjectMemory,Range,Lease,prefix::Migration},Error,Result};
+use crate::{disk::{BlockQueue,CacheQueue,MoveStatus},memory::{ObjectId,ObjectMemory,Range,Lease,tier::Migration},Error,Result};
 
 /// The Image owner retains this binding through all frames and accepted I/O.
 /// This is an owned transport port, not another cache index or service loop.

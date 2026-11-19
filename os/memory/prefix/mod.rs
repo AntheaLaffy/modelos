@@ -54,7 +54,7 @@ const STALE: i32 = -116;
 const RAM: usize = Tier::Ram as usize;
 const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
-const READY: u32 = 2;
+pub(super) const READY: u32 = 2;
 const MOVING: u32 = 3;
 const INVALIDATED:u32=4;
 fn storage<T>(p: *const T, n: u64) -> bool {
@@ -839,8 +839,6 @@ pub unsafe fn mos_prefix_victim(c: *const Cache, tier: u32) -> *mut Entry {
 }
 
 pub mod snapshot;
-mod movement;
-pub use movement::Migration;
 
 
 /// Instance accounting/configuration for the provider's original prefix owner.

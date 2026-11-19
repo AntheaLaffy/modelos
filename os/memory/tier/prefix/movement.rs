@@ -3,7 +3,7 @@
 //! Transport, namespace, allocator and scheduling stay with their original owners.
 use super::*;
 use core::pin::Pin;
-use crate::{disk::{BlockQueue,MoveStatus},memory::{Lease,ObjectMemory,Range,prefix::Migration}};
+use crate::{disk::{BlockQueue,MoveStatus},memory::{Lease,ObjectMemory,Range,tier::Migration}};
 
 pub(super) struct Moving {pub(super) slot:usize,pub(super) readback:bool}
 // A radix placement label, not an allocation/pin or a reconstructed address.

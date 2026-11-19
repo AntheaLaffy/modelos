@@ -1,4 +1,11 @@
-# Prefix transfers
+# Memory tiers
+
+The tier module owns the existing Expert RAM pool and retained Snapshot Store.
+Both use the canonical ObjectMemory for physical RAM/VRAM/disk extents. The
+prefix Store, its frame/MMU transfer bookkeeping, Medium and Migration are
+implemented here; `engine::prefix` is only a port to this Store. The boot lends
+the one Medium from Memory directly, on its original owner pass. No Engine
+placement implementation or second tier remains alongside this module.
 
 The Engine prefix hooks retain one pending SAVE or RESTORE and drive it from
 the existing Image owner, using the same GPU Space, model Device and Step.
@@ -62,7 +69,7 @@ nanoseconds. This interval includes admission, data, flush and owner polling;
 it excludes preceding MMU retirement and subsequent model restore. Rates from
 these fields describe that interval, not raw device bandwidth or serving time.
 
-Run scoped `engine::objects` and `engine::prefix::tests` CPU cases with the
+Run scoped `engine::objects` and `memory::tier::prefix` CPU cases with the
 kernel feature, plus `qwen_snapshot`/`flash_snapshot` via `models/Cargo.toml`.
 CPU fixtures emulate transfer/MMU completion and prove no guest cache hit.
 The existing boot `native-placement` scope checks actual transfer, park and
