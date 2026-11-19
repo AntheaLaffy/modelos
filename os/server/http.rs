@@ -24,6 +24,16 @@ pub enum ControlPath {
     Other,
 }
 
+/// How a lifecycle route named its Instance: the registry's number, or a
+/// model name the connection carries.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Name {
+    Id(u64),
+    Key,
+    /// No Instance was named: the one a single-model boot created.
+    First,
+}
+
 /// The route a request line names. Anything the owner does not serve is
 /// `Unknown`, which it answers 404 to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,11 +46,19 @@ pub enum Route {
     /// catalogue's Image list, or the Instance snapshot.
     Control(ControlPath),
     /// Existing Instance lifecycle: command acceptance is not completion.
-    Park(u64),
-    Activate(u64),
-    Instance(u64),
+    /// `Name::Id` names the Instance the registry assigned; `Name::Key` names
+    /// a model, whose Instance is resolved from `Connection::name`.
+    Park(Name),
+    Activate(Name),
+    Instance(Name),
     /// Hide cached prefixes from new Requests; existing readers retain ownership.
-    PrefixFlush(u64),
+    PrefixFlush(Name),
+    /// `POST /modelos/control/load/<instance or name>`: activate a parked
+    /// Instance, which is the same lifecycle verb `Activate` is.
+    Load(Name),
+    /// `POST /modelos/control/unload/<instance or name>`: quiesce, retire and
+    /// release the registry entry.
+    Unload(Name),
     /// `GET /modelos_stats`.
     Stats,
     /// `POST /modelos_profile/reset`, `POST /modelos_profile/kernels`.
@@ -69,6 +87,8 @@ impl Route {
             | Route::Activate(_)
             | Route::Instance(_)
             | Route::PrefixFlush(_)
+            | Route::Load(_)
+            | Route::Unload(_)
             | Route::Stats
             | Route::ProfileReset { .. }
             | Route::GpuPath(_)
@@ -187,10 +207,24 @@ pub fn route(line: &[u8]) -> Route {
         let end = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
         return ordinal(&rest[..end]).map_or(Route::Unknown, Route::Generate);
     }
-    for(prefix,kind)in[(b"POST /modelos/control/park/".as_slice(),0),(b"POST /modelos/control/activate/".as_slice(),1),(b"GET /modelos/control/state/".as_slice(),2),(b"POST /modelos/control/prefix-flush/".as_slice(),3)]{
+    // A lifecycle verb names its Instance by number or by model name. The
+    // name form is what a scene writes (`/modelos/control/park/Qwen3.8-Flash-Next`),
+    // and the number the registry gave that Instance is only knowable once the
+    // head is complete, so `Named` carries the name and `Connection` keeps it.
+    for(prefix,kind)in[(b"POST /modelos/control/park/".as_slice(),0),(b"POST /modelos/control/activate/".as_slice(),1),(b"GET /modelos/control/state/".as_slice(),2),(b"POST /modelos/control/prefix-flush/".as_slice(),3),(b"POST /modelos/control/load/".as_slice(),4),(b"POST /modelos/control/unload/".as_slice(),5)]{
         if let Some(rest)=after(line,prefix){
             let end=rest.iter().position(|b|*b==b' ').unwrap_or(rest.len());
-            return match ordinal(&rest[..end]).filter(|id|*id!=0){Some(id)=>match kind{0=>Route::Park(id),1=>Route::Activate(id),2=>Route::Instance(id),_=>Route::PrefixFlush(id)},None=>Route::Unknown}
+            let key=&rest[..end];
+            if let Some(id)=ordinal(key).filter(|id|*id!=0){
+                return match kind{0=>Route::Park(Name::Id(id)),1=>Route::Activate(Name::Id(id)),2=>Route::Instance(Name::Id(id)),3=>Route::PrefixFlush(Name::Id(id)),4=>Route::Load(Name::Id(id)),_=>Route::Unload(Name::Id(id))};
+            } else if key.iter().all(u8::is_ascii_digit) {
+                // Digits that are not an ordinal are not a model name either:
+                // `park/0` names no Instance, which the owner answers 404 to.
+                return Route::Unknown;
+            } else if !key.is_empty() && key.len()<=crate::server::stage::NAMED_BYTES && !key.contains(&b'/') {
+                return match kind{0=>Route::Park(Name::Key),1=>Route::Activate(Name::Key),2=>Route::Instance(Name::Key),3=>Route::PrefixFlush(Name::Key),4=>Route::Load(Name::Key),_=>Route::Unload(Name::Key)};
+            }
+            return Route::Unknown;
         }
     }
     if let Some(rest) = after(line, b"GET /modelos/control/") {
@@ -204,6 +238,13 @@ pub fn route(line: &[u8]) -> Route {
             b"stats" => ControlPath::Stats,
             _ => ControlPath::Other,
         });
+    }
+    // The bare verb names no Instance: a scene writes it for the one Instance
+    // a single-model boot created, and `first_instance` is that Instance.
+    for(verb,route)in[(b"POST /modelos/control/park ".as_slice(),0),(b"POST /modelos/control/load ".as_slice(),1),(b"POST /modelos/control/unload ".as_slice(),2)]{
+        if after(line,verb).is_some(){
+            return match route{0=>Route::Park(Name::First),1=>Route::Load(Name::First),_=>Route::Unload(Name::First)};
+        }
     }
     if after(line, b"POST /modelos/control/").is_some() {
         return Route::Control(ControlPath::Other);
@@ -226,6 +267,19 @@ pub fn route(line: &[u8]) -> Route {
         });
     }
     Route::Unknown
+}
+
+/// The model name a lifecycle request line carries, or empty when the route
+/// named a number. `route` already decided that it is a name, so this reads
+/// the segment after the verb's own prefix and before the version or query.
+pub fn named_key(line: &[u8]) -> &[u8] {
+    // `line` runs from the method to the version: `POST <path> HTTP/1.1`.
+    let Some(first) = line.iter().position(|b| *b == b' ') else { return &[] };
+    let rest = &line[first + 1..];
+    let Some(end) = rest.iter().position(|b| *b == b' ') else { return &[] };
+    let path = &rest[..end];
+    let Some(at) = path.iter().rposition(|b| *b == b'/') else { return &[] };
+    &path[at + 1..]
 }
 
 /// Progress one connection's buffered head. `have` is how many bytes are

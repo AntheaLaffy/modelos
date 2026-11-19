@@ -87,6 +87,12 @@ pub struct Connection {
     pub length: usize,
     /// The route of the head currently being served.
     pub route: Route,
+    /// A lifecycle verb that named its Instance by model name rather than by
+    /// number (`/modelos/control/park/<name>`), which the scene writes. The
+    /// registry is not readable while a head is parsed, so the name is kept
+    /// here and resolved when the reply is written.
+    pub named: usize,
+    pub name: [u8; NAMED_BYTES],
     /// Body bytes owed for that request.
     pub body: usize,
     /// Encoded wire bytes the Model handed back.
@@ -128,6 +134,8 @@ impl Connection {
         have: 0,
         length: 0,
         route: Route::Unknown,
+        named: 0,
+        name: [0; NAMED_BYTES],
         body: 0,
         wire: 0,
         state_tokens:0,
@@ -160,6 +168,9 @@ impl Connection {
     }
 }
 
+/// The longest model name a control path may carry. The catalogue's longest is
+/// 27 bytes; the registry's field is 256.
+pub const NAMED_BYTES: usize = 64;
 /// Requests one connection may pipeline in one body.
 pub const BATCH: usize = 64;
 /// Connections the owner keeps open; sized from the Image's batch at start.

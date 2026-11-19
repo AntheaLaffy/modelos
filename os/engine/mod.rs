@@ -25,7 +25,7 @@ pub use owner::ModelGpu;
 /// The serving owner's pass and the registered Instances it advances, as the
 /// one interface a server uses: the modules above stay open for the engine's
 /// own code, and a caller outside the engine names these, not their paths.
-pub use owner::{first_instance, instance_by_id, instance_next, instance_name, ack_for, manage, sources, SourceRow, SOURCE_ROWS, Management};
+pub use owner::{first_instance, instance_by_id, instance_next, instance_name, instance_id_by_name, ack_for, manage, stop_for, instance_destroy, sources, SourceRow, SOURCE_ROWS, Management};
 pub use owner_loop::{pass_once, admit, Live as OwnerLive, EVENTS as OWNER_EVENTS};
 pub use objects::{Admission, Engine as EnginePort, Event as EngineEvent, Handle, Instance as PortInstance};
 

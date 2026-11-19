@@ -249,6 +249,13 @@ pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
     let raw = core::slice::from_raw_parts(p.cast::<u8>(), bytes);
     core::str::from_utf8(raw).map_err(|_| crate::Error::State)
 }
+/// The Instance the model name `name` identifies.
+///
+/// # Safety
+/// Serialized owner core, and every entry it walks is registered.
+pub unsafe fn instance_id_by_name(name: &[u8]) -> Result<u64> {
+    registry::id_by_name(name)
+}
 /// The key of the Image the Instance loaded.
 pub unsafe fn instance_image_key(id: u64) -> Result<u64> {
     registry::image_key(id)

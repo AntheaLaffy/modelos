@@ -62,6 +62,21 @@ pub fn read(
                     connections[index].route = route;
                     connections[index].body = body;
                     connections[index].phase = Phase::Body;
+                    // A lifecycle route named its Instance by model: keep the
+                    // name bytes, because the registry is not readable here.
+                    connections[index].named = 0;
+                    if let http::Route::Park(http::Name::Key)
+                    | http::Route::Activate(http::Name::Key)
+                    | http::Route::Instance(http::Name::Key)
+                    | http::Route::PrefixFlush(http::Name::Key)
+                    | http::Route::Load(http::Name::Key)
+                    | http::Route::Unload(http::Name::Key) = route
+                    {
+                        let key = http::named_key(&own[..connections[index].length]);
+                        let keep = key.len().min(connections[index].name.len());
+                        connections[index].name[..keep].copy_from_slice(&key[..keep]);
+                        connections[index].named = keep;
+                    }
                     moved += 1;
                 }
                 Progress::Invalid => {
@@ -363,11 +378,25 @@ pub fn control_reply(
     for (index, c) in connections.iter_mut().enumerate() {
         if !c.used||c.phase!=Phase::Body||c.body!=0{continue;}
         let control=match c.route{http::Route::Control(path)=>Some(path),_=>None};
+        // A lifecycle route names its Instance by number or by model name; the
+        // name is resolved here, where the registry is readable, from the bytes
+        // `read` kept on the connection. An unload is two registry calls
+        // (retire, then release the entry), so it is not a `Management` verb.
+        let named=|slot:http::Name|->Option<u64>{match slot{
+            http::Name::Id(id)=>Some(id),
+            // Safety: the owner core writes every reply between two passes, and
+            // `c` is this loop's connection, not a borrow of the registry.
+            // Safety: as for the name lookup - between two owner passes.
+            http::Name::Key=>unsafe{crate::engine::instance_id_by_name(&c.name[..c.named])}.ok(),
+            http::Name::First=>unsafe{crate::engine::first_instance()},
+        }};
+        let unload=match c.route{http::Route::Unload(slot)=>Some(named(slot)),_=>None};
         let management=match c.route{
-            http::Route::Park(id)=>Some((id,crate::engine::Management::Park)),
-            http::Route::Activate(id)=>Some((id,crate::engine::Management::Activate)),
-            http::Route::Instance(id)=>Some((id,crate::engine::Management::State)),
-            http::Route::PrefixFlush(id)=>Some((id,crate::engine::Management::FlushPrefix)),
+            http::Route::Park(slot)=>named(slot).map(|id|(id,crate::engine::Management::Park)),
+            http::Route::Activate(slot)=>named(slot).map(|id|(id,crate::engine::Management::Activate)),
+            http::Route::Load(slot)=>named(slot).map(|id|(id,crate::engine::Management::Activate)),
+            http::Route::Instance(slot)=>named(slot).map(|id|(id,crate::engine::Management::State)),
+            http::Route::PrefixFlush(slot)=>named(slot).map(|id|(id,crate::engine::Management::FlushPrefix)),
             _=>None,
         };
         let sources=control==Some(http::ControlPath::NativeImages);
@@ -382,7 +411,17 @@ pub fn control_reply(
         // reset, the GPU path).
         if !c.route.control_plane() { continue; }
         let counters = http::Route::Stats==c.route;
-        if c.control_reply.is_none(){if let Some((id,action))=management{
+        if c.control_reply.is_none(){if let Some(id)=unload.flatten(){
+            // Safety: the registry is the owner core's, entered between passes.
+            c.control_reply=Some(match unsafe{crate::engine::stop_for(id).and_then(|()|crate::engine::instance_destroy(id))}{
+                Ok(())=>super::stage::ControlReply{accepted:true,instance:id,state:0,live:0,error:0},
+                Err(error)=>{
+                    let info=unsafe{crate::engine::instance_by_id(id)}.ok().map(|s|[crate::engine::owner::registry::state_code(s.state()),s.accounting().live]);
+                    super::stage::ControlReply{accepted:false,instance:id,
+                        state:info.map_or(4,|v|v[0]),live:info.map_or(0,|v|v[1]),error:error as u32}
+                },
+            });
+        }else if let Some((id,action))=management{
             c.control_reply=Some(match crate::engine::manage(id,action){
                 Ok(info)=>super::stage::ControlReply{accepted:true,instance:info.id,state:info.state,live:info.live,error:0},
                 Err(error)=>{
@@ -392,6 +431,11 @@ pub fn control_reply(
                         state:info.as_ref().map_or(0,|v|v.state),live:info.as_ref().map_or(0,|v|v.live),error:error as u32}
                 },
             });
+        }else if matches!(c.route, http::Route::Park(_) | http::Route::Activate(_) | http::Route::Load(_) | http::Route::Unload(_) | http::Route::Instance(_) | http::Route::PrefixFlush(_)) {
+            // The route named a model this build has no Instance for: an honest
+            // refusal, not a 404 on a path that exists and a receipt it cannot
+            // give. `Stale` is what the registry returns for a missing id.
+            c.control_reply=Some(super::stage::ControlReply{accepted:false,instance:0,state:0,live:0,error:crate::Error::Stale as u32});
         }}
         use core::fmt::Write;
         struct Json<'a>{bytes:&'a mut[u8],used:usize}

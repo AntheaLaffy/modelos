@@ -156,10 +156,31 @@ fn an_sse_frame_is_one_chunk_with_its_size_in_hex() {
 }
 #[test]
 fn lifecycle_routes_name_an_existing_nonzero_instance(){
-    assert_eq!(http::route(b"POST /modelos/control/park/17 HTTP/1.1"),http::Route::Park(17));
-    assert_eq!(http::route(b"POST /modelos/control/activate/17 HTTP/1.1"),http::Route::Activate(17));
-    assert_eq!(http::route(b"GET /modelos/control/state/17 HTTP/1.1"),http::Route::Instance(17));
+    use http::Name;
+    assert_eq!(http::route(b"POST /modelos/control/park/17 HTTP/1.1"),http::Route::Park(Name::Id(17)));
+    assert_eq!(http::route(b"POST /modelos/control/activate/17 HTTP/1.1"),http::Route::Activate(Name::Id(17)));
+    assert_eq!(http::route(b"GET /modelos/control/state/17 HTTP/1.1"),http::Route::Instance(Name::Id(17)));
     assert_eq!(http::route(b"POST /modelos/control/park/0 HTTP/1.1"),http::Route::Unknown);
-    assert_eq!(http::route(b"POST /modelos/control/prefix-flush/17 HTTP/1.1"),http::Route::PrefixFlush(17));
+    assert_eq!(http::route(b"POST /modelos/control/prefix-flush/17 HTTP/1.1"),http::Route::PrefixFlush(Name::Id(17)));
     assert_eq!(http::route(b"POST /modelos/control/prefix-flush/0 HTTP/1.1"),http::Route::Unknown);
+}
+
+#[test]
+fn lifecycle_routes_take_a_model_name_or_the_one_instance(){
+    // A scene writes the model name (`perf.py` quotes it from the stats row)
+    // because the registry's number is not the scene's to know; a single-model
+    // boot writes the bare verb, which is the one Instance it created.
+    use http::Name;
+    for (line, want) in [
+        (b"POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1".as_slice(), http::Route::Park(Name::Key)),
+        (b"POST /modelos/control/load/Qwen3-0.6B HTTP/1.1".as_slice(), http::Route::Load(Name::Key)),
+        (b"POST /modelos/control/unload/native-copy-3 HTTP/1.1".as_slice(), http::Route::Unload(Name::Key)),
+        (b"POST /modelos/control/park HTTP/1.1".as_slice(), http::Route::Park(Name::First)),
+        (b"POST /modelos/control/load HTTP/1.1".as_slice(), http::Route::Load(Name::First)),
+        (b"POST /modelos/control/unload HTTP/1.1".as_slice(), http::Route::Unload(Name::First)),
+    ] {
+        assert_eq!(http::route(line), want, "{}", core::str::from_utf8(line).unwrap());
+    }
+    assert_eq!(http::named_key(b"POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1"), b"Qwen3.8-Flash-Next");
+    assert_eq!(http::named_key(b"GET /modelos/control/state/x HTTP/1.1"), b"x");
 }

@@ -134,6 +134,24 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     addr_of_mut!((*p).ready).write(true);addr_of_mut!(HEAD).write(p);
     Ok(id)
 }
+/// The Instance whose model name is exactly `name`; `Stale` when there is
+/// none. A scene names its Instance by model (`/modelos/control/park/<name>`)
+/// because the number is the registry's, not the scene's.
+/// # Safety
+/// The single registry owner excludes concurrent retirement of each entry.
+pub unsafe fn id_by_name(name:&[u8])->Result<u64>{
+    let mut p=*addr_of!(HEAD);
+    while !p.is_null() {
+        let at=(*p).next;
+        if (*p).ready {
+            let stored=&(*p).name;
+            let end=stored.iter().position(|b|*b==0).unwrap_or(stored.len());
+            if &stored[..end]==name {return Ok((*p).id);}
+        }
+        p=at;
+    }
+    Err(Error::Stale)
+}
 /// The entry after `after` in registry order; `None` at the end of the list.
 pub unsafe fn next(after:u64)->Result<Option<Info>> {
     let p=if after==0 {*addr_of!(HEAD)} else {(*find(after)?).next};
