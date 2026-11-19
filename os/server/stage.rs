@@ -110,6 +110,9 @@ pub struct Connection {
     pub control_reply:Option<ControlReply>,
     /// Terminal publication awaiting transport flush and the separate Request release.
     pub retiring: Option<crate::Event>,
+    /// The last admission refusal on this connection, so the diagnosis is
+    /// printed once its cause changes rather than every pass.
+    pub refused: u32,
 }
 
 impl Connection {
@@ -138,6 +141,7 @@ impl Connection {
         held: 0,
         control_reply:None,
         retiring:None,
+        refused:0,
     };
     /// Clear everything but the fields that outlive a served request.
     pub fn restart(&mut self) {
@@ -537,7 +541,7 @@ pub fn admit_ready(
         if instance.state()!=crate::InstanceState::Ready{continue;}
         let session = connections[index].session;
         let Some(range)=input_range(input.len(),connections.len(),index) else {continue;};
-        if let Ok((admitted, _)) = crate::server::serve::admit_body(
+        let outcome=crate::server::serve::admit_body(
             (id, instance),
             session,
             now,
@@ -546,8 +550,37 @@ pub fn admit_ready(
             requests,
             words,
             handles,
-        ) {
-            moved += admitted;
+        );
+        match outcome {
+            Ok((admitted,_))=>{moved+=admitted;}
+            Err(error)=>{
+                // A refused admission leaves the body buffered, so a later
+                // pass retries it. Say which Instance and why once per
+                // connection, or a request that is never admitted stays
+                // silent: that is how the graph Image's request waited out
+                // its whole timeout with a bound Instance and no log line.
+                if connections[index].refused!=error as u32 {
+                    connections[index].refused=error as u32;
+                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    unsafe {
+                        // Direct to the role envelope: `ring::record` only
+                        // buffers, and a request that is never admitted
+                        // relies on a later request's flush, so a ring line
+                        // here would never be read.
+                        use crate::platform::envelope::{write_str, role_hex};
+                        write_str(c"ROLE_ADMIT_REFUSED code=".as_ptr().cast());
+                        role_hex(error as u64);
+                        write_str(c" instance=".as_ptr().cast()); role_hex(id);
+                        write_str(c" phase=".as_ptr().cast());
+                        role_hex(connections[index].phase as u64);
+                        write_str(c" have=".as_ptr().cast());
+                        role_hex(connections[index].have as u64);
+                        write_str(c" body=".as_ptr().cast());
+                        role_hex(connections[index].body as u64);
+                        write_str(c"\n".as_ptr().cast());
+                    }
+                }
+            }
         }
     }
     // All connections have had their admission turn. Publish one current

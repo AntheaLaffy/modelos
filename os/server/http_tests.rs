@@ -138,7 +138,7 @@ fn an_ordinal_rejects_overflow_and_non_digits() {
 #[test]
 fn a_json_response_states_its_own_length() {
     let mut out = [0u8; 128];
-    let n = http::content_length(5, &mut out).unwrap();
+    let n = http::content_length(http::OK, 5, &mut out).unwrap();
     let text = std::str::from_utf8(&out[..n]).unwrap();
     assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
     assert!(text.contains("Content-Length: 5\r\n"));

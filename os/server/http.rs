@@ -58,10 +58,12 @@ impl Route {
     /// out its timeout, which is how three scene requests hung (the Instance
     /// snapshot, the profile reset, the GPU path). `Generate` is the one
     /// classified route a different stage answers: `stage::drain` frames it,
-    /// so the control plane must leave it alone. `Unknown` is answered 404.
+    /// so the control plane must leave it alone. Every other route, including
+    /// `Unknown`, is answered here: a client that gets no answer waits, and a
+    /// client that gets 200 believes the verb happened.
     pub fn control_plane(self) -> bool {
         match self {
-            Route::Generate(_) | Route::Unknown => false,
+            Route::Generate(_) => false,
             Route::Control(_)
             | Route::Park(_)
             | Route::Activate(_)
@@ -69,8 +71,16 @@ impl Route {
             | Route::PrefixFlush(_)
             | Route::Stats
             | Route::ProfileReset { .. }
-            | Route::GpuPath(_) => true,
+            | Route::GpuPath(_)
+            | Route::Unknown => true,
         }
+    }
+
+    /// Whether this build serves this route. `Unknown` and a `control/` path
+    /// with no handler are answered 404 rather than with a receipt for a verb
+    /// nothing performed.
+    pub fn served(self) -> bool {
+        !matches!(self, Route::Unknown | Route::Control(ControlPath::Other))
     }
 }
 
@@ -238,8 +248,14 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress {
     }
 }
 
-/// A complete JSON response with its `Content-Length`.
-pub fn content_length(value: usize, out: &mut [u8]) -> Option<usize> {
+/// The status lines a reply can carry. A route the owner classifies but
+/// does not serve is a 404, never a 200 with a fabricated receipt: a scene
+/// that sees 200 believes the verb happened.
+pub const OK: &[u8] = b"HTTP/1.1 200 OK\r\n";
+pub const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\n";
+
+/// A complete JSON response with its `Content-Length`, under `status`.
+pub fn content_length(status: &[u8], value: usize, out: &mut [u8]) -> Option<usize> {
     let mut text = [0u8; 20];
     let mut at = text.len();
     let mut value = value;
@@ -253,13 +269,13 @@ pub fn content_length(value: usize, out: &mut [u8]) -> Option<usize> {
     }
     let digits = &text[at..];
     let capacity = out.len();
-    let fixed = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ";
+    let fixed = b"Content-Type: application/json\r\nContent-Length: ";
     let tail = b"\r\nConnection: keep-alive\r\n\r\n";
-    if capacity < fixed.len() + digits.len() + tail.len() {
+    if capacity < status.len() + fixed.len() + digits.len() + tail.len() {
         return None;
     }
     let mut cursor = 0;
-    for part in [&fixed[..], digits, &tail[..]] {
+    for part in [status, &fixed[..], digits, &tail[..]] {
         out[cursor..cursor + part.len()].copy_from_slice(part);
         cursor += part.len();
     }

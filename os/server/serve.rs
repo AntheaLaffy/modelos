@@ -405,12 +405,17 @@ pub fn control_reply(
             match code{0=>"unloaded",1=>"ready",2=>"quiescing",3=>"drained",
                 4=>"failed",5=>"retained",6=>"restoring",7=>"parking",8=>"activating",_=>"failed"}
         }
+        // A route this build does not serve is a 404 with an empty body, so
+        // no client reads a control receipt for a verb nothing performed.
+        let status:&[u8]=if c.route.served(){http::OK}else{http::NOT_FOUND};
         // A source row is `{"source":N,"slot":N,"device":N,"bytes":N},`: four
         // u64s as at most 20 digits each. A model row adds an id string and
         // four numbers. The buffer covers the larger table the two can
         // produce, sized from `SOURCE_ROWS` so the array is the only limit.
         let mut json=[0u8; 64 + crate::engine::SOURCE_ROWS * 128];
-        let body:&[u8]=if let Some(reply)=c.control_reply{
+        let body:&[u8]=if !c.route.served(){
+            b""
+        }else if let Some(reply)=c.control_reply{
             let mut writer=Json{bytes:&mut json,used:0};
             write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"state\":{},\"live\":{},\"error\":{}}}",reply.accepted,reply.instance,reply.state,reply.live,reply.error).map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]
@@ -459,7 +464,7 @@ pub fn control_reply(
             // back; `job.py` and `native.py` require `json()=={}` on the path.
             b"{}"
         }else{b"{\"control_plane\":true}"};
-        let head=http::content_length(body.len(),out).ok_or(Error::Capacity)?;
+        let head=http::content_length(status,body.len(),out).ok_or(Error::Capacity)?;
         if head+body.len()>out.len(){return Err(Error::Capacity)}
         out[head..head+body.len()].copy_from_slice(body);let bytes=head+body.len();
         if c.tx_have == 0 {

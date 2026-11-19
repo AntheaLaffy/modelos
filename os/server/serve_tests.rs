@@ -292,10 +292,11 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    // An unhandled control path: its answer is fixed text, so this test is
+    // The engine counter frame: its answer is fixed text, so this test is
     // about the reply's short writes and its repeat, not about a table whose
-    // rows other tests in this binary also register.
-    c[0].route = crate::server::http::Route::Control(crate::server::http::ControlPath::Other);
+    // rows other tests in this binary also register. An unhandled control
+    // path answers 404 with no body, which is a different assertion.
+    c[0].route = crate::server::http::Route::Stats;
     let mut t = Short {
         bytes: std::vec::Vec::new(),
         again: true,
@@ -311,7 +312,7 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     }
     let body = b"{\"control_plane\":true}";
     let mut expected = [0u8; 256];
-    let n = crate::server::http::content_length(body.len(), &mut expected).unwrap();
+    let n = crate::server::http::content_length(crate::server::http::OK, body.len(), &mut expected).unwrap();
     expected[n..n + body.len()].copy_from_slice(body);
     assert_eq!(t.bytes, &expected[..n + body.len()]);
     assert!(c[0].served);
@@ -319,6 +320,26 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     let old = t.bytes.len();
     assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
     assert_eq!(t.bytes.len(), old);
+}
+#[test]
+fn an_unhandled_control_path_answers_404_and_no_receipt() {
+    // Every control path a scene writes, handled or not, must produce an
+    // answer: a silent owner is a client waiting out its timeout, and a 200
+    // is a client that believes a verb it asked for happened.
+    for route in [
+        crate::server::http::Route::Control(crate::server::http::ControlPath::Other),
+        crate::server::http::Route::Unknown,
+    ] {
+        let mut c = [Connection::EMPTY];
+        c[0].used = true;
+        c[0].phase = Phase::Body;
+        c[0].route = route;
+        let mut t = wired(b"");
+        let mut out = [0u8; 256];
+        control_reply(&mut t, &mut c, &mut out).unwrap();
+        assert_eq!(c[0].phase, Phase::Head, "the answer completed: {route:?}");
+        assert_eq!(t.written, b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n", "{route:?}");
+    }
 }
 #[test]
 fn the_native_images_route_lists_what_the_boot_published() {
