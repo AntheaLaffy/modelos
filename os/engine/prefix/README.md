@@ -27,11 +27,16 @@ It lends that queue to one Store until data/flush and the exact readback reader
 drain; another Store cannot poll, cancel or replace an accepted operation.
 Its physical constructor opens an explicitly selected writable virtio cache
 through the same canonical ObjectMemory. Boot probes the separately appended writable/FLUSH-capable volume after all
-catalogued model/source disks and binds its queue to the first enabled Store.
+catalogued model/source disks. Each enabled Store sees the admitted disk budget;
+boot lends the single queue round-robin to Stores with selected spill, pressure
+or disk readback work. An idle queue can return to boot while its Store retains
+disk Snapshots; canonical ObjectMemory owns their distinct physical extents.
 The original prefix service tick drains migration before touching any RAM alias
 or restoring a model. A pressure-selected unmap excludes new Store readers
 across passes. Readback reservations are charged before completion. Multiple
-Stores do not yet share this boot binding. `qwen35-prefix-disk-r1` records one
+Accepted I/O, selected MMU retirement, a pending disk reader or an uncertain pin
+retains the queue. A queued disk restore cannot access its RAM alias before the
+actual medium arrives and completes readback. `qwen35-prefix-disk-r1` records one
 27B Snapshot's actual local-NVMe spill/readback and served prefix reuse across
 park/reactivation; Flash and multiple-Store disk-hit evidence remain open.
 

@@ -358,8 +358,11 @@ impl Store{
 mod tests{
     use super::*;
     use crate::memory::{ObjectMemory,Kind as MemoryKind,Range,state::{Version,SchemaWorkspace}};
-    pub(super) fn saved()->(Store,ObjectMemory<16,32>,usize){unsafe{
+    pub(super) fn saved()->(Store,ObjectMemory<16,32>,usize){
         let mut memory=ObjectMemory::new(37);memory.add_range(Tier::Ram,Range{address:0x100000,bytes:1<<20}).unwrap();
+        let(store,slot)=saved_in(&mut memory);(store,memory,slot)
+    }
+    pub(super) fn saved_in(memory:&mut ObjectMemory<16,32>)->(Store,usize){unsafe{
         let owner=memory.allocate(MemoryKind::Program,Tier::Ram,4096,4096).unwrap();
         let mut store=Store::new();store.enable(owner,9,Identity{weights:[1;32],code:[2;32],layout:9,platform:1,adapter:3}).unwrap();store.budget(1<<20);
         let scope=store.scope(7).unwrap();let version=Version{epoch:2,position:2,history:[9,10],valid:1,reserved:0};
@@ -367,12 +370,12 @@ mod tests{
         let frame=crate::gpu::frame_layout(space).unwrap();let layout=CheckpointLayout{version,frozen:version,schema_bytes:32,space};
         let bytes=frame.bytes;
         let object=memory.allocate(MemoryKind::Program,Tier::Ram,bytes,4096).unwrap();let schema=alloc::vec![5;32];let mut prefix=[0;32];let ticket=Ticket{step:9,op:0};
-        let save=Snapshot::prepare_save(&mut memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();
-        let snapshot=save.finish(&mut memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
+        let save=Snapshot::prepare_save(memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();
+        let snapshot=save.finish(memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
         let mut f=Box::new(Frame{scope,key:alloc::vec![9,10],entry:core::mem::zeroed(),nodes:core::mem::zeroed(),registered:false,layout,frame,buffer:None,#[cfg(feature="kernel")]mapping:Allocation::new(),#[cfg(feature="kernel")]last:None,regions:Vec::new(),schema,refs:Vec::new(),snapshot:Some(snapshot),valid:true,planned:false});
         let c=&mut*store.scopes[scope].cache;index::extend_nodes(c,f.nodes.as_mut_ptr(),2).unwrap();f.registered=true;
         let identity=c.identity;let rc=index::mos_prefix_save_begin(c,f.entry(),&identity,f.key.as_ptr(),2,8,2,16,index::Backing{handle:movement::backing(object,Tier::Ram),bytes,tier:Tier::Ram as u32});assert_eq!(rc,0);assert_eq!(index::mos_prefix_save_finish(f.entry(),0),0);
-        store.frames.push(f);(store,memory,0)
+        store.frames.push(f);(store,0)
     }}
     fn work()->Work{Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0}}
     #[test]

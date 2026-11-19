@@ -31,6 +31,13 @@ impl<Q:BlockQueue> Medium<Q> {
     fn available(&self)->Result<()> {
         if self.active.is_some(){Err(Error::State)}else{Ok(())}
     }
+    /// Only idle transport moves between Stores. A selected MMU retirement,
+    /// pending disk reader or uncertain pin still belongs to this Store.
+    fn can_lend(&self,store:&Store)->bool {
+        #[cfg(feature="kernel")]
+        if self.returned.is_some(){return false}
+        self.active.is_none() && !store.disk_busy() && Self::restore_object(store).is_none()
+    }
     /// The caller retired the original GPU mapping and detached its same RAM
     /// pin. Refusal leaves that pin with the caller; accepted uncertainty keeps
     /// the binding and Store paired until their original ownership is known.
@@ -166,8 +173,11 @@ mod tests {
         let object=store.frames[slot].snapshot.as_ref().unwrap().object();
         let version=store.frames[slot].snapshot.as_ref().unwrap().version();
         let mut pin=Some(memory.pin(object).unwrap());
+        assert!(medium.can_lend(&store));
         medium.spill(&mut store,&mut memory,object,&mut pin,71).unwrap();assert!(pin.is_none());
+        assert!(!medium.can_lend(&store));
         assert_eq!(medium.active_owner(),Some(store.owner));
+        assert!(!medium.can_lend(&store),"pending flush retains the queue");
         assert_eq!(medium.namespace(),Range{address:BASE,bytes:1<<17});
         let mut other_pin=Some(memory.pin(other_owner).unwrap());
         let count=polls.get();
@@ -183,9 +193,13 @@ mod tests {
         flush.set(true);
         for _ in 0..32 {if medium.poll(&mut store,&mut memory)==Ok(MoveStatus::Committed){break}}
         assert_eq!(medium.active_owner(),None);assert_eq!(memory.get(object).unwrap().location.tier,Tier::Disk);
+        assert!(medium.can_lend(&store),"an idle disk Snapshot retains no transport");
         let work=Work{handle:Handle{slot:0,generation:1},request:31,position:0,count:3,token:0};
         assert_eq!(store.start_restore(work,&[9,10,11],7,81),Ok(PrefixRestore::Pending(81)));
         assert_eq!(Medium::<Queue>::restore_object(&store),Some(object));
+        #[cfg(feature="kernel")]
+        assert!(store.needs_cache(),"a queued disk restore asks boot for the actual medium before RAM access");
+        assert!(!medium.can_lend(&store),"the exact pending disk reader owns readback");
         let entry=store.pending.as_ref().unwrap().lease.entry;let epoch=store.pending.as_ref().unwrap().lease.epoch;
         medium.readback(&mut store,&mut memory,None,82).unwrap();
         assert!(store.pending.as_ref().unwrap().lease.entry.is_null());
@@ -193,6 +207,7 @@ mod tests {
         assert_eq!(medium.poll(&mut other,&mut memory),Err(Error::State));
         for _ in 0..32 {if medium.poll(&mut store,&mut memory)==Ok(MoveStatus::Committed){break}}
         assert_eq!(medium.active_owner(),None);assert_eq!(memory.get(object).unwrap().location.tier,Tier::Ram);
+        assert!(medium.can_lend(&store),"RAM model restore needs no disk transport");
         assert_eq!(Medium::<Queue>::restore_object(&store),None,"current physical backing decides, not original hit source");
         assert_eq!(store.frames[slot].snapshot.as_ref().unwrap().version(),version);
         let op=store.pending.as_mut().unwrap();assert_eq!(op.lease.entry,entry);assert!(op.lease.epoch>epoch);
@@ -201,6 +216,42 @@ mod tests {
         assert!(matches!(store.poll_restore(81),Ok(PrefixRestore::Restored(_))));
         memory.unpin(other_pin.take().unwrap()).unwrap();
         store.invalidate().unwrap();memory.free(object).unwrap();memory.free(other_owner).unwrap();memory.free(store.owner).unwrap();
+    }}
+    #[test]
+    fn one_queue_serves_two_stores_without_aliasing_their_retained_snapshots(){unsafe{
+        let(mut first,mut memory,a)=super::super::tests::saved();
+        let(mut second,b)=super::super::tests::saved_in(&mut memory);
+        let objects=[first.frames[a].snapshot.as_ref().unwrap().object(),second.frames[b].snapshot.as_ref().unwrap().object()];
+        assert_ne!(first.owner,second.owner);assert_ne!(objects[0],objects[1]);
+        let flush=Rc::new(Cell::new(true));let polls=Rc::new(Cell::new(0));
+        let mut medium=Medium::admit(queue(flush,polls),Range{address:BASE,bytes:1<<17},&mut memory,4096).unwrap();
+        let address=&*medium.io as *const _ as usize;
+        let mut locations=Vec::new();
+        for(store,object)in [(&mut first,objects[0]),(&mut second,objects[1])] {
+            assert!(medium.can_lend(store));
+            let mut pin=Some(memory.pin(object).unwrap());
+            medium.spill(store,&mut memory,object,&mut pin,71).unwrap();
+            for _ in 0..32 {if medium.poll(store,&mut memory)==Ok(MoveStatus::Committed){break}}
+            assert!(medium.can_lend(store));
+            let location=memory.get(object).unwrap().location;
+            assert_eq!(location.tier,Tier::Disk);locations.push(location);
+        }
+        assert_ne!(locations[0].address,locations[1].address,"same namespace uses distinct original extents");
+        let work=Work{handle:Handle{slot:0,generation:1},request:31,position:0,count:3,token:0};
+        for(store,object)in [(&mut first,objects[0]),(&mut second,objects[1])] {
+            assert_eq!(store.start_restore(work,&[9,10,11],7,81),Ok(PrefixRestore::Pending(81)));
+            assert!(!medium.can_lend(store));
+            medium.readback(store,&mut memory,None,82).unwrap();
+            for _ in 0..32 {if medium.poll(store,&mut memory)==Ok(MoveStatus::Committed){break}}
+            assert_eq!(&*medium.io as *const _ as usize,address,"same original pinned transport throughout");
+            assert_eq!(memory.get(object).unwrap().location.tier,Tier::Ram);
+            let pending=store.pending.as_mut().unwrap();
+            assert_eq!(index::mos_prefix_release(&mut pending.lease),0);pending.done=true;
+            let PrefixRestore::Restored(receipt)=store.poll_restore(81).unwrap()else{panic!("missing original restore")};
+            assert_eq!(receipt.consumed,2);
+            assert!(medium.can_lend(store));store.invalidate().unwrap();
+            memory.free(object).unwrap();memory.free(store.owner).unwrap();
+        }
     }}
     #[test]
     fn refused_geometry_changes_no_namespace_and_failed_move_admission_keeps_exact_pin(){unsafe{
@@ -237,11 +288,23 @@ impl Store {
         if !self.enabled || self.cache.is_some(){return Err((Error::State,medium))}
         self.disk_budget(medium.namespace().bytes);self.cache=Some(medium);Ok(())
     }
+    pub(crate) fn lend_cache(&mut self)->Option<Medium<crate::disk::virtio_blk::ModelDisk>> {
+        if !self.cache.as_ref().is_some_and(|medium|medium.can_lend(self)){return None}
+        self.cache.take()
+    }
+    pub(crate) fn needs_cache(&self)->bool {
+        self.enabled && self.cache.is_none() && (self.detaching.is_some()
+            || Medium::<crate::disk::virtio_blk::ModelDisk>::restore_object(self).is_some()
+            || self.bytes()>self.limit && self.spill_candidate().is_some())
+    }
     /// Queue one ordinary Move of an unleased saved RAM frame. Selection is
     /// data; the existing owner still performs MMU, write and flush Steps.
     pub(crate) fn request_spill(&mut self)->Result<()> {
-        let medium=self.cache.as_ref().ok_or(Error::State)?;
-        medium.available()?;
+        // Boot offers the same queue's capacity to every enabled Store. A
+        // queued selection may wait for its current owner to drain; it does
+        // not acquire write authority until the actual Medium arrives.
+        if self.disk_limit==0{return Err(Error::State)}
+        if let Some(medium)=self.cache.as_ref(){medium.available()?;}
         self.select_spill()?;Ok(())
     }
     fn select_spill(&mut self)->Result<ObjectId>{
@@ -249,7 +312,9 @@ impl Store {
         self.detaching=Some(object);Ok(object)
     }
     pub(super) unsafe fn service_cache(&mut self,space:&mut super::Space<'_>,serial:&mut u64,retired:bool)->Result<Pass> {
-        let Some(mut medium)=self.cache.take()else{return Ok(Pass::default())};
+        // A readback can be selected after boot's routing pass. Defer its RAM
+        // alias/model restore until a later pass lends the actual transport.
+        let Some(mut medium)=self.cache.take()else{return Ok(Pass{blocked:self.needs_cache(),..Pass::default()})};
         let result=self.advance_cache(&mut medium,space,serial,retired);
         self.cache=Some(medium);result
     }
@@ -330,8 +395,11 @@ mod detach_tests {
         let(mut store,mut memory,slot)=super::super::tests::saved();
         let object=store.frames[slot].snapshot.as_ref().unwrap().object();
         let work=crate::Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0};
-        assert_eq!(store.request_spill(),Err(Error::State),"no physical medium grants no Move");
-        assert_eq!(store.select_spill(),Ok(object));
+        assert_eq!(store.request_spill(),Err(Error::State),"no offered writable capacity grants no Move");
+        store.disk_budget(1<<17);
+        assert!(!store.needs_cache());
+        assert_eq!(store.request_spill(),Ok(()),"selection may queue while another Store owns the medium");
+        assert_eq!(store.detaching,Some(object));assert!(store.needs_cache());
         assert!(store.spill_candidate().is_none());
         assert_eq!(store.start_restore(work,&[9,10,11],7,81),Ok(crate::memory::prefix::PrefixRestore::Miss));
         assert!(store.pending.is_none());assert_eq!(store.invalidate(),Err(Error::State));

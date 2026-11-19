@@ -145,6 +145,8 @@ pub struct Owner {
     retained_activations: Option<crate::engine::Retained>,
     cache_probed:bool,
     prefix_cache:Option<crate::engine::prefix::Medium<crate::disk::virtio_blk::ModelDisk>>,
+    prefix_disk_bytes:u64,
+    prefix_cache_after:u64,
     refused_activation: Option<crate::engine::Completed>,
     native_catalogue_done: bool,
     native_image: Option<core::result::Result<
@@ -228,7 +230,7 @@ impl Owner {
             native_channels: None,
             native_sources: image::loading::NativeSources::new(),
             retained_activations: None,
-            cache_probed:false,prefix_cache:None,
+            cache_probed:false,prefix_cache:None,prefix_disk_bytes:0,prefix_cache_after:0,
             refused_activation: None,
             native_catalogue_done: false,
             native_image: None,
@@ -287,8 +289,8 @@ impl Owner {
 
     // Catalogue descriptors use one-based model/source disk ordinals. The
     // job appends its writable state volume after all of those immutable disks.
-    // Probe once, keep its same queue, then lend it to the first prefix Store
-    // this boot actually binds. No Image sector is offered as cache capacity.
+    // Probe once and route that same queue between original Stores only after
+    // its users drain. No Image sector is offered as cache capacity.
     unsafe fn bind_prefix_cache(&mut self) {
         if !self.cache_probed && self.retained_activations.is_some() && !self.system_ptr.is_null() {
             if let Ok(catalogue)=(&*self.system_ptr).catalogue() {
@@ -306,7 +308,7 @@ impl Owner {
                     let bytes=queue.bytes();
                     match crate::platform::objects::with_memory(|memory|
                         crate::engine::prefix::Medium::admit(queue,crate::memory::Range{address:2<<48,bytes},memory,4<<20)) {
-                        Ok(medium)=>{self.prefix_cache=Some(medium);puts(c"ROLE_PREFIX_CACHE admitted bytes=");envelope::role_hex(bytes);puts(c"; original_writable_queue\n");},
+                        Ok(medium)=>{self.prefix_disk_bytes=bytes;self.prefix_cache=Some(medium);puts(c"ROLE_PREFIX_CACHE admitted bytes=");envelope::role_hex(bytes);puts(c"; original_writable_queue\n");},
                         Err(error)=>{puts(c"ROLE_PREFIX_CACHE refused code=");envelope::role_hex(error as u64);puts(c"\n");},
                     }
                 }
@@ -325,10 +327,28 @@ impl Owner {
                     Err(error)=>{puts(c"ROLE_PREFIX_RAM refused code=");envelope::role_hex(error as u64);puts(c"\n");},
                 }
             }
-            let Some(medium)=self.prefix_cache.take()else{continue};
-            match instance.engine.prefix.bind_cache(medium) {
-                Ok(())=>{puts(c"ROLE_PREFIX_CACHE bound instance=");envelope::role_hex(info.id);puts(c"\n");},
-                Err((_,medium))=>self.prefix_cache=Some(medium),
+            instance.engine.prefix.disk_budget(self.prefix_disk_bytes);
+            if self.prefix_cache.is_none(){
+                self.prefix_cache=instance.engine.prefix.lend_cache();
+            }
+        }
+        if self.prefix_cache.is_none(){return}
+        // Round-robin only among Stores asking for this medium. A Store can
+        // retain disk Snapshots while another uses the same admitted namespace;
+        // the canonical ObjectMemory still owns every distinct disk extent.
+        let cursor=self.prefix_cache_after;
+        for wrap in [false,true] {
+            let mut after=if wrap{0}else{cursor};
+            while let Ok(Some(info))=crate::engine::owner::registry::next(after) {
+                if wrap && info.id>cursor{break}
+                after=info.id;
+                let Ok(instance)=crate::engine::owner::registry::get(info.id)else{continue};
+                if !instance.engine.prefix.needs_cache(){continue}
+                let Some(medium)=self.prefix_cache.take()else{return};
+                match instance.engine.prefix.bind_cache(medium) {
+                    Ok(())=>{self.prefix_cache_after=info.id;puts(c"ROLE_PREFIX_CACHE bound instance=");envelope::role_hex(info.id);puts(c"\n");return},
+                    Err((_,medium))=>self.prefix_cache=Some(medium),
+                }
             }
         }
     }
