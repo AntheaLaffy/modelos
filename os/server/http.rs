@@ -58,6 +58,10 @@ pub enum Route {
     /// `POST /modelos/control/load/<instance or name>`: activate a parked
     /// Instance, which is the same lifecycle verb `Activate` is.
     Load(Name),
+    /// Create a new Instance from the first or explicitly selected Image source.
+    Copy(Option<u64>),
+    /// Inspect a previously accepted creation, never drive it from HTTP.
+    LoadOperation(u64),
     /// `POST /modelos/control/unload/<instance or name>`: quiesce, retire and
     /// release the registry entry.
     Unload(Name),
@@ -100,6 +104,8 @@ impl Route {
             | Route::PrefixFlush(_)
             | Route::PrefixSpill(_)
             | Route::Load(_)
+            | Route::Copy(_)
+            | Route::LoadOperation(_)
             | Route::Unload(_)
             | Route::Stats
             | Route::ProfileReset { .. }
@@ -213,6 +219,15 @@ pub fn body_length(head: &[u8]) -> Result<usize, ()> {
 
 /// Classify a request line. `line` runs from the method to the last path byte.
 pub fn route(line: &[u8]) -> Route {
+    if after(line,b"POST /modelos/control/copies/post ").is_some() {return Route::Copy(None);}
+    for (prefix,copy) in [(b"POST /modelos/control/copies/post/".as_slice(),true),
+        (b"GET /modelos/control/loads/".as_slice(),false)] {
+        if let Some(rest)=after(line,prefix) {
+            let end=rest.iter().position(|b|*b==b' ').unwrap_or(rest.len());
+            return ordinal(&rest[..end]).filter(|id|*id!=0).map_or(Route::Unknown,|id|
+                if copy {Route::Copy(Some(id))} else {Route::LoadOperation(id)});
+        }
+    }
     if after(line, b"POST /generate ").is_some() {
         return Route::Generate(0);
     }

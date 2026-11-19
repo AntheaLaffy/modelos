@@ -88,6 +88,57 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() { un
     get(id).unwrap().quiesce().unwrap();get(id).unwrap().retire().unwrap();
     destroy(id).unwrap();
 }}
+
+#[test]
+fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fence() {unsafe{
+    use crate::engine::owner::loading::{Queue,Select,State};
+    struct Fenced;
+    impl crate::engine::objects::ActivationStep for Fenced {
+        fn activation_id(&self)->u64 {11}
+        fn activation_batch_empty(&self)->bool {true}
+        fn activation_state(&self)->crate::ActivationState {crate::ActivationState::Complete}
+    }
+    let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+    provision();
+    assert!(next(0).unwrap().is_none());
+    let header=crate::image::Envelope {key:17,bytes:1<<20,layers:8,hidden:512,kv_heads:2,vocab:1000,
+        family:1,programs:12,sequence:32,output:16,batch:2,rows:4};
+    let mut queue=Queue::new();queue.publish(7,17,b"runtime-image").unwrap();
+    queue.publish(3,18,b"other-image").unwrap();
+    let before=crate::platform::objects::free_bytes();
+    assert_eq!(queue.load(Select::Key(99)),Err(Error::Stale));
+    assert_eq!(queue.copy(Some(99)),Err(Error::Stale));
+    assert_eq!(crate::platform::objects::free_bytes(),before);
+    for copy in [false,true] {
+        // No registry Instance holds this published Image at entry.
+        assert!(next(0).unwrap().is_none());
+        let op=if copy {queue.copy(None).unwrap()} else {queue.load(Select::Name(b"runtime-image")).unwrap()};
+        assert_eq!(op.source,7,"default source is catalogue order, not device or newest registry id");
+        assert_eq!(op.state,State::Queued);assert_eq!(op.instance,0);
+        if !copy {assert_eq!(queue.load(Select::Key(17)).unwrap().operation,op.operation);}
+        queue.begin(op.operation).unwrap();
+        let id=queue.register(op.operation,super::super::Header::Native(&header),b"runtime-image",1<<18,Policy::Deadline).unwrap();
+        assert_eq!(image_key(id).unwrap(),17);assert_eq!(is_copy(id),copy);
+        assert_eq!(get(id).unwrap().state(),InstanceState::Activating);
+        assert_eq!(queue.get(op.operation).unwrap().state,State::Loading);
+        assert_eq!(queue.complete(op.operation),Err(Error::State));
+        assert_eq!(queue.register(op.operation,super::super::Header::Native(&header),b"runtime-image",1<<18,Policy::Deadline),Err(Error::State));
+        get(id).unwrap().complete_activation(&Fenced).unwrap();
+        queue.complete(op.operation).unwrap();
+        let done=queue.get(op.operation).unwrap();
+        assert_eq!(done.state,State::Ready);assert_eq!(done.instance,id);
+        if copy {
+            let name=std::format!("native-copy-{id}");
+            assert_eq!(id_by_name(name.as_bytes()),Ok(id));
+        }
+        get(id).unwrap().quiesce().unwrap();get(id).unwrap().retire().unwrap();destroy(id).unwrap();
+    }
+    let failed=queue.copy(Some(3)).unwrap();queue.begin(failed.operation).unwrap();
+    assert_eq!(queue.register(failed.operation,super::super::Header::Native(&header),b"runtime-image",1<<18,Policy::Deadline),Err(Error::Stale));
+    queue.fail(failed.operation,Error::Stale).unwrap();
+    assert_eq!(queue.get(failed.operation).unwrap().state,State::Failed);
+    assert!(next(0).unwrap().is_none());
+}}
 #[test]
 fn workspace_charge_survives_a_refused_free() {unsafe {
     let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());

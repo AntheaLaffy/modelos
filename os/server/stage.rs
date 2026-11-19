@@ -121,6 +121,9 @@ pub struct Connection {
     pub held: u64,
     /// Frozen management reply across partial transport writes.
     pub control_reply:Option<ControlReply>,
+    /// Immutable per-response snapshot; partial writes cannot post twice or
+    /// change the length when the activation advances on a later pass.
+    pub activation_reply:Option<crate::Result<crate::engine::LoadOperation>>,
     /// Terminal publication awaiting transport flush and the separate Request release.
     pub retiring: Option<crate::Event>,
     pub retiring_more: [Option<crate::Event>; crate::server::body::MAX_REQUESTS-1],
@@ -160,6 +163,7 @@ impl Connection {
         text_id: 0,
         held: 0,
         control_reply:None,
+        activation_reply:None,
         retiring:None,
         retiring_more:[None; crate::server::body::MAX_REQUESTS-1],
         framed_rows:[None; crate::server::body::MAX_REQUESTS],

@@ -143,6 +143,7 @@ fn prefix_restore_receipt(
 }
 /// Instance-lifetime registry, serialized by the model owner.
 pub(crate) mod registry;
+pub(crate) mod loading;
 
 /// One bounded activation turn, serialized with the same owner's model Steps.
 /// Implementations retain their disk, mapping and binding owners between turns;
@@ -210,12 +211,18 @@ pub enum Header<'a> {
 /// occupy in each tier; a caller that has parsed the model knows it.
 ///
 /// # Safety
-/// Serialized boot owner; called once, before any Step.
+/// Serialized owner; a fresh registry entry is Activating until its own
+/// activation completes. Runtime creation uses this same registration path.
 pub unsafe fn create_from_image(
     header: Header<'_>,
     name: &[u8],
     weights: u64,
     policy: Policy,
+) -> Result<u64> {
+    create_from_image_kind(header,name,weights,policy,false)
+}
+unsafe fn create_from_image_kind(
+    header:Header<'_>,name:&[u8],weights:u64,policy:Policy,copy:bool,
 ) -> Result<u64> {
     let mut image = match header {
         Header::Native(envelope) => Image::declared(envelope, weights, true)?,
@@ -224,11 +231,13 @@ pub unsafe fn create_from_image(
     .named(name)?;
     let identity = image.identity();
     image.validate(identity)?;
-    registry::prepare(identity.layout, policy, move |engine| {
+    let prepare = move |engine:&mut ModelGpu<'static>| {
         // The typed engine holds the Image it was loaded from, and no context.
         engine.load(&image)?;
         Ok((identity.layout, image))
-    })
+    };
+    if copy { registry::copy_instance(identity.layout,policy,prepare) }
+    else { registry::prepare(identity.layout,policy,prepare) }
 }
 /// Queue a checked architecture-data plan for the current owner-selected Work.
 /// # Safety

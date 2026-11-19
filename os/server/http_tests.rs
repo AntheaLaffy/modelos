@@ -187,6 +187,18 @@ fn lifecycle_routes_name_an_existing_nonzero_instance(){
 }
 
 #[test]
+fn runtime_creation_routes_separate_source_tokens_from_operation_ids() {
+    assert_eq!(http::route(b"POST /modelos/control/copies/post HTTP/1.1"),http::Route::Copy(None));
+    assert_eq!(http::route(b"POST /modelos/control/copies/post/7 HTTP/1.1"),http::Route::Copy(Some(7)));
+    assert_eq!(http::route(b"GET /modelos/control/loads/19 HTTP/1.1"),http::Route::LoadOperation(19));
+    for line in [b"POST /modelos/control/copies/post/0 HTTP/1.1".as_slice(),
+        b"POST /modelos/control/copies/post/model HTTP/1.1",
+        b"GET /modelos/control/loads/0 HTTP/1.1",b"GET /modelos/control/loads/1/2 HTTP/1.1"] {
+        assert_eq!(http::route(line),http::Route::Unknown);
+    }
+}
+
+#[test]
 fn lifecycle_routes_take_a_model_name_or_the_one_instance(){
     // A scene writes the model name (`perf.py` quotes it from the stats row)
     // because the registry's number is not the scene's to know; a single-model

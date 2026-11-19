@@ -321,6 +321,53 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
     assert_eq!(t.bytes.len(), old);
 }
+
+#[test]
+fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
+    let _serial=crate::platform::objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+    unsafe{crate::engine::owner::loading::publish(71,701,b"http-created-image").unwrap();}
+    struct Short { bytes:std::vec::Vec<u8>,again:bool }
+    impl Transport for Short {
+        fn accept(&mut self)->Option<u32>{None}
+        fn read(&mut self,_:u32,_:&mut[u8])->Result<usize>{Err(Error::State)}
+        fn eof(&mut self,_:u32)->bool{false}
+        fn write(&mut self,_:u32,bytes:&[u8])->Result<usize>{
+            if core::mem::take(&mut self.again){return Err(Error::State)}
+            let n=bytes.len().min(7);self.bytes.extend_from_slice(&bytes[..n]);Ok(n)
+        }
+    }
+    let mut c=[Connection::EMPTY];c[0].used=true;c[0].phase=Phase::Body;
+    c[0].route=crate::server::http::Route::Copy(Some(71));
+    let mut t=Short{bytes:std::vec::Vec::new(),again:true};let mut out=[0u8;512];
+    assert_eq!(control_reply(&mut t,&mut c,&mut out),Ok(0));
+    let op=c[0].activation_reply.unwrap().unwrap();
+    unsafe{crate::engine::owner::loading::begin(op.operation).unwrap();}
+    for _ in 0..200 {
+        control_reply(&mut t,&mut c,&mut out).unwrap();
+        if c[0].phase==Phase::Head {break;}
+    }
+    assert_eq!(c[0].phase,Phase::Head);
+    let response=std::string::String::from_utf8(t.bytes).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200 OK"));
+    assert!(response.contains("\"state\":\"queued\""));
+    assert!(!response.contains("\"state\":\"loading\""));
+    assert_eq!(crate::engine::load_operation(op.operation+1),Err(Error::Stale));
+    // A later GET observes progress, while the earlier response stayed stable.
+    c[0].phase=Phase::Body;c[0].route=crate::server::http::Route::LoadOperation(op.operation);
+    let mut query=wired(b"");
+    control_reply(&mut query,&mut c,&mut out).unwrap();
+    assert!(std::string::String::from_utf8_lossy(&query.written).contains("\"state\":\"loading\""));
+    // The load route reaches the same queue even though no Instance holds
+    // this published Image. It creates an ordinary Instance, not a copy.
+    c[0].phase=Phase::Body;c[0].route=crate::server::http::Route::Load(crate::server::http::Name::Key);
+    let name=b"http-created-image";c[0].name[..name.len()].copy_from_slice(name);c[0].named=name.len();
+    let mut load=wired(b"");control_reply(&mut load,&mut c,&mut out).unwrap();
+    let loaded=crate::engine::load_operation(op.operation+1).unwrap();
+    assert_eq!(loaded.source,71);assert!(!loaded.copy);assert_eq!(loaded.instance,0);
+    assert!(std::string::String::from_utf8_lossy(&load.written).contains("\"state\":\"queued\""));
+    unsafe{crate::engine::owner::loading::fail(op.operation,Error::State);}
+    unsafe{crate::engine::owner::loading::fail(loaded.operation,Error::State);}
+}
 #[test]
 fn an_unhandled_control_path_answers_404_and_no_receipt() {
     // Every control path a scene writes, handled or not, must produce an

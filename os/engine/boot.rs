@@ -142,6 +142,9 @@ pub struct Owner {
         (crate::gpu::Error, Option<crate::gpu::device::channels::Channels<'static>>),
     >>,
     native_sources: image::loading::NativeSources,
+    current_source: Option<u64>,
+    runtime_operation: Option<u64>,
+    next_activation_step: u64,
     retained_activations: Option<crate::engine::Retained>,
     cache_probed:bool,
     prefix_cache:Option<crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk>>,
@@ -235,6 +238,9 @@ impl Owner {
             gpu_space: None,
             native_channels: None,
             native_sources: image::loading::NativeSources::new(),
+            current_source: None,
+            runtime_operation: None,
+            next_activation_step: 1,
             retained_activations: None,
             cache_probed:false,prefix_cache:None,prefix_disk_bytes:0,prefix_cache_after:0,
             refused_activation: None,
@@ -279,18 +285,70 @@ impl Owner {
     /// advances.
     pub unsafe fn poll(&mut self) -> bool {
         let before = self.progress();
+        let requested = self.service_creation();
         // The driver serves and polls model work between these calls. A
         // stage can post/poll its bounded Step, but cannot monopolize a whole
         // startup chain before an already Ready Instance gets another pass.
         let stage = STAGES[self.stage_cursor];
         self.stage_cursor = (self.stage_cursor + 1) % STAGES.len();
         unsafe { stage(self) };
+        let failed = self.creation_failure();
         self.bind_prefix_cache();
         let placed=match(self.retained_activations.as_mut(),self.gpu_space.as_mut()){
             (Some(images),Some(Ok(space)))=>unsafe{images.poll(space,envelope::role_now_ns())},
             _=>false,
         };
-        moved(placed, before, self.progress())
+        moved(placed || requested || failed, before, self.progress())
+    }
+
+    /// Feed runtime work into these SAME stages after catalogue activation.
+    unsafe fn service_creation(&mut self)->bool {
+        use crate::engine::owner::loading;
+        if !self.native_catalogue_done { return false; }
+        if let Some(current)=self.runtime_operation {
+            // A failed stage still owns its possibly accepted device work.
+            // Do not overwrite it with a queued request or leave that client
+            // waiting forever on an activation that cannot currently start.
+            if loading::load_operation(current).is_ok_and(|op|op.state==loading::State::Failed) {
+                if let Some(op)=loading::next() {loading::fail(op.operation,crate::Error::Quarantined);return true;}
+            }
+            return false;
+        }
+        if self.native_image.is_some() {return false;}
+        let Some(op)=loading::next() else{return false};
+        if loading::begin(op.operation).is_err(){return false;}
+        let Some(retained)=self.retained_activations.as_ref() else {
+            loading::fail(op.operation,crate::Error::State);return true;
+        };
+        let image=retained.fork_source(op.source,self.next_activation_step,envelope::role_now_ns());
+        if let Err((error,None))=&image {loading::fail(op.operation,*error);return true;}
+        self.current_source=Some(op.source);
+        self.runtime_operation=Some(op.operation);
+        self.native_image=Some(image);
+        self.reset_image_stages();
+        true
+    }
+    unsafe fn creation_failure(&mut self)->bool {
+        use crate::engine::owner::loading;
+        let Some(id)=self.runtime_operation else{return false};
+        if !loading::load_operation(id).is_ok_and(|op|op.state==loading::State::Loading) {return false;}
+        let error=self.native_image.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e)
+            .or_else(||self.body.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
+            .or_else(||self.native_upload.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_,_)|*e))
+            .or_else(||self.native_code.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
+            .or_else(||self.native_resources.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
+            .or_else(||self.native_acceptance.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
+            .or_else(||self.boot.stopped().map(|_|crate::Error::State));
+        if let Some(error)=error {loading::fail(id,error);return true;}
+        false
+    }
+    fn reset_image_stages(&mut self) {
+        self.native_image_done=false;self.body_done=false;
+        self.native_upload_started=false;self.native_upload_done=false;
+        self.native_code_started=false;self.native_code_done=false;
+        self.native_resources_started=false;self.native_resources_done=false;
+        self.native_acceptance_started=false;self.native_acceptance_done=false;
+        self.graph_body=false;self.graph_body_done=false;self.graph_residency_done=false;
     }
 
     // Catalogue descriptors use one-based model/source disk ordinals. The
@@ -653,6 +711,7 @@ impl Owner {
         let catalogue=(&*self.system_ptr).catalogue().map_err(|_|crate::Error::Invalid)?;
         match self.native_sources.next(&catalogue)? {
             Some((index,source))=>{
+                self.current_source=Some(u64::from(index)+1);
                 puts(c"ROLE_NATIVE_CATALOGUE source_index=");envelope::role_hex(index as u64);
                 puts(c"; same_activation_owner\n");
                 // Publish this source so the control plane can name it: a
@@ -708,19 +767,22 @@ impl Owner {
             let upload=self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
             (Some(upload),None)
         };
-        let held=crate::engine::Completed::new(image,body,upload,code,resources,acceptance,residency);
+        let held=crate::engine::Completed::new(image,body,upload,code,resources,acceptance,residency)
+            .from_source(self.current_source.ok_or(crate::Error::State)?);
         match self.retained_activations.as_mut().ok_or(crate::Error::State)?.push(held){
             Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
+        }
+        self.next_activation_step=first_step;
+        if let Some(operation)=self.runtime_operation {
+            // bind_image already consumed the actual completed Acceptance.
+            crate::engine::owner::loading::complete(operation)?;
+            self.runtime_operation=None;
+            return Ok(());
         }
         // The cursor, not a model/default ordinal, decides whether to continue.
         self.start_next_image(first_step)?;
         if !self.native_catalogue_done {
-            self.native_image_done=false;self.body_done=false;
-            self.native_upload_started=false;self.native_upload_done=false;
-            self.native_code_started=false;self.native_code_done=false;
-            self.native_resources_started=false;self.native_resources_done=false;
-            self.native_acceptance_started=false;self.native_acceptance_done=false;
-            self.graph_body_done=false;self.graph_residency_done=false;
+            self.reset_image_stages();
         }
         Ok(())
     }
@@ -770,11 +832,18 @@ impl Owner {
                             match codec
                                 .and_then(|text| {
                                     let model = image.graph_model()?;
+                                    crate::engine::owner::loading::publish(self.current_source.ok_or(crate::Error::State)?,
+                                        description.key,description.name)?;
                                     let instance = match image.instance() {
                                         Some(id) => id,
                                         None => {
-                                            crate::server::register_text(text, description.key, description.name, false)?;
-                                            crate::engine::owner::create_from_image(crate::engine::owner::Header::Graph(&model.facts()), description.name, image.graph_bytes()?, crate::Policy::RoundRobin)?
+                                            if self.runtime_operation.is_none() {
+                                                crate::server::register_text(text, description.key, description.name, false)?;
+                                            }
+                                            match self.runtime_operation {
+                                                Some(op)=>crate::engine::owner::loading::register(op,crate::engine::owner::Header::Graph(&model.facts()),description.name,image.graph_bytes()?,crate::Policy::RoundRobin)?,
+                                                None=>crate::engine::owner::create_from_image(crate::engine::owner::Header::Graph(&model.facts()), description.name, image.graph_bytes()?, crate::Policy::RoundRobin)?,
+                                            }
                                         }
                                     };
                                     image.take_graph(instance)
@@ -819,8 +888,14 @@ impl Owner {
                                     None => {
                                         let bounds = directory.envelope().map_err(|_| crate::Error::Invalid)?;
                                         let name = directory.name().map_err(|_| crate::Error::Invalid)?;
-                                        crate::server::register_text(text, bounds.key, name, true)?;
-                                        crate::engine::owner::create_from_image(crate::engine::owner::Header::Native(&bounds), name, image.header()?.weights().bytes, crate::Policy::RoundRobin)?
+                                        crate::engine::owner::loading::publish(self.current_source.ok_or(crate::Error::State)?,bounds.key,name)?;
+                                        if self.runtime_operation.is_none() {
+                                            crate::server::register_text(text, bounds.key, name, true)?;
+                                        }
+                                        match self.runtime_operation {
+                                            Some(op)=>crate::engine::owner::loading::register(op,crate::engine::owner::Header::Native(&bounds),name,image.header()?.weights().bytes,crate::Policy::RoundRobin)?,
+                                            None=>crate::engine::owner::create_from_image(crate::engine::owner::Header::Native(&bounds), name, image.header()?.weights().bytes, crate::Policy::RoundRobin)?,
+                                        }
                                     }
                                 };
                                 image.take_parts(instance)

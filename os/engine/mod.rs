@@ -27,6 +27,7 @@ pub use owner::ModelGpu;
 /// own code, and a caller outside the engine names these, not their paths.
 pub use owner::{first_instance, instance_by_id, instance_next, instance_name, instance_id_by_name, ack_for, manage, stop_for, instance_destroy, sources, SourceRow, SOURCE_ROWS, Management, flush_all_prefixes};
 pub use owner_loop::{pass_once, admit, Live as OwnerLive, EVENTS as OWNER_EVENTS};
+pub use owner::loading::{post_image_copy,load_image,load_operation,Operation as LoadOperation,Select as ImageSelect};
 pub use objects::{Admission, Engine as EnginePort, Event as EngineEvent, Handle, Instance as PortInstance};
 
 /// Image lifecycle ownership and exact resource-binding publication.

@@ -172,6 +172,15 @@ pub unsafe fn id_by_name(name:&[u8])->Result<u64>{
     while !p.is_null() {
         let at=(*p).next;
         if (*p).ready {
+            if (*p).copy {
+                if let Some(digits)=name.strip_prefix(b"native-copy-") {
+                    let parsed=digits.iter().try_fold(0u64,|id,byte| {
+                        if !byte.is_ascii_digit() {return None;}
+                        id.checked_mul(10)?.checked_add(u64::from(*byte-b'0'))
+                    });
+                    if !digits.is_empty() && parsed==Some((*p).id) {return Ok((*p).id);}
+                }
+            }
             let stored=&(*p).name;
             let end=stored.iter().position(|b|*b==0).unwrap_or(stored.len());
             if &stored[..end]==name {return Ok((*p).id);}

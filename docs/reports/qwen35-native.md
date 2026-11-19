@@ -2394,3 +2394,16 @@ Activation::fork分配独立charged metadata frame，为实际source Object和�
 上轮runtime-instance-build-r1结束0，14:59:31.355至14:59:51.292 UTC，约19.94s；原canonical build-done pass_=true，声明0.6B输入，实际role/archive/kernel链接完成。仅一个kernel/tree/build/Image/base；原收据保存于lane/runtime-instance-build-r1-build-done.json，未复制编译产物。无GPU启动/请求/副本验证，不能将构建成功当作copies功能完成。无wait-timeout和需停止进程。
 
 按14:44继续：本轮接owner创建操作、Retained可增长所有者表、同一原阶段的运行时dispatch，以及server copies/post和loads/未持有Image的load。只由真实绑定/Instance状态发布ready，HTTP接受只表示已排队；两条注册路径host测试后再原agent一次。os/engine/images.rs本次仅Retained增长与source关联由Codex写，COORDINATION明确范围；OMP的连接容量逻辑不改。
+
+
+## 2026-11-19T15:14:03.474573+00:00 — runtime copies/post 与未持有Image的load已接原激活阶段
+
+owner::loading现在保留已解析Image事实和可增长operation记录；copies/post[/source]以catalogue slot+1选择源，默认源固定首次公布的Image，不随registry新copy头部漂移。load在没有对应Instance时按Image名称/key找原源并排队；已有Instance仍走原park/unload重建流程。GET loads/op读取操作快照。创建由原owner pass消费：对Retained中的原源Activation::fork，随后复用原Body/Upload/Code/Resources/Acceptance阶段，不另开loader或重置ModelDisk。注册只得到Activating，只有原bind_image已消费实际Acceptance且新Instance确实Ready后才将operation发布ready。失败保留原阶段owner，后续无法启动的排队请求报告failed/quarantined，不能永远伪装loading或覆盖未知DMA。
+
+Retained改为原OS allocator的可增长handle Vec，try_reserve先于转移owner，分配失败返回原Completed。handle内引用仍指向各自不移动的charged frames；未克隆线性资源，也不再以catalogue Image个数限制运行时Instance数。每个Completed记录原source token，fork优先原源而不是新副本。copy使用同一create_from_image构造逻辑和原registry::copy_instance标志，快照显示native-copy-ID，控制面也能按该名称找回它；Image/模型名与codec保持原身份。runtime fork复用已初始化的同Image codec，避免创建副本时重置已有请求的文本状态。
+
+HTTP Copy和LoadOperation路由已接通；load仅在没有Instance时转至Image队列。每连接缓存一次不可变operation回复，短写/EAGAIN不能再次提交创建，也不因后台状态变化改变Content-Length。原连接容量/数据面逻辑不变。
+
+新增3项测试（其中1项覆盖两条真实注册路径）：copy和没有任何Instance持有的Image load都真正走Queue::register→原Image/registry，检查source/key/privatecopy标志、Activating、无fence不能ready、重复注册拒绝、显式host fenced证明后ready，以及未知源/错误Image不生成Instance；HTTP路由区分source token和op id；实际control_reply在短写期间只post一次且冻结queued快照，下一GET可见loading，未持有Image的HTTP load也确实进入同队列。Host模拟fence不声称GPU绑定。kernel全461项通过0.75s，默认449项通过0.16s，最新none release检查1.82s；所有失败/构建旧日志保留。原agent场景精确r2 dry-run通过。
+
+接下来提交/推送本步，按14:44启动ONE原agent-trace-qwen-0_6b-r2：原0.6B输入、3copies、16回合2084–2560输入、64输出、1.5s原到达间隔。将确认真实三次创建都ready、全部原trace请求的完成/输出/时延/缓存证据；没有独立参考时如实报告，不把自己输出当oracle。尚无本步GPU证据。review step3仍有原boot15阶段组织、prefix服务归位、两处bootstrap server codec反向依赖及平台port清理，不能因为单pass/接口已接通宣称整体完成；继续作为同一功能任务推进。之后才HiCache/Strata，无健康27B或C重复。

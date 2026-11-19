@@ -471,8 +471,21 @@ pub fn control_reply(
         // how three scene requests hung (the Instance snapshot, the profile
         // reset, the GPU path).
         if !c.route.control_plane() { continue; }
+        if c.activation_reply.is_none() {
+            c.activation_reply=match c.route {
+                http::Route::Copy(source)=>Some(crate::engine::post_image_copy(source)),
+                http::Route::LoadOperation(id)=>Some(crate::engine::load_operation(id)),
+                http::Route::Load(slot) if named(slot).is_none_or(|id|
+                    unsafe{crate::engine::instance_by_id(id)}.is_err())=>Some(crate::engine::load_image(match slot {
+                        http::Name::First=>crate::engine::ImageSelect::First,
+                        http::Name::Id(key)=>crate::engine::ImageSelect::Key(key),
+                        http::Name::Key=>crate::engine::ImageSelect::Name(&c.name[..c.named]),
+                    })),
+                _=>None,
+            };
+        }
         let counters = http::Route::Stats==c.route;
-        if c.control_reply.is_none(){if let Some(id)=spill.flatten(){
+        if c.control_reply.is_none() && c.activation_reply.is_none(){if let Some(id)=spill.flatten(){
             // This selects work once; its data/flush completion comes from the
             // original prefix owner on later passes, not from HTTP acceptance.
             let outcome=unsafe{crate::engine::instance_by_id(id)}.and_then(|instance|{
@@ -552,6 +565,14 @@ pub fn control_reply(
         let mut json=[0u8; 64 + crate::engine::SOURCE_ROWS * 128];
         let body:&[u8]=if !c.route.served(){
             b""
+        }else if let Some(reply)=c.activation_reply {
+            let mut writer=Json{bytes:&mut json,used:0};
+            match reply {
+                Ok(op)=>write!(&mut writer,"{{\"operation\":{},\"source\":{},\"instance\":{},\"state\":\"{}\",\"status\":{}}}",
+                    op.operation,op.source,op.instance,op.state.name(),op.status),
+                Err(error)=>write!(&mut writer,"{{\"accepted\":false,\"state\":\"failed\",\"status\":{}}}",error as u32),
+            }.map_err(|_|Error::Capacity)?;
+            let used=writer.used;&json[..used]
         }else if let Some(reply)=c.control_reply{
             let mut writer=Json{bytes:&mut json,used:0};
             write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"state\":{},\"live\":{},\"error\":{}}}",reply.accepted,reply.instance,reply.state,reply.live,reply.error).map_err(|_|Error::Capacity)?;
@@ -585,8 +606,13 @@ pub fn control_reply(
                 if !first { write!(&mut writer,",").map_err(|_|Error::Capacity)?; }
                 first=false;
                 let name=unsafe{crate::engine::instance_name(info.id)}.unwrap_or("unknown");
-                write!(&mut writer,"{{\"id\":\"{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
-                    name,info.id,state_name(info.state),info.image,info.live).map_err(|_|Error::Capacity)?;
+                if info.copy {
+                    write!(&mut writer,"{{\"id\":\"native-copy-{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
+                        info.id,info.id,state_name(info.state),info.image,info.live).map_err(|_|Error::Capacity)?;
+                } else {
+                    write!(&mut writer,"{{\"id\":\"{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
+                        name,info.id,state_name(info.state),info.image,info.live).map_err(|_|Error::Capacity)?;
+                }
             }
             write!(&mut writer,"]}}").map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]

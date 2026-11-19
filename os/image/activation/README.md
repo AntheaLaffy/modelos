@@ -9,8 +9,10 @@ no timeout grants release or reset.
 Image. It independently pins the immutable source and metadata backings and
 lends a `disk::Reader` port over the same opened device. Body, GPU mappings,
 channel, Code, Resources and Acceptance are created independently; no runtime
-binding or Ready state is inherited. The runtime copy dispatcher is still
-being connected; this source handoff alone is not a completed Instance.
+binding or Ready state is inherited. The runtime dispatcher feeds this source
+into the original activation stages. A creation operation reports Ready only
+after those stages bind its own completed Acceptance. Its first guest run is
+still required to qualify physical runtime copies.
 
 The public handoff is `bind_image_activation`. Engine publishes its registered
 Instance Ready only after acceptance and initialization fences. The executable

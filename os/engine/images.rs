@@ -9,19 +9,16 @@ use crate::image::activation::{
 use crate::{
     engine::step::Status,
     image::{loading::NativeSources, BootCatalogue},
-    platform::objects::RamBuffer,
     Error, Result,
 };
-use core::{
-    mem::{align_of, size_of},
-    ptr,
-};
+use alloc::vec::Vec;
 
 /// All original stage owners after binding. Their references target pinned
 /// charged frames, never the address of this movable collection of handles.
 #[must_use = "Retain all source, payload, mapping and compiler pins through final users or reset"]
 pub struct Completed {
     image:Activation,
+    source:u64,
     body:Option<Body>,upload:Option<Upload<'static>>,code:Option<Code<'static>>,
     graph:Option<Graph>,
     resources:Option<Resources<'static>>,acceptance:Option<Acceptance>,
@@ -51,6 +48,7 @@ struct Graph {
     programs: crate::image::Programs<'static>,
 }
 impl Completed {
+    pub fn from_source(mut self,source:u64)->Self { self.source=source;self }
     /// Acceptance hands its Binding to the Engine on normal activation too.
     /// Only the Engine releasing that binding makes those stages recyclable.
     pub(crate) fn recycled_acceptance(
@@ -68,7 +66,7 @@ impl Completed {
         let graph=residency.map(|(residency,_programs)|{
             Graph{residency,_programs,programs:code.programs()}
         });
-        Self{image,body:Some(body),upload,code:Some(code),graph,resources:Some(resources),acceptance:Some(acceptance),
+        Self{image,source:0,body:Some(body),upload,code:Some(code),graph,resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,retiring:false,released_meta:None,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
     fn validate(&self)->Result<()> {
@@ -332,66 +330,36 @@ impl Completed {
 /// One exact charged table keeps the original completed stage owners alive.
 /// No second object registry, allocation policy, model cache or device loop.
 #[must_use = "Keep completed activations until all original users drain or actual reset"]
-pub struct Retained {
-    _metadata: Option<RamBuffer>,
-    slots: *mut Completed,
-    len: usize,
-    capacity: usize,
-}
+pub struct Retained { slots:Vec<Completed> }
 impl Retained {
     /// # Safety
-    /// The serialized original owner, after Memory/direct-map initialization.
-    /// All sources/frames must remain pinned; dropping this table grants no free.
+    /// The serialized owner; every handle points into its own pinned frame.
     pub unsafe fn new(catalogue: &BootCatalogue<'_>) -> Result<Self> {
-        let capacity = NativeSources::count(catalogue)?;
-        if capacity == 0 {
-            return Ok(Self {
-                _metadata: None,
-                slots: ptr::null_mut(),
-                len: 0,
-                capacity,
-            });
-        }
-        let bytes = capacity
-            .checked_mul(size_of::<Completed>())
-            .filter(|n| *n <= isize::MAX as usize)
-            .ok_or(Error::Capacity)?;
-        let metadata = RamBuffer::allocate(4, bytes as u64, align_of::<Completed>() as u64)
-            .map_err(|_| Error::Capacity)?;
-        let slots = metadata.pointer().cast();
-        Ok(Self {
-            _metadata: Some(metadata),
-            slots,
-            len: 0,
-            capacity,
-        })
+        let mut slots=Vec::new();
+        slots.try_reserve_exact(NativeSources::count(catalogue)?).map_err(|_|Error::Capacity)?;
+        Ok(Self {slots})
     }
-    /// Transfer successful owners only. Any refusal returns every original
-    /// resource handle intact so the caller can retain it for recovery.
-    pub fn push(&mut self, completed: Completed) -> core::result::Result<(), (Error, Completed)> {
-        let admitted = completed.validate().and_then(|()| {
-            if self.len >= self.capacity {
-                Err(Error::Capacity)
-            } else {
-                Ok(())
-            }
-        });
-        if let Err(e) = admitted {
-            return Err((e, completed));
+    /// Admit table growth before transferring any original stage owner.
+    pub fn push(&mut self,completed:Completed)->core::result::Result<(),(Error,Completed)> {
+        if let Err(error)=completed.validate().and_then(|()|self.slots.try_reserve(1).map_err(|_|Error::Capacity)) {
+            return Err((error,completed));
         }
-        unsafe {
-            self.slots.add(self.len).write(completed);
-        }
-        self.len += 1;
-        Ok(())
+        self.slots.push(completed);Ok(())
+    }
+    /// Source tokens follow catalogue slots, never the registry list head.
+    pub unsafe fn fork_source(&self,source:u64,next:u64,now:u64)
+        ->core::result::Result<Activation,(Error,Option<Activation>)>
+    {
+        self.slots.iter().find(|owner|owner.source==source).ok_or((Error::Stale,None))?
+            .image.fork(next,now)
     }
     /// The same owner pass services park and re-activation for retained Images.
     /// # Safety
     /// Original single owner, registry and GPU Space are serialized here.
     pub unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64)->bool{
         let mut moved=false;
-        for i in 0..self.len{
-            let owner=&mut*self.slots.add(i);
+        for i in 0..self.slots.len(){
+            let owner=&mut*self.slots.as_mut_ptr().add(i);
             match owner.poll(space,now){Ok(progress)=>moved|=progress,Err(error)=>{
                 owner.failed=Some(error);
                 if let Ok(instance)=crate::engine::owner::registry::get(owner.instance){instance.fail_model_placement(error);}
@@ -400,7 +368,7 @@ impl Retained {
             let waiting = owner.failed.is_none() && owner.operation.is_some_and(|request| request.resident)
                 && owner.body.as_ref().is_some_and(|body| body.ram_demand().is_some());
             if waiting && !self.request_ram_reclaim() {
-                if let Some(body) = (*self.slots.add(i)).body.as_mut() { body.refuse_ram(); }
+                if let Some(body) = (*self.slots.as_mut_ptr().add(i)).body.as_mut() { body.refuse_ram(); }
             }
         }moved
     }
@@ -409,11 +377,11 @@ impl Retained {
     /// # Safety
     /// Serialized with this retained table and the canonical registry.
     pub unsafe fn request_ram_reclaim(&mut self) -> bool {
-        for index in 0..self.len {
-            if (*self.slots.add(index)).evicting_ram { return true; }
+        for index in 0..self.slots.len() {
+            if (*self.slots.as_mut_ptr().add(index)).evicting_ram { return true; }
         }
-        for index in 0..self.len {
-            let owner = &mut *self.slots.add(index);
+        for index in 0..self.slots.len() {
+            let owner = &mut *self.slots.as_mut_ptr().add(index);
             if owner.failed.is_some() || owner.operation.is_some() || owner.body.is_none()
                 || owner.upload.is_some() || owner.code.is_some()
                 || owner.resources.is_some() || owner.acceptance.is_some() { continue; }
@@ -424,10 +392,10 @@ impl Retained {
         false
     }
     pub fn len(&self) -> usize {
-        self.len
+        self.slots.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.slots.is_empty()
     }
 }
 
