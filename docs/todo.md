@@ -85,6 +85,36 @@ The coordinator's laptop slept from about 18:00 to 01:11 UTC (Windows wake event
 - **Reviews 18 and 00 (checked at HEAD `c8216707`):** landed: the reader in `os/disk/weights.rs`, the RAM tier in `os/memory/tier.rs`, the stage machine in `os/engine/boot.rs` (image to engine reverse lines 41 to 0), models' submodule paths 100 to 74. Open, verified: two advance loops (`body.rs` `poll_native`/`advance_native` :339/:364 and `poll_graph`/`advance` :1467/:1513), 15 `STAGES` (`engine/boot.rs:78`), `engine/training.rs` with no runtime caller, `flash/cpu_layer.rs`, `GPU_SHARE = 0` (`walk.rs:71`), Flash's `MAX_KEYS = 64 * 512` and `MIN_SLOTS = 80` now in `os/memory/tier.rs:25`, `:31`. The omp lane works from `review-2026-11-19T00.md` section 4, steps 1 to 9 and 11, in its own order, interleaved with the control plane. Step 10 is closed: the 11 `strata` names left are `link_name`/`export_name` symbols the linked binary needs.
 - **Quote 137 and the composition path:** see the corrected record of "Step 1" in the dispatch above. The coordinator's "wired or deleted" (14:31 and 14:50 on 11-18) loosened an operator word; Flash's composition producer is a design function again. **Quote 346 (01:25 UTC): "可以 recover 代码, 从 git 里面".** The omp lane recovers it next, after the control-plane commit it is in: `git checkout ca28cb4a^ -- models/src/flash/{expert,mmq,prelude,qsa}.rs tests/flash_mmq.rs` and `git checkout 6acae745^ -- models/src/flash/{decision.rs,decision/rows.rs,decision/tests.rs,gdn.rs,hc.rs}`, the module lines, `compile_route` and the `tests/flash_program.rs` and `tests/flash_validate.rs` blocks those commits removed taken back from `git show`, the `tests/flash_mmq.rs` target in `models/Cargo.toml`, adapted to HEAD's moved code (the reader in `os/disk`, the tier in `os/memory`), every suite green, one new commit.
 
+### The control-plane gap table (omp, `9820c0e6`, at HEAD)
+
+`9820c0e6`: a control path this build has no handler for now answers `404` with an empty body, and
+`Route::served()` names what is served. `Route::Unknown` answers 404 too (before, nothing answered it,
+so a client waited out its timeout). Below is the state of every control call the harness makes, measured
+at that commit, in the order the scene runs them. "Answers 200" means real work; "200 no-op" means the
+verb returned a receipt nothing acted on - the gap this table exists to close.
+
+| Call | Where | At `9820c0e6` | What is missing |
+|---|---|---|---|
+| `GET /modelos/control/stats` | `perf.py:110`, `:422`, `:541`, `:607` | 200, real: the registry's Instance table (`id`, `instance`, `state`, `image`, `live`) | nothing for the table; rows carry no tier bytes and no per-Instance cost |
+| `GET /modelos_stats` | `perf.py:141`, `:606`, `eval/boot.py:196` | 200, real: the engine counter frame; `boot.py` needs its `control_plane` field | nothing |
+| `GET /modelos/control/native-images` | `perf.py:243` (`_source_copies`) | 200, real: `{source, slot, device, bytes}` per published source | nothing |
+| `POST /modelos/control/park[ /<name or id>]` | `perf.py:158` | 200 **no-op** (`ControlPath::Other`) | route to `engine::manage(id, Park)`; the name form needs a name-to-instance lookup |
+| `POST /modelos/control/load[ /<name or id>]` | `perf.py:166`, `:209`, `:452` | 200 **no-op** | route to `Management::Activate`; the name form needs the lookup |
+| `POST /modelos/control/unload[ /<name or id>]` | `perf.py:173`, `:430`, `:436` | 200 **no-op** | `stop_for` + `instance_destroy`; the name form needs the lookup |
+| `POST /modelos/control/copies/post[ /<source>]` | `perf.py:478`, `:501` | 200 **no-op** | create an Instance from a published source (the boot's own `create_from_image`, which is not reachable outside `Boot`), and return `{operation, ...}` |
+| `GET /modelos/control/loads/<op>` | `perf.py:481`, `:504` | 200 **no-op** | the operation table: state `loading`/`ready`/`failed`, `instance`, `image`, `status` |
+| `POST /modelos/control/policy/<i>/<name>` | `perf.py:528`, `:538` | 200 **no-op** | `strata`/`lru` do not exist as a Rust policy: `Policy` is `RoundRobin`/`Deadline` (`os/engine/objects.rs:112`) |
+| `POST /modelos/control/policy/<i>/knob/<name>/<v>` | `perf.py:533` | 200 **no-op** | the five knob names the configurations use (`cpu_share`, `resident_prefix`, `swap_budget`, `interval_slots`, `device_wait_mode`) have no Rust field (0 hits under `os/` and `models/`) |
+| `POST /modelos_profile/reset` | `perf.py:540` | 200 `{}` (acknowledged, not acted on) | nothing reads a profile counter back, so the acknowledgement is the whole contract |
+
+Consequences measured on the tree, not inferred: `19` committed scenes name `policy`, so each one runs the
+policy its Instance was created with and records the name it asked for (a `policy` reply the owner never
+produced, since the path is a no-op). The `device_wait_mode` knob of `flash-qwen-strata-spin` was to A/B
+the window's waits, so both arms ran the same system. `copies/post` is what `headline-qwen4-modelos`,
+`agent-trace-qwen-0_6b` and `headline-qwen4-parkwake` use to make their three Instances, so none of them
+can start today; the two `source_copies` scenes (`headline-qwen2-mixed-modelos`, its probe) take the same
+path with one source each.
+
 ## After the 15 UTC audit on 11-18 (15:58 UTC)
 Audit `detour-2026-11-18T15.md` (copied to modelos-control `audits/`), each finding checked against its records first (quote 320).
 
