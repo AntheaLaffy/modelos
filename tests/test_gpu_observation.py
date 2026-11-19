@@ -4,12 +4,50 @@ import unittest
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from eval.observe_logits import gpu_bar0,Observation as GuestObservation
-from tests.support.gpu_observation import top_values,translate,program_values,fault_values,kernel_parameters,sampled_product,hybrid_operand_views
+from tests.support.gpu_observation import top_values,translate,program_values,fault_values,kernel_parameters,sampled_product,hybrid_operand_views,OperandReader,DIRECT
 
 
 class Observation(unittest.TestCase):
+    def test_operand_reader_preserves_selector_across_vram_windows_and_bounds(self):
+        selector=[37];writes=[];bar=DIRECT+0x80000000
+        def write(at,raw):
+            self.assertEqual(at,bar+0x10fd40)
+            selector[0]=struct.unpack('<I',raw)[0];writes.append(selector[0])
+        def read(at,size):
+            if at==bar+0x10fd40:return struct.pack('<I',selector[0])
+            self.assertGreaterEqual(at,bar+0x700000)
+            offset=at-(bar+0x700000)
+            return bytes(((selector[0]*65536+offset+i)&255) for i in range(size))
+        reader=OperandReader(read,write,0x80000000)
+        mapping=dict(va=0x100000,bytes=8192)
+        with patch('tests.support.gpu_observation.translate',side_effect=lambda va,m,w:(1,0x1fff8+va-m['va'],4096)):
+            self.assertEqual(reader.operand(mapping['va'],32,mapping),bytes(range(248,256))+bytes(range(24)))
+            with self.assertRaisesRegex(ValueError,'exceeds'):
+                reader.operand(mapping['va']+8191,2,mapping)
+        reader.restore()
+        self.assertEqual(writes,[1,2,37]);self.assertEqual(selector[0],37)
+
+    def test_hidden_stage_geometry_needs_no_logits_or_sample_product(self):
+        import runpy
+        fake=SimpleNamespace(lookup_global_symbol=lambda name:1)
+        schema=dict(directory=dict(header=dict(layers=64,hidden=5120,intermediate=17408)),data=dict(data_ptr=0x2000))
+        pointer=lambda value:SimpleNamespace(dereference=lambda:value)
+        mapping=dict(va=0x300000,bytes=2<<20,granule=4096,root=dict(tier=1,address=0x400000))
+        native=dict(compiler=dict(hybrid=dict(Some={'__0':dict(model=pointer(dict(schema=schema)),workspace=dict(mapping=pointer(mapping)))})))
+        with patch.dict('sys.modules',gdb=fake):
+            observer=runpy.run_path(str(Path(__file__).with_name('observe_logits_gdb.py')))
+        raw=bytearray(56);struct.pack_into('<4I',raw,40,16,48,128,128)
+        read=Mock(return_value=bytes(raw))
+        result=observer['hidden_stages'](native,read)
+        read.assert_called_once_with(0x2000,56)
+        self.assertEqual(result['mapping']['root_address'],0x400000)
+        self.assertEqual(len(result['views']),137)
+        self.assertEqual(result['views'][4]['bytes'],32768)
+        self.assertEqual(result['views'][-1]['source_name'],'model.layers.63.residual')
+        self.assertNotIn('logits_address',result)
+
     def test_original_embedding_and_head_quantizer_views_keep_relocated_addresses(self):
         embedding=bytearray(672)
         struct.pack_into('<Q',embedding,216,0x80000000)

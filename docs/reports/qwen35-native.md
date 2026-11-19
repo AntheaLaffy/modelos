@@ -2427,3 +2427,10 @@ r2实际峰值RSS34490253312B/watch36507222016B/kernel_memory_limitFalse；无wa
 在 15 分钟超时后保存控制快照、timeout-observation.json 与 stopped-processes.json，并只向本作业 frontend540933/perf540955/qemu540959 发 SIGTERM。作业终止 false，原错误为 terminated by signal15，marker241。client 在全回放结束才写记录，因此最终完成请求数和输出数未知，不能以两次保存声称两条 HTTP 完成。安装的 client 是修复独立到达前的串行版本；未来功能重试使用共享 8dda366c，不把此次当合格的到达时间测量。峰值进程树 RSS34505584640B，watch36507222016B，kernel_memory_limit=false；所有原始输出保留，无时延、相等率或磁盘命中数字。
 
 遵循协调 15:48 新顺序：先解决 27B 输出差异（原标准9098/11520），再完成 copies/unheld-load 的 agent 功能与场景内磁盘层。HiCache/Strata 数字等功能完成后再做，性能继续暂停。前缀失败传播和最底层错误定位仍 OPEN；当前无前缀修复代码，不声称已修好。review step3 余项仍 OPEN。
+
+
+## 2026-11-19T15:54:17.775864+00:00 — 27B 首轮隐藏 prefill 的独立观察
+
+依协调15:48，先追查27B输出。之前570c0d14观察了首个sampled retirement的position124；这一步实际是124-token并行prefill后的单行decode尾，原版则125-token prefill，首投影3/16384和gate20/96差异只证明单行/矩阵形状舍入，不能解释整个模型后续差异。新增观察在第一个真实Hidden retirement后保留同一charged scratch中已有137个stage tails，使用该Work的position+count-1（预期123），再继续原sampled观察；不改生产kernel、算子、调度、prefix或请求。将与原版已留存的position123因果行比较，区分错误是否早于最后一行decode。两方总prefill行数仍124/125，均使用原矩阵族，不能预先声称数值一致。
+
+观察读取复用一份原PRAMIN/page-table reader，读取完整保留Mapping且恢复原selector；错误只记收据，不成为请求门槛。CPU19项0.007s通过，覆盖跨64KiB VRAM窗口/越界与selector恢复、没有head/Product::Tokens时读取相同137尾的真实DWARF形状字段，以及原norm/QMD/实际position等回归。CPU是模拟读端，不是GPU证据。后续ONE27B功能诊断启动时会替换唯一Image，外层build.submit锁涵盖直接build→实际carrier dryrun→boot读端→退出；无额外bench外锁/性能测量。

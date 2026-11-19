@@ -6,6 +6,51 @@ DIRECT = 0xffff888000000000
 ADDRESS = 0x000ffffffffff000
 
 
+class OperandReader:
+    """Read retained GPU mappings; restore the original PRAMIN selector."""
+    def __init__(self, read, write, bar0):
+        self.read, self.write = read, write
+        self.bar = DIRECT+bar0
+        self.selector = struct.unpack('<I', read(self.bar+0x10fd40, 4))[0]
+        self.page_cache = {}
+
+    def restore(self):
+        self.write(self.bar+0x10fd40, struct.pack('<I', self.selector))
+        if struct.unpack('<I', self.read(self.bar+0x10fd40, 4))[0] != self.selector:
+            raise RuntimeError('Original PRAMIN selector was not restored')
+
+    def physical(self, tier, address, size):
+        if tier == 0:
+            return self.read(DIRECT+address, size)
+        result = bytearray()
+        while len(result) < size:
+            current = address+len(result)
+            selected = current >> 16
+            self.write(self.bar+0x10fd40, struct.pack('<I', selected))
+            if struct.unpack('<I', self.read(self.bar+0x10fd40, 4))[0] != selected:
+                raise RuntimeError('Original PRAMIN selector did not read back')
+            count = min(size-len(result), 65536-(current & 65535))
+            result.extend(self.read(self.bar+0x700000+(current & 65535), count))
+        return bytes(result)
+
+    def word(self, tier, address):
+        key = (tier, address)
+        if key not in self.page_cache:
+            self.page_cache[key] = struct.unpack('<Q', self.physical(tier, address, 8))[0]
+        return self.page_cache[key]
+
+    def operand(self, address, size, mapping):
+        if address < mapping['va'] or size > mapping['bytes']-(address-mapping['va']):
+            raise ValueError('Original operand exceeds its retained Mapping')
+        result = bytearray()
+        while len(result) < size:
+            va = address+len(result)
+            tier, physical, leaf = translate(va, mapping, self.word)
+            count = min(size-len(result), 4096, leaf-(va & (leaf-1)))
+            result.extend(self.physical(tier, physical, count))
+        return bytes(result)
+
+
 def stage_views(base, *, layers, hidden, intermediate, packed, gates, value):
     """The optional original scratch prefix, geometry from this live Image."""
     names = [

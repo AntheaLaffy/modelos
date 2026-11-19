@@ -116,11 +116,30 @@ def locate(native,read,root):
         readback_cpu=int(compiler['readback']['cpu']['data_ptr']))
 
 
+def hidden_stages(native, read):
+    """Locate only the original fixed diagnostic prefix, without a head Op."""
+    from tests.support.gpu_observation import stage_views
+    marker='MODELOS_QWEN35_STAGE_OBSERVATION'
+    if not (gdb.lookup_global_symbol('modelos_models::qwen3_5::observation::'+marker)
+            or gdb.lookup_global_symbol(marker)):
+        return None
+    hybrid=native['compiler']['hybrid']['Some']['__0']
+    model=hybrid['model'].dereference()
+    schema=model['schema']; header=schema['directory']['header']
+    kh,vh,kd,vd=struct.unpack_from('<4I',read(int(schema['data']['data_ptr']),56),40)
+    mapping=hybrid['workspace']['mapping'].dereference()
+    held={key:int(mapping[key]) for key in ('va','bytes','granule')}
+    held.update(root_tier=int(mapping['root']['tier']),root_address=int(mapping['root']['address']))
+    geometry=dict(layers=int(header['layers']),hidden=int(header['hidden']),
+        intermediate=int(header['intermediate']),packed=2*(kh*kd+vh*vd),gates=2*vh,value=vh*vd)
+    return dict(mapping=held,geometry=geometry,views=stage_views(held['va'],**geometry))
+
+
 def observe(directory):
     root = Path(directory)
     config = json.loads((root/'inputs.json').read_text())
     sys.path.insert(0,config['repository'])
-    from tests.support.gpu_observation import DIRECT, translate, top_values, program_values, sampled_product
+    from tests.support.gpu_observation import DIRECT, top_values, program_values, sampled_product, OperandReader
     captured = {}
     inferior = gdb.selected_inferior()
     gdb.execute('set language c')
@@ -139,11 +158,34 @@ def observe(directory):
             captured.update(native=self.native, result=str(self.return_value))
             return True
 
+    class HiddenFinished(gdb.FinishBreakpoint):
+        def __init__(self, frame, metadata):
+            super().__init__(frame,internal=True)
+            self.metadata=metadata
+        def stop(self):
+            destination=root/'hidden-prefill';destination.mkdir(exist_ok=True)
+            receipt=dict(self.metadata,retirement_result=str(self.return_value),observed=False)
+            reader=None
+            try:
+                reader=OperandReader(read,inferior.write_memory,config['bar0'])
+                for view in receipt['views']:
+                    (destination/view['name']).write_bytes(reader.operand(view['address'],view['bytes'],receipt['mapping']))
+                receipt.update(observed=True,page_words=len(reader.page_cache))
+            except Exception as error:
+                receipt['error']=repr(error)
+            finally:
+                if reader is not None:
+                    try:reader.restore();receipt['selector_restored']=True
+                    except Exception as error:receipt.update(selector_restored=False,restore_error=repr(error))
+                (destination/'result.json').write_text(json.dumps(receipt,indent=2)+'\n')
+            return False
+
     class Retire(gdb.Breakpoint):
         def __init__(self):
             # Exact entry, before an optimized prologue can reuse RDI.
             super().__init__('*'+hex(config['retire_address']),internal=True)
             self.count = 0
+            self.hidden_seen = False
         def stop(self):
             # SysV ABI: Result<(), Error> is a scalar return, self is RDI.
             # The stopped frame's typed DWARF, not guessed field offsets,
@@ -157,6 +199,19 @@ def observe(directory):
             except gdb.error:
                 product=None
             if product is None:
+                if not self.hidden_seen:
+                    self.hidden_seen=True
+                    try:
+                        metadata=hidden_stages(value(native),read)
+                        if metadata is not None:
+                            work=current['batch']['data_ptr'].dereference()
+                            metadata.update(step_id=int(current['key']['bindings']),
+                                work={name:int(work[name]) for name in ('request','position','count','token')},
+                                boundary='First hidden prefill retirement, actual copied last logical row; no sampled token or timing claim')
+                            metadata['position']=metadata['work']['position']+metadata['work']['count']-1
+                            HiddenFinished(gdb.newest_frame(),metadata)
+                    except Exception as error:
+                        (root/'hidden-prefill-error.json').write_text(json.dumps(dict(error=repr(error)))+'\n')
                 return False
             self.count += 1
             if self.count == config['step']+1:
@@ -193,39 +248,11 @@ def observe(directory):
         if count<=0 or any(at<held['va'] or n>held['bytes']-(at-held['va'])
                 for at,n in ((f32,count*4),(bf16,count*2))):
             raise ValueError('Observed original operands exceed their retained Mapping')
-        bar = DIRECT+config['bar0']
-        selector = struct.unpack('<I',read(bar+0x10fd40,4))[0]
-        page_cache = {}
-
-        def physical(tier,at,n):
-            if tier==0:
-                return read(DIRECT+at,n)
-            data = bytearray()
-            while len(data)<n:
-                current=at+len(data); selected=current>>16
-                inferior.write_memory(bar+0x10fd40,struct.pack('<I',selected))
-                if struct.unpack('<I',read(bar+0x10fd40,4))[0]!=selected:
-                    raise RuntimeError('Original PRAMIN selector did not read back')
-                count=min(n-len(data),65536-(current&65535))
-                data.extend(read(bar+0x700000+(current&65535),count))
-            return bytes(data)
-
-        def word(tier,at):
-            key=(tier,at)
-            if key not in page_cache:
-                page_cache[key]=struct.unpack('<Q',physical(tier,at,8))[0]
-            return page_cache[key]
-
+        reader=OperandReader(read,inferior.write_memory,config['bar0'])
+        selector=reader.selector
+        page_cache=reader.page_cache
         def operand(at,n,mapping=None):
-            mapping=held if mapping is None else mapping
-            if at<mapping['va'] or n>mapping['bytes']-(at-mapping['va']):
-                raise ValueError('Original operand exceeds its retained Mapping')
-            out=bytearray()
-            while len(out)<n:
-                va=at+len(out); tier,pa,leaf=translate(va,mapping,word)
-                count=min(n-len(out),4096,leaf-(va&(leaf-1)))
-                out.extend(physical(tier,pa,count))
-            return bytes(out)
+            return reader.operand(at,n,held if mapping is None else mapping)
 
         extra=located.get('operand_inputs',{})
         observations=[]
