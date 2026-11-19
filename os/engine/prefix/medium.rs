@@ -13,6 +13,7 @@ pub(crate) struct Medium<Q> {
     namespace:Range,
     io:Pin<Box<Migration<CacheQueue<Q>>>>,
     active:Option<ObjectId>,
+    started_ns:Option<u64>,
     #[cfg(feature="kernel")]returned:Option<Lease>,
 }
 impl<Q:BlockQueue> Medium<Q> {
@@ -23,7 +24,7 @@ impl<Q:BlockQueue> Medium<Q> {
         if max_bytes==0 || queue.max_in_flight()==0 {return Err(Error::Invalid)}
         let queue=CacheQueue::admit(queue,namespace,memory).map_err(|(error,_)|error)?;
         let io=Box::pin(Migration::new(queue,max_bytes)?);
-        Ok(Self{namespace,io,active:None,#[cfg(feature="kernel")]returned:None})
+        Ok(Self{namespace,io,active:None,started_ns:None,#[cfg(feature="kernel")]returned:None})
     }
     pub fn namespace(&self)->Range {self.namespace}
     pub fn active_owner(&self)->Option<ObjectId> {self.active}
@@ -40,8 +41,9 @@ impl<Q:BlockQueue> Medium<Q> {
         memory:&mut ObjectMemory<O,R>,object:ObjectId,pin:&mut Option<Lease>,step:u64)->Result<()> {
         self.available()?;
         store.disk_budget(self.namespace.bytes);
+        let started=move_now_ns();
         let result=store.begin_spill(self.io.as_mut(),memory,object,pin,self.namespace,step);
-        if store.moving.is_some(){self.active=Some(store.owner);}
+        if store.moving.is_some(){self.active=Some(store.owner);self.started_ns=Some(started);}
         result
     }
     /// Use the exact pending disk lookup reader; no second lookup or new
@@ -51,8 +53,9 @@ impl<Q:BlockQueue> Medium<Q> {
     pub unsafe fn readback<const O:usize,const R:usize>(&mut self,store:&mut Store,
         memory:&mut ObjectMemory<O,R>,within:Option<Range>,step:u64)->Result<()> {
         self.available()?;
+        let started=move_now_ns();
         let result=store.begin_readback(self.io.as_mut(),memory,within,step);
-        if store.moving.is_some(){self.active=Some(store.owner);}
+        if store.moving.is_some(){self.active=Some(store.owner);self.started_ns=Some(started);}
         result
     }
     /// One pass of the existing Image owner. A different Store cannot poll,
@@ -67,8 +70,8 @@ impl<Q:BlockQueue> Medium<Q> {
         let object=frame.snapshot.as_ref().ok_or(Error::State)?.object();
         let bytes=frame.frame.bytes;let readback=moving.readback;
         let status=store.poll_migration(self.io.as_mut(),memory)?;
-        if status==MoveStatus::Committed{record_move(object,bytes,readback);}
-        if !matches!(status,MoveStatus::Pending|MoveStatus::Quarantined){self.active=None;}
+        if status==MoveStatus::Committed{record_move(object,bytes,readback,self.started_ns);}
+        if !matches!(status,MoveStatus::Pending|MoveStatus::Quarantined){self.active=None;self.started_ns=None;}
         Ok(status)
     }
     /// Cancellation requests drainage; it does not hand the binding to another
@@ -86,16 +89,29 @@ impl<Q:BlockQueue> Medium<Q> {
             .then(||f.snapshot.as_ref().map(|s|s.object())).flatten()
     }
 }
-fn record_move(object:ObjectId,bytes:u64,readback:bool) {
+fn move_now_ns()->u64 {
+    #[cfg(all(feature="kernel",target_os="none"))]
+    {unsafe{crate::platform::envelope::role_now_ns()}}
+    #[cfg(not(all(feature="kernel",target_os="none")))]{0}
+}
+fn record_move(object:ObjectId,bytes:u64,readback:bool,started:Option<u64>) {
     #[cfg(all(feature="kernel",target_os="none"))]
     unsafe {
         use crate::platform::envelope::{write_str,role_hex};
         write_str(c"ROLE_PREFIX_MOVE committed object=".as_ptr().cast());role_hex(u64::from(object.slot));
         write_str(c" generation=".as_ptr().cast());role_hex(u64::from(object.generation));
         write_str(c" bytes=".as_ptr().cast());role_hex(bytes);
+        if let Some(started)=started {
+            // Same calibrated clock around admission through data/flush
+            // completion. Includes owner polling; excludes MMU detach/restore.
+            let ended=move_now_ns();
+            write_str(c" begin_ns=".as_ptr().cast());role_hex(started);
+            write_str(c" committed_ns=".as_ptr().cast());role_hex(ended);
+            write_str(c" elapsed_ns=".as_ptr().cast());role_hex(ended.saturating_sub(started));
+        }
         write_str(if readback{c" from=disk to=ram; original_disk_step\n"}else{c" from=ram to=disk; original_disk_step\n"}.as_ptr().cast());
     }
-    #[cfg(not(all(feature="kernel",target_os="none")))]let _=(object,bytes,readback);
+    #[cfg(not(all(feature="kernel",target_os="none")))]let _=(object,bytes,readback,started);
 }
 #[cfg(feature="kernel")]
 impl Medium<crate::disk::virtio_blk::ModelDisk> {

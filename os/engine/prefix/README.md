@@ -15,7 +15,7 @@ old compiler Mapping references are removed before rebinding.
 Cancellation drains accepted work; invalidation hides a key while old readers
 keep their lease. Budget is charged before another Request is admitted.
 Unposted allocation refusal skips caching; uncertain accepted ownership stays
-retained. RAM transfer is wired; disk-tier serving is still unfinished.
+retained. RAM transfer and the bound Store's disk round trip are wired.
 `movement::Migration` joins the existing radix MoveOp to ObjectMove. A frame
 stays hidden while both tier charges and actual extents are retained. Only the
 same data/flush Step publishes the new physical descriptor; cancellation
@@ -31,8 +31,9 @@ catalogued model/source disks and binds its queue to the first enabled Store.
 The original prefix service tick drains migration before touching any RAM alias
 or restoring a model. A pressure-selected unmap excludes new Store readers
 across passes. Readback reservations are charged before completion. Multiple
-Stores do not yet share this boot binding; actual hardware disk-hit evidence
-is still pending.
+Stores do not yet share this boot binding. `qwen35-prefix-disk-r1` records one
+27B Snapshot's actual local-NVMe spill/readback and served prefix reuse across
+park/reactivation; Flash and multiple-Store disk-hit evidence remain open.
 
 `POST /modelos/control/prefix-spill/<instance or name>` selects one saved,
 unleased RAM frame on a Ready, idle Instance with a bound medium. Acceptance
@@ -42,6 +43,10 @@ asks `native-placement` to wait for the new committed RAM-to-disk record before
 its ordinary park/reactivation and same-case request. An acknowledgement or
 an older log record cannot stand in for the actual write/flush completion.
 The subsequent readback and model restore need their own actual receipts.
+Committed Move records also include bytes, begin/commit clock values and elapsed
+nanoseconds. This interval includes admission, data, flush and owner polling;
+it excludes preceding MMU retirement and subsequent model restore. Rates from
+these fields describe that interval, not raw device bandwidth or serving time.
 
 Run scoped `engine::objects` and `engine::prefix::tests` CPU cases with the
 kernel feature, plus `qwen_snapshot`/`flash_snapshot` via `models/Cargo.toml`.

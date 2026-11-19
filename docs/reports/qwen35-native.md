@@ -2191,3 +2191,12 @@ The actual QEMU cache path in launcher.json is /local-nvme/timing/writable/works
 This proves one27B Snapshot physical NVMe spill/flush/readback and served prefix reuse across park/reactivation. It proves no multi-Store cache sharing, Flash prefix hit, agent-trace result or sustained-pressure policy. Completion timestamps alone do not give each Move's duration/bandwidth; add bounded begin/end duration receipts to this same Move before the next functional subset, then exercise the next model/trace boundary. No performance/reference gate or changed benchmark settings.
 
 NEXT committhisreceiptNOW, then C Move bytes/time instrumentation and next supported model/agent workload; retain the original mechanisms and report-only comparisons. No STOP/no timeout/processstop.
+
+
+## 2026-11-19T12:43:15.834774+00:00 — record the original Move's byte/time interval
+
+The bound Medium retains the calibrated begin clock only while its original Move is active. A committed record emits begin_ns, committed_ns, elapsed_ns and the existing frame bytes, Object generation and direction. The timestamp begins immediately before original Move admission and ends after its actual data/flush completion is polled; it includes allocation/admission and owner polling, excludes preceding MMU retirement and subsequent model restore. Refused attempts emit no success record; pending/quarantined work retains its same active owner and start. No new timer, I/O, observer, timing gate or placement policy.
+
+Four original Medium ownership/refusal/namespace cases pass0.00s; freestanding check passes0.53s. These emulate queue/MMU fences and do not establish physical bandwidth. README now states the bounded27B hardware evidence and keeps Flash/multi-Store gaps explicit. The next single functional C job repeats the same mechanism with this newly required byte/time receipt, rather than repeating the healthy standard benchmark or optimizing it. Actual QEMU path is local NVMe, cache=none/aio=io_uring; no cache-location repair is needed.
+
+NEXT commit/push onlymedium/README/report, then ONE detached qwen35-prefix-disk-r2, same125IDs/1output/fresh512MiBcache/spill/park/reactivate/samecase. Inspect both committedMoveintervals before calculating observed GB/s beside the9.3GB/shost and14.5GB/srating references already recorded in docs/todo.md; these rates are records, never gates. After receipt continue C model/trace/multi-Store work. No STOP.
