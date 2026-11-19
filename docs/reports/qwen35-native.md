@@ -2815,3 +2815,16 @@ agent内disk函数现在有实际硬件闭环；不由此推论多Store同时命
 新增实际Code::park_native生命周期CPU测试，使用原ObjectMemory的Program分配和仿真上传fence：unfinished拒绝、park原对象/VRAM charge与原Step保留、重复park、park无model视图/channel交接、隔离拒绝；旧module fence7加本次tensor fence77后新Resources必须从78开始。仅metadata/lifetime夹具，不声明执行模块初始化、MMU或真实channel/DMA完成，成功wake仍要下一次物理确认。选中1项通过；全部472个kernel host测试串行1.24s通过，freestanding kernel/build-std检查1.80s通过。默认并行全测有一次SIGSEGV，未定位归因；同binary在GDB串行472项1.26s及普通串行均通过，不能说默认并行故障已修。所有原失败/后续日志在jobs/module-reuse-host-r1留存（初次测试导入名和peer中间log调用编译错误、stable未开bootstrap的检查拒绝也保留）。
 
 下一次只用既有0.6B原128input/128output→park/wake→相同原128/128，原reference/预算/配置不变，记录code_reused、实际保留对象成本及每阶段wall；旧602.863154ms总/351.122234ms Code的边界并列。不能在运行前宣称新wake数值或已到C的36.7ms，也不启动baseline/性能campaign。
+
+
+### 2026-11-19T22:45:28.013335+00:00 — native模块复用的实际wake与输出闭环
+
+`qwen06-modules-wake-r1`实际49a5b16c（另含peer Acceptance诊断日志WIP，原source-working-state及build source_diff保留），build/实际carrier预检/guest均0，22:36:29–22:36:42正常结束，无超时或手动kill。同Instance1原128input/128output在park前及wake后均HTTP200完整、128/128 IDs及text各0差异。真实park/retained/activate/Ready均完成；原Code模块完成记录一次，wake另打印code_reused一次，未重建模块。
+
+同一owner stage边界：prepare2.103492ms、upload34.561040ms、code4.507987ms、state205.372761ms、acceptance7.523533ms、bind1.524080ms，总255.592893ms，六项和精确覆盖/uncovered0。旧同case602.863154ms总、code351.122234ms、state208.290045ms保留；此次主要省下Code重新relocation/上传，State仍重新初始化，不能称整个activation已到36.7ms。各值是owner wall，含poll/logging，Acceptance还包含当时peer额外日志，非纯CPU/GPU或性能矩阵。
+
+旧activate_begin→activated日志边界此次257.896016ms，park_begin→parked4.787553ms；host POST activate开始→最后Ready查询完成277.638508ms（含50ms查询间隔），不能当相同边界。权重1213401088B cold DMA79.133784ms/diskoutstanding4，wake25.982111ms/outstanding0；Upload wall与DMA也不混合。
+
+实际park_begin/parked/activate_begin/code_reused/activated均保留原30个模块Object、146800640B（140MiB）VRAM；实际free bytes由同ObjectMemory给出。这个数不含Code retained source/control/metadata RAM，也不含原Body5对象1384120320B，不能称零idle成本或所有park物理成本。park后vram_free为33608892416B（原log字段为准）；压力回收分支与unload完整退休的CPU/代码路径保持，但本次无压力，不称压力分支硬件已资格。树RSS峰34458566656B/watch36507222016B，cgroup busy无硬聚合限额。
+
+21:49的模块复用、一次逐stage wake及输出证据已完成，原数据全部保留；row3可引用此边界。下一步回到27B B16/长prompt首差操作，仍不以单B1精确或0.6B wake功能扩展成所有模型数值精确。
