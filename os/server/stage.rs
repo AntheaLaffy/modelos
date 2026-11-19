@@ -107,13 +107,15 @@ pub struct Connection {
     /// Requests in this body, and those still to finish.
     pub count: u32,
     pub live: u32,
+    /// Prefix of this body already admitted; a refused suffix retains its wire.
+    pub admitted_rows: u32,
     pub ended: u32,
     /// Events read back from the queue, and output bytes owed to the peer.
     pub tx_have: usize,
     pub tx_sent: usize,
     pub read_eof: bool,
-    /// The text component's decoder slot for this connection's request, one
-    /// based; 0 until the request's wire is adopted there.
+    /// Nonzero while this JSON body owns text decoders. Each Event.request
+    /// names its own row decoder; this first ID is only the adoption marker.
     pub text_id: u32,
     /// Held this admission pass, so a Model's waiters keep arrival order.
     pub held: u64,
@@ -121,6 +123,9 @@ pub struct Connection {
     pub control_reply:Option<ControlReply>,
     /// Terminal publication awaiting transport flush and the separate Request release.
     pub retiring: Option<crate::Event>,
+    pub retiring_more: [Option<crate::Event>; crate::server::body::MAX_REQUESTS-1],
+    /// Rows already framed, including those awaiting acknowledgement.
+    pub framed_rows: [Option<crate::Handle>; crate::server::body::MAX_REQUESTS],
     /// The last admission refusal on this connection, so the diagnosis is
     /// printed once its cause changes rather than every pass.
     pub refused: u32,
@@ -147,6 +152,7 @@ impl Connection {
         state_tokens:0,
         count: 0,
         live: 0,
+        admitted_rows: 0,
         ended: 0,
         tx_have: 0,
         tx_sent: 0,
@@ -155,8 +161,13 @@ impl Connection {
         held: 0,
         control_reply:None,
         retiring:None,
+        retiring_more:[None; crate::server::body::MAX_REQUESTS-1],
+        framed_rows:[None; crate::server::body::MAX_REQUESTS],
         refused:0,
     };
+    pub fn has_retiring(&self)->bool {
+        self.retiring.is_some() || self.retiring_more.iter().any(Option::is_some)
+    }
     /// Clear everything but the fields that outlive a served request.
     pub fn restart(&mut self) {
         let session = self.session;
@@ -507,7 +518,7 @@ pub fn serve(
 /// Exact once-counted reservation demand of this Instance's waiting wires.
 /// Active Requests are charged by Memory already and are excluded here.
 pub fn pending_state_tokens(connections:&[Connection],instance:u64)->u64{
-    connections.iter().filter(|c|c.used && c.instance==instance && c.phase==Phase::Adopt && c.live==0)
+    connections.iter().filter(|c|c.used && c.instance==instance && ((c.phase==Phase::Adopt && c.live==0) || (c.phase==Phase::Stream && c.admitted_rows<c.count)))
         .map(|c|u64::from(c.state_tokens)).sum()
 }
 

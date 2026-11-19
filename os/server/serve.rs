@@ -104,7 +104,7 @@ pub fn retire_connections(
 )->usize {
     let mut retired=0;
     for (index,c) in connections.iter_mut().enumerate() {
-        if !c.used || c.live!=0 || c.text_id!=0 || c.retiring.is_some(){continue;}
+        if !c.used || c.live!=0 || c.text_id!=0 || c.has_retiring(){continue;}
         let lost=c.phase==Phase::Lost;
         if !lost && c.tx_sent<c.tx_have{continue;}
         let empty=c.phase==Phase::Head && c.have==0;
@@ -122,8 +122,8 @@ pub fn retire_connections(
 /// the header and may include pipelined bytes; neither changes Content-Length.
 /// The same boundary gates the stage and selects the decoder's exact slice.
 pub fn body_range(connection:&Connection)->Option<core::ops::Range<usize>> {
-    if !connection.used || !matches!(connection.phase,Phase::Body|Phase::Adopt) || connection.length==0 {return None;}
-    let bytes=if connection.phase==Phase::Adopt{connection.wire}else{connection.body};
+    if !connection.used || !matches!(connection.phase,Phase::Body|Phase::Adopt|Phase::Stream) || (connection.phase==Phase::Stream && connection.admitted_rows>=connection.count) || connection.length==0 {return None;}
+    let bytes=if matches!(connection.phase,Phase::Adopt|Phase::Stream){connection.wire}else{connection.body};
     let end=connection.length.checked_add(bytes)?;
     (end<=connection.have).then_some(connection.length..end)
 }
@@ -150,7 +150,7 @@ fn retain_wire(
         connection.have=connection.have.max(end);
         connection.phase=Phase::Adopt;
     }
-    if connection.phase!=Phase::Adopt{return Err(Error::State);}
+    if !matches!(connection.phase,Phase::Adopt|Phase::Stream){return Err(Error::State);}
     let range=body_range(connection).ok_or(Error::State)?;
     body::align(input.get(range).ok_or(Error::Invalid)?,words)
 }
@@ -162,7 +162,7 @@ fn retain_wire(
 /// the Instance receiving this admission. Capacity refusal with no admission
 /// retains the encoded wire and decoder slot in `Adopt`; the same POST resumes
 /// when backing or an owner slot is released. An empty body restarts. The
-/// existing multi-row primitive still reports its admitted prefix explicitly.
+/// admitted prefix runs while the remaining suffix stays in the same wire.
 pub fn admit_body<E>(
     owner: (u64, &mut Instance<E>),
     session: u64,
@@ -177,7 +177,7 @@ where
     E: Engine,
 {
     let (identity, instance) = owner;
-    if !matches!(connection.phase,Phase::Body|Phase::Adopt){return Err(Error::State);}
+    if !matches!(connection.phase,Phase::Body|Phase::Adopt|Phase::Stream){return Err(Error::State);}
     connection.instance=identity;
     let admission = (|| -> Result<(usize, Option<(usize,Error)>, usize)> {
         let mut storage: [Request<'_>; 128] = [Request {
@@ -205,20 +205,24 @@ where
             batch,
             &mut storage[..batch],
         )?;
-        connection.state_tokens=decoded.requests.iter().try_fold(0u32,|sum,request|
+        let pending=decoded.requests.get(connection.admitted_rows as usize..).ok_or(Error::State)?;
+        // Validate the complete pending reservation before admitting any row.
+        let mut demand=pending.iter().try_fold(0u32,|sum,request|
             sum.checked_add(request.tokens).and_then(|n|n.checked_add(request.budget)).ok_or(Error::Capacity))?;
-        let (admitted, refused) =
-            super::admit::admit(instance, session, now, decoded.requests, handles)?;
+        let (admitted, refused) = super::admit::admit(instance, session, now, pending, handles)?;
+        for row in &pending[..admitted] {demand-=row.tokens+row.budget;}
+        connection.state_tokens=demand;
         Ok((admitted, refused, decoded.requests.len()))
     })();
     #[cfg(feature="kernel")]
-    if admission.is_err() && connection.phase!=Phase::Adopt && connection.text_id!=0 {
+    if admission.is_err() && connection.phase==Phase::Body && connection.text_id!=0 {
         crate::server::text_binding::drop(connection.text_id);connection.text_id=0;
     }
     let(admitted,refused,count)=admission?;
     if refused.is_some_and(|(_,error)|error!=Error::Capacity){connection.state_tokens=0;}
     connection.count=count as u32;
-    connection.live=admitted as u32;
+    connection.live+=admitted as u32;
+    connection.admitted_rows+=admitted as u32;
     if admitted==0 {
         if count==0 {
             #[cfg(feature="kernel")]
@@ -250,7 +254,7 @@ pub fn accept(
         let Some(conn) = connections.get_mut(index as usize) else { break; };
         // A transport cannot reissue a live socket. Preserve its Request if
         // a caller violates that lifetime rather than overwriting its owner.
-        if conn.live != 0 || conn.retiring.is_some() { break; }
+        if conn.live != 0 || conn.has_retiring() { break; }
         *conn = Connection::EMPTY;
         conn.used = true;
         conn.phase = Phase::Head;
@@ -278,7 +282,7 @@ pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
 ///
 /// A connection that reaches `Stream` was admitted, so its SSE head has not
 /// been written yet: it goes first, once, and the connection remembers it by
-/// moving to `Response` when its terminal event leaves. `text` returns the
+/// moving to `Response` when every row's terminal event leaves. `text` returns the
 /// bytes a token is written as; a token with no text yet writes an empty data
 /// frame, which is what the protocol allows between the head and the first
 /// token.
@@ -291,9 +295,31 @@ pub fn drain(
     connections: &mut [Connection],
     events: &[Option<Event>],
     output: &mut [u8],
-    mut text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
-    mut release: impl FnMut(u64, &Event) -> Result<()>,
+    text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
+    release: impl FnMut(u64, &Event) -> Result<()>,
 ) -> Result<usize> {
+    drain_with_decoder(t,connections,events,output,text,release,|id,op,value,out| {
+        #[cfg(feature="kernel")]
+        { crate::server::text_binding::event(id,op,value,out) }
+        #[cfg(not(feature="kernel"))]
+        { let _=(id,op,value,out); Ok(None) }
+    },|id| {
+        #[cfg(feature="kernel")]
+        crate::server::text_binding::drop(id);
+        #[cfg(not(feature="kernel"))]
+        let _=id;
+    })
+}
+
+// The same row decoder and terminal ownership path, injectable for host tests.
+fn drain_with_decoder(
+    t: &mut (impl Transport + Flush), connections:&mut[Connection],
+    events:&[Option<Event>], output:&mut[u8],
+    mut text:impl FnMut(&Event,&mut[u8])->Option<usize>,
+    mut release:impl FnMut(u64,&Event)->Result<()>,
+    mut decode:impl FnMut(u32,u32,u32,&mut[u8])->Result<Option<usize>>,
+    mut drop_decoder:impl FnMut(u32),
+)->Result<usize> {
     let mut written = 0;
     for index in 0..connections.len() {
         let connection = &mut connections[index];
@@ -308,7 +334,7 @@ pub fn drain(
         // caller's buffer, so framing never reads what it is writing.
         let (piece_at, frame_at) = output.split_at_mut(output.len()/2);
         for event in events.iter().flatten() {
-            if event.session != connection.session || event.terminal && connection.ended != 0 {
+            if event.session != connection.session || connection.framed_rows.iter().flatten().any(|h|*h==event.handle) {
                 continue;
             }
             // A token produced by an adopted request frames from the text
@@ -316,31 +342,30 @@ pub fn drain(
             // that token; the caller's hook frames anything else.
             let held = connection.text_id;
             let mut bytes = 0;
-            #[cfg(feature = "kernel")]
+            let last=event.terminal && connection.ended+1>=connection.count.max(1);
             if held != 0 {
                 let mut payload = None;
                 // The terminal successful Event includes its last token.
                 // Feed it once, then serialize the completed cumulative IDs.
                 if !event.cancelled {
-                    payload=crate::server::text_binding::event(held,16,event.token,piece_at)?;
+                    payload=decode(event.request,16,event.token,piece_at)?;
                 }
                 if event.terminal {
-                    payload=crate::server::text_binding::event(held,17,u32::from(event.cancelled),piece_at)?;
+                    payload=decode(event.request,17,u32::from(event.cancelled),piece_at)?;
                 }
                 if let Some(n)=payload {
                     bytes=http::chunk(&piece_at[..n],frame_at).ok_or(Error::Capacity)?;
-                    if event.terminal {
+                    if last {
                         bytes+=event::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
                     }
                 }
             }
-            #[cfg(not(feature = "kernel"))]
-            let _ = held;
             if bytes == 0 {
                 let Some(n) = text(event, piece_at) else {
                     continue;
                 };
-                match frame(event, &piece_at[..n], frame_at) {
+                let mut wire_event=*event;wire_event.terminal=last;
+                match frame(&wire_event, &piece_at[..n], frame_at) {
                     Some(n) => bytes = n,
                     None => continue,
                 }
@@ -350,9 +375,12 @@ pub fn drain(
             if sent != bytes { return Err(Error::State); }
 
             if event.terminal {
-                connection.ended = connection.ended.saturating_add(1);
-                connection.phase = Phase::Response;
-                connection.retiring = Some(*event);
+                let row=connection.framed_rows.get_mut(connection.ended as usize).ok_or(Error::Capacity)?;
+                *row=Some(event.handle);
+                connection.ended+=1;
+                if last { connection.phase=Phase::Response; }
+                if connection.retiring.is_none() {connection.retiring=Some(*event);}
+                else {*connection.retiring_more.iter_mut().find(|e|e.is_none()).ok_or(Error::Capacity)?=Some(*event);}
             }
         }
     }
@@ -363,40 +391,24 @@ pub fn drain(
     // Failed flush/release retains the exact handle for a later pass; it
     // neither repeats the token nor invents a new Request reference.
     for connection in connections.iter_mut().filter(|c| c.used) {
-        if let Some(event) = connection.retiring {
-            release(connection.instance, &event)?;
-            // The request is over, so its rounds' ring lines reach COM1 now:
-            // one bounded write per request instead of one per token.
-            #[cfg(all(feature = "kernel", target_os = "none"))]
-            unsafe {
-                crate::log::ring::flush()
-            };
-            connection.retiring = None;
-            connection.live = connection.live.saturating_sub(1);
-            #[cfg(feature = "kernel")]
-            if connection.live == 0 && connection.text_id != 0 {
-                crate::server::text_binding::drop(connection.text_id);
-                connection.text_id = 0;
-            }
-            // The head said keep-alive and the body is complete (the zero
-            // chunk left with the terminal event), so the socket may carry
-            // another request. The head is not written again: one head, then
-            // a body per request within it, is what the protocol says. Reusing
-            // the socket without re-entering `Head` left a client's next bytes
-            // on a connection `read` never looks at again.
-            if connection.live == 0 && connection.count == connection.ended as u32 {
-                connection.have = 0;
-                connection.body = 0;
-                connection.wire = 0;
-                // The zero chunk ended this response; the next request on
-                // the socket gets its own head.
-                connection.head_sent = false;
-                // `ended` counts THIS response's terminals: the guard above
-                // drops a terminal once one has left, so leaving it set would
-                // drop the next request's terminal and hang its client.
-                connection.ended = 0;
-                connection.phase = Phase::Head;
-            }
+        for row in 0..crate::server::body::MAX_REQUESTS {
+            let pending=if row==0 {&mut connection.retiring} else {&mut connection.retiring_more[row-1]};
+            let Some(event)=*pending else {continue;};
+            release(connection.instance,&event)?;
+            #[cfg(all(feature="kernel",target_os="none"))]
+            unsafe {crate::log::ring::flush()};
+            *pending=None;
+            connection.live=connection.live.saturating_sub(1);
+            // Each row owns one decoder. The first row ID may already have
+            // been reused elsewhere by the time this body's last row ends.
+            if connection.text_id!=0 {drop_decoder(event.request);}
+        }
+        if connection.live==0 && connection.ended!=0 && connection.count==connection.ended {
+            connection.text_id=0;
+            connection.have=0;connection.body=0;connection.wire=0;
+            connection.head_sent=false;connection.ended=0;
+            connection.admitted_rows=0;connection.framed_rows.fill(None);
+            connection.phase=Phase::Head;
         }
     }
     Ok(written)
