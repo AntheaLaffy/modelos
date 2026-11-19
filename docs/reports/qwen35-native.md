@@ -2659,3 +2659,12 @@ RSS峰34,600,411,136B/watch36,507,222,016B，cgroup busy无硬聚合保证；原
 同一次完整128输出仍121个不同(94.53125%)，firstindex7 expected1865/actual830，shared7。第一Hidden63仍仅1/137项有源可比(6144元素相差0)，其他136缺源，不扩大精确结论。实际decode命令为原48次conv更新、48次packed GDN及16次Mask0/tile16 attention，详细ABI/launch在sampled-decode-command-proof.json，无新增GPU数学。树RSS峰34,589,929,472B/watch36,507,222,016B，cgroup busy无硬聚合限额；这是Copy/debugger函数诊断，无性能结论。
 
 下一观察直接选择首个不同输出index7，对应position131/count1/input279；输入仍位于共同生成前缀，源位置131已采齐，不需要重跑stock或逐步重复健康生成。以实际Work与输入核实后比较同137操作，保留首差和覆盖分母；原数据和先前121/128差异记录均保留。
+
+
+### 2026-11-19T20:40:05.211466+00:00 — 首个错误输出的第一处已观察差异在layer3
+
+`qwen35-native-stages-r8`实际109a3cac，marker0、build/ELF预检/actualdryrun/boot均0，完整128输出仍121不同、firstindex7 expected1865/actual830。该步实际Work position131/count1/input279，源native input IDs均[279]，137/137view与739,424个BF16元素均完成比较。此前15个view相差0，含layer0详细操作以及layer0、1、2输出/residual；第一差为stage015 `model.layers.3.output`，4,987/5,120元素不同、max0.0029296875；同层residual2,715/5,120不同、max0.00048828125。后续各层逐渐传播，不把最终logit并列当唯一根因。
+
+实际原生logits的830与1865均10.9375，argmax取830、无NaN；原参考输出1865。该并列是在layer3已产生差异之后，不支持修改argmax规则掩盖前置错误。下一步在layer3补原inputnorm、QKV、query、attention、gate、output projection、postnorm与MLP边界Copy；原source已经采有这些模块数据，不另跑stock。只是细分实际首错层，尚未确认其内部哪一个原操作不同。
+
+Hidden63仍只1/137项源可比(6144元素相差0)，其余136缺源；selector恢复。树RSS峰34,582,790,144B/watch36,507,222,016B，cgroup busy无硬聚合限额，原数据保留，无手动停止或性能资格。
