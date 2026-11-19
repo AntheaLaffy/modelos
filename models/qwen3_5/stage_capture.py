@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 class Capture:
-    def __init__(self, model, root, *, phases, rows=128, tail_rows=2, decode_positions=()):
+    def __init__(self, model, root, *, phases, rows=128, tail_rows=2, decode_positions=(), decode_rows=1):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=False)
         self.phase = self.root.parent/'phase'
@@ -14,6 +14,7 @@ class Capture:
         self.active = None
         self.handles = []
         self.decode_positions = tuple(decode_positions)
+        self.decode_rows = decode_rows
         self.graph_current = None
         self.graph_active = None
         self.graph_templates = {}
@@ -26,7 +27,7 @@ class Capture:
             boundary='Read-only actual original eager-prefill operands, last two token rows; no model/kernel/settings changes, no timing qualification or numerical gate')
         if self.decode_positions:
             from torch.cuda import graphs
-            self.report.update(decode_positions=list(self.decode_positions),
+            self.report.update(decode_positions=list(self.decode_positions), decode_rows=decode_rows,
                 boundary='Source keeps decode CUDA-graph execution and existing settings. Extra diagnostic tensor copies are captured at original module boundaries; original compute operations are unchanged. Replay-end CPU reads wait for those copies. No performance qualification or numerical gate. Snapshot owners remain alive while graphs can write them.')
             self.graph_handles = [
                 graphs.register_graph_capture_start_hook(self.graph_start),
@@ -97,7 +98,7 @@ class Capture:
                 return
             directory = 'capture-%d' % len(self.report['captures'])
             (self.root/directory).mkdir()
-            self.active = dict(phase=phase, directory=directory, complete=False, tensors=[], rows=1,
+            self.active = dict(phase=phase, directory=directory, complete=False, tensors=[], rows=template['ids'].numel(),
                 execution='original CUDA graph with diagnostic boundary copies',
                 position=position, positions=positions, input_ids=template['ids'].detach().to(device='cpu').reshape(-1).tolist())
             self.report['captures'].append(self.active)
@@ -148,6 +149,8 @@ class Capture:
             row = dict(name=name, dtype=str(value.dtype), shape=original_shape, stride=original_stride,
                 address=original_address, saved_address=value.data_ptr(), token_axis=axis,
                 token_start=self.active.get('position',0)+start, saved_shape=list(value.shape))
+            if self.active.get('execution') and observed_rows > 1:
+                row.update(row_kind='batch', row_start=start, token_start=self.active['position'])
             # Bound observation storage, not inference or numerical agreement.
             # Large non-token workspaces stay named metadata instead of copied.
             if value.numel()*value.element_size() > 8 << 20:
@@ -184,7 +187,7 @@ class Capture:
                             if ids is None:
                                 ids = getattr(kwargs.get('forward_batch', args[2] if len(args)>2 else None), 'input_ids', None)
                             positions = kwargs.get('positions', args[1] if len(args)>1 else None)
-                            if isinstance(ids, torch.Tensor) and ids.numel()==1 and isinstance(positions, torch.Tensor):
+                            if isinstance(ids, torch.Tensor) and ids.numel()==self.decode_rows and isinstance(positions, torch.Tensor):
                                 self.graph_active = dict(ids=ids, positions=positions, views=[])
                                 self.graph_templates[self.graph_current] = self.graph_active
                                 self.graph_storage.append(self.graph_active)

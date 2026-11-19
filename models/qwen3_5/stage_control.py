@@ -17,18 +17,23 @@ from models.qwen3_5.head_control import Cuda, comparison
 from tests.support.gpu_observation import kernel_parameters
 
 
-def row_view(capture, name, position):
+def row_view(capture, name, position, *, batch_row=None):
     """Select an actual saved token row, never assume its nominal corpus shape."""
     view = next(v for v in capture['tensors'] if v['name'] == name)
     shape = view['saved_shape']
     axis = view['token_axis']
     if view['dtype'] != 'torch.bfloat16' or axis is None or any(n != 1 for n in shape[:axis]):
         raise ValueError('Component needs a dense BF16 token-row observation: '+name)
-    index = position-view['token_start']
+    if view.get('row_kind') == 'batch':
+        if batch_row is None or capture.get('position') != position:
+            raise ValueError('Batch decode needs an actual Request row and matching token position')
+        index = batch_row-view['row_start']
+    else:
+        index = position-view['token_start']
     if not 0 <= index < shape[axis]:
         raise ValueError('Actual position is outside saved token rows')
     size = math.prod(shape[axis+1:])*2
-    return dict(file=view['file'], offset=index*size, bytes=size, name=name, position=position)
+    return dict(file=view['file'], offset=index*size, bytes=size, name=name, position=position, batch_row=batch_row)
 
 
 def launch_description(entry, bank, descriptors, base, manifest):

@@ -82,6 +82,43 @@ class OriginalStageCapture(unittest.TestCase):
                 for handle in observer.graph_handles:handle.remove()
             self.assertFalse(torch.cuda.is_initialized())
 
+    def test_batch_decode_tail_is_a_request_row_at_one_position_not_later_tokens(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/'phase').write_text('reference')
+            model=Model().to(dtype=torch.bfloat16);ids=torch.zeros(16,dtype=torch.int64)
+            positions=torch.full((3,16),131);batch=SimpleNamespace(input_ids=ids)
+            expected=model.model(ids,positions,batch)
+            observer=Capture(model,root/'stages',phases=['reference'],decode_positions=[131],
+                             decode_rows=16,tail_rows=1)
+            graph=object()
+            try:
+                observer.graph_start(graph)
+                with patch('torch.cuda.is_initialized',return_value=True), \
+                     patch('torch.cuda.is_current_stream_capturing',return_value=True):
+                    actual=model.model(ids,positions,batch)
+                observer.graph_end(graph)
+                positions[2,-1]=130;observer.graph_replayed(graph)
+                self.assertEqual(observer.report['captures'],[],'mixed real positions are not one token row')
+                positions[2,-1]=131;observer.graph_replayed(graph)
+                self.assertTrue(torch.equal(actual,expected))
+                self.assertTrue(observer.report['complete'])
+                capture=observer.report['captures'][0]
+                self.assertEqual((capture['rows'],capture['position']),(16,131))
+                self.assertEqual(capture['input_ids'],[0]*16)
+                output=next(v for v in capture['tensors'] if v['name']=='model.output')
+                self.assertEqual((output['row_kind'],output['row_start'],output['token_start']),('batch',15,131))
+                self.assertEqual(output['saved_shape'],[1,4])
+                from models.qwen3_5.stage_control import row_view
+                selected=row_view(capture,'model.output',131,batch_row=15)
+                self.assertEqual((selected['offset'],selected['bytes']),(0,8))
+                with self.assertRaisesRegex(ValueError,'actual Request row'):
+                    row_view(capture,'model.output',131)
+                with self.assertRaises(ValueError):row_view(capture,'model.output',131,batch_row=0)
+                self.assertEqual((root/'stages'/output['file']).read_bytes(),actual[-1:].detach().view(torch.uint8).numpy().tobytes())
+            finally:
+                for handle in [*observer.handles,*observer.graph_handles]:handle.remove()
+            self.assertFalse(torch.cuda.is_initialized())
+
     def test_graph_copy_error_does_not_change_the_original_model_result(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/'phase').write_text('reference')

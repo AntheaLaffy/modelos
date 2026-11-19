@@ -2828,3 +2828,14 @@ agent内disk函数现在有实际硬件闭环；不由此推论多Store同时命
 实际park_begin/parked/activate_begin/code_reused/activated均保留原30个模块Object、146800640B（140MiB）VRAM；实际free bytes由同ObjectMemory给出。这个数不含Code retained source/control/metadata RAM，也不含原Body5对象1384120320B，不能称零idle成本或所有park物理成本。park后vram_free为33608892416B（原log字段为准）；压力回收分支与unload完整退休的CPU/代码路径保持，但本次无压力，不称压力分支硬件已资格。树RSS峰34458566656B/watch36507222016B，cgroup busy无硬聚合限额。
 
 21:49的模块复用、一次逐stage wake及输出证据已完成，原数据全部保留；row3可引用此边界。下一步回到27B B16/长prompt首差操作，仍不以单B1精确或0.6B wake功能扩展成所有模型数值精确。
+
+
+### 2026-11-19T22:56:56.248590+00:00 — B16原版源逐操作观察保留真实batch行和token位置
+
+27B现有B16的1480/2048、长输入112/128差异仍OPEN。返回首差操作定位时，旧原版观察器只在ids.numel()==1的decode图保留快照，并把保存尾行解释成随后token位置；不能用它伪称已有原版B16逐层证据。现增加可选decode_rows（默认1保持旧B1），只对选定实际row数的原图追加同一clone快照。报告actual rows和全部输入/三轴位置；16请求在同position131的尾行是Request行15，token_start仍131，另记row_kind=batch/row_start15，不能误写成146。row_view对批量快照要求明确batch_row及匹配position，缺失或选到未保存行只报不可用，非模型数值gate。
+
+CPU新B16 fixture在旧实现实测unexpected decode_rows失败；修复后28个stage捕获/原position选择/native观察器测试0.021s通过。覆盖真实16行维度、混合MRoPE位置不冒充单一位置、最后Request行15的数据、未提供row或未保存row拒绝、原B1/eager行为、graph storage寿命。仅CPU模拟graph hooks，torch.cuda未初始化，不称实际B16数学/graph已取得。
+
+下一次用已committed的SGLang16-state capacity launcher（disable-radix-cache/max-mamba-cache-size16，其余0.85/FP32SSM/8192/原kernels不变），同原case4文本/nominal128 IDs/128输出预算重复16次，得到同token/位置的B16源，再与native实际尾行比较。现成capacity配置之前已验证真实16running，本次仍读实际startup/row数，不能仅凭client16宣称物理B16。此为job-only函数定位语料，不修改canonical benchmark或重做吞吐数字。现旧完整source corpus第7547行有未闭合字符串，预检如实发现并保留，不编辑/删除它；诊断选择其原第1行case4，与已提交short语料的文本/IDs完全一致，再生成独立16行重复诊断数据，所用行全部有效。
+
+freeze_perf/verify的CPU路径预检与driver语法将完成后一次source捕获：原closed adapter单对reference/production用于源自身spread，额外Tensor.clone明确改变图的诊断节点、原计算与源server设置保留，不发布性能资格。需实际16row、全部位置125..131、reference/production各capture及原输出完成，才有B16源证据；B1旧源不能代替。
