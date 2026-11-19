@@ -180,3 +180,22 @@ fn requests_without_a_sharing_scope_keep_the_original_full_prompt_budget(){
     c.admit(a,&prompt).unwrap();c.submit_step().unwrap();assert_eq!(c.engine.quanta,[128]);
     assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Ok(Some(1)));assert!(c.engine.starts.is_empty());
 }
+
+#[test]
+fn dynamic_snapshot_ram_allowance_preserves_request_geometry_and_survives_placement(){
+    let mut c=owner();let old=c.prefix.take().unwrap();c.accounting.host-=old.host;c.accounting.device-=old.device;c.engine.dynamic=true;
+    let original_host=c.image.bounds.host;let slots=c.request_capacity();let batch=c.image.bounds.max_batch;
+    assert_eq!(c.grant_prefix_ram(u64::MAX),Err(Error::Capacity));assert!(!c.prefix_ram_granted());
+    assert_eq!(c.grant_prefix_ram(200),Ok(true));assert_eq!(c.grant_prefix_ram(999),Ok(false));
+    assert_eq!(c.image.bounds.host,original_host);assert_eq!(c.request_capacity(),slots);assert_eq!(c.image.bounds.max_batch,batch);
+    c.engine.storage=150;c.refresh_prefix_charge().unwrap();
+    assert_eq!(c.accounting.host,c.image.bounds.weights_host+150);assert_eq!(c.prefix_charged,150);
+    assert!(c.accounting.host>original_host);assert!(c.available_admissions()<=batch);
+    c.placement_weights(30,20).unwrap();assert_eq!(c.accounting.host,180);
+    c.refresh_prefix_charge().unwrap();assert_eq!(c.accounting.host,180,"weight placement must not erase a retained snapshot charge");
+    c.engine.storage=10;c.refresh_prefix_charge().unwrap();assert_eq!(c.accounting.host,40);assert_eq!(c.prefix_charged,10);
+    c.engine.storage=400;assert_eq!(c.refresh_prefix_charge(),Err(Error::Capacity));assert_eq!(c.accounting.host,40);
+    c.engine.storage=10;c.admit(admission(9,1),&[1,2,3,4,5]).unwrap();c.submit_step().unwrap();
+    assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Ok(None));
+    assert_eq!(c.engine.limit,260,"provider receives granted headroom minus ordinary charges");
+}

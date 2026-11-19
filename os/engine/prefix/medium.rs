@@ -313,3 +313,28 @@ mod detach_tests {
         memory.free(object).unwrap();memory.free(store.owner).unwrap();
     }
 }
+
+#[cfg(test)]
+mod boot_namespace_tests {
+    use super::*;
+    use crate::memory::{Kind,Tier};
+    use crate::step::Posted;
+    struct Writable;
+    impl BlockQueue for Writable {
+        fn max_in_flight(&self)->usize{4}
+        fn validate_write(&self,_:u64,n:u64)->Result<()>{if n<=1<<17{Ok(())}else{Err(Error::Invalid)}}
+        fn post(&mut self,_:u64,_:u64,_:u32)->Result<Posted>{panic!("admission posts no IO")}
+        fn poll(&mut self)->Result<Option<Result<()>>>{panic!("admission polls no IO")}
+    }
+    #[test]
+    fn cache_namespace_does_not_overlap_or_replace_the_pinned_boot_disk(){
+        let mut memory=ObjectMemory::<8,16>::new(71);let boot=Range{address:0,bytes:4096};
+        memory.add_range(Tier::Disk,boot).unwrap();let source=memory.import(Kind::Program,Tier::Disk,boot).unwrap();
+        let pin=memory.pin(source).unwrap();
+        assert!(matches!(Medium::admit(Writable,Range{address:0,bytes:1<<17},&mut memory,4096),Err(Error::Invalid)));
+        let cache=Medium::admit(Writable,Range{address:2<<48,bytes:1<<17},&mut memory,4096).unwrap();
+        assert_eq!(cache.namespace().address,2<<48);let retained=memory.pinned(&pin).unwrap();
+        assert_eq!(retained.id,source);assert_eq!(retained.location.address,0);assert_eq!(retained.bytes,4096);
+        memory.unpin(pin).unwrap();memory.free(source).unwrap();
+    }
+}

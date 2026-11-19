@@ -305,22 +305,29 @@ impl Owner {
                 if let Some(queue)=cache {
                     let bytes=queue.bytes();
                     match crate::platform::objects::with_memory(|memory|
-                        crate::engine::prefix::Medium::admit(queue,crate::memory::Range{address:0,bytes},memory,4<<20)) {
+                        crate::engine::prefix::Medium::admit(queue,crate::memory::Range{address:2<<48,bytes},memory,4<<20)) {
                         Ok(medium)=>{self.prefix_cache=Some(medium);puts(c"ROLE_PREFIX_CACHE admitted bytes=");envelope::role_hex(bytes);puts(c"; original_writable_queue\n");},
                         Err(error)=>{puts(c"ROLE_PREFIX_CACHE refused code=");envelope::role_hex(error as u64);puts(c"\n");},
                     }
                 }
             }
         }
-        if self.prefix_cache.is_none(){return}
         let mut after=0;
         while let Ok(Some(info))=crate::engine::owner::registry::next(after) {
             after=info.id;
             let Ok(instance)=crate::engine::owner::registry::get(info.id)else{continue};
             if !instance.engine.prefix.enabled(){continue}
-            let medium=self.prefix_cache.take().unwrap();
+            if instance.state()==crate::InstanceState::Ready && !instance.prefix_ram_granted() {
+                let available=crate::platform::objects::free_bytes();
+                match instance.grant_prefix_ram(available) {
+                    Ok(true)=>{puts(c"ROLE_PREFIX_RAM grant instance=");envelope::role_hex(info.id);puts(c" bytes=");envelope::role_hex(available);puts(c"; original_object_pool_ceiling\n");},
+                    Ok(false)=>{},
+                    Err(error)=>{puts(c"ROLE_PREFIX_RAM refused code=");envelope::role_hex(error as u64);puts(c"\n");},
+                }
+            }
+            let Some(medium)=self.prefix_cache.take()else{continue};
             match instance.engine.prefix.bind_cache(medium) {
-                Ok(())=>{puts(c"ROLE_PREFIX_CACHE bound instance=");envelope::role_hex(info.id);puts(c"\n");return},
+                Ok(())=>{puts(c"ROLE_PREFIX_CACHE bound instance=");envelope::role_hex(info.id);puts(c"\n");},
                 Err((_,medium))=>self.prefix_cache=Some(medium),
             }
         }

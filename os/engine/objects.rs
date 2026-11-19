@@ -658,6 +658,7 @@ pub struct Instance<E: Engine> {
     pending_state_tokens:u64,
     prefix: Option<PrefixReservation>,
     prefix_charged:u64,
+    prefix_ram_grant:Option<u64>,
     restored: PrefixStats,
     prefix_sources: [u64; 3],
 }
@@ -728,13 +729,26 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).pending_state_tokens).write(0);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
         core::ptr::addr_of_mut!((*storage).prefix_charged).write(0);
+        core::ptr::addr_of_mut!((*storage).prefix_ram_grant).write(None);
         core::ptr::addr_of_mut!((*storage).restored).write(PrefixStats::default());
         core::ptr::addr_of_mut!((*storage).prefix_sources).write([0; 3]);
     }
+    /// The original owner may grant snapshot headroom from its physical RAM
+    /// pool once this dynamic provider is bound. This is a ceiling, not a pin
+    /// or allocation; every frame still reserves the same ObjectMemory bytes.
+    /// Image identity, declared Request slots and tensor geometry stay intact.
+    pub(crate) fn grant_prefix_ram(&mut self,bytes:u64)->Result<bool>{
+        if self.prefix_ram_grant.is_some(){return Ok(false)}
+        if self.state!=InstanceState::Ready || self.prefix.is_some() || !self.engine.dynamic_prefix(){return Err(Error::State)}
+        self.image.bounds.host.checked_add(bytes).ok_or(Error::Capacity)?;
+        self.prefix_ram_grant=Some(bytes);Ok(true)
+    }
+    pub(crate) fn prefix_ram_granted(&self)->bool{self.prefix_ram_grant.is_some()}
+    fn host_limit(&self)->u64{self.image.bounds.host.saturating_add(self.prefix_ram_grant.unwrap_or(0))}
     fn refresh_prefix_charge(&mut self)->Result<()>{
         let bytes=self.engine.prefix_host_bytes();
         let host=self.accounting.host.checked_sub(self.prefix_charged).and_then(|n|n.checked_add(bytes)).ok_or(Error::Capacity)?;
-        if host>self.image.bounds.host{return Err(Error::Capacity)}
+        if host>self.host_limit(){return Err(Error::Capacity)}
         self.accounting.host=host;self.prefix_charged=bytes;Ok(())
     }
     /// Engine-declared cache storage. A captured in-place immutable prefix may
@@ -778,7 +792,7 @@ impl<E: Engine> Instance<E> {
             .device
             .checked_add(device_bytes)
             .ok_or(Error::Capacity)?;
-        if host > b.host || device > b.device {
+        if host > self.host_limit() || device > b.device {
             return Err(Error::Capacity);
         }
         self.engine
@@ -1134,9 +1148,10 @@ impl<E: Engine> Instance<E> {
     }
     /// Update weight charges only after the Image's placement has completed.
     pub(crate) fn placement_weights(&mut self,host:u64,device:u64)->Result<()>{
+        let charged=host.checked_add(self.prefix_charged).ok_or(Error::Capacity)?;
         if !matches!(self.state,InstanceState::Retained|InstanceState::Ready)||self.accounting.live!=0||self.flight.is_some()
-            ||host>self.image.bounds.host||device>self.image.bounds.device{return Err(Error::State)}
-        self.accounting.host=host;self.accounting.device=device;Ok(())
+            ||charged>self.host_limit()||device>self.image.bounds.device{return Err(Error::State)}
+        self.accounting.host=charged;self.accounting.device=device;Ok(())
     }
     /// The Request slots the workspace reserved, including any slot the prefix
     /// cache borrows.
@@ -1194,7 +1209,7 @@ impl<E: Engine> Instance<E> {
             .count();
         free.min(self.admission_capacity())
             .min(
-                b.host
+                self.host_limit()
                     .saturating_sub(self.accounting.host)
                     .checked_div(b.request_host)
                     .unwrap_or(self.request_slots as u64) as usize,
@@ -1249,7 +1264,7 @@ impl<E: Engine> Instance<E> {
             .device
             .checked_add(b.request_device)
             .ok_or(Error::Capacity)?;
-        if host > b.host || device > b.device {
+        if host > self.host_limit() || device > b.device {
             return Err(Error::Capacity);
         }
         let limit = self.usable_request_slots();
@@ -1712,7 +1727,7 @@ impl<E: Engine> Instance<E> {
                 continue;
             }
             self.refresh_prefix_charge()?;
-            self.engine.set_prefix_budget(self.image.bounds.host.saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)));
+            self.engine.set_prefix_budget(self.host_limit().saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)));
             if r.state==RequestState::Cancelling{
                 if let Some(ticket)=flight.publish_ticket{self.engine.cancel_prefix_publish(ticket)?;}
             }
