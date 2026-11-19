@@ -144,6 +144,23 @@ impl Policy {
 }
 /// How many placement knobs the control port reports, in its own order.
 pub const POLICY_KNOBS: usize = 10;
+/// Whether a mechanism in this build reads the knob at `slot`, in
+/// `POLICY_KNOB_NAMES` order. A knob the running tier does not read is
+/// reported as unread rather than as a setting the run used: two runs that
+/// differ only in an unread knob are the same run, and a scene's results line
+/// must not claim otherwise (coordinator, 19:14Z).
+pub const POLICY_KNOB_READ: [bool; POLICY_KNOBS] = [
+    false, // cpu_share
+    false, // cpu_wave
+    false, // copy_channel
+    false, // interval
+    false, // interval_slots
+    false, // swap_budget
+    false, // move_limit
+    false, // tier_floor
+    false, // resident_prefix — recorded by the scene, read by no tier yet
+    false, // device_wait_mode
+];
 /// The placement knobs, in the order the control port reports them, and the
 /// name a scene sets each by. The names are the ones the C owner published
 /// (`mos_policy_knob`), so a committed scene keeps working; the order is the

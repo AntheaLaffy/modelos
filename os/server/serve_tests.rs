@@ -798,3 +798,72 @@ fn decoder_ids_from_grown_credit_reach_the_original_instance() {
     assert_eq!(instance.accounting().admitted,4);
     assert_eq!(instance.accounting().released,4);
 }
+#[test]
+fn a_policy_reply_parses_as_the_json_the_client_reads() {
+    // The reply's bytes, not its fields: a scene parses this with
+    // `json.loads` and a boot dies on the first malformed byte (two boots did,
+    // `…1795114468180305384` and `…1795115005277445206`). So the writer's own
+    // output is parsed here, field by field.
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::Policy { instance: 3, policy: crate::engine::Policy::Strata };
+    let mut knobs = [0u64; crate::engine::POLICY_KNOBS];
+    knobs[0] = 7;
+    knobs[crate::engine::POLICY_KNOBS - 1] = 9;
+    c[0].policy_reply = Some(crate::server::stage::PolicyReply {
+        instance: 3,
+        policy: crate::engine::Policy::Strata,
+        knobs,
+        accepted: true,
+        error: 0,
+    });
+    let mut t = wired(b"");
+    let mut out = [0u8; 1024];
+    for _ in 0..100 {
+        control_reply(&mut t, &mut c, &mut out).unwrap();
+        if c[0].phase == Phase::Head {
+            break;
+        }
+    }
+    let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("a head and a body");
+    assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+    // Balanced braces and one value per name: the two defects were an
+    // unclosed object and one brace too many, so both are counted here.
+    let mut depth = 0i32;
+    for b in body.bytes() {
+        match b {
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            _ => {}
+        }
+        assert!(depth >= 0, "no closing brace precedes its opener: {body}");
+    }
+    assert_eq!(depth, 0, "every brace closes: {body}");
+    assert!(!body.contains("}},"), "one brace continues the object: {body}");
+    assert!(body.starts_with("{\"accepted\":true,\"instance\":3,\"policy\":\"strata\",\"knobs\":{"), "{body}");
+    for name in crate::engine::POLICY_KNOB_NAMES {
+        let name = core::str::from_utf8(name).unwrap();
+        assert_eq!(body.matches(&std::format!("\"{name}\":")).count(), 1, "{name} once: {body}");
+    }
+    assert!(body.contains("\"cpu_share\":7"), "{body}");
+    assert!(body.contains(&std::format!("\"device_wait_mode\":9")), "{body}");
+    // Every knob this build records but no mechanism reads is named, so a
+    // results line does not report an unread setting as one the run used.
+    assert!(body.contains("\"unread\":["), "{body}");
+    let unread = body
+        .split_once("\"unread\":[")
+        .and_then(|(_, rest)| rest.split_once("],"))
+        .map(|(names, _)| names)
+        .expect("the unread list is a closed array");
+    for (slot, name) in crate::engine::POLICY_KNOB_NAMES.iter().enumerate() {
+        let name = core::str::from_utf8(name).unwrap();
+        assert_eq!(
+            unread.contains(&std::format!("\"{name}\"")),
+            !crate::engine::POLICY_KNOB_READ[slot],
+            "{name} is in `unread` exactly when no mechanism reads it: {body}"
+        );
+    }
+    assert!(body.ends_with("\"error\":0}"), "{body}");
+}

@@ -606,7 +606,18 @@ pub fn control_reply(
                 write!(&mut writer,"\"{}\":{}",core::str::from_utf8(name).unwrap_or("unknown"),reply.knobs[slot])
                     .map_err(|_|Error::Capacity)?;
             }
-            write!(&mut writer,"}},").map_err(|_|Error::Capacity)?;
+            write!(&mut writer,"}},\"unread\":[").map_err(|_|Error::Capacity)?;
+            // A knob this build does not read is named here, so a results
+            // line separates "the run used this" from "the scene set it".
+            let mut first=true;
+            for (slot,name) in crate::engine::POLICY_KNOB_NAMES.iter().enumerate() {
+                if crate::engine::POLICY_KNOB_READ[slot] { continue; }
+                if !first { write!(&mut writer,",").map_err(|_|Error::Capacity)?; }
+                first=false;
+                write!(&mut writer,"\"{}\"",core::str::from_utf8(name).unwrap_or("unknown"))
+                    .map_err(|_|Error::Capacity)?;
+            }
+            write!(&mut writer,"],").map_err(|_|Error::Capacity)?;
             write!(&mut writer,"\"error\":{}}}",reply.error).map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]
         }else if let Some(reply)=c.activation_reply {
