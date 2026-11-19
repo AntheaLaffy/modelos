@@ -606,6 +606,7 @@ pub fn control_reply(
                 write!(&mut writer,"\"{}\":{}",core::str::from_utf8(name).unwrap_or("unknown"),reply.knobs[slot])
                     .map_err(|_|Error::Capacity)?;
             }
+            write!(&mut writer,"}},").map_err(|_|Error::Capacity)?;
             write!(&mut writer,"\"error\":{}}}}}",reply.error).map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]
         }else if let Some(reply)=c.activation_reply {
