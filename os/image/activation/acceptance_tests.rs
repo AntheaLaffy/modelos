@@ -240,3 +240,55 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         "load after unload must rebuild the handed-off stages"
     );
 }
+
+// The prefill Image carries a 515,178,496-byte descriptor Object. A whole
+// 4 KiB-aligned source/destination needs one new small-leaf table per 2 MiB;
+// an aligned body and small tail need only the original bounded directory
+// path. Exercise the real ObjectMemory/PageTables and its actual fence.
+#[test]
+fn prefill_descriptor_backing_maps_without_one_table_object_per_two_mib() {
+    use crate::gpu::page_tables::{Hardware, PageTables, Quiescent};
+    use crate::memory::{self, Location, ObjectMemory, Range};
+    use std::collections::BTreeMap;
+    struct Mmu { words:BTreeMap<(u32,u64),u64>, ready:bool }
+    impl Hardware for Mmu {
+        type Fence=u64;
+        fn read(&mut self,p:Location)->memory::Result<u64>{Ok(*self.words.get(&(p.tier as u32,p.address)).unwrap_or(&0))}
+        fn write(&mut self,p:Location,v:u64)->memory::Result<()>{self.words.insert((p.tier as u32,p.address),v);Ok(())}
+        fn flush(&mut self)->memory::Result<()>{Ok(())}
+        fn invalidate(&mut self,_:Location)->memory::Result<u64>{Ok(1)}
+        fn completed(&mut self,_:&u64)->memory::Result<bool>{Ok(self.ready)}
+    }
+    let descriptor_bytes=pages(515_177_472).unwrap();
+    assert_eq!(descriptor_bytes,515_178_496);
+    let alignment=descriptor_alignment(descriptor_bytes) as u64;
+    let mut memory=ObjectMemory::<64,128>::new(19);
+    // Deliberately start after a small allocation's page so old PAGE
+    // alignment cannot accidentally receive an aligned 2 MiB allocation.
+    for (tier,address) in [(Tier::Ram,0x1_0000_1000),(Tier::Vram,0x20_1000)] {
+        memory.add_range(tier,Range{address,bytes:2<<30}).unwrap();
+    }
+    let mut tables=PageTables::<32>::new(Location{tier:Tier::Vram,address:0x80000},
+        Range{address:0x40_0000_0000,bytes:4<<30}).unwrap();
+    let mut mmu=Mmu{words:BTreeMap::new(),ready:false};
+    let quiet=unsafe{Quiescent::after_work_fence()};
+    let before=memory.objects().count();
+    for (tier,base) in [(Tier::Ram,0x40_0000_1000u64),(Tier::Vram,0x40_8000_1000)] {
+        let id=memory.allocate(Kind::Program,tier,descriptor_bytes as u64,alignment).unwrap();
+        let va=(base+alignment-1)&!(alignment-1);
+        let pending=tables.map(&mut memory,&mut mmu,id,va,&quiet).unwrap_or_else(|e|panic!("descriptor map must fit original table records: {e:?}"));
+        let pending=match pending.finish(&mut tables,&mut mmu) {
+            Err((memory::Error::Busy,pending))=>pending,
+            _=>panic!("a submitted MMU update grants no Mapping before its fence"),
+        };
+        mmu.ready=true;
+        let mapping=pending.finish(&mut tables,&mut mmu).ok().unwrap();
+        assert_eq!(mapping.bytes(),descriptor_bytes as u64);
+        assert_eq!(mapping.virtual_address(),va);
+        mmu.ready=false;
+        // Keep both mappings pinned, as Acceptance does until model drainage.
+    }
+    assert!(memory.objects().count()-before<=12,"mapping metadata must follow aligned body plus tail");
+    assert!(!tables.uncertain());
+    assert_eq!(descriptor_alignment(4096),4096,"small native descriptors keep page alignment");
+}

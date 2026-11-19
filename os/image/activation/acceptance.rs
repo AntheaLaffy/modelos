@@ -46,6 +46,14 @@ fn pages(bytes: usize) -> Result<usize> {
         .map(|n| n & !4095)
         .ok_or(Error::Capacity)
 }
+// Match physical and virtual alignment so the original PageTables can use
+// large leaves for a descriptor body's full granules and small leaves only
+// for its tail. A large Image's descriptors must not consume a small-leaf
+// table Object for every 2 MiB in each of its source/destination mappings.
+fn descriptor_alignment(bytes:usize)->usize{
+    let granule=crate::gpu::page_tables::backing_geometry().granule as usize;
+    if bytes>=granule{granule}else{4096}
+}
 /// Retains every command Object, mapping and refused Binding through recovery.
 /// A successful bind transfers the original Channel and compiler to Core only.
 #[must_use = "Keep command and Mapping owners through the last accepted reader or actual reset"]
@@ -169,13 +177,14 @@ impl Acceptance {
             .ok_or(Error::Capacity)?;
         for (i, bytes) in [self.layout.descriptors, push].into_iter().enumerate() {
             let bytes = pages(bytes)?;
-            let ram = RamBuffer::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?;
+            let alignment=if i==0{descriptor_alignment(bytes)as u64}else{4096};
+            let ram = RamBuffer::allocate(4, bytes as u64, alignment).map_err(|_| Error::Capacity)?;
             self.arenas[i] = Some(ram);
             (*self.slots.add(i)).id = Some(self.arenas[i].as_ref().unwrap().object());
             ptr::write_bytes(self.arenas[i].as_ref().unwrap().pointer(), 0, bytes);
             // Store the charged Object before any fallible VA/MMU operation.
             (*self.slots.add(i)).reservation =
-                Some(space.reserve(bytes as u64, 4096).map_err(|e| {
+                Some(space.reserve(bytes as u64, alignment).map_err(|e| {
                     self.mmu_error = Some(e);
                     Error::Capacity
                 })?);
@@ -199,13 +208,14 @@ impl Acceptance {
             Error::Capacity
         })?);
         let bytes = pages(self.layout.descriptors)? as u64;
+        let alignment=descriptor_alignment(bytes as usize)as u64;
         (*self.slots.add(3)).id = Some(
-            space.allocate(Kind::Program, Tier::Vram, bytes, 4096).map_err(|e| {
+            space.allocate(Kind::Program, Tier::Vram, bytes, alignment).map_err(|e| {
                 self.mmu_error = Some(e);
                 Error::Capacity
             })?,
         );
-        (*self.slots.add(3)).reservation = Some(space.reserve(bytes, 4096).map_err(|e| {
+        (*self.slots.add(3)).reservation = Some(space.reserve(bytes, alignment).map_err(|e| {
             self.mmu_error = Some(e);
             Error::Capacity
         })?);

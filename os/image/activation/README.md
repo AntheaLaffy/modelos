@@ -92,3 +92,11 @@ pressure eviction retire Resources and this RAM before Code/Body. Save/restore
 state_copy records require actual Step completion; their wall includes owner
 polling/backpressure, not only device time. Host fixtures emulate copies/fences;
 physical wake still needs its own served output and stage receipt.
+
+Large command descriptor source and destination Objects reserve matching
+physical/virtual alignment from the original PageTables backing geometry.
+Their exact page-rounded sizes stay unchanged: large leaves cover the body,
+small leaves cover its tail. Small descriptors and push buffers keep page
+alignment. This avoids consuming a page-table Object per 2 MiB of a large
+Image's descriptors in each mapping; it neither raises metadata budgets nor
+changes the four Acceptance roles, Storage geometry, QMDs or MMU fences.

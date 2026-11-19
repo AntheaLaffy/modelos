@@ -2863,3 +2863,16 @@ jobs/qwen06-state-wake-r1（代码7775d479，原source-working-state仅peer resu
 另一个已完成任务jobs/qwen35-original-b16-stages-r1（23:07:30→23:16:46，marker0/实际16running/mamba16/CUDAgraphTrue）获得14个源capture，reference/production各位置125..131，三轴位置与16个实际输入ID，actual125input、原128output预算。目标146个BF16尾行15视图×7位置=1022项/5878432元素，源自身difference0、unavailable0；原261views/capture中未比较部分不称全部精确。输出pair16streams共2048expected/2048actual，IDs/text差异均0。旧B1源与这份B16源1936/2048 ID不同，源跨shape差异必须单列，不能将旧B1真值直接用于B16第一错误判断。峰值treeRSS35963252736B/watch36507222016，无硬aggregate；源完整报告与raw保留。27B native同shape比较仍OPEN。
 
 23:44协调在COORDINATION.md插入Flash prefill binding功能：先定位其map_index3/mmu_code1，修复测试后告知omp只跑一次原scene；不因B16源就绪抢先忽略这项阻塞。
+
+
+### 2026-11-19T23:49:52.693449+00:00 — Flash prefill拒绝发生在第四块映射，修复大descriptor对齐（待omp硬件）
+
+按23:44协调检查bench-flash-prefill-1client-1795131321815399718：Flash确有7/7 VRAM groups、23/23 cache chunks、34 program banks，随后bind_error code4/map_index3/mmu_code1。这里boot把Acceptance.poll与bind_image合并记录成bind_error，mapped==3意味着第四块descriptor目标尚未映射，未进入binding.load/注册表Ready；memory::Error1是Capacity，是此map分支记录的错误，不是旧prepare值。Resources增加的可选backup槽不改变其公开MAPS9或Acceptance四个角色，不能归因于9/10索引串位。
+
+prefill descriptor逻辑515177472B，页对齐515178496B；原Acceptance给RAM源与VRAM目标及两段VA都只4096对齐。若任一基址不是2MiB对齐，原PageTables给整块映射用4KiB叶，每个对象需约246个small-leaf页表Object，RAM源和VRAM目标合计约492（不含上层目录），即使数据VRAM仍足也会耗尽原对象/页表记录。host新回归用原ObjectMemory/PageTables、故意4KiB偏移的物理/VA起点、该原descriptor大小和原Completion流程，旧page策略实测Capacity失败，保留old-page-policy-test.log。
+
+现在只对至少一个现有大页granule的descriptor，RAM源/VRAM目标及两段VA统一用PageTables::backing_geometry().granule；物理字节仍原page-rounded值，body沿原大页路径、尾部沿原小页路径，不额外padding、不增对象预算、不改原Image/QMD/launch/push/Storage尺寸。小native descriptor和push仍4096。新fixture在32个页表/64个对象测试记录内成功，两个Mapping仍各等实际模拟MMU票据才取得，table不uncertain；旧Ready/unload ownership fixture也通过。CPU模拟不等于prefill硬件Ready；真实旧job只证明Capacity分支，未采到其瞬时对象数，不冒称硬件精确耗尽记录个数。原job/log/raw未删。
+
+将本修复commit/push后在COORDINATION.md通知omp（scene归它）只跑一次原Flash-with-0.6B prefill场景，以实际bound/Ready/原请求和cache chunks>0为硬件功能证据。不改benchmark设置，不额外开一轮Flash测量；本lane继续已有B16源的同shape native首操作比较。
+
+最终475个kernel-feature串行单元测试1.25s通过，none目标bootstrap检查0.57s通过；日志jobs/flash-descriptor-mapping-host-r1/kernel-tests-serial.log及none-check.log。未用扩大预算或跳过MMU完成票据换取通过。
