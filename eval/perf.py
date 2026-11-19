@@ -617,7 +617,8 @@ def scene(job, inputs, cfg):
         prefix_result = None
         if prefix_function is not None:
             prefix_result = prefix_probe(job, prefix_function, cases, target,
-                control, requests, model_state, cfg.get('ready_timeout_s', 600))
+                control, requests, model_state, cfg.get('ready_timeout_s', 600),
+                sample_base['model_map'])
         if closed_batch:
             # A closed-loop batch is NOT a replay: the standard client issues the whole batch at one
             # instant, repeats it, and compares each stream against the original worker's reference.

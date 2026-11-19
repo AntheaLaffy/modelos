@@ -2775,3 +2775,12 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 原stage Copy是最后logical行，不能把cohort第一个Work当它的来源。现记录整个实际Work slice，分别标注stage尾行及logits首行；packed prefill按各Work count定位尾行，count1的Prefill仍保留模式，partial Decode尾部若是padded sink则明确没有live Request，不伪造source对应。没有增加GPU Copy、改kernel数学、请求顺序或原Copy布局。后续B16/长输入定位仍需真实同形状source与匹配的Request位置，本次不宣称数值修复。
 
 16个观察器CPU测试0.019s通过，覆盖跨行较大logit导致旧flattened argmax选错、head形状不符、typed Work、prefill尾行、完整16行Decode、partial sink与无head Hidden。原日志及B1 metadata重放在jobs/qwen35-batch-observer-host-r1保留；未新跑27B GPU，B16的1480/2048和长输入112/128差异仍OPEN。共享Flash调用方现已提交实际Rows参数，agent磁盘函数可在同一build/submit锁内重试一次。
+
+
+### 2026-11-19T21:43:02.600861+00:00 — agent磁盘探针跟随真实serving URL的Instance
+
+`agent-trace-qwen-0_6b-disk-function-r2`的selected build和actualcarrier预检均0；原16回合全部HTTP/SSE完成，各64输出共1024，参考unavailable16/16。三副本2/3/4均注册Ready。guest实际接纳vdb可写缓存536870912B，launcher路径位于已验证的local NVMe，cache=none/io_uring；退出保留同大小cache-output-0.raw。随后探针对Instance1的prefix-spill返回acceptedfalse/error3(State)，故无park/probe、无Move写入/读回，也不能声称磁盘函数通过。guest有16次SAVE，无placement/storage失败；树RSS峰34508955648B/watch36507222016B，cgroup busy无硬聚合限额。raw及失败prefix-function回执全部保留，未手动kill。
+
+根因是探针的控制目标与实际serving URL不一致。原requests-config对空model_id使用/generate；server::stage::admit_ready在ordinal0调用first_instance，后者取registry::next(0)。profile-start的注册顺序是native-copy-4、3、2、根1，因此原请求实际选择4，而非HTTP body的model名所指控制行1。16次SAVE不含Instance字段，归属由原路由及注册表代码解析，非凭SAVE文本直接测得。此前r4及续接记录中“default model_map路由root”的推断不成立，现明确更正：body模型名不能代替URL选择的Instance；仍不证明2/3分别服务过请求。
+
+修正仅在可选函数探针：从原client model_map及原case读取原URL，/generate使用owner发布的第一行，/generate/N使用对应Instance；分别记录原target、实际control_target、URL和Instance。spill/park/wake沿真实serving对象进行，原16回合、额外原首行及所有请求路由保持不变，没有改server/registry/OS tier或benchmark。32个相关CPU测试0.429s通过，包括真实scene把原routes传到probe、根1在列表后时控制副本、显式ordinal仍选根、同Object/gen写读匹配及拒绝保留回执。CPU fixtures不冒充硬件磁盘证明；下一次一次r3重试同函数流程，性能仍停。

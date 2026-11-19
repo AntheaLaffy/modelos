@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import MagicMock,patch
 from contextlib import nullcontext
 from eval import perf
-from eval.scene_prefix import probe
+from eval.scene_prefix import probe, serving_target
 
 
 class PrefixFunction(unittest.TestCase):
@@ -25,6 +25,7 @@ class PrefixFunction(unittest.TestCase):
                 return 0
             def observe(job,mode,cases,*rest):
                 self.assertEqual(len(cases),16);self.assertEqual(len(calls),1)
+                self.assertEqual(rest[-1]['']['url'],'http://guest:8000/generate')
                 self.assertEqual(json.loads((job/'requests.json').read_text())['complete'],16)
                 raise RuntimeError('post replay probe reached')
             cfg=dict(scene=dict(model='Qwen3-0.6B'),prefix_function=dict(cache_bytes=4096),
@@ -32,9 +33,10 @@ class PrefixFunction(unittest.TestCase):
             with patch.object(perf,'launch',launch),patch('http.client.HTTPConnection',return_value=connection),patch.object(perf,'_scene_client',side_effect=client),patch.object(perf,'client_affinity',return_value=nullcontext()),patch('eval.scene_prefix.probe',side_effect=observe):
                 with self.assertRaisesRegex(RuntimeError,'post replay probe reached'):perf.scene(job,dict(build=dict(disk='/boot/image.raw',model_disks=[])),cfg)
 
-    def run_case(self, job, *, refused=False, write=True, read_generation=3):
+    def run_case(self, job, *, refused=False, write=True, read_generation=3, copied=False):
         log=job/'guest/eval-boot.log';log.parent.mkdir();log.write_text('SERVE_READY\n')
         calls=[]
+        selected = 8 if copied else 7
         corpus=Path('eval/bench/corpora/agent-trace-2k-swesmith.jsonl')
         original=corpus.read_bytes();cases=[json.loads(line) for line in original.splitlines()]
         def event(instance,generation,source,destination):
@@ -42,21 +44,21 @@ class PrefixFunction(unittest.TestCase):
         def control(method,path):
             calls.append((method,path))
             if '/prefix-spill/' in path and write:
-                event(8,3,'ram','disk');event(7,3,'ram','disk')
-            return dict(accepted=not refused,instance=7)
+                event(17,3,'ram','disk');event(selected,3,'ram','disk')
+            return dict(accepted=not refused,instance=selected)
         def wait(control,target,state,timeout):
             calls.append(('wait',state))
-            return dict(models=[dict(id=target,instance=7,state=state)]),{}
+            return dict(models=([dict(id='native-copy-8',instance=8,state=state)] if copied else [])+[dict(id='Qwen3-0.6B',instance=7,state=state)]),{}
         def requests(name,path):
             calls.append(('request',name))
             self.assertEqual(json.loads(Path(path).read_text()),cases[0])
             self.assertIn(('wait','parked'),calls)
-            self.assertIn(('POST','/modelos/control/activate/7'),calls)
-            event(7,read_generation,'disk','ram')
+            self.assertIn(('POST','/modelos/control/activate/%d'%selected),calls)
+            event(selected,read_generation,'disk','ram')
             with log.open('a') as f:f.write('ROLE_PREFIX restored request=0000000000000001 consumed=0000000000000800 tier=ram\n')
             return dict(complete=1,complete_output_tokens=64,exact_gate_unavailable=1)
         try:
-            result=probe(job,{},cases,'Qwen3-0.6B',control,requests,wait,0)
+            result=probe(job,{},cases,'Qwen3-0.6B',control,requests,wait,0,{'':dict(url='http://guest/generate')} if copied else None)
             return result,calls
         finally:
             self.assertEqual(corpus.read_bytes(),original)
@@ -69,6 +71,19 @@ class PrefixFunction(unittest.TestCase):
             self.assertEqual((result['write_flush']['instance'],result['write_flush']['object'],result['readback']['generation']),(7,9,3))
             self.assertEqual(calls,[('wait','ready'),('POST','/modelos/control/prefix-spill/7'),('POST','/modelos/control/park/7'),('wait','parked'),('POST','/modelos/control/activate/7'),('wait','ready'),('request','prefix-probe')])
             self.assertEqual(json.loads((job/'prefix-function.json').read_text())['traffic']['complete'],1)
+
+    def test_default_generate_probe_controls_the_copy_that_served_the_original_trace(self):
+        with tempfile.TemporaryDirectory() as root:
+            result,calls=self.run_case(Path(root),copied=True)
+            self.assertTrue(result['pass_'])
+            self.assertEqual(result['instance'],8)
+            self.assertEqual(result['serving_route']['requested_target'],'Qwen3-0.6B')
+            self.assertEqual(result['serving_route']['control_target'],'native-copy-8')
+            self.assertIn(('POST','/modelos/control/prefix-spill/8'),calls)
+            self.assertNotIn(('POST','/modelos/control/prefix-spill/7'),calls)
+        stats=dict(models=[dict(id='native-copy-8',instance=8),dict(id='Qwen3-0.6B',instance=7)])
+        name,route=serving_target(stats,{}, {'':dict(url='http://guest/generate/7')},'Qwen3-0.6B')
+        self.assertEqual((name,route['instance']),('Qwen3-0.6B',7))
 
     def test_completed_probe_with_wrong_generation_does_not_claim_disk_restore(self):
         with tempfile.TemporaryDirectory() as root:

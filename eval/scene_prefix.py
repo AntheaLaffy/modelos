@@ -6,6 +6,7 @@ The original replay and the one extra probe have separate records.
 import json
 from pathlib import Path
 import time
+from urllib.parse import urlsplit
 from eval.result import save
 
 
@@ -36,7 +37,27 @@ def moves(log, offset, instance, source, destination):
     return result
 
 
-def probe(job, mode, cases, target, control, requests, wait, timeout):
+def serving_target(stats, case, routes, target):
+    """Resolve the original serving URL using the owner's registry order.
+
+    The HTTP body model names an Image; /generate uses first_instance, which
+    can be a runtime copy at the registry head. Lifecycle must follow that
+    Instance, not the boot model's separately named control row.
+    """
+    route = routes[case.get('model_id', '')]
+    path = urlsplit(route['url']).path
+    if path == '/generate':
+        row = stats['models'][0]
+    elif path.startswith('/generate/') and path.removeprefix('/generate/').isdigit():
+        instance = int(path.removeprefix('/generate/'))
+        row = next(row for row in stats['models'] if row['instance'] == instance)
+    else:
+        raise ValueError('Prefix function serving route is unavailable: '+path)
+    return row['id'], dict(url=route['url'], requested_target=target,
+                           control_target=row['id'], instance=row['instance'])
+
+
+def probe(job, mode, cases, target, control, requests, wait, timeout, routes=None):
     """One explicit spill, park/wake and original first-row replay, no VM."""
     result = dict(pass_=False, boundary=(
         'Function probe AFTER the original full replay, not an extra timed replay. '
@@ -46,7 +67,14 @@ def probe(job, mode, cases, target, control, requests, wait, timeout):
         'No independent numerical reference is invented.'))
     log = job/'guest/eval-boot.log'
     try:
+        case = (next(row for row in cases if row['case_id'] == mode['case_id'])
+                if mode.get('case_id') else cases[0])
         stats, _ = wait(control, target, 'ready', timeout)
+        if routes is not None:
+            original_target = target
+            target, result['serving_route'] = serving_target(stats, case, routes, target)
+            if target != original_target:
+                stats, _ = wait(control, target, 'ready', timeout)
         instance = next(row['instance'] for row in stats['models'] if row['id'] == target)
         result['instance'] = instance
         offset = log.stat().st_size
@@ -69,8 +97,6 @@ def probe(job, mode, cases, target, control, requests, wait, timeout):
         result['parked'], _ = wait(control, target, 'parked', timeout)
         post('activate')
         result['ready_again'], _ = wait(control, target, 'ready', timeout)
-        case = (next(row for row in cases if row['case_id'] == mode['case_id'])
-                if mode.get('case_id') else cases[0])
         path = job/'prefix-probe-corpus.jsonl'
         with path.open('x') as corpus:
             corpus.write(json.dumps(case)+'\n')
