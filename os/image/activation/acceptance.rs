@@ -376,6 +376,10 @@ impl Acceptance {
     }
     /// This resource owner prepared the binding; only Engine may publish Ready.
     pub fn is_prepared(&self)->bool{self.done && self.failed.is_none()}
+    /// Whether this stage still holds the binding it prepared. A completed
+    /// stage whose binding a previous activation took is prepared but cannot
+    /// hand one out again.
+    pub fn has_binding(&self)->bool{self.binding.is_some()}
     /// The actual Image identity bound to this same registered Instance.
     pub fn image_key(&self)->u64{self.image_key}
     /// Exact charged command extent, not an executed model Program.

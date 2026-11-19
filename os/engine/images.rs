@@ -114,6 +114,26 @@ impl Completed {
             if instance.state()==crate::InstanceState::Drained{instance.park()?;}
             if instance.state()==crate::InstanceState::Retained{instance.activate()?;}
         }
+        // An `unload` retires the Instance and drops the engine's binding,
+        // but this owner's four stages outlive an Instance's state: a
+        // completed Acceptance has already handed its binding to the model
+        // whose engine `unload` released. Re-activation then finds that
+        // stage, passes its `poll` (it is `done`), and `bind_image` fails on
+        // the missing binding - `code=3` at `phase=acceptance` in job
+        // `bench-activation-modelos-qwen-1795062281490111971`, after the
+        // earlier "Model never registered" was fixed. Tear down the same
+        // stages a park tears down, so `activate` rebuilds them.
+        let recycled = self.acceptance.as_ref().is_some_and(|a|a.is_prepared()&&!a.has_binding());
+        if self.operation.is_none() && (recycled || instance.state()==crate::InstanceState::Retired) {
+            // Retirement allocates its own MMU/VA serials above `next`, and
+            // `Allocation::retire` refuses a zero one. Nothing has set
+            // `next` on this path: an `unload` posts no placement of its
+            // own, and this pass runs before the scene's `load`. Build on
+            // the engine's own last serial, which every earlier activation
+            // used, so no retirement step reuses a submitted id.
+            self.next=self.next.max(instance.engine.serial).max(1);
+            if !self.retire_stages(space)? { return Ok(true) }
+        }
         let Some(request)=instance.placement_request()else{return Ok(prefix_progress)};
         // A graph Instance parks and re-activates over its retained GraphBody
         // and residency: no Body or Upload, the same Code, Resources and
@@ -137,22 +157,7 @@ impl Completed {
         }
         if self.operation!=Some(request){return Err(Error::Stale)}
         if !request.resident{
-            if let Some(owner)=self.acceptance.as_mut(){
-                if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
-                self.acceptance=None;
-            }
-            if let Some(owner)=self.resources.as_mut(){
-                if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
-                self.resources=None;
-            }
-            if let Some(owner)=self.code.as_mut(){
-                if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
-                self.code=None;
-            }
-            if let Some(owner)=self.upload.as_mut(){
-                if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
-                self.upload=None;
-            }
+            if !self.retire_stages(space)?{return Ok(true)}
             // These immutable backings are already charged and pinned in
             // RAM. Parking releases GPU state, never spends the retained RAM
             // again, and sheds it only after actual allocation pressure.
@@ -222,6 +227,29 @@ impl Completed {
         }
         self.evicting_ram = false;
         self.log(c"ROLE_IMAGE ram_evicted", space);
+        Ok(true)
+    }
+    /// Retire the four stage owners over the Image, newest first, each
+    /// reporting `true` until its own retirement fenced. A park and an
+    /// `unload` both need it: park keeps the Instance and reloads, unload
+    /// drops the engine's model and lets `activate` rebuild.
+    unsafe fn retire_stages(&mut self, space:&mut crate::gpu::device::space::Space<'_>) -> Result<bool> {
+        if let Some(owner)=self.acceptance.as_mut(){
+            if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(false)}
+            self.acceptance=None;
+        }
+        if let Some(owner)=self.resources.as_mut(){
+            if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(false)}
+            self.resources=None;
+        }
+        if let Some(owner)=self.code.as_mut(){
+            if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(false)}
+            self.code=None;
+        }
+        if let Some(owner)=self.upload.as_mut(){
+            if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(false)}
+            self.upload=None;
+        }
         Ok(true)
     }
     fn log(&self,label:&core::ffi::CStr,_space:&crate::gpu::device::space::Space<'_>){
