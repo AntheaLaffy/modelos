@@ -1109,7 +1109,17 @@ impl<E: Engine> Instance<E> {
         if self.state != InstanceState::Retired {
             return Err(Error::State);
         }
+        // `candidate` starts an unnamed Image (`name` zeroed, `publishes_prefix`
+        // true). The model's own `validate_image` compares both against the
+        // Image's header, so a reload must carry the name the first load
+        // recorded, or `load` refuses with `Invalid` (job
+        // `bench-activation-modelos-qwen-1795081075535812289`: `code=5` is
+        // `expected.name() != image.name()`).
+        let name = self.image.name();
+        let name = &name[..name.iter().position(|b| *b == 0).unwrap_or(name.len())];
         let mut image = Image::candidate(self.image.identity, self.image.bounds);
+        if !name.is_empty() { image = image.named(name)?; }
+        image.publishes_prefix = self.image.publishes_prefix();
         image.validate(self.image.identity)?;
         if self.engine.load(&image).is_err() {
             self.state = InstanceState::Failed;

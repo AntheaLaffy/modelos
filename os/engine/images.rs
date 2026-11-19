@@ -28,6 +28,10 @@ pub struct Completed {
     channel:Option<crate::gpu::device::channels::Taken<'static>>,
     returned:Option<Parts>,
     evicting_ram: bool,
+    retiring: bool,
+    /// Channel metadata the retired stages held, for the rebuild after an
+    /// `unload`, whose detached channel is bare (`Gpu::released`).
+    released_meta: Option<(u32,u32,Option<crate::gpu::bootstrap::topology::Compute>)>,
     growth:Option<ReservedState>,
     growing:bool,
     state_tokens:u32,
@@ -65,7 +69,7 @@ impl Completed {
             Graph{residency,_programs,programs:code.programs()}
         });
         Self{image,body:Some(body),upload,code:Some(code),graph,resources:Some(resources),acceptance:Some(acceptance),
-            channel:None,returned:None,evicting_ram:false,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
+            channel:None,returned:None,evicting_ram:false,retiring:false,released_meta:None,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
     }
     fn validate(&self)->Result<()> {
         let code=self.code.as_ref().ok_or(Error::State)?;
@@ -134,17 +138,38 @@ impl Completed {
         // the Engine still owns it. Only an actually released Engine binding
         // makes those stages recyclable; otherwise retirement unmaps live
         // command storage beneath the first submitted model Step.
-        let recycled = self.acceptance.as_ref()
-            .is_some_and(|a|Self::recycled_acceptance(a,&instance.engine));
-        if self.operation.is_none() && (recycled || instance.state()==crate::InstanceState::Retired) {
+        // A retirement spans passes: each stage's own allocation cursor
+        // retires one map Step per pass. Recomputing the admission on every
+        // pass lost it halfway: `Acceptance::retire` clears that stage's
+        // `done` on entry, which makes `recycled` false at once, and the
+        // scene's `load` moves the Instance out of `Retired` before the
+        // remaining stages are done. The rebuild then reused a `Resources`
+        // whose channel the old `Acceptance` had already taken (`take_channel`
+        // -> `State`), which is `code=3 phase=resources` /
+        // `code=3 phase=acceptance` in the activation runs. Latch the actual
+        // admission, so an admitted retirement runs to completion.
+        if self.retiring
+            || (self.operation.is_none()
+                && (self.acceptance.as_ref().is_some_and(|a|Self::recycled_acceptance(a,&instance.engine))
+                    || instance.state()==crate::InstanceState::Retired))
+        {
             // Retirement allocates its own MMU/VA serials above `next`, and
             // `Allocation::retire` refuses a zero one. Nothing has set
             // `next` on this path: an `unload` posts no placement of its
             // own, and this pass runs before the scene's `load`. Build on
             // the engine's own last serial, which every earlier activation
             // used, so no retirement step reuses a submitted id.
+            self.retiring=true;
+            // The four stages know this Instance's queue id, RM handle and
+            // compute geometry; the engine's own detached channel does not.
+            // Capture them here, while the stages are still whole, for the
+            // rebuild that follows an unload.
+            if self.released_meta.is_none() && instance.engine.released.is_some() {
+                if let Some(code)=self.code.as_ref() { self.released_meta=Some(code.channel_metadata()); }
+            }
             self.next=self.next.max(instance.engine.serial).max(1);
             if !self.retire_stages(space)? { return Ok(true) }
+            self.retiring=false;
         }
         let Some(request)=instance.placement_request()else{return Ok(prefix_progress)};
         // A graph Instance parks and re-activates over its retained GraphBody
@@ -195,7 +220,19 @@ impl Completed {
                 if !body.is_native(){return Err(Error::State)}
                 let body_done=body.poll(now)?;
                 if self.upload.is_none(){
-                    let channel=self.channel.take().ok_or(Error::State)?;
+                    // A park hands the channel to this owner on
+                    // `detach_placement_channel`; an unload leaves it on the
+                    // engine (`Gpu::released`). Take whichever exists: the
+                    // rebuild needs the same channel the retired stages used.
+                    let channel=match self.channel.take(){
+                        Some(taken)=>taken,
+                        None=>{
+                            let channel=instance.engine.released.take().ok_or(Error::State)?;
+                            let (id,rm_handle,compute)=self.released_meta.ok_or(Error::State)?;
+                            crate::gpu::device::channels::Taken{id,rm_handle,compute,channel}
+                        }
+                    };
+                    self.released_meta=None;
                     match Upload::new(body,channel,space,now){Ok(owner)=>self.upload=Some(owner),Err((e,owner,channel))=>{self.upload=owner;self.channel=channel;return Err(e)}}
                 }
                 let upload=self.upload.as_mut().unwrap();

@@ -327,6 +327,12 @@ pub struct Gpu<'a> {
     pub(crate) prefix:crate::engine::prefix::Store,
     placement:Option<Placement>,
     pending: Option<Binding<'a>>,
+    /// The channel `unload` detached from this model, held for the rebuild a
+    /// later `load` performs over the same retained Image stages. A park hands
+    /// its channel to the Image owner the same way; an unload had nowhere to
+    /// put it and dropped it with the model, so the rebuild found
+    /// `self.channel` empty (`code=3 phase=body`).
+    pub(crate) released: Option<crate::gpu::channel::Channel<'a>>,
     /// Whether this Image publishes a KV prefix; a graph Image keeps a running
     /// bank per slot and restores none, so its Steps are not serialized for one.
     pub(crate) publishes_prefix: bool,
@@ -356,6 +362,7 @@ impl<'a> Gpu<'a> {
             prefix:crate::engine::prefix::Store::new(),
             placement:None,
             pending: None,
+            released: None,
             publishes_prefix: true,
             mixed: false,
             gather_ns: 0,
@@ -644,10 +651,22 @@ impl<'a> Gpu<'a> {
         let native=self.native.take().ok_or(Error::State)?;
         match native.detach(){Ok(channel)=>{self.mixed=false;Ok(channel)},Err((error,native))=>{self.native=Some(native);Err(error)}}
     }
-    /// Drop the binding and any model. Requires an idle `Gpu` with no Step.
+    /// Drop the binding and any model, keeping the model's channel for the
+    /// rebuild a later `load` performs over the same retained Image stages.
+    /// Requires an idle `Gpu` with no Step. A park hands its channel to the
+    /// Image owner through `detach_placement_channel`; an unload had no such
+    /// hand-back and dropped the channel with the model, so its rebuild found
+    /// no channel to hand `Upload::new` (`code=3 phase=body` in
+    /// `bench-activation-modelos-qwen-1795077432369153012`).
     pub(crate) fn release_model(&mut self) -> Result<()> {
         if self.task.is_some() || self.native.as_ref().is_some_and(|n| !n.is_idle()) {
             return Err(Error::State);
+        }
+        // A refusal leaves the channel inside the model's own runtime, where
+        // the next `load` finds it again; the Image owner then reports the
+        // rebuild's own `State` rather than this pass guessing.
+        if self.native.is_some() {
+            if let Ok(channel) = self.detach_model() { self.released = Some(channel); }
         }
         self.native = None;
         self.pending = None;

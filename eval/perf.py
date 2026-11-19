@@ -572,8 +572,19 @@ def scene(job, inputs, cfg):
             launcher_manifest=str(vm.run_dir/'launcher.json'),
             qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])],
             output=str(job/'requests.json'), raw_output=str(job/'observed.jsonl')) if not closed_batch else None
+        # A closed scene's measurement is the standard client's batch, so the
+        # replay configuration above is `None`; an activation or parking
+        # sample still issues its own replay corpus through this client, and
+        # it needs a base configuration of its own. `closed_batch` only
+        # decides how the ROUTES are built, not whether a sample may run.
+        sample_base = config if config is not None else dict(
+            engine='modelos', protocol='sglang', model=target, url=base+'/generate',
+            allow_missing_reference=True, diagnostic=True,
+            timeout_ms=cfg.get('request_timeout_ms', 120000),
+            launcher_manifest=str(vm.run_dir/'launcher.json'),
+            qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])])
         def requests(name,corpus=None):
-            current=dict(config,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
+            current=dict(sample_base,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
             if corpus is not None:
                 current['replay']=corpus
                 rows=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
