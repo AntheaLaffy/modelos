@@ -2089,3 +2089,18 @@ qwen35-batched-http-r1 ends0; final done/perf-done/client-done all passTrue. One
 Numerical comparison remains1676/2048 differing IDs (81.8359375%);15/16 first tokens agree;0/16 entire streams match. All16 original references are available; no failed/short row is treated as equal. Raw functional-batch-summary.json retains case denominators and first differences. No numerical gate. This cold subset has client TTFT6467.368ms, TPOT21.580ms (response-wide stream tail/127), total latency9.208069s, client aggregate222.414 output tokens/s including activation. This single diagnostic repeat is not the full standard floor. Peak tree RSS35872063488B under36507222016B watch; no hard cgroup. The frozen standalone27B build records debug_info=False/observe_stages=False and only the model's existing disk. No debugger/observation copies/new Image/base.
 
 The earlier15min timeout was lock queueing: actual driver starts11:34:24UTC after the peer transaction releases and completes11:35:09UTC. No process was stopped. Raw build/client/guest/protocol outputs retained. The unchanged committed standard scene's public dry-run passes for native-r4. Next run all three original shapes with five repeats through ./modelos bench run, using its own internal build/submit lock and no outer flock; original SGLang/vLLM floors are not rerun.
+
+
+## 2026-11-19T11:41:28.986730+00:00 — complete original standard:90 streams,11520 outputs
+
+bench-qwen38-27b-nvfp4-modelos-native-r4 ends0; done/perf-done/client-done all passTrue. The committed three shapes each finish all five repeats:15/15 batches,90/90 streams,128 outputs each,11520 total tokens; no unavailable/short stream. HTTP/SSE protocol completion holds for every batch. Per-token SSE qualification remains null, so TPOT below is the response-wide client tail/127, not a verified distribution of per-row token intervals. No debugger/observer/stage-copy profiling; actual frozen ordinary27B build has debug_info=False/observe_stages=False. Original source floors are not rerun.
+
+| Original shape | Repeats / streams | Median client TTFT ms | Median client TPOT ms | Median aggregate output tok/s | ID differences | Exact streams |
+|---|---:|---:|---:|---:|---:|---:|
+| 128/128 B1 | 5 / 5 | 41.804 | 14.379 | 68.519 | 580/640 | 0/5 |
+| 2048/128 B1 | 5 / 5 | 193.013 | 15.054 | 60.814 | 620/640 | 0/5 |
+| 128/128 B16 | 5 / 80 | 403.846 | 21.609 | 650.523 | 7898/10240 | 5/80 |
+
+All five short TTFT samples are retained:6128.218,41.939,41.804,41.693,41.709ms; the first includes cold activation and is not discarded from the median. Full sample arrays/denominators are in raw standard-summary.json. Total ID differences9098/11520 (78.9756944444%);85/90 complete streams differ,5/90 match. These are numerical results, not completion gates. The existing original-reference self-spread remains0/11520; shape-specific rounding explains the first differing operation as previously observed, without a claim that every later difference is explained.
+
+Peak tree RSS35802877952B under36507222016B watch; no hard cgroup. The optional bench function-check line says no segment finished because this is a closed-only scene with no trace segments to score; all15 closed batches above completed in final client receipts. No timeout or process stop. Original three-case/five-repeat settings and reference files stay unchanged. Its raw result-index row was already included unchanged by peer commit2a44a75b while committing the two q1 rows; do not append it again. This report supplies this lane's own completed receipt. Next coordinator item C: bind the existing physical writable cache transport and Migration to the original prefix owner, preserve Snapshot/reader/fence ownership, then exercise disk readback on27B/Flash.
