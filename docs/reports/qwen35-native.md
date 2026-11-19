@@ -2520,3 +2520,12 @@ qwen35-native-stages-r5结束0，原125IDs/128输出全部完成；118/128差异
 原重传`bytes=0x48530800`是1,213,401,088B，`elapsed_ns=0x18fe112`是26.206482ms，不是198秒。activate_begin至activated为637.297901ms；前缀保存、整个激活与DMA各自边界不得混同。原始失败与所有数据保留。
 
 扩展同一个真实Binding/Instance生命周期单测：Ready持有移交的Binding，缓冲增长需求32768，经真实park/detach/activate/bind_model_reactivation后重新Ready，连续owner判据仍不回收新stage，随后unload才可回收。继承Channel所有权真实；无物理state扩容、MMU或GPU，完成fence是模拟，不能当硬件回归已过。核心kernel463项0.77s与freestanding3.25s通过。接下来一次原0.6B功能复现保留原32个128/128输入、128并发的扩容压力，再显式park/wake；只定位失败、完成数与数值差异，不测吞吐场景。
+
+
+### 2026-11-19T17:16:18.999323+00:00 — 0.6B 扩容与唤醒完成，原故障仍未复现
+
+`qwen06-growth-reactivation-r1`构建、实际carrier dry-run、原native-placement均0；停放前128/128请求、16,384输出，显式park/wake后128/128请求、16,384输出全完成。首次扩容state_tokens16,384，再扩至32,768，最后显式park/wake仍保留32,768。64次RAM SAVE、4次RESTORE，无ROLE_STORAGE_REFUSAL/prefix_service_failed/placement_failed；不是NVMe或完整agent trace证据。本次无数值reference，不能称输出已对原版验证。
+
+4次原1,213,401,088B上传的DMA范围78.130106/26.319785/26.177429/26.093916ms；3次activate_begin→activated为637.595974/670.482180/664.505329ms（含stage/owner调度，不能等同DMA）。进程树RSS峰34,522,849,280B、watch预算36,507,222,016B，cgroup报Device or resource busy，无聚合硬cgroup保证。所有原数据保留，job正常结束，无进程终止。
+
+原失败`q1-rates-modelos`warmup实有32个完成请求；此前“未完成任何请求”不准确。169个不同case中，自request_index32起137个未完成，之后场景618个均失败。r1只取语料前32个case循环128次，和原warmup的169个不同提示不等价。已排除“增长到32768、停放、重新绑定必定失败”，尚未排除新前缀帧累积/映射路径，不能断言488638ef/9dd030df/b7f22db8之一已确定或回归已修复。下一次只取原warmup169个case的确切input_ids，各一次并发，保留原128输出预算并观察首次底层拒绝；不是率/性能场景，且不保持原到达时间。
