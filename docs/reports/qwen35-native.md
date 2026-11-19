@@ -2475,3 +2475,12 @@ HOST预览52programs、50compiled records，比51/49增加1entry；新增module0
 ## 2026-11-19T16:22:26.411330+00:00 — 保留第一轮真实 prefill 的命令收据
 
 为确认下一次GPU实际提交的是新的causal程序，现将原sampled观察已经读取的CPU descriptors/push/registry收据读取提成共用函数，也用于第一个Hidden退休之前；不执行guest函数、不改GPU命令或额外创建Program。Hidden和sampled仍按原真实fence后读取137个既有scratch tails。收据失败只记观察错误，不阻止原请求。19项观察回归0.007s通过。下一驱动会从真实CPU命令链识别MaskMode、该entry调用次数与首调用grid/block/shared/rows/blocks，不从source状态推定运行。因果修复3785435a的硬件结果仍pending。
+
+
+## 2026-11-19T16:29:54.972243+00:00 — 124-token prefill 全部已观测层精确，剩余 prompt 尾错误进入 decode
+
+qwen35-native-stages-r4全阶段0，原盘52program/50records登记完成（新增module0bytes），原共同Compiled/Submission/Step案例15.30s通过；真实原125IDs/128输出全部完成。首个Hidden退休position123的137个尾全部与原125-token prefill中同位置逐字节一致，包括64层output/residual、第0层详细GDN/MLP。selector恢复；真实CPU命令链证明16个attention都为MaskMode1/tile64，grid12,1,4/block32,4,1/shared98304、rows124/blocks12/partition0，没有decodeMask0的prefill调用。causal修复3785435a的效果已在硬件内部证明。
+
+完整输出仍119/128不同（92.96875%），firstindex7 expected1865/actual830；旧118/128、116/128、标准9098/11520均保留。首sampled124又回到single-row decode，首QKVZ3/16384、gate20/96差异，之后层63output5048/5120/max8。RSS34588688384B/watch36507222016B/nohardcgroup，无timeout/停止进程，无性能数字。
+
+下一具体错误已从代码定位：Native::prepare_inner根据真实prompt位置正确给出decode_rows=0，但qwen3_5::metadata::Round::write却用any(work.count>1)判断prompt；一个仍处在prompt里的token（被缓存边界拆出的最后一行、或者本来只有一token的prompt）因此被降为Recipe::Decode。原版GDN按forward_extend/forward_decode分路，不按单词数量分路；该误判也把prefill应有的materializedBF16 MLP换为decode fused quant路径。修复会使用已有真实decode_rows判定剩余prefill，不增加第二阶段标志/owner、不改cache/corpus/settings；同时检查fresh1token、warm尾1token与真正decode的真实Metadata/Memory及RuntimeSlot/Step。
