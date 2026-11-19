@@ -2553,3 +2553,12 @@ qwen35-native-stages-r5结束0，原125IDs/128输出全部完成；118/128差异
 修复scene adapter为每个明确命名的unload/load调用已有同名生命周期路由，删除过期C owner的固定模型路由假设，不改服务器默认选择、注册表、Flash runtime、场景配置或benchmark参数。新增测试直接运行真实perf.scene的完整生命周期段，以Flash3/8B2/0.6B1两种列表顺序测试HTTP状态转换：只卸载0.6B，再load8B，Flash保持Ready，最后向policy/3发请求。旧代码两顺序均因卸载错误实例失败，修复后26个scene/placement相关测试0.429s通过。原失败/修复日志保留在qwen06-growth-reactivation-build-r3/flash-scene-before.log和after.log。
 
 已通过原`flash-sharegpt-1client`公开dry-run；CLI输出是文本而非JSON，最初尝试JSON读取的错误不是任务dry-run失败。下一次只跑此原场景确认路由及首次请求，保持OMP拥有的配置：inputs为默认3-Image、unload_models只列0.6B，8B仍可能Ready，必须报告实际激活快照，不能将其称为纯Flash独占数字。性能仍暂停，此次为协调明确指定的功能确认。
+
+
+### 2026-11-19T18:09:29.662897+00:00 — Flash确认仍失败：实际carrier与卸载准入窗口
+
+`bench-flash-sharegpt-1client-lifecycle-r1`结束1，仍报Scene model unload failed: Qwen3-0.6B ready，0请求，未取得Flash激活快照。检查实际inputs：framework为67a36681，但kernel carrier沿用edc37d50和inputs-qwen3-0.6b.json，实际只有Qwen1；它不是原三Image的Flash运行。原因是原scene缺inputs键，标准bench没有依据重建自己的Image输入集。现只声明原失败运行用的kernels/capture/image/inputs.json，恢复原三Image来源；不改场景unload列表、策略、workload、超时、profile、模型数据或磁盘配置。此窄改已在COORDINATION告知场景所有者OMP。RSS34,491,973,632B/watch36,507,222,016B，无聚合硬cgroup保证，raw保留。
+
+上轮把原硬件主因直接归于HEAD选择过早。静态错误路由确实存在、主机已复现，但原硬件POST响应未保存，不能说已直接证明卸掉Flash。另一个实际存在的窗口是SERVE_READY先于模型绑定：scene立即unload，stop_for拒绝Activating，旧客户端忽略200响应中的accepted=false，随后等未接受的操作600秒。这能解释仅Qwen carrier仍同样失败；新增从loading开始的真实scene HTTP状态机复现旧逻辑过早POST。修复为先用原model_state等待明确identity Ready，已unloaded则保持；命名POST后保存原响应到追加型lifecycle-controls.jsonl，若明确accepted=false立即报告原code和instance。未知/尚未就绪不发布假完成，不改变超时或跳过必需操作。
+
+扩展测试共两种三Image列表顺序×Ready/Loading/拒绝六个场景。旧67逻辑四项失败：两项过早卸载、两项忽略拒绝；修复后26相关测试0.436s通过。readiness-before/after.log在原lifecycle-r1 job内，公开bench dryrun通过。新尝试只确认正确输入集与真实生命周期进展；Flash的prefill/G2由OMP继续，仍不发布性能数字。0.6B的96/169后必需Resources压力尚OPEN，27B preferred chunk硬件也仍待办。

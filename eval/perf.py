@@ -438,11 +438,20 @@ def scene(job, inputs, cfg):
         from urllib.parse import quote
         before = control('GET', '/modelos/control/stats')
         for identity in cfg['scene'].get('unload_models', []):
-            # Every registered Instance has the same named lifecycle route.
-            # The unscoped route selects the registry head, whose insertion
-            # order may put Flash or a runtime copy before this Image.
+            # HTTP readiness precedes activation. Unload is legal only once
+            # this named Instance has actually bound its model; a refused
+            # command does not become pending merely because HTTP was 200.
+            row=next((row for row in before['models'] if row['id']==identity),None)
+            if row is not None and row['state']=='unloaded':continue
+            before,_=model_state(control,identity,'ready',cfg.get('ready_timeout_s',600))
+            # The unscoped route selects registry insertion order rather than
+            # the Image the scene named.
             path = '/modelos/control/unload/' + quote(identity)
-            control('POST',path)
+            reply=control('POST',path)
+            with (job/'lifecycle-controls.jsonl').open('a') as record:
+                record.write(json.dumps(dict(model=identity,method='POST',path=path,response=reply))+'\n')
+            if reply.get('accepted') is False:
+                raise RuntimeError('Scene unload refused: '+identity+' '+json.dumps(reply))
             while True:
                 before=control('GET','/modelos/control/stats')
                 state=next(row['state'] for row in before['models'] if row['id']==identity)
