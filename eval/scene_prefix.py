@@ -94,7 +94,7 @@ def probe(job, mode, cases, target, control, requests, wait, timeout, routes=Non
                 raise TimeoutError('No committed prefix write/flush after explicit spill')
             time.sleep(.05)
         post('park')
-        result['parked'], _ = wait(control, target, 'parked', timeout)
+        result['parked'], _ = wait(control, target, 'retained', timeout)
         post('activate')
         result['ready_again'], _ = wait(control, target, 'ready', timeout)
         path = job/'prefix-probe-corpus.jsonl'

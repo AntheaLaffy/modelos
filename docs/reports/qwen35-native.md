@@ -2784,3 +2784,12 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 根因是探针的控制目标与实际serving URL不一致。原requests-config对空model_id使用/generate；server::stage::admit_ready在ordinal0调用first_instance，后者取registry::next(0)。profile-start的注册顺序是native-copy-4、3、2、根1，因此原请求实际选择4，而非HTTP body的model名所指控制行1。16次SAVE不含Instance字段，归属由原路由及注册表代码解析，非凭SAVE文本直接测得。此前r4及续接记录中“default model_map路由root”的推断不成立，现明确更正：body模型名不能代替URL选择的Instance；仍不证明2/3分别服务过请求。
 
 修正仅在可选函数探针：从原client model_map及原case读取原URL，/generate使用owner发布的第一行，/generate/N使用对应Instance；分别记录原target、实际control_target、URL和Instance。spill/park/wake沿真实serving对象进行，原16回合、额外原首行及所有请求路由保持不变，没有改server/registry/OS tier或benchmark。32个相关CPU测试0.429s通过，包括真实scene把原routes传到probe、根1在列表后时控制副本、显式ordinal仍选根、同Object/gen写读匹配及拒绝保留回执。CPU fixtures不冒充硬件磁盘证明；下一次一次r3重试同函数流程，性能仍停。
+
+
+### 2026-11-19T22:00:53.214095+00:00 — agent内磁盘write/flush已提交，修正park后等待的API状态名
+
+在r3的22:00:25 UTC现场读取中，原16回合已完整完成（1024输出），真实prefix Move为Instance4/Object330/generation1/248197120B，RAM→Disk已committed。begin→commit63809561ns包含写入、flush及owner polling，排除前面的MMU退休与后续恢复；这不是原始NVMe带宽或serving性能。之后guest依次打印park_begin和parked，无activate、读回或额外probe。
+
+原因是函数探针使用了日志词parked作为控制API状态值。server::serve::state_name对code5返回retained，而model_state按实际字符串匹配，因此park已完成但探针一直等待不可能的parked。此前CPU假的wait接受任意状态词，漏掉这个契约错误。现探针等待retained；新的契约fixture只接受owner实际ready/retained值，旧实现实测3项失败，修正后32个scene/copy/lifecycle/placement相关测试0.436s通过，原before/after日志位于jobs/agent-disk-function-host-r3。未改OS park/activate或原16回合设置。
+
+r3现场作业已运行约8分多钟，lane的15分钟超时包含之前等待共享build锁；guest没有重复错误且原16已完成，未手动杀其frontend/perf/qemu，也不把缺少probe回执称模型失败。让原600s控制等待自然给出终态并保留所有raw；下一次r4沿同一锁顺序重试修正后的流程。现场write/flush不等于完成Disk→RAM和模型RESTORE，最终磁盘功能仍待确认。21:49协调新增的模块复用与逐阶段wake测试排在磁盘函数之后，不启动baseline或性能campaign。

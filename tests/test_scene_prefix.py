@@ -48,11 +48,12 @@ class PrefixFunction(unittest.TestCase):
             return dict(accepted=not refused,instance=selected)
         def wait(control,target,state,timeout):
             calls.append(('wait',state))
+            self.assertIn(state,('ready','retained'),'owner control stats publishes retained after park')
             return dict(models=([dict(id='native-copy-8',instance=8,state=state)] if copied else [])+[dict(id='Qwen3-0.6B',instance=7,state=state)]),{}
         def requests(name,path):
             calls.append(('request',name))
             self.assertEqual(json.loads(Path(path).read_text()),cases[0])
-            self.assertIn(('wait','parked'),calls)
+            self.assertIn(('wait','retained'),calls)
             self.assertIn(('POST','/modelos/control/activate/%d'%selected),calls)
             event(selected,read_generation,'disk','ram')
             with log.open('a') as f:f.write('ROLE_PREFIX restored request=0000000000000001 consumed=0000000000000800 tier=ram\n')
@@ -69,7 +70,7 @@ class PrefixFunction(unittest.TestCase):
             job=Path(root);result,calls=self.run_case(job)
             self.assertTrue(result['pass_'])
             self.assertEqual((result['write_flush']['instance'],result['write_flush']['object'],result['readback']['generation']),(7,9,3))
-            self.assertEqual(calls,[('wait','ready'),('POST','/modelos/control/prefix-spill/7'),('POST','/modelos/control/park/7'),('wait','parked'),('POST','/modelos/control/activate/7'),('wait','ready'),('request','prefix-probe')])
+            self.assertEqual(calls,[('wait','ready'),('POST','/modelos/control/prefix-spill/7'),('POST','/modelos/control/park/7'),('wait','retained'),('POST','/modelos/control/activate/7'),('wait','ready'),('request','prefix-probe')])
             self.assertEqual(json.loads((job/'prefix-function.json').read_text())['traffic']['complete'],1)
 
     def test_default_generate_probe_controls_the_copy_that_served_the_original_trace(self):
