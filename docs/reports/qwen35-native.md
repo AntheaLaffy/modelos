@@ -2617,3 +2617,14 @@ server元数据读到257连接/session171，但RawVec的内部指针是u8，旧�
 同输入历史是：r2完成32/169，观察可选prefix_map MemoryCapacity被当致命；edc37d50采用原Skipped/Miss路径后r3完成96/169，接着必需Resources增长Engine4；33b7625e在原copy/MMU fence之后归还Snapshot临时映射，r4/r5/r6均160/169且两次增长完成；r6原wire确认余9个合法decoder ID129..137被body行数上限误拒，b5f231d6删除此错误条件后r7完成169/169。r3的Engine4没有原Memory子错误，不能把它精确命名为某个未观察的表拒绝；映射生命周期修复后的增长及完整cohort结果现已有硬件证据。共享main的实际source/patch各job单独记录，这不是逐位隔离的性能归因。
 
 16:45要求的增长、停驻、再激活已由原生命周期单测以及r1显式128+128、r7同169不同输入硬件完成覆盖；不能据此宣布旧q1率场景、完整agent trace或NVMe步骤通过。后续不重复已健康0.6B性能测试，按协调顺序返回04932682的27B64+61 prompt尾，继续完整输出和首个不同中间操作。旧27B全128输出仍118不同、firstindex7，未以0.6B结果代替。
+
+
+### 2026-11-19T19:59:03.925996+00:00 — 64+61后prompt末行137项全部精确，完整输出仍在生成阶段分歧
+
+`qwen35-native-stages-r6`实际source09483a61，build/同ELF marker与DWARF/actual-carrier dryrun/boot均0；原125个input IDs、128输出全部HTTP200完成。实际firstHidden Work为position0/count64（最后63），firstSampled为position64/count61（最后124），04932682原chunk偏好已硬件生效。现有52program模型Image只读未发布，原compute entries、reference和预算均不改。
+
+位置124全部137个观察view可与原125整段prefill的同一位置比较，共739,424个BF16元素：全部byte/element difference为0，包含64层输出与residual、layer0详细QKVZ/BA/GDN/归一化/投影/MLP。旧124+1的首差GDN output2212/6144（max0.015625）在此分段下消失；实际61-row尾使用原chunk GDN和Mask1/tile64 causal attention，没有decode recipe替代。firstHidden最后63只与原source保留的stage007 normalized GDN一项6144元素比较，差异0；其余136没有源数据，不声称全部精确。137观察与1比较的边界保留。原selector恢复与command roots收据均在job内。
+
+完整128 token仍121个不同（94.53125%），firstindex7 expected1865/actual830，shared前7；没有以差异决定功能job通过。先前118/128的原数据保留，不能说新分段使完整输出一致。prompt尾中间张量现已逐元素一致，因此下一步比较生成阶段及prefill留下的循环/KV状态，定位第一处decode操作差异；原source capture目前只有prefill，没有实际decode中间值，不能把缺失数据当相同。
+
+RSS峰34,600,411,136B/watch36,507,222,016B，cgroup busy无硬聚合保证；原600s范围内正常结束，无手动停止/raw删除。此为函数诊断，带额外Copy/原只读debugger观察，不发布吞吐或时间资格。0.6B全169完成的先前收据仍独立，下一步不重复它或健康baseline。
