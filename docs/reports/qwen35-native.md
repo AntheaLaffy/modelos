@@ -2387,3 +2387,10 @@ Activation::fork分配独立charged metadata frame，为实际source Object和�
 新增2个CPU队列测试验证两个读端口的真实复制字节、原队列投稿次数、部分完成时仍Busy、另一端口不能stealcompletion、只读权限、未知完成锁住原队列。kernel特性全458项单测通过0.76s；最后独立pins链补充后相关2测试再次通过0s，none release检查通过1.83s。原456项含owner统一pass测试覆盖；这些是host模拟队列，非设备DMA证据。标准0.6B canonical build dry-run已通过。
 
 14:44任务仍OPEN：copies/post与未持有Image的load/loads操作队列、实际create_from_image、Retained动态容量、同阶段dispatch、prefix服务迁移、server codec依赖反向调用清理、两路径unit及原agent一次验证还未完成。先提交本源复用步骤，再启动一次detached canonical0.6B build验证实际role链接；不是GPU测量，不重跑未修复的agent或HiCache。后续用此fork接原bootstage，不重开相同ModelDisk。284f63ec已推送owner单一pass；a79fe585已推送同checkpoint真实NVMe地址修复/HiCache-r2零请求失败收据。
+
+
+## 2026-11-19T15:03:25.018710+00:00 — canonical role 构建成功，进入运行时创建接线
+
+上轮runtime-instance-build-r1结束0，14:59:31.355至14:59:51.292 UTC，约19.94s；原canonical build-done pass_=true，声明0.6B输入，实际role/archive/kernel链接完成。仅一个kernel/tree/build/Image/base；原收据保存于lane/runtime-instance-build-r1-build-done.json，未复制编译产物。无GPU启动/请求/副本验证，不能将构建成功当作copies功能完成。无wait-timeout和需停止进程。
+
+按14:44继续：本轮接owner创建操作、Retained可增长所有者表、同一原阶段的运行时dispatch，以及server copies/post和loads/未持有Image的load。只由真实绑定/Instance状态发布ready，HTTP接受只表示已排队；两条注册路径host测试后再原agent一次。os/engine/images.rs本次仅Retained增长与source关联由Codex写，COORDINATION明确范围；OMP的连接容量逻辑不改。
