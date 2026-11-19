@@ -104,6 +104,13 @@ fn build_all(record:bool,cold:bool,bridge:bool) {
                 assert_eq!(saved.len(),1,"each original stage has one retained copy");
                 assert!(saved[0].0>=observed.address()+observed.bytes(),"copies read live scratch without aliasing snapshots");
             }
+            // The first attention layer's diagnostic views read its real
+            // last logical row, including B16's nonzero row offset.
+            for (n,b) in [B::Hidden,B::Packed,B::Query,B::Attention,B::Normalized,B::Hidden,B::Hidden,B::GateUp,B::Activation].into_iter().enumerate(){
+                let(at,bytes)=views.view(views.attention_start()+n).unwrap();let live=wave.scratch.get(b).unwrap();
+                let actual=copies.iter().find(|&&(_,d,_)|d==observed.address()+at).unwrap();
+                assert_eq!(*actual,(live.address()+(rows-1) as u64*(live.bytes()/rows as u64),observed.address()+at,bytes as u32));
+            }
         }
         let zeros=wave.scratch.get(B::Zeros).unwrap();let semaphores=wave.scratch.get(B::Semaphores).unwrap();
         assert_eq!(*copies.last().unwrap(),(zeros.address(),semaphores.address(),rows*4));

@@ -70,6 +70,7 @@ impl Layout {
             // Keep the actual diagnostic marker in this same ELF for the
             // read-only debugger; its absence means ordinary scratch layout.
             let _=unsafe{core::ptr::read_volatile(&super::observation::MODELOS_QWEN35_STAGE_OBSERVATION)};
+            let _=unsafe{core::ptr::read_volatile(&super::observation::MODELOS_QWEN35_ATTENTION_OBSERVATION)};
             take(Buffer::Observation,super::observation::Geometry::of(schema)?.bytes()?,1)?;
         }
         for (b,columns,width) in [

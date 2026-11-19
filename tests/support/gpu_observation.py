@@ -51,7 +51,7 @@ class OperandReader:
         return bytes(result)
 
 
-def stage_views(base, *, layers, hidden, intermediate, packed, gates, value):
+def stage_views(base, *, layers, hidden, intermediate, packed, gates, value, query=0, key=0):
     """The optional original scratch prefix, geometry from this live Image."""
     names = [
         ('model.input_embeds', hidden), ('model.layers.0.input_layernorm.output', hidden),
@@ -62,6 +62,15 @@ def stage_views(base, *, layers, hidden, intermediate, packed, gates, value):
         ('model.layers.0.mlp.gate_up_proj.output.0', intermediate*2)]
     for layer in range(layers):
         names.extend([(f'model.layers.{layer}.output', hidden), (f'model.layers.{layer}.residual', hidden)])
+    if layers > 3 and query and key:
+        names.extend([
+            ('model.layers.3.input_layernorm.output.0', hidden),
+            ('model.layers.3.qkv_proj.output.0', 2*(query+key)),
+            ('model.layers.3.attn.input', query), ('model.layers.3.attn.output', query),
+            ('model.layers.3.o_proj.input', query), ('model.layers.3.o_proj.output.0', hidden),
+            ('model.layers.3.post_attention_layernorm.output.0', hidden),
+            ('model.layers.3.mlp.gate_up_proj.output.0', 2*intermediate),
+            ('model.layers.3.mlp.act_fn.output', intermediate)])
     result = []
     offset = 0
     for i, (name, columns) in enumerate(names):

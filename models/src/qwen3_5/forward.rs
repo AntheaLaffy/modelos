@@ -31,12 +31,16 @@ impl Wave<'_,'_> {
         let m=self.model;let f=m.facts();let s=&self.scratch;let rows=s.rows();let h=f.head_dim;let q=f.query_heads.checked_mul(h).ok_or(Error::Bounds)?;let k=f.kv_heads.checked_mul(h).ok_or(Error::Bounds)?;
         let packed=2*q+2*k;let table=m.compiled()?;let t=self.inputs.tables;let summary=self.inputs.summary;
         layers::fp8(m,s,&w.qkv,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
+        #[cfg(modelos_observe_stages)]
+        if layer==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+1,B::Packed,summary.rows-1,sink)?;}
         let (program,qk)=table.qk_rope()?;
         let packed_view=s.get(B::Packed)?;let key=slice(packed_view,2*q as u64*2,((rows-1) as u64*packed as u64+k as u64)*2)?;
         let value=slice(packed_view,(2*q+k) as u64*2,((rows-1) as u64*packed as u64+k as u64)*2)?;
         let [_,positions]=m.schema().rotary_geometry()?;
         emit(program,&qk.build(rows,positions,transform::QkStrides{query_gate:packed,key:packed,query_output:q,key_output:k,gate:q,cos_sin:m.schema().rotary_geometry()?[0],position_axis:rows},
             transform::QkBuffers{query_gate:packed_view,key,query_output:s.get(B::Query)?,key_output:s.get(B::Key)?,gate:s.get(B::Gate)?,query_weight:w.query_norm.range(),key_weight:w.key_norm.range(),cos_sin:w.rotary.range(),positions:self.inputs.positions,axis_map:w.axis_map.range()})?,sink)?;
+        #[cfg(modelos_observe_stages)]
+        if layer==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+2,B::Query,summary.rows-1,sink)?;}
         let rows=summary.rows;
         let division=table.unique(Op::KvDivide)?.program;let conversion=table.unique(Op::KvFloat8)?;let c=conversion.constants();
         for (input,stride,scale,divided,fp8) in [
@@ -65,8 +69,12 @@ impl Wave<'_,'_> {
             emit(spec.program,&attention::Merge{rows,partial_rows:summary.partial_rows,heads:f.query_heads,head_dim:h,launch:attention::Launch{grid:[self.device.compute_units,1,1],block,shared}}.build(
                 attention::MergeBuffers{partial:s.get(B::AttentionPartial)?,lse:s.get(B::AttentionLse)?,indptr:t.merge_indptr,output:s.get(B::Attention)?,output_lse:None,total_rows:Some(t.total_rows)})?,sink)?;
         }
+        #[cfg(modelos_observe_stages)]
+        if layer==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+3,B::Attention,rows-1,sink)?;}
         let (program,gate)=table.sigmoid_gate()?;
         emit(program,&gate.build(rows,q,q,s.get(B::Attention)?,s.get(B::Gate)?,s.get(B::Normalized)?)?,sink)?;
+        #[cfg(modelos_observe_stages)]
+        if layer==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+4,B::Normalized,rows-1,sink)?;}
         if rows<s.rows(){super::prompt::clear(s.get(B::Normalized)?.address()+rows as u64*q as u64*2,(s.rows()-rows) as u64*q as u64*2,s.get(B::Zeros)?,sink)?;}
         layers::fp8(m,s,&w.output,s.get(B::Normalized)?,s.get(B::Hidden)?,sink)
     }
@@ -113,6 +121,8 @@ impl Wave<'_,'_> {
             emit(program,&n.build(rows,kind,views)?,&mut *sink)?;
             #[cfg(modelos_observe_stages)]
             if i==0{super::observation::copy(s,m.schema(),1,B::Hidden,logical-1,sink)?;}
+            #[cfg(modelos_observe_stages)]
+            if i==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start(),B::Hidden,logical-1,sink)?;}
             // Use original dense SiLU and the witnessed shape quantizer for prompt rows;
             // the decode fused masked quantizer keeps its witnessed policy.
             let activation=if prompt.is_some(){layers::Activation::MaterializedBf16}else{match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16}};
@@ -125,16 +135,24 @@ impl Wave<'_,'_> {
             }
             #[cfg(modelos_observe_stages)]
             if i==0{super::observation::copy(s,m.schema(),2,B::Hidden,logical-1,sink)?;}
+            #[cfg(modelos_observe_stages)]
+            if i==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+5,B::Hidden,logical-1,sink)?;}
             let (program,n)=table.norm(norm::Kind::Residual)?;
             emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,layer.output_norm.range()])?,&mut *sink)?;
             #[cfg(modelos_observe_stages)]
             if i==0{super::observation::copy(s,m.schema(),3,B::Hidden,logical-1,sink)?;}
+            #[cfg(modelos_observe_stages)]
+            if i==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+6,B::Hidden,logical-1,sink)?;}
             layers::mlp(m,s,&layer.gate_up,&layer.down,activation,self.inputs.expert_mask,&mut *sink)?;
             #[cfg(modelos_observe_stages)]
             {
                 if i==0{for (index,buffer) in [(4,B::Packed),(5,B::GateBa),(6,B::Value),(7,B::Normalized),(8,B::GateUp)]{
                     super::observation::copy(s,m.schema(),index,buffer,logical-1,sink)?;
                 }}
+                if i==3{let first=super::observation::Geometry::of(m.schema())?.attention_start();
+                    super::observation::copy(s,m.schema(),first+7,B::GateUp,logical-1,sink)?;
+                    super::observation::copy(s,m.schema(),first+8,B::Activation,logical-1,sink)?;
+                }
                 for (n,buffer) in [(0,B::Hidden),(1,B::Residual)]{
                     super::observation::copy(s,m.schema(),super::observation::FIRST+i as usize*2+n,buffer,logical-1,sink)?;
                 }

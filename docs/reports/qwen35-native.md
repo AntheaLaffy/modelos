@@ -2668,3 +2668,14 @@ RSS峰34,600,411,136B/watch36,507,222,016B，cgroup busy无硬聚合保证；原
 实际原生logits的830与1865均10.9375，argmax取830、无NaN；原参考输出1865。该并列是在layer3已产生差异之后，不支持修改argmax规则掩盖前置错误。下一步在layer3补原inputnorm、QKV、query、attention、gate、output projection、postnorm与MLP边界Copy；原source已经采有这些模块数据，不另跑stock。只是细分实际首错层，尚未确认其内部哪一个原操作不同。
 
 Hidden63仍只1/137项源可比(6144元素相差0)，其余136缺源；selector恢复。树RSS峰34,582,790,144B/watch36,507,222,016B，cgroup busy无硬聚合限额，原数据保留，无手动停止或性能资格。
+
+
+### 2026-11-19T20:44:09.003178+00:00 — 细分layer3操作，保留同一个Step的诊断副本
+
+只在`modelos_observe_stages`增加layer3九项Copy：inputnorm、QKV、rope后query、attention输出、gate后投影输入、output projection、postnorm、MLP gate_up及SiLU输出。原137view偏移保持，末尾追加9项，总146项/1,679,616B，属于原scratch owner；原计算内核/参数不改，普通构建不分配此区域。实际carrier新增marker才让GDB启用扩展geometry，旧137项carrier仍按旧布局读取，防止观察器读错已有scratch。
+
+14个Python测试通过0.010s，含真实shape/marker区别、旧布局及selector恢复。Rust geometry不重叠/精确总字节测试通过；实际模型元数据的B1/B16 recipe测试1.33s通过，原998/1046个计算内核及类别不变，9个副本各一次对应真实last-row缓冲区。共同compiled Submission/Step测试14.36s通过，包含cold/hidden路径、原CUBIN/CPU命令编码和Step完成；其MMU上传/数据/fence是CPU模拟，不是GPU数值或物理fence证明。
+
+bare-metal检查用项目实际build-std及kernel feature通过3.35s。最初普通target检查缺少core安装，随后build-std但未启用kernel时报TLS initialize配置缺失；两次是检查命令配置不完整，失败日志保留，未修改无关TLS/工具链。正确命令与两个原始失败分开记录。
+
+原位置131的全部146项源数据extent已检查，共839,776 BF16元素，无需新原版采集。下一次仍原125input/128output、step7输入279，对照这146项按真实计算顺序定位第一不同操作；这次提交没有声称修好输出，也没有性能数字。

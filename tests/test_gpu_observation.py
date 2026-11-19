@@ -32,7 +32,7 @@ class Observation(unittest.TestCase):
     def test_hidden_stage_geometry_needs_no_logits_or_sample_product(self):
         import runpy
         fake=SimpleNamespace(lookup_global_symbol=lambda name:1)
-        schema=dict(directory=dict(header=dict(layers=64,hidden=5120,intermediate=17408)),data=dict(data_ptr=0x2000))
+        schema=dict(directory=dict(header=dict(layers=64,hidden=5120,intermediate=17408,query_heads=24,kv_heads=4,head_dim=256)),data=dict(data_ptr=0x2000))
         pointer=lambda value:SimpleNamespace(dereference=lambda:value)
         mapping=dict(va=0x300000,bytes=2<<20,granule=4096,root=dict(tier=1,address=0x400000))
         native=dict(compiler=dict(hybrid=dict(Some={'__0':dict(model=pointer(dict(schema=schema)),workspace=dict(mapping=pointer(mapping)))})))
@@ -43,10 +43,17 @@ class Observation(unittest.TestCase):
         result=observer['hidden_stages'](native,read)
         read.assert_called_once_with(0x2000,56)
         self.assertEqual(result['mapping']['root_address'],0x400000)
-        self.assertEqual(len(result['views']),137)
+        self.assertEqual(len(result['views']),146)
         self.assertEqual(result['views'][4]['bytes'],32768)
-        self.assertEqual(result['views'][-1]['source_name'],'model.layers.63.residual')
+        self.assertEqual(result['views'][136]['source_name'],'model.layers.63.residual')
+        self.assertEqual(result['views'][138]['bytes'],28672)
+        self.assertEqual(result['views'][-1]['source_name'],'model.layers.3.mlp.act_fn.output')
+        self.assertEqual(result['views'][-1]['address']+result['views'][-1]['bytes']-mapping['va'],1679616)
         self.assertNotIn('logits_address',result)
+        fake.lookup_global_symbol=lambda name: None if 'ATTENTION_OBSERVATION' in name else 1
+        legacy=observer['hidden_stages'](native,read)
+        self.assertEqual(len(legacy['views']),137)
+        self.assertNotIn('query',legacy['geometry'])
 
     def test_original_embedding_and_head_quantizer_views_keep_relocated_addresses(self):
         embedding=bytearray(672)

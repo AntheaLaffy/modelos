@@ -92,6 +92,8 @@ def locate(native,read,root):
                 kh,vh,kd,vd=struct.unpack_from('<4I',raw,40)
                 geometry=dict(layers=int(header['layers']),hidden=int(header['hidden']),
                     intermediate=int(header['intermediate']),packed=2*(kh*kd+vh*vd),gates=2*vh,value=vh*vd)
+                if (gdb.lookup_global_symbol('modelos_models::qwen3_5::observation::MODELOS_QWEN35_ATTENTION_OBSERVATION') or gdb.lookup_global_symbol('MODELOS_QWEN35_ATTENTION_OBSERVATION')):
+                    geometry.update(query=int(header['query_heads'])*int(header['head_dim']),key=int(header['kv_heads'])*int(header['head_dim']))
                 extra['stage_geometry']=geometry
                 workspace=hybrid['workspace']['mapping'].dereference()
                 extra['views'].extend(stage_views(int(workspace['va']),**geometry))
@@ -135,6 +137,8 @@ def hidden_stages(native, read):
     held.update(root_tier=int(mapping['root']['tier']),root_address=int(mapping['root']['address']))
     geometry=dict(layers=int(header['layers']),hidden=int(header['hidden']),
         intermediate=int(header['intermediate']),packed=2*(kh*kd+vh*vd),gates=2*vh,value=vh*vd)
+    if (gdb.lookup_global_symbol('modelos_models::qwen3_5::observation::MODELOS_QWEN35_ATTENTION_OBSERVATION') or gdb.lookup_global_symbol('MODELOS_QWEN35_ATTENTION_OBSERVATION')):
+        geometry.update(query=int(header['query_heads'])*int(header['head_dim']),key=int(header['kv_heads'])*int(header['head_dim']))
     return dict(mapping=held,geometry=geometry,views=stage_views(held['va'],**geometry))
 
 
