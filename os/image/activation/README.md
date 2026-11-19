@@ -5,6 +5,13 @@ Code, Resources and Acceptance retain that Image and Instance through the
 original DiskDevice/Move, MMU and GPU Steps. Failures retain their exact owners;
 no timeout grants release or reset.
 
+`Activation::fork` creates a fresh charged metadata frame over an admitted
+Image. It independently pins the immutable source and metadata backings and
+lends a `disk::Reader` port over the same opened device. Body, GPU mappings,
+channel, Code, Resources and Acceptance are created independently; no runtime
+binding or Ready state is inherited. The runtime copy dispatcher is still
+being connected; this source handoff alone is not a completed Instance.
+
 The public handoff is `bind_image_activation`. Engine publishes its registered
 Instance Ready only after acceptance and initialization fences. The executable
 supplies one `model::activation::Factory`; model-private contexts and arguments

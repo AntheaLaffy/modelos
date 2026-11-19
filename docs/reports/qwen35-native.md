@@ -2376,3 +2376,14 @@ COORDINATION.md 14:44更新已读取：runtime Instance from Image和owner activ
 新增测试通过真正engine::pass_once在一个已完成host activation证明的Instance旁推进两轮，检查Ready保持、第一次有进展/第二次闲置、没有伪模型event，并检查第二次安装被拒绝且返回owner。首次测试把注册误当Ready，暴露测试夹具错误（不是生产状态机缺陷）；改用原Instance测试相同的显式fenced host证明，失败日志保留。kernel特性全456项单测通过0.76s；freestanding release检查通过1.97s（使用项目原-Zbuild-std，首次未带build-std缺core的日志保留）。源码未发布任何新的Ready捷径。
 
 这只完成单一调度入口，尚未完成整个review step3：boot中的原阶段/平台调用及prefix服务待继续归位，runtime copies/load还未接通，原agent不重跑。接下来复用同一已打开的只读ModelDisk队列，加入序列化读端口和源metadata的真实pin，再把copies/post和未持有Image的load交给已有activation stages；不重置队列、不克隆线性owner、不伪造绑定。
+
+
+## 2026-11-19T14:57:43.486310+00:00 — 后续激活复用同一只读源队列
+
+新增disk::Reader只读端口，内部只持有一次原BlockQueue，使用原OS allocator/Rc保留同一队列；没有新controller、ring、第二套Move或数据cache。端口拥有实际接受的命令直到全部完成，其他端口Busy且不能取走completion；不确定外层错误保持原owner/quarantine，不能用新端口覆盖；默认拒绝write/flush，即使底层队列有更宽权限。原Image loader在首次bring_up后建立此共享读源；原ExtentQueue/DiskDevice/Body读取和上传不变。
+
+Activation::fork分配独立charged metadata frame，为实际source Object和每个metadata backing分别取得新pin（也保留间接共享metadata的pins），复用已验证不可变目录及相同队列的新读端口；graph目录在handoff后保留不可变视图。Instance、Body、GPU映射、channel、Code、Resources和Acceptance不克隆，未建立任何新的Ready捷径。失败按原约定返回完整owner供保留。fork和runtime dispatcher尚未在GPU上运行，不声称副本创建完成。
+
+新增2个CPU队列测试验证两个读端口的真实复制字节、原队列投稿次数、部分完成时仍Busy、另一端口不能stealcompletion、只读权限、未知完成锁住原队列。kernel特性全458项单测通过0.76s；最后独立pins链补充后相关2测试再次通过0s，none release检查通过1.83s。原456项含owner统一pass测试覆盖；这些是host模拟队列，非设备DMA证据。标准0.6B canonical build dry-run已通过。
+
+14:44任务仍OPEN：copies/post与未持有Image的load/loads操作队列、实际create_from_image、Retained动态容量、同阶段dispatch、prefix服务迁移、server codec依赖反向调用清理、两路径unit及原agent一次验证还未完成。先提交本源复用步骤，再启动一次detached canonical0.6B build验证实际role链接；不是GPU测量，不重跑未修复的agent或HiCache。后续用此fork接原bootstage，不重开相同ModelDisk。284f63ec已推送owner单一pass；a79fe585已推送同checkpoint真实NVMe地址修复/HiCache-r2零请求失败收据。

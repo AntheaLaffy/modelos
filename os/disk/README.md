@@ -1,5 +1,14 @@
 # Disk object moves
 
+`Reader` lends read-only ports over one already admitted BlockQueue. The
+posting port keeps ownership until all accepted commands drain; another port
+receives Busy and cannot poll those completions. An uncertain queue error
+retains quarantine and refuses new readers. ExtentQueue and DiskDevice keep
+their original namespace and Move logic. Ports never reopen a ModelDisk,
+duplicate its rings, or inherit write/flush authority. Host fixtures check
+the actual copied bytes, completion ownership and uncertain-error retention;
+physical runtime copies still need their first guest qualification.
+
 DiskDevice executes the existing Step Move through one Rust BlockQueue.
 Each owner pass posts and drains only the transport's declared command
 capacity, without waiting for DMA. Virtio binds every queue advertised by the negotiated MQ feature. Each

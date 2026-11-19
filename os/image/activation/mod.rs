@@ -4,7 +4,7 @@
 //! source/target pins remain owned through failure; metadata is not model Ready.
 use crate::{
     disk::virtio_blk::ModelDisk,
-    disk::{DiskDevice, ExtentQueue},
+    disk::{DiskDevice, ExtentQueue, Reader},
     engine::{Device, Node, Op, Status, Step},
     image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
     memory::{Kind, Lease, Move, ObjectId, Range, Tier},
@@ -18,7 +18,7 @@ use core::{
     mem::{align_of, size_of},
     ptr,
 };
-type Source = DiskDevice<ExtentQueue<'static, ModelDisk>>;
+type Source = DiskDevice<ExtentQueue<'static, Reader<ModelDisk>>>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Header,
@@ -29,7 +29,10 @@ enum Phase {
 use body::{one_read, staged, Read};
 struct State {
     disk: Option<Source>,
-    unbound: Option<ModelDisk>,
+    unbound: Option<Reader<ModelDisk>>,
+    /// Source access stays available after the original port went to Body.
+    /// A later activation forks a port, never reopens this physical device.
+    reader: Option<Reader<ModelDisk>>,
     source_id: Option<ObjectId>,
     source_pin: Option<Lease>,
     header_buffer: Option<RamBuffer>,
@@ -42,6 +45,9 @@ struct State {
     graph: Option<crate::image::Directory<'static>>,
     graph_model: Option<&'static dyn crate::model::Model<'static>>,
     graph_storage: Option<RamBuffer>,
+    /// Independent pins on borrowed immutable metadata. Private activation
+    /// state and every later Body/Resources remain this Instance's own.
+    shared_metadata: alloc::vec::Vec<Lease>,
     /// The part's extent on its disk, for a graph Image: its directory is
     /// located relative to the part, not to the disk.
     part: Option<crate::image::FileRange>,
@@ -134,6 +140,19 @@ impl Activation {
         now: u64,
         factory: &'static dyn crate::model::activation::Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let mut owner = Self::frame(first_step, now, factory)?;
+        match owner.prepare(source) {
+            Ok(()) => Ok(owner),
+            Err(e) => {
+                (*owner.state).failed = Some(e);
+                Err((e, Some(owner)))
+            }
+        }
+    }
+    unsafe fn frame(
+        first_step:u64, now:u64, factory:&'static dyn crate::model::activation::Factory,
+    ) -> core::result::Result<Self,(Error,Option<Self>)> {
+        if first_step==0 || first_step.checked_add(2).is_none() { return Err((Error::Invalid,None)); }
         let extent_at =
             align(size_of::<State>(), align_of::<SourceExtent>()).map_err(|e| (e, None))?;
         let read_at = align(extent_at + size_of::<SourceExtent>(), align_of::<Read>())
@@ -152,6 +171,7 @@ impl Activation {
         state.write(State {
             disk: None,
             unbound: None,
+            reader: None,
             source_id: None,
             source_pin: None,
             header_buffer: None,
@@ -161,6 +181,7 @@ impl Activation {
             graph: None,
             graph_model: None,
             graph_storage: None,
+            shared_metadata: alloc::vec::Vec::new(),
             part: None,
             segment: None,
             phase: Phase::Header,
@@ -170,18 +191,61 @@ impl Activation {
             failed: None,
             started: now,
         });
-        let mut owner = Self {
+        Ok(Self {
             metadata,
             factory,
             state,
             extent: base.add(extent_at).cast(),
             read: base.add(read_at).cast(),
             step: None,
-        };
-        match owner.prepare(source) {
-            Ok(()) => Ok(owner),
+        })
+    }
+    /// A fresh activation over this already admitted Image. Only immutable
+    /// metadata and the existing read-only transport are shared. No Instance,
+    /// Body, mapping, channel, compiler or binding owner is cloned.
+    /// # Safety
+    /// Same serialized owner as open; retain either returned owner on failure.
+    pub unsafe fn fork(&self,first_step:u64,now:u64)
+        -> core::result::Result<Self,(Error,Option<Self>)>
+    {
+        let parent=&*self.state;
+        if parent.failed.is_some() || !matches!(parent.phase,Phase::Done|Phase::Taken) {
+            return Err((Error::State,None));
+        }
+        let owner=Self::frame(first_step,now,self.factory)?;
+        let prepare=(||->Result<()> {
+            let state=&mut *owner.state;
+            state.shared_metadata.try_reserve(4usize.checked_add(parent.shared_metadata.len())
+                .ok_or(Error::Capacity)?).map_err(|_|Error::Capacity)?;
+            // Pin each actual metadata backing, not merely its parent handle.
+            for id in [Some(self.metadata.object()),parent.header_buffer.as_ref().map(RamBuffer::object),
+                parent.directory_buffer.as_ref().map(RamBuffer::object),parent.graph_storage.as_ref().map(RamBuffer::object)]
+                .into_iter().flatten().chain(parent.shared_metadata.iter().map(Lease::object))
+            {
+                state.shared_metadata.push(objects::with_memory(|m|m.pin(id)).map_err(|_|Error::State)?);
+            }
+            let id=parent.source_id.ok_or(Error::State)?;
+            state.source_id=Some(id);
+            state.source_pin=Some(objects::with_memory(|m|m.pin(id)).map_err(|_|Error::State)?);
+            state.reader=Some(parent.reader.as_ref().ok_or(Error::State)?.fork()?);
+            let reader=state.reader.as_ref().unwrap().fork()?;
+            owner.extent.write(*self.extent);
+            let extents=core::slice::from_raw_parts(owner.extent,1);
+            let queue=ExtentQueue::new(reader,extents,(*owner.extent).bytes)?;
+            state.disk=Some(DiskDevice::new(queue,u32::MAX)?);
+            state.header=parent.header;
+            state.directory=parent.directory;
+            state.graph=parent.graph;
+            state.graph_model=parent.graph_model;
+            state.part=parent.part;
+            state.segment=parent.segment;
+            state.phase=Phase::Done;
+            Ok(())
+        })();
+        match prepare {
+            Ok(())=>Ok(owner),
             Err(e) => {
-                (*state).failed = Some(e);
+                (*owner.state).failed = Some(e);
                 Err((e, Some(owner)))
             }
         }
@@ -208,7 +272,8 @@ impl Activation {
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
         let disk = ModelDisk::bring_up(index).map_err(|_| Error::Engine)?;
         let capacity = disk.bytes();
-        (*self.state).unbound = Some(disk);
+        (*self.state).unbound = Some(Reader::new(disk));
+        (*self.state).reader = Some((*self.state).unbound.as_ref().unwrap().fork()?);
         // Read-only domains start at3: System0 and writable cache2 are never
         // reused as model sources. ExtentQueue projects this original device.
         let domain = ordinal
@@ -516,7 +581,7 @@ impl Activation {
         let disk_object = state.source_id.ok_or(Error::State)?;
         let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
         if state.disk.is_none() { return Err(Error::State); }
-        let directory = state.graph.take().ok_or(Error::State)?;
+        let directory = state.graph.ok_or(Error::State)?;
         let disk = state.disk.take().unwrap();
         state.instance = Some(instance);
         state.phase = Phase::Taken;

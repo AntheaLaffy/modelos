@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+//! Read-only ports over one admitted queue. An Image can lend its source to a
+//! later activation without reopening the controller or duplicating rings.
+//! ExtentQueue and DiskDevice still own logical translation and Move progress.
+use alloc::rc::Rc;
+use core::cell::RefCell;
+use super::BlockQueue;
+use crate::{memory::Location, step::Posted, Error, Result};
+
+struct Shared<Q> {
+    queue: Q,
+    next: u64,
+    owner: u64,
+    accepted: usize,
+    quarantined: bool,
+}
+
+/// A source port retains the original queue through every accepted command.
+/// No port may be discarded while its caller retains an unfenced Move.
+/// Rc deliberately makes this single-owner, non-Send and non-Sync.
+#[must_use = "Retain the source port through its accepted reads and recovery"]
+pub struct Reader<Q> { shared: Rc<RefCell<Shared<Q>>>, id: u64 }
+
+impl<Q: BlockQueue> Reader<Q> {
+    pub fn new(queue: Q) -> Self {
+        Self { shared: Rc::new(RefCell::new(Shared {
+            queue, next: 2, owner: 0, accepted: 0, quarantined: false,
+        })), id: 1 }
+    }
+    /// Lend access to this exact queue, never a new device or writable source.
+    pub fn fork(&self) -> Result<Self> {
+        let mut shared=self.shared.borrow_mut();
+        if shared.quarantined { return Err(Error::Quarantined); }
+        let id=shared.next;
+        shared.next=id.checked_add(1).ok_or(Error::Capacity)?;
+        Ok(Self { shared:self.shared.clone(), id })
+    }
+    fn post_read(&mut self, post:impl FnOnce(&mut Q)->Result<Posted>) -> Result<Posted> {
+        let mut shared=self.shared.borrow_mut();
+        if shared.quarantined { return Err(Error::Quarantined); }
+        if shared.owner!=0 && shared.owner!=self.id { return Ok(Posted::Busy); }
+        // Establish ownership before calling the actual queue: an outer
+        // error may leave acceptance uncertain, so it cannot release the port.
+        shared.owner=self.id;
+        match post(&mut shared.queue) {
+            Ok(Posted::Accepted)=>{
+                shared.accepted=shared.accepted.checked_add(1).ok_or(Error::Capacity)?;
+                Ok(Posted::Accepted)
+            },
+            Ok(Posted::Busy)=>{
+                if shared.accepted==0 { shared.owner=0; }
+                Ok(Posted::Busy)
+            },
+            Err(error)=>{shared.quarantined=true;Err(error)},
+        }
+    }
+}
+
+impl<Q: BlockQueue> BlockQueue for Reader<Q> {
+    fn max_in_flight(&self)->usize { self.shared.borrow().queue.max_in_flight() }
+    fn site(&self)->u8 {
+        let shared=self.shared.borrow();
+        if shared.quarantined { 1 } else { shared.queue.site() }
+    }
+    fn validate(&self,s:u64,n:u64)->Result<()> { self.shared.borrow().queue.validate(s,n) }
+    fn max_bytes(&self,s:u64,d:u64,n:u32)->u32 { self.shared.borrow().queue.max_bytes(s,d,n) }
+    fn validate_memory(&self,l:Location,n:u64,w:bool)->Result<()> {
+        self.shared.borrow().queue.validate_memory(l,n,w)
+    }
+    fn max_bytes_to(&self,s:u64,d:Location,n:u32)->u32 { self.shared.borrow().queue.max_bytes_to(s,d,n) }
+    fn post(&mut self,s:u64,d:u64,n:u32)->Result<Posted> { self.post_read(|q|q.post(s,d,n)) }
+    fn post_to(&mut self,s:u64,d:Location,n:u32)->Result<Posted> { self.post_read(|q|q.post_to(s,d,n)) }
+    // BlockQueue's default write/flush methods reject. A read port cannot
+    // accidentally inherit write authority from a wider underlying queue.
+    fn poll(&mut self)->Result<Option<Result<()>>> {
+        let mut shared=self.shared.borrow_mut();
+        if shared.owner!=self.id || shared.accepted==0 { return Ok(None); }
+        match shared.queue.poll() {
+            Ok(Some(result))=>{
+                shared.accepted-=1;
+                if shared.accepted==0 && !shared.quarantined { shared.owner=0; }
+                Ok(Some(result))
+            },
+            Ok(None)=>Ok(None),
+            Err(error)=>{shared.quarantined=true;Err(error)},
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::collections::VecDeque;
+    struct Queue { pending:VecDeque<(u64,u64,u32)>, ready:bool, uncertain:bool, posts:usize, polls:usize }
+    impl BlockQueue for Queue {
+        fn max_in_flight(&self)->usize { 2 }
+        fn post(&mut self,s:u64,d:u64,n:u32)->Result<Posted> {
+            if self.pending.len()==2 { return Ok(Posted::Busy); }
+            self.pending.push_back((s,d,n));self.posts+=1;Ok(Posted::Accepted)
+        }
+        fn poll(&mut self)->Result<Option<Result<()>>> {
+            self.polls+=1;
+            if self.uncertain { return Err(Error::Engine); }
+            if !self.ready { return Ok(None); }
+            let (s,d,n)=self.pending.pop_front().unwrap();
+            unsafe { core::ptr::copy_nonoverlapping(s as *const u8,d as *mut u8,n as usize); }
+            Ok(Some(Ok(())))
+        }
+        fn validate_write(&self,_:u64,_:u64)->Result<()> { Ok(()) }
+        fn post_write(&mut self,s:u64,d:u64,n:u32)->Result<Posted> { self.post(s,d,n) }
+    }
+    fn source()->Reader<Queue> {
+        Reader::new(Queue { pending:VecDeque::new(),ready:false,uncertain:false,posts:0,polls:0 })
+    }
+    #[test]
+    fn forked_reader_keeps_the_original_queue_and_completion_owner() {
+        let mut first=source();let mut copy=first.fork().unwrap();
+        let bytes=[3u8,5,7,9];let mut out=[0u8;4];let mut other=[0u8;4];
+        let s=bytes.as_ptr() as u64;
+        assert_eq!(first.post(s,out.as_mut_ptr() as u64,2),Ok(Posted::Accepted));
+        assert_eq!(first.post(s+2,out.as_mut_ptr() as u64+2,2),Ok(Posted::Accepted));
+        assert_eq!(copy.post(s,other.as_mut_ptr() as u64,4),Ok(Posted::Busy));
+        assert_eq!(copy.poll(),Ok(None));
+        assert_eq!(first.shared.borrow().queue.polls,0);
+        assert_eq!(first.poll(),Ok(None));
+        first.shared.borrow_mut().queue.ready=true;
+        assert_eq!(first.poll(),Ok(Some(Ok(()))));
+        assert_eq!(copy.post(s,other.as_mut_ptr() as u64,4),Ok(Posted::Busy));
+        assert_eq!(first.poll(),Ok(Some(Ok(()))));
+        assert_eq!(out,bytes);
+        assert_eq!(copy.post(s,other.as_mut_ptr() as u64,4),Ok(Posted::Accepted));
+        assert_eq!(first.poll(),Ok(None));
+        assert_eq!(copy.poll(),Ok(Some(Ok(()))));
+        assert_eq!(other,bytes);
+        assert_eq!(first.shared.borrow().queue.posts,3);
+        assert_eq!(first.max_in_flight(),2);
+        assert_eq!(copy.validate_write(0,4),Err(Error::Invalid));
+        assert_eq!(copy.post_write(s,out.as_mut_ptr() as u64,4),Err(Error::Invalid));
+    }
+    #[test]
+    fn uncertain_read_keeps_its_source_and_blocks_other_ports() {
+        let mut first=source();let mut copy=first.fork().unwrap();
+        assert_eq!(first.post(0,0,4),Ok(Posted::Accepted));
+        first.shared.borrow_mut().queue.uncertain=true;
+        assert_eq!(first.poll(),Err(Error::Engine));
+        assert_eq!(first.shared.borrow().accepted,1);
+        assert_eq!(copy.post(0,0,4),Err(Error::Quarantined));
+        assert!(matches!(copy.fork(),Err(Error::Quarantined)));
+        assert_eq!(copy.poll(),Ok(None));
+    }
+}

@@ -11,6 +11,8 @@ mod extents;
 pub use extents::{Extent, ExtentQueue};
 mod namespace;
 pub use namespace::CacheQueue;
+mod reader;
+pub use reader::Reader;
 mod movement;
 pub use movement::{ObjectMove, MoveStatus};
 
