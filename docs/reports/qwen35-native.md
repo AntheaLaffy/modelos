@@ -2739,3 +2739,14 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 阶段只允许向前推进，反复poll先前已完成的阶段不会重置后来pending阶段的起点；失败不合成Ready/total。Graph保留原无Upload路径，不创造一段不存在的Upload。这些是顺序owner wall区间，含调度间隔、重poll和观察日志开销，不能当纯CPU或纯设备耗时；串流Body与Upload重叠的部分归入Upload，不重复相加。首次cold boot及新copy的15阶段尚未以此字段记录，本次目标是retained RAM的park→wake。
 
 两个CPU测试通过，覆盖重复poll保持Code原50单位等待、区间和等于总区间、Ready只结算一次、下一ticket重置、Graph跳过Upload及失败不报Ready。最初不带kernel feature只选择到0项，日志明确保留；正确kernel feature实测2项。最后全部471个kernel host测试0.77s通过，裸机kernel/build-std检查1.99s通过；CPU时间夹具不是硬件时间或DMA完成证据。下一次只一组原0.6B请求→park→wake→原请求，按真实日志解释旧26ms DMA之外的区间，无性能优化或benchmark重设。
+
+
+### 2026-11-19T21:18:43.471770+00:00 — 0.6B保留RAM再激活阶段硬件计时闭环
+
+`qwen06-activation-stages-r1`实际a0086d37（包含0737f612，额外提交是todo记录），正常marker0/done.pass_True；同Instance1原128input/128output请求在park前与wake后均HTTP200完整且IDs/text各0/128差异。真实park→parked→activate→Ready完成，state_tokens8192，原5个RAM objects/1,384,120,320B保留；没有增长cohort或性能优化。
+
+新owner wall阶段(ticket185)：prepare1.680626ms，upload34.818261ms，code351.122234ms，state208.290045ms，acceptance5.480384ms，bind1.471604ms，总602.863154ms，六项和精确覆盖、uncovered0。旧activate_begin→activated边界605.153236ms，host POST activate开始→最后Ready查询完成627.276912ms，park_begin→parked5.771978ms；各自起止点及串行输出/轮询开销不同，不混为一个数。
+
+原1,213,401,088B权重DMA：cold79.905204ms（同时有4个disk outstanding），RAM wake26.236842ms（disk outstanding0）。Upload wall包含原Body streaming、poll间隔和日志；Code351ms、State208ms主要解释了此前26ms DMA之外未细分的约552ms。它们仍是owner wall，不是纯CPU或纯GPU，不能拿总602.86ms当上传耗时，也不拿C的36.7ms作同边界性能比较。新字段解释已有功能路径，并未缩短它。
+
+树RSS峰34,458,726,400B/watch36,507,222,016B、cgroup busy无硬聚合限额；两次请求/所有原DMA与阶段日志保留，无手动kill或重试。2b的retained-RAM阶段数据现已有硬件证据，cold/new-copy15阶段组织与统一ActivationStep仍另OPEN。下一步agent内物理磁盘层函数证据，原canonical agent本身无volume不能由RAM SAVE替代。
