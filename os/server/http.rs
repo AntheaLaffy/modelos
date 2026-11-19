@@ -65,6 +65,15 @@ pub enum Route {
     ProfileReset { kernels: bool },
     /// `POST /modelos_gpu_path/<mode>`: auto, captured, native.
     GpuPath(u32),
+    /// `POST /flush_cache`: the SGLang dialect's cache reset, which the
+    /// harness posts before every measured batch. The C server ran the
+    /// prefix flush and answered `{}`; the Rust port dropped the route, so a
+    /// client got 404 and exited before measuring.
+    FlushCache,
+    /// `GET /server_info`: the harness reads `internal_states` from it and
+    /// fails when the request itself fails. The C server answered
+    /// `{"internal_states":[]}`.
+    ServerInfo,
     /// Anything else: the owner answers 404 and closes.
     Unknown,
 }
@@ -92,6 +101,8 @@ impl Route {
             | Route::Stats
             | Route::ProfileReset { .. }
             | Route::GpuPath(_)
+            | Route::FlushCache
+            | Route::ServerInfo
             | Route::Unknown => true,
         }
     }
@@ -265,6 +276,12 @@ pub fn route(line: &[u8]) -> Route {
             [b'n', b'a', b't', b'i', b'v', b'e', b' ', ..] => 2,
             _ => return Route::Unknown,
         });
+    }
+    if after(line, b"POST /flush_cache ").is_some() {
+        return Route::FlushCache;
+    }
+    if after(line, b"GET /server_info ").is_some() {
+        return Route::ServerInfo;
     }
     Route::Unknown
 }

@@ -436,6 +436,15 @@ pub fn control_reply(
             // refusal, not a 404 on a path that exists and a receipt it cannot
             // give. `Stale` is what the registry returns for a missing id.
             c.control_reply=Some(super::stage::ControlReply{accepted:false,instance:0,state:0,live:0,error:crate::Error::Stale as u32});
+        }else if c.route==http::Route::FlushCache {
+            // The SGLang dialect's cache reset. A refusal is reported in the
+            // reply rather than as a non-200: the harness retries a non-200
+            // three times and then raises, so the outcome is the same and this
+            // way the reason is on the wire.
+            c.control_reply=Some(match unsafe{crate::engine::flush_all_prefixes()}{
+                Ok(())=>super::stage::ControlReply{accepted:true,instance:0,state:0,live:0,error:0},
+                Err(error)=>super::stage::ControlReply{accepted:false,instance:0,state:0,live:0,error:error as u32},
+            });
         }}
         use core::fmt::Write;
         struct Json<'a>{bytes:&'a mut[u8],used:usize}
@@ -502,10 +511,16 @@ pub fn control_reply(
             // `{"control_plane":true}` until an engine stamps the counters;
             // `boot.py` gates on exactly that field.
             b"{\"control_plane\":true}"
-        }else if matches!(c.route, http::Route::ProfileReset{..} | http::Route::GpuPath(_)) {
-            // `{}` is what both verbs answered: a profile reset acknowledges,
-            // and a path selection acknowledges. The engine reads neither
-            // back; `job.py` and `native.py` require `json()=={}` on the path.
+        }else if c.route==http::Route::ServerInfo {
+            // The harness reads `internal_states` and asserts on
+            // `effective_max_running_requests_per_dp` unless that list is
+            // empty. An empty list is the C server's own answer and what a
+            // worker with no router reports: no token-capacity guard.
+            b"{\"internal_states\":[]}"
+        }else if matches!(c.route, http::Route::ProfileReset{..} | http::Route::GpuPath(_) | http::Route::FlushCache) {
+            // `{}` is what these verbs answer: a profile reset acknowledges,
+            // a path selection acknowledges, a cache flush acknowledges. The
+            // engine reads none back; the harness only requires status 200.
             b"{}"
         }else{b"{\"control_plane\":true}"};
         let head=http::content_length(status,body.len(),out).ok_or(Error::Capacity)?;

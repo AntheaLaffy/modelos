@@ -555,6 +555,25 @@ pub unsafe fn prefix_layout_for(
 pub unsafe fn prefix_flush_for(instance: u64) -> Result<()> {
     registry::get(instance)?.flush_prefix()
 }
+/// Flush every registered Instance's cached prefixes, which is what the
+/// SGLang dialect's `POST /flush_cache` means to a single-service boot.
+///
+/// A C-era build served exactly one Instance and flushed it. A registry with
+/// several Instances is flushed across all of them, so a client that resets
+/// the cache before a batch gets one answer covering what it can address. An
+/// Instance that is not `Ready` has nothing cached to hide and is skipped;
+/// any other refusal is the caller's error.
+pub unsafe fn flush_all_prefixes() -> Result<()> {
+    let mut after = 0u64;
+    while let Some(info) = registry::next(after)? {
+        after = info.id;
+        match registry::get(info.id)?.flush_prefix() {
+            Ok(()) | Err(Error::State) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
 /// Prefix statistics and the three source counts.
 pub unsafe fn prefix_stats_for(instance: u64) -> Result<(PrefixStats, [u64; 3])> {
     let s = registry::get(instance)?;

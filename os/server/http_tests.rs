@@ -127,6 +127,27 @@ fn the_profile_and_gpu_path_routes_parse() {
 }
 
 #[test]
+fn the_sglang_dialect_routes_parse() {
+    // What the sglang harness posts and reads before it can measure a batch.
+    // Both were C-era routes the Rust port dropped, so a closed scene got 404
+    // and its client exited before issuing a request.
+    let (bytes, have) = head("POST /flush_cache HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, .. } => assert_eq!(route, http::Route::FlushCache),
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+    let (bytes, have) = head("GET /server_info HTTP/1.1\r\n\r\n");
+    match http::head(&bytes, have, http::HEAD_BYTES) {
+        http::Progress::Complete { route, .. } => assert_eq!(route, http::Route::ServerInfo),
+        other => panic!("expected a complete head, got {:?}", other),
+    }
+    for route in [http::Route::FlushCache, http::Route::ServerInfo] {
+        assert!(route.control_plane(), "{:?} is answered by the control plane", route);
+        assert!(route.served(), "{:?} is served", route);
+    }
+}
+
+#[test]
 fn an_ordinal_rejects_overflow_and_non_digits() {
     assert_eq!(http::ordinal(b"0"), Some(0));
     assert_eq!(http::ordinal(b"18446744073709551615"), Some(u64::MAX));
