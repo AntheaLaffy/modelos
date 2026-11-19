@@ -26,6 +26,26 @@ pub struct Tables<'a> {
     pub chunk_size:&'a mut u32,pub total_rows:&'a mut u32,
 }
 fn ceil(n:u64,d:u32)->u64 {n/u64::from(d)+u64::from(n%u64::from(d)!=0)}
+/// Original FlashInfer PrefillBinarySearchKVChunkSize for one-query Decode,
+/// page_size=1, no sliding window/fixed split, with graph split enabled.
+/// The installed scheduler budgets two CTAs per SM across KV heads and uses
+/// a minimum 128-token chunk. This is model launch data, not a cache policy.
+pub fn decode_chunk_size(lengths:impl Iterator<Item=u64>+Clone,query_heads:u32,kv_heads:u32,query_tile:u32,compute_units:u32)->Result<u32>{
+    if kv_heads==0 || query_heads==0 || query_heads%kv_heads!=0 || query_tile==0 || compute_units==0{return Err(Error::Invalid);}
+    let budget=compute_units.checked_mul(2).ok_or(Error::Bounds)?/kv_heads;
+    if budget==0{return Err(Error::Invalid);}
+    let mut maximum=1;let mut count=0u64;
+    for n in lengths.clone(){if n==0 || n>u32::MAX as u64{return Err(Error::Bounds);}maximum=maximum.max(n as u32);count+=1;}
+    if count==0{return Err(Error::Invalid);}
+    let tiles=(query_heads/kv_heads).div_ceil(query_tile) as u64;
+    let(mut low,mut high)=(128,maximum);
+    while low<high{
+        let mid=low+(high-low)/2;
+        let blocks=lengths.clone().try_fold(0u64,|n,len|n.checked_add(ceil(len,mid).checked_mul(tiles).ok_or(Error::Bounds)?).ok_or(Error::Bounds))?;
+        if blocks>budget as u64{low=mid+1;}else{high=mid;}
+    }
+    Ok(low)
+}
 impl Configuration {
     fn counts(&self,s:&Sequence<'_>)->Result<(u32,u32)> {
         if s.queries==0 || s.pages.is_empty() || s.last_page==0 || s.last_page>self.page_size

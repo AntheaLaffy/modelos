@@ -37,6 +37,30 @@ fn direct_path_keeps_one_partial_per_query_and_one_kv_tile() {
     assert_eq!(&o.qt[..3],&[0,0,1]);assert_eq!(&o.kt[..3],&[0,0,0]);assert_eq!((o.chunk,o.total),(10,5));
 }
 #[test]
+fn original_decode_chunk_search_covers_128_frontier_and_shared_cta_budget(){
+    let chunk=|lengths:&[u64],sms|decode_chunk_size(lengths.iter().copied(),24,4,16,sms).unwrap();
+    assert_eq!(chunk(&[126],170),128);assert_eq!(chunk(&[128],170),128);
+    assert_eq!(chunk(&[129],170),128);assert_eq!(chunk(&[132],170),128);
+    assert_eq!(chunk(&[2048;16],170),410); // five chunks/request, 80 <= 85 CTAs
+    assert_eq!(chunk(&[20000],170),236); // ceil(20000/236)=85
+    assert_eq!(chunk(&[128,129,500,8192],8),8192); // four total CTAs
+    let mut padded=vec![20000,20000];padded.extend([1;14]);
+    assert_eq!(chunk(&padded,170),572); // two live plus 14 original sink rows
+    assert!(decode_chunk_size([].into_iter(),24,4,16,170).is_err());
+    assert!(decode_chunk_size([u32::MAX as u64+1].into_iter(),24,4,16,170).is_err());
+    assert!(decode_chunk_size([1].into_iter(),24,0,16,170).is_err());
+}
+#[test]
+fn original_decode_129_tokens_publishes_two_partials_and_merge_indices(){
+    let pages:Vec<u32>=(1..=129).collect();let s=[Sequence{queries:1,pages:&pages,last_page:1}];
+    let chunk=decode_chunk_size([129].into_iter(),24,4,16,170).unwrap();
+    let mut o=Owned::new();o.indices.resize(129,99);
+    let c=Configuration{query_heads:24,kv_heads:4,query_tile:16,page_size:1,cache_pages:256,kv_chunk:Some(chunk)};
+    assert_eq!(c.stage(&s,o.tables()).unwrap(),Summary{rows:1,indices:129,blocks:2,partial_rows:2,partition:true});
+    assert_eq!(o.chunk,128);assert_eq!(&o.merge[..2],&[0,2]);assert_eq!(&o.output[..2],&[0,2]);
+    assert_eq!(&o.kt[..2],&[0,1]);assert_eq!(&o.valid[..3],&[1,1,0]);assert_eq!(o.indices,pages);
+}
+#[test]
 fn bad_late_page_or_short_destination_leaves_every_original_word_untouched() {
     let mut o=Owned::new();let old=o.words();let bad=sequences(&[2,5,7],&[11,64]);
     assert!(config(Some(4)).stage(&bad,o.tables()).is_err());assert_eq!(o.words(),old);

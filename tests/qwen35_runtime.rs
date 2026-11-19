@@ -77,7 +77,7 @@ fn drive_case(rows:u32,cancel:bool,project:bool,parallel:Option<(u32,u32)>) {
         let consumed=if position<prompt_len{quantum.min(prompt_len-position)}else{1};let sampled=position+consumed>=prompt_len;
         let mut out=vec![u32::MAX;rows as usize];let phase=if position<prompt_len{Phase::Prefill}else{Phase::Decode};
         assert_eq!(gpu.submit_batch(phase,&work,&mut out),Ok(false));let info=gpu.current_program().unwrap();assert_eq!(info.key.program,facts.key);
-        assert_eq!(info.kernels,if phase==Phase::Prefill{1462}else if rows==1{982}else{1030}-if sampled{0}else{4});assert!(!info.encoding_reused);
+        assert_eq!(info.kernels,if phase==Phase::Prefill{1462}else if rows==1{998}else{1046}-if sampled{0}else{4});assert!(!info.encoding_reused);
         assert_eq!(gpu.poll_batch(&mut out),Ok(false));assert!(out.iter().all(|&v|v==u32::MAX));assert_eq!(gpu.release(work[0]),Err(Error::State));
         for w in &work {assert_eq!(gpu.request_version(*w).unwrap().position,position as u64);}
         if cancel && position==warm_position {gpu.cancel_step().unwrap();}
@@ -150,6 +150,11 @@ fn bound_runtime_projects_current_hybrid_state_and_fresh_restore_targets() {
 #[ignore="actual sole Image/common owner; EMULATED data/activation/math/tails"]
 fn native_parallel_prompts_commit_known_spans_and_decode_with_one_owner(){
     std::thread::Builder::new().stack_size(16<<20).spawn(||{drive_case(1,false,false,Some((2048,2048)));drive_case(16,false,false,Some((128,128)));drive_case(1,false,false,Some((256,128)));}).unwrap().join().unwrap();
+}
+#[test]
+#[ignore="actual sole Image/one owner; decode split and merge commands, EMULATED data/fences"]
+fn native_decode_crosses_original128_split_with_same_owner(){
+    std::thread::Builder::new().stack_size(16<<20).spawn(||drive_case(1,false,false,Some((128,128)))).unwrap().join().unwrap();
 }
 #[test]
 #[ignore="actual Memory pins/common owner; EMULATED in-place GDN and cancellation tail"]

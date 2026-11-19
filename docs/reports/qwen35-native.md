@@ -2688,3 +2688,12 @@ bare-metal检查用项目实际build-std及kernel feature通过3.35s。最初普
 读取安装版本FlashInfer scheduler原源代码及本次实际graph原始参数：原B1 Decode attention是page_size1、Mask0/tile16、partition1、padded85blocks，并有merge；本次native实际单块partition0。runtime rounds一直传prepare(common,None)，把原仅适合prompt的direct计划也用于decode。原scheduler的PrefillBinarySearchKVChunkSize最小chunk128，在本例132个KV token时原split为128+4；先前126个KV时只有一块，所以step1精确不能证明跨128后策略相同。接下来用原算法选原decode chunk，测试跨128和不同活跃长度，并保留prompt原direct路径；这仍是待硬件确认的函数修复，不宣布根因已闭环。
 
 RSS峰34,588,610,560B/watch36,507,222,016B，cgroup busy无硬聚合限额，selector恢复；源数据与所有原日志保留，没有性能资格或新source采集。
+
+
+### 2026-11-19T20:52:18.232639+00:00 — 恢复原Decode分块与merge，主机回归先失败再通过
+
+runtime原先prepare(common,None)同时用于prompt和Decode，遗漏原Decode split-KV/merge。修复仅令Decode按安装版本FlashInfer的PrefillBinarySearchKVChunkSize生成chunk：page_size1、至少128 token、两CTA/SM跨KV heads的预算，按实际Query tile和全部physical行（含原sink补齐行）的KV长度求最小合法chunk。170SM/4KVheads的预算85；B1长度132得到128+4，16个2048长度请求得到410，两个20000长度请求加14个sink行得到572。Prompt保持原direct EXTEND；没有新GPU数学、缓存policy或benchmark设置。原AttentionMerge entry和同一个Step/metadata/scratch已有，无新owner或Image程序。
+
+真实原Image及共同Runtime的跨128回归在旧实现实测失败：decode有982个kernel而原recipe期望998，缺16次merge；修复后同测试15.67s通过，prefill1462仍不变。分块及原tables的5个CPU测试通过，129-token计划确实partition=true、两个partial、kv_tile0/1、merge_indptr[0,2]，不是只测helper返回值。部分batch2/15的共同Runtime测试30.66s通过，实际Decode均1046个kernel；补齐行保持sink与原版本提交契约。裸机kernel/build-std检查3.23s通过。CPU测试的MMU/数据/fence是模拟，尚不证明硬件输出已精确；原失败和修正日志分别保留。
+
+下一次同case125input/128output、位置131/input279比较146项。公共selected build dryrun通过；当前共享carrier已被另一lane选成不含27B的Image集合，所以公共request dryrun如实拒绝，stderr摘录和原空文件保留。已用先前实际27B身份做明确标注的CPU schema fixture，不能把它称新carrier准入；锁内selected27B重建之后另做actualcarrier exactdryrun才boot。原source146项839,776元素保留无需重采。完整输出目前仍旧121/128不同，硬件确认后再更新。

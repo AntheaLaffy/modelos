@@ -35,9 +35,19 @@ impl<'a> Rounds<'a> {
     pub(crate) unsafe fn prepare(&self,work:&[Work],prompt_words:&[u32],assignments:&[KvAssignment<'a>],decode_rows:u32,output:MappedRange<'a>)->Result<Prepared<'a>> {
         let f=self.model.facts();
         let common=Metadata{work,decode_rows,vocabulary:f.vocab,context:f.sequence,kv_slots:self.layout.kv_tokens() as u64+1,prompt_words,prompt_stride:f.sequence,assignments};
-        // Both recipes use the original direct varlen attention plan.
-        // A partitioned prompt plan needs its actual larger scratch first.
-        let prepared=self.metadata.prepare(common,None)?;
+        // Prompt retains the original direct EXTEND recipe. Generated Decode
+        // uses the original graph planner's split-KV and merge, including its
+        // single-chunk case; direct full-context reduction rounds differently.
+        let chunk=if (decode_rows as usize)<work.len(){None}else{
+            let tile=self.model.compiled()?.attention(false)?.1;
+            let rows=workspace::padded_rows(u32::try_from(work.len()).map_err(|_|Error::Bounds)?)?;
+            // Metadata stages the same reserved sink page for each padded
+            // row. Include those one-token requests in the original CTA sum.
+            let lengths=work.iter().map(|w|w.position as u64+w.count as u64)
+                .chain(core::iter::repeat_n(1,rows as usize-work.len()));
+            Some(super::plan::decode_chunk_size(lengths,f.query_heads,f.kv_heads,tile,self.device.compute_units)?)
+        };
+        let prepared=self.metadata.prepare(common,chunk)?;
         let b=prepared.bound;
         let scratch=match b.prompt.as_ref(){
             Some(p)=>Scratch::bind_prompt(self.model,b.physical_rows,p.plan.shape().sequences,p.plan.shape().chunks,self.workspace)?,
