@@ -479,6 +479,31 @@ fn interleaved_bodies_keep_each_connections_original_bytes() {
 }
 
 #[test]
+fn a_keep_alive_socket_reads_its_next_request_after_a_terminal_response() {
+    // The response head says keep-alive, so the client reuses the socket. A
+    // connection left in `Response` is one `read` skips, and the client then
+    // waits out its timeout on bytes nobody reads.
+    let event = Event { handle: Handle { slot: 4, generation: 8 }, request: 9,
+        session: 7, token: 3, sequence: 128, terminal: true, cancelled: false };
+    let mut connections = [Connection::EMPTY];
+    connections[0].used = true;
+    connections[0].served = true;
+    connections[0].phase = Phase::Stream;
+    connections[0].session = 7;
+    connections[0].count = 1;
+    connections[0].live = 1;
+    let mut t = wired(b"");
+    let mut output = [0u8; 1024];
+    drain(&mut t, &mut connections, &[Some(event)], &mut output,
+        |_, _| Some(0), |_, _| Ok(())).unwrap();
+    assert_eq!(connections[0].phase, Phase::Head,
+        "a completed keep-alive response leaves the socket readable");
+    assert_eq!(connections[0].live, 0);
+    assert!(!connections[0].head_sent, "the next request writes its own head");
+    assert!(connections[0].served, "the socket stays served");
+}
+
+#[test]
 fn accept_uses_the_transports_socket_index_and_reuses_a_drained_slot() {
     struct SocketOrder{order:std::collections::VecDeque<u32>}
     impl Transport for SocketOrder {

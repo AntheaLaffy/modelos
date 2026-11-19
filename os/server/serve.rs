@@ -272,9 +272,9 @@ pub fn drain(
         if !connection.used || connection.phase != Phase::Stream {
             continue;
         }
-        if !connection.served {
+        if !connection.head_sent {
             written += t.write(index as u32, http::SSE_HEAD)?;
-            connection.served = true;
+            connection.head_sent = true;
         }
         // The token's text and the whole frame are separate regions of the
         // caller's buffer, so framing never reads what it is writing.
@@ -349,6 +349,21 @@ pub fn drain(
             if connection.live == 0 && connection.text_id != 0 {
                 crate::server::text_binding::drop(connection.text_id);
                 connection.text_id = 0;
+            }
+            // The head said keep-alive and the body is complete (the zero
+            // chunk left with the terminal event), so the socket may carry
+            // another request. The head is not written again: one head, then
+            // a body per request within it, is what the protocol says. Reusing
+            // the socket without re-entering `Head` left a client's next bytes
+            // on a connection `read` never looks at again.
+            if connection.live == 0 && connection.count == connection.ended as u32 {
+                connection.have = 0;
+                connection.body = 0;
+                connection.wire = 0;
+                // The zero chunk ended this response; the next request on
+                // the socket gets its own head.
+                connection.head_sent = false;
+                connection.phase = Phase::Head;
             }
         }
     }

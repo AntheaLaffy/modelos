@@ -82,6 +82,11 @@ pub struct Connection {
     pub deadline: u64,
     /// Instance the route named; 0 is the default Image.
     pub instance: u64,
+    /// The SSE head for THIS request has been written. `served` outlives a
+    /// request (it marks a keep-alive socket), so the head needs its own bit:
+    /// otherwise the second request on a reused connection would stream its
+    /// frames with no response head.
+    pub head_sent: bool,
     /// Bytes of head buffered, and of body.
     pub have: usize,
     pub length: usize,
@@ -131,6 +136,7 @@ impl Connection {
         arrival: 0,
         deadline: 0,
         instance: 0,
+        head_sent: false,
         have: 0,
         length: 0,
         route: Route::Unknown,
