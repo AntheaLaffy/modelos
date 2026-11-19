@@ -40,11 +40,12 @@ class Capture:
                 return
             original_shape, original_stride = list(value.shape), list(value.stride())
             original_address = value.data_ptr()
-            axis = next((i for i,n in enumerate(value.shape[:2]) if n == self.rows), None)
+            observed_rows = self.active['rows']
+            axis = next((i for i,n in enumerate(value.shape[:2]) if n == observed_rows), None)
             start = 0
             if axis is not None:
-                start = max(0, self.rows-self.tail_rows)
-                value = value.narrow(axis, start, self.rows-start)
+                start = max(0, observed_rows-self.tail_rows)
+                value = value.narrow(axis, start, observed_rows-start)
             row = dict(name=name, dtype=str(value.dtype), shape=original_shape, stride=original_stride,
                 address=original_address, saved_address=value.data_ptr(), token_axis=axis,
                 token_start=start, saved_shape=list(value.shape))
@@ -80,13 +81,15 @@ class Capture:
                         return
                     phase = self.phase.read_text().strip()
                     ids = kwargs.get('input_ids', args[0] if args else None)
-                    if phase not in self.phases or not isinstance(ids, torch.Tensor) or ids.numel() != self.rows:
+                    if ids is None:
+                        ids = getattr(kwargs.get('forward_batch'), 'input_ids', None)
+                    if phase not in self.phases or not isinstance(ids, torch.Tensor) or ids.numel() <= 1:
                         return
                     if any(row['phase'] == phase for row in self.report['captures']):
                         return
                     directory = 'capture-%d' % len(self.report['captures'])
                     (self.root/directory).mkdir()
-                    self.active = dict(phase=phase, directory=directory, complete=False, tensors=[],
+                    self.active = dict(phase=phase, directory=directory, complete=False, tensors=[], rows=ids.numel(),
                         input_ids=ids.detach().to(device='cpu').reshape(-1).tolist())
                     self.report['captures'].append(self.active)
                     positions = kwargs.get('positions', args[1] if len(args)>1 else None)
@@ -94,6 +97,7 @@ class Capture:
                         self.active['positions'] = positions.detach().to(device='cpu').tolist()
                     self.save()
                 if self.active is None: return
+                if name == 'model': self.write(name+'.input_embeds', kwargs.get('input_embeds'))
                 self.write(name+'.input', kwargs.get('hidden_states', args[0] if args else None))
             except Exception as error: self.fail(error)
         return observe

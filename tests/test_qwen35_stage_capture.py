@@ -20,8 +20,8 @@ class Stack(torch.nn.Module):
         super().__init__()
         self.embed_tokens = torch.nn.Embedding(8,4)
         self.layers = torch.nn.ModuleList([Layer(),Layer()])
-    def forward(self, input_ids, positions, forward_batch):
-        hidden = self.embed_tokens(input_ids)
+    def forward(self, input_ids, positions, forward_batch, input_embeds=None):
+        hidden = self.embed_tokens(input_ids) if input_embeds is None else input_embeds
         for layer in self.layers: hidden = layer(hidden, forward_batch=forward_batch)
         return hidden
 
@@ -32,6 +32,23 @@ class Model(torch.nn.Module):
 
 
 class OriginalStageCapture(unittest.TestCase):
+    def test_original_multimodal_entry_observes_batch_ids_and_actual_token_rows(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary); (root/'phase').write_text('reference')
+            model=Model(); ids=torch.tensor([0,1,2]); positions=torch.arange(3)
+            embeds=model.model.embed_tokens(ids)
+            expected=model.model(None,positions,SimpleNamespace(),input_embeds=embeds)
+            observer=Capture(model,root/'stages',phases=['reference'],rows=4,tail_rows=2)
+            actual=model.model(input_ids=None,positions=positions,
+                forward_batch=SimpleNamespace(input_ids=ids),input_embeds=embeds)
+            self.assertTrue(torch.equal(actual,expected))
+            self.assertTrue(observer.report['complete'])
+            capture=observer.report['captures'][0]
+            self.assertEqual(capture['input_ids'],[0,1,2]); self.assertEqual(capture['rows'],3)
+            output=next(x for x in capture['tensors'] if x['name']=='model.output')
+            self.assertEqual(output['token_start'],1); self.assertEqual(output['saved_shape'],[2,4])
+            self.assertTrue(any(x['name']=='model.input_embeds' for x in capture['tensors']))
+
     def test_existing_loader_producer_installs_hooks_and_restores_profiler(self):
         import sys
         from kernels.capture.recording.tensors import install
