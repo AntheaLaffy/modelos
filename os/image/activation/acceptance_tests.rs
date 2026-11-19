@@ -12,10 +12,10 @@ use crate::{
 extern crate std;
 use std::{boxed::Box, cell::Cell, vec};
 
-struct Fenced;
+struct Fenced(u64);
 impl ActivationStep for Fenced {
     fn activation_id(&self) -> u64 {
-        1
+        self.0
     }
     fn activation_batch_empty(&self) -> bool {
         true
@@ -24,10 +24,10 @@ impl ActivationStep for Fenced {
         ActivationState::Complete
     }
 }
-struct Port<'a>(&'a Cell<u32>);
+struct Port<'a>(&'a Cell<u32>, u64, Option<crate::Channel<'static>>);
 impl<'a> Runtime<'a> for Port<'_> {
     fn activation_id(&self) -> u64 {
-        1
+        self.1
     }
     fn load(&mut self, _: &Image) -> Result<()> {
         self.0.set(self.0.get() + 1);
@@ -86,7 +86,7 @@ impl<'a> Runtime<'a> for Port<'_> {
         None
     }
     fn detach(&mut self) -> Result<crate::Channel<'a>> {
-        Err(Error::State)
+        self.2.take().ok_or(Error::State)
     }
     fn is_idle(&self) -> bool {
         true
@@ -98,7 +98,15 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     // Acceptance retains its runtime for the boot lifetime. These tiny host
     // fixtures have the same stable lifetime; no device resources are leaked.
     let loads = Box::leak(Box::new(Cell::new(0)));
-    let port = Box::leak(Box::new(Port(loads)));
+    // The inherited idle channel has real ownership, but no device post is
+    // made: all lifecycle activation/unmap fences below are emulated.
+    struct ChannelMemory {fifo:[u64;8],userd:[u32;36],doorbell:[u32;37],pending:[crate::gpu::channel::Pending;7]}
+    let memory=Box::leak(Box::new(ChannelMemory{fifo:[0;8],userd:[0;36],doorbell:[0;37],pending:[crate::gpu::channel::Pending::FREE;7]}));
+    let channel=unsafe{crate::Channel::inherit_fenced(crate::gpu::channel::Aliases{
+        fifo:memory.fifo.as_mut_ptr(),entries:8,userd:memory.userd.as_mut_ptr(),userd_bytes:144,
+        doorbell:memory.doorbell.as_mut_ptr(),doorbell_bytes:148,token:7},
+        crate::resources::table::Table::from_raw_parts(memory.pending.as_mut_ptr(),7)).unwrap()};
+    let port = Box::leak(Box::new(Port(loads,1,Some(channel))));
     let binding = ModelBinding::after_retention(port).unwrap();
     let layout = StagingLayout {
         descriptors: 0,
@@ -175,7 +183,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     };
     let binding = stage.take_binding().unwrap();
     instance
-        .bind_model_activation(binding, &Fenced)
+        .bind_model_activation(binding, &Fenced(1))
         .unwrap_or_else(|_| panic!("binding handoff"));
     assert_eq!(instance.state(), InstanceState::Ready);
     assert_eq!(loads.get(), 1);
@@ -197,6 +205,26 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         !crate::engine::Completed::recycled_acceptance(&stage, &instance.engine),
         "draining alone has not released the Engine's binding"
     );
+    // Buffered growth demand drives the SAME park/reactivate handshake as
+    // Completed::poll. No new Instance or copied Binding is substituted.
+    instance.set_pending_state_tokens(0x8000);
+    assert_eq!(instance.pending_state_tokens(),0x8000);
+    instance.park().unwrap();let ticket=instance.placement_request().unwrap().ticket;
+    let channel=instance.detach_placement_channel(ticket).unwrap();
+    assert!(crate::engine::Completed::recycled_acceptance(&stage,&instance.engine));
+    instance.complete_model_park(ticket,&Fenced(ticket+1)).unwrap();
+    assert_eq!(instance.state(),InstanceState::Retained);
+    instance.activate().unwrap();let ticket=instance.placement_request().unwrap().ticket;
+    assert_eq!(instance.state(),InstanceState::Restoring);
+    let port=Box::leak(Box::new(Port(loads,ticket+1,Some(channel))));
+    stage.binding=Some(ModelBinding::after_retention(port).unwrap());
+    let binding=stage.take_binding().unwrap();
+    instance.bind_model_reactivation(binding,&Fenced(ticket+1),ticket)
+        .unwrap_or_else(|_|panic!("same Instance rebuilt binding"));
+    assert_eq!(instance.state(),InstanceState::Ready);assert_eq!(loads.get(),2);
+    for _ in 0..3{assert!(!crate::engine::Completed::recycled_acceptance(&stage,&instance.engine),
+        "a completed growth reactivation must keep its newly mapped command stages");}
+    instance.quiesce().unwrap();
     instance.retire().unwrap();
     assert_eq!(instance.state(), InstanceState::Retired);
     assert!(instance.engine.native.is_none());

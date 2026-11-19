@@ -100,8 +100,11 @@ impl Completed {
         // Same Image Space, same resource mappings, and the original model
         // Device service one prefix transfer between other owner Steps.
         let maps=match self.resources.as_ref(){Some(r)=>r.mappings().unwrap_or(&[]),None=>&[]};
-        let prefix_progress=instance.engine.service_prefix(space,maps,
-            crate::engine::owner::registry::object(self.instance)?,instance.state()==crate::InstanceState::Retired)?;
+        let prefix_progress=match instance.engine.service_prefix(space,maps,
+            crate::engine::owner::registry::object(self.instance)?,instance.state()==crate::InstanceState::Retired){
+            Ok(progress)=>progress,
+            Err(error)=>{self.log(c"ROLE_IMAGE prefix_service_failed",space);return Err(error)}
+        };
         // Demand is data from retained wires. Reserve the physical budget
         // before stopping admission; accepted Requests continue to drain.
         if !self.growing && self.operation.is_none() && instance.state()==crate::InstanceState::Ready{
@@ -282,19 +285,31 @@ impl Completed {
     /// drops the engine's model and lets `activate` rebuild.
     unsafe fn retire_stages(&mut self, space:&mut crate::gpu::device::space::Space<'_>) -> Result<bool> {
         if let Some(owner)=self.acceptance.as_mut(){
-            if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(false)}
+            match owner.retire(space,&mut self.next,&mut self.last){
+                Ok(false)=>return Ok(false),Ok(true)=>{},
+                Err(error)=>{self.log(c"ROLE_IMAGE retire_commands_failed",space);return Err(error)}
+            }
             self.acceptance=None;
         }
         if let Some(owner)=self.resources.as_mut(){
-            if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(false)}
+            match owner.retire(space,&mut self.next,&mut self.last){
+                Ok(false)=>return Ok(false),Ok(true)=>{},
+                Err(error)=>{self.log(c"ROLE_IMAGE retire_state_failed",space);return Err(error)}
+            }
             self.resources=None;
         }
         if let Some(owner)=self.code.as_mut(){
-            if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(false)}
+            match owner.retire(space,&mut self.next,&mut self.last){
+                Ok(false)=>return Ok(false),Ok(true)=>{},
+                Err(error)=>{self.log(c"ROLE_IMAGE retire_code_failed",space);return Err(error)}
+            }
             self.code=None;
         }
         if let Some(owner)=self.upload.as_mut(){
-            if !owner.retire(space,&mut self.next,&mut self.last)?{return Ok(false)}
+            match owner.retire(space,&mut self.next,&mut self.last){
+                Ok(false)=>return Ok(false),Ok(true)=>{},
+                Err(error)=>{self.log(c"ROLE_IMAGE retire_tensors_failed",space);return Err(error)}
+            }
             self.upload=None;
         }
         Ok(true)

@@ -34,10 +34,14 @@ impl Retirement{
             if let Some(completion)=device.poll()?{step.complete(0,completion)?;}
             if step.status()!=Status::Complete{step.post_ready(&mut[device])?;}
             Ok(())
+        }).map_err(|error|{
+            if let Some(cause)=self.mapping.error(){refusal(c"unmap",cause,None,0);}
+            error
         })?;
         if self.step.status()!=Status::Complete{return Ok(false)}
         if let Some(reservation)=self.reservation.take(){
-            if let Err((_error,reservation))=space.release(reservation){
+            if let Err((error,reservation))=space.release(reservation){
+                refusal(c"release_va",error,None,0);
                 self.reservation=Some(reservation);return Err(Error::Engine);
             }
         }
@@ -74,7 +78,7 @@ impl Allocation{
         }
         if let Some(id)=self.id{
             let object=objects::with_memory(|m|m.get(id)).map_err(|_|crate::Error::Stale)?;
-            if object.location.tier==Tier::Vram{space.free(id).map_err(|_|crate::Error::Engine)?;}
+            if object.location.tier==Tier::Vram{space.free(id).map_err(|error|{refusal(c"free_vram",error,Some(id),object.bytes);crate::Error::Engine})?;}
             // RAM remains owned by its existing RamBuffer, retired by that owner.
             self.id=None;
         }
@@ -113,9 +117,28 @@ pub(super) unsafe fn allocations(
 pub(super) unsafe fn buffer(slot: &mut Option<RamBuffer>) -> Result<()> {
     if let Some(owner) = slot.take() {
         if let Err((_error, owner)) = owner.retire() {
+            refusal(c"retire_ram",_error,Some(owner.object()),owner.physical().bytes);
             *slot = Some(owner);
             return Err(Error::Engine);
         }
     }
     Ok(())
+}
+
+/// Name the original storage refusal before a stage erases its error domain.
+/// Observation only: ownership, retry and quarantine behavior are unchanged.
+pub(crate) fn refusal(stage:&core::ffi::CStr,error:crate::memory::Error,object:Option<ObjectId>,bytes:u64){
+    #[cfg(all(feature="kernel",target_os="none"))]
+    unsafe{
+        use crate::log::{write_str,role_hex};
+        write_str(c"ROLE_STORAGE_REFUSAL stage=".as_ptr().cast());write_str(stage.as_ptr().cast());
+        write_str(c" memory_error=".as_ptr().cast());role_hex(error as u64);
+        if let Some(object)=object{
+            write_str(c" object=".as_ptr().cast());role_hex(u64::from(object.slot));
+            write_str(c" generation=".as_ptr().cast());role_hex(u64::from(object.generation));
+        }
+        write_str(c" bytes=".as_ptr().cast());role_hex(bytes);
+        write_str(c"; original_error_and_owners_retained\n".as_ptr().cast());
+    }
+    #[cfg(not(all(feature="kernel",target_os="none")))]let _=(stage,error,object,bytes);
 }

@@ -2511,3 +2511,12 @@ qwen35-native-stages-r5结束0，原125IDs/128输出全部完成；118/128差异
 在原125-token请求中，r5的QKVZ/BA已与原版逐字节相同，首差在124+1拆分后的GDN output（2212/6144，maxabs0.015625）；完整输出仍118/128不同、首差index7，不能称已修复输出。新增只读模型偏好，经既有NativePort/Gpu Engine传递给动态prefill预算；Qwen3.5从原prefill元数据chunk64选择64+61，其他模型默认保持原行为。已有任意Snapshot的有效性和恢复支持不变，没有改变输入、预算、reference或GPU数学。
 
 主机：核心kernel配置463测试通过0.78s，动态prefix发布子集10项通过，chunk边界1项通过；真实Image/ModelGpu/RuntimeSlot/Memory/Step的旧127+1 checkpoint案例通过15.89s，证明偏好没有收紧旧状态支持（CPU模拟MMU、算术与fence，不是物理恢复证据）。freestanding release检查3.22s通过。最初不带--lib的models广泛编译碰到既有snapshot_disk旧Migration导入及tensor_gemm旧Launch缺barriers字段，原日志保留；改用相关lib与runtime目标后通过。原始日志位于`/workspaces/modelos/jobs/qwen35-chunk-prefix-host-r1`。新64+61边界尚无GPU输出证据。依16:45协调，先处理0.6B扩容→park→reactivate回归，再回27B prompt尾。
+
+
+### 2026-11-19T17:01:18.566125+00:00 — 0.6B 扩容后失败：先保留真实错误域
+
+复核`bench-q1-rates-modelos-1795102788173408379`原日志：32个RAM前缀保存已完成，然后扩容到32768 state tokens，park→activate→约0.21s后Engine4。`phase=commands`只表示Acceptance字段存在；Completed::poll会先服务Snapshot Store，因此它不是Acceptance回收的栈证据。增加前缀服务与各真实stage retire的错误来源标签，以及原map/map-finish/unmap/VA释放/RAM/VRAM释放的Memory错误码，保持原能力、错误返回及隔离规则。尚未定位是哪一变更造成，不能称已修好。
+
+原重传`bytes=0x48530800`是1,213,401,088B，`elapsed_ns=0x18fe112`是26.206482ms，不是198秒。activate_begin至activated为637.297901ms；前缀保存、整个激活与DMA各自边界不得混同。原始失败与所有数据保留。
+
+扩展同一个真实Binding/Instance生命周期单测：Ready持有移交的Binding，缓冲增长需求32768，经真实park/detach/activate/bind_model_reactivation后重新Ready，连续owner判据仍不回收新stage，随后unload才可回收。继承Channel所有权真实；无物理state扩容、MMU或GPU，完成fence是模拟，不能当硬件回归已过。核心kernel463项0.77s与freestanding3.25s通过。接下来一次原0.6B功能复现保留原32个128/128输入、128并发的扩容压力，再显式park/wake；只定位失败、完成数与数值差异，不测吞吐场景。

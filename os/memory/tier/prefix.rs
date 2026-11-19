@@ -51,14 +51,14 @@ impl Frame{
             if self.mapping.reservation.is_none(){self.mapping.reservation=Some(space.reserve(self.frame.bytes,4096).map_err(|_|Error::Capacity)?);}
             let r=self.mapping.reservation.take().unwrap();
             match space.map(self.buffer.as_ref().unwrap().object(),r){
-                Ok(p)=>self.mapping.pending=Some(p),Err((_,r))=>{self.mapping.reservation=Some(r);return Err(Error::Engine)}
+                Ok(p)=>self.mapping.pending=Some(p),Err((error,r))=>{crate::image::activation::retirement::refusal(c"prefix_map",error,Some(self.buffer.as_ref().unwrap().object()),self.frame.bytes);self.mapping.reservation=Some(r);return Err(Error::Engine)}
             }
         }
         let p=self.mapping.pending.take().unwrap();
         match p.finish(space){
             Ok(m)=>{self.mapping.mapped=Some(m);Ok(true)},
             Err((memory::Error::Busy,p))=>{self.mapping.pending=Some(p);Ok(false)},
-            Err((_,p))=>{self.mapping.pending=Some(p);Err(Error::Engine)}
+            Err((error,p))=>{crate::image::activation::retirement::refusal(c"prefix_map_finish",error,Some(self.buffer.as_ref().unwrap().object()),self.frame.bytes);self.mapping.pending=Some(p);Err(Error::Engine)}
         }
     }
 }
