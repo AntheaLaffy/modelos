@@ -9,7 +9,9 @@ cfg=json.load(open(sys.argv[1]))['perf']['timeline_capture']
 print(cfg['library'])
 print(cfg['baseline_script'])
 print(cfg.get('cache_collector',''))
-print(str(__import__('pathlib').Path(cfg['baseline_script']).resolve().parents[2] / 'kernels/capture/recording') if cfg.get('python_hooks') else '')
+from pathlib import Path
+print(str(next(parent/'kernels/capture/recording' for parent in Path(cfg['baseline_script']).resolve().parents
+               if (parent/'kernels/capture/recording/sitecustomize.py').is_file())) if cfg.get('python_hooks') else '')
 print('1' if cfg.get('coherent_share') else '0')
 print(json.dumps(cfg.get('tensors')) if cfg.get('tensors') else '')
 CONFIG

@@ -19,8 +19,11 @@ class KernelCapture(unittest.TestCase):
     def test_wrapper_keeps_stock_command_and_selects_observers(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            scripts = root / 'repo/bench/scripts'
+            scripts = root / 'repo/eval/bench/scripts'
             scripts.mkdir(parents=True)
+            hooks = root / 'repo/kernels/capture/recording'
+            hooks.mkdir(parents=True)
+            (hooks/'sitecustomize.py').write_text('')
             baseline = scripts / 'stock.sh'
             baseline.write_text('env > "$CAPTURE_TEST_ENV"\n')
             job = root / 'job'
