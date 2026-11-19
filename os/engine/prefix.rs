@@ -116,12 +116,12 @@ impl Store{
     }
     /// Retain a producing Work and choose a model-proved prefix within budget.
     pub fn start_save(&mut self,native:&Native<'_>,work:Work,scope:u64,ticket:u64)->Result<PrefixPublish>{
-        if !self.enabled||scope==0||self.pending.is_some()||self.disk_busy(){return Ok(PrefixPublish::Skipped)}
-        let Some(full)=native.checkpoint_layout(work,StateCopy::Save)?else{return Ok(PrefixPublish::Skipped)};
+        if !self.enabled||scope==0||self.pending.is_some()||self.disk_busy(){self.decision(b"busy_or_disabled",work,0,0);return Ok(PrefixPublish::Skipped)}
+        let Some(full)=native.checkpoint_layout(work,StateCopy::Save)?else{self.decision(b"no_layout",work,0,0);return Ok(PrefixPublish::Skipped)};
         let prompt=native.prompt(work)?;
         let mut n=u32::try_from(full.version.position).map_err(|_|Error::Capacity)?.min(prompt.len().saturating_sub(1)as u32);
         while n!=0{
-            let Some(layout)=native.checkpoint_layout(work,StateCopy::SavePrefix(n))?else{return Ok(PrefixPublish::Skipped)};
+            let Some(layout)=native.checkpoint_layout(work,StateCopy::SavePrefix(n))?else{self.decision(b"no_prefix_layout",work,full.version.position,u64::from(n));return Ok(PrefixPublish::Skipped)};
             let frame=crate::gpu::frame_layout(layout.space).map_err(|_|Error::Invalid)?;
             let estimate=frame.bytes+size_of::<Frame>()as u64+size_of::<index::Cache>()as u64+u64::from(n)*4
                 +u64::from(layout.space.region_capacity)*size_of::<crate::memory::Region>()as u64
@@ -145,6 +145,7 @@ impl Store{
                     source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
                 return Ok(PrefixPublish::Pending(ticket));
             }
+            self.decision(b"host_budget",work,full.version.position,estimate);
             n/=2; // Capacity selection, independent of model outputs or timing.
         }
         Ok(PrefixPublish::Skipped)
@@ -325,6 +326,23 @@ impl Store{
             }
         }
         op.done=true;Ok(true)
+    }
+    // This describes an existing skipped decision, never a completed transfer.
+    fn decision(&self,reason:&[u8],work:Work,position:u64,needed:u64) {
+        #[cfg(all(feature="kernel",target_os="none"))]
+        unsafe {
+            use crate::log::{put,put_hex};
+            let mut line=[0u8;256];let mut at=put(&mut line,0,b"ROLE_PREFIX_PLAN skipped reason=");
+            at=put(&mut line,at,reason);
+            for(label,value)in[(b" request=" as &[u8],u64::from(work.request)),(b" position=",position),
+                (b" needed=",needed),(b" limit=",self.limit),(b" charged=",self.bytes())]{
+                at=put(&mut line,at,label);at=put_hex(&mut line,at,value);
+            }
+            at=put(&mut line,at,b"; decision_only\n");
+            line[at.min(line.len()-1)]=0;
+            crate::platform::envelope::write_str(line.as_ptr());
+        }
+        #[cfg(not(all(feature="kernel",target_os="none")))]let _=(reason,work,position,needed);
     }
     fn record(what:&[u8],work:Work,tokens:u64,bytes:u64){
         #[cfg(all(feature="kernel",target_os="none"))]{

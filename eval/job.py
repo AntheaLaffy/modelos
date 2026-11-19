@@ -555,7 +555,8 @@ def _run(job):
                 with launch([], root, profile=inputs.get("profile") or ("small" if inputs["gpu"] else "cpu-only"),
                             timing_disk=build["disk"], firmware_disk=build["disk"], nvme=True,
                             gpu=inputs["gpu"], role_memory_mib=inputs["role_memory_mib"],
-                            data_disks=disks) as vm:
+                            data_disks=disks,
+                            writable_disks=[row["path"] for row in inputs.get("writable_disks",[])]) as vm:
                     try:
                         boot_run(job, inputs, r, vm)
                     except Exception as error:
