@@ -9,6 +9,7 @@ use crate::{Error,Result,Work,Identity,model::{CheckpointLayout,StateCopy,runtim
     gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy,execution::{Key,Submission},page_tables::Mapping},
     platform::objects::{self,RamBuffer},
     resources::{Completion,Device,Op,Status,Ticket},step::{Node,Step}};
+mod movement;
 
 #[cfg(feature="kernel")]
 use crate::{gpu::device::space::Space,image::activation::retirement::{Allocation,Retirement}};
@@ -34,7 +35,13 @@ impl Frame{
     #[cfg(feature="kernel")]
     unsafe fn mapped(&mut self,space:&mut Space<'_>)->Result<bool>{
         if self.buffer.is_none(){
-            let b=RamBuffer::allocate(4,self.frame.bytes,4096).map_err(|e|match e{crate::resources::Error::Capacity|crate::resources::Error::NoSpace=>Error::Capacity,_=>Error::Engine})?;
+            let bytes=self.frame.bytes;
+            // Readback relocates the same Snapshot Object. A fresh allocation
+            // would not contain the bytes the disk actually restored.
+            let b=match self.snapshot.as_ref(){
+                Some(snapshot)=>RamBuffer::from_object(snapshot.object(),bytes),
+                None=>RamBuffer::allocate(4,bytes,4096),
+            }.map_err(|e|match e{crate::resources::Error::Capacity|crate::resources::Error::NoSpace=>Error::Capacity,_=>Error::Engine})?;
             self.mapping.id=Some(b.object());self.buffer=Some(b);
         }
         if self.mapping.mapped.is_some(){return Ok(true)}
@@ -57,19 +64,21 @@ enum Transfer{Save(Save),Restore(Restore)}
 #[derive(Clone,Copy,PartialEq,Eq)]enum Kind{Save,Restore}
 struct Pending{
     kind:Kind,slot:usize,work:Work,ticket:u64,cancelled:bool,done:bool,published:bool,
+    source:Tier,
     lease:index::Lease,transfer:Option<Transfer>,step:Option<Step<'static,1>>,
     completion:Option<Completion>,
 }
 /// This handle moves; its live radix headers and Entry/node/key storage never
 /// do. Image lends its original Space and mappings once per owner pass.
 pub(crate) struct Store{
-    owner:ObjectId,image:u64,identity:Option<Identity>,enabled:bool,limit:u64,
+    owner:ObjectId,image:u64,identity:Option<Identity>,enabled:bool,limit:u64,disk_limit:u64,
     scopes:Vec<Scope>,frames:Vec<Box<Frame>>,pending:Option<Pending>,
+    moving:Option<movement::Moving>,
 }
 impl Store{
     /// Construct metadata only; Image enables it after the real binding.
     pub const fn new()->Self{Self{owner:ObjectId{namespace:0,slot:0,generation:0},image:0,identity:None,
-        enabled:false,limit:0,scopes:Vec::new(),frames:Vec::new(),pending:None}}
+        enabled:false,limit:0,disk_limit:0,scopes:Vec::new(),frames:Vec::new(),pending:None,moving:None}}
     /// Whether Image installed this logical Instance owner.
     pub fn enabled(&self)->bool{self.enabled}
     /// Bind the original logical owner, retained across physical reactivation.
@@ -89,14 +98,14 @@ impl Store{
             storage_owner:u64::from(self.owner.slot)+1,storage_generation:u64::from(self.owner.generation),
             layout:id.layout,tokenizer:self.image,adapter:id.adapter,scope};
         let mut cache:Box<index::Cache>=Box::new(unsafe{core::mem::zeroed()});
-        let mut capacity=[0;crate::memory::TIERS];capacity[Tier::Ram as usize]=self.limit;
+        let mut capacity=[0;crate::memory::TIERS];capacity[Tier::Ram as usize]=self.limit;capacity[Tier::Disk as usize]=self.disk_limit;
         let rc=unsafe{index::mos_prefix_cache_init(&mut*cache,ptr::null_mut(),0,&identity,capacity.as_ptr())};
         if rc!=0{return Err(Error::Capacity)}
         self.scopes.push(Scope{cache});Ok(self.scopes.len()-1)
     }
     /// Retain a producing Work and choose a model-proved prefix within budget.
     pub fn start_save(&mut self,native:&Native<'_>,work:Work,scope:u64,ticket:u64)->Result<PrefixPublish>{
-        if !self.enabled||scope==0||self.pending.is_some(){return Ok(PrefixPublish::Skipped)}
+        if !self.enabled||scope==0||self.pending.is_some()||self.moving.is_some(){return Ok(PrefixPublish::Skipped)}
         let Some(full)=native.checkpoint_layout(work,StateCopy::Save)?else{return Ok(PrefixPublish::Skipped)};
         let prompt=native.prompt(work)?;
         let mut n=u32::try_from(full.version.position).map_err(|_|Error::Capacity)?.min(prompt.len().saturating_sub(1)as u32);
@@ -122,7 +131,7 @@ impl Store{
                     layout,frame,buffer:None,#[cfg(feature="kernel")]mapping:Allocation::new(),#[cfg(feature="kernel")]last:None,regions,schema,refs:Vec::new(),snapshot:None,valid:false,planned:true});
                 let slot=self.frames.len();self.frames.push(f);
                 self.pending=Some(Pending{kind:Kind::Save,slot,work,ticket,cancelled:false,done:false,published:false,
-                    lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
+                    source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
                 return Ok(PrefixPublish::Pending(ticket));
             }
             n/=2; // Capacity selection, independent of model outputs or timing.
@@ -131,7 +140,7 @@ impl Store{
     }
     /// Acquire one literal scoped radix lease; copying is serviced by Image.
     pub fn start_restore(&mut self,work:Work,prompt:&[u32],scope:u64,ticket:u64)->Result<PrefixRestore>{
-        if !self.enabled||scope==0||self.pending.is_some(){return Ok(PrefixRestore::Miss)}
+        if !self.enabled||scope==0||self.pending.is_some()||self.moving.is_some(){return Ok(PrefixRestore::Miss)}
         let Some(scope)=self.scopes.iter().position(|s|s.cache.identity.scope==scope)else{return Ok(PrefixRestore::Miss)};
         let c=&mut*self.scopes[scope].cache;let mut lease=index::Lease{entry:ptr::null_mut(),epoch:0};
         let rc=unsafe{index::mos_prefix_acquire(c,&c.identity,prompt.as_ptr(),prompt.len()as u64,&mut lease)};
@@ -139,7 +148,8 @@ impl Store{
         let Some(slot)=self.frames.iter_mut().position(|f|f.entry()==lease.entry&&f.valid&&f.snapshot.is_some())else{
             unsafe{index::mos_prefix_release(&mut lease)};return Ok(PrefixRestore::Miss)
         };
-        self.pending=Some(Pending{kind:Kind::Restore,slot,work,ticket,cancelled:false,done:false,published:false,
+        let source=if self.frames[slot].entry.backing.tier==Tier::Disk as u32{Tier::Disk}else{Tier::Ram};
+        self.pending=Some(Pending{kind:Kind::Restore,slot,work,ticket,cancelled:false,done:false,published:false,source,
             lease,transfer:None,step:None,completion:None});Ok(PrefixRestore::Pending(ticket))
     }
     /// Request cancellation without retiring accepted copy/mapping readers.
@@ -162,11 +172,12 @@ impl Store{
         let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Restore).ok_or(Error::Stale)?;
         if !op.done{return Ok(PrefixRestore::Pending(ticket))}
         let result=if op.cancelled{PrefixRestore::Miss}else{
-            PrefixRestore::Restored(PrefixReceipt{consumed:self.frames[op.slot].snapshot.as_ref().ok_or(Error::State)?.version().position as u32,source:Tier::Ram})
+            PrefixRestore::Restored(PrefixReceipt{consumed:self.frames[op.slot].snapshot.as_ref().ok_or(Error::State)?.version().position as u32,source:op.source})
         };self.pending=None;Ok(result)
     }
     /// Hide future lookup; existing immutable readers keep their leases.
     pub fn invalidate(&mut self)->Result<()>{
+        if self.moving.is_some(){return Err(Error::State)}
         let pending=self.pending.as_mut().filter(|p|!p.done).map(|p|{
             if p.kind==Kind::Save{p.cancelled=true;if let Some(s)=p.step.as_mut(){s.cancel();}}p.slot
         });
@@ -186,6 +197,9 @@ impl Store{
     /// drain; old compiler mappings cannot retire while a transfer is pending.
     #[cfg(feature="kernel")]
     pub unsafe fn poll<'a>(&mut self,space:&mut Space<'_>,native:Option<&mut Native<'a>>,live:&'static[&'static Mapping],serial:&mut u64,retired:bool)->Result<bool>{
+        // The caller's original disk Step must drain before either the CPU
+        // frame alias or retired radix entries can be touched here.
+        if self.moving.is_some(){return Ok(false)}
         if retired{self.invalidate()?;}
         if let Some(mut op)=self.pending.take(){
             let result=if op.done{Ok(false)}else if let Some(native)=native{self.advance(&mut op,space,native,live)}else{Ok(false)};
@@ -199,6 +213,11 @@ impl Store{
                 if !f.mapping.retire(space,serial,&mut f.last)?{return Ok(false)}
             }
             if let Some(buffer)=f.buffer.take(){if let Err((e,b))=buffer.retire(){f.buffer=Some(b);let _=e;return Err(Error::Engine)}}
+            else if let Some(snapshot)=f.snapshot.as_ref(){
+                // A disk frame has no RamBuffer. Retire its same Object after
+                // the original radix/mapping/reader owners have all drained.
+                objects::with_memory(|m|m.free(snapshot.object())).map_err(|_|Error::Engine)?;
+            }
             f.planned=false;f.snapshot=None;
         }
         if retired{self.scopes.clear();self.frames.clear();self.enabled=false;}
@@ -239,7 +258,7 @@ impl Store{
             if op.kind==Kind::Save{
                 let c=&mut*self.scopes[f.scope].cache;
                 if !f.registered{index::extend_nodes(c,f.nodes.as_mut_ptr(),2).map_err(|_|Error::Capacity)?;f.registered=true;}
-                let backing=index::Backing{handle:u64::from(object.slot)+1,bytes:f.frame.bytes,tier:Tier::Ram as u32};
+                let backing=index::Backing{handle:movement::backing(object,Tier::Ram),bytes:f.buffer.as_ref().unwrap().physical().bytes,tier:Tier::Ram as u32};
                 let rc=index::mos_prefix_save_begin(c,f.entry(),&c.identity,f.key.as_ptr(),f.key.len()as u64,f.key.len()as u64*4,f.layout.version.position,f.frame.space.payload_bytes,backing);
                 if rc!=0{return Err(Error::Capacity)}
                 let save=objects::with_memory(|m|Snapshot::prepare_save_selected(m,object,self.owner,f.layout.version,f.layout.frozen,&f.schema,f.frame,prefix,ticket)).map_err(|_|Error::Engine)?;
@@ -308,19 +327,20 @@ impl Store{
 mod tests{
     use super::*;
     use crate::memory::{ObjectMemory,Kind as MemoryKind,Range,state::{Version,SchemaWorkspace}};
-    fn saved()->(Store,ObjectMemory<16,32>,usize){unsafe{
+    pub(super) fn saved()->(Store,ObjectMemory<16,32>,usize){unsafe{
         let mut memory=ObjectMemory::new(37);memory.add_range(Tier::Ram,Range{address:0x100000,bytes:1<<20}).unwrap();
         let owner=memory.allocate(MemoryKind::Program,Tier::Ram,4096,4096).unwrap();
         let mut store=Store::new();store.enable(owner,9,Identity{weights:[1;32],code:[2;32],layout:9,platform:1,adapter:3}).unwrap();store.budget(1<<20);
         let scope=store.scope(7).unwrap();let version=Version{epoch:2,position:2,history:[9,10],valid:1,reserved:0};
         let space=SchemaWorkspace{records:32,regions:32,bytes:32+size_of::<memory::Region>()as u64*2,region_capacity:2,map_capacity:0,map_bytes:0,payload_bytes:16};
         let frame=crate::gpu::frame_layout(space).unwrap();let layout=CheckpointLayout{version,frozen:version,schema_bytes:32,space};
-        let object=memory.allocate(MemoryKind::Program,Tier::Ram,frame.bytes,4096).unwrap();let schema=alloc::vec![5;32];let mut prefix=[0;32];let ticket=Ticket{step:9,op:0};
+        let bytes=frame.bytes;
+        let object=memory.allocate(MemoryKind::Program,Tier::Ram,bytes,4096).unwrap();let schema=alloc::vec![5;32];let mut prefix=[0;32];let ticket=Ticket{step:9,op:0};
         let save=Snapshot::prepare_save(&mut memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();
         let snapshot=save.finish(&mut memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
         let mut f=Box::new(Frame{scope,key:alloc::vec![9,10],entry:core::mem::zeroed(),nodes:core::mem::zeroed(),registered:false,layout,frame,buffer:None,#[cfg(feature="kernel")]mapping:Allocation::new(),#[cfg(feature="kernel")]last:None,regions:Vec::new(),schema,refs:Vec::new(),snapshot:Some(snapshot),valid:true,planned:false});
         let c=&mut*store.scopes[scope].cache;index::extend_nodes(c,f.nodes.as_mut_ptr(),2).unwrap();f.registered=true;
-        let identity=c.identity;let rc=index::mos_prefix_save_begin(c,f.entry(),&identity,f.key.as_ptr(),2,8,2,16,index::Backing{handle:u64::from(object.slot)+1,bytes:frame.bytes,tier:Tier::Ram as u32});assert_eq!(rc,0);assert_eq!(index::mos_prefix_save_finish(f.entry(),0),0);
+        let identity=c.identity;let rc=index::mos_prefix_save_begin(c,f.entry(),&identity,f.key.as_ptr(),2,8,2,16,index::Backing{handle:movement::backing(object,Tier::Ram),bytes,tier:Tier::Ram as u32});assert_eq!(rc,0);assert_eq!(index::mos_prefix_save_finish(f.entry(),0),0);
         store.frames.push(f);(store,memory,0)
     }}
     fn work()->Work{Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0}}

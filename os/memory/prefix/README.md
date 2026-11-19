@@ -41,3 +41,12 @@ blocks new readers and charges both backings. A real completed data/flush fence
 commits destination accounting; fenced rollback restores the source. Unknown
 physical ownership never calls finish. The Engine's migration leaf joins this
 metadata to the original Disk ObjectMove without a second index or byte copy.
+
+The Engine Store now retains the exact lookup reader across that disk Step,
+blocks frame access while migration owns it, and reports a restored disk
+source even after its frame is physically back in RAM. Its original mapping
+retirement and RamBuffer pin handoff precede a spill. Readback remaps the same
+Snapshot Object; it must not allocate a replacement with unrelated bytes.
+Known admission refusal returns the original reader, while uncertain I/O
+retains both owners. These Store paths have host queue/flush tests; binding
+the physical cache medium into the serving owner's tick remains unfinished.
