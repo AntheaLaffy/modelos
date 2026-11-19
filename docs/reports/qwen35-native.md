@@ -2697,3 +2697,12 @@ runtime原先prepare(common,None)同时用于prompt和Decode，遗漏原Decode s
 真实原Image及共同Runtime的跨128回归在旧实现实测失败：decode有982个kernel而原recipe期望998，缺16次merge；修复后同测试15.67s通过，prefill1462仍不变。分块及原tables的5个CPU测试通过，129-token计划确实partition=true、两个partial、kv_tile0/1、merge_indptr[0,2]，不是只测helper返回值。部分batch2/15的共同Runtime测试30.66s通过，实际Decode均1046个kernel；补齐行保持sink与原版本提交契约。裸机kernel/build-std检查3.23s通过。CPU测试的MMU/数据/fence是模拟，尚不证明硬件输出已精确；原失败和修正日志分别保留。
 
 下一次同case125input/128output、位置131/input279比较146项。公共selected build dryrun通过；当前共享carrier已被另一lane选成不含27B的Image集合，所以公共request dryrun如实拒绝，stderr摘录和原空文件保留。已用先前实际27B身份做明确标注的CPU schema fixture，不能把它称新carrier准入；锁内selected27B重建之后另做actualcarrier exactdryrun才boot。原source146项839,776元素保留无需重采。完整输出目前仍旧121/128不同，硬件确认后再更新。
+
+
+### 2026-11-19T20:56:29.556641+00:00 — 原Decode split/merge硬件闭环，完整128输出相差0
+
+`qwen35-native-stages-r10`实际8c45a9c6，marker0、build/同ELF两个观察marker与DWARF/actualcarrier dryrun/boot均0；原125input IDs与128output预算不变。实际step7 Work131/count1/input279，全部146项839,776个BF16元素逐字节和逐元素相差0、无缺源；旧首差attention输出1,557/6,144现为0/6,144，后续投影、MLP与64层输出/residual也都精确。selector恢复。
+
+原完整128输出ID及text均相同，token差异0/128，shared128；此前同case121/128不同、first7的原数据保持。该步原生argmax恢复1865，logits1865=11.0625、830=10.75、gap0.3125、无NaN，没有改argmax/参考/输入/预算。实际命令16次partition1 attention、grid[2,1,4]/blocks2，以及16次原merge grid[170,1,1]；与旧强制direct/no-merge的首差相互印证。此case的输出错误由遗漏原Decode分块/merge闭环确认，不推论其他形状或全部11,520 IDs已精确。
+
+树RSS峰34,593,435,648B/watch36,507,222,016B，cgroup busy无硬聚合限额；原日志/source/reference/model盘保留，无手动停进程或性能资格。下一步一次B16及长prompt函数覆盖，再回完整agent/copies/load及activation分段观察。
