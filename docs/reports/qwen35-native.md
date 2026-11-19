@@ -1748,3 +1748,10 @@ its own VM and guest serial log do not exist yet. The dispatcher’s 15-minute
 marker therefore describes queue delay, not a guest or GPU deadline failure.
 No duplicate job or device reset is submitted. The same queued request will
 supply the per-kernel observation when it acquires the original lease.
+
+
+## 2026-11-19T05:41:57.117465+00:00 — composition routing regression
+
+Read coordinator fix b28c4620: absent `modelos.qwen3_5` is a lookup error, and the optional architecture probe must let the ordinary Qwen3 validator run. Added a host regression beside the hybrid factory test, reading only the existing 0.6B Image directory, proving the missing tensor lookup, public `Models::native_layout`, public binding and key/1024-hidden/28-layer facts. Its real ObjectMemory/MMU fixture emulates mapping completion; no tensor payload or GPU arithmetic is read. One case passes in 0.02 s (compile 4.75 s); the existing actual27B factory case also passes in 1.50 s, context1272B/align8/64layers/key4. Logs: `/workspaces/modelos/jobs/qwen35-routing-regression-r1/{qwen3,hybrid}.log`. Neither the protected root nor the coordinator fix was changed.
+
+The prior traced first27Brequest ended with HTTP200 and zero SSE by600s. Actual per-kernel progress21 and primary release776 place the first missing completion at original NVFP4 GEMM ordinal22, not before Program submission. It does not establish whether that kernel started or explain the missing release. No token, numerical comparison or timing result is claimed. Peak process-tree RSS34545995776B under36507222016B RSSwatch; no hard cgroup. Full raw retained in `qwen35-native-progress-r1`. Continuing source Params/launch analysis before another boot.
