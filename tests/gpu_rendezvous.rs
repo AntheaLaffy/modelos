@@ -32,6 +32,7 @@ fn entry() -> Prepared {
         constant0_bytes: 0x388,
         code_bytes: 8192,
         registers: 32,
+        barriers: 1,
         shared_section_bytes: 16384,
         local_bytes: 0,
         parameter_base: 0x380,
@@ -406,4 +407,32 @@ fn a_refused_timestamp_range_cannot_leave_an_untimed_recording() {
     assert_eq!(seq.time_interval(0),Err(Error::Invalid));
     assert_eq!(seq.kernel(&e,&[0;0x388],&[0;8],[1,1,1],[256,1,1],0),Err(Error::Invalid));
     assert!(seq.finish().is_err());
+}
+
+#[test]
+#[ignore = "retained original CUTLASS CUBIN; host descriptor construction only"]
+fn original_cutlass_entry_keeps_all_eight_named_barriers_in_the_sequence() {
+    use modelos_core::gpu::{entry, Cubin};
+    let (path, name) = include_str!("fixtures/qwen35-fp4-module.txt").trim().split_once('\t').unwrap();
+    let raw = std::fs::read(path).unwrap();
+    let module = Cubin::parse(&raw).unwrap();
+    let requirements = entry::requirements(module, name).unwrap();
+    assert_eq!(requirements.barriers, 8);
+    let mut bank = vec![0; requirements.constant0_bytes];
+    let windows = windows();
+    let prototype = entry::template(module, name, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
+    let mut stage = Stage([0; 8192]);
+    let mut push = [0; 64];
+    let local = local();
+    let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
+        &windows, &local, 0x60000a000, 91, true).unwrap();
+    // The original entry's production geometry; zero argument bytes are only
+    // unpublished host input here. No device launch or numerical claim.
+    sequence.kernel(&prototype, &bank, &[0; 2304], [170, 1, 1], [384, 1, 1], 83968).unwrap();
+    let encoded = sequence.finish().unwrap();
+    assert_eq!(encoded.kernels, 1);
+    let root = (encoded.first_root - 0x500000000) as usize;
+    let qmd = qmd(&stage, root);
+    // Original EIATTR_NUM_BARRIERS is 8; SASS uses named BAR.SYNC ids 0,1,7.
+    assert_eq!((qmd[35] >> 17) & 31, 8);
 }

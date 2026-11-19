@@ -12,6 +12,8 @@ pub struct Launch {
     pub program: u64,
     pub code_bytes: u32,
     pub registers: u32,
+    /// Original entry's named CTA barrier allocation (EIATTR_NUM_BARRIERS).
+    pub barriers: u32,
     /// Includes the SM120 reserved prefix and caller-selected dynamic shared.
     pub shared_bytes: u32,
     pub local_bytes: u32,
@@ -108,7 +110,7 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
         (471, 468, 5),
         (477, 472, 63),
         (625, 624, 1),
-        (1141, 1137, 1),
+        (1141, 1137, l.barriers as u64),
         (1162, 1152, (shared >> 7) as u64),
         (1168, 1163, config as u64),
         (1174, 1169, 26),
@@ -500,12 +502,13 @@ mod template_tests {
     use super::*;
     #[test]
     fn reused_descriptor_matches_fresh_addresses_geometry_and_releases() {
-        let mut l=Launch {program:0x12345678000, code_bytes:640,registers:24,
+        let mut l=Launch {program:0x12345678000, code_bytes:640,registers:24,barriers:8,
             shared_bytes:21504,local_bytes:0,grid:[37,3,2],block:[64,2,1],
             constants:[ConstantBank::default();8],release_address:0x1abcde000,release_value:73};
         l.constants[0]=ConstantBank{address:0x543210000,bytes:916};
         l.constants[3]=ConstantBank{address:0x643210000,bytes:128};
         let template=qmd(&l).unwrap();
+        assert_eq!((template[35] >> 17) & 31, 8);
         for address in [0x543211000,0x1abcde001000, (1u64<<57)-4096] {
             for release in [1,73,u32::MAX] {
                 l.constants[0].address=address;l.release_value=release;

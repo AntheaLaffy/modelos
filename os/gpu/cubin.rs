@@ -108,6 +108,7 @@ pub struct Kernel<'a> {
     pub text: Section<'a>,
     pub entry_offset: usize,
     pub registers: u32,
+    pub barriers: u32,
     pub static_shared: usize,
     pub shared_section_bytes: usize,
     pub local_bytes: u32,
@@ -350,6 +351,9 @@ impl<'a> Cubin<'a> {
             text,
             entry_offset: value as usize,
             registers: 0,
+            // Older entries without EIATTR_NUM_BARRIERS keep the existing
+            // single-barrier launch default. An explicit zero stays zero.
+            barriers: 1,
             static_shared: shared.saturating_sub(1024),
             shared_section_bytes: shared,
             local_bytes: 0,
@@ -361,6 +365,13 @@ impl<'a> Cubin<'a> {
         for a in (Attributes { rest: info }) {
             let (kind, v, d) = a?;
             match kind {
+                // CUDA 13 EIATTR_NUM_BARRIERS is an immediate BVAL. Named
+                // BAR.SYNC ids (CUTLASS uses 7) require this full allocation,
+                // independent of the number of shared-memory mbarriers.
+                0x4c => {
+                    if !d.is_empty() { return Err(Error::Invalid); }
+                    k.barriers = v as u32;
+                }
                 0x0a => {
                     if d.len() != 8 {
                         return Err(Error::Invalid);

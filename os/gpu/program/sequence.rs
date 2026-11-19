@@ -94,7 +94,7 @@ fn encode_kernel(list: &mut Run, stage: &mut [u8], device_va: u64,
     let entry=entry::rebind(prototype,bank_va,&mut stage[bank..qmd],
         &parameters[..prototype.parameter_bytes as usize],&op.windows)?;
     let config=launch::Launch {
-        program:entry.program,code_bytes:entry.code_bytes,registers:entry.registers,
+        program:entry.program,code_bytes:entry.code_bytes,registers:entry.registers,barriers:entry.barriers,
         shared_bytes:entry.shared_section_bytes.checked_add(op.dynamic_shared).ok_or(Error::Bounds)?,
         local_bytes:entry.local_bytes,grid:op.grid,block:op.block,constants:entry.constants,
         release_address:op.release_address,release_value:op.release_value,
@@ -644,7 +644,7 @@ mod encoding_tests {
         let mut constants=[ConstantBank::default();8];
         constants[0]=ConstantBank {address:64,bytes:0x380+1144};
         Prepared {program:0x400008000,image_bytes:8192,constant0_bytes:0x380+1144,
-            code_bytes:8192,registers:32,shared_section_bytes:16384,local_bytes:0,
+            code_bytes:8192,registers:32,barriers:1,shared_section_bytes:16384,local_bytes:0,
             parameter_base:0x380,parameter_bytes:1144,constants}
     }
     fn op() -> Invocation {
@@ -713,7 +713,7 @@ mod encoding_tests {
         // A captured QMD: an OS-encoded one with a foreign release and a
         // dependent pointer, as a capture leaves them.
         let p=prototype();let op=op();let mut cfg=[0u32;96];
-        let config=launch::Launch{program:p.program,code_bytes:p.code_bytes,registers:p.registers,
+        let config=launch::Launch{program:p.program,code_bytes:p.code_bytes,registers:p.registers,barriers:p.barriers,
             shared_bytes:p.shared_section_bytes,local_bytes:0,grid:op.grid,block:op.block,constants:p.constants,
             release_address:0x206a3eedc,release_value:6};
         cfg.copy_from_slice(&launch::qmd_with_local(&config,&op.local).unwrap());

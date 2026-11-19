@@ -132,7 +132,7 @@ def observe(directory):
                     name = kernel['_name']
                     result['entries'].append(dict(name=read(int(name['data_ptr']),int(name['length'])).decode(),
                         resources={field:int(kernel['resources'][field]) for field in
-                            ('program','code_bytes','registers','shared_section_bytes','local_bytes','parameter_base','parameter_bytes')}))
+                            ('program','code_bytes','registers','barriers','shared_section_bytes','local_bytes','parameter_base','parameter_bytes')}))
                 return result
             entry = current['next']
         raise ValueError('Requested Image has no original ready registry entry')

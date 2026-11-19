@@ -335,7 +335,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                 let windows=entry::DriverWindows {local:0x4000000000,shared:0x4100000000};
                 let prototype=entry::template(elf,name,0x4300000000,0x4400000000,&mut bank,&windows).unwrap();
                 let p=entry::rebind(&prototype,0x4400000000,&mut bank,&k.parameters,&windows).unwrap();
-                let config=launch::Launch {program:p.program,code_bytes:p.code_bytes,registers:p.registers,
+                let config=launch::Launch {program:p.program,code_bytes:p.code_bytes,registers:p.registers,barriers:p.barriers,
                     shared_bytes:p.shared_section_bytes.max(1024)+k.shared,local_bytes:p.local_bytes,
                     grid:k.grid,block:k.block,constants:p.constants,release_address:0x4500000000,release_value:73};
                 let per_thread=(p.local_bytes.max(16)+15)&!15;
