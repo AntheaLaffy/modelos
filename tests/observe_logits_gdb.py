@@ -11,7 +11,7 @@ import traceback
 import gdb
 
 
-def locate(native,read):
+def locate(native,read,root):
     """Read fields through this artifact's DWARF, without executing a method."""
     compiler=native['compiler']
     try:
@@ -19,17 +19,20 @@ def locate(native,read):
     except (KeyError,gdb.error):
         hybrid=None
     if hybrid is not None:
-        from tests.support.gpu_observation import kernel_parameters
+        from tests.support.gpu_observation import kernel_parameters,hybrid_operand_views
         current=native['current']['Some']['__0']
         storage,encoding=current['storage'],current['encoding']
         entries=compiler['registry']['entries']
-        matches=[]
+        matches=[];registry=[]
         for i in range(int(entries['length'])):
             entry=entries['data_ptr'][i]['kernel']
             name=entry['_name']
             name=read(int(name['data_ptr']),int(name['length']))
+            resources={key:int(entry['resources'][key]) for key in
+                ('program','code_bytes','registers','barriers','shared_section_bytes','local_bytes','parameter_base','parameter_bytes')}
+            registry.append(dict(name=name.decode(),resources=resources))
             if name==b'softcap_inplace_logits_kernel':
-                matches.append(entry['resources'])
+                matches.append(resources)
         if len(matches)!=1:
             raise ValueError('Hybrid logits observation needs its sole original cast entry')
         entry=matches[0]
@@ -43,9 +46,44 @@ def locate(native,read):
             raise ValueError('Hybrid sampled Program needs one original 48-byte logit cast')
         bank=banks[0]
         head,count,stride,logits=struct.unpack_from('<QIIQ',bank['parameters'])
+        (root/'descriptors.bin').write_bytes(descriptors)
+        (root/'push.bin').write_bytes(push)
+        (root/'registry.json').write_text(json.dumps(dict(descriptor_va=base,entries=registry),indent=2)+'\n')
+        extra={}
+        try:
+            embedding=next(e['resources'] for e in registry if 'indexSelectSmallIndex' in e['name'])
+            quant=next(e['resources'] for e in registry if 'quantize_with_block_size' in e['name'] and e['resources']['parameter_bytes']==52)
+            def parameters(resource):
+                return kernel_parameters(push,descriptors,base,resource['program'],
+                    resource['parameter_base'],resource['parameter_bytes'])
+            inputs=parameters(embedding)
+            quants=parameters(quant)
+            if len(inputs)!=1 or not quants:
+                raise ValueError('Original sampled Program lacks embedding or head quantization')
+            extra=hybrid_operand_views(inputs[0]['parameters'],quants[-1]['parameters'])
+            (root/'embedding-parameters.bin').write_bytes(inputs[0]['parameters'])
+            (root/'head-quantization-parameters.bin').write_bytes(quants[-1]['parameters'])
+            maps=encoding['operands']
+            extra['mappings']=[]
+            for i in range(int(maps['length'])):
+                held=maps['data_ptr'][i].dereference()
+                extra['mappings'].append(dict(va=int(held['va']),bytes=int(held['bytes']),
+                    granule=int(held['granule']),root_tier=int(held['root']['tier']),root_address=int(held['root']['address'])))
+            port=hybrid['metadata'].dereference()
+            destination=port['destination']
+            destination_va=int(destination['mapping'].dereference()['va'])+int(destination['offset'])
+            ids=extra['views'][0]
+            offset=ids['address']-destination_va
+            if offset<0 or ids['bytes']>int(port['cpu']['length'])-offset:
+                raise ValueError('Original input IDs do not fit the coherent metadata source')
+            cpu=read(int(port['cpu']['data_ptr'])+offset,ids['bytes'])
+            (root/'input-ids.cpu.i64').write_bytes(cpu)
+            extra['cpu_input_ids']=list(struct.unpack('<%dQ'%(len(cpu)//8),cpu))
+        except Exception as error:
+            extra['error']=repr(error)
         mapping=hybrid['workspace']['mapping'].dereference()
         identity=mapping['id']
-        return dict(architecture='qwen3_5',mapping=dict(va=int(mapping['va']),bytes=int(mapping['bytes']),
+        return dict(architecture='qwen3_5',operand_inputs=extra,mapping=dict(va=int(mapping['va']),bytes=int(mapping['bytes']),
             granule=int(mapping['granule']),root_tier=int(mapping['root']['tier']),
             root_address=int(mapping['root']['address'])),
             object={k:int(identity[k]) for k in ('namespace','slot','generation')},
@@ -114,7 +152,7 @@ def observe(directory):
                     work={name:int(work[name]) for name in ('request','position','count','token')})
                 captured.update(program_values(current,read))
                 try:
-                    captured['located']=locate(value(native),read)
+                    captured['located']=locate(value(native),read,root)
                 except Exception as error:
                     captured['locate_error']=repr(error)
                 Finished(gdb.newest_frame(),native)
@@ -165,14 +203,37 @@ def observe(directory):
                 page_cache[key]=struct.unpack('<Q',physical(tier,at,8))[0]
             return page_cache[key]
 
-        def operand(at,n):
+        def operand(at,n,mapping=None):
+            mapping=held if mapping is None else mapping
+            if at<mapping['va'] or n>mapping['bytes']-(at-mapping['va']):
+                raise ValueError('Original operand exceeds its retained Mapping')
             out=bytearray()
             while len(out)<n:
-                va=at+len(out); tier,pa,leaf=translate(va,held,word)
+                va=at+len(out); tier,pa,leaf=translate(va,mapping,word)
                 count=min(n-len(out),4096,leaf-(va&(leaf-1)))
                 out.extend(physical(tier,pa,count))
             return bytes(out)
 
+        extra=located.get('operand_inputs',{})
+        observations=[]
+        receipt['operand_observations']=observations
+        views=list(extra.get('views',[]))
+        ids=extra.get('cpu_input_ids',[])
+        if len(ids)==1 and ids[0]<extra.get('vocabulary',0):
+            views.append(dict(name='embedding-row.bf16',address=extra['embedding_weight']+ids[0]*extra['hidden']*2,bytes=extra['hidden']*2))
+        for view in views:
+            item=dict(view)
+            observations.append(item)
+            try:
+                mapping=next(m for m in extra['mappings'] if view['address']>=m['va'] and view['bytes']<=m['bytes']-(view['address']-m['va']))
+                raw=operand(view['address'],view['bytes'],mapping)
+                (root/view['name']).write_bytes(raw)
+                item.update(observed=True,mapping=mapping)
+                if view['name']=='input-ids.i64':
+                    item['values']=list(struct.unpack('<%dQ'%(len(raw)//8),raw))
+                    item['cpu_differences']=sum(a!=b for a,b in zip(item['values'],ids))
+            except Exception as error:
+                item.update(observed=False,error=repr(error))
         sampled=struct.unpack('<q',read(located['readback_cpu'],8))[0]
         cast=operand(f32,count*4);head=operand(bf16,count*2)
         (root/'logits.f32').write_bytes(cast)

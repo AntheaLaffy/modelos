@@ -6,10 +6,33 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock
 from eval.observe_logits import gpu_bar0,Observation as GuestObservation
-from tests.support.gpu_observation import top_values,translate,program_values,fault_values,kernel_parameters,sampled_product
+from tests.support.gpu_observation import top_values,translate,program_values,fault_values,kernel_parameters,sampled_product,hybrid_operand_views
 
 
 class Observation(unittest.TestCase):
+    def test_original_embedding_and_head_quantizer_views_keep_relocated_addresses(self):
+        embedding=bytearray(672)
+        struct.pack_into('<Q',embedding,216,0x80000000)
+        struct.pack_into('<QI',embedding,432,0x90000000,1)
+        struct.pack_into('<I',embedding,656,5120)
+        struct.pack_into('<Q',embedding,664,248320)
+        for layout,sf_bytes in ((0,40960),(1,2560),(2,320)):
+            quant=struct.pack('<4I4QI',1,1,5120,5120,
+                0xa0000000,0xb0000000,0xc0000000,0xd0000000,layout)
+            views=hybrid_operand_views(embedding,quant)
+            self.assertEqual((views['rows'],views['hidden'],views['vocabulary']),(1,5120,248320))
+            self.assertEqual(views['embedding_weight'],0x80000000)
+            self.assertEqual([(v['address'],v['bytes']) for v in views['views']],
+                [(0x90000000,8),(0xa0000000,10240),(0xc0000000,2560),
+                 (0xd0000000,sf_bytes),(0xb0000000,4)])
+        # An original null global scale means one; no nonexistent pointer is read.
+        quant=struct.pack('<4I4QI',1,16,17408,17408,1,0,2,3,0)
+        views=hybrid_operand_views(embedding,quant)
+        self.assertEqual(len(views['views']),4)
+        self.assertEqual(views['views'][3]['bytes'],128*1088)
+        with self.assertRaises(ValueError):hybrid_operand_views(embedding[:-1],quant)
+        with self.assertRaises(ValueError):hybrid_operand_views(embedding,quant[:-1])
+
     def test_sampled_product_skips_hidden_prompt_retirements(self):
         hidden=dict(encoding=dict(product=dict(Hidden={'__0':0x1000})))
         sampled=dict(encoding=dict(product=dict(Tokens={'__0':0x2000})))

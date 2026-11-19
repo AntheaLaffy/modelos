@@ -110,6 +110,39 @@ def kernel_parameters(push, descriptors, base, program, parameter_base, paramete
     return result
 
 
+def hybrid_operand_views(embedding, quantization):
+    """Read original indexSelect and FP4-quantizer ABI fields, not model layouts."""
+    if len(embedding)!=672 or len(quantization)!=52:
+        raise ValueError('Original embedding/quantizer parameter extent differs')
+    wide=lambda p,at:struct.unpack_from('<Q',p,at)[0]
+    word=lambda p,at:struct.unpack_from('<I',p,at)[0]
+    rows=word(embedding,440)
+    hidden=word(embedding,656)
+    vocab=wide(embedding,664)
+    b,m,k,pk=struct.unpack_from('<4I',quantization)
+    layout=word(quantization,48)
+    if not all((rows,hidden,vocab,b,m,k,pk)) or pk<k or pk%16:
+        raise ValueError('Original observed operand shape is incomplete')
+    if layout==0:
+        sf_rows=(m+127)//128*128
+    elif layout==1:
+        sf_rows=(m+7)//8*8
+    elif layout==2:
+        sf_rows=m
+    else:
+        raise ValueError('Unknown original scale layout')
+    sf_columns=((pk+63)//64*64 if layout!=2 else pk)//16
+    views=[dict(name='input-ids.i64',address=wide(embedding,432),bytes=rows*8),
+        dict(name='head-input.bf16',address=wide(quantization,16),bytes=b*m*k*2),
+        dict(name='head-packed.u8',address=wide(quantization,32),bytes=b*m*pk//2),
+        dict(name='head-scales.e4m3',address=wide(quantization,40),bytes=b*sf_rows*sf_columns)]
+    scale=wide(quantization,24)
+    if scale:
+        views.append(dict(name='head-input-scale.f32',address=scale,bytes=4))
+    return dict(rows=rows,hidden=hidden,vocabulary=vocab,embedding_weight=wide(embedding,216),
+        quantization=dict(batches=b,rows=m,columns=k,padded_columns=pk,layout=layout),views=views)
+
+
 def program_values(current, read):
     """Inspect this artifact's typed current Program and its original CE slot.
 
