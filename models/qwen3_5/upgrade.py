@@ -133,7 +133,15 @@ def prepare(directory,gdn_inventory,prompt_inventory,banks):
             if not any(t['address']==weight and t['name'].endswith('.linear_attn.in_proj_ba.weight') for t in tensors['tensors']):continue
             key=(graph['pid'],node['function'],name);launch=launches[key]
             ensure(launch['module_paths'][0],name,node,logical.get(key))
-    gdn=json.loads(Path(gdn_inventory).read_text());_,prefill_report=prefill.decode(gdn_inventory)
+    gdn=json.loads(Path(gdn_inventory).read_text())
+    # A multi-query prompt must use the original MaskMode1/tile64 Program.
+    # The previous decode MaskMode0/tile16 Program remains the decode factory.
+    for node in gdn['launches']:
+        name=node.get('name','')
+        if 'BatchPrefillWithPagedKVCacheKernel' in name and 'MaskModeE1' in name:
+            ensure(node['module_paths'][0],name,node,None);break
+    else:raise ValueError('Missing original causal prefill attention entry')
+    _,prefill_report=prefill.decode(gdn_inventory)
     for c in prefill_report['cases']:
         n=next(n for n in gdn['launches'] if n['name']==c['name'] and n['phase']==c['phase'] and c['module'] in n['module_paths'])
         t=next(t for t in gdn['triton'] if (t['pid'],t['function'],t['name'],t['phase'])==(n['pid'],n['function'],n['name'],c['phase']))

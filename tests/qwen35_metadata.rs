@@ -106,7 +106,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         let common=|work|Metadata{work,decode_rows:leading as u32,vocabulary:schema.facts().vocab,context:schema.facts().sequence,kv_slots:4097,prompt_words:&prompts,prompt_stride:schema.facts().sequence,assignments:&assignments};
         let written=Round{common:common(&work),pool:&map,chunk:None}.write(&layout,&mut out).unwrap();let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();let prompt=bound.prompt.as_ref().unwrap();
         let tokens=work.iter().map(|w|w.count).sum::<u32>();assert_eq!(written.physical_rows,2048);assert_eq!((written.summary.rows,prompt.plan.shape().tokens,prompt.plan.shape().sequences),(tokens,tokens,work.len() as u32));
-        assert_eq!(written.summary.blocks,if full{768}else{74});assert!(!written.summary.partition);assert_eq!(prompt.plan.shape().chunks,if full{32}else{5});
+        assert_eq!(written.summary.blocks,if full{192}else{20});assert!(!written.summary.partition);assert_eq!(prompt.plan.shape().chunks,if full{32}else{5});
         assert_eq!(bound.initial_slots,work.iter().filter(|w|w.position==0).map(|w|w.handle.slot).collect::<Vec<_>>());
         let wide=|r:MappedRange<'_>,i:usize|{let at=(r.address()-dest.address()) as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
         let word=|r:MappedRange<'_>,i:usize|{let at=(r.address()-dest.address()) as usize+i*4;u32::from_le_bytes(out[at..at+4].try_into().unwrap())};

@@ -13,16 +13,17 @@ const FIELDS:usize=Field::ChunkOffsets as usize+1;
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 struct Span {offset:u64,bytes:u64}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct Layout {bytes:u64,base:u64,spans:[Span;FIELDS],rows:u32,prompt_rows:u32,gdn_chunk:u32,state_slots:u32,tokens:u32,context:u32,vocab:u32,heads:u32,kv_heads:u32,splits:u32,state_bytes:u64}
+pub struct Layout {bytes:u64,base:u64,spans:[Span;FIELDS],rows:u32,prompt_rows:u32,gdn_chunk:u32,state_slots:u32,tokens:u32,context:u32,vocab:u32,heads:u32,kv_heads:u32,splits:u32,state_bytes:u64,attention_tiles:[u32;2]}
 impl Layout {
     pub fn for_model(schema:&Schema<'_>,tokens:u32)->Result<Self> {
         let f=schema.facts();let state=state::Layout::for_tokens(schema,tokens)?;let prefill=schema.compiled()?.prefill(schema)?.1;
+        let attention_tiles=[schema.compiled()?.attention(false)?.1,schema.compiled()?.attention(true)?.1];
         if f.batch==0 || f.batch>16 || f.query_heads==0 || f.kv_heads==0 || f.query_heads%f.kv_heads!=0 || f.attention_maximum==0 {return Err(Error::Unsupported);}
-        let decode_blocks=(f.batch as u64).checked_mul(f.attention_maximum as u64).and_then(|n|n.checked_mul((f.query_heads/f.kv_heads).div_ceil(16) as u64)).ok_or(Error::Bounds)?;
-        let prompt_blocks=(f.rows as u64).checked_mul((f.query_heads/f.kv_heads) as u64).ok_or(Error::Bounds)?.div_ceil(16).checked_add(f.batch as u64-1).ok_or(Error::Bounds)?;
+        let decode_blocks=(f.batch as u64).checked_mul(f.attention_maximum as u64).and_then(|n|n.checked_mul((f.query_heads/f.kv_heads).div_ceil(attention_tiles[0]) as u64)).ok_or(Error::Bounds)?;
+        let prompt_blocks=(f.rows as u64).checked_mul((f.query_heads/f.kv_heads) as u64).ok_or(Error::Bounds)?.div_ceil(u64::from(attention_tiles[1])).checked_add(f.batch as u64-1).ok_or(Error::Bounds)?;
         let blocks=decode_blocks.max(prompt_blocks);let chunks=f.rows.div_ceil(prefill.chunk).checked_add(f.batch-1).ok_or(Error::Bounds)?;
         if ![128,2048].contains(&f.rows)||tokens>=i32::MAX as u32 || blocks>i32::MAX as u64 {return Err(Error::Bounds);}
-        let mut result=Self{bytes:0,base:0,spans:[Span::default();FIELDS],rows:f.batch,prompt_rows:f.rows,gdn_chunk:prefill.chunk,state_slots:prefill.state_slots,tokens,context:f.sequence,vocab:f.vocab,heads:f.query_heads,kv_heads:f.kv_heads,splits:f.attention_maximum,state_bytes:state.bytes()};
+        let mut result=Self{bytes:0,base:0,spans:[Span::default();FIELDS],rows:f.batch,prompt_rows:f.rows,gdn_chunk:prefill.chunk,state_slots:prefill.state_slots,tokens,context:f.sequence,vocab:f.vocab,heads:f.query_heads,kv_heads:f.kv_heads,splits:f.attention_maximum,state_bytes:state.bytes(),attention_tiles};
         for (field,count,width) in [
             (Field::Ids,f.rows as u64,8),(Field::Store,f.rows as u64,8),
             (Field::Positions,f.rows as u64*3,8),(Field::Gdn,f.batch as u64,4),(Field::Initial,f.batch as u64,4),(Field::Expert,1,4),
@@ -84,7 +85,7 @@ impl Round<'_> {
         let sink_page=[0u32];
         for seq in seqs.iter_mut().take(sequences).skip(live) {seq.write(plan::Sequence{queries:1,pages:&sink_page,last_page:1});}
         let gdn=if parallel{Some(prompt_tables::Plan::new(&requests[..live],l.gdn_chunk,l.state_slots,l.prompt_rows)?)}else{None};
-        let configuration=plan::Configuration{query_heads:l.heads,kv_heads:l.kv_heads,query_tile:16,page_size:1,cache_pages:l.tokens+1,kv_chunk:self.chunk};
+        let configuration=plan::Configuration{query_heads:l.heads,kv_heads:l.kv_heads,query_tile:l.attention_tiles[usize::from(parallel)],page_size:1,cache_pages:l.tokens+1,kv_chunk:self.chunk};
         let sequences=unsafe{slice::from_raw_parts(seqs.as_ptr().cast::<plan::Sequence<'_>>(),sequences)};
         let required=configuration.requirements(sequences)?;
         let span=|f:Field|l.spans[f as usize];

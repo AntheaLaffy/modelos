@@ -25,7 +25,7 @@ OPS=('Convolution','Recurrence','GatedNorm','Fp8Quant','Fp8Gemv','Fp4Gemm','Fp4Q
      'PagedAttention','AttentionMerge','Fp8Gemm','KvStore','GateVector','GateMatrix','GateReduction',
      'QkRopeGate','SigmoidGate','RmsNorm','ResidualNorm','KvDivide','KvFloat8','LogitsFloat32','SiluMul',
      'Embedding','ArgMax','ReferenceCacheTrack','PrefillConvolution','PrefillGating','PrefillL2','PrefillCumsum',
-     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet','Fp4QuantTma','GateTensor')
+     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet','Fp4QuantTma','GateTensor','PrefillAttention')
 def bits(value):return struct.unpack('<I',struct.pack('<f',value))[0]
 def u32(p,at):return struct.unpack_from('<I',p,at)[0]
 
@@ -53,7 +53,13 @@ def facts(node,logical,tensors):
     if 'cvt_fp16_to_fp4_expert' in name:return 'Fp4SiluQuant',[p[48],u32(p,52)]
     if 'BatchPrefillWithPagedKVCacheKernel' in name:
         fields=arguments(signature(name),'flashinfer::KernelTraits');dims=[int(fields[i].removesuffix('u'))*16 for i in (4,5)]
-        return 'PagedAttention',dims+list(struct.unpack_from('<6I',p,232))+[u32(p,300)]
+        mask=int(fields[0].rsplit(')',1)[-1]);tile=int(fields[1].removesuffix('u'))
+        # Each Op is the original typed factory: the decode16 noncausal entry
+        # and the prefill64 causal entry must never share an identity.
+        if (mask,tile)==(0,16):op='PagedAttention'
+        elif (mask,tile)==(1,64):op='PrefillAttention'
+        else:raise ValueError('Unsupported original attention mask/tile factory')
+        return op,dims+list(struct.unpack_from('<6I',p,232))+[u32(p,300)]
     if 'PersistentVariableLengthMergeStatesKernel' in name:
         t=arguments(signature(name),'flashinfer::PersistentVariableLengthMergeStatesKernel');n=lambda i:int(t[i].removesuffix('u'))
         return 'AttentionMerge',[n(0),n(1),n(2),n(3)]

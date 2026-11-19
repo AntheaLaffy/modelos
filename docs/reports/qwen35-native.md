@@ -2461,3 +2461,12 @@ qwen35-native-stages-r3 全阶段0：原盘就地发布51programs、inode4884232
 修复效果有内部硬件证明：Hidden Work0,count124尾position123的137项均读回并比较、selector恢复；embedding、首norm、QKVZ、BA gate、GDN输出、层0MLP以及层0/1/2的output与residual全部逐字节一致。BA由27/96降到0，首个差异从层0推到层3fullattention：layer3output4986/5120不同/max0.00457763671875。首sampled124仍是单行decode与原125prefill的分割差异，QKVZ3/gate20不同；不将隐藏prefill的修复等同整条输出一致。
 
 继续核对原始cupti actual125 reference阶段：原版fullattention使用FlashInfer KernelTraits MaskMode1/querytile64，block[32,4,1]/shared98304，grid[12,1,4]；当前Image唯一PagedAttention来自decode，MaskMode0/querytile16、block[32,1,4]/shared66048。forward和metadata将这份非因果decode程序用于多行prefill。这是第二个具体错选，不是浮点舍入解释。接下来将原版因果prefill entry加入同一Image，并让prefill计划的querytile与该原程序一致；decode不改，GPU数学不写。现尚未修改/发布此attention修复。
+
+
+## 2026-11-19T16:20:06.999965+00:00 — 接入原版因果 prefill attention 与同一 tiling 计划
+
+现为原版MaskMode1/querytile64设独立PrefillAttention类型；原PagedAttention继续是decode MaskMode0/tile16。原Image producer登记已存在原CUBIN里的这一entry，原始PagedParams的384字节ABI不变；forward按实际prompt/decode布局选程序，原spec给metadata布局和stage提供相同tile尺寸，不再把decode的tile16计划交给prefill。没有自行实现mask/softmax/GPU代码、没有新owner或第二runtime。声明类型来自实际原版KernelTraits，保留原double scalars/window与launch资源。
+
+HOST预览52programs、50compiled records，比51/49增加1entry；新增module0/bytes0、tail_shift0，仍未改原Image盘。原模块已在原盘，只有登记缺失。真实Table的两类原entry名字/mask/tile/block/shared校验与删除causal类型不得退回decode的负例通过（2项0.37s，最后负例补充重跑通过）；3个真实Memory/metadata案例0.41s通过，其中2048-token causal计划192blocks，ragged65/1/127计划20blocks，保留相同真实KV reservations和Request身份；原whole-prompt recipe1.58s通过，检查每次fullattention都选MaskMode1/tile64/原block与98304shared。24项Python0.007s与freestanding release1.32s通过。CPU的data/MMU/arithmetic/fences均模拟，尚无causal修复后的GPU输出。
+
+下一次功能检查沿用原125IDs/128输出reference，只观察原137 hidden/sample tails；就地发布后由共同Compiled/Submission/Step再检原entry，才构建唯一carrier并提交。重点首个不同层是否从3往后推进、完整128输出firstdiff/mismatch；旧118/128与9098/11520原记录不改写。没有性能campaign，后续copies/2b/磁盘顺序不变。

@@ -4,6 +4,16 @@ import unittest
 from models.qwen3_5.specializations import facts,pack_record,RECORD,OPS
 
 class Specializations(unittest.TestCase):
+    def test_causal_prefill_is_a_different_typed_factory_from_decode(self):
+        from unittest.mock import patch
+        for mask,tile,expected in [(0,16,'PagedAttention'),(1,64,'PrefillAttention')]:
+            name='flashinfer::KernelTraits<(flashinfer::MaskMode)%d, %du, 1u, 4u, 16u, 16u>'%(mask,tile)
+            raw=bytes(384);node=dict(name='BatchPrefillWithPagedKVCacheKernel',parameters=[dict(offset=0,size=384,hex=raw.hex())])
+            with patch('models.qwen3_5.specializations.signature',return_value=name):
+                op,constants=facts(node,None,[])
+            self.assertEqual(op,expected);self.assertEqual(constants[:2],[256,256])
+        self.assertEqual(OPS.index('PrefillAttention'),39)
+
     def test_gate_entry_shape_and_factory_are_retained_not_decode_constants(self):
         entries=[('cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8',16,16,0,'GateMatrix'),
                  ('cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8',128,8,1,'GateMatrix'),

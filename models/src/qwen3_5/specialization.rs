@@ -46,6 +46,12 @@ impl<'a> Table<'a> {
         }}result.ok_or(Error::Unsupported)
     }
     pub fn unique(&self,op:Op)->Result<Spec> {self.select(op,|_|true)}
+    /// Query tiles belong to the selected original typed kernel factory.
+    /// Decode16 has no causal mask; prefill64 carries MaskMode1 in its CUBIN.
+    pub fn attention(&self,prefill:bool)->Result<(Spec,u32)> {
+        let (op,tile)=if prefill{(Op::PrefillAttention,64)}else{(Op::PagedAttention,16)};
+        Ok((self.unique(op)?,tile))
+    }
     /// Gate programs retain their witnessed row shape and factory. A decode
     /// WMMA entry is not a prefill substitute: its BF16 split partials differ.
     pub fn gate_matrix(&self,rows:u32,columns:u32,inner:u32)->Result<Spec> {

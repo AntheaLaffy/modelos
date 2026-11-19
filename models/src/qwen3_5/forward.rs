@@ -50,15 +50,16 @@ impl Wave<'_,'_> {
         emit(store.program,&kv_store::Store{key_bytes:c[0],value_bytes:c[1],threads:c[2],block_warps:block[1],index:kv_store::Index::I64}.build(rows,self.state_layout.kv_tokens() as u64+1,0,
             kv_store::Strides{key:k as u64,value:k as u64,key_cache:k as u64,value_cache:k as u64,indices:1},
             kv_store::Buffers{key:s.get(B::KeyFp8)?,value:s.get(B::ValueFp8)?,key_cache,value_cache,indices:self.inputs.store_indices})?,sink)?;
-        let spec=table.unique(Op::PagedAttention)?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
+        let (spec,_)=table.attention(s.layout().is_prompt())?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
         let partial=if summary.partition {B::AttentionPartial}else {B::Attention};
         let a=attention::Attention{rows,requests,heads:f.query_heads,query_strides:[q,h],query_dim:c[0],output_dim:c[1],same_kv_strides:true,
             cache:attention::CacheShape{pages:self.state_layout.kv_tokens()+1,page_size:1,heads:f.kv_heads,indices:summary.indices,key_strides:[k,k,h],value_strides:[k,k,h]},
             plan:attention::PlanShape{blocks:summary.blocks,partial_rows:summary.partial_rows,partition:summary.partition},
             launch:attention::Launch{grid:[summary.blocks,1,f.kv_heads],block,shared},sm_scale:double(&c[2..4]),rope_rcp_scale:double(&c[4..6]),rope_rcp_theta:double(&c[6..8]),window_left:c[8] as i32};
-        emit(spec.program,&a.build(attention::Buffers{query:s.get(B::Query)?,cache:attention::CacheBuffers{key:key_cache,value:value_cache,indices:t.indices,indptr:t.kv_indptr,last_page:t.last_page,rope_offsets:None},
+        let mut call=a.build(attention::Buffers{query:s.get(B::Query)?,cache:attention::CacheBuffers{key:key_cache,value:value_cache,indices:t.indices,indptr:t.kv_indptr,last_page:t.last_page,rope_offsets:None},
             query_indptr:t.query_indptr,output:s.get(partial)?,lse:if summary.partition {Some(s.get(B::AttentionLse)?)}else {None},
-            plan:attention::PlanBuffers{requests:t.requests,query_tiles:t.query_tiles,kv_tiles:t.kv_tiles,merge_indptr:t.merge_indptr,output_indptr:t.output_indptr,valid_mask:Some(t.valid),chunk_size:t.chunk_size,total_rows:Some(t.total_rows)}})?,sink)?;
+            plan:attention::PlanBuffers{requests:t.requests,query_tiles:t.query_tiles,kv_tiles:t.kv_tiles,merge_indptr:t.merge_indptr,output_indptr:t.output_indptr,valid_mask:Some(t.valid),chunk_size:t.chunk_size,total_rows:Some(t.total_rows)}})?;
+        call.op=spec.op;emit(spec.program,&call,sink)?;
         if summary.partition {
             let spec=table.unique(Op::AttentionMerge)?;let (_,block,shared)=spec.launch_witness();
             emit(spec.program,&attention::Merge{rows,partial_rows:summary.partial_rows,heads:f.query_heads,head_dim:h,launch:attention::Launch{grid:[self.device.compute_units,1,1],block,shared}}.build(

@@ -12,6 +12,12 @@ fn input()->(Vec<u8>,Vec<u8>,Vec<u8>,Vec<u8>) {
 fn original_program_facts_construct_the_existing_leaf_specializations() {
     let (p,d,s,b)=input();let bytes=u64::from_le_bytes(p[16..24].try_into().unwrap());let h=NativeHeader::parse(&p,bytes).unwrap();
     let directory=h.bind(&d).unwrap();let schema=Schema::parse(&s,directory).unwrap();let t=Table::parse(&b,directory).unwrap();assert_eq!(t.count() as usize,directory.programs().filter(|p|!p.as_ref().unwrap().function_only).count());assert!(t.count()>=32);
+    for (prompt,mask,tile,block,shared) in [(false,"MaskModeE0ELj16",16,[32,1,4],66048),(true,"MaskModeE1ELj64",64,[32,4,1],98304)]{
+        let (spec,query_tile)=t.attention(prompt).unwrap();
+        let entry=std::str::from_utf8(directory.program(spec.program).unwrap().entry).unwrap();
+        assert!(entry.contains(mask));assert_eq!(query_tile,tile);
+        assert_eq!((spec.launch_witness().1,spec.launch_witness().2),(block,shared));
+    }
     for (rows,op,splits,factory) in [(16,Op::GateMatrix,16,0),(128,Op::GateMatrix,8,1),(2048,Op::GateTensor,5,0)] {
         let gate=t.gate_matrix(rows,96,5120).unwrap();let c=gate.constants();
         assert_eq!((gate.op,c[2],c[5]),(op,splits,factory));
@@ -44,5 +50,11 @@ fn original_bank_rejects_duplicate_callable_unknown_and_truncated_records() {
     let mut bad=b.clone();let first=bad[20..24].to_vec();bad[92..96].copy_from_slice(&first);assert!(Table::parse(&bad,directory).is_err());
     let mut bad=b.clone();bad[20..24].copy_from_slice(&32u32.to_le_bytes());assert!(Table::parse(&bad,directory).is_err());
     let mut bad=b.clone();bad[16..20].copy_from_slice(&u32::MAX.to_le_bytes());assert!(Table::parse(&bad,directory).is_err());
+    // Losing the causal factory cannot silently select the decode Program.
+    let table=Table::parse(&b,directory).unwrap();
+    let i=(0..table.count()).find(|&i|table.get(i).unwrap().op==Op::PrefillAttention).unwrap();
+    let mut bad=b.clone();bad[16+i as usize*72..20+i as usize*72].copy_from_slice(&(Op::PagedAttention as u32).to_le_bytes());
+    let misdeclared=Table::parse(&bad,directory).unwrap();
+    assert!(misdeclared.attention(true).is_err());assert!(misdeclared.attention(false).is_err());
     assert!(Table::parse(&b[..b.len()-1],directory).is_err());
 }
