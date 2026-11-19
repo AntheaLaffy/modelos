@@ -65,6 +65,10 @@ name = "flash_validate"
 path = "../tests/flash_validate.rs"
 
 [[test]]
+name = "flash_mmq"
+path = "../tests/flash_mmq.rs"
+
+[[test]]
 name = "flash_linear"
 path = "../tests/flash_linear.rs"
 

@@ -2,7 +2,10 @@
 //! Original Flash invocations -> same retained device Program and Engine Op.
 //! Architecture stages share this recorder; full forward composition remains
 //! unfinished. No owner loop, allocator, transport, GPU arithmetic or Commit.
-use super::{Model, Prompt};
+use super::{
+    decision::{self, ChoiceInput, ChoiceOp, RowsInput},
+    Model, Prompt,
+};
 use modelos_core::{engine::{Node, Op, Step},gpu::{
         self,
         checkpoint::MappedRange,
@@ -303,6 +306,111 @@ impl<'image> Model<'image> {
         }
         Err(gpu::Error::Invalid)
     }
+    /// Complete original device choice (when enabled), then stable Rows/order,
+    /// guarded placement and bounds, in ONE GPU Program with ONE tail release.
+    /// Policy values remain owner-written input data; this compiler chooses none.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_route<'a>(
+        &'a self,
+        input: &ChoiceInput,
+        rows: &RowsInput,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Route<'a, 'image>> {
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        let capacity = self
+            .prompt()
+            .chunk()
+            .checked_mul(g.top_k)
+            .ok_or(gpu::Error::Bounds)?;
+        let (roles, place) = self.prompt().routing_roles().map_err(|_| gpu::Error::Invalid)?;
+        if input.roles != roles
+            || rows.place_role != place
+            || input.cpu_patches > g.experts
+            || input.gpu_patches > g.experts
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        if input.experts != g.experts
+            || rows.top_k != g.top_k
+            || rows.rows == 0
+            || rows.rows > self.prompt().chunk()
+            || input.entries > capacity
+            || batch.is_empty()
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        if self.validate_work(batch)? != rows.rows {
+            return Err(gpu::Error::Invalid);
+        }
+        let layout =
+            decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
+        let choice = decision::choice_layout(input.experts, input.entries)
+            .map_err(|_| gpu::Error::Invalid)?;
+        let entries = u64::from(rows.rows)
+            .checked_mul(u64::from(rows.top_k))
+            .ok_or(gpu::Error::Bounds)?;
+        let ranges = [
+            locate(operands, input.host, layout.host_bytes)?,
+            locate(operands, input.device, layout.device_bytes)?,
+            locate(operands, input.counts, u64::from(input.experts) * 4)?,
+            locate(operands, rows.ids, entries * 4)?,
+            locate(operands, rows.slot, entries * 4)?,
+            locate(operands, rows.src, entries * 4)?,
+            locate(operands, rows.bounds, (u64::from(input.experts) + 1) * 4)?,
+        ];
+        storage.validate()?;
+        for (i, &range) in ranges.iter().enumerate() {
+            if ranges[..i].iter().any(|&old| overlap(old, range))
+                || [storage.descriptors, storage.push, storage.signal]
+                    .iter()
+                    .any(|&private| overlap(private, range))
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        let mut failure = None;
+        let program = self.record(registry, storage, key, batch, operands, |sink| {
+            let mut emit = |op: &ChoiceOp| {
+                sink(Call {
+                    index: op.role,
+                    parameters: &op.args[..op.used as usize],
+                    grid: [op.grid, 1, 1],
+                    block: [op.block, 1, 1],
+                    shared: op.shared,
+                })
+                .map_err(|e| {
+                    failure = Some(e);
+                    modelos_core::Error::Invalid
+                })
+            };
+            let result = (|| {
+                if rows.choice != 0 {
+                    decision::compose_choice(input, &mut emit)?;
+                }
+                decision::compose_rows(input, rows, &mut emit)
+            })();
+            if let Some(error) = failure {
+                return Err(error);
+            }
+            result.map_err(|_| gpu::Error::Invalid)
+        })?;
+        Ok(Route {
+            program,
+            order: input.device + layout.order,
+            flags: input.device + choice.device_flags,
+            bounds: rows.bounds,
+            slot: rows.slot,
+            source_rows: rows.src,
+        })
+    }
     pub(super) fn validate_work(&self, batch: &[Work]) -> Result<u32> {
         if batch.is_empty() {
             return Err(gpu::Error::Invalid);
@@ -422,16 +530,6 @@ impl<'image> Model<'image> {
             };
             let split = rendezvous.map(|(launch, _, _)| launch);
             let mut local = 0u32;
-            // The window's spin waits (Strata's `wait_flag_ge_kernel` on the
-            // Live `flag`, `flag_a` and `flag_b`) become device semaphore
-            // acquires in the pushbuffer (G8; design: "Device semaphores
-            // replace spin kernels at every rendezvous"). A wait is the launch
-            // whose first argument is one of those flags; its second is the
-            // value. The launch right before a host rendezvous stays one: the
-            // meet publishes through that launch's second release.
-            let roles = &self.live().roles;
-            let flags = [roles.flag.va, roles.flag_a.va, roles.flag_b.va];
-            let mut wait_program: Option<(u32, u32)> = None;
             for rank in 0..count {
                 // One QMD carries each rank (the ranks are a permutation of
                 // the QMD indices), so the first QMD of that rank in the
@@ -450,17 +548,6 @@ impl<'image> Model<'image> {
                 local += 1;
                 if split == Some(local) {
                     meet(sequence)?;
-                }
-                if split != Some(local + 1) {
-                    let program = (words[32], words[33] & 0x1f_ffff);
-                    if wait_program.is_none_or(|p| p == program) {
-                        if let Some((role, value)) = wait_of(self, operands, &words, &flags) {
-                            wait_program = Some(program);
-                            let flag = flag_of(operands, flags[role], value)?;
-                            sequence.wait_external(&flag)?;
-                            continue;
-                        }
-                    }
                 }
                 ordinal += 1;
                 // The launch before the rendezvous publishes `forward`
@@ -571,32 +658,4 @@ impl<'image> Model<'image> {
             operands,
         })
     }
-}
-
-/// Which Live flag a captured launch waits on, and for what value, when its
-/// first two arguments (at its constant bank's parameter base, 0x380) are
-/// one of `flags` and a value: Strata's `wait_flag_ge_kernel(flag, value)`.
-fn wait_of(model: &super::Model<'_>, operands: &[&Mapping], words: &[u32; 96], flags: &[u64; 3]) -> Option<(usize, u32)> {
-    let cb0 = (u64::from(words[42]) << 6) | (u64::from(words[43] & 0x7_ffff) << 38);
-    let at = super::runtime::host_view(model, operands, cb0.checked_add(0x380)?, 16).ok()?;
-    let (pointer, value) = unsafe { (at.cast::<u64>().read_unaligned(), at.add(8).cast::<u32>().read_unaligned()) };
-    let role = flags.iter().position(|&va| va == pointer)?;
-    (value != 0).then_some((role, value))
-}
-
-/// A device semaphore over a Live flag in this Program's operands: the GPU
-/// acquires `value` there, which the walk writes after its step's rows.
-fn flag_of<'m>(operands: &[&'m Mapping], va: u64, value: u32) -> gpu::Result<gpu::program::CoherentFlag<'m>> {
-    let mapping = operands
-        .iter()
-        .copied()
-        .find(|m| va >= m.virtual_address() && va - m.virtual_address() + 4 <= m.bytes())
-        .ok_or(gpu::Error::Invalid)?;
-    let range = modelos_core::gpu::checkpoint::MappedRange::new(mapping, va - mapping.virtual_address(), 4)
-        .map_err(|_| gpu::Error::Invalid)?;
-    let cpu = super::runtime::ram_view(operands, va, 4).map_err(|_| gpu::Error::Invalid)?;
-    // Safety: the Live flag is SYS-coherent RAM in this Program's operands,
-    // which the slot keeps mapped through every round; the walk is its one
-    // producer and writes it after its rows.
-    unsafe { gpu::program::CoherentFlag::after_prepare(range, &*cpu.cast::<core::sync::atomic::AtomicU32>(), value) }
 }

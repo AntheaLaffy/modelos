@@ -235,6 +235,19 @@ pub mod program;
 
 pub mod linear;
 
+pub mod qsa;
+
+pub mod mmq;
+
+pub mod expert;
+
+pub mod prelude;
+
+pub mod decision;
+pub mod hc;
+
+pub mod gdn;
+
 /// CPU selection and existing queue Ops over original fenced MoE routing data.
 pub mod cpu_layer;
 pub mod walk;
