@@ -501,6 +501,23 @@ fn a_keep_alive_socket_reads_its_next_request_after_a_terminal_response() {
     assert_eq!(connections[0].live, 0);
     assert!(!connections[0].head_sent, "the next request writes its own head");
     assert!(connections[0].served, "the socket stays served");
+    // The second request on the same socket must also finish: `drain` writes
+    // one terminal per response, and leaving `ended` set from the first would
+    // drop the second's, so its client waits out its timeout on a stream that
+    // never ends.
+    let next = Event { handle: Handle { slot: 4, generation: 9 }, request: 10,
+        session: 7, token: 4, sequence: 3, terminal: true, cancelled: false };
+    connections[0].phase = Phase::Stream;
+    connections[0].count = 1;
+    connections[0].live = 1;
+    let sent = t.written.len();
+    drain(&mut t, &mut connections, &[Some(next)], &mut output,
+        |_, _| Some(0), |_, _| Ok(())).unwrap();
+    assert_eq!(connections[0].ended, 0,
+        "the second response's terminal left and the socket recycled again");
+    assert!(t.written.len() > sent, "the second response wrote its terminator");
+    assert!(t.written[sent..].ends_with(b"0\r\n\r\n"),
+        "the client's stream ends a second time");
 }
 
 #[test]

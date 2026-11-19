@@ -363,6 +363,10 @@ pub fn drain(
                 // The zero chunk ended this response; the next request on
                 // the socket gets its own head.
                 connection.head_sent = false;
+                // `ended` counts THIS response's terminals: the guard above
+                // drops a terminal once one has left, so leaving it set would
+                // drop the next request's terminal and hang its client.
+                connection.ended = 0;
                 connection.phase = Phase::Head;
             }
         }
