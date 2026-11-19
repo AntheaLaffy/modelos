@@ -34,6 +34,31 @@ impl Frame{
             +if self.planned||self.buffer.is_some(){self.frame.bytes}else{0}
     }
     fn entry(&mut self)->*mut index::Entry{&mut self.entry}
+    fn mapping_retained(&self)->bool{
+        #[cfg(feature="kernel")]{self.mapping.has_ownership()}
+        #[cfg(not(feature="kernel"))]{false}
+    }
+    /// Copy users and native prepared borrows have already drained. Retire
+    /// only this temporary GPU view; keep the Snapshot and its RAM pin.
+    #[cfg(feature="kernel")]
+    unsafe fn retire_mapping(&mut self,space:&mut Space<'_>,serial:&mut u64)->Result<bool>{
+        if !self.refs.is_empty(){return Err(Error::State)}
+        // Cancellation can precede the first copy but follow a map post.
+        // Join that exact MMU ticket before attempting its unmap.
+        if let Some(pending)=self.mapping.pending.take(){
+            match pending.finish(space){
+                Ok(mapped)=>self.mapping.mapped=Some(mapped),
+                Err((memory::Error::Busy,pending))=>{self.mapping.pending=Some(pending);return Ok(false)},
+                Err((error,pending))=>{
+                    self.mapping.pending=Some(pending);
+                    crate::image::activation::retirement::refusal(c"prefix_retire_map_finish",error,self.mapping.id,self.frame.bytes);
+                    return Err(Error::Engine)
+                }
+            }
+        }
+        if self.mapping.mapped.is_some(){*serial=serial.checked_add(1).ok_or(Error::Capacity)?;}
+        self.mapping.retire(space,serial,&mut self.last)
+    }
     // Admission may fail before PageTables publishes any hardware reference.
     // The existing Space live check distinguishes this from an uncertain MMU.
     #[cfg(feature="kernel")]
@@ -55,6 +80,7 @@ impl Frame{
             }.map_err(|e|match e{crate::resources::Error::Capacity|crate::resources::Error::NoSpace=>Error::Capacity,_=>Error::Engine})?;
             self.mapping.id=Some(b.object());self.buffer=Some(b);
         }
+        self.mapping.id=Some(self.buffer.as_ref().unwrap().object());
         if self.mapping.mapped.is_some(){return Ok(true)}
         if self.mapping.pending.is_none(){
             if self.mapping.reservation.is_none(){self.mapping.reservation=Some(space.reserve(self.frame.bytes,4096).map_err(|error|Self::admission_error(error,space.domain().is_ok()))?);}
@@ -185,13 +211,13 @@ impl Store{
     /// Consume only this transfer ticket after all original fences drain.
     pub fn poll_save(&mut self,ticket:u64)->Result<PrefixPublish>{
         let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Save).ok_or(Error::Stale)?;
-        if !op.done{return Ok(PrefixPublish::Pending(ticket))}
+        if !op.done||self.frames[op.slot].mapping_retained(){return Ok(PrefixPublish::Pending(ticket))}
         let result=if op.published{PrefixPublish::Published}else{PrefixPublish::Skipped};self.pending=None;Ok(result)
     }
     /// A hit requires the copied bytes and canonical private Version.
     pub fn poll_restore(&mut self,ticket:u64)->Result<PrefixRestore>{
         let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Restore).ok_or(Error::Stale)?;
-        if !op.done{return Ok(PrefixRestore::Pending(ticket))}
+        if !op.done||self.frames[op.slot].mapping_retained(){return Ok(PrefixRestore::Pending(ticket))}
         let result=if op.cancelled{PrefixRestore::Miss}else{
             PrefixRestore::Restored(PrefixReceipt{consumed:self.frames[op.slot].snapshot.as_ref().ok_or(Error::State)?.version().position as u32,source:op.source})
         };self.pending=None;Ok(result)
@@ -225,16 +251,16 @@ impl Store{
         if self.disk_busy(){return Ok(false)}
         if retired{self.invalidate()?;}
         if let Some(mut op)=self.pending.take(){
-            let result=if op.done{Ok(false)}else if let Some(native)=native{self.advance(&mut op,space,native,live)}else{Ok(false)};
+            let result=if op.done{
+                let frame=&mut self.frames[op.slot];
+                if frame.mapping_retained(){frame.retire_mapping(space,serial).map(|_|true)}else{Ok(false)}
+            }else if let Some(native)=native{self.advance(&mut op,space,native,live)}else{Ok(false)};
             self.pending=Some(op);return result.map(|progress|progress||disk.progress);
         }
         for f in &mut self.frames{
             if f.valid||!f.entry.cache.is_null(){continue}
             if f.mapping.pending.is_some(){let p=f.mapping.pending.take().unwrap();match p.finish(space){Ok(m)=>f.mapping.mapped=Some(m),Err((memory::Error::Busy,p))=>{f.mapping.pending=Some(p);return Ok(false)},Err((_,p))=>{f.mapping.pending=Some(p);return Err(Error::Engine)}}}
-            if f.mapping.id.is_some()||f.mapping.mapped.is_some()||f.mapping.reservation.is_some(){
-                *serial=serial.checked_add(1).ok_or(Error::Capacity)?;
-                if !f.mapping.retire(space,serial,&mut f.last)?{return Ok(false)}
-            }
+            if f.mapping_retained()&&!f.retire_mapping(space,serial)?{return Ok(false)}
             if let Some(buffer)=f.buffer.take(){if let Err((e,b))=buffer.retire(){f.buffer=Some(b);let _=e;return Err(Error::Engine)}}
             else if let Some(snapshot)=f.snapshot.as_ref(){
                 // A disk frame has no RamBuffer. Retire its same Object after
@@ -478,6 +504,45 @@ mod admission_tests{
             assert!(!op.done);
             for id in held{memory.free(id).unwrap();}
             memory.free(object).unwrap();memory.free(store.owner).unwrap();
+        }
+    }}
+}
+
+#[cfg(all(test,feature="kernel"))]
+mod mapping_lifetime_tests{
+    use super::*;
+    #[test]
+    fn completed_copy_keeps_ticket_pending_until_temporary_mapping_ownership_returns(){unsafe{
+        for restore in [false,true]{
+            let(mut store,mut memory,slot)=super::tests::saved();
+            let object=store.frames[slot].snapshot.as_ref().unwrap().object();
+            let version=store.frames[slot].snapshot.as_ref().unwrap().version();
+            // The same recorded Object remains owned through mapping retirement.
+            // Copy/MMU completion is EMULATED here; no Mapping/fence is fabricated.
+            store.frames[slot].mapping.id=Some(object);
+            if restore{
+                assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,41),Ok(PrefixRestore::Pending(41)));
+                let op=store.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut op.lease),0);op.done=true;
+                assert_eq!(store.poll_restore(41),Ok(PrefixRestore::Pending(41)));
+            }else{
+                store.pending=Some(Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:41,cancelled:false,done:true,published:true,
+                    source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
+                assert_eq!(store.poll_save(41),Ok(PrefixPublish::Pending(41)));
+            }
+            assert!(store.frames[slot].mapping.has_ownership());
+            assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,42),Ok(PrefixRestore::Miss),"no second transfer may reuse this frame before retirement");
+            assert_eq!(store.frames[slot].snapshot.as_ref().unwrap().version(),version);
+            assert_eq!(memory.get(object).unwrap().location.tier,Tier::Ram);
+            // Emulate the SAME original retirement owner returning its last
+            // capability. Cached Snapshot bytes/Entry/identity never move.
+            store.frames[slot].mapping.id=None;
+            if restore{assert_eq!(store.poll_restore(41),Ok(PrefixRestore::Restored(PrefixReceipt{consumed:2,source:Tier::Ram})));}
+            else{assert_eq!(store.poll_save(41),Ok(PrefixPublish::Published));}
+            assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,43),Ok(PrefixRestore::Pending(43)));
+            assert_eq!(store.frames[slot].entry.readers,1);
+            let op=store.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut op.lease),0);op.done=true;op.cancelled=true;
+            assert_eq!(store.poll_restore(43),Ok(PrefixRestore::Miss));
+            store.invalidate().unwrap();memory.free(object).unwrap();memory.free(store.owner).unwrap();
         }
     }}
 }

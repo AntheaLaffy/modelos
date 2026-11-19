@@ -2562,3 +2562,16 @@ qwen35-native-stages-r5结束0，原125IDs/128输出全部完成；118/128差异
 上轮把原硬件主因直接归于HEAD选择过早。静态错误路由确实存在、主机已复现，但原硬件POST响应未保存，不能说已直接证明卸掉Flash。另一个实际存在的窗口是SERVE_READY先于模型绑定：scene立即unload，stop_for拒绝Activating，旧客户端忽略200响应中的accepted=false，随后等未接受的操作600秒。这能解释仅Qwen carrier仍同样失败；新增从loading开始的真实scene HTTP状态机复现旧逻辑过早POST。修复为先用原model_state等待明确identity Ready，已unloaded则保持；命名POST后保存原响应到追加型lifecycle-controls.jsonl，若明确accepted=false立即报告原code和instance。未知/尚未就绪不发布假完成，不改变超时或跳过必需操作。
 
 扩展测试共两种三Image列表顺序×Ready/Loading/拒绝六个场景。旧67逻辑四项失败：两项过早卸载、两项忽略拒绝；修复后26相关测试0.436s通过。readiness-before/after.log在原lifecycle-r1 job内，公开bench dryrun通过。新尝试只确认正确输入集与真实生命周期进展；Flash的prefill/G2由OMP继续，仍不发布性能数字。0.6B的96/169后必需Resources压力尚OPEN，27B preferred chunk硬件也仍待办。
+
+
+### 2026-11-19T18:33:30.999723+00:00 — Flash的控制修复已由OMP启动确认；继续收回闲置Snapshot GPU映射
+
+自己的`bench-flash-sharegpt-1client-lifecycle-r2`确实选了fa3053cd和原inputs.json，但HTTP前即GPU_BOOTSTRAP_ERROR code4/gpu_code1，未到生命周期控制，最终marker143。原串口还记录SIGTERM来自pid609792(omp)，本lane未手动停止进程；RSS34,495,852,544B/watch36,507,222,016B，无聚合硬cgroup保证。此前未写入index的结束结果现按原index_row补记，只提交本job。
+
+OMP随后`bench-flash-sharegpt-1client-1795112338316796967`过了bootstrap：原lifecycle-controls.jsonl明确unload/Qwen3-0.6B响应accepted=true、instance1、state0、live0、error0。activation.json实际Flash Ready、8B Ready、0.6B unloaded；因此fa3053cd的控制路径已经有硬件证据。场景接着在policy/3/strata遇404，这是OMP接手的真实策略路由缺口，尚无5请求/Flash独占或性能结果。本lane不重复健康卸载或修改OMP的G2/策略实现。
+
+0.6B r3的96/169之后必需Resources失败继续OPEN；源代码中每个成功SAVE/RESTORE都clear_prepared并refs.clear后，仍无限期保留Snapshot的GPU映射和VA。不同缓存前缀随之占用不同页表足迹，即使原数据实际在RAM中、不再有GPU用户。edc37d50只让可选准入跳过，不能把被缓存长期占着的地址空间交还必需激活。
+
+本次修改将同一Store现有MMU退休路径复用于每个copy完成后：保持原Pending ticket直到临时Mapping、待完成map或进行中的retirement、VA能力都返回；RamBuffer/Snapshot/Version/radix Entry保持原样，未来Restore重映射同一Object。取消先完成已接受的map，再用原Unmap Step；Space失败或未知所有权不发布完成。Allocation的只读has_ownership包含retiring字段，避免Mapping已移入MMU Step后被漏判。原磁盘spill使用同一helper和能力判断，不引入新tier/owner/资源上限/缓存设置或GPU数学。并为必需Resources的map/map_finish原拒绝补充Memory错误码与Object/bytes，以便硬件仍失败时给出确切下一原因。
+
+新增ticket生命周期回归先在旧逻辑失败（copy完成即Published，而原映射所有权尚在），修复后SAVE/RESTORE都等owner返回，下一lookup仍持有同一Snapshot/Version。这里的copy/MMU退休完成由fixture模拟，ObjectMemory/radix/版本和ticket是真的，未伪造可用GPU Mapping或物理fence，不能称已验证物理反映射。相关tier11项0.00s、完整核心kernel465项0.77s通过；最后增加Resources拒绝日志后的freestanding检查3.17s通过。原before/after/core/none日志均保留在qwen06-growth-reactivation-build-r3/mapping-lifetime-*.log。下一轮只对同169原输入作一次物理功能确认；完整0.6B/27B输出正确性尚不作完成声明。

@@ -39,8 +39,7 @@ impl Store {
         let f=&mut*self.frames[slot];
         if !f.valid||f.buffer.is_some()||!f.refs.is_empty(){return Err(Error::State)}
         #[cfg(feature="kernel")]
-        if f.mapping.id.is_some()||f.mapping.pending.is_some()||f.mapping.mapped.is_some()
-            ||f.mapping.reservation.is_some(){return Err(Error::State)}
+        if f.mapping_retained(){return Err(Error::State)}
         f.planned=true; // The detached original pin still consumes RAM.
         let entry=f.entry();
         let result=io.as_mut().begin(memory,f.snapshot.as_ref().unwrap(),entry,source,
@@ -103,7 +102,7 @@ impl Store {
         if self.pending.is_some()||self.moving.is_some(){return Err(Error::State)}
         let f=self.frames.iter_mut().find(|f|f.snapshot.as_ref().is_some_and(|s|s.object()==object)).ok_or(Error::Stale)?;
         if !f.valid||f.entry.readers!=0||!f.refs.is_empty(){return Err(Error::State)}
-        f.mapping.retire(space,serial,&mut f.last)
+        f.retire_mapping(space,serial)
     }
     /// Give the disk Step the original RAM pin after actual mapping retirement.
     /// Admission refusal returns this same pin for RamBuffer::from_lease.
@@ -113,8 +112,7 @@ impl Store {
     pub unsafe fn take_spill_pin(&mut self,object:ObjectId)->Result<Lease> {
         if self.pending.is_some()||self.disk_busy(){return Err(Error::State)}
         let f=self.frames.iter_mut().find(|f|f.snapshot.as_ref().is_some_and(|s|s.object()==object)).ok_or(Error::Stale)?;
-        if !f.valid||f.entry.readers!=0||!f.refs.is_empty()||f.mapping.id.is_some()
-            ||f.mapping.pending.is_some()||f.mapping.mapped.is_some()||f.mapping.reservation.is_some(){return Err(Error::State)}
+        if !f.valid||f.entry.readers!=0||!f.refs.is_empty()||f.mapping_retained(){return Err(Error::State)}
         match f.buffer.take().ok_or(Error::State)?.into_lease(){
             Ok(pin)=>{f.planned=true;Ok(pin)},Err((_,buffer))=>{f.buffer=Some(buffer);Err(Error::State)}
         }

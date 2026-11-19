@@ -57,6 +57,11 @@ pub(crate) struct Allocation{
 }
 impl Allocation{
     pub fn new()->Self{Self{id:None,reservation:None,pending:None,mapped:None,retiring:None}}
+    /// Includes a retirement whose Mapping already moved into the real MMU Step.
+    pub fn has_ownership(&self)->bool{
+        self.id.is_some()||self.reservation.is_some()||self.pending.is_some()
+            ||self.mapped.is_some()||self.retiring.is_some()
+    }
     /// # Safety
     /// All old model users and typed views have been detached after actual
     /// drainage. The containing charged frame stays live through this operation.

@@ -80,3 +80,11 @@ The production owner uses `needs_poll` to consume its pending/terminal receipt;
 checking compute occupancy alone would leave the first cache hit waiting
 forever. The CPU regressions drive `owner_loop::pass`, including cancellation,
 rather than bypassing this boundary with a direct `poll_step` call.
+
+Snapshot RAM remains retained independently of its temporary GPU view. After
+SAVE/RESTORE's actual copy fence, the same Store clears native prepared borrows
+and retires that view through the original MMU Step before completing its ticket.
+The Snapshot Object, RAM pin, Version and radix Entry stay in place. A later
+RESTORE remaps the same Object; distinct cached prefixes do not each keep an
+idle GPU VA and page-table footprint. Cancellation joins any pending map before
+retirement; uncertain ownership remains retained. This adds no tier or service loop.

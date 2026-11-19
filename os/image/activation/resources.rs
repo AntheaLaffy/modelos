@@ -563,6 +563,8 @@ impl<'c> Resources<'c> {
                     Err((e, p)) => {
                         slot.pending = Some(p);
                         self.mmu_error = Some(e);
+                        let bytes=slot.id.and_then(|id|objects::with_memory(|m|m.get(id)).ok()).map_or(0,|o|o.bytes);
+                        super::retirement::refusal(c"state_map_finish",e,slot.id,bytes);
                         return Err(Error::Engine);
                     }
                 }
@@ -573,6 +575,8 @@ impl<'c> Resources<'c> {
                     Err((e, r)) => {
                         slot.reservation = Some(r);
                         self.mmu_error = Some(e);
+                        let bytes=slot.id.and_then(|id|objects::with_memory(|m|m.get(id)).ok()).map_or(0,|o|o.bytes);
+                        super::retirement::refusal(c"state_map",e,slot.id,bytes);
                         return Err(Error::Engine);
                     }
                 }
