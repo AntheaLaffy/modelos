@@ -56,7 +56,7 @@
  "component_profiles": false,
  "open_repeats": 3,
  "loadgen_provenance": {
-  "source": "serve/eval/loadgen/main.cc",
+  "source": "eval/loadgen/client.py",
   "boundary": "Shared carrier build host client; no per-baseline parser or counter implementation"
  },
  "reference_engine": "sglang-stock",

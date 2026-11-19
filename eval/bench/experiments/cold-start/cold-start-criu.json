@@ -76,8 +76,8 @@
   "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only",
   "open_repeats": 3,
   "loadgen_provenance": {
-   "commit": "ebb75b3b",
-   "source": "serve/eval/loadgen/main.cc",
+   "commit": "9711ddba",
+   "source": "eval/loadgen/client.py",
    "boundary": "Updated host client only; carrier Image retains build repo commit"
   },
   "cold_start": {

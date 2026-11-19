@@ -127,8 +127,8 @@
   },
   "loadgen_provenance": {
    "boundary": "host client only; carrier Image retains the build's commit",
-   "commit": "ebb75b3b",
-   "source": "serve/eval/loadgen/main.cc"
+   "commit": "9711ddba",
+   "source": "eval/loadgen/client.py"
   },
   "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl",
   "measurement_policy": "the four vLLM copies enable sleep mode (level 1) and are parked/woken; every request's output is checked against the original worker",

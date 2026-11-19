@@ -6,9 +6,11 @@ and guest host CPU counters. All generated files and raw responses live under
 `/workspaces`.
 
 `client.py` is the generator, and it is the only implementation: `./modelos
-test unit` runs it against `tests/test_loadgen.py`, and a job runs the same
-file copied in as `<job>/loadgen`. It needs no compiler and no library beyond
-the Python standard library; `tools/host_client.py` is the copier.
+test unit` runs it against `tests/test_loadgen.py`. It needs no compiler and no
+library beyond the Python standard library. `tools/build.py` installs this file
+as `<build>/client/loadgen` and names it in the build receipt, and a job copies
+that file in as `<job>/loadgen`; `tools/host_client.py` is the same copier for
+a job directory built without a build.
 
 It reads one JSON configuration. Example for the stock production SGLang
 endpoint supplied by the shared tap launcher:
