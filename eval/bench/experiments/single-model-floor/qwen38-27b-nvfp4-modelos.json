@@ -3,6 +3,7 @@
  "kind": "perf",
  "served_model": "perf",
  "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+ "reference_corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
  "long_corpus": "bench/corpora/qwen35-nvfp4/long.jsonl",
  "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
  "closed_repeats": 5,
