@@ -23,7 +23,7 @@ def observe(directory):
     gdb.execute('set language c')
 
     def read(address, count):
-        return bytes(inferior.read_memory(address, count))
+        return bytes(inferior.read_memory(address, count)) if count else b''
 
     def save_bytes(name, address, count):
         (root/name).write_bytes(read(address, count))
@@ -37,6 +37,136 @@ def observe(directory):
 
     def symbol(name):
         return (gdb.lookup_global_symbol(name) or gdb.lookup_static_symbol(name)).value()
+
+    def view(value, depth=3):
+        """Bounded metadata only; pointers name ownership, never follow it here."""
+        kind = value.type.strip_typedefs()
+        if kind.code in (gdb.TYPE_CODE_PTR, gdb.TYPE_CODE_REF):
+            return dict(type=str(kind), address=int(value))
+        if kind.code in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_BOOL, gdb.TYPE_CODE_ENUM):
+            return dict(value=int(value), name=str(value))
+        result = dict(type=str(kind))
+        if kind.code == gdb.TYPE_CODE_ARRAY:
+            first, last = kind.range()
+            result['count'] = last-first+1
+            if depth:
+                result['items'] = [view(value[i], depth-1)
+                                   for i in range(first, min(last+1, first+16))]
+            return result
+        if depth:
+            for field in kind.fields():
+                if field.name:
+                    try:
+                        result[field.name] = view(value[field.name], depth-1)
+                    except Exception as error:
+                        result[field.name+'_error'] = repr(error)
+        return result
+
+    def fields(value, names, depth=3):
+        result = {}
+        for name in names:
+            try:
+                result[name] = view(value[name], depth)
+            except Exception as error:
+                result[name+'_error'] = repr(error)
+        return result
+
+    def table(value):
+        count = int(value['length'])
+        return dict(count=count, items=[view(value['address'][i], 5)
+                    for i in range(min(count, 512))],
+                    boundary='At most 512 original slots; count records any truncation')
+
+    def model_owner():
+        entry = symbol('modelos_core::engine::owner::registry::HEAD')
+        seen, result = set(), []
+        receipt['owners'] = result
+        while int(entry):
+            if int(entry) in seen:
+                raise ValueError('Original registry contains a cycle')
+            seen.add(int(entry))
+            current = entry.dereference()
+            row = dict(id=int(current['id']), image=int(current['image']), ready=bool(current['ready']))
+            result.append(row)
+            if row['ready']:
+                kind = gdb.lookup_type('modelos_core::engine::objects::Instance<modelos_core::engine::step::Gpu>')
+                instance = current['instance'].address.cast(kind.pointer()).dereference()
+                row['instance'] = fields(instance, ('state','request_slots','admission_cursor','cursor',
+                    'accounting','pending_state_tokens','flight','budget'))
+                row['bounds'] = view(instance['image']['bounds'])
+                row['requests'] = table(instance['requests'])
+                row['generations'] = table(instance['generations'])
+                row['engine'] = fields(instance['engine'], ('serial','count','capacity','task','prefix'), 2)
+                # This must not depend on a current Program: an idle model
+                # can still refuse a waiter because of a retained reservation.
+                try:
+                    port = instance['engine']['native']['Some']['__0']['port']
+                    slot_type = gdb.lookup_type('modelos_models::qwen3::execution::runtime::RuntimeSlot')
+                    slot = port['pointer'].cast(slot_type.pointer()).dereference()
+                    model = slot['state']['Native']['__0']
+                    row['model'] = fields(model, ('queue_id','current','in_place_failed'), 1)
+                    inputs = model['compiler']['inputs']
+                    row['inputs'] = fields(inputs, ('layout','assigned','source'))
+                    input_type = gdb.lookup_type('modelos_models::qwen3::execution::inputs::InputSlot')
+                    address = int(inputs['cpu'])+int(inputs['layout']['slots'])
+                    pointer = gdb.Value(address).cast(input_type.pointer())
+                    count = int(inputs['layout']['count'])
+                    row['input_slots'] = dict(count=count, items=[view(pointer[i], 5)
+                                               for i in range(min(count, 512))])
+                    try:
+                        source_type = gdb.lookup_type('modelos_core::image::activation::resources::Source')
+                        source = inputs['source']['pointer'].cast(source_type.pointer()).dereference()
+                        pool = source['pool'].dereference()
+                        row['pool'] = fields(pool, ('object','bytes','tokens','granule'))
+                        ranges = pool['ranges']['ranges']
+                        row['pool']['range_counts'] = fields(ranges, ('region_count','live_count'))
+                        row['pool']['live'] = [view(ranges['live'][i])
+                            for i in range(min(int(ranges['live_count']), 512))]
+                    except Exception as error:
+                        row['pool_error'] = repr(error)
+                except Exception as error:
+                    row['model_error'] = repr(error)
+            entry = current['next']
+        return result
+
+    def vector(value):
+        # Find the Vec's own typed pointer through its allocator wrappers.
+        # No layout offsets or copied/stale addresses are guessed.
+        def pointer(part, depth=8):
+            kind = part.type.strip_typedefs()
+            if kind.code == gdb.TYPE_CODE_PTR:
+                return part
+            if depth:
+                for field in kind.fields():
+                    if field.name:
+                        found = pointer(part[field.name], depth-1)
+                        if found is not None:
+                            return found
+            return None
+        count = int(value['len'])
+        data = pointer(value['buf'])
+        if data is None:
+            raise ValueError('Original Vec has no typed data pointer')
+        return count, data
+
+    def server_owner():
+        frame = gdb.newest_frame()
+        while frame:
+            if frame.name() == 'modelos_core::server::stage::pass_once':
+                live = frame.read_var('live').dereference()
+                count, data = vector(live['connections'])
+                result = dict(count=count, session=int(live['session']), connections=[])
+                receipt['server'] = result
+                for index in range(min(count, 1024)):
+                    connection = data[index]
+                    if bool(connection['used']):
+                        result['connections'].append(dict(index=index, **fields(connection,
+                            ('session','phase','route','arrival','deadline','instance','have','length','body','wire','state_tokens',
+                             'count','live','admitted_rows','ended','head_sent','read_eof',
+                             'text_id','held','tx_have','tx_sent','retiring'), 2)))
+                return result
+            frame = frame.older()
+        raise ValueError('Original server Live is unavailable in the stopped stack')
 
     def ring():
         data = symbol('modelos_core::log::ring::DATA')
@@ -84,7 +214,14 @@ def observe(directory):
                 slot_type = gdb.lookup_type('modelos_models::qwen3::execution::runtime::RuntimeSlot')
                 slot = port['pointer'].cast(slot_type.pointer()).dereference()
                 model = slot['state']['Native']['__0']
-                program = model['current']['Some']['__0']
+                # Keep an idle runtime as evidence rather than losing every
+                # owner fact by assuming Some. Other observers run separately.
+                try:
+                    program = model['current']['Some']['__0']
+                except gdb.error:
+                    return dict(instance=int(current['id']), image=target,
+                        runtime_cpu=int(slot.address), native_cpu=int(model.address),
+                        program_present=False, current=view(model['current'], 1))
                 storage, encoding = program['storage'], program['encoding']
                 result = dict(instance=int(current['id']), image=target, runtime_cpu=int(slot.address),
                     native_cpu=int(model.address), queue=int(model['queue_id']),
@@ -147,6 +284,8 @@ def observe(directory):
             entry = current['next']
         raise ValueError('Requested Image has no original ready registry entry')
 
+    attempt('owners', model_owner)
+    attempt('server', server_owner)
     attempt('ring', ring)
     attempt('channels', channels)
     attempt('mmio', mmio)

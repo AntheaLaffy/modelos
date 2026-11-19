@@ -2575,3 +2575,12 @@ OMP随后`bench-flash-sharegpt-1client-1795112338316796967`过了bootstrap：原
 本次修改将同一Store现有MMU退休路径复用于每个copy完成后：保持原Pending ticket直到临时Mapping、待完成map或进行中的retirement、VA能力都返回；RamBuffer/Snapshot/Version/radix Entry保持原样，未来Restore重映射同一Object。取消先完成已接受的map，再用原Unmap Step；Space失败或未知所有权不发布完成。Allocation的只读has_ownership包含retiring字段，避免Mapping已移入MMU Step后被漏判。原磁盘spill使用同一helper和能力判断，不引入新tier/owner/资源上限/缓存设置或GPU数学。并为必需Resources的map/map_finish原拒绝补充Memory错误码与Object/bytes，以便硬件仍失败时给出确切下一原因。
 
 新增ticket生命周期回归先在旧逻辑失败（copy完成即Published，而原映射所有权尚在），修复后SAVE/RESTORE都等owner返回，下一lookup仍持有同一Snapshot/Version。这里的copy/MMU退休完成由fixture模拟，ObjectMemory/radix/版本和ticket是真的，未伪造可用GPU Mapping或物理fence，不能称已验证物理反映射。相关tier11项0.00s、完整核心kernel465项0.77s通过；最后增加Resources拒绝日志后的freestanding检查3.17s通过。原before/after/core/none日志均保留在qwen06-growth-reactivation-build-r3/mapping-lifetime-*.log。下一轮只对同169原输入作一次物理功能确认；完整0.6B/27B输出正确性尚不作完成声明。
+
+
+### 2026-11-19T19:03:05.903681+00:00 — 临时映射回收后完成160/169，剩余请求在准入前等待
+
+`qwen06-growth-reactivation-r4`（33b7625e，原169个不同128-ID输入、每个128输出的并发burst）完成160/169、20,480输出，156次RAM SAVE、0 RESTORE；16384与32768 state tokens两次增长均激活完成。零storage_refusal、prefix_service_failed或placement_failed。相对r2的32完成、r3的96完成，返回Snapshot临时GPU映射已让必需状态增长继续，但这不是169请求全部通过或原rate场景通过。9个未完成请求索引155、160、161、162、163、164、166、167、168均已提交但未收到HTTP响应头；没有数值reference，不声明输出与原版相同。
+
+框架按原600s deadline结束1，无手动终止或wait-timeout；全部原始数据保留。RSS峰34,660,864,000B，watch预算36,507,222,016B，cgroup busy，无聚合硬限制。3次原1,213,401,088B DMA为80.003416/26.100856/27.064121ms，两次activate_begin→activated为614.140560/665.374223ms，边界分列。服务连接容量257、事件容量128；BSP原只读采样仍在server accept/read/admission循环；旧采样器只留下Some成员缺失错误，没有原Native字段，不能据此区分未绑定Engine和空闲current.None。原逻辑假设current.Some，确实无法记录空闲Native；空日志环读取0字节也被GDB拒绝。
+
+只读观察修复保留空闲Native及空ring，并独立读取原registry Instance状态/计数/请求槽、模型InputSlot和原server连接阶段；各来源失败不擦掉另一个来源，全部使用同guest/ELF的DWARF，不执行inferior调用、写内存、断点、GPU重试或新owner。新增空闲Program/空ring回归和原监视器生命周期共4项0.011s通过，CPU夹具不证明物理准入状态。此提交不更改生产准入、资源界限或调度行为；下一次同169输入诊断只区分尚未观察的传输/准入/后端容量原因，不凭猜测加界限。

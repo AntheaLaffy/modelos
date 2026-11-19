@@ -84,3 +84,66 @@ class FailureObservationTests(unittest.TestCase):
             self.assertEqual(receipt['error'], "ValueError('original boot refusal')")
             self.assertIn('observer unavailable', receipt['boot_failure_observation']['error'])
         self.assertEqual(events, ['guest entered', 'observed same guest', 'guest exited'])
+
+
+class IdleNativeObservationTests(unittest.TestCase):
+    def test_idle_program_and_empty_ring_are_retained_independently(self):
+        # Model only the DWARF reads available to the original observer. No
+        # inferior execution or hardware is simulated by these metadata values.
+        import importlib.util
+        import types
+        class GdbError(Exception): pass
+        class Value(dict):
+            def __init__(self, *args, address=0, number=0, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.address, self.number = address, number
+                self.type = types.SimpleNamespace(strip_typedefs=lambda: self.type,
+                    code=6, sizeof=0, fields=lambda: [])
+            def __getitem__(self, key):
+                if key not in self: raise GdbError('No member '+str(key))
+                return super().__getitem__(key)
+            def __int__(self): return self.number
+            def cast(self, kind): return self
+            def dereference(self): return self
+        idle = Value(address=23)
+        model = Value(current=idle, address=19)
+        slot = Value(state=Value(Native=Value(__0=model)), address=17)
+        instance = Value(engine=Value(native=Value(Some=Value(__0=Value(port=Value(pointer=slot))))))
+        instance.address = instance
+        entry = Value(image=1, ready=True, id=3, instance=instance, next=0, number=7)
+        data, head = Value(address=29), Value(address=31)
+        symbols = {'modelos_core::engine::owner::registry::HEAD': entry,
+            'modelos_core::log::ring::DATA': data, 'modelos_core::log::ring::HEAD': head}
+        reads = []
+        def read(address, count):
+            self.assertGreater(count, 0)
+            reads.append((address,count))
+            return bytes(count)
+        fake = types.SimpleNamespace(error=GdbError, execute=lambda *a,**k:None,
+            selected_inferior=lambda:types.SimpleNamespace(read_memory=read),
+            lookup_global_symbol=lambda name:types.SimpleNamespace(value=lambda:symbols[name]),
+            lookup_type=lambda name:types.SimpleNamespace(pointer=lambda:None),
+            newest_frame=lambda:None, TYPE_CODE_PTR=1, TYPE_CODE_REF=2,
+            TYPE_CODE_INT=3, TYPE_CODE_BOOL=4, TYPE_CODE_ENUM=5, TYPE_CODE_ARRAY=7)
+        with tempfile.TemporaryDirectory() as folder, patch.dict('sys.modules', {'gdb':fake}):
+            root=Path(folder)
+            (root/'inputs.json').write_text(json.dumps(dict(repository=str(Path(__file__).resolve().parents[1]),
+                image_key=1, bar0=0, build=dict(bringup_component=dict(native_context=dict(
+                    token=1, error_physical=0, error_bytes=4))))))
+            path=Path(__file__).with_name('observe_native_failure_gdb.py')
+            spec=importlib.util.spec_from_file_location('idle_failure_observer_fixture',path)
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            module.observe(root)
+            result=json.loads((root/'native.json').read_text())
+            self.assertTrue(result['observed'],result)
+            self.assertFalse(result['native']['program_present'])
+            self.assertEqual(result['native']['instance'],3)
+            self.assertEqual(result['native']['native_cpu'],19)
+            self.assertNotIn('native_error',result)
+            self.assertEqual(result['ring']['bytes'],0)
+            self.assertEqual((root/'native-ring.log').read_bytes(),b'')
+            self.assertTrue(reads)
+            # A missing server frame or partial owner metadata must not erase
+            # the independent idle-model and channel observations.
+            self.assertIn('server_error',result)
+            self.assertIn('channels',result)
