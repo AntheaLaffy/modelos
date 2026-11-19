@@ -750,7 +750,18 @@ impl Owner {
                             puts(c" vocab=");
                             envelope::role_hex(description.vocab as u64);
                             puts(c"; activation_pending\n");
-                            match self.native_tokenizer.ok_or(crate::Error::State)
+                            // A graph Image carries its own codec: its
+                            // tokenizer part is the family its weights were
+                            // trained with, and the boot payload's is the
+                            // native catalogue's. Binding the boot's against
+                            // Flash's 248,320-word vocabulary is a codec that
+                            // encodes and decodes every request wrongly.
+                            let codec = match directory.part(crate::image::Part::Tokenizer) {
+                                Ok(Some(text)) => Ok(text),
+                                Ok(None) => self.native_tokenizer.ok_or(crate::Error::State),
+                                Err(code) => Err(crate::Error::from(code)),
+                            };
+                            match codec
                                 .and_then(|text| {
                                     let model = image.graph_model()?;
                                     let instance = match image.instance() {
