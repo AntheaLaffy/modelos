@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import torch
 from models.qwen3_5.stage_capture import Capture
@@ -32,6 +33,75 @@ class Model(torch.nn.Module):
 
 
 class OriginalStageCapture(unittest.TestCase):
+    def test_graph_snapshots_follow_live_positions_and_keep_their_storage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary); phase=root/'phase';phase.write_text('startup')
+            model=Model();ids=torch.tensor([0]);positions=torch.tensor([[0],[0],[0]])
+            embeds=model.model.embed_tokens(ids);batch=SimpleNamespace(input_ids=ids)
+            expected=model.model(None,positions,batch,input_embeds=embeds)
+            observer=Capture(model,root/'stages',phases=['reference'],decode_positions=[125,126])
+            graph=object()
+            try:
+                observer.graph_start(graph)
+                with patch('torch.cuda.is_initialized',return_value=True), \
+                     patch('torch.cuda.is_current_stream_capturing',return_value=True):
+                    actual=model.model(None,positions,batch,input_embeds=embeds)
+                observer.graph_end(graph)
+                self.assertTrue(torch.equal(actual,expected))
+                template=observer.graph_templates[id(graph)]
+                saved=next(v['snapshot'] for v in template['views'] if v['name']=='model.input_embeds')
+                self.assertNotEqual(saved.data_ptr(),embeds.data_ptr())
+                original=saved.clone();embeds.fill_(99)
+                self.assertTrue(torch.equal(saved,original),'a retained alias would lose the original boundary')
+                # Emulate replay writes into the retained graph-pool copies;
+                # no CUDA execution/fence is claimed by this CPU fixture.
+                ids.fill_(1);positions.fill_(125)
+                for view in template['views']:
+                    if 'snapshot' in view:view['snapshot'].fill_(5)
+                observer.graph_replayed(graph)
+                self.assertEqual(observer.report['captures'],[],'startup is not a requested phase')
+                phase.write_text('reference');observer.graph_replayed(graph)
+                self.assertFalse(observer.report['complete'])
+                first=observer.report['captures'][0]
+                self.assertEqual(first['input_ids'],[1]);self.assertEqual(first['positions'],[[125],[125],[125]])
+                self.assertEqual(first['position'],125)
+                output=next(v for v in first['tensors'] if v['name']=='model.output')
+                self.assertEqual(output['token_start'],125)
+                self.assertEqual((root/'stages'/output['file']).read_bytes(),
+                    torch.full_like(actual,5).numpy().tobytes())
+                observer.graph_replayed(graph)
+                self.assertEqual(len(observer.report['captures']),1,'the same phase/position is observed once')
+                ids.fill_(2);positions.fill_(126)
+                observer.graph_replayed(graph)
+                self.assertTrue(observer.report['complete'])
+                self.assertFalse(model.model._forward_hooks)
+                self.assertEqual(len(observer.graph_handles),3)
+                self.assertIs(observer.graph_storage[0],template,
+                    'graph-written copies must stay owned after reports complete')
+            finally:
+                for handle in observer.graph_handles:handle.remove()
+            self.assertFalse(torch.cuda.is_initialized())
+
+    def test_graph_copy_error_does_not_change_the_original_model_result(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/'phase').write_text('reference')
+            model=Model();ids=torch.tensor([0]);positions=torch.tensor([125]);batch=SimpleNamespace()
+            expected=model.model(ids,positions,batch)
+            observer=Capture(model,root/'stages',phases=['reference'],decode_positions=[125])
+            graph=object()
+            try:
+                observer.graph_write=lambda *args:(_ for _ in ()).throw(OSError('copy observation refused'))
+                observer.graph_start(graph)
+                with patch('torch.cuda.is_initialized',return_value=True), \
+                     patch('torch.cuda.is_current_stream_capturing',return_value=True):
+                    actual=model.model(ids,positions,batch)
+                observer.graph_end(graph);observer.graph_replayed(graph)
+                self.assertTrue(torch.equal(actual,expected))
+                self.assertFalse(observer.report['complete'])
+                self.assertIn('copy observation refused',observer.report['captures'][0]['error'])
+            finally:
+                for handle in [*observer.handles,*observer.graph_handles]:handle.remove()
+
     def test_original_multimodal_entry_observes_batch_ids_and_actual_token_rows(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary); (root/'phase').write_text('reference')

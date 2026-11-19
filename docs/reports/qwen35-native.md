@@ -2628,3 +2628,14 @@ server元数据读到257连接/session171，但RawVec的内部指针是u8，旧�
 完整128 token仍121个不同（94.53125%），firstindex7 expected1865/actual830，shared前7；没有以差异决定功能job通过。先前118/128的原数据保留，不能说新分段使完整输出一致。prompt尾中间张量现已逐元素一致，因此下一步比较生成阶段及prefill留下的循环/KV状态，定位第一处decode操作差异；原source capture目前只有prefill，没有实际decode中间值，不能把缺失数据当相同。
 
 RSS峰34,600,411,136B/watch36,507,222,016B，cgroup busy无硬聚合保证；原600s范围内正常结束，无手动停止/raw删除。此为函数诊断，带额外Copy/原只读debugger观察，不发布吞吐或时间资格。0.6B全169完成的先前收据仍独立，下一步不重复它或健康baseline。
+
+
+### 2026-11-19T20:11:50.372586+00:00 — 保留原decode CUDA graph的操作边界副本
+
+原SGLang的decode使用CUDA graph，原模块hook只在建图时运行，旧stage_capture也明确跳过capture；不能用普通逐轮hook假称已采到生成阶段。为下一次函数定位新增可选`decode_positions`，默认eager-prefill观察保持原行为。借用已安装Torch的capture-start/end/replay-end hooks，在实际B1图的原模块边界保留独立Tensor.clone副本，原计算操作和启动参数不改；额外复制节点明确是诊断开销，不宣称图节点相同或原始时延。图replay后按原流顺序拷CPU，读取实际input IDs及位置，采集原同一模型的第1–7个decode位置125..131。
+
+每个被图写入的snapshot都保留在观察器中；即使收据齐全、普通模块hook撤下，graph hook仍持有观察器与所有snapshot直到原source退出，避免图继续写入已释放内存。保存原Tensor地址与独立saved地址，不把后续被覆盖的原view当作边界值。三轴text MRoPE保留完整位置矩阵，只在三轴确实相等时记录单token绝对position；decode view的token_start记实际125..131，不错误地当作prefill局部0。
+
+6个stage观察CPU测试通过，其中新夹具模拟原图向保留副本写入、位置/phase筛选和重复去重，确认额外clone不改变原CPU模型返回值，复制观察错误保留而不向原CPU模型抛出。初次新夹具暴露了positional forward_batch未取到的诊断问题，修正后通过；失败/修正日志均保留。相关stage/control/tensor-loader/source-control共22项在0.017s结束（1项需既有GPU组件收据的测试未选择而跳过），未初始化CUDA；不把这些CPU模拟当实际GPU graph/fence证明。
+
+派生诊断配置`qwen35-decode-stage-host-r1/decode-stage-capture-config.json`仅改变观察器arguments与measurement_policy说明，原server script/flags、权重、语料、128/128 B1的reference+production、repeat与warmup保持原配置。标准test perf入口没有dry-run，拒绝记录已保留；改用提交实际调用的freeze_perf+verify完成主机输入预检，无guest/GPU。下一次只补确实缺失的原decode操作数据，不是健康baseline或性能复测；原137项prefill末行已精确但完整输出仍121/128不同。
