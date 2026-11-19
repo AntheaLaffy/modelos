@@ -1782,3 +1782,10 @@ Adopted one outer transaction flock, `/workspaces/core/mtp-build.submit.lock`, f
 During the initial06:18UTC inspection, the existing cluster-r2 worker holds BOTH SH leases and GPU lock; QEMU has run545s (frontend933s, includingqueue), within the unchanged600s deadline. Its retained `inputs.json` names `models/qwen3_5/boot.json`, and actual QEMU uses the sole27B model disk plus its recorded boot Image. Serial reaches key4/full activation with no repeated error. No live PID was stopped. This job predates the outerlock protocol but already protects its running Image through existing SH leases. Future drivers take the outerlock.
 
 Dependency recovery succeeds: gdb install3.547365s/Python support0.057893s. The same canonical27B debug build succeeds14.469938s, offline RuntimeSlot/registry DWARF check0.075663s, request dry-run0.061757s. Request remains nonterminal at that observation: no post-fix ordinal/token claim.
+
+
+## 2026-11-19T06:26:01.956390+00:00 — cluster-r2: MMU fault before recorded progress
+
+Terminal1/HTTP200/zeroSSE by600s. GDB succeeds0 and native metadata is observed. Actual primarysignal0xfffffffe is the initial complement of final1, kernel ordinal0. The compute error notification is31 (`ROBUST_CHANNEL_FIFO_ERROR_MMU_ERR_FLT`, original NVIDIA `nverror.h`); the previous progress-r1 error notification was zero. VF MMU nonreplayable buffer0 PUT at0xb8300c is1; the prior collector only captured replayable buffer1’s descriptor. The fault address and originating engine are not yet recorded. No completed CE/kernel or token is claimed; this is an earlier fault boundary than old ordinal22.
+
+The CPU source for the current first root contains the corrected48 cluster bytes at both ABI slots. This validates construction, not their upload, since no intermediate release is observed. Peak process-tree RSS34548277248B under36507222016B RSSwatch/no hard cgroup. Full raw remains in `qwen35-native-cluster-r2`, compact `cluster-confirmation-summary.json`. No live process needs stopping. Extend the same-guest read-only observation to original VF MMU fault address/info and nonreplayable buffer0 before choosing a mapping fix.
