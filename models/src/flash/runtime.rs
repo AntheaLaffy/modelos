@@ -677,13 +677,19 @@ impl<'a> FlashSlot<'a> {
         if !prefilling {
             return Ok(None);
         }
-        let at = self.port(self.model().live().plan.staging, rows * 4)?;
-        unsafe {
-            for t in 0..rows as usize {
-                core::ptr::write_unaligned(at.add(t * 4).cast::<u32>(), tokens[t]);
-            }
+        // The round's rows live in the plan's own cache array (`arrays[7]`,
+        // `staging_cap * 8` bytes), the declared staging the ledger already
+        // proves inside the `plan` role; `plan.staging` is a 16-byte view.
+        let plan = &live.plan;
+        let cache = plan.arrays[7];
+        let bytes = rows * 4;
+        if plan.sizes[7] < bytes {
+            return Err(Error::Capacity);
         }
-        Ok(Some(crate::flash::program::Rows { at: self.model().live().plan.staging, count: rows as u32 }))
+        unsafe {
+            core::ptr::copy_nonoverlapping(tokens.as_ptr(), self.port(cache, bytes)?.cast::<u32>(), rows as usize);
+        }
+        Ok(Some(crate::flash::program::Rows { at: cache, count: rows as u32 }))
     }
     /// The Image's payload spans inside slot 0's state ranges, each as its
     /// VA and length, in one fixed order (bank, span, range).
