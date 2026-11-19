@@ -563,7 +563,12 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             for p in 0..template.pushes() {
                 template.push(p).map_err(|_| Error::Invalid)?;
             }
-            round = round.max(qmds);
+            // A round's launches are the template's captured packets, not
+            // its QMDs: the prefill template publishes one packet per
+            // publication (6,897) and carries 165,528 resident descriptors,
+            // so sizing the push stream by the QMD count overstates it 24×
+            // and crosses the recorder's 2²¹-word bound.
+            round = round.max(pushes);
             kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
         }
         let bank = registry
