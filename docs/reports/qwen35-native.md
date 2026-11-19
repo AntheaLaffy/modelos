@@ -2353,3 +2353,10 @@ The baseline uses the existing eval.arrivals adapter and installed client.py, wi
 [Official HiCache best practices](https://docs.sglang.io/docs/advanced_features/hicache_best_practices) documents enabling the hierarchy and page64, with kernel I/O, page_first and write_through. The new wrapper selects enable-hierarchical-cache/page64/cache reporting; original dtype/context8192/mem_fraction0.85/running limit/kernels stay unchanged. Host sizing stays the installed worker's default: Memory.hicache_host_memory_fraction0.8, ten-GiB reserve and auto_size_hicache shrink the default ratio to visible host/cgroup memory, with5% allocation slack. No explicit host size/ratio or GPU KV cap, no tuning sweep. Actual startup pool/ratio must be read before any capacity claim. It is L1/L2 only, matching the original trace's absence of a writable cache volume; no storage backend or disk-hit claim. Original physical NVMe proof811bc5b0 remains separate.
 
 Next run this new committed configuration ONCE through the standard bench adapter and its internal shared build/submit lock, no outer lock. Consume actual references, all sixteen completion counts, mismatch rates, dispatch/TTFT/ITL quantiles, cache reports and memory boundary. Then finish the native-copy activation function through the existing boot pipeline with one-writer coordination, and verify Strata's actual model support before creating its agent configuration; its current packaged README/scenes name Flash only. No paper/design/settings changes or STOP.
+
+
+## 2026-11-19T14:41:53.496742+00:00 — 修复 HiCache wrapper 的实际脚本路径
+
+`bench-agent-trace-qwen-0_6b-sglang-hicache-r1` 已终止：driver1、guest shell2，在服务启动前报 cannot open /workspaces/repository/bench/scripts/sglang-06b.sh。新增 wrapper 的绝对路径写错；实际文件为 /workspaces/repository/eval/bench/scripts/sglang-06b.sh，与已经工作的27B wrapper目录一致。仅修正该路径，原16回合、到达间隔、64输出预算和全部服务参数保持原配置。
+
+本次参考请求0、trace请求0、输出0，尚无 HiCache池容量、命中率或时延数字。实际进程树峰值RSS 35954675712 B；watch预算 36507222016 B；kernel_memory_limit=False，不声称有硬cgroup限制。guest/client/inputs/driver/memory及失败摘要完整保留。无wait-timeout、无存活的本作业frontend/perf/qemu，无需停止进程。先提交失败记录和修复，再通过标准入口dry-run，并启动同一配置的r2；这是未开始测量的启动故障重试，不是健康基线重复。
