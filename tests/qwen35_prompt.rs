@@ -57,10 +57,16 @@ fn exercise(record:bool,whole:bool){
             match command{Command::Kernel(k)=>{
                 if k.op==Op::PrefillGating{assert_eq!(u64::from_le_bytes(k.parameters[24..32].try_into().unwrap()),scratch.get(B::GateBa).unwrap().address()+96);assert_eq!(u64::from_le_bytes(k.parameters[32..40].try_into().unwrap()),scratch.get(B::GateBa).unwrap().address());}
                 if k.op==Op::PrefillNorm{assert_eq!(u64::from_le_bytes(k.parameters[24..32].try_into().unwrap()),scratch.get(B::Packed).unwrap().address()+20480);}
+                if matches!(k.op,Op::GateMatrix|Op::GateTensor){
+                    let split=u32::from_le_bytes(k.parameters[32..36].try_into().unwrap());
+                    assert_eq!(split,if rows==128{8}else{5});
+                    assert_eq!(k.parameters.len(),if rows==128{360}else{440});
+                    assert_eq!((k.block,k.shared),([128,1,1],if rows==128{33792}else{73728}));
+                }
                 ops.push(k.op);
             },Command::Copy{..}=>copies+=1}Ok(())
         }).unwrap();
-        assert_eq!(ops,[Op::Fp8Quant,Op::Fp8Nvjet,Op::GateMatrix,Op::GateReduction,Op::PrefillConvolution,Op::PrefillQkv,Op::PrefillL2,Op::PrefillL2,Op::PrefillGating,Op::PrefillCumsum,Op::PrefillKkt,Op::PrefillRecompute,Op::PrefillState,Op::PrefillOutput,Op::PrefillNorm,Op::Fp8Quant,Op::Fp8Nvjet]);assert_eq!(copies,if tokens==125{5}else{0});
+        assert_eq!(ops,[Op::Fp8Quant,Op::Fp8Nvjet,if rows==2048{Op::GateTensor}else{Op::GateMatrix},Op::GateReduction,Op::PrefillConvolution,Op::PrefillQkv,Op::PrefillL2,Op::PrefillL2,Op::PrefillGating,Op::PrefillCumsum,Op::PrefillKkt,Op::PrefillRecompute,Op::PrefillState,Op::PrefillOutput,Op::PrefillNorm,Op::Fp8Quant,Op::Fp8Nvjet]);assert_eq!(copies,if tokens==125{5}else{0});
         if let Some(s)=sequence{let r=s.finish().unwrap();assert_eq!((r.kernels,r.copies),(17,copies));println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);}
         let mut gathered=Vec::new();prompt::gather_head(&model,&scratch,&plan,&mut |c|{if let Command::Copy{source,destination,bytes}=c{gathered.push((source,destination,bytes));}else{panic!("head gather emits only original CE copies");}Ok(())}).unwrap();
         assert_eq!(gathered.len(),requests as usize);

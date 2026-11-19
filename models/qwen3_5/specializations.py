@@ -25,7 +25,7 @@ OPS=('Convolution','Recurrence','GatedNorm','Fp8Quant','Fp8Gemv','Fp4Gemm','Fp4Q
      'PagedAttention','AttentionMerge','Fp8Gemm','KvStore','GateVector','GateMatrix','GateReduction',
      'QkRopeGate','SigmoidGate','RmsNorm','ResidualNorm','KvDivide','KvFloat8','LogitsFloat32','SiluMul',
      'Embedding','ArgMax','ReferenceCacheTrack','PrefillConvolution','PrefillGating','PrefillL2','PrefillCumsum',
-     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet','Fp4QuantTma')
+     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet','Fp4QuantTma','GateTensor')
 def bits(value):return struct.unpack('<I',struct.pack('<f',value))[0]
 def u32(p,at):return struct.unpack_from('<I',p,at)[0]
 
@@ -62,8 +62,12 @@ def facts(node,logical,tensors):
     if 'store_kvcache_kernel' in name:
         t=arguments(signature(name),'sglang::store_kvcache_kernel');return 'KvStore',[int(v.rstrip('lu')) for v in t[:3]]+[int(t[3]=='true'),8 if t[4]=='long' else 4]
     if 'gemvx' in name:return 'GateVector',[u32(p,68),u32(p,64),node['block'][0]]
-    if 'cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8' in name:
-        return 'GateMatrix',[u32(p,4),u32(p,8),u32(p,32),u32(p,20)]
+    for variant, entry in enumerate(('cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8',
+                                     'cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8')):
+        if entry in name:
+            return 'GateMatrix',[u32(p,4),u32(p,8),u32(p,32),u32(p,20),u32(p,0),variant]
+    if 'cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8' in name:
+        return 'GateTensor',[u32(p,4),u32(p,8),u32(p,32),u32(p,20),u32(p,0),0]
     if 'splitKreduce_kernel' in name:return 'GateReduction',[]
     if name=='_fused_qk_rmsnorm_rope_gate_kernel':
         return 'QkRopeGate',words('NUM_Q_HEADS','NUM_KV_HEADS','HEAD_DIM','ROTARY_DIM')+[bits(a['EPS']),bits(a['WEIGHT_SHIFT'])]+words('HEAD_BLOCK','ROT_HALF_BLOCK')+[sum(int(a[k])<<i for i,k in enumerate(['FP16','HAS_PASS','HAS_GATE','MROPE','ENABLE_PDL','EXPLICIT_ROPE_FMA']))]

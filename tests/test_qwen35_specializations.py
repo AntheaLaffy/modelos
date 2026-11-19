@@ -4,6 +4,17 @@ import unittest
 from models.qwen3_5.specializations import facts,pack_record,RECORD,OPS
 
 class Specializations(unittest.TestCase):
+    def test_gate_entry_shape_and_factory_are_retained_not_decode_constants(self):
+        entries=[('cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8',16,16,0,'GateMatrix'),
+                 ('cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8',128,8,1,'GateMatrix'),
+                 ('cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8',2048,5,0,'GateTensor')]
+        for name,rows,splits,factory,op in entries:
+            raw=bytearray(440);struct.pack_into('<3I',raw,0,rows,96,5120)
+            struct.pack_into('<I',raw,20,splits);struct.pack_into('<I',raw,32,splits)
+            node=dict(name=name,parameters=[dict(offset=0,size=len(raw),hex=raw.hex())])
+            self.assertEqual(facts(node,None,[]),(op,[96,5120,splits,splits,rows,factory]))
+        self.assertEqual(OPS.index('GateTensor'),38)
+
     def test_materialization_facts_do_not_retain_runtime_pointers_or_strides(self):
         a=dict(H_QK=16,H_V=48,D=128,BT=16,BD=128,q_stride_d=1,k_stride_d=1,v_stride_d=1)
         records=[]

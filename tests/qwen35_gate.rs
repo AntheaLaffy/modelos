@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 use modelos_models::qwen3_5::gate::{Projection,Buffers};
 use modelos_core::gpu::checkpoint::MappedRange;
+use modelos_models::qwen3::native::gemm::WmmaVariant;
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
 fn word(p:&mut &[u8])->u32 {let v=u32::from_le_bytes(p[..4].try_into().unwrap());*p=&p[4..];v}
@@ -8,7 +9,7 @@ fn wide(p:&mut &[u8])->u64 {let v=u64::from_le_bytes(p[..8].try_into().unwrap())
 fn buffers<'a>(v:&[MappedRange<'a>])->Buffers<'a> {Buffers {input:v[0],weight:v[1],output:v[2]}}
 #[test]
 #[ignore="set MODELOS_GATE_BINDINGS to original serving/linear bank; run with --include-ignored"]
-fn original_gate_packets_use_shared_factories_at_b1_and_b16() {
+fn original_gate_packets_use_shape_specific_factories_for_decode_and_prefill() {
     let data=std::fs::read(std::env::var_os("MODELOS_GATE_BINDINGS").expect("original gate bank")).unwrap();
     assert_eq!(&data[..8],b"MOSBA001");let mut p=&data[8..];let count=word(&mut p);assert!(count>0);let mut bytes=0;
     for _ in 0..count {
@@ -17,7 +18,8 @@ fn original_gate_packets_use_shared_factories_at_b1_and_b16() {
         let mut owner=support::Owner::new();let maps=views::captured_maps(&mut owner,&objects);let v=views::capture_views(&maps,&objects);
         let projection=Projection {columns,inner};
         let calls:Vec<_>=if rows==1 {let c=projection.vector(buffers(&v)).unwrap();vec![(c.parameters().to_vec(),c.grid,c.block,c.shared)]}
-        else {let c=projection.matrix(rows,splits,buffers(&v),v[3]).unwrap();vec![(c.multiply.parameters().to_vec(),c.multiply.grid,c.multiply.block,c.multiply.shared),(c.reduction.parameters().to_vec(),c.reduction.grid,c.reduction.block,c.reduction.shared)]};
+        else if rows==2048 {let c=projection.tensor(rows,splits,buffers(&v),v[3]).unwrap();vec![(c.multiply.parameters().to_vec(),c.multiply.grid,c.multiply.block,c.multiply.shared),(c.reduction.parameters().to_vec(),c.reduction.grid,c.reduction.block,c.reduction.shared)]}
+        else {let variant=if rows==128{WmmaVariant::Tile32K128TwoStage}else{WmmaVariant::Tile16K128TwoStage};let c=projection.matrix_variant(rows,splits,variant,buffers(&v),v[3]).unwrap();vec![(c.multiply.parameters().to_vec(),c.multiply.grid,c.multiply.block,c.multiply.shared),(c.reduction.parameters().to_vec(),c.reduction.grid,c.reduction.block,c.reduction.shared)]};
         for (parameters,grid,block,shared) in calls {
             let expected_grid=core::array::from_fn(|_|word(&mut p));let expected_block=core::array::from_fn(|_|word(&mut p));let expected_shared=word(&mut p);let n=word(&mut p) as usize;
             assert_eq!((grid,block,shared),(expected_grid,expected_block,expected_shared));assert_eq!(parameters,&p[..n]);p=&p[n..];bytes+=n;

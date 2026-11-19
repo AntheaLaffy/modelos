@@ -91,9 +91,8 @@ pub fn gated_delta(model:&Model<'_>,s:&Scratch<'_>,w:&GatedDelta<'_>,state:[Mapp
     let projection=gate::Projection{columns:u32::try_from(w.ba.view().shape[0]).map_err(|_|Error::Bounds)?,inner:model.facts().hidden};
     let b=gate::Buffers{input:s.get(B::Hidden)?,weight:w.ba.range(),output:s.get(B::GateBa)?};
     if s.rows()==1 {emit(table.unique(Op::GateVector)?.program,&projection.vector(b)?,sink)?;}else {
-        let spec=table.unique(Op::GateMatrix)?;let c=spec.constants();if c[..2]!=[projection.columns,projection.inner] {return Err(Error::Invalid);}
-        let m=projection.matrix(s.rows(),c[2],b,s.get(B::GateWorkspace)?)?;
-        emit(spec.program,&m.multiply,sink)?;emit(table.unique(Op::GateReduction)?.program,&m.reduction,sink)?;
+        let spec=table.gate_matrix(s.rows(),projection.columns,projection.inner)?;
+        projection.emit(s.rows(),spec,b,s.get(B::GateWorkspace)?,table.unique(Op::GateReduction)?.program,sink)?;
     }
     let (programs,spec)=table.gdn(model.schema())?;
     spec.decode(s.rows(),&gdn::Buffers{

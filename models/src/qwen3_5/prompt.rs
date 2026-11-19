@@ -65,10 +65,8 @@ impl Gdn<'_,'_>{
         let v=strided(s.get(B::Qkv)?,keys as u64*4,shape.tokens,channels,values)?;
         let build=|stage:Stage,views:&[MappedRange<'_>],sink:&mut _|->Result<()>{emit(programs[stage as usize],&spec.build(stage,shape,views)?,sink)};
         layers::fp8(m,s,&w.qkvz,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
-        let projection=gate::Projection{columns:ba_stride,inner:m.facts().hidden};let gate_spec=table.unique(Op::GateMatrix)?;let c=gate_spec.constants();
-        if c[..2]!=[projection.columns,projection.inner]{return Err(Error::Invalid);}
-        let ba=projection.matrix(s.rows(),c[2],gate::Buffers{input:s.get(B::Hidden)?,weight:w.ba.range(),output:s.get(B::GateBa)?},s.get(B::GateWorkspace)?)?;
-        emit(gate_spec.program,&ba.multiply,sink)?;emit(table.unique(Op::GateReduction)?.program,&ba.reduction,sink)?;
+        let projection=gate::Projection{columns:ba_stride,inner:m.facts().hidden};let gate_spec=table.gate_matrix(s.rows(),projection.columns,projection.inner)?;
+        projection.emit(s.rows(),gate_spec,gate::Buffers{input:s.get(B::Hidden)?,weight:w.ba.range(),output:s.get(B::GateBa)?},s.get(B::GateWorkspace)?,table.unique(Op::GateReduction)?.program,sink)?;
         build(Stage::Convolution,&[s.get(B::Packed)?,w.convolution.range(),self.state[0],t.indices,t.has_initial,t.indptr,s.get(B::Qkv)?],sink)?;
         let strides=[Strides{token:channels,head:spec.key_dim};3];
         emit(qkv_program,&materializer.build(shape.tokens,strides,[q,k,v],[s.get(B::PromptQ)?,s.get(B::PromptK)?,s.get(B::PromptV)?])?,sink)?;

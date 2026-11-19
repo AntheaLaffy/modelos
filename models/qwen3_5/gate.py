@@ -13,9 +13,10 @@ def decode(inventory,*,linear_variants=False):
     raw=bytearray(struct.pack('<8sI',b'MOSBA001',0));cases=[]
     for graph in source_graphs(events,linear_variants=linear_variants):
         for i,node in enumerate(graph['nodes']):
-            name=node.get('name','');vector='gemvx' in name;matrix='cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8' in name
+            name=node.get('name','');vector='gemvx' in name;tensor='cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8' in name
+            matrix=tensor or any(entry in name for entry in ('cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8','cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8'))
             if not vector and not matrix:continue
-            p=bytearray(packed(node['parameters']));weight=struct.unpack_from('<Q',p,0 if vector else 288)[0]
+            p=bytearray(packed(node['parameters']));weight=struct.unpack_from('<Q',p,0 if vector else 352 if tensor else 288)[0]
             names=[t['name'] for t in tensors['tensors'] if t['address']==weight and t['name'].endswith('.linear_attn.in_proj_ba.weight')]
             if not names:continue
             if vector:
@@ -23,7 +24,7 @@ def decode(inventory,*,linear_variants=False):
                 addresses=[struct.unpack_from('<Q',p,at)[0] for at in [16,0,32]];sizes=[k*2,n*k*2,n*2];nodes=[node]
             else:
                 m,n,k=struct.unpack_from('<3I',p);splits=struct.unpack_from('<I',p,32)[0];actual=struct.unpack_from('<I',p,20)[0]
-                addresses=[struct.unpack_from('<Q',p,at)[0] for at in [280,288,296,304]];sizes=[m*k*2,n*k*2,m*n*2,m*n*actual*2]
+                addresses=[struct.unpack_from('<Q',p,at)[0] for at in ([344,352,360,368] if tensor else [280,288,296,304])];sizes=[m*k*2,n*k*2,m*n*2,m*n*actual*2]
                 reduction=graph['nodes'][i+1]
                 if 'splitKreduce_kernel' not in reduction.get('name',''):raise ValueError('Original gate matrix lacks its split reduction')
                 nodes=[node,reduction]
@@ -35,8 +36,8 @@ def decode(inventory,*,linear_variants=False):
                 if parameter_layout(elf_sections(module)[0],call['name'])!=[(p['index'],p['offset'],p['size']) for p in call['parameters']]:raise ValueError('Original gate ELF ABI differs')
                 ref=bytearray(packed(call['parameters']))
                 if matrix:
-                    if j==0:ref[260:264]=bytes(4) # Alignment, not a source scalar.
-                    else:
+                    if j==0 and not tensor:ref[260:264]=bytes(4) # Alignment, not a source scalar.
+                    elif j==1:
                         ref[60:64]=bytes(4) # Params-to-pointer alignment.
                         ref[96:112]=bytes(16) # Host scalar mode ignores device alpha/beta.
                 raw+=struct.pack('<8I',*call['grid'],*call['block'],call['dynamic_shared'],len(ref))+ref

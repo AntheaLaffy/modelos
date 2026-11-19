@@ -8,7 +8,7 @@ is updated under both canonical writer leases, with its valid header last.
 import argparse,copy,json,os,struct
 from pathlib import Path
 from models.qwen3_5 import image,prefill,prefill_qkv,specializations
-from models.qwen3_5.capture import fp8_context,source_graphs
+from models.qwen3_5.capture import fp8_context,source_graphs,packed
 from kernels.capture.image import native_image,native_descriptor
 from kernels.capture.image.metadata import producer_commit
 from kernels.capture.recording.inventory import elf_sections,parameter_layout
@@ -121,6 +121,18 @@ def prepare(directory,gdn_inventory,prompt_inventory,banks):
             node,args=witnessed(t['module'],t['entry']);program=ensure(t['module'],t['entry'],node,args)
             shape=list(struct.unpack_from('<3I',t['frame'],16 if kind in (3,4) else 32))
             if not any(r['kind']==kind and r['program']==program and r['frame']==t['frame'] for r in templates):templates.append(dict(kind=kind,program=program,shape=shape,frame=t['frame']))
+    # Prefill BA linears have different original library entries and BF16
+    # partial counts from the decode16 entry already in the Image.
+    for graph in graphs:
+        for node in graph['nodes']:
+            name=node.get('name','')
+            tensor='cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8' in name
+            wmma='cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8' in name
+            if not(tensor or wmma):continue
+            raw=packed(node['parameters']);weight=struct.unpack_from('<Q',raw,352 if tensor else 288)[0]
+            if not any(t['address']==weight and t['name'].endswith('.linear_attn.in_proj_ba.weight') for t in tensors['tensors']):continue
+            key=(graph['pid'],node['function'],name);launch=launches[key]
+            ensure(launch['module_paths'][0],name,node,logical.get(key))
     gdn=json.loads(Path(gdn_inventory).read_text());_,prefill_report=prefill.decode(gdn_inventory)
     for c in prefill_report['cases']:
         n=next(n for n in gdn['launches'] if n['name']==c['name'] and n['phase']==c['phase'] and c['module'] in n['module_paths'])

@@ -46,6 +46,19 @@ impl<'a> Table<'a> {
         }}result.ok_or(Error::Unsupported)
     }
     pub fn unique(&self,op:Op)->Result<Spec> {self.select(op,|_|true)}
+    /// Gate programs retain their witnessed row shape and factory. A decode
+    /// WMMA entry is not a prefill substitute: its BF16 split partials differ.
+    pub fn gate_matrix(&self,rows:u32,columns:u32,inner:u32)->Result<Spec> {
+        let mut result=None;
+        for i in 0..self.count {
+            let spec=self.get(i)?;let c=spec.constants();
+            if matches!(spec.op,Op::GateMatrix|Op::GateTensor)&&c[..2]==[columns,inner]
+                &&(c[4]==rows||(c[4]==0&&rows==16&&spec.op==Op::GateMatrix)) {
+                if result.is_some(){return Err(Error::Invalid);}result=Some(spec);
+            }
+        }
+        result.ok_or(Error::Unsupported)
+    }
     pub fn gdn(&self,schema:&Schema<'_>)->Result<([u32;3],gdn::Specialization)> {
         let c=self.unique(Op::Convolution)?;let r=self.unique(Op::Recurrence)?;let n=self.unique(Op::GatedNorm)?;
         let (cc,rc,nc)=(c.constants(),r.constants(),n.constants());let [kh,vh,kd,vd,cw]=schema.linear_geometry()?;

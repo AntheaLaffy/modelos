@@ -12,6 +12,13 @@ fn input()->(Vec<u8>,Vec<u8>,Vec<u8>,Vec<u8>) {
 fn original_program_facts_construct_the_existing_leaf_specializations() {
     let (p,d,s,b)=input();let bytes=u64::from_le_bytes(p[16..24].try_into().unwrap());let h=NativeHeader::parse(&p,bytes).unwrap();
     let directory=h.bind(&d).unwrap();let schema=Schema::parse(&s,directory).unwrap();let t=Table::parse(&b,directory).unwrap();assert_eq!(t.count() as usize,directory.programs().filter(|p|!p.as_ref().unwrap().function_only).count());assert!(t.count()>=32);
+    for (rows,op,splits,factory) in [(16,Op::GateMatrix,16,0),(128,Op::GateMatrix,8,1),(2048,Op::GateTensor,5,0)] {
+        let gate=t.gate_matrix(rows,96,5120).unwrap();let c=gate.constants();
+        assert_eq!((gate.op,c[2],c[5]),(op,splits,factory));
+        assert!(rows==16||c[4]==rows);
+    }
+    assert!(t.gate_matrix(64,96,5120).is_err());
+    assert!(t.gate_matrix(128,192,5120).is_err());
     let (programs,g)=t.gdn(&schema).unwrap();assert_eq!(programs,[12,13,14]);
     let actual=[g.key_heads,g.value_heads,g.key_dim,g.value_dim,g.conv_width,g.state_slots,g.conv_tile,g.recurrent_value_tile,
         g.conv_threads,g.recurrent_threads,g.norm_threads,g.recurrent_shared,g.scale_bits,g.epsilon_bits];

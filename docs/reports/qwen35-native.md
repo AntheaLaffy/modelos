@@ -2434,3 +2434,14 @@ r2实际峰值RSS34490253312B/watch36507222016B/kernel_memory_limitFalse；无wa
 依协调15:48，先追查27B输出。之前570c0d14观察了首个sampled retirement的position124；这一步实际是124-token并行prefill后的单行decode尾，原版则125-token prefill，首投影3/16384和gate20/96差异只证明单行/矩阵形状舍入，不能解释整个模型后续差异。新增观察在第一个真实Hidden retirement后保留同一charged scratch中已有137个stage tails，使用该Work的position+count-1（预期123），再继续原sampled观察；不改生产kernel、算子、调度、prefix或请求。将与原版已留存的position123因果行比较，区分错误是否早于最后一行decode。两方总prefill行数仍124/125，均使用原矩阵族，不能预先声称数值一致。
 
 观察读取复用一份原PRAMIN/page-table reader，读取完整保留Mapping且恢复原selector；错误只记收据，不成为请求门槛。CPU19项0.007s通过，覆盖跨64KiB VRAM窗口/越界与selector恢复、没有head/Product::Tokens时读取相同137尾的真实DWARF形状字段，以及原norm/QMD/实际position等回归。CPU是模拟读端，不是GPU证据。后续ONE27B功能诊断启动时会替换唯一Image，外层build.submit锁涵盖直接build→实际carrier dryrun→boot读端→退出；无额外bench外锁/性能测量。
+
+
+## 2026-11-19T16:04:16.777309+00:00 — 找到并修正 prefill BA gate 错选 decode 程序
+
+qwen35-native-stages-r2结束0，实际125个相同inputIDs完成1输出17。首个Hidden Work为position0/count124，固定尾position123；137个GPU尾均读回，原selector恢复，初次按token_axis识别136项，第7项是原125×48×128的flattened BF16数组，补按实际完整字节数取123行，原始收据与补比较均保留。embedding、第一norm、QKVZ投影分别0差异；首次不同为BA gate27/96，最大0.03125。后续GDN输出/层0MLP/深层已有差异，不再以最后一行单行舍入解释前124行。随后sampled124仍QKVZ3/16384、gate20/96；既有9098/11520输出差异尚未重测。峰值RSS34571325440/watch36507222016B，无hardcgroup，无超时或停止进程，诊断没有合格性能数字。
+
+根因：prefill.rs仍用唯一GateMatrix，来自B16 decode的16×16 WMMA、16份BF16 partial。已留存的原版linear-B128-I1-template使用32×32 WMMA/8份partial（grid16,1,8，128threads，33792shared）；linear-B2048-I1-template使用128×64 tensor-op/5份partial（grid32,1,5，128threads，73728shared）。不同BF16部分和累加顺序改变实际投影。现改为在地址无关编译事实中保留rows/原factory，原table按rows选择对应程序；decode16仍沿用原程序。128/2048 prefill调用已有共享WmmaGemm/TensorMatrix参数工厂及原splitK reduction，不写GPU数学。单一Image producer将加入这两个原版entry（同一原CUBIN），不是新runtime或第二模型盘。
+
+HOST验证：原捕获两种prefill gate全部四个multiply/reduction调用，360+224+440+224=1248参数字节及grid/block/shared逐项一致；2项gate测试0.01s通过。真实preview的gate表选择同时检查decode16/128/2048，2项0.36s通过；两个原GDN/whole-prompt recipe测试分别1.25/1.61s通过，23项Python0.006s通过，freestanding models/core release检查3.53s通过。预览从49到51个program、47到49个compiled records，新增1个原module8657696B，metadata269612B，tail_shift0，仍未改Image磁盘。所有HOST GPU/data/MMU/fence均模拟；原preview第一次漏import packed失败日志保留，已修正重跑。尚无修复后硬件数值证据。
+
+下一步在共享submit锁内原盘就地发布、检查原module通过共同Compiled/Submission/Step，然后一次功能诊断：原125inputIDs/128输出，同原参考，先观察position123+124的stage，再记录完整128输出差异；只测本修复，不跑性能campaign。协调15:51的2b（copies硬件后记录code/state/acceptance阶段时间、0.6B park→wake一次）已排入续记，当前不越过27B输出功能优先级。
