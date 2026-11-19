@@ -593,3 +593,56 @@ fn a_waiting_adopter_reuses_its_exact_wire_and_text_slot(){
     assert_eq!(retain_wire(&mut conn,&mut input,&mut words,|_,_|panic!("already prepared/adopted")),Ok(wire.len()));
     assert_eq!(&words[..wire.len()],&wire);assert_eq!(conn.text_id,43);assert_eq!(encodes,1);
 }
+
+#[test]
+fn completed_http_eof_reuses_one_slot_beyond_the_service_capacity(){
+    let mut connections=[Connection::EMPTY];
+    let mut input=[0u8;512];let mut output=[0u8;1024];
+    let mut closed=std::vec::Vec::new();
+    for session in 1..=crate::server::stage::MIN_CONNECTIONS*3 {
+        let mut t=wired(b"GET /server_info HTTP/1.1\r\n\r\n");
+        assert_eq!(accept(&mut t,&mut connections,session as u64,session as u64),Ok(1));
+        assert_eq!(connections[0].session,session as u64);
+        read(&mut t,&mut connections,&mut input,session as u64).unwrap();
+        assert!(control_reply(&mut t,&mut connections,&mut output).unwrap()>0);
+        assert_eq!(connections[0].phase,Phase::Head);
+        read(&mut t,&mut connections,&mut input,session as u64).unwrap();
+        assert!(connections[0].read_eof);
+        assert_eq!(retire_connections(&mut connections,|index,reset|{
+            assert!(!reset);closed.push(index);Ok(())
+        }, |_|panic!("EOF closes gracefully before pressure reclamation")),1);
+        assert!(!connections[0].used);
+    }
+    assert_eq!(closed.len(),crate::server::stage::MIN_CONNECTIONS*3);
+}
+
+#[test]
+fn connection_retirement_preserves_waiting_wires_live_and_terminal_owners(){
+    let mut base=Connection::EMPTY;base.used=true;base.served=true;base.read_eof=true;
+    let mut live=base;live.phase=Phase::Stream;live.live=1;
+    let mut wire=base;wire.phase=Phase::Adopt;wire.have=16;
+    let mut decoder=base;decoder.text_id=7;
+    let mut partial=base;partial.have=3;
+    let mut queued=base;queued.tx_have=10;queued.tx_sent=4;
+    let mut terminal=base;terminal.retiring=Some(Event{handle:Handle{slot:1,generation:3},request:9,session:2,
+        token:17,sequence:128,terminal:true,cancelled:false});
+    let mut connections=[live,wire,decoder,partial,queued,terminal];
+    assert_eq!(retire_connections(&mut connections,|_,_|panic!("retained owner"),|_|panic!("retained owner")),0);
+    assert!(connections.iter().all(|c|c.used));
+    assert_eq!(connections[2].text_id,7);assert_eq!(connections[5].retiring.unwrap().handle.generation,3);
+}
+
+#[test]
+fn failed_close_and_unacknowledged_keepalive_retry_without_losing_the_slot(){
+    let mut c=Connection::EMPTY;c.used=true;c.served=true;c.read_eof=true;c.session=19;
+    let mut connections=[c];
+    assert_eq!(retire_connections(&mut connections,|_,_|Err(Error::State),|_|panic!()),0);
+    assert_eq!(connections[0].session,19);assert!(connections[0].read_eof);
+    connections[0].read_eof=false;
+    assert_eq!(retire_connections(&mut connections,|_,_|panic!(),|_|Ok(false)),0);
+    assert!(connections[0].used);
+    assert_eq!(retire_connections(&mut connections,|_,_|panic!(),|index|{assert_eq!(index,0);Ok(true)}),1);
+    assert!(!connections[0].used);
+    connections[0]=c;connections[0].phase=Phase::Lost;
+    assert_eq!(retire_connections(&mut connections,|index,reset|{assert_eq!(index,0);assert!(reset);Ok(())},|_|panic!()),1);
+}

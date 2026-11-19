@@ -162,3 +162,16 @@ pub fn close(index: u32) -> Result<()> {
     }
     Ok(())
 }
+
+/// Release a failed, unowned HTTP transport; no model lifetime is decided here.
+pub fn abort(index:u32)->Result<()> {
+    let code=unsafe{stack::abort(index)};
+    if code<0{Err(status(code))}else{Ok(())}
+}
+
+/// The HTTP stage established an empty between-Request slot. The original
+/// stack decides whether pressure and acknowledged buffers allow yielding it.
+pub fn reclaim_idle(index:u32)->Result<bool> {
+    let code=unsafe{stack::reclaim_idle(index)};
+    if code<0{Err(status(code))}else{Ok(code!=0)}
+}

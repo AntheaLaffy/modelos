@@ -498,6 +498,9 @@ pub fn serve(
     }
     moved += crate::server::serve::control_reply(&mut net, connections, output).unwrap_or(0);
     moved += admit_ready(connections, input, requests, words, handles, now);
+    moved += crate::server::serve::retire_connections(connections,
+        |index,reset|if reset{crate::net::abort(index)}else{crate::net::close(index)},
+        crate::net::reclaim_idle);
     moved != 0
 }
 

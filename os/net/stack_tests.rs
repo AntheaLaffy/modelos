@@ -135,5 +135,56 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     }
     assert_eq!(sockets.get::<tcp::Socket>(handles[4]).state(),tcp::State::Established);
 
-
+    // Release the original fixture's live connections, then send many more
+    // short HTTP sessions through the real server/transport/stack path. A
+    // write EOF marks the HTTP connection but does not release TCP ownership
+    // until the serving owner returns that exact idle slot.
+    for i in 0..unsafe{capacity()}{unsafe{abort(i as u32)};}
+    for _ in 0..50{pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+    let mut connections=vec![crate::server::stage::Connection::EMPTY;17];
+    let mut input=vec![0u8;17*512];let mut output=[0u8;1024];
+    for sequence in 0..17+96 {
+        if sequence==17 {
+            // The former production caller stopped after marking EOF.
+            // Every HTTP response completed, yet all sockets remain owned
+            // CloseWait entries and another connect cannot get a listener.
+            let s=unsafe{stack()};
+            assert!(s.listener.is_none());
+            assert_eq!(s.handles.iter().enumerate().filter(|(i,h)|s.phase[*i]==1 && h.is_some_and(|h|
+                s.sockets.get::<tcp::Socket>(h).state()==tcp::State::CloseWait)).count(),17);
+            let late=connect(&mut sockets,&mut iface,500);
+            for _ in 0..20{pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+            assert_eq!(sockets.get::<tcp::Socket>(late).state(),tcp::State::SynSent);
+            sockets.get_mut::<tcp::Socket>(late).abort();
+            for i in 0..17{assert_eq!(unsafe{abort(i)},0);}
+            for _ in 0..50{pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+            connections.fill(crate::server::stage::Connection::EMPTY);
+        }
+        let h=connect(&mut sockets,&mut iface,100+sequence);
+        for _ in 0..20{pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+        assert_eq!(sockets.get::<tcp::Socket>(h).state(),tcp::State::Established);
+        let mut net=crate::net::Net{now,_marker:core::marker::PhantomData};
+        assert_eq!(crate::server::serve::accept(&mut net,&mut connections,now,sequence as u64+1),Ok(1));
+        sockets.get_mut::<tcp::Socket>(h).send_slice(b"GET /server_info HTTP/1.1\r\n\r\n").unwrap();
+        for _ in 0..10{pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+        net.now=now;
+        crate::server::serve::read(&mut net,&mut connections,&mut input,now).unwrap();
+        assert!(crate::server::serve::control_reply(&mut net,&mut connections,&mut output).unwrap()>0);
+        for _ in 0..30{pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+        let mut bytes=[0u8;1024];
+        assert!(sockets.get_mut::<tcp::Socket>(h).recv_slice(&mut bytes).unwrap()>0);
+        sockets.get_mut::<tcp::Socket>(h).close();
+        for _ in 0..10{pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+        net.now=now;
+        crate::server::serve::read(&mut net,&mut connections,&mut input,now).unwrap();
+        if sequence<17 {
+            assert_eq!(connections.iter().filter(|c|c.used&&c.read_eof).count(),sequence+1);
+            continue;
+        }
+        assert_eq!(crate::server::serve::retire_connections(&mut connections,|i,reset|{
+            assert!(!reset);assert_eq!(unsafe{close(i)},0);Ok(())
+        },|_|panic!("EOF must close before idle pressure policy")),1);
+        for _ in 0..30{pump(&mut iface,&mut nic,&mut sockets,&mut now);}
+        assert!(connections.iter().all(|c|!c.used));
+    }
 }

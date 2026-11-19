@@ -52,7 +52,10 @@ pub fn read(
             }
             // Nothing yet: the socket has no bytes, which is not an error.
             Err(Error::State) => continue,
-            Err(error) => return Err(error),
+            Err(error) => {
+                connections[index].phase = Phase::Lost;
+                return Err(error);
+            }
         }
         if connections[index].phase == Phase::Head {
             let have = connections[index].have;
@@ -88,6 +91,31 @@ pub fn read(
         }
     }
     Ok(moved)
+}
+
+/// Return only unowned connection slots to the original transport. A peer's
+/// write EOF is allowed while its body/Request still needs a response. The
+/// transport keeps queued bytes through graceful close, and its existing
+/// pressure reclamation refuses unread input or unacknowledged output.
+pub fn retire_connections(
+    connections:&mut [Connection],
+    mut close:impl FnMut(u32,bool)->Result<()>,
+    mut reclaim:impl FnMut(u32)->Result<bool>,
+)->usize {
+    let mut retired=0;
+    for (index,c) in connections.iter_mut().enumerate() {
+        if !c.used || c.live!=0 || c.text_id!=0 || c.retiring.is_some(){continue;}
+        let lost=c.phase==Phase::Lost;
+        if !lost && c.tx_sent<c.tx_have{continue;}
+        let empty=c.phase==Phase::Head && c.have==0;
+        let released=if lost || (empty && c.read_eof) {
+            close(index as u32,lost).is_ok()
+        }else if empty && c.served {
+            reclaim(index as u32).unwrap_or(false)
+        }else{false};
+        if released{*c=Connection::EMPTY;retired+=1;}
+    }
+    retired
 }
 
 /// Complete declared body within the buffered HTTP request. `have` includes
