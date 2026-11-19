@@ -1892,11 +1892,17 @@ impl Owner {
                             puts(c"; owners_retained\n");
                         }
                     },
-                    Err((e, _retained)) => {
+                    Err((e, retained)) => {
                         self.native_acceptance_done = true;
                         self.boot.fail(envelope::role_now_ns());
                         puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");
                         envelope::role_hex(*e as u64);
+                        // The staging which failed: prepare records the MMU
+                        // refusal where every allocation records it, so this
+                        // names the arena rather than the whole prepare.
+                        if let Some(a) = retained.as_ref() {
+                            if let Some(m) = a.errors().1 { puts(c" mmu_code="); envelope::role_hex(m as u64); }
+                        }
                         puts(c"; owners_retained\n");
                     }
                 }
