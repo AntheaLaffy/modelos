@@ -2719,3 +2719,14 @@ long-r1实际2,055个input IDs（原nominal2048/128，未裁剪）、128输出�
 cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016B、cgroup busy无硬聚合保证，正常终止无手动kill，全部原数据保留。仅函数完成/数值边界，无TTFT/TPOT/吞吐资格。单B1先前146项与128输出精确仍成立，未扩展成所有11,520原标准IDs精确。
 
 批量/长形状的继续定位仍OPEN；按操作者“item spans several turns则接下一项”的续接指令，同时推进原copies/load之后的完整agent场景函数确认，采用未改的既有场景运行一次。数值比较不作为阻止独立功能工作的gate，HiCache/Strata/性能仍等待函数工作。
+
+
+### 2026-11-19T21:10:43.597913+00:00 — 三副本注册与原agent十六回合硬件完成
+
+`bench-agent-trace-qwen-0_6b-codex-r4`实际28eac36c，driver0、done/perf-done pass_True。未改原配置：Qwen3-0.6B、3residentcopies、16个原SWE-smith agent回合、每回合原2084..2560 input tokens/64输出、到达间隔1.5s、scale1。copies.json真实operation3 Ready，copy映射1→Instance2、2→3、3→4，profile-start四个Instance（含原root1）均Ready/live0。
+
+实际HTTP/SSE请求16/16完成、无failed_or_short，各64输出、合计1,024；不是此前CPU fixture输出。全部请求的token IDs可用，但独立参考16/16 unavailable，不能称数值相同或不同。实际model_map把空default身份路由到Qwen3-0.6B，resident copy控制不新增流量，本次不证明copy2/3/4分别执行过请求。原源枚举/私有binding已先前r2证实，现完整原场景函数链路已完成；无heldImage的load另仍待硬件覆盖，不能由同一heldImage创建副本推论。
+
+原guest保留16次prefix SAVE、0次RESTORE，无storage_refusal/placement_failed/prefix_service_failed；结尾ring记录dropped78，不能把剩余日志说成完整事件清单。原profile仅control_plane stats，per-instance counters为空，因此不发布缓存命中率或额外精确counter。该场景无可写cachevolume，RAM保存不能替代agent内NVMe。树RSS峰34,507,583,488B/watch36,507,222,016B，cgroup busy无硬聚合限额；无wait-timeout/手动kill，所有raw保留。
+
+下一项2b只补activation各stage wall时间并做一次0.6B park/wake函数确认，解释原26ms DMA之外的时间；不跑性能campaign。B16 1,480/2,048及长输入112/128差异仍保留待定位，单B1 0/128结论不扩大。
