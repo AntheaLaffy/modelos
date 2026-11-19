@@ -2529,3 +2529,14 @@ qwen35-native-stages-r5结束0，原125IDs/128输出全部完成；118/128差异
 4次原1,213,401,088B上传的DMA范围78.130106/26.319785/26.177429/26.093916ms；3次activate_begin→activated为637.595974/670.482180/664.505329ms（含stage/owner调度，不能等同DMA）。进程树RSS峰34,522,849,280B、watch预算36,507,222,016B，cgroup报Device or resource busy，无聚合硬cgroup保证。所有原数据保留，job正常结束，无进程终止。
 
 原失败`q1-rates-modelos`warmup实有32个完成请求；此前“未完成任何请求”不准确。169个不同case中，自request_index32起137个未完成，之后场景618个均失败。r1只取语料前32个case循环128次，和原warmup的169个不同提示不等价。已排除“增长到32768、停放、重新绑定必定失败”，尚未排除新前缀帧累积/映射路径，不能断言488638ef/9dd030df/b7f22db8之一已确定或回归已修复。下一次只取原warmup169个case的确切input_ids，各一次并发，保留原128输出预算并观察首次底层拒绝；不是率/性能场景，且不保持原到达时间。
+
+
+### 2026-11-19T17:34:32.553696+00:00 — 0.6B 首个失败操作：可选前缀映射容量被误当致命错误
+
+`qwen06-growth-reactivation-r2`复现原32完成后停顿：169个不同原输入已提交，32/169完成、4096输出，32次RAM SAVE、0 RESTORE，deadline后正常框架结束1。原source仍d7e2e0e5，未作假设修复。实际拒绝`ROLE_STORAGE_REFUSAL stage=prefix_map memory_error=1 object=0x2a9 bytes=0xde7000`，紧接`prefix_service_failed`和`placement_failed Engine4`；Memory 1是Capacity，slot681是对象记录表尾。它不来自Acceptance退休。已经增长到16384并唤醒，32768的新增长待完成时遇到新Snapshot映射元数据不足。RSS34,652,639,232B/watch36,507,222,016B/cgroup busy，无硬聚合限制，无手动停止PID、raw保留。两次1,213,401,088B DMA79.358704和26.300983ms，非198秒。
+
+源码历史：906acde5（11-16 22:20）引入的Frame::mapped将space.map所有拒绝压成Engine；488638ef只是搬迁同一处理，9dd030df/b7f22db8未更改此分支。旧通过的增长场景不足以覆盖169个不同前缀压力；不能据时间顺序说这三个近期提交破坏了Binding。实际缺陷是可选缓存只处理RAM字节不足，却未处理页表/对象元数据的确定性准入拒绝。
+
+前向修复：Space仍live且map返回Capacity/NoSpace时，保留原Reservation/RamBuffer并把未发布的拒绝交回既有Skipped/Miss路径；reserve拒绝也检查同一确定性，未知状态继续Engine。已经pending/mapped的MMU、已有复制Step/transfer/completion都不能走跳过路径，保持原隔离与能力。RESTORE跳过会释放恰好原radix读取租约并返回Miss，模型按原输入继续；SAVE返回Skipped，不能发布Snapshot。失败帧随后由原owner按原能力回收，无增加对象表界限、改缓存设置、假fence或新owner。
+
+新主机回归先在旧错误处理下失败（admission-before.log：应Skipped却Engine），再通过。它让真实ObjectMemory记录耗尽，经真实PageTables拒绝新映射，断言无PTE写/flush/invalidate/伪MMU完成，驱动原Store的SAVE与RESTORE ticket，检查不发布、原Snapshot版本不变、读取数1→0且下一真实lookup能再次持有同一Snapshot；未知空间的Capacity仍致命并保留Pending。核心kernel464项0.78s、相关tier10项0.00s、freestanding3.19s通过；同Binding的增长需求→park→reactivate回归亦在464中。日志位于`qwen06-growth-reactivation-build-r2/admission-*.log`。GPU/MMU完成不由CPU单测证明；下一次同169个输入只确认该修复，无性能复测。

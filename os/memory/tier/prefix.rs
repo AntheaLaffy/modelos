@@ -34,6 +34,15 @@ impl Frame{
             +if self.planned||self.buffer.is_some(){self.frame.bytes}else{0}
     }
     fn entry(&mut self)->*mut index::Entry{&mut self.entry}
+    // Admission may fail before PageTables publishes any hardware reference.
+    // The existing Space live check distinguishes this from an uncertain MMU.
+    #[cfg(feature="kernel")]
+    fn admission_error(error:memory::Error,space_live:bool)->Error{
+        match error{
+            memory::Error::Capacity|memory::Error::NoSpace if space_live=>Error::Capacity,
+            _=>Error::Engine,
+        }
+    }
     #[cfg(feature="kernel")]
     unsafe fn mapped(&mut self,space:&mut Space<'_>)->Result<bool>{
         if self.buffer.is_none(){
@@ -48,10 +57,10 @@ impl Frame{
         }
         if self.mapping.mapped.is_some(){return Ok(true)}
         if self.mapping.pending.is_none(){
-            if self.mapping.reservation.is_none(){self.mapping.reservation=Some(space.reserve(self.frame.bytes,4096).map_err(|_|Error::Capacity)?);}
+            if self.mapping.reservation.is_none(){self.mapping.reservation=Some(space.reserve(self.frame.bytes,4096).map_err(|error|Self::admission_error(error,space.domain().is_ok()))?);}
             let r=self.mapping.reservation.take().unwrap();
             match space.map(self.buffer.as_ref().unwrap().object(),r){
-                Ok(p)=>self.mapping.pending=Some(p),Err((error,r))=>{crate::image::activation::retirement::refusal(c"prefix_map",error,Some(self.buffer.as_ref().unwrap().object()),self.frame.bytes);self.mapping.reservation=Some(r);return Err(Error::Engine)}
+                Ok(p)=>self.mapping.pending=Some(p),Err((error,r))=>{crate::image::activation::retirement::refusal(c"prefix_map",error,Some(self.buffer.as_ref().unwrap().object()),self.frame.bytes);self.mapping.reservation=Some(r);return Err(Self::admission_error(error,space.domain().is_ok()))}
             }
         }
         let p=self.mapping.pending.take().unwrap();
@@ -237,6 +246,23 @@ impl Store{
         if retired{self.scopes.clear();self.frames.clear();self.enabled=false;}
         Ok(disk.progress)
     }
+    /// A declined optional snapshot grants no published SAVE or restored state.
+    /// Only an unposted mapping can use the ordinary cache Skipped/Miss path;
+    /// a pending map/copy remains retained for the existing failure handling.
+    #[cfg(feature="kernel")]
+    fn mapping_admission(f:&mut Frame,op:&mut Pending,result:Result<bool>)->Result<bool>{
+        match result{
+            Err(Error::Capacity) if f.mapping.pending.is_none()&&f.mapping.mapped.is_none()
+                &&op.step.is_none()&&op.transfer.is_none()&&op.completion.is_none()=>{
+                if op.kind==Kind::Restore{
+                    if unsafe{index::mos_prefix_release(&mut op.lease)}!=0{return Err(Error::Engine)}
+                    op.cancelled=true;
+                }
+                f.planned=false;op.done=true;Ok(false)
+            }
+            other=>other,
+        }
+    }
     #[cfg(feature="kernel")]
     unsafe fn advance<'a>(&mut self,op:&mut Pending,space:&mut Space<'_>,native:&mut Native<'a>,live:&'static[&'static Mapping])->Result<bool>{
         let charged=self.bytes();
@@ -254,15 +280,8 @@ impl Store{
                 else{f.planned=false;}
                 op.done=true;return Ok(true)
             }
-            match f.mapped(space){
-                Ok(false)=>return Ok(false),Ok(true)=>{},
-                Err(Error::Capacity) if f.mapping.pending.is_none()&&f.mapping.mapped.is_none()=>{
-                    f.planned=false;op.done=true;
-                    if op.kind==Kind::Restore{index::mos_prefix_release(&mut op.lease);op.cancelled=true;}
-                    return Ok(true)
-                }
-                Err(error)=>return Err(error),
-            }
+            let mapping=f.mapped(space);
+            if !Self::mapping_admission(f,op,mapping)?{return Ok(op.done)}
             let copy=match op.kind{Kind::Save=>StateCopy::SavePrefix(f.layout.version.position as u32),Kind::Restore=>StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())};
             let actual=native.checkpoint(op.work,copy,&mut f.schema,&mut f.regions)?;
             if actual.version!=f.layout.version||actual.space!=f.layout.space||op.kind==Kind::Save&&actual.frozen!=f.layout.frozen{return Err(Error::Stale)}
@@ -377,7 +396,7 @@ mod tests{
         let identity=c.identity;let rc=index::mos_prefix_save_begin(c,f.entry(),&identity,f.key.as_ptr(),2,8,2,16,index::Backing{handle:movement::backing(object,Tier::Ram),bytes,tier:Tier::Ram as u32});assert_eq!(rc,0);assert_eq!(index::mos_prefix_save_finish(f.entry(),0),0);
         store.frames.push(f);(store,0)
     }}
-    fn work()->Work{Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0}}
+    pub(super) fn work()->Work{Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0}}
     #[test]
     fn original_radix_lease_survives_owner_vector_growth_and_never_crosses_scope(){unsafe{
         let(mut s,mut m,slot)=saved();let entry=s.frames[slot].entry();
@@ -403,5 +422,62 @@ mod tests{
         assert_eq!(s.start_restore(work(),&[9,10,11],7,23),Ok(PrefixRestore::Miss));
         s.invalidate().unwrap();assert!((*entry).cache.is_null());
         m.free(s.frames[slot].snapshot.take().unwrap().into_object()).unwrap();m.free(s.owner).unwrap();
+    }}
+}
+
+#[cfg(all(test,feature="kernel"))]
+mod admission_tests{
+    use super::*;
+    use crate::{gpu::page_tables::{Hardware,PageTables,Quiescent},memory::{Kind as MemoryKind,Location,Range}};
+    struct Unpublished;
+    impl Hardware for Unpublished{
+        type Fence=u64;
+        fn read(&mut self,_:Location)->memory::Result<u64>{Ok(0)}
+        fn write(&mut self,_:Location,_:u64)->memory::Result<()>{panic!("no PTE may publish after admission exhaustion")}
+        fn flush(&mut self)->memory::Result<()>{panic!("no MMU flush before admission")}
+        fn invalidate(&mut self,_:Location)->memory::Result<u64>{panic!("no MMU ticket before admission")}
+        fn completed(&mut self,_:&u64)->memory::Result<bool>{panic!("no fabricated MMU fence")}
+    }
+    #[test]
+    fn exhausted_page_table_admission_skips_save_or_misses_restore_without_losing_the_reader(){unsafe{
+        for restore in [false,true]{
+            let(mut store,mut memory,slot)=super::tests::saved();
+            let object=store.frames[slot].snapshot.as_ref().unwrap().object();
+            let version=store.frames[slot].snapshot.as_ref().unwrap().version();
+            let mut held=Vec::new();while let Ok(id)=memory.allocate(MemoryKind::Program,Tier::Ram,4096,4096){held.push(id)}
+            let mut tables=PageTables::<16>::new(Location{tier:Tier::Ram,address:0x80000},Range{address:0x4000000,bytes:0x800000}).unwrap();
+            let cause=tables.map(&mut memory,&mut Unpublished,object,0x4000000,&Quiescent::after_work_fence()).err().unwrap();
+            assert_eq!(cause,memory::Error::Capacity);assert!(!tables.uncertain());
+            if restore{
+                assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,31),Ok(PrefixRestore::Pending(31)));
+                assert_eq!(store.frames[slot].entry.readers,1);
+            }else{
+                store.invalidate().unwrap();
+                store.pending=Some(Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:31,cancelled:false,done:false,published:false,
+                    source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
+            }
+            let mut op=store.pending.take().unwrap();
+            let result=Err(Frame::admission_error(cause,!tables.uncertain()));
+            assert_eq!(Store::mapping_admission(&mut store.frames[slot],&mut op,result),Ok(false));
+            assert!(op.done);assert!(!op.published);assert!(op.step.is_none());assert!(op.transfer.is_none());
+            store.pending=Some(op);
+            if restore{
+                assert_eq!(store.poll_restore(31),Ok(PrefixRestore::Miss));
+                assert_eq!(store.frames[slot].entry.readers,0);
+                assert_eq!(store.frames[slot].snapshot.as_ref().unwrap().version(),version);
+                assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,32),Ok(PrefixRestore::Pending(32)));
+                assert_eq!(store.frames[slot].entry.readers,1,"a fresh lookup still owns the original Snapshot");
+                let op=store.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut op.lease),0);op.done=true;op.cancelled=true;
+                assert_eq!(store.poll_restore(32),Ok(PrefixRestore::Miss));
+            }else{assert_eq!(store.poll_save(31),Ok(PrefixPublish::Skipped));}
+            // Uncertain storage keeps the ticket/reader pending; a capacity
+            // label cannot manufacture a known-unpublished MMU transaction.
+            let mut op=Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:33,cancelled:false,done:false,published:false,
+                source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None};
+            assert_eq!(Store::mapping_admission(&mut store.frames[slot],&mut op,Err(Frame::admission_error(cause,false))),Err(Error::Engine));
+            assert!(!op.done);
+            for id in held{memory.free(id).unwrap();}
+            memory.free(object).unwrap();memory.free(store.owner).unwrap();
+        }
     }}
 }
