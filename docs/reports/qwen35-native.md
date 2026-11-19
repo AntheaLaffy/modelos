@@ -2418,3 +2418,12 @@ trace仍为0请求/0完成/0输出：原client在replay_fields中既给缺失mod
 新增CPU端到端预检在现有test_loadgen真实HTTP/SSE服务上执行原16条agent语料（仅CPU fixture配置压缩时钟），实际源码client.py完成16/16、64各条/1024假服务输出；case顺序、空默认身份、原due-offset按fixture缩放及语料字节不变均检查。也覆盖隐式默认身份与命名模型混合仍需显式独立路由，原显式多模型/任意长度/短流/不同token/无参考/多Instance corpus回归通过。这个1024是CPU fixture输出，不是模型结果或延迟数据；全部原始预检输出保留agent-implicit-client-cpu-r1。
 
 r2实际峰值RSS34490253312B/watch36507222016B/kernel_memory_limitFalse；无wait-timeout/活着的旧作业、未停止进程。完整profile/boot/请求配置/失败日志与agent-trace-summary.json保留。没有trace时延、命中、相等率数字。先提交本硬件部分结果和client修复，标准dry-run后重试原agent-r3；不改3copies/16回合/2084–2560输入/64预算/1.5s到达/scale1，不重复任何健康基线。
+
+
+## 2026-11-19T15:49:44.218498+00:00 — agent r3 的前缀服务失败，功能顺序改为先修 27B 输出
+
+原场景 agent-trace-qwen-0_6b-codex-r3 在 c4a6ba25 再次完成 root1 与 copies2/3/4 的真实绑定，均为 Image1；实际模型轮次推进，日志有两次 RAM 前缀保存，分别 consumed2164/2092。随后 instance4 在 commands 阶段报告 Engine(code4)。定位到 Completed::poll 的 service_prefix 返回错误后，Retained 将该 Completed 标记 failed 而不再推进；Store 的匹配 ticket 仍永久返回 Pending，原请求看不到错误。尚未确定最底层 Engine 错误来源，不能归因为 RAM 或 GPU 映射资源不足。
+
+在 15 分钟超时后保存控制快照、timeout-observation.json 与 stopped-processes.json，并只向本作业 frontend540933/perf540955/qemu540959 发 SIGTERM。作业终止 false，原错误为 terminated by signal15，marker241。client 在全回放结束才写记录，因此最终完成请求数和输出数未知，不能以两次保存声称两条 HTTP 完成。安装的 client 是修复独立到达前的串行版本；未来功能重试使用共享 8dda366c，不把此次当合格的到达时间测量。峰值进程树 RSS34505584640B，watch36507222016B，kernel_memory_limit=false；所有原始输出保留，无时延、相等率或磁盘命中数字。
+
+遵循协调 15:48 新顺序：先解决 27B 输出差异（原标准9098/11520），再完成 copies/unheld-load 的 agent 功能与场景内磁盘层。HiCache/Strata 数字等功能完成后再做，性能继续暂停。前缀失败传播和最底层错误定位仍 OPEN；当前无前缀修复代码，不声称已修好。review step3 余项仍 OPEN。
