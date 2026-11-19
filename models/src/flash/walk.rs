@@ -194,7 +194,9 @@ pub struct Filler {
     /// The PLE table's logical offset on the weight source disk (0: none),
     /// the round's rows, how many are decoded, and where they go.
     ple_base: Cell<u64>,
-    ple_rows: UnsafeCell<[u32; MAX_ROWS * super::ple::HEADS]>,
+    /// A round's PLE rows. A prefill stages up to the widest template's
+    /// rows, so the array is that wide, not the window's cap.
+    ple_rows: UnsafeCell<[u32; super::runtime::MAX_PREFILL * super::ple::HEADS]>,
     ple_count: Cell<u32>,
     ple_cursor: Cell<u32>,
     ple_out: Cell<*mut f32>,
@@ -256,7 +258,7 @@ impl Filler {
             cursor: Cell::new(0),
             landed: Cell::new(0),
             ple_base: Cell::new(0),
-            ple_rows: UnsafeCell::new([0; MAX_ROWS * super::ple::HEADS]),
+            ple_rows: UnsafeCell::new([0; super::runtime::MAX_PREFILL * super::ple::HEADS]),
             ple_count: Cell::new(0),
             ple_cursor: Cell::new(0),
             ple_out: Cell::new(core::ptr::null_mut()),

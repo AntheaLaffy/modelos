@@ -357,6 +357,30 @@ fn a_prompt_wider_than_every_window_selects_the_prefill_template() {
 }
 
 #[test]
+fn a_prefill_round_is_wider_than_the_port_it_never_writes() {
+    use modelos_core::model::Runtime as _;
+    // The boot's own defect: a 128-token prompt walked 93 four-row window
+    // rounds and timed out (`…1795115974227958649`, `ROLE_GRAPH_ROUND
+    // template=3 rows=4`). A prefill round's rows go through the template's
+    // own packets into its own roles, so the port's 8 rows bound a window and
+    // nothing else. This asserts the two numbers that make that round legal:
+    // the selected template is wider than the port, and the round storage
+    // holds it.
+    let Some(input) = probe_g2_parts() else {
+        std::eprintln!("no G2 probe Image; the prefill width case did not run");
+        return;
+    };
+    let model = Model::parse(&input).expect("the probe Image is admitted");
+    let slot = FlashSlot::device_less(6, &model);
+    let port = model.live().roles.tok.bytes / 4;
+    let index = slot.template_for(128).expect("a 128-row round is servable");
+    let template = model.image().graphs.get(index).expect("the index is a template");
+    assert_eq!(template.kind(), modelos_core::image::TEMPLATE_PREFILL);
+    assert!(u64::from(template.rows()) > port, "the prefill is wider than the port: {} vs {}", template.rows(), port);
+    assert!(template.rows() as usize <= MAX_PREFILL, "the round storage holds it");
+}
+
+#[test]
 fn the_admitted_prompt_is_the_images_own_context() {
     use modelos_core::model::Runtime as _;
     // The Image declares the positions it can hold, which is the whole of

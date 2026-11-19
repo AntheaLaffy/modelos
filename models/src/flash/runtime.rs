@@ -61,7 +61,7 @@ const MAX_WINDOW: usize = 8;
 /// one template, so the round arrays hold the widest. A window's rows are
 /// still `MAX_WINDOW`: the two widths are different questions, and only the
 /// window's is the token port's.
-const MAX_PREFILL: usize = 512;
+pub(crate) const MAX_PREFILL: usize = 512;
 
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]
@@ -569,25 +569,32 @@ impl<'a> FlashSlot<'a> {
     /// with them, after copying this port) advance the GDN states, indexer
     /// tails and PLE histories to the last kept row, and a padding row's K/V
     /// cells are written again by the round that reaches them.
-    fn stage_inputs(&self, index: usize, start: u32, tokens: &[u32], span: u64) -> Result<()> {
+    fn stage_inputs(&self, index: usize, start: u32, tokens: &[u32], span: u64, prefilling: bool) -> Result<()> {
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
         let live = self.model().live();
         let roles = &live.roles;
         let shape = live.shape;
         let (heads, kv_heads, index_heads, block, top_k) = (shape[0], shape[1], shape[4], shape[6], shape[7]);
+        // A window's rows are the Live port's, so `span` may not exceed it. A
+        // prefill's rows are not: its packets stage the rows into its own
+        // roles and its QMDs read neither `tok` nor `step` nor `pos`. Those
+        // three writes are therefore the window's alone; a prefill still
+        // clears the round's flags and its missed-Expert output.
         let max_t = roles.tok.bytes / 4;
         let rows = tokens.len() as u64;
-        if rows == 0 || rows > span || span > max_t || block == 0
+        if rows == 0 || rows > span || block == 0
+            || (!prefilling && span > max_t)
             || roles.commit.bytes < 40
             || roles.step.bytes < max_t * 16
             || roles.pos.bytes < max_t * (heads + kv_heads + index_heads) * 4
         {
             return Err(Error::Invalid);
         }
-        let tok = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
-        let step = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
-        let pos = self.port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?.cast::<i32>();
         let last = tokens[tokens.len() - 1];
+        if !prefilling {
+        let tok: *mut i32 = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
+        let step: *mut i32 = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
+        let pos: *mut i32 = self.port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?.cast::<i32>();
         for t in 0..span {
             let at = u64::from(start) + t;
             let token = if t < rows { tokens[t as usize] } else { last };
@@ -609,6 +616,7 @@ impl<'a> FlashSlot<'a> {
                     indexer.add((t * index_heads + h) as usize).write_volatile(at as i32);
                 }
             }
+        }
         }
         // {n_keep, n_keep - 1, positions[8]}: the kept rows' positions, -1
         // past them (Strata's `commit`).
@@ -647,10 +655,13 @@ impl<'a> FlashSlot<'a> {
                 }
             };
             let bytes = rows * (ple::HEADS * ple::HEAD_DIM * 4) as u64;
-            if rows as usize > MAX_ROWS || roles.ple.bytes < bytes {
+            // A window's PLE rows are bounded by its miss plan's row cap; a
+            // prefill's are the round's own rows, up to the widest template.
+            let cap = if prefilling { MAX_PREFILL } else { MAX_ROWS };
+            if rows as usize > cap || roles.ple.bytes < bytes {
                 return Err(Error::Invalid);
             }
-            let mut staged = [0u32; MAX_ROWS * ple::HEADS];
+            let mut staged = [0u32; MAX_PREFILL * ple::HEADS];
             for t in 0..rows as usize {
                 let at = (position + t as u64) as i64;
                 let mut out = [0u32; ple::HEADS];
@@ -1359,7 +1370,14 @@ impl<'a> FlashSlot<'a> {
             if let Some(request) = self.requests[round.request].as_mut() {
                 request.bank = Some(0);
             }
-            self.stage_inputs(round.request, round.position, &round.tokens[..round.rows], round.span)
+            let prefilling = self
+                .model()
+                .image()
+                .graphs
+                .get(index)
+                .map(|t| t.kind() == modelos_core::image::TEMPLATE_PREFILL)
+                .unwrap_or(false);
+            self.stage_inputs(round.request, round.position, &round.tokens[..round.rows], round.span, prefilling)
                 .inspect_err(|e| refuse(7, *e as u64))?;
         }
         let registry = self.registry.ok_or(Error::State).inspect_err(|e| refuse(2, *e as u64))?;
