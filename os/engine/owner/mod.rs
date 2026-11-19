@@ -641,7 +641,7 @@ pub fn manage(id:u64,action:Management)->Result<registry::Info>{unsafe{
             _=>return Err(Error::State),
         },
     }
-    Ok(registry::Info{id,image:registry::image_key(id)?,state:registry::state_code(instance.state()),live:instance.accounting().live})
+    Ok(registry::Info{id,image:registry::image_key(id)?,state:registry::state_code(instance.state()),live:instance.accounting().live,copy:registry::is_copy(id)})
 }}
 
 #[cfg(test)]

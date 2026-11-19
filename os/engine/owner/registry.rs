@@ -24,6 +24,11 @@ struct Entry {
     id: u64,
     image: u64,
     publishes_prefix: bool,
+    /// Whether the boot made this Instance in its own catalogue order, or a
+    /// `copies/post` made it from a source the catalogue already published.
+    /// A copy is reported as `native-copy-<id>`, which is the row a scene
+    /// that asked for one waits on: a copy carries no model name of its own.
+    copy: bool,
     next: *mut Entry,
     ready: bool,
     // Public model identity belongs to the logical Instance, including its
@@ -36,7 +41,9 @@ static mut HEAD:*mut Entry = null_mut();
 static mut NEXT:u64 = 0;
 /// One Instance's identity and live accounting, as management reads it.
 #[repr(C)]
-pub struct Info { pub id:u64, pub image:u64, pub state:u64, pub live:u64 }
+pub struct Info { pub id:u64, pub image:u64, pub state:u64, pub live:u64,
+    /// A `copies/post` Instance rather than one the boot registered.
+    pub copy: bool }
 /// The numeric state code the management ABI reports for `state`.
 pub fn state_code(state:InstanceState)->u64 {
     match state {
@@ -81,6 +88,14 @@ pub unsafe fn image_publishes_prefix(id:u64)->Result<bool> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     Ok((*p).publishes_prefix)
 }
+
+/// Whether `id` is a `copies/post` Instance. `false` for an absent id: a
+/// stale number is not a copy, and the caller's own lookup reports it.
+/// # Safety
+/// The single registry owner excludes concurrent retirement of the entry.
+pub unsafe fn is_copy(id:u64)->bool {
+    match find(id) { Ok(p)=>(*p).copy, Err(_)=>false }
+}
 unsafe fn workspace(entry:*mut Entry,image:&Image)->Result<InstanceWorkspace> {
     let layout=InstanceWorkspaceLayout::for_image(image)?;
     let id=allocate(layout.bytes as u64,8)?;
@@ -98,6 +113,18 @@ unsafe fn free_workspace(p:*mut Entry)->Result<()> {
 /// Allocate and publish one Instance: metadata, GPU engine and workspace.
 pub unsafe fn prepare(image_hint:u64, policy:Policy,
     prepare:impl FnOnce(&mut Gpu)->Result<(u64,Image)>)->Result<u64> {
+    prepare_flagged(image_hint,policy,false,prepare)
+}
+/// `prepare`, marking the Instance a copy of a published source. The flag
+/// only decides the name the snapshot reports, so a scene can find the copy
+/// it asked for: a copy binds the same Image, and the Image's own name is
+/// already the row of the Instance the boot made from it.
+pub unsafe fn copy_instance(image_hint:u64, policy:Policy,
+    prepare:impl FnOnce(&mut Gpu)->Result<(u64,Image)>)->Result<u64> {
+    prepare_flagged(image_hint,policy,true,prepare)
+}
+unsafe fn prepare_flagged(image_hint:u64, policy:Policy, copy:bool,
+    prepare:impl FnOnce(&mut Gpu)->Result<(u64,Image)>)->Result<u64> {
     let id=(*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
     let owner=allocate(size_of::<Entry>() as u64,align_of::<Entry>() as u64)?;
     let p=cpu_address(owner,size_of::<Entry>() as u64).cast::<Entry>();
@@ -106,6 +133,7 @@ pub unsafe fn prepare(image_hint:u64, policy:Policy,
     addr_of_mut!((*p).workspace_owner).write(ObjectId{namespace:0,slot:0,generation:0});
     addr_of_mut!((*p).workspace_bytes).write(0);
     addr_of_mut!((*p).publishes_prefix).write(true);addr_of_mut!((*p).image).write(image_hint);addr_of_mut!((*p).next).write(*addr_of!(HEAD));
+    addr_of_mut!((*p).copy).write(copy);
     addr_of_mut!((*p).ready).write(false);addr_of_mut!(NEXT).write(id);
     let mut engine=Gpu::new();
     let prepared=prepare(&mut engine).and_then(|(key,image)| {
@@ -159,7 +187,7 @@ pub unsafe fn next(after:u64)->Result<Option<Info>> {
     let (state,live)=if (*p).ready {
         let s=(*p).instance.assume_init_ref();(state_code(s.state()),s.accounting().live)
     } else {(4,0)};
-    Ok(Some(Info{id:(*p).id,image:(*p).image,state,live}))
+    Ok(Some(Info{id:(*p).id,image:(*p).image,state,live,copy:(*p).copy}))
 }
 /// Retire and free a retired Instance's workspace and its registry entry.
 pub unsafe fn destroy(id:u64)->Result<()> {
