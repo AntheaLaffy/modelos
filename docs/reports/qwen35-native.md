@@ -2593,3 +2593,16 @@ OMP随后`bench-flash-sharegpt-1client-1795112338316796967`过了bootstrap：原
 同一guest的只读DWARF证据：Instance Ready；accounting admitted=160、released=160、live=0；128个Core请求项全部None，模型128个InputSlot reservation也全部None，assigned=0；当前Program/Step/Flight以及prefix pending/moving全部None。Core与Native输入容量同为128，准入cursor32，generation最大65，没有耗尽或槽位数失配。host计费3,525,674,560B，prefix limit29,489,427,072B。因此剩余9个没有进入Instance，当前阻塞不是KV槽位泄漏、未完成GPU Step或Snapshot复制。
 
 server元数据读到257连接/session171，但RawVec的内部指针是u8，旧观察器没有先转换成原Connection类型，索引后组件解码失败；不能把空connections数组当没有活动连接。观察修复按原DWARF类型cast，并保留原连接表字节及字段位移、各连接原输入span前2048字节（明确只是一段前缀，非完整body声明），另外独立读取原TCP状态；不改生产网络/准入/容量。新增夹具让Vec底层为u8指针且容量标量位于指针之前，确认按Connection类型索引并保留raw；原独立故障/空闲观察测试共5项0.014s通过。日志位于`qwen06-growth-reactivation-build-r5/typed-vector-observer-tests.log`。接下来同169输入的单次功能诊断确认请求停在收包、HTTP解析还是原准入连接状态，未观察前不猜改TCP或调度。
+
+
+### 2026-11-19T19:41:59.344243+00:00 — 剩余9个请求的首错：解码器身份被误作行数界限
+
+`qwen06-growth-reactivation-r6`同169个128/128原输入：160/169完整SSE、20,480输出、156 RAM SAVE/0 RESTORE，两次state增长16384/32768都activated，原600s deadline结束1，无手动停止/超时marker。RSS34,670,043,136B/watch36,507,222,016B、cgroup busy无硬聚合限制；原1,213,401,088B上传DMA78.216330/26.314864/25.996270ms，两次activate_begin→activated615.065877/652.756433ms。原始数据保留，无数值reference/性能claim。
+
+这次server/TCP观察均无错误。9个连接全部Adopt，Generate(1)、instance1，完整HTTP长度及540字节wire已在各自原input span，text_id恰好129..137，count/live/state_tokens都是0，尚未进Instance。原wire逐项是magic0x31534f4d/version9/payload524/count1/id129..137/prompt128/output128；从原guest保存的prefix字节解码，非重新生成或推测，收据`admission-wire-refusal.json`。Instance Ready、admitted/released160、live0，原128个Core/Native槽全空，当前GPU Step/Program和prefix复制均None。9个TCP在客户端deadline关闭后是CloseWait；完整HTTP和已adopt的wire证明不是请求体丢包。
+
+首错在`os/server/body.rs::decode_words`：`id > MAX_REQUESTS`把单个body的128行存储界限当作全局decoder ID界限。原文本信用随服务表增至257，实际adopt可分配129以上；parser却在Core准入之前返回Invalid。此检查从fc37b5bec（11-15）就在，8dda366c扩展服务表/解码器信用后暴露；和Snapshot/MMU临时映射是两个缺陷，不归因488638ef/9dd030df/b7f22db8。没有ROLE_ADMIT_REFUSED也不能排除拒绝：Invalid的值0恰好等于Connection.refused的初始0，原一次性日志分支不打印它；这个诊断缺口单独记录，本修复不扩展日志scope。
+
+前向修复仅删除错误的ID上界。行数、body/storage容量、prompt/output长度、payload边界、非零ID重复检查仍由各自原协议处理，ID保持原u32身份，不用作行数组索引，不增加资源/请求上界或改benchmark设置。两个新CPU回归先在旧parser真实FAIL Invalid，再通过：129..137/257/u32MAX可在单行body保持原ID；相同高ID重复或两行超过单行容量仍拒绝；已adopt高ID原wire经serve进入原Instance并按原Handle释放，原字节不变。文本组件已有增长测试从仅128扩到169个真实JSON prepare/adopt，核对ID1..169、43,264待用tokens以及原289信用，ID1/129/169能输出真实SSE并全部释放。
+
+相关两项通过0.00s，真实文本组件增长/SSE测试0.05s，核心kernel468项0.79s，freestanding release检查3.24s。日志在`qwen06-growth-reactivation-build-r6/decoder-id-{before,after,text-cohort,text-events,core,none}.log`；CPU测试不证明物理GPU输出。下一次仅同169输入作功能确认；完整通过后回27B prompt尾64+61，性能仍暂停。

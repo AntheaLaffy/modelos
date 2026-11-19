@@ -121,9 +121,12 @@ pub fn decode_words<'a>(
         let tokens = raw[at + 1] as usize;
         let budget = raw[at + 2];
         let start = at + REQUEST_WORDS;
-        // A prompt that runs past the body, or a Request with no id or no
-        // tokens, is refused before any of them is admitted.
-        if id > MAX_REQUESTS as u32 || tokens == 0 || budget == 0 || start + tokens > raw.len() {
+        // Empty prompts, zero output budgets and body overruns are refused
+        // before any row is admitted.
+        // Adoption assigns an ID from the serving owner's decoder table,
+        // which can outgrow the number of rows in this one body. The ID is
+        // an identity, never an index into `storage`.
+        if tokens == 0 || budget == 0 || start + tokens > raw.len() {
             return Err(Error::Invalid);
         }
         // Ids name Requests within one session once assigned, so a repeated

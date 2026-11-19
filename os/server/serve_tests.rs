@@ -769,3 +769,32 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
     assert_eq!(crate::server::stage::pending_state_tokens(&[c],19),0);
     assert_eq!(instance.accounting().live,8);
 }
+
+#[test]
+fn decoder_ids_from_grown_credit_reach_the_original_instance() {
+    let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,1);
+    let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};1];
+    let mut words=[0u32;16];let mut handles=[Handle{slot:0,generation:0};1];
+    for id in [129,137,257,u32::MAX] {
+        // The text side already adopted this single row. Only its identifier
+        // is large, not its row count or the receiving Image's envelope.
+        let wire=[body::MAGIC,body::VERSION,16,1,id,1,3,42];
+        let mut input=[0u8;128];
+        for(at,word)in wire.iter().enumerate(){input[1+at*4..5+at*4].copy_from_slice(&word.to_le_bytes());}
+        let original=input;
+        let mut connection=Connection::EMPTY;connection.used=true;
+        connection.phase=Phase::Adopt;connection.route=http::Route::Generate(19);
+        connection.session=41;connection.length=1;connection.body=wire.len()*4;
+        connection.wire=wire.len()*4;connection.have=1+connection.wire;
+        assert_eq!(admit_body((19,&mut instance),41,10,&mut connection,&mut input,
+            &mut requests,&mut words,&mut handles),Ok((1,0)));
+        assert_eq!(connection.phase,Phase::Stream);
+        assert_eq!(connection.admitted_rows,1);assert_eq!(connection.count,1);
+        assert_eq!(instance.accounting().live,1);assert_eq!(words[4],id);
+        assert_eq!(input,original,"admission retains the exact adopted wire");
+        instance.withdraw_admission(41,handles[0]).unwrap();
+        assert_eq!(instance.accounting().live,0);
+    }
+    assert_eq!(instance.accounting().admitted,4);
+    assert_eq!(instance.accounting().released,4);
+}

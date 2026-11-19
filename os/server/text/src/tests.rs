@@ -67,7 +67,7 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
     })).unwrap();
     let mut wires=Vec::new();
     let mut demand=0;
-    for index in 0..128 {
+    for index in 0..169 {
         if index==32 {
             // This is the physical run's missing edge: without the serving
             // owner's reservation no further body can enter encoded Adopt.
@@ -86,15 +86,17 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
         demand+=wire[5]+wire[6];
         wires.push(wire);
     }
-    assert_eq!(demand,32768);
-    assert_eq!(mos_text_http_available(),289-128);
+    assert_eq!(demand,43264);
+    assert_eq!(mos_text_http_available(),289-169);
     assert_eq!(mos_text_http_reserve(32),0); // Never shrink another owner's IDs.
     assert_eq!(mos_text_http_reserve(0),-7);
     assert_eq!(mos_text_http_reserve(usize::MAX),-7);
-    assert_eq!(mos_text_http_available(),289-128);
+    assert_eq!(mos_text_http_available(),289-169);
     // Old slots decode through their exact retained tokenizer after growth.
     let mut output=[0u8;1024];
-    assert!(unsafe{mos_text_http_event(wires[0][4],16,1,output.as_mut_ptr(),output.len())}>0);
+    for index in [0,128,168] {
+        assert!(unsafe{mos_text_http_event(wires[index][4],16,1,output.as_mut_ptr(),output.len())}>0);
+    }
     for wire in wires {mos_text_http_drop(wire[4]);}
     assert_eq!(mos_text_http_available(),289);
 }

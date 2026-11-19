@@ -56,6 +56,27 @@ fn a_body_decodes_into_its_requests() {
 }
 
 #[test]
+fn decoder_ids_are_not_bounded_by_the_bodys_row_capacity() {
+    // Serving credit grows independently of rows in this one body. These
+    // IDs include the original stalled guest's decoder IDs 129..137.
+    for id in (129..=137).chain([257, u32::MAX]) {
+        let raw = body(&[(id, 128, &[42; 128])]);
+        let mut storage = buffers();
+        let decoded = decode(&raw, 1, &mut storage).unwrap();
+        assert_eq!(decoded.requests.len(), 1);
+        assert_eq!(decoded.requests[0].id, id);
+        assert_eq!(decoded.requests[0].tokens, 128);
+        assert_eq!(decoded.requests[0].budget, 128);
+    }
+    // Row/storage bounds and duplicate identities still have their original
+    // meaning; accepting a large identifier grants no extra rows.
+    let mut storage = buffers();
+    assert_eq!(decode(&body(&[(129, 1, &[1]), (137, 1, &[2])]), 1, &mut storage), Err(Error::Invalid));
+    let mut storage = buffers();
+    assert_eq!(decode(&body(&[(137, 1, &[1]), (137, 1, &[2])]), 2, &mut storage), Err(Error::Invalid));
+}
+
+#[test]
 fn a_bad_magic_or_version_is_refused() {
     let mut slots = buffers();
     let mut raw = body(&[(1, 1, &[1])]);
