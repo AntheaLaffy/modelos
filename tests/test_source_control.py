@@ -14,6 +14,46 @@ from models.qwen3_5.head_control import head_summary, plan
 
 
 class SourceControl(unittest.TestCase):
+    def test_actual_guest_command_removes_the_whole_default_device(self):
+        from eval import guest
+        class BeforeQemu(Exception): pass
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model = root/'model.raw'; model.write_bytes(b'MOSNAT01')
+            for no_disk in (True, False):
+                with self.subTest(no_disk=no_disk), \
+                     patch.object(guest, 'local_timing_copy', side_effect=Path), \
+                     patch.object(guest.os, 'access', return_value=True), \
+                     patch.object(guest.os, 'sched_getaffinity', return_value=set(range(24))), \
+                     patch.object(guest, 'Admission') as admission, \
+                     patch.object(guest.shutil, 'copyfile'), \
+                     patch.object(guest.subprocess, 'run') as run, \
+                     patch.object(guest.subprocess, 'Popen', side_effect=BeforeQemu) as popen:
+                    run.return_value.returncode = 0
+                    admission.return_value.acquire.return_value = SimpleNamespace(
+                        record={}, fds=(), release=lambda: None)
+                    vm = guest.Guest(['qemu-system-x86_64'], root/str(no_disk),
+                        profile='cpu-only', gpu=False, timing_disk=model,
+                        no_disk=no_disk, data_disks=[model])
+                    with self.assertRaises(BeforeQemu): vm.start()
+                    argv = popen.call_args.args[0]
+                argv = argv[argv.index('qemu-system-x86_64')+1:]
+                # Parse the actual Popen argv as QEMU options, not by slicing
+                # the implementation: every device must have its -device key.
+                options = []
+                while argv:
+                    key = argv.pop(0)
+                    self.assertTrue(key.startswith('-'), 'orphan QEMU argument: '+key)
+                    value = None if key in ('-nodefaults', '-no-reboot', '-S') else argv.pop(0)
+                    options.append((key,value))
+                devices = [json.loads(value) for key,value in options
+                           if key=='-device' and value.startswith('{')]
+                self.assertEqual([x['drive'] for x in devices],
+                    ['eval-data-0'] if no_disk else ['eval-disk','eval-data-0'])
+                drives = [value for key,value in options if key=='-drive' and 'if=pflash' not in value]
+                self.assertEqual(len(drives), 1 if no_disk else 2)
+                self.assertTrue(all('readonly=on' in value and 'format=raw' in value for value in drives))
+
     def test_component_only_does_not_require_modelos_build(self):
         self.assertFalse(needs_modelos('gpu', {'source_control': {}}))
         self.assertTrue(needs_modelos('gpu', {'source_control': {}, 'native_kernel': {}}))

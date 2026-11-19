@@ -558,7 +558,7 @@ class Guest:
                 start = self.command.index("iothread,id=eval-disk0") - 1
                 end = self.command.index(
                     disk_device("virtio-blk-pci", "eval-disk", "eval-disk", IO_THREADS, 4))
-                del self.command[start:end]
+                del self.command[start:end + 1]
             if self.nvme and self.disk:
                 i = self.command.index(
                     disk_device("virtio-blk-pci", "eval-disk", "eval-disk", IO_THREADS, 4)
