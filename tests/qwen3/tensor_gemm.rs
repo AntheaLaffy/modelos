@@ -76,7 +76,7 @@ fn admit(blob:&[u8],name:&str,matrix:&TensorMatrix){
     let mut bank=vec![0;2048];let windows=entry::DriverWindows{local:0x4000000000,shared:0x4100000000};
     let prototype=entry::template(cubin,name,0x4200000000,0x4300000000,&mut bank,&windows).unwrap();
     let p=entry::rebind(&prototype,0x4300000000,&mut bank,&l.parameters,&windows).unwrap();
-    let config=launch::Launch{program:p.program,code_bytes:p.code_bytes,registers:p.registers,
+    let config=launch::Launch{program:p.program,code_bytes:p.code_bytes,registers:p.registers,barriers:p.barriers,
         shared_bytes:p.shared_section_bytes.max(1024)+l.dynamic_shared,local_bytes:0,grid:l.grid,
         block:l.block,constants:p.constants,release_address:0x4700000000,release_value:73};
     launch::qmd(&config).unwrap();launch::constant_geometry(&mut bank,&config).unwrap();

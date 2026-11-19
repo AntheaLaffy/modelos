@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Full model frames through the original Snapshot/radix/Move protocol.
 //! RAM, disk, DMA payload visibility and flush completions are CPU emulation.
-use modelos_core::{disk::{BlockQueue,CacheQueue,MoveStatus},memory::{self,Tier,Range,prefix::{self as radix,Migration,snapshot::Snapshot}},resources::Posted,Error,Result};
+use modelos_core::{disk::{BlockQueue,CacheQueue,MoveStatus},memory::{self,Tier,Range,prefix::{self as radix,snapshot::Snapshot},tier::Migration},resources::Posted,Error,Result};
 use std::{cell::RefCell,collections::{BTreeMap,VecDeque},rc::Rc};
 use super::support::Owner;
 const BASE:u64=2<<48;
