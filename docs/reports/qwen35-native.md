@@ -2679,3 +2679,12 @@ Hidden63仍只1/137项源可比(6144元素相差0)，其余136缺源；selector�
 bare-metal检查用项目实际build-std及kernel feature通过3.35s。最初普通target检查缺少core安装，随后build-std但未启用kernel时报TLS initialize配置缺失；两次是检查命令配置不完整，失败日志保留，未修改无关TLS/工具链。正确命令与两个原始失败分开记录。
 
 原位置131的全部146项源数据extent已检查，共839,776 BF16元素，无需新原版采集。下一次仍原125input/128output、step7输入279，对照这146项按真实计算顺序定位第一不同操作；这次提交没有声称修好输出，也没有性能数字。
+
+
+### 2026-11-19T20:47:56.468153+00:00 — layer3 Query精确，首差为attention输出
+
+`qwen35-native-stages-r9`实际6b91004b，正常marker0/完整128输出，全部146项839,776个BF16元素可比。Work131/count1/input279与源一致；新增layer3 inputnorm5,120元素、QKV14,336元素、rope后Query6,144元素逐字节相差0。首差stage140 attention输出1,557/6,144元素不同，max0.0078125；gate后1,398/6,144，投影后3,777/5,120，随后传播。该首差早于logit并列，不支持以argmax规则掩盖。完整输出仍121/128不同、first7 expected1865/actual830。
+
+读取安装版本FlashInfer scheduler原源代码及本次实际graph原始参数：原B1 Decode attention是page_size1、Mask0/tile16、partition1、padded85blocks，并有merge；本次native实际单块partition0。runtime rounds一直传prepare(common,None)，把原仅适合prompt的direct计划也用于decode。原scheduler的PrefillBinarySearchKVChunkSize最小chunk128，在本例132个KV token时原split为128+4；先前126个KV时只有一块，所以step1精确不能证明跨128后策略相同。接下来用原算法选原decode chunk，测试跨128和不同活跃长度，并保留prompt原direct路径；这仍是待硬件确认的函数修复，不宣布根因已闭环。
+
+RSS峰34,588,610,560B/watch36,507,222,016B，cgroup busy无硬聚合限额，selector恢复；源数据与所有原日志保留，没有性能资格或新source采集。
