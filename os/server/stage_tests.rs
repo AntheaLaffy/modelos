@@ -102,6 +102,20 @@ fn connections_follow_the_image_batch_and_keep_a_floor() {
 }
 
 #[test]
+fn a_deferred_syn_grows_the_table_to_admit_the_burst() {
+    // The table an Image's batch sizes is 33; an open-loop trace offers
+    // hundreds of arrivals in the same second. Each deferred SYN is one
+    // arrival the client had to retransmit, so the table grows past them.
+    assert_eq!(Capacity::grown_for(33,0), None, "nothing deferred, nothing to grow");
+    assert_eq!(Capacity::grown_for(33,1), Some(64));
+    assert_eq!(Capacity::grown_for(33,200), Some(256));
+    assert_eq!(Capacity::grown_for(256,200), Some(512));
+    assert_eq!(Capacity::grown_for(MAX_CONNECTIONS,1), None,
+        "a table at the ceiling admits what it can and defers the rest");
+    assert_eq!(Capacity::grown_for(MAX_CONNECTIONS-1,64), Some(MAX_CONNECTIONS));
+}
+
+#[test]
 fn a_served_connection_keeps_its_session_and_deadline_on_restart() {
     let mut connection = Connection::EMPTY;
     connection.used = true;

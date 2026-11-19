@@ -25,6 +25,7 @@ import math
 import os
 import random
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -296,6 +297,16 @@ def run_request(request, protocol, engine, headers, timeout):
     )
     if request.complete and case.has_reference:
         request.exact = exact_gate(case, request)
+
+
+def dispatch(request, protocol, engine, headers, timeout):
+    """One arrival, from its scheduled send to its terminal event.
+
+    The loop stamps `enqueued` when the arrival becomes ready and `dispatched`
+    when it starts this thread, so `producer_us` is the loop's own lateness
+    and `owner_queue_us` covers the thread start plus the server's wait.
+    """
+    run_request(request, protocol, engine, headers, timeout)
 
 
 def exact_gate(case, request):
@@ -591,13 +602,27 @@ def main(argv=None):
     requests = [Request(case, offset) for case, offset in plan]
     guest_before, client_before = process_cpu(pids), self_cpu()
     base = now_ns() + 200_000_000
+    # One thread per arrival, started at its own due time. A trace's rate is
+    # what the server is offered: a serial loop cannot offer more than one
+    # connection's worth at once, so it measures its own round trip and the
+    # table's depth is never exercised.
+    # A 512 KiB stack keeps thousands of blocked arrivals cheap: each thread
+    # waits in its own socket, so the interpreter's lock is free to start the
+    # next one.
+    threading.stack_size(512 << 10)
     for request in requests:
         request.due = base + request.offset
+    threads = []
+    for request in requests:
         request.enqueued = now_ns()
         while now_ns() < request.due:
             pass
         request.dispatched = now_ns()
-        run_request(request, protocol, engine, headers, timeout)
+        thread = threading.Thread(target=dispatch, args=(request, protocol, engine, headers, timeout))
+        thread.start()
+        threads.append(thread)
+    for thread in threads:
+        thread.join()
     guest_after, client_after = process_cpu(pids), self_cpu()
 
     summary = summarize(

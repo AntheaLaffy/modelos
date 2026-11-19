@@ -196,6 +196,10 @@ pub const NAMED_BYTES: usize = 64;
 pub const BATCH: usize = 64;
 /// Connections the owner keeps open; sized from the Image's batch at start.
 pub const MIN_CONNECTIONS: usize = 32;
+/// The most connections the owner grows to under open-loop pressure. Each
+/// slot retains a 144 KiB input span, so this is 144 MiB of wire storage at
+/// the ceiling and nothing until a burst defers a SYN.
+pub const MAX_CONNECTIONS: usize = 1024;
 /// An idle connection is closed after this long.
 pub const DEADLINE_NS: u64 = 30_000_000_000;
 
@@ -365,6 +369,31 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
             }
         }
     }
+    // A full table defers the next passive open rather than refusing it, so
+    // the arrival survives only as long as its own retransmissions do. The
+    // count is taken every pass: a table that had to defer a SYN is grown to
+    // the room the deferral asks for, once, and the arrivals already waiting
+    // are then accepted on their next retransmission.
+    #[cfg(all(feature="kernel",not(test)))]
+    {
+        let deferred=crate::net::take_deferred_syns();
+        if let Some(want)=Capacity::grown_for(live.connections.len(),deferred) {
+            let required=Capacity{connections:want,events:0};
+            #[cfg(target_os="none")]
+            let before=live.connections.len();
+            if live.grow(required,crate::server::text_binding::reserve,|slots|crate::net::grow(slots)).unwrap_or(false) {
+                #[cfg(target_os="none")]
+                {
+                    use crate::log::{put,put_hex,ring};
+                    let mut line=[0u8;192];let mut at=put(&mut line,0,b"ROLE_SERVICE_PRESSURE connections=");
+                    at=put_hex(&mut line,at,before as u64);
+                    at=put(&mut line,at,b"->");at=put_hex(&mut line,at,live.connections.len() as u64);
+                    at=put(&mut line,at,b" deferred=");at=put_hex(&mut line,at,deferred);
+                    at=put(&mut line,at,b"; original_allocator_and_tcp_state\n");ring::record(&line[..at]);
+                }
+            }
+        }
+    }
     let served = serve(
         &mut live.connections,
         &mut live.input,
@@ -416,6 +445,24 @@ impl Capacity {
         }
         let connections=requests.checked_mul(2).and_then(|n|n.checked_add(1)).ok_or(crate::Error::Capacity)?;
         Ok(Self{connections:connections.max(MIN_CONNECTIONS),events:events.max(crate::engine::OWNER_EVENTS)})
+    }
+    /// The table sized to admit what the stack had to defer, or `None` when
+    /// the present table already does.
+    ///
+    /// A deferred SYN is not refused: the peer retransmits it after its own
+    /// retransmission timeout, so whether the arrival survives is decided by
+    /// the client's patience, not by the server. `2 * batch + 1` slots admit
+    /// one running batch and one waiting one, which is every arrival of a
+    /// closed cohort and far fewer than an open-loop trace offers at once;
+    /// past the table every arrival waits seconds per retry. Growth is by the
+    /// whole deferred count and rounded to a power of two, so one step
+    /// answers a burst instead of one slot per closing connection.
+    pub fn grown_for(current:usize,deferred:u64)->Option<usize> {
+        let deferred=usize::try_from(deferred).ok()?;
+        if deferred==0 {return None;}
+        let want=current.checked_add(deferred)?.next_power_of_two();
+        let want=want.min(MAX_CONNECTIONS);
+        (want>current).then_some(want)
     }
 }
 /// Registry-owned Image facts; called only by the serialized serving owner.

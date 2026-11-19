@@ -175,3 +175,11 @@ pub fn reclaim_idle(index:u32)->Result<bool> {
     let code=unsafe{stack::reclaim_idle(index)};
     if code<0{Err(status(code))}else{Ok(code!=0)}
 }
+
+/// Passive opens the stack deferred because its table was full, since the
+/// last call. The SYNs are retransmitted rather than refused, so this count
+/// is the only evidence that an arrival waits on storage, not on the served
+/// rate: no request error names it.
+pub fn take_deferred_syns() -> u64 {
+    unsafe { stack::take_deferred_syns() }
+}

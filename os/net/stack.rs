@@ -475,6 +475,20 @@ pub unsafe fn reclaim_idle(index: u32) -> i32 {
     let rc = release(index, true);
     if rc == 0 {1} else {rc}
 }
+
+/// Passive opens deferred so far because the table had no slot. The SYNs are
+/// retransmitted, so this count is the only record that an arrival waited on
+/// storage rather than on the served rate.
+pub unsafe fn deferred_syns() -> u64 {
+    if !*addr_of!(READY) {return 0;}
+    stack().nic.deferred_syns
+}
+/// Take the deferred count, so one observation is answered once.
+pub unsafe fn take_deferred_syns() -> u64 {
+    if !*addr_of!(READY) {return 0;}
+    let s = stack();
+    core::mem::take(&mut s.nic.deferred_syns)
+}
 /// Deferrals described so far, so the owner can describe its own side of one.
 pub unsafe fn full_snapshots() -> u64 {
     if !*addr_of!(READY) {return 0;}
