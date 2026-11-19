@@ -226,7 +226,12 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
 
 def _copy_model_ids(corpus, copies):
     """Bind private copies to the actual replay IDs; the first ID uses default."""
-    ids = sorted({json.loads(line)['model_id'] for line in Path(corpus).read_text().splitlines() if line.strip()})
+    rows=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
+    if rows and all('model_id' not in row for row in rows):
+        # A single-agent trace uses the client's default identity (""). Its
+        # configured copies are resident controls, not extra traffic or agents.
+        return [str(index+1) for index in range(copies)]
+    ids = sorted({row['model_id'] for row in rows})
     if len(ids) != copies + 1:
         raise ValueError('Scene requires one traffic-bearing logical model per private copy plus the default')
     return ids[1:]
@@ -265,7 +270,7 @@ def _model_routes(base, cases, cfg):
     instances = scene.get('model_instances') or {}
     routes = {}
     for row in cases:
-        model_id = row['model_id']
+        model_id = row.get('model_id','')
         instance = instances.get(model_id)
         url = '%s/generate/%s' % (base, instance) if instance is not None else base + '/generate'
         # The text component selects an Image by its actual model name.
@@ -274,7 +279,7 @@ def _model_routes(base, cases, cfg):
         # is the single Image every Instance shares, which is the homogeneous case.
         target = (scene.get('model_names') or {}).get(model_id)
         if target is None:
-            target = scene.get('model', model_id) if scene.get('copies') or instance is not None else model_id
+            target = scene.get('model', model_id) if scene.get('copies') or instance is not None or 'model_id' not in row else model_id
         routes[model_id] = dict(url=url, model=target)
     return routes
 
@@ -400,11 +405,13 @@ def scene(job, inputs, cfg):
 
     disk = Path(inputs['build']['disk'])
     target = cfg['scene']['model']
+    data_disks=cfg.get('data_disks')
+    if data_disks is None:data_disks=inputs['build'].get('model_disks',[])
     with launch(['qemu-system-x86_64'], job / 'guest',
             profile=cfg.get('profile', 'small'), timing_disk=disk,
             firmware_disk=disk, nvme=True, lock_held=True,
             role_memory_mib=requested_role_memory(inputs['build']),
-            data_disks=[entry['path'] for entry in cfg.get('data_disks', [])]) as vm, closing(
+            data_disks=[entry['path'] for entry in data_disks]) as vm, closing(
                 http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)) as connection:
         def control(method, path):
             try:

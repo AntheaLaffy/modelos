@@ -29,6 +29,19 @@ class _Guest:
 
 
 class SceneCopyRoutes(unittest.TestCase):
+    def test_single_agent_trace_keeps_one_default_route_beside_resident_copies(self):
+        corpus=Path('eval/bench/corpora/agent-trace-2k-swesmith.jsonl')
+        original=corpus.read_bytes();cases=[json.loads(line) for line in original.splitlines()]
+        copies=_copy_model_ids(corpus,3)
+        self.assertEqual(copies,['1','2','3'])
+        cfg=dict(scene=dict(model='Qwen3-0.6B',copies=3,model_instances=dict(zip(copies,[2,3,4]))))
+        self.assertEqual(_model_routes('http://guest:8000',cases,cfg),
+            {'':dict(url='http://guest:8000/generate',model='Qwen3-0.6B')})
+        self.assertEqual(_model_routes('http://guest:8000',cases,dict(scene=dict(model='Qwen3-0.6B'))),
+            {'':dict(url='http://guest:8000/generate',model='Qwen3-0.6B')})
+        self.assertEqual(len(cases),16);self.assertTrue(all('model_id' not in row for row in cases))
+        self.assertEqual(corpus.read_bytes(),original,"arrivals, text, references and output budgets remain original")
+
     def test_real_four_model_corpus_maps_each_private_copy_to_its_own_route(self):
         corpus='eval/bench/corpora/qwen4-trace-hour.jsonl'
         cases=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
