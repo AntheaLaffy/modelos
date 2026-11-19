@@ -22,7 +22,12 @@ same data/flush Step publishes the new physical descriptor; cancellation
 restores the old ledger, and uncertainty retains both. Readback preserves the
 Snapshot's ObjectId and semantic Version. The owner must retire the old GPU
 mapping first and map the newly published RAM extent before model restore.
-The boot cache namespace and serving policy are not yet connected to this leaf.
+`Medium` retains one admitted writable queue and a pinned original Migration.
+It lends that queue to one Store until data/flush and the exact readback reader
+drain; another Store cannot poll, cancel or replace an accepted operation.
+Its physical constructor opens an explicitly selected writable virtio cache
+through the same canonical ObjectMemory. Boot selection and serving ticks are
+not yet connected to this binding.
 
 Run scoped `engine::objects` and `engine::prefix::tests` CPU cases with the
 kernel feature, plus `qwen_snapshot`/`flash_snapshot` via `models/Cargo.toml`.

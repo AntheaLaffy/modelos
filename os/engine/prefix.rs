@@ -10,6 +10,8 @@ use crate::{Error,Result,Work,Identity,model::{CheckpointLayout,StateCopy,runtim
     platform::objects::{self,RamBuffer},
     resources::{Completion,Device,Op,Status,Ticket},step::{Node,Step}};
 mod movement;
+mod medium;
+pub(crate) use medium::Medium;
 
 #[cfg(feature="kernel")]
 use crate::{gpu::device::space::Space,image::activation::retirement::{Allocation,Retirement}};
