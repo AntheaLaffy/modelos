@@ -2,7 +2,7 @@
  "artifacts": [
   {
    "immutable": false,
-   "path": "/workspaces/tmp/flash-text-probe.jsonl"
+   "path": "/workspaces/tmp/flash-co17-probe.jsonl"
   },
   {
    "immutable": true,
@@ -10,7 +10,7 @@
   }
  ],
  "boundary": "One ModelOS owner, ONE guest, THREE model Images built into the boot Image: two native sources (device 1 = Qwen3-0.6B, device 2 = Qwen3-8B) and one graph source (Flash, `Qwen3.8-Flash-Next`, whose Image is the `MOSFLC01` parts container on the model-disks device). The boot registers all three Instances itself (`ROLE_NATIVE_INSTANCE registered id=1,2`, `ROLE_GRAPH_INSTANCE registered id=3`), so the scene names each row's Instance in `model_instances` and each row's Image in `model_names`; no copy activation is posted. Three requests, one per Image, 2 s apart: 0.6B 128/64, 8B 128/64, Flash 158/128, each the shape its own single-model scene uses. Answers 'does one host serve three different Images, in two formats, at once' - counts and first tokens are the measurement, latencies are report-only because the three do different work per token. Same build inputs as the three-model boot this lane runs (`kernels/capture/image/inputs.json`).",
- "corpus": "/workspaces/tmp/flash-text-probe.jsonl",
+ "corpus": "/workspaces/tmp/flash-co17-probe.jsonl",
  "inputs": "kernels/capture/image/inputs.json",
  "engine": "modelos",
  "expected_model": {
