@@ -1,0 +1,57 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "engine": "sglang-stock",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "profile": "small",
+ "port": 8000,
+ "corpus": "{data:agent_trace_swesmith}",
+ "replay": "{data:agent_trace_swesmith}",
+ "tokenizer_file": "{data:qwen3-0_6b_hf}/tokenizer.json",
+ "replay_time_scale": 1.0,
+ "open_repeats": 1,
+ "ready_timeout_s": 600,
+ "request_timeout_ms": 120000,
+ "server_script": "bench/scripts/sglang-06b-hicache.sh",
+ "disk": "{data:strata_pack}",
+ "component_profiles": false,
+ "measurement_policy": "Completion counts; token and text differences are report-only.",
+ "oracle_provenance": {
+  "engine": "SGLang 0.5.23 HiCache",
+  "diagnostic": true,
+  "source": "https://docs.sglang.io/docs/advanced_features/hicache_best_practices",
+  "boundary": "Same original sixteen constructed SWE-smith agent turns, 2084-2560 input tokens, 64 output tokens, arrivals 1.5 s apart at scale 1. Original checkpoint, BF16, context8192 and stock SGLang launcher. Documented HiCache page64, default kernel/page_first/write_through; installed default host-memory-aware sizing, no ratio/size override or GPU pool cap. L1/L2 only: no storage backend, no disk-hit claim. One untimed independent original-worker reference per row, flushed separately; one timed replay after one flush, caching stays enabled within the replay. Installed client.py measures the actual arrivals. ModelOS three resident copies are its lifecycle boundary, not three trace agents or a claimed stock-engine lifecycle equivalent."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "{data:agent_trace_swesmith}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-06b.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-06b-hicache.sh",
+   "immutable": true
+  }
+ ]
+}

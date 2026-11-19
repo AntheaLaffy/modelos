@@ -27,4 +27,4 @@ exec /workspaces/venvs/perf-sglang/bin/python -m sglang.launch_server \
   --host 0.0.0.0 --port 8000 --dtype bfloat16 --context-length 8192 \
   --mem-fraction-static 0.85 --max-running-requests 128 \
   --chunked-prefill-size 8192 --cuda-graph-max-bs-decode "${MODELOS_SGLANG_DECODE_GRAPH_BATCH:-64}" \
-  --enable-tokenizer-batch-encode
+  --enable-tokenizer-batch-encode "$@"

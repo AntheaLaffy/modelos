@@ -22,7 +22,7 @@ def routes(cases, config, base, served_model):
     """Every logical identity must resolve to an explicit distinct worker."""
     native = config["engine"].startswith("sglang") or config["engine"] == "modelos"
     suffix = "/generate" if native else "/v1/completions"
-    identities = {row["model_id"] for row in cases}
+    identities = {row.get("model_id", "") for row in cases}
     mapping = config.get("model_map", {})
     if len(identities) > 1 and not identities <= mapping.keys():
         raise ValueError("Multiple model_id values require explicit model_map to activated workers")
@@ -79,7 +79,7 @@ def run(job, config, activation, *, harness):
         reference = job / f"replay-{trace_index}-references.jsonl"
         with reference.open("w") as out:
             for case in cases:
-                target = mapping[case["model_id"]]
+                target = mapping[case.get("model_id", "")]
                 if engine == "modelos":
                     ref = case.get("references", {}).get(engine)
                 else:
