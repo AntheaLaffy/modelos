@@ -426,6 +426,15 @@ pub use crate::net::transport::Flush;
 #[path = "serve_tests.rs"]
 mod tests;
 
+/// One Instance's knob table, in the reply's field order.
+fn knobs_of(instance: &crate::Instance<crate::engine::ModelGpu<'static>>) -> [u64; crate::engine::POLICY_KNOBS] {
+    let mut knobs = [0u64; crate::engine::POLICY_KNOBS];
+    for (slot, value) in knobs.iter_mut().enumerate() {
+        *value = instance.knob(slot);
+    }
+    knobs
+}
+
 /// Answer the existing stats route even before a model is activated. This
 /// reports only the actual control plane; it never fabricates model counters,
 /// tokens, initialized resources or Ready. One bounded write per connection.
@@ -485,7 +494,7 @@ pub fn control_reply(
             };
         }
         let counters = http::Route::Stats==c.route;
-        if c.control_reply.is_none() && c.activation_reply.is_none(){if let Some(id)=spill.flatten(){
+        if c.control_reply.is_none() && c.activation_reply.is_none() && c.policy_reply.is_none(){if let Some(id)=spill.flatten(){
             // This selects work once; its data/flush completion comes from the
             // original prefix owner on later passes, not from HTTP acceptance.
             let outcome=unsafe{crate::engine::instance_by_id(id)}.and_then(|instance|{
@@ -542,6 +551,25 @@ pub fn control_reply(
                 Ok(())=>super::stage::ControlReply{accepted:true,instance:0,state:0,live:0,error:0},
                 Err(error)=>super::stage::ControlReply{accepted:false,instance:0,state:0,live:0,error:error as u32},
             });
+        }else if let http::Route::Policy{instance,policy}=c.route {
+            // Between Steps only, which is where the control plane answers.
+            // The reply is the Instance's own table after the change, so a
+            // scene records what it runs rather than what it asked for.
+            c.policy_reply=Some(match unsafe{crate::engine::instance_by_id(instance)}{
+                Ok(s)=>match s.set_policy(policy){
+                    Ok(())=>super::stage::PolicyReply{instance,policy:s.policy(),knobs:knobs_of(s),accepted:true,error:0},
+                    Err(error)=>super::stage::PolicyReply{instance,policy:s.policy(),knobs:knobs_of(s),accepted:false,error:error as u32},
+                },
+                Err(error)=>super::stage::PolicyReply{instance,policy,knobs:[0;crate::engine::POLICY_KNOBS],accepted:false,error:error as u32},
+            });
+        }else if let http::Route::PolicyKnob{instance,knob,value}=c.route {
+            c.policy_reply=Some(match unsafe{crate::engine::instance_by_id(instance)}{
+                Ok(s)=>match s.set_knob(crate::engine::POLICY_KNOB_NAMES[knob as usize],value as u64){
+                    Ok(())=>super::stage::PolicyReply{instance,policy:s.policy(),knobs:knobs_of(s),accepted:true,error:0},
+                    Err(error)=>super::stage::PolicyReply{instance,policy:s.policy(),knobs:knobs_of(s),accepted:false,error:error as u32},
+                },
+                Err(error)=>super::stage::PolicyReply{instance,policy:crate::engine::Policy::RoundRobin,knobs:[0;crate::engine::POLICY_KNOBS],accepted:false,error:error as u32},
+            });
         }}
         use core::fmt::Write;
         struct Json<'a>{bytes:&'a mut[u8],used:usize}
@@ -565,6 +593,21 @@ pub fn control_reply(
         let mut json=[0u8; 64 + crate::engine::SOURCE_ROWS * 128];
         let body:&[u8]=if !c.route.served(){
             b""
+        }else if let Some(reply)=c.policy_reply{
+            // The Instance's own table after the change: the name it runs and
+            // every knob it holds, in `POLICY_KNOB_NAMES` order. A scene
+            // records this, so the field names are the knobs' names.
+            let mut writer=Json{bytes:&mut json,used:0};
+            write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"policy\":\"{}\",\"knobs\":{{",
+                reply.accepted,reply.instance,reply.policy.name().to_str().unwrap_or("unknown"))
+                .map_err(|_|Error::Capacity)?;
+            for (slot,name) in crate::engine::POLICY_KNOB_NAMES.iter().enumerate() {
+                if slot!=0 { write!(&mut writer,",").map_err(|_|Error::Capacity)?; }
+                write!(&mut writer,"\"{}\":{}",core::str::from_utf8(name).unwrap_or("unknown"),reply.knobs[slot])
+                    .map_err(|_|Error::Capacity)?;
+            }
+            write!(&mut writer,"\"error\":{}}}}}",reply.error).map_err(|_|Error::Capacity)?;
+            let used=writer.used;&json[..used]
         }else if let Some(reply)=c.activation_reply {
             let mut writer=Json{bytes:&mut json,used:0};
             match reply {

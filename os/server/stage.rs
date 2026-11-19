@@ -71,6 +71,19 @@ pub enum Phase {
 /// One immutable management response, independent of later owner progress.
 #[derive(Clone,Copy)]
 pub struct ControlReply{pub accepted:bool,pub instance:u64,pub state:u64,pub live:u64,pub error:u32}
+/// What a `control/policy` answer carries: the policy the Instance now runs
+/// and every knob it holds, in `POLICY_KNOB_NAMES` order. A scene writes this
+/// straight into `policy.json`, so it is the run's own record, not a
+/// restatement of the request.
+#[derive(Clone, Copy, Debug)]
+pub struct PolicyReply {
+    pub instance: u64,
+    pub policy: crate::engine::Policy,
+    pub knobs: [u64; crate::engine::POLICY_KNOBS],
+    /// Whether the selector took effect, and why not when it did not.
+    pub accepted: bool,
+    pub error: u32,
+}
 /// Owner-private connection state. Storage lives in the owner, not here.
 #[derive(Clone, Copy)]
 pub struct Connection {
@@ -124,6 +137,10 @@ pub struct Connection {
     /// Immutable per-response snapshot; partial writes cannot post twice or
     /// change the length when the activation advances on a later pass.
     pub activation_reply:Option<crate::Result<crate::engine::LoadOperation>>,
+    /// The policy reply, frozen when the route answered. It carries the name
+    /// and the table a scene records, which `ControlReply` does not, and it is
+    /// a copy so a later pass cannot change a body already on the wire.
+    pub policy_reply: Option<PolicyReply>,
     /// Terminal publication awaiting transport flush and the separate Request release.
     pub retiring: Option<crate::Event>,
     pub retiring_more: [Option<crate::Event>; crate::server::body::MAX_REQUESTS-1],
@@ -163,6 +180,7 @@ impl Connection {
         text_id: 0,
         held: 0,
         control_reply:None,
+        policy_reply:None,
         activation_reply:None,
         retiring:None,
         retiring_more:[None; crate::server::body::MAX_REQUESTS-1],

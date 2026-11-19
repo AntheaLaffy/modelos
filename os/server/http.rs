@@ -71,6 +71,13 @@ pub enum Route {
     ProfileReset { kernels: bool },
     /// `POST /modelos_gpu_path/<mode>`: auto, captured, native.
     GpuPath(u32),
+    /// `POST /modelos/control/policy/<instance>/<name>`: select the policy
+    /// this Instance runs, answering the name and knobs it now holds.
+    Policy { instance: u64, policy: crate::engine::Policy },
+    /// `POST /modelos/control/policy/<instance>/knob/<name>/<value>`: set one
+    /// field of the same table. The value is signed as the C route took it;
+    /// `-1` is what a scene writes for "auto".
+    PolicyKnob { instance: u64, knob: u8, value: i64 },
     /// `POST /flush_cache`: the SGLang dialect's cache reset, which the
     /// harness posts before every measured batch. The C server ran the
     /// prefix flush and answered `{}`; the Rust port dropped the route, so a
@@ -110,6 +117,8 @@ impl Route {
             | Route::Stats
             | Route::ProfileReset { .. }
             | Route::GpuPath(_)
+            | Route::Policy { .. }
+            | Route::PolicyKnob { .. }
             | Route::FlushCache
             | Route::ServerInfo
             | Route::Unknown => true,
@@ -267,6 +276,42 @@ pub fn route(line: &[u8]) -> Route {
             b"stats" => ControlPath::Stats,
             _ => ControlPath::Other,
         });
+    }
+    // `POST /modelos/control/policy/<instance>/<name>` selects the Instance's
+    // policy; `…/policy/<instance>/knob/<name>/<value>` sets one knob. The C
+    // owner published both and every committed Flash scene posts them, so a
+    // 404 here stops the run before its first request. The name is resolved
+    // by the engine, which is the only place that knows which names it runs.
+    if let Some(rest) = after(line, b"POST /modelos/control/policy/") {
+        let slash = rest.iter().position(|&b| b == b'/').unwrap_or(rest.len());
+        let Some(instance) = ordinal(&rest[..slash]).filter(|id| *id != 0) else {
+            return Route::Unknown;
+        };
+        let tail = rest.get(slash + 1..).unwrap_or(&[]);
+        if let Some(knobs) = tail.strip_prefix(b"knob/") {
+            let name_end = knobs.iter().position(|&b| b == b'/').unwrap_or(knobs.len());
+            let value = knobs.get(name_end + 1..).unwrap_or(&[]);
+            let value_end = value.iter().position(|&b| b == b' ').unwrap_or(value.len());
+            let Ok(value) = core::str::from_utf8(&value[..value_end])
+                .ok()
+                .and_then(|text| text.parse::<i64>().ok())
+                .ok_or(())
+            else {
+                return Route::Unknown;
+            };
+            let Some(knob) = crate::engine::POLICY_KNOB_NAMES
+                .iter()
+                .position(|known| *known == &knobs[..name_end])
+            else {
+                return Route::Unknown;
+            };
+            return Route::PolicyKnob { instance, knob: knob as u8, value };
+        }
+        let end = tail.iter().position(|&b| b == b' ').unwrap_or(tail.len());
+        return match crate::engine::Policy::named(&tail[..end]) {
+            Some(policy) => Route::Policy { instance, policy },
+            None => Route::Unknown,
+        };
     }
     // The bare verb names no Instance: a scene writes it for the one Instance
     // a single-model boot created, and `first_instance` is that Instance.

@@ -16,6 +16,7 @@ pub use engine::objects::{
     Accounting, ActivationState, ActivationStep, Admission, Engine, Envelope, Event,
     Handle, Identity, Image, ImageState, Instance, InstanceState, InstanceWorkspace,
     InstanceWorkspaceLayout, Phase, Policy, ReadyWork, RequestState, StepBudget,
+    POLICY_KNOBS, POLICY_KNOB_NAMES,
 };
 pub use resources::{ExecutionError as Error, ExecutionResult as Result, Work};
 pub use engine::{policy, step, training, worker};
