@@ -14,6 +14,7 @@ pub(crate) struct Medium<Q> {
     io:Pin<Box<Migration<CacheQueue<Q>>>>,
     active:Option<ObjectId>,
     started_ns:Option<u64>,
+    instance:u64,
     #[cfg(feature="kernel")]returned:Option<Lease>,
 }
 impl<Q:BlockQueue> Medium<Q> {
@@ -24,7 +25,7 @@ impl<Q:BlockQueue> Medium<Q> {
         if max_bytes==0 || queue.max_in_flight()==0 {return Err(Error::Invalid)}
         let queue=CacheQueue::admit(queue,namespace,memory).map_err(|(error,_)|error)?;
         let io=Box::pin(Migration::new(queue,max_bytes)?);
-        Ok(Self{namespace,io,active:None,started_ns:None,#[cfg(feature="kernel")]returned:None})
+        Ok(Self{namespace,io,active:None,started_ns:None,instance:0,#[cfg(feature="kernel")]returned:None})
     }
     pub fn namespace(&self)->Range {self.namespace}
     pub fn active_owner(&self)->Option<ObjectId> {self.active}
@@ -77,7 +78,7 @@ impl<Q:BlockQueue> Medium<Q> {
         let object=frame.snapshot.as_ref().ok_or(Error::State)?.object();
         let bytes=frame.frame.bytes;let readback=moving.readback;
         let status=store.poll_migration(self.io.as_mut(),memory)?;
-        if status==MoveStatus::Committed{record_move(object,bytes,readback,self.started_ns);}
+        if status==MoveStatus::Committed{record_move(self.instance,object,bytes,readback,self.started_ns);}
         if !matches!(status,MoveStatus::Pending|MoveStatus::Quarantined){self.active=None;self.started_ns=None;}
         Ok(status)
     }
@@ -101,11 +102,12 @@ fn move_now_ns()->u64 {
     {unsafe{crate::platform::envelope::role_now_ns()}}
     #[cfg(not(all(feature="kernel",target_os="none")))]{0}
 }
-fn record_move(object:ObjectId,bytes:u64,readback:bool,started:Option<u64>) {
+fn record_move(instance:u64,object:ObjectId,bytes:u64,readback:bool,started:Option<u64>) {
     #[cfg(all(feature="kernel",target_os="none"))]
     unsafe {
         use crate::platform::envelope::{write_str,role_hex};
-        write_str(c"ROLE_PREFIX_MOVE committed object=".as_ptr().cast());role_hex(u64::from(object.slot));
+        write_str(c"ROLE_PREFIX_MOVE committed instance=".as_ptr().cast());role_hex(instance);
+        write_str(c" object=".as_ptr().cast());role_hex(u64::from(object.slot));
         write_str(c" generation=".as_ptr().cast());role_hex(u64::from(object.generation));
         write_str(c" bytes=".as_ptr().cast());role_hex(bytes);
         if let Some(started)=started {
@@ -118,7 +120,7 @@ fn record_move(object:ObjectId,bytes:u64,readback:bool,started:Option<u64>) {
         }
         write_str(if readback{c" from=disk to=ram; original_disk_step\n"}else{c" from=ram to=disk; original_disk_step\n"}.as_ptr().cast());
     }
-    #[cfg(not(all(feature="kernel",target_os="none")))]let _=(object,bytes,readback,started);
+    #[cfg(not(all(feature="kernel",target_os="none")))]let _=(instance,object,bytes,readback,started);
 }
 #[cfg(feature="kernel")]
 impl Medium<crate::disk::virtio_blk::ModelDisk> {
@@ -283,9 +285,10 @@ pub(super) struct Pass {pub progress:bool,pub blocked:bool}
 impl Store {
     /// The boot hands the actual queue to one original Store. A refused bind
     /// returns the same medium; no hardware owner is silently discarded.
-    pub(crate) fn bind_cache(&mut self,medium:Medium<crate::disk::virtio_blk::ModelDisk>)
+    pub(crate) fn bind_cache(&mut self,mut medium:Medium<crate::disk::virtio_blk::ModelDisk>,instance:u64)
         ->core::result::Result<(),(Error,Medium<crate::disk::virtio_blk::ModelDisk>)> {
-        if !self.enabled || self.cache.is_some(){return Err((Error::State,medium))}
+        if !self.enabled || self.cache.is_some() || medium.available().is_err() || medium.returned.is_some(){return Err((Error::State,medium))}
+        medium.instance=instance;
         self.disk_budget(medium.namespace().bytes);self.cache=Some(medium);Ok(())
     }
     pub(crate) fn lend_cache(&mut self)->Option<Medium<crate::disk::virtio_blk::ModelDisk>> {

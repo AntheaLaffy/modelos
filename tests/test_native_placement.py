@@ -52,6 +52,66 @@ class Placement(unittest.TestCase):
             self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'kept')
             self.assertTrue(connection.closed)
 
+    def test_two_stores_spill_both_before_any_readback_and_keep_each_original_stream(self):
+        with tempfile.TemporaryDirectory() as temp:
+            job=Path(temp);(job/'guest').mkdir();log=job/'guest/eval-boot.log';log.write_text('bound')
+            (job/'native-request.sse').write_bytes(b'first model A')
+            connection=Connection([1,1,1,1,7,5,7,5,6,1,6,1])
+            responses=connection.getresponse
+            def response():
+                row=json.loads(responses().read());row['instance']=int(connection.calls[-1][1].rsplit('/',1)[1])
+                return SimpleNamespace(status=200,read=lambda:json.dumps(row).encode())
+            connection.getresponse=response;submit=connection.request
+            def control(method,path,headers):
+                submit(method,path,headers)
+                if '/prefix-spill/' in path:
+                    target=int(path.rsplit('/',1)[1]);object_id=target+100
+                    with log.open('a') as stream:stream.write('\nROLE_PREFIX_MOVE committed instance=%x object=%x generation=1 from=ram to=disk\n'%(target,object_id))
+                if '/park/' in path:
+                    self.assertEqual(sum('/prefix-spill/' in p for _,p in connection.calls),2)
+            connection.request=control
+            original=dict(complete=True,status=200,comparison=dict(token_mismatches=8))
+            peer=dict(model='B',image_key=9);config=dict(model='A',target=dict(instance=3),spill_prefix=True,cache_peers=[peer])
+            calls=[]
+            def request(vm,directory,selected,deadline):
+                calls.append((directory,selected['model']))
+                if len(calls)==1:
+                    self.assertEqual(selected['endpoint'],'/generate/4')
+                    self.assertEqual(sum('/prefix-spill/' in p for _,p in connection.calls),0)
+                    self.assertEqual((directory/'guest').resolve(),job/'guest')
+                    (directory/'native-request.sse').write_bytes(b'first model B')
+                else:
+                    self.assertEqual(sum('/prefix-spill/' in p for _,p in connection.calls),2)
+                    self.assertEqual(sum('/activate/' in p for _,p in connection.calls),2)
+                    expected=b'first model A' if selected['model']=='A' else b'first model B'
+                    self.assertEqual((directory/'before-park/native-request.sse').read_bytes(),expected)
+                    (directory/'native-request.sse').write_bytes(b'after '+selected['model'].encode())
+                return dict(complete=True,status=200,pass_=False,comparison=dict(token_mismatches=17))
+            with patch.object(native_placement.http.client,'HTTPConnection',return_value=connection),patch.object(native_placement,'request',side_effect=request),patch.object(native_placement,'request_ready',return_value=dict(instance=4,image_key=9)):
+                result=native_placement.run(SimpleNamespace(host='guest'),job,config,original,time.monotonic()+10)
+            self.assertTrue(result['pass_']);self.assertEqual([model for _,model in calls],['B','A','B'])
+            self.assertEqual(result['cache_peers'][0]['after']['comparison']['token_mismatches'],17)
+            self.assertEqual(result['after']['comparison']['token_mismatches'],17)
+            self.assertNotEqual(result['prefix_spill_fence'],result['cache_peers'][0]['prefix_spill_fence'])
+            self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'first model A')
+            self.assertTrue(connection.closed)
+
+    def test_failed_peer_request_keeps_both_streams_and_does_not_spill_or_park(self):
+        with tempfile.TemporaryDirectory() as temp:
+            job=Path(temp);(job/'guest').mkdir();(job/'guest/eval-boot.log').write_text('bound')
+            (job/'native-request.sse').write_bytes(b'first A')
+            connection=Connection([1])
+            def failed(vm,directory,selected,deadline):
+                (directory/'native-request.sse').write_bytes(b'partial B')
+                return dict(complete=False,status=200,error='stream interrupted')
+            with patch.object(native_placement.http.client,'HTTPConnection',return_value=connection),patch.object(native_placement,'request',side_effect=failed),patch.object(native_placement,'request_ready',return_value=dict(instance=4)):
+                result=native_placement.run(SimpleNamespace(host='guest'),job,dict(target=dict(instance=3),spill_prefix=True,cache_peers=[dict(model='B')]),dict(complete=True,status=200),time.monotonic()+10)
+            self.assertFalse(result['pass_']);self.assertIn('No completed peer request',result['error'])
+            self.assertEqual(connection.calls,[('GET','/modelos/control/state/3')])
+            self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'first A')
+            self.assertEqual((job/'cache-peer-00/native-request.sse').read_bytes(),b'partial B')
+            self.assertTrue(connection.closed)
+
     def test_spill_waits_for_a_new_committed_move_before_park_and_reuses_the_original_case(self):
         with tempfile.TemporaryDirectory() as temp:
             job=Path(temp);(job/'guest').mkdir()
@@ -61,11 +121,11 @@ class Placement(unittest.TestCase):
             (job/'native-request.sse').write_bytes(b'first raw stream')
             connection=Connection([1,1,7,5,6,1])
             submit=connection.request
-            fence='ROLE_PREFIX_MOVE committed object=actual generation=1 from=ram to=disk'
+            fence='ROLE_PREFIX_MOVE committed instance=3 object=actual generation=1 from=ram to=disk'
             def command(method,path,headers):
                 submit(method,path,headers)
                 if path.endswith('/prefix-spill/3'):
-                    with log.open('a') as stream:stream.write('ROLE_PREFIX_MOVE pending from=ram to=disk\n')
+                    with log.open('a') as stream:stream.write('ROLE_PREFIX_MOVE pending from=ram to=disk\nROLE_PREFIX_MOVE committed instance=4 object=other from=ram to=disk\n')
                 if path.endswith('/park/3'):
                     self.assertIn(fence,log.read_text())
             connection.request=command

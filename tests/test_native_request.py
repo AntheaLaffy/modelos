@@ -305,6 +305,22 @@ if __name__=='__main__':unittest.main()
 
 
 class NativeCacheVolume(unittest.TestCase):
+    def test_peer_files_bind_their_own_models_and_keep_one_declared_cache_volume(self):
+        import tempfile
+        catalog=[dict(catalog=dict(name=name,key=key),comparison='literal bytes equal to boot tokenizer') for key,name in [(1,'A'),(2,'B')]]
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);(root/'cache.raw').write_bytes(bytes(4096))
+            (root/'peer.json').write_text(json.dumps(dict(model='B',requests=[dict(case_id='b',input_ids=[5,6],output_tokens=1)])))
+            source=root/'requests.json'
+            source.write_text(json.dumps(dict(model='A',cache_volume='cache.raw',cache_peers=['peer.json'],spill_prefix=True,requests=[dict(case_id='a',input_ids=[1,2,3],output_tokens=1)])))
+            row=inputs(request_file=source,catalog=catalog)
+            self.assertEqual(row['model'],'A');self.assertEqual(row['image_key'],1)
+            peer=row['cache_peers'][0]
+            self.assertEqual(peer['model'],'B');self.assertEqual(peer['image_key'],2)
+            self.assertEqual(peer['case']['input_ids'],[5,6]);self.assertEqual(peer['case']['output_tokens'],1)
+            self.assertNotIn('cache_volume',peer);self.assertIsNone(peer['reference'])
+            self.assertEqual(row['cache_volume']['bytes'],4096)
+
     def test_functional_cache_volume_uses_the_original_writable_guest_port(self):
         import tempfile
         from eval.boot import inputs as boot_inputs

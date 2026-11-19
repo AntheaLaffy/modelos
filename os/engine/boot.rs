@@ -342,7 +342,7 @@ impl Owner {
         if let Some(id)=selected {
             let Ok(instance)=crate::engine::owner::registry::get(id)else{return};
             let Some(medium)=self.prefix_cache.take()else{return};
-            match instance.engine.prefix.bind_cache(medium) {
+            match instance.engine.prefix.bind_cache(medium,id) {
                 Ok(())=>{self.prefix_cache_after=id;puts(c"ROLE_PREFIX_CACHE bound instance=");envelope::role_hex(id);puts(c"\n");},
                 Err((_,medium))=>self.prefix_cache=Some(medium),
             }

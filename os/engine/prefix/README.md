@@ -33,21 +33,30 @@ or disk readback work. An idle queue can return to boot while its Store retains
 disk Snapshots; canonical ObjectMemory owns their distinct physical extents.
 The original prefix service tick drains migration before touching any RAM alias
 or restoring a model. A pressure-selected unmap excludes new Store readers
-across passes. Readback reservations are charged before completion. Multiple
+across passes. Readback reservations are charged before completion.
 Accepted I/O, selected MMU retirement, a pending disk reader or an uncertain pin
 retains the queue. A queued disk restore cannot access its RAM alias before the
 actual medium arrives and completes readback. `qwen35-prefix-disk-r1` records one
 27B Snapshot's actual local-NVMe spill/readback and served prefix reuse across
-park/reactivation; Flash and multiple-Store disk-hit evidence remain open.
+park/reactivation. `c-native-prefix-8b-disk-r2` also records a second native
+Store's served disk reuse. Flash and simultaneous multiple-Store disk-hit
+evidence remain open.
 
 `POST /modelos/control/prefix-spill/<instance or name>` selects one saved,
-unleased RAM frame on a Ready, idle Instance with a bound medium. Acceptance
+unleased RAM frame on a Ready, idle Instance offered writable capacity. Acceptance
 only selects the original Move: MMU retirement, writes and flush still run
 through the same owner. The optional functional request-file `spill_prefix`
 asks `native-placement` to wait for the new committed RAM-to-disk record before
 its ordinary park/reactivation and same-case request. An acknowledgement or
 an older log record cannot stand in for the actual write/flush completion.
 The subsequent readback and model restore need their own actual receipts.
+Functional request files can name `cache_peers`, paths to other functional
+request files selected against the same admitted text catalogue. Placement
+completes every model's initial request, writes all Snapshots before any
+readback, parks/reactivates each original Instance, then serves each again.
+Each model's raw streams stay separate and refer to the same guest log.
+Committed Move records identify the actual Instance as well as Snapshot Object
+and generation, so another Store's completion cannot satisfy the spill wait.
 Committed Move records also include bytes, begin/commit clock values and elapsed
 nanoseconds. This interval includes admission, data, flush and owner polling;
 it excludes preceding MMU retirement and subsequent model restore. Rates from

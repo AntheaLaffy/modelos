@@ -72,6 +72,9 @@ def inputs(case_id=None, reference=None, catalog=(), requests=None, request_file
 
     if functional and specification.get('spill_prefix') is True:
         result['spill_prefix']=True
+    if functional and specification.get('cache_peers'):
+        result['cache_peers']=[inputs(request_file=request_file.parent/peer,catalog=catalog)
+            for peer in specification['cache_peers']]
     if functional and specification.get('cache_volume'):
         volume=Path(specification['cache_volume'])
         if not volume.is_absolute():volume=request_file.parent/volume
