@@ -3,7 +3,7 @@
  "kind": "perf",
  "served_model": "perf",
  "port": 8000,
- "corpus": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+ "corpus": "bench/corpora/park-wake-128-1.jsonl",
  "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
  "closed_shapes": [
   [
@@ -33,30 +33,15 @@
  },
  "artifacts": [
   {
-   "path": "{data:qwen3-0_6b_hf}",
-   "immutable": true
-  },
-  {
-   "path": "{data:venv_sglang}",
-   "immutable": true
-  },
-  {
-   "path": "{data:venv_sglang}/bin/python",
-   "immutable": false
-  },
-  {
-   "path": "{data:strata_pack}",
-   "immutable": true
-  },
-  {
-   "path": "/workspaces/uefi/parked-cost-input-r2.jsonl",
+   "path": "bench/corpora/park-wake-128-1.jsonl",
    "immutable": true
   }
  ],
  "scene": {
   "model": "Qwen3-0.6B",
   "activation_samples": 5,
-  "activation_storage": "disk"
+  "activation_storage": "disk",
+  "activation_corpus": "bench/corpora/park-wake-128-1.jsonl"
  },
  "profile": "offload",
  "ready_timeout_s": 600,

@@ -292,7 +292,7 @@ def _scene_client(command, vm, log):
                 pass
 
 
-def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, client=None):
+def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, client=None, control=None):
     """The standard closed batch, five repeats, routed to the Instance a scene selected.
 
     `perf_client.py` is the client the standard closed measurements already use: it reads `closed_shapes`
@@ -310,7 +310,17 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, clie
     for model, instance in (cfg['scene'].get('model_instances') or {}).items():
         routes.setdefault(model, instance)
     if not routes:
-        raise ValueError('A closed batch needs the Instance it should be routed to')
+        # A single-model scene names no Instance because it does not need to:
+        # the boot created one and its row says which. Read it rather than
+        # demanding the configuration spell out a number the configuration
+        # cannot know. `control` is this scene's own connection.
+        stats = control('GET', '/modelos/control/stats') if control else {}
+        model = cfg['scene'].get('closed_model') or cfg['scene'].get('model')
+        rows = [row for row in stats.get('models') or [] if row.get('instance')]
+        chosen = next((row for row in rows if row['id'] == model), rows[0] if rows else None)
+        if chosen is None:
+            raise ValueError('A closed batch needs the Instance it should be routed to')
+        routes[chosen['id']] = chosen['instance']
     # One HTTP endpoint cannot fan out, and the standard closed measurement is one model. The scene names it.
     model = cfg['scene'].get('closed_model') or next(iter(routes))
     if model not in routes:
@@ -590,7 +600,7 @@ def scene(job, inputs, cfg):
             # so routing a B16 batch through it produced 16 sequential arrivals and one repeat --
             # sequential open traffic wearing a closed batch's name (Codex Turn88).
             closed = closed_loop(job, inputs, cfg, vm, instance_of, base,
-                                 served_names=cfg['scene'].get('model_names') or {})
+                                 served_names=cfg['scene'].get('model_names') or {}, control=control)
         parking=None
         if cfg['scene'].get('park_samples'):
             corpus=cfg['scene'].get('park_corpus') or cfg['scene'].get('reference_corpus')
