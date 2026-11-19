@@ -607,7 +607,7 @@ pub fn control_reply(
                     .map_err(|_|Error::Capacity)?;
             }
             write!(&mut writer,"}},").map_err(|_|Error::Capacity)?;
-            write!(&mut writer,"\"error\":{}}}}}",reply.error).map_err(|_|Error::Capacity)?;
+            write!(&mut writer,"\"error\":{}}}",reply.error).map_err(|_|Error::Capacity)?;
             let used=writer.used;&json[..used]
         }else if let Some(reply)=c.activation_reply {
             let mut writer=Json{bytes:&mut json,used:0};
