@@ -2876,3 +2876,12 @@ prefill descriptor逻辑515177472B，页对齐515178496B；原Acceptance给RAM�
 将本修复commit/push后在COORDINATION.md通知omp（scene归它）只跑一次原Flash-with-0.6B prefill场景，以实际bound/Ready/原请求和cache chunks>0为硬件功能证据。不改benchmark设置，不额外开一轮Flash测量；本lane继续已有B16源的同shape native首操作比较。
 
 最终475个kernel-feature串行单元测试1.25s通过，none目标bootstrap检查0.57s通过；日志jobs/flash-descriptor-mapping-host-r1/kernel-tests-serial.log及none-check.log。未用扩大预算或跳过MMU完成票据换取通过。
+
+
+### 2026-11-19T23:59:34.138897+00:00 — 同原case B16完成，但cohort observer被runner跳过
+
+qwen35-native-b16-stages-r1（实际4ca8f338，23:56:42→23:57:22，build/actualdryrun/job均0）16/16请求完成2048输出。对独立同shape SGLang B16源差异1852/2048；前7个ID共同前缀，部分请求首差7、两条14、一条27，16条native输出彼此全部不同，而原版同输入16条源输出彼此相同。没有把差异当pass gate。物理Program有16请求峰值，后续须读实际Work/位置/输入才能定位，不以客户端16替代所有算子形状。
+
+stage-comparison-summary报告FileNotFoundError，实际没有logits-observation目录。原因已在eval/boot.py找到：虽然CLI/实际carrier支持observe_logits_step7且debug marker/DWARF通过，run仅在request_count==1时装原Observation；cohort走skipped分支，理由是client与Program行没有一一关系。现观察器23934476已读取全actualWork slice、stage_selection/row15与row0logits，所以这层旧跳过让本次诊断没有安装。尚未取得B16第一错操作，不能从最终输出差异猜具体算子；原数据完整保留。treeRSS34459086848/watch36507222016B，cgroup busy、无hardaggregate。
+
+接下来用同一原Observation包裹cohort请求，保留真实Work行、缺失/padding语义；cohort的客户端参考历史只按client记，绝不填成被观察Program行的参考历史。CPU验证实际装观察器、只调用原request runner一次、B1原行为与cohort不假定row对应，再一次同原125input/128output×16捕获。无新runtime、模型计算或benchmark设置改动。Flash4ca8f338修复已在COORD23:50通知omp一次原prefillboot；硬件结论仍待其回执。
