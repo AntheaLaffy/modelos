@@ -2360,3 +2360,10 @@ Next run this new committed configuration ONCE through the standard bench adapte
 `bench-agent-trace-qwen-0_6b-sglang-hicache-r1` 已终止：driver1、guest shell2，在服务启动前报 cannot open /workspaces/repository/bench/scripts/sglang-06b.sh。新增 wrapper 的绝对路径写错；实际文件为 /workspaces/repository/eval/bench/scripts/sglang-06b.sh，与已经工作的27B wrapper目录一致。仅修正该路径，原16回合、到达间隔、64输出预算和全部服务参数保持原配置。
 
 本次参考请求0、trace请求0、输出0，尚无 HiCache池容量、命中率或时延数字。实际进程树峰值RSS 35954675712 B；watch预算 36507222016 B；kernel_memory_limit=False，不声称有硬cgroup限制。guest/client/inputs/driver/memory及失败摘要完整保留。无wait-timeout、无存活的本作业frontend/perf/qemu，无需停止进程。先提交失败记录和修复，再通过标准入口dry-run，并启动同一配置的r2；这是未开始测量的启动故障重试，不是健康基线重复。
+
+
+## 2026-11-19T14:45:10.365279+00:00 — 同一 checkpoint 的旧地址与14:44新顺序
+
+HiCache-r2已终止：原0.6B launcher仍引用不存在的 /workspaces/models/qwen3-0.6b/hf，SGLang config加载失败，尚未HTTP Ready。实际同一BF16 checkpoint在 /local-nvme/models/qwen3-0.6b/hf，已在data.toml声明并由标准guest models只读mount提供；只修正物理地址，不改模型或服务参数。所有其他launcher显式依赖目录（原JITcache、CUDA_HOME、venv Python）实际存在；无新增源副本/镜像。参考0、trace0、输出0，无HiCache池/命中/时延数字。峰值RSS35956625408B/watch36507222016B，无硬cgroup限制。原始数据保留，无存活进程和wait-timeout。
+
+COORDINATION.md 14:44更新已读取：runtime Instance from Image和owner activation Step从OMP移交Codex；我拥有boot.rs、owner/及server copies route，OMP退出这些路径。接下来先实现copies/post和未持有Image的load两条路径并测试，再跑原agent-trace一次，之后HiCache/Strata。故此轮不再立即重启HiCache，把0请求失败如实记录；先提交地址修复和失败索引，再开始新优先级的功能实现。

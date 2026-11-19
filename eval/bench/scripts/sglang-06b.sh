@@ -23,7 +23,7 @@ export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1
 mkdir -p "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR"
 exec /workspaces/venvs/perf-sglang/bin/python -m sglang.launch_server \
-  --model-path /workspaces/models/qwen3-0.6b/hf --served-model-name perf \
+  --model-path /local-nvme/models/qwen3-0.6b/hf --served-model-name perf \
   --host 0.0.0.0 --port 8000 --dtype bfloat16 --context-length 8192 \
   --mem-fraction-static 0.85 --max-running-requests 128 \
   --chunked-prefill-size 8192 --cuda-graph-max-bs-decode "${MODELOS_SGLANG_DECODE_GRAPH_BATCH:-64}" \
