@@ -17,6 +17,7 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "modelos",
+ "inputs": "models/qwen3_5/boot.json",
  "python": "{data:venv_sglang}/bin/python",
  "client_environment": "{data:venv_sglang}",
  "port": 8000,
