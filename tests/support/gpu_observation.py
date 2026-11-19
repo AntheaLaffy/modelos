@@ -6,6 +6,27 @@ DIRECT = 0xffff888000000000
 ADDRESS = 0x000ffffffffff000
 
 
+def stage_views(base, *, layers, hidden, intermediate, packed, gates, value):
+    """The optional original scratch prefix, geometry from this live Image."""
+    names = [
+        ('model.input_embeds', hidden), ('model.layers.0.input_layernorm.output', hidden),
+        ('model.layers.0.linear_attn.output', hidden), ('model.layers.0.post_attention_layernorm.output.0', hidden),
+        ('model.layers.0.linear_attn.in_proj_qkvz.output.0', packed),
+        ('model.layers.0.linear_attn.in_proj_ba.output.0', gates),
+        ('model.layers.0.linear_attn.attn.output', value), ('model.layers.0.linear_attn.norm.output', value),
+        ('model.layers.0.mlp.gate_up_proj.output.0', intermediate*2)]
+    for layer in range(layers):
+        names.extend([(f'model.layers.{layer}.output', hidden), (f'model.layers.{layer}.residual', hidden)])
+    result = []
+    offset = 0
+    for i, (name, columns) in enumerate(names):
+        offset = (offset+255)&~255
+        size = columns*2
+        result.append(dict(name='stage-%03d.bf16'%i, source_name=name, address=base+offset, bytes=size))
+        offset += size
+    return result
+
+
 def fault_values(read32, read_ram):
     """Read the original VF MMU fault registers and retained DMA notifications.
 

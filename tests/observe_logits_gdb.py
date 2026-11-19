@@ -79,6 +79,19 @@ def locate(native,read,root):
             cpu=read(int(port['cpu']['data_ptr'])+offset,ids['bytes'])
             (root/'input-ids.cpu.i64').write_bytes(cpu)
             extra['cpu_input_ids']=list(struct.unpack('<%dQ'%(len(cpu)//8),cpu))
+            marker='MODELOS_QWEN35_STAGE_OBSERVATION'
+            if (gdb.lookup_global_symbol('modelos_models::qwen3_5::observation::'+marker)
+                    or gdb.lookup_global_symbol(marker)) is not None:
+                from tests.support.gpu_observation import stage_views
+                model=hybrid['model'].dereference()
+                schema=model['schema'];header=schema['directory']['header']
+                raw=read(int(schema['data']['data_ptr']),56)
+                kh,vh,kd,vd=struct.unpack_from('<4I',raw,40)
+                geometry=dict(layers=int(header['layers']),hidden=int(header['hidden']),
+                    intermediate=int(header['intermediate']),packed=2*(kh*kd+vh*vd),gates=2*vh,value=vh*vd)
+                extra['stage_geometry']=geometry
+                workspace=hybrid['workspace']['mapping'].dereference()
+                extra['views'].extend(stage_views(int(workspace['va']),**geometry))
         except Exception as error:
             extra['error']=repr(error)
         mapping=hybrid['workspace']['mapping'].dereference()

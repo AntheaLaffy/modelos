@@ -52,6 +52,8 @@ fn build_all(record:bool,cold:bool,bridge:bool) {
     for rows in [1,16] {
         let layout=Layout::for_rows(model.schema(),rows).unwrap();let workspace=owner.map(0x4000000000,layout.bytes());
         let scratch_range=MappedRange::new(&workspace,0,layout.bytes()).unwrap();let scratch=Scratch::bind(&model,rows,scratch_range).unwrap();
+        #[cfg(not(modelos_observe_stages))]
+        assert!(scratch.get(B::Observation).is_err(),"ordinary builds have no observation allocation");
         let pages:Vec<Vec<u32>>=(0..rows).map(|r|vec![r*3+1,r*3+2,r*3+3]).collect();
         let sequences:Vec<_>=pages.iter().map(|p|plan::Sequence{queries:1,pages:p,last_page:1}).collect();
         let mut q=vec![0;rows as usize+1];let mut kv=q.clone();let mut output=q.clone();let mut merge=q.clone();
@@ -68,7 +70,8 @@ fn build_all(record:bool,cold:bool,bridge:bool) {
         let device=sampling::Device{compute_units:170,max_threads_per_sm:1536};
         let fresh:Vec<_>=(0..rows).collect();
         let wave=Wave{model:&model,layers:&layers,scratch,state_layout,state:MappedRange::new(&state,0,state_layout.bytes()).unwrap(),inputs,device,initialize_slots:if cold {&fresh}else {&[]}};
-        let staging=if record {Some(if bridge {model.staging_layout(registry).unwrap()}else {modelos_core::gpu::program::StagingLayout::for_launches(entries.iter().map(|e|e.resources().constant0_bytes).max().unwrap(),1046,1046,if cold {12417}else {129}).unwrap()})}else {None};
+        let observation_copies=if cfg!(modelos_observe_stages){modelos_models::qwen3_5::observation::Geometry::of(model.schema()).unwrap().count()}else{0};
+        let staging=if record {Some(if bridge {model.staging_layout(registry).unwrap()}else {modelos_core::gpu::program::StagingLayout::for_launches(entries.iter().map(|e|e.resources().constant0_bytes).max().unwrap(),1046,1046,(if cold {12417}else {129})+observation_copies).unwrap()})}else {None};
         let descriptor_map=staging.map(|l|owner.map(0x7000000000,l.descriptors as u64));
         let mut descriptors=vec![0;staging.map_or(0,|l|l.descriptors)];let mut push=vec![0;staging.map_or(0,|l|l.push_words)];
         let mut sequence=descriptor_map.as_ref().filter(|_|!bridge).map(|m|modelos_core::gpu::program::Sequence::new(&mut descriptors,m.virtual_address(),&mut push,&windows,&local,at(5120,4).address(),91,true).unwrap());
@@ -90,7 +93,18 @@ fn build_all(record:bool,cold:bool,bridge:bool) {
         // sampler is scheduled in this recipe instead of outside the graph.
         assert_eq!(source.remove("ReferenceCacheTrack"),Some(1));source.insert("ArgMax".into(),1);
         if rows==16 {let fp8=source.remove("Fp8Gemv").unwrap();source.insert("Fp8Gemm".into(),fp8);let gate=source.remove("GateVector").unwrap();source.insert("GateMatrix".into(),gate);source.insert("GateReduction".into(),gate);}
-        assert_eq!(counts,source);assert_eq!(copies.len(),(if rows==1 {1}else {129})+if cold {if rows==1 {768}else {1152}}else {0});
+        assert_eq!(counts,source);assert_eq!(copies.len(),(if rows==1 {1}else {129})+(if cold {if rows==1 {768}else {1152}}else {0})+observation_copies);
+        #[cfg(modelos_observe_stages)]
+        {
+            let observed=wave.scratch.get(B::Observation).unwrap();
+            let views=modelos_models::qwen3_5::observation::Geometry::of(model.schema()).unwrap();
+            assert_eq!(observed.address(),scratch_range.address());
+            for index in 0..views.count(){let(at,bytes)=views.view(index).unwrap();
+                let saved:Vec<_>=copies.iter().filter(|&&(_,d,n)|d==observed.address()+at&&n as u64==bytes).collect();
+                assert_eq!(saved.len(),1,"each original stage has one retained copy");
+                assert!(saved[0].0>=observed.address()+observed.bytes(),"copies read live scratch without aliasing snapshots");
+            }
+        }
         let zeros=wave.scratch.get(B::Zeros).unwrap();let semaphores=wave.scratch.get(B::Semaphores).unwrap();
         assert_eq!(*copies.last().unwrap(),(zeros.address(),semaphores.address(),rows*4));
         assert!(sampling::build(rows,248320,device,wave.scratch.get(B::LogitsFloat).unwrap(),at(8192,16),semaphores,wave.scratch.get(B::Tokens).unwrap(),zeros).is_err());

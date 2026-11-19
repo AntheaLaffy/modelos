@@ -103,11 +103,15 @@ impl Wave<'_,'_> {
         self.state_layout.initialize_rows(m.schema(),self.initialize_slots,self.state,s.get(B::Zeros)?,&mut *sink)?;
         let spec=table.unique(Op::Embedding)?;let (grid,_,_)=spec.launch_witness();
         emit(spec.program,&tensor::embedding(rows,f.hidden,f.vocab,grid[0],self.inputs.ids,m.embedding()?.range(),s.get(B::Residual)?)?,&mut *sink)?;
+        #[cfg(modelos_observe_stages)]
+        super::observation::copy(s,m.schema(),0,B::Residual,logical-1,sink)?;
         for (i,layer) in self.layers.iter().enumerate() {
             let i=i as u32;
             let kind=if i==0 {norm::Kind::Rms}else {norm::Kind::Residual};let (program,n)=table.norm(kind)?;
             let views=if i==0 {[s.get(B::Residual)?,layer.input_norm.range(),s.get(B::Hidden)?]}else {[s.get(B::Hidden)?,s.get(B::Residual)?,layer.input_norm.range()]};
             emit(program,&n.build(rows,kind,views)?,&mut *sink)?;
+            #[cfg(modelos_observe_stages)]
+            if i==0{super::observation::copy(s,m.schema(),1,B::Hidden,logical-1,sink)?;}
             // Use original dense SiLU and the witnessed shape quantizer for prompt rows;
             // the decode fused masked quantizer keeps its witnessed policy.
             let activation=if prompt.is_some(){layers::Activation::MaterializedBf16}else{match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16}};
@@ -118,9 +122,22 @@ impl Wave<'_,'_> {
                 },
                 Mixing::Attention(w)=>self.attention(i,requests,&w,&mut *sink)?,
             }
+            #[cfg(modelos_observe_stages)]
+            if i==0{super::observation::copy(s,m.schema(),2,B::Hidden,logical-1,sink)?;}
             let (program,n)=table.norm(norm::Kind::Residual)?;
             emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,layer.output_norm.range()])?,&mut *sink)?;
+            #[cfg(modelos_observe_stages)]
+            if i==0{super::observation::copy(s,m.schema(),3,B::Hidden,logical-1,sink)?;}
             layers::mlp(m,s,&layer.gate_up,&layer.down,activation,self.inputs.expert_mask,&mut *sink)?;
+            #[cfg(modelos_observe_stages)]
+            {
+                if i==0{for (index,buffer) in [(4,B::Packed),(5,B::GateBa),(6,B::Value),(7,B::Normalized),(8,B::GateUp)]{
+                    super::observation::copy(s,m.schema(),index,buffer,logical-1,sink)?;
+                }}
+                for (n,buffer) in [(0,B::Hidden),(1,B::Residual)]{
+                    super::observation::copy(s,m.schema(),super::observation::FIRST+i as usize*2+n,buffer,logical-1,sink)?;
+                }
+            }
         }
         let (program,n)=table.norm(norm::Kind::Residual)?;
         emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,m.final_norm()?.range()])?,&mut *sink)?;

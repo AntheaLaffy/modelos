@@ -138,7 +138,10 @@ def main():
     p.add_argument("--runtime-only",action="store_true",help="Compile the Rust archive, without a boot receipt")
     p.add_argument("--dry-run",action="store_true")
     p.add_argument("--debug-info",action="store_true",help="Keep DWARF in the same canonical runtime/kernel for debugger observations")
+    p.add_argument("--observe-stages",action="store_true",help="Diagnostic native27B layer copies in its original scratch/Step; implies DWARF, no timing qualification")
     a=p.parse_args();build=a.out.resolve()
+    if a.observe_stages:
+        a.debug_info=True
     if build!=paths["build"].resolve():
         raise ValueError("This Workspace has one canonical build directory")
     # A hit is the whole answer: the receipt stands, the outputs stand, and
@@ -150,7 +153,7 @@ def main():
         if receipt.exists():
             current=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
             prior=json.loads(receipt.read_text())
-            if reusable(prior,current) and prior.get('runtime',{}).get('debug_info',False)==a.debug_info:
+            if reusable(prior,current) and prior.get('runtime',{}).get('debug_info',False)==a.debug_info and prior.get('runtime',{}).get('observe_stages',False)==a.observe_stages:
                 print(json.dumps(dict(build_reused=True,output=str(build),
                     receipt=str(receipt),scope="system"),indent=2))
                 raise SystemExit(0)
@@ -163,7 +166,7 @@ def main():
         graphs=graph_images(spec,rows)
         if a.dry_run:
             print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
-                output=str(build),command=commands(build),debug_info=a.debug_info,
+                output=str(build),command=commands(build),debug_info=a.debug_info,observe_stages=a.observe_stages,
                 production_math_command=[sys.executable,str(ROOT/"kernels/capture/cpu.py")],
                 production_math_output=str(build/"offload/cpu-production/production.o"),
                 models=[r["disk"] for r in rows],graphs=graphs),indent=2))
@@ -206,8 +209,11 @@ def main():
             RUSTFLAGS="-Crelocation-model=static -Ccode-model=kernel -Cno-redzone=yes -Cforce-unwind-tables=no -Cpanic=abort -Cjump-tables=no")
         if a.debug_info:
             env['RUSTFLAGS'] += ' -Cdebuginfo=2'
+        env['RUSTFLAGS'] += ' --check-cfg=cfg(modelos_observe_stages)'
+        if a.observe_stages:
+            env['RUSTFLAGS'] += ' --cfg=modelos_observe_stages'
         record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()),
-            debug_info=a.debug_info,rustflags=env['RUSTFLAGS'],
+            debug_info=a.debug_info,observe_stages=a.observe_stages,rustflags=env['RUSTFLAGS'],
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
             # Both EX leases are held: retain the exact tracked WIP that the
             # compiler consumes, not just a list of dirty filenames.

@@ -10,9 +10,9 @@ pub enum Buffer {
     GateUp,Activation,QuantFp4,ScaleFp4,Fp8Workspace,GateWorkspace,
     AttentionPartial,AttentionLse,Logits,LogitsFloat,SamplePartial,Semaphores,Tokens,Zeros,
     PromptQ,PromptK,PromptV,PromptQNorm,PromptKNorm,PromptG,PromptBeta,PromptCumulative,
-    PromptA,PromptW,PromptU,PromptVNew,PromptH,HeadHidden,
+    PromptA,PromptW,PromptU,PromptVNew,PromptH,HeadHidden,Observation,
 }
-const COUNT:usize=Buffer::HeadHidden as usize+1;
+const COUNT:usize=Buffer::Observation as usize+1;
 /// Original available matrix shapes. Padded rows own no Request/state slot;
 /// metadata supplies the source kernels' negative GDN index and KV sink0.
 pub fn padded_rows(live:u32)->Result<u32> {match live {1=>Ok(1),2..=16=>Ok(16),_=>Err(Error::Bounds)}}
@@ -63,6 +63,15 @@ impl Layout {
             if bytes==0 {return Err(Error::Bounds);}
             result.spans[b as usize]=Span{offset:start,bytes};result.bytes=start.checked_add(bytes).ok_or(Error::Bounds)?;Ok(())
         };
+        // Explicit diagnostic builds keep one fixed prefix in this same
+        // owner-charged arena, so retirement observers need no new Mapping.
+        #[cfg(modelos_observe_stages)]
+        {
+            // Keep the actual diagnostic marker in this same ELF for the
+            // read-only debugger; its absence means ordinary scratch layout.
+            let _=unsafe{core::ptr::read_volatile(&super::observation::MODELOS_QWEN35_STAGE_OBSERVATION)};
+            take(Buffer::Observation,super::observation::Geometry::of(schema)?.bytes()?,1)?;
+        }
         for (b,columns,width) in [
             (Buffer::Residual,h,2),(Buffer::Hidden,h,2),(Buffer::Packed,packed,2),(Buffer::QuantFp8,max_inner,1),
             (Buffer::GateBa,2*vh,2),(Buffer::Qkv,channels,2),(Buffer::Z,v,2),(Buffer::A,vh,2),(Buffer::B,vh,2),

@@ -24,6 +24,7 @@ pub mod binding;
 pub use binding::Model;
 pub mod specialization;
 pub mod workspace;
+pub mod observation;
 pub mod commands;
 pub mod layers;
 pub mod sampling;

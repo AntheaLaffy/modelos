@@ -39,6 +39,8 @@ impl Model<'_> {
         let copies=clears.checked_add((counts[0] as usize+counts[1] as usize).checked_mul(2).ok_or(Error::Bounds)?)
             .and_then(|n|n.checked_add(tails)).and_then(|n|n.checked_add(f.batch as usize))
             .and_then(|n|n.checked_add(copies_for(f.batch as u64*f.hidden as u64*2).ok()?)).and_then(|n|n.checked_add(1)).ok_or(Error::Bounds)?;
+        #[cfg(modelos_observe_stages)]
+        let copies=copies.checked_add(super::observation::Geometry::of(self.schema())?.count()).ok_or(Error::Bounds)?;
         let bank=registry.entries.iter().map(|e|e.resources().constant0_bytes).max().ok_or(Error::Missing)?;
         StagingLayout::for_launches(bank,kernels,kernels,copies)
     }
