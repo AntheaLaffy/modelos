@@ -59,7 +59,10 @@ impl Round<'_> {
     /// Every validation that can refuse precedes writes. No allocation, GPU
     /// publication, reservation, writer claim or Version change occurs here.
     pub fn write(&self,l:&Layout,out:&mut[u8])->Result<Written> {
-        let b=&self.common;let live=b.work.len();let parallel=b.work.iter().any(|w|w.count>1);
+        let b=&self.common;let live=b.work.len();
+        // The retained input phase survives even when only one prompt token
+        // remains. Count one does not turn extend arithmetic into decode.
+        let parallel=(b.decode_rows as usize)<live;
         let logical=b.work.iter().try_fold(0u32,|n,w|n.checked_add(w.count).ok_or(Error::Bounds))?;
         let rows=if parallel{workspace::prompt_rows(logical)?}else{workspace::padded_rows(u32::try_from(live).map_err(|_|Error::Bounds)?)?} as usize;
         let sequences=if parallel{live}else{rows};

@@ -22,22 +22,22 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let slots:Vec<Vec<u32>>=reservations.iter().map(|r|{let mut v=vec![0;r.capacity() as usize];r.write_slots(&mut v).unwrap();v}).collect();
     let assignments:Vec<_>=reservations.iter().zip(&slots).map(|(r,s)|KvAssignment::from_memory(r,s,&map).unwrap()).collect();
     let destination=owner.map(0x800000000,layout.bytes());let mut out=vec![0xa5;layout.bytes() as usize];
-    let round=|work,decode_rows|Round{common:Metadata{work,decode_rows,vocabulary:schema.facts().vocab,context:schema.facts().sequence,kv_slots:257,prompt_words:&prompts,prompt_stride:schema.facts().sequence,assignments:&assignments},pool:&map,chunk:Some(2)};
+    let round=|work,decode_rows|Round{common:Metadata{work,decode_rows,vocabulary:schema.facts().vocab,context:schema.facts().sequence,kv_slots:257,prompt_words:&prompts,prompt_stride:schema.facts().sequence,assignments:&assignments},pool:&map,chunk:None};
     let written=round(&work,0).write(&layout,&mut out).unwrap();assert_eq!((written.summary.rows,written.summary.indices,written.summary.blocks,written.initial_count),(16,16,16,16));
     let dest=MappedRange::new(&destination,0,layout.bytes()).unwrap();let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();
     assert_eq!(bound.initial_slots,(0..16).collect::<Vec<_>>());
     let word=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*4;u32::from_le_bytes(out[at..at+4].try_into().unwrap())};
     let wide=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
     for i in 0..16 {assert_eq!(wide(bound.inputs.ids,i),101+i as u64);assert_eq!(word(bound.inputs.gdn_indices,i),i as u32);assert_eq!(wide(bound.inputs.store_indices,i),slots[i][0] as u64);assert_eq!(word(bound.inputs.tables.indices,i),slots[i][0]);}
-    assert_eq!(word(bound.inputs.expert_mask,0),16);let zero=(bound.zeros.address()-dest.address()) as usize;assert!(out[zero..zero+4096].iter().all(|b|*b==0));
+    assert_eq!(word(bound.inputs.expert_mask,0),128);let zero=(bound.zeros.address()-dest.address()) as usize;assert!(out[zero..zero+4096].iter().all(|b|*b==0));
     drop(bound);
     // Explicit EMULATED first-two-token data fences, canonical Memory Commit.
     let mut warm=work.clone();
     for (i,r) in reservations.iter().enumerate() {r.begin_write(10+i as u64,0,2).unwrap();unsafe{r.commit_after_fence(10+i as u64,&[101+i as i32,201+i as i32],2)}.unwrap();warm[i].position=2;warm[i].token=901+i as u32;}
     let work=warm;
-    let written=round(&work,8).write(&layout,&mut out).unwrap();assert_eq!((written.summary.indices,written.summary.blocks,written.summary.partial_rows,written.initial_count),(48,32,32,0));
+    let written=round(&work,8).write(&layout,&mut out).unwrap();assert_eq!((written.summary.indices,written.summary.blocks,written.summary.partial_rows,written.initial_count),(48,16,16,0));
     let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();let wide=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
-    for i in 0..16 {assert_eq!(wide(bound.inputs.ids,i),if i<8 {901+i as u64}else {301+i as u64});for axis in 0..3 {assert_eq!(wide(bound.inputs.positions,axis*16+i),2);}}
+    for i in 0..16 {assert_eq!(wide(bound.inputs.ids,i),if i<8 {901+i as u64}else {301+i as u64});for axis in 0..3 {assert_eq!(wide(bound.inputs.positions,axis*128+i),2);}}
     drop(bound);let old=out.clone();let mut bad=work.clone();bad[15].handle.generation+=1;assert!(round(&bad,8).write(&layout,&mut out).is_err());assert_eq!(out,old);
     reservations[15].begin_write(500,2,1).unwrap();assert!(round(&work,8).write(&layout,&mut out).is_err());assert_eq!(out,old);unsafe{reservations[15].abort_after_fence(500)}.unwrap();
     let mut short=vec![0x77;layout.bytes() as usize-1];assert!(round(&work,8).write(&layout,&mut short).is_err());assert!(short.iter().all(|b|*b==0x77));
@@ -46,20 +46,20 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let source=owner.map_in(Tier::Ram,0xc00000000,layout.bytes());
     let cells:Vec<_>=(0..layout.bytes()).map(|_|std::cell::UnsafeCell::new(0u8)).collect();
     let port=unsafe{modelos_models::qwen3_5::metadata::Port::after_mapping(layout,MappedRange::new(&source,0,layout.bytes()).unwrap(),&cells,dest,&map)}.unwrap();
-    let prepared=unsafe{port.prepare(round(&work,8).common,Some(2))}.unwrap();
+    let prepared=unsafe{port.prepare(round(&work,8).common,None)}.unwrap();
     let modelos_models::qwen3_5::commands::Command::Copy{source:src,destination:dst,bytes:n}=prepared.publication.unwrap() else {panic!("Distinct destination requires the same Program's CE publication")};
     assert_eq!((src,dst,n as u64),(source.virtual_address(),dest.address(),prepared.bytes));
     assert!(prepared.bound.initial_slots.is_empty());assert_eq!(prepared.bound.inputs.ids.mapping().object(),destination.object());
-    println!("real_requests=16 cold_indices=16 warm_indices=48 blocks=32 metadata_capacity={} known_prompt/decode/MRoPE/GDN_slots agree; EMULATED data fences, no GPU",layout.bytes());
+    println!("real_requests=16 cold_indices=16 warm_indices=48 blocks=16 metadata_capacity={} known_prompt/decode/MRoPE/GDN_slots agree; EMULATED data fences, no GPU",layout.bytes());
 }
 
 #[test]
 #[ignore="set MODELOS_HYBRID_PREVIEW; original negative-state/sink semantics, EMULATED data"]
-fn partial_batch_uses_no_dummy_reservation_or_mutable_gdn_slot() {
+fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     let (p,d,s)=input();let bytes=u64::from_le_bytes(p[16..24].try_into().unwrap());let h=NativeHeader::parse(&p,bytes).unwrap();let schema=Schema::parse(&s,h.bind(&d).unwrap()).unwrap();
     let geometry=state::Layout::for_tokens(&schema,4).unwrap();let layout=Layout::for_model(&schema,4).unwrap();let mut owner=support::Owner::new();
     let mut pool=KvPool::<32>::allocate(&mut owner.memory,Tier::Vram,geometry.bytes(),2<<20,4,1).unwrap();let map=owner.map_object(pool.object(),0x400000000);
-    let work:Vec<_>=[2,15].into_iter().enumerate().map(|(i,slot)|Work{handle:Handle{slot,generation:1},request:i as u32+11,position:0,count:1,token:999}).collect();
+    let mut work:Vec<_>=[2,15].into_iter().enumerate().map(|(i,slot)|Work{handle:Handle{slot,generation:1},request:i as u32+11,position:0,count:1,token:999}).collect();
     let reservations:Vec<_>=work.iter().map(|w|{let r=pool.reserve(&mut owner.memory,w.handle,w.request,1,1).unwrap();unsafe{r.initialize_after_fence()}.unwrap();r}).collect();
     let slots:Vec<Vec<u32>>=reservations.iter().map(|r|{let mut p=vec![0;r.capacity() as usize];r.write_slots(&mut p).unwrap();p}).collect();
     let assignments:Vec<_>=reservations.iter().zip(&slots).map(|(r,p)|KvAssignment::from_memory(r,p,&map).unwrap()).collect();
@@ -68,20 +68,35 @@ fn partial_batch_uses_no_dummy_reservation_or_mutable_gdn_slot() {
     assert!(pool.reserve(&mut owner.memory,Handle{slot:7,generation:1},99,1,1).is_err());
     let mut out=vec![0xa5;layout.bytes() as usize];let destination=owner.map(0x800000000,layout.bytes());let dest=MappedRange::new(&destination,0,layout.bytes()).unwrap();
     let written=Round{common:Metadata{work:&work,decode_rows:0,vocabulary:schema.facts().vocab,context:schema.facts().sequence,kv_slots:5,prompt_words:&prompts,prompt_stride:schema.facts().sequence,assignments:&assignments},pool:&map,chunk:None}.write(&layout,&mut out).unwrap();
-    assert_eq!((written.summary.rows,written.summary.indices,written.summary.blocks,written.initial_count),(16,16,16,2));
+    assert_eq!((written.summary.rows,written.summary.indices,written.summary.blocks,written.initial_count),(2,2,2,2));assert_eq!(written.physical_rows,128);
     let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();assert_eq!(bound.initial_slots,&[2,15]);
     let word=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*4;u32::from_le_bytes(out[at..at+4].try_into().unwrap())};
     let wide=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
-    for i in 0..16 {
+    for i in 0..128 {
         assert_eq!(wide(bound.inputs.ids,i),if i<2{101+i as u64}else{0});
         assert_eq!(wide(bound.inputs.store_indices,i),if i<2{slots[i][0] as u64}else{0});
-        assert_eq!(word(bound.inputs.gdn_indices,i),if i<2{work[i].handle.slot}else{u32::MAX});
-        assert_eq!(word(bound.inputs.tables.indices,i),if i<2{slots[i][0]}else{0});
-        for axis in 0..3 {assert_eq!(wide(bound.inputs.positions,axis*16+i),0);}
+        for axis in 0..3 {assert_eq!(wide(bound.inputs.positions,axis*128+i),0);}
     }
-    assert_eq!(word(bound.inputs.expert_mask,0),16);assert_eq!(assignments.len(),2);
+    let prompt=bound.prompt.as_ref().unwrap();assert_eq!(prompt.plan.shape().sequences,2);
+    for i in 0..2{assert_eq!(word(prompt.tables.indices,i),work[i].handle.slot);assert_eq!(word(bound.inputs.tables.indices,i),slots[i][0]);}
+    assert_eq!(word(bound.inputs.expert_mask,0),128);assert_eq!(assignments.len(),2);
     for r in &reservations {assert_eq!(r.version().position,0);assert!(r.writer().is_none());}
-    println!("live_requests=2 physical_rows=16 real_KV_capacity=4/full, fresh_GDN_slots=[2,15],14negative_indices/immutable_sink0; no dummy pins/Versions, EMULATED data");
+    drop(bound);
+    // Emulate completion of the one known input, then stage REAL decode:
+    // its fourteen padded rows use immutable KV0 and negative GDN indices.
+    for(i,r)in reservations.iter().enumerate(){r.begin_write(80+i as u64,0,1).unwrap();unsafe{r.commit_after_fence(80+i as u64,&[101+i as i32],1)}.unwrap();work[i].position=1;work[i].token=777+i as u32;}
+    let written=Round{common:Metadata{work:&work,decode_rows:2,vocabulary:schema.facts().vocab,context:schema.facts().sequence,kv_slots:5,prompt_words:&prompts,prompt_stride:schema.facts().sequence,assignments:&assignments},pool:&map,chunk:Some(2)}.write(&layout,&mut out).unwrap();
+    assert_eq!(written.physical_rows,16);assert_eq!(written.summary.rows,16);assert_eq!(written.initial_count,0);
+    let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();assert!(bound.prompt.is_none());
+    let word=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address())as usize+i*4;u32::from_le_bytes(out[at..at+4].try_into().unwrap())};
+    let wide=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address())as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
+    for i in 0..16{
+        assert_eq!(wide(bound.inputs.ids,i),if i<2{777+i as u64}else{0});
+        assert_eq!(wide(bound.inputs.store_indices,i),if i<2{slots[i][1]as u64}else{0});
+        assert_eq!(word(bound.inputs.gdn_indices,i),if i<2{work[i].handle.slot}else{u32::MAX});
+    }
+    assert_eq!(assignments.len(),2);assert!(pool.reserve(&mut owner.memory,Handle{slot:7,generation:1},99,1,1).is_err());
+    println!("live_requests=2 prefill_physical128/decode_physical16 real_KV_capacity4/full, no dummy pins/Versions; EMULATED data fences");
     drop(bound);drop(assignments);for r in reservations {pool.release(&mut owner.memory,r).ok().unwrap();}owner.unmap(map);pool.retire(&mut owner.memory).ok().unwrap();owner.retire(destination);
 }
 
@@ -131,5 +146,28 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         reservations[0].begin_write(999,work[0].position,work[0].count).unwrap();assert!(Round{common:common(&work),pool:&map,chunk:None}.write(&layout,&mut out).is_err());assert_eq!(out,before);unsafe{reservations[0].abort_after_fence(999)}.unwrap();
         assert!(Round{common:common(&work),pool:&map,chunk:Some(64)}.write(&layout,&mut out).is_err());assert_eq!(out,before);
         drop(assignments);for r in reservations{pool.release(&mut owner.memory,r).ok().unwrap();}owner.unmap(map);pool.retire(&mut owner.memory).ok().unwrap();owner.retire(destination);
+    }
+}
+
+#[test]
+#[ignore="actual Image/Memory ownership; phase and bytes checked, GPU fences EMULATED"]
+fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables(){
+    let(p,d,s)=input();let h=NativeHeader::parse(&p,u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();let schema=Schema::parse(&s,h.bind(&d).unwrap()).unwrap();
+    for (position,decode) in [(0,false),(124,false),(125,true)]{
+        let geometry=state::Layout::for_tokens(&schema,4096).unwrap();let layout=Layout::for_model(&schema,4096).unwrap();let mut owner=support::Owner::new();
+        let mut pool=KvPool::<32>::allocate(&mut owner.memory,Tier::Vram,geometry.bytes(),2<<20,4096,1).unwrap();let map=owner.map_object(pool.object(),0x400000000);
+        let handle=Handle{slot:2,generation:1};let reservation=pool.reserve(&mut owner.memory,handle,17,125,2).unwrap();unsafe{reservation.initialize_after_fence()}.unwrap();
+        let stride=schema.facts().sequence as usize;let mut words=vec![0;16*stride];for n in 0..125{words[2*stride+n]=101+n as u32;}
+        if position!=0{reservation.begin_write(90,0,position).unwrap();let prefix:Vec<_>=words[2*stride..2*stride+position as usize].iter().map(|&x|x as i32).collect();unsafe{reservation.commit_after_fence(90,&prefix,position)}.unwrap();}
+        let mut slots=vec![0;reservation.capacity()as usize];reservation.write_slots(&mut slots).unwrap();let assignments=[KvAssignment::from_memory(&reservation,&slots,&map).unwrap()];
+        let work=[Work{handle,request:17,position,count:1,token:901}];let destination=owner.map(0x800000000,layout.bytes());let dest=MappedRange::new(&destination,0,layout.bytes()).unwrap();let mut out=vec![0xa5;layout.bytes()as usize];
+        let common=Metadata{work:&work,decode_rows:u32::from(decode),vocabulary:schema.facts().vocab,context:schema.facts().sequence,kv_slots:4097,prompt_words:&words,prompt_stride:schema.facts().sequence,assignments:&assignments};
+        let written=Round{common,pool:&map,chunk:None}.write(&layout,&mut out).unwrap();let bound=unsafe{written.bind(&layout,&out,dest)}.unwrap();
+        assert_eq!(bound.prompt.is_some(),!decode,"position={position} decode_rows={} cannot be replaced by count>1",u32::from(decode));
+        assert_eq!(written.physical_rows,if decode{1}else{128});assert_eq!(written.summary.rows,1);
+        let at=(bound.inputs.ids.address()-dest.address())as usize;assert_eq!(u64::from_le_bytes(out[at..at+8].try_into().unwrap()),u64::from(if decode{901}else{words[2*stride+position as usize]}));
+        if let Some(prompt)=bound.prompt.as_ref(){assert_eq!((prompt.plan.shape().tokens,prompt.plan.shape().sequences,prompt.plan.shape().chunks),(1,1,1));let at=(prompt.tables.has_initial.address()-dest.address())as usize;assert_eq!(out[at],u8::from(position!=0));}
+        assert_eq!(reservation.version().position,u64::from(position));assert!(reservation.writer().is_none());
+        drop(bound);drop(assignments);pool.release(&mut owner.memory,reservation).ok().unwrap();owner.unmap(map);pool.retire(&mut owner.memory).ok().unwrap();owner.retire(destination);
     }
 }

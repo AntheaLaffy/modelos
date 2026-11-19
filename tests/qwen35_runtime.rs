@@ -75,7 +75,7 @@ fn drive_case(rows:u32,cancel:bool,project:bool,parallel:Option<(u32,u32)>) {
         let consumed=if position<prompt_len{quantum.min(prompt_len-position)}else{1};let sampled=position+consumed>=prompt_len;
         let mut out=vec![u32::MAX;rows as usize];let phase=if position<prompt_len{Phase::Prefill}else{Phase::Decode};
         assert_eq!(gpu.submit_batch(phase,&work,&mut out),Ok(false));let info=gpu.current_program().unwrap();assert_eq!(info.key.program,facts.key);
-        assert_eq!(info.kernels,if consumed>1{1462}else if rows==1{982}else{1030}-if sampled{0}else{4});assert!(!info.encoding_reused);
+        assert_eq!(info.kernels,if phase==Phase::Prefill{1462}else if rows==1{982}else{1030}-if sampled{0}else{4});assert!(!info.encoding_reused);
         assert_eq!(gpu.poll_batch(&mut out),Ok(false));assert!(out.iter().all(|&v|v==u32::MAX));assert_eq!(gpu.release(work[0]),Err(Error::State));
         for w in &work {assert_eq!(gpu.request_version(*w).unwrap().position,position as u64);}
         if cancel && position==warm_position {gpu.cancel_step().unwrap();}

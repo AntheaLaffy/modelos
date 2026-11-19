@@ -2484,3 +2484,14 @@ qwen35-native-stages-r4全阶段0，原盘52program/50records登记完成（新�
 完整输出仍119/128不同（92.96875%），firstindex7 expected1865/actual830；旧118/128、116/128、标准9098/11520均保留。首sampled124又回到single-row decode，首QKVZ3/16384、gate20/96差异，之后层63output5048/5120/max8。RSS34588688384B/watch36507222016B/nohardcgroup，无timeout/停止进程，无性能数字。
 
 下一具体错误已从代码定位：Native::prepare_inner根据真实prompt位置正确给出decode_rows=0，但qwen3_5::metadata::Round::write却用any(work.count>1)判断prompt；一个仍处在prompt里的token（被缓存边界拆出的最后一行、或者本来只有一token的prompt）因此被降为Recipe::Decode。原版GDN按forward_extend/forward_decode分路，不按单词数量分路；该误判也把prefill应有的materializedBF16 MLP换为decode fused quant路径。修复会使用已有真实decode_rows判定剩余prefill，不增加第二阶段标志/owner、不改cache/corpus/settings；同时检查fresh1token、warm尾1token与真正decode的真实Metadata/Memory及RuntimeSlot/Step。
+
+
+## 2026-11-19T16:39:04.763646+00:00 — 单 token prompt 保留实际 extend 阶段
+
+生产修复仅将hybrid Metadata::Round的路由判据从any(count>1)改为实际decode_rows<live。该字段已经由原Native按每个Request的prompt位置/阶段验证得到；没有新增阶段来源、owner或缓存规则。现在冷1token与warm prompt尾1token均保留原prefill GDN/causalattention/materializedBF16 MLP，真正decode仍原decode程序。52program的原Image无需重发布；只重建唯一carrier。
+
+新增真实Image/Memory回归先在原代码失败（position0、decode_rows0却无prompt plan），日志before.log保留；修复后冷0/warm124/decode125的输入IDs来源、真实KV reservation/Version/无写者、has_initial及prompt表都通过。4个metadata案例0.41s通过；旧两个fixture原先把one-token fresh/mixed prompt当decode且用了只适于decode的partitioned计划，初跑失败保留，已改为真实阶段，仍同时检查prefill128矩阵padding和真正decode16的14个负GDN索引/immutableKV0，只有2个真实Request/4个实际KV槽，不给padding分配状态。
+
+真实原module→同ModelGPU/RuntimeSlot/Memory/Step案例B1及B16共31.10s通过：单token hidden-prefill1458kernels→sampled-prefill1462→真正decode982/1030。所有Version/known-input Commit仍等原Step fence；GPU数据/math/activation/fence在CPU是模拟。单token warm写取消案例15.76s通过，保留原Program/writer/pins并quarantine，不暴露旧Version；127-token prefix→1token tail的真实当前态checkpoint案例15.90s通过（consumed128/128regions/payload158138368B schema一致，投影不是物理copy/restore或Version发布）。freestanding release1.32s通过。只重测受本修改影响的phase/ownership子集，未跑性能或健康baseline。
+
+下一ONE功能诊断保持原125IDs/128output reference、124+1缓存分割和所有请求/缓存设置，确认改变的是prompt尾程序而非输入条件。同一原Image52program不变；driver只重建canonical carrier、Dwarf/actualcarrier dryrun、一次原请求，保留hidden137尾、sampled137尾、两阶段真实命令收据。当前完整输出改善尚无GPU证据，仍报上一119/128/first7，不提前宣称正确。
