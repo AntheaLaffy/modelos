@@ -6,6 +6,47 @@ DIRECT = 0xffff888000000000
 ADDRESS = 0x000ffffffffff000
 
 
+def fault_values(read32, read_ram):
+    """Read the original VF MMU fault registers and retained DMA notifications.
+
+    NVIDIA Blackwell gb100/dev_vm.h defines two buffers at VF+0x3000,
+    stride32: nonreplayable0 and replayable1. ADDR/INST/INFO/STATUS are
+    VF+0x3080..0x3094. C369's eight original words are retained even if the
+    producer already cleared VALID. This observer never acknowledges GET,
+    clears STATUS, alters a selector, or interprets a fault as completion.
+    """
+    vf = 0xb80000
+    regs = {name: read32(vf+offset) for name,offset in (
+        ('address_lo',0x3080),('address_hi',0x3084),
+        ('instance_lo',0x3088),('instance_hi',0x308c),
+        ('info',0x3090),('status',0x3094))}
+    result = dict(registers=regs, address=(regs['address_hi']<<32)|(regs['address_lo']&~4095),
+        instance=(regs['instance_hi']<<32)|(regs['instance_lo']&~4095),
+        engine=regs['instance_lo']&511, fault_type=regs['info']&31,
+        access_type=regs['info']>>16&15, info_valid=bool(regs['info']>>31), buffers=[])
+    for index in (0,1):
+        base = vf+0x3000+index*32
+        words = {name:read32(base+offset) for name,offset in
+            (('lo',0),('hi',4),('get',8),('put',12),('size',16))}
+        physical = (words['hi']<<32)|(words['lo']&~4095)
+        count = words['size']&0xfffff
+        item = dict(index=index, registers=words, physical=physical, entries=count)
+        result['buffers'].append(item)
+        try:
+            if words['lo']&7 not in (5,7) or not physical or not count:
+                raise ValueError('Original ring has no physical SYS DMA view')
+            slot = ((words['put']&0xfffff)-1)%count
+            address = physical+slot*32
+            raw = read_ram(address,32)
+            w = struct.unpack('<8I',raw)
+            item['latest'] = dict(slot=slot, physical=address, raw=raw.hex(), words=list(w),
+                valid=bool(w[7]>>31), address=(w[3]<<32)|(w[2]&~4095),
+                instance=(w[1]<<32)|(w[0]&~4095), engine=w[6]&511, info=w[7])
+        except Exception as error:
+            item['observation_error'] = repr(error)
+    return result
+
+
 def top_values(data, sampled, candidates=()):
     values = struct.unpack('<' + str(len(data)//4) + 'f', data)
     order = sorted(range(len(values)), key=lambda i:

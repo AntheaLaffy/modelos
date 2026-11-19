@@ -6,10 +6,40 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock
 from eval.observe_logits import gpu_bar0,Observation as GuestObservation
-from tests.support.gpu_observation import top_values,translate,program_values
+from tests.support.gpu_observation import top_values,translate,program_values,fault_values
 
 
 class Observation(unittest.TestCase):
+    def test_nonreplayable_fault_retains_address_engine_and_original_dma_words(self):
+        vf=0xb80000; physical=0x470000000
+        regs={vf+0x3080:0x12345002,vf+0x3084:9,vf+0x3088:0x12345241,
+            vf+0x308c:4,vf+0x3090:0x80010002,vf+0x3094:1<<11,
+            vf+0x3000:(physical&0xffffffff)|5,vf+0x3004:physical>>32,
+            vf+0x3008:0,vf+0x300c:1,vf+0x3010:0x80000010}
+        # Same C369 word layout used by the original core fault decoder.
+        words=[0xdeadb200,0x12,0xcdef0003,0x23,0x456,0x789,0x100,0x80000002]
+        raw=struct.pack('<8I',*words);read=Mock(return_value=raw)
+        result=fault_values(lambda offset:regs.get(offset,0),read)
+        self.assertEqual((result['address'],result['instance'],result['engine']),
+            (0x912345000,0x412345000,0x41))
+        self.assertEqual((result['fault_type'],result['access_type'],result['info_valid']),(2,1,True))
+        latest=result['buffers'][0]['latest']
+        self.assertEqual((latest['address'],latest['instance'],latest['engine']),
+            (0x23cdef0000,0x12deadb000,0x100))
+        self.assertEqual(latest['words'],words);self.assertEqual(latest['raw'],raw.hex())
+        read.assert_called_once_with(physical,32)
+        self.assertIn('observation_error',result['buffers'][1])
+
+    def test_fault_buffer_wrap_and_unreadable_dma_preserve_register_evidence(self):
+        vf=0xb80000
+        regs={vf+0x3000:0x2005,vf+0x300c:0,vf+0x3010:4}
+        read=Mock(side_effect=OSError('original DMA alias unavailable'))
+        result=fault_values(lambda offset:regs.get(offset,0),read)
+        read.assert_called_once_with(0x2000+3*32,32)
+        self.assertEqual(result['buffers'][0]['registers']['size'],4)
+        self.assertIn('DMA alias unavailable',result['buffers'][0]['observation_error'])
+        self.assertFalse(result['info_valid'])
+
     def test_equal_maxima_and_unequal_candidates_are_reported(self):
         data=struct.pack('<5f',-2,4,1,4,3)
         result=top_values(data,3,[1,3])

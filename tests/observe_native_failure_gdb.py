@@ -7,6 +7,7 @@ PRAMIN selector, MMU write, resource release or request retry is performed.
 import json
 from pathlib import Path
 import struct
+import sys
 import gdb
 
 DIRECT = 0xffff888000000000
@@ -15,6 +16,8 @@ DIRECT = 0xffff888000000000
 def observe(directory):
     root = Path(directory)
     config = json.loads((root/'inputs.json').read_text())
+    sys.path.insert(0, config['repository'])
+    from tests.support.gpu_observation import fault_values
     inferior = gdb.selected_inferior()
     receipt = dict(observed=False, boundary=__doc__)
     gdb.execute('set language c')
@@ -58,6 +61,11 @@ def observe(directory):
         # retain their raw values and neither acknowledge nor clear a fault.
         return {hex(offset): struct.unpack('<I', read(DIRECT+bar+offset, 4))[0]
                 for offset in (0xb8300c, 0xb83020, 0xb83024, 0xb83028, 0xb8302c, 0xb83030)}
+
+    def faults():
+        bar = DIRECT+config['bar0']
+        return fault_values(lambda offset:struct.unpack('<I',read(bar+offset,4))[0],
+            lambda physical,count:read(DIRECT+physical,count))
 
     def native():
         target = config['image_key']
@@ -103,6 +111,20 @@ def observe(directory):
                 aliases = device['channel']['aliases']
                 result['userd'] = save_bytes('userd.bin', int(aliases['userd']), int(aliases['userd_bytes']))
                 result['fifo'] = save_bytes('fifo.bin', int(aliases['fifo']), int(aliases['entries'])*8)
+                # Retained VA/root/Object metadata lets the original fault
+                # address join to this Program's mappings offline. No page
+                # table is changed or inferred from a physical address.
+                try:
+                    operands = encoding['operands']
+                    result['mappings'] = []
+                    for i in range(int(operands['length'])):
+                        mapping = operands['data_ptr'][i].dereference()
+                        result['mappings'].append(dict(
+                            **{name:int(mapping[name]) for name in ('va','bytes','granule','offset')},
+                            root_tier=int(mapping['root']['tier']),root_address=int(mapping['root']['address']),
+                            object={name:int(mapping['id'][name]) for name in ('namespace','slot','generation')}))
+                except Exception as error:
+                    result['mapping_observation_error'] = repr(error)
                 entries = encoding['registry']['entries']
                 result['entries'] = []
                 for i in range(int(entries['length'])):
@@ -118,6 +140,7 @@ def observe(directory):
     attempt('ring', ring)
     attempt('channels', channels)
     attempt('mmio', mmio)
+    attempt('faults', faults)
     attempt('native', native)
     receipt['observed'] = 'native' in receipt
     (root/'native.json').write_text(json.dumps(receipt, indent=2)+'\n')

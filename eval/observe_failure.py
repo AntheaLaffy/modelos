@@ -34,6 +34,7 @@ def observe(vm, job, kernel, error):
             helper = Path(__file__).resolve().parents[1]/'tests/observe_native_failure_gdb.py'
             from eval.observe_logits import gpu_bar0
             save(root/'inputs.json', dict(build=config['build'],
+                repository=str(Path(__file__).resolve().parents[1]),
                 image_key=config['native_request']['image_key'], bar0=gpu_bar0(receipt['pci'])))
             metadata = ('python\nexec(compile(open('+repr(str(helper))+').read(),'
                 + repr(str(helper))+',"exec"))\nobserve('+repr(str(root))+')\nend\n')
