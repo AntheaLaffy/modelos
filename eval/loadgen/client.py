@@ -97,10 +97,10 @@ class Case:
         self.prefix_group = str(row.get("prefix_group", ""))
         self.input_tokens = int(row.get("input_tokens", 0))
         require(
-            self.model_id and self.input_tokens > 0
+            self.input_tokens > 0
             and int(row.get("output_tokens", -1)) == self.budget
             and self.shape == f"{self.input_tokens}/{self.budget}",
-            "Replay model_id and consistent positive token lengths required",
+            "Replay consistent positive token lengths required",
         )
 
 
@@ -490,7 +490,7 @@ def parse_cases(config, replay):
 def route_models(cases, config, protocol):
     """Give every logical model its own endpoint, and refuse collapse."""
     model_map = config.get("model_map") or {}
-    logical = {case.model_id for case in cases if case.model_id}
+    logical = {case.model_id for case in cases}
     instances = set()
     for model_id in logical:
         route = model_map.get(model_id)

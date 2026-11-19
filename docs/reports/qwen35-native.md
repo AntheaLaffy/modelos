@@ -2407,3 +2407,14 @@ HTTP Copy和LoadOperation路由已接通；load仅在没有Instance时转至Imag
 新增3项测试（其中1项覆盖两条真实注册路径）：copy和没有任何Instance持有的Image load都真正走Queue::register→原Image/registry，检查source/key/privatecopy标志、Activating、无fence不能ready、重复注册拒绝、显式host fenced证明后ready，以及未知源/错误Image不生成Instance；HTTP路由区分source token和op id；实际control_reply在短写期间只post一次且冻结queued快照，下一GET可见loading，未持有Image的HTTP load也确实进入同队列。Host模拟fence不声称GPU绑定。kernel全461项通过0.75s，默认449项通过0.16s，最新none release检查1.82s；所有失败/构建旧日志保留。原agent场景精确r2 dry-run通过。
 
 接下来提交/推送本步，按14:44启动ONE原agent-trace-qwen-0_6b-r2：原0.6B输入、3copies、16回合2084–2560输入、64输出、1.5s原到达间隔。将确认真实三次创建都ready、全部原trace请求的完成/输出/时延/缓存证据；没有独立参考时如实报告，不把自己输出当oracle。尚无本步GPU证据。review step3仍有原boot15阶段组织、prefix服务归位、两处bootstrap server codec反向依赖及平台port清理，不能因为单pass/接口已接通宣称整体完成；继续作为同一功能任务推进。之后才HiCache/Strata，无健康27B或C重复。
+
+
+## 2026-11-19T15:20:38.468022+00:00 — 三个运行时副本已实际绑定；回放客户端默认身份校验修复
+
+agent-trace-qwen-0_6b-codex-r2结束1，但创建路径已有硬件证据：原Instance1及runtime copy2/3/4分别完成原Body读盘、upload、Code、Resources、Acceptance bound和work_data_ready，全部绑定Image1；profile-start的四条记录均ready/live0，copies.json映射1→2、2→3、3→4，最后operation3=ready。四组独立shader local窗口分别0x200000000/0x400000000/0x700000000/0xa00000000，shared窗口0x300000000/0x500000000/0x800000000/0xb00000000；各自kv_bytes941621248、kv_slots8193。原源只枚举一次，后续激活复用同一已打开源读端口。证明真实私有绑定，尚未证明各copy能执行模型请求。
+
+trace仍为0请求/0完成/0输出：原client在replay_fields中既给缺失model_id默认空串，又要求它truthy，发HTTP前退出“Replay model_id and consistent positive token lengths required”。此前只测adapter没覆盖实际client入口，这是遗漏；本次保持原语料不变，删除非空身份要求，保留到达时间和正数token/shape一致性检查。路由把空串当真正默认身份，可使用model_map空串项；与其他身份混合时仍要求分别指向实际worker，不会静默合并。
+
+新增CPU端到端预检在现有test_loadgen真实HTTP/SSE服务上执行原16条agent语料（仅CPU fixture配置压缩时钟），实际源码client.py完成16/16、64各条/1024假服务输出；case顺序、空默认身份、原due-offset按fixture缩放及语料字节不变均检查。也覆盖隐式默认身份与命名模型混合仍需显式独立路由，原显式多模型/任意长度/短流/不同token/无参考/多Instance corpus回归通过。这个1024是CPU fixture输出，不是模型结果或延迟数据；全部原始预检输出保留agent-implicit-client-cpu-r1。
+
+r2实际峰值RSS34490253312B/watch36507222016B/kernel_memory_limitFalse；无wait-timeout/活着的旧作业、未停止进程。完整profile/boot/请求配置/失败日志与agent-trace-summary.json保留。没有trace时延、命中、相等率数字。先提交本硬件部分结果和client修复，标准dry-run后重试原agent-r3；不改3copies/16回合/2084–2560输入/64预算/1.5s到达/scale1，不重复任何健康基线。

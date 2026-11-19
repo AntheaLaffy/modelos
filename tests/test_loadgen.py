@@ -284,6 +284,34 @@ async def main():
     assert measured["requests"] == measured["complete"] == 6
     assert measured["complete_output_tokens"] == 48
     print("committed multi-Instance corpus compiled schema/transport PASS (CPU fixture only)")
+    # Run the original agent corpus through the actual parser and HTTP/SSE
+    # transport too. Missing model_id denotes the existing default identity;
+    # neither adding IDs to the corpus nor a GPU boot is needed to test it.
+    agent = Path(__file__).resolve().parents[1] / "eval/bench/corpora/agent-trace-2k-swesmith.jsonl"
+    original = agent.read_bytes()
+    agent_rows = [json.loads(line) for line in original.splitlines()]
+    assert len(agent_rows) == 16 and all("model_id" not in row for row in agent_rows)
+    agent_cfg = dict(smoke_cfg, replay=str(agent), capture_reference=True,
+        model_map={"": dict(model="Qwen3-0.6B", url=f"http://127.0.0.1:{port}/generate")},
+        output=str(a.output / "agent-schema.json"), raw_output=str(a.output / "agent-schema.jsonl"))
+    code, errors = await replay_process(agent_cfg)
+    assert code == 0, errors
+    measured = json.loads(Path(agent_cfg["output"]).read_text())
+    observed = [json.loads(line) for line in Path(agent_cfg["raw_output"]).read_text().splitlines()]
+    assert measured["requests"] == measured["complete"] == 16
+    assert measured["complete_output_tokens"] == 1024
+    assert [row["case_id"] for row in observed] == [row["case_id"] for row in agent_rows]
+    assert all(row["model_id"] == "" for row in observed)
+    assert all(row["output_tokens"] == 64 for row in observed)
+    assert [row["due_offset_ns"] for row in observed] == [int(row["arrival_ns"] * .000001) for row in agent_rows]
+    assert agent.read_bytes() == original
+    # An implicit default beside a named model still needs distinct routes.
+    implicit = dict(rows[0]); implicit.pop("model_id")
+    mixed = [implicit, dict(rows[1], arrival_ns=rows[0]["arrival_ns"])]
+    replay.write_text("".join(json.dumps(row) + "\n" for row in mixed))
+    code, errors = await replay_process(config_row)
+    assert code != 0 and "Multiple logical models" in errors
+    print("original sixteen-turn implicit-identity agent corpus: 16/16 and 1024 fixture tokens PASS (CPU only)")
     server.close()
     await server.wait_closed()
 
