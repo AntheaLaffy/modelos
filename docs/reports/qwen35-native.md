@@ -2452,3 +2452,12 @@ HOST验证：原捕获两种prefill gate全部四个multiply/reduction调用，3
 进一步读取 original-stages-r2 原始 cupti-295.jsonl，reference与production两个实际125-token阶段都明确使用32×32 WMMA，Params前10word为(125,96,5120,4,3,8,2,1,8,640)，grid(16,1,8)/block128/shared33792。不是仅从padded128分量推断原版选择；精选原调用收据已保存 qwen35-gate-prefill-host-r1/actual-stock125-gate.json。
 
 53b02a7d已推送形状专用gate修复及原1248B调用一致性/真实Table选择/两类prompt recipe测试。原128输出reference的功能请求公开dry-run通过，原语料和reference不变；下次一次运行同时观察hidden123和sampled124，并收集全128输出。驱动先持共享submit锁原盘就地加入原entry（不留第二Image），以原CUBIN通过共同Compiled/Submission/Step的CPU案例检查，再构建唯一diagnostic carrier、实际carrier dryrun、原HTTP请求。编译/CPU/fence模拟与真实GPU输出边界分开；GPU结果仍pending。
+
+
+## 2026-11-19T16:14:38.939161+00:00 — Gate 修复已在硬件生效，下一错误为 prefill 非因果 attention
+
+qwen35-native-stages-r3 全阶段0：原盘就地发布51programs、inode4884232保持不变，共同Compiled/Submission/Step原module CPU案例14.53s通过，canonical build/同ELF/DWARF/实际carrier dryrun完成，原125inputIDs/128输出全部完成。数字比较118/128不同（92.1875%），firstindex7 expected1865/actual2259；旧116/128及标准9098/11520不改写，不能声称完整输出已修好。RSS34586128384B/watch36507222016B/nohardcgroup，无超时或进程停止，无性能资格。
+
+修复效果有内部硬件证明：Hidden Work0,count124尾position123的137项均读回并比较、selector恢复；embedding、首norm、QKVZ、BA gate、GDN输出、层0MLP以及层0/1/2的output与residual全部逐字节一致。BA由27/96降到0，首个差异从层0推到层3fullattention：layer3output4986/5120不同/max0.00457763671875。首sampled124仍是单行decode与原125prefill的分割差异，QKVZ3/gate20不同；不将隐藏prefill的修复等同整条输出一致。
+
+继续核对原始cupti actual125 reference阶段：原版fullattention使用FlashInfer KernelTraits MaskMode1/querytile64，block[32,4,1]/shared98304，grid[12,1,4]；当前Image唯一PagedAttention来自decode，MaskMode0/querytile16、block[32,1,4]/shared66048。forward和metadata将这份非因果decode程序用于多行prefill。这是第二个具体错选，不是浮点舍入解释。接下来将原版因果prefill entry加入同一Image，并让prefill计划的querytile与该原程序一致；decode不改，GPU数学不写。现尚未修改/发布此attention修复。
