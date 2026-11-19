@@ -84,6 +84,15 @@ tolerance = "the count of Images that serve is exact (three of three); first tok
 backs = "docs/design.md 'Headline: a many-model GPU host (quote 225)'; review 2026-11-18T18 item 3"
 baseline = "headline-qwen2-mixed-modelos is the two-native-Image control; this scene adds a graph Image (Flash) as a third, so a difference in its own row is the graph path, not the model. Needs the build to carry both native Images and the graph one, which `kernels/capture/image/inputs.json` already does."
 
+[experiment.probe-flash-text]
+claim = "Probe: graph Image serves tokenized text"
+kind = "perf"
+case = "probe-flash-text"
+runtime = "~12 min (one guest, three Images, one request)"
+tolerance = "throwaway probe, not a number"
+backs = "diagnosis of review 2026-11-18T18 item 3, run 6"
+baseline = "probe only: one 158/8 Flash row through the text path; deleted after the answer"
+
 [experiment.flash-sharegpt-1client]
 claim = "Single-model floor"
 kind = "perf"

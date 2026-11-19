@@ -1,0 +1,60 @@
+{
+ "artifacts": [
+  {
+   "immutable": false,
+   "path": "/workspaces/tmp/flash-text-probe.jsonl"
+  },
+  {
+   "immutable": true,
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "boundary": "One ModelOS owner, ONE guest, THREE model Images built into the boot Image: two native sources (device 1 = Qwen3-0.6B, device 2 = Qwen3-8B) and one graph source (Flash, `Qwen3.8-Flash-Next`, whose Image is the `MOSFLC01` parts container on the model-disks device). The boot registers all three Instances itself (`ROLE_NATIVE_INSTANCE registered id=1,2`, `ROLE_GRAPH_INSTANCE registered id=3`), so the scene names each row's Instance in `model_instances` and each row's Image in `model_names`; no copy activation is posted. Three requests, one per Image, 2 s apart: 0.6B 128/64, 8B 128/64, Flash 158/128, each the shape its own single-model scene uses. Answers 'does one host serve three different Images, in two formats, at once' - counts and first tokens are the measurement, latencies are report-only because the three do different work per token. Same build inputs as the three-model boot this lane runs (`kernels/capture/image/inputs.json`).",
+ "corpus": "/workspaces/tmp/flash-text-probe.jsonl",
+ "engine": "modelos",
+ "expected_model": {
+  "catalog": {
+   "architecture": "qwen3",
+   "key": 1,
+   "name": "Qwen3-0.6B",
+   "source": "Qwen/Qwen3-0.6B"
+  },
+  "configuration": {
+   "hidden_size": 1024
+  }
+ },
+ "expected_models": [
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 3,
+    "name": "Qwen3-8B",
+    "source": "Qwen/Qwen3-8B"
+   },
+   "configuration": {
+    "hidden_size": 4096
+   },
+   "device": "vdb"
+  }
+ ],
+ "measurement_policy": "operator157/158 completion counts; token/text differences report-only",
+ "profile": "small",
+ "ready_timeout_s": 900,
+ "request_timeout_ms": 120000,
+ "scene": {
+  "model": "Qwen3.8-Flash-Next",
+  "model_names": {
+   "qwen3.8-flash-next-iq3_s": "Qwen3.8-Flash-Next"
+  },
+  "model_instances": {
+   "qwen3.8-flash-next-iq3_s": 3
+  },
+  "replay_time_scale": 1.0
+ },
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "name": "probe-flash-text"
+}
