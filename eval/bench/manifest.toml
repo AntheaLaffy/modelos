@@ -677,3 +677,12 @@ runtime = "~25 min"
 tolerance = "first token and tpot within 15%"
 backs = "Qwen3.8-27B NVFP4 row (operator quote 332)"
 baseline = "qwen38-27b-nvfp4-sglang run7 and same-checkpoint vLLM; three standard shapes/five repeats"
+
+[experiment.qwen38-27b-nvfp4-sglang-b16-capacity]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-sglang-b16-capacity"
+runtime = "~10 min (one B16 capacity check)"
+tolerance = "completion counts; numerical and timing differences are recorded"
+backs = "Coordinator 2026-11-19T13:45Z: documented SGLang Mamba-state capacity for B16"
+baseline = "same original 27B scene; one timed B16 with disabled radix and 16 Mamba states, FP32 recurrent state retained"

@@ -39,4 +39,4 @@ exec /workspaces/venvs/perf-sglang/bin/python -m sglang.launch_server \
   --context-length 8192 --mem-fraction-static 0.85 --max-running-requests 128 \
   --chunked-prefill-size 8192 --cuda-graph-max-bs-decode 16 \
   --disable-prefill-cuda-graph \
-  --enable-tokenizer-batch-encode
+  --enable-tokenizer-batch-encode "$@"

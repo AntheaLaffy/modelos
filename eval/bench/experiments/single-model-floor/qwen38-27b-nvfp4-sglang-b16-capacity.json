@@ -1,0 +1,71 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+ "long_corpus": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "closed_repeats": 1,
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "sglang-stock",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "closed_shapes": [
+  [
+   "128/128",
+   16
+  ]
+ ],
+ "oracle_provenance": {
+  "engine": "sglang-stock",
+  "diagnostic": true,
+  "boundary": "One documented B16 capacity check requested2026-11-19T13:45Z. Same checkpoint, original128/128text workload, shared closed adapter, one timed repeat; disable radix cache and pin16Mamba states (one per request). FP32SSM/mem_fraction0.85/context8192/math/kernel flags unchanged. Original canonicalbaseline scene stays intact. Record actual running cap, pool, outputs and timing; no numerical/performance gate.",
+  "source": "https://github.com/sgl-project/sglang/blob/main/docs/cookbook/autoregressive/Qwen/Qwen3.8-27B.mdx"
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/eval-corpus/long-cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-b16-capacity.sh",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/sglang-27b-nvfp4-b16-capacity.sh",
+ "disk": "{data:strata_pack}"
+}
