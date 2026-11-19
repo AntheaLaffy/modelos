@@ -337,12 +337,13 @@ fn a_prompt_wider_than_every_window_selects_the_prefill_template() {
     };
     let model = Model::parse(&input).expect("the probe Image is admitted");
     let slot = FlashSlot::device_less(6, &model);
-    // This Image's Live port carries 8 token rows (tok 32 B), so a round is
-    // 8 rows wide whatever the templates offer: `stage_inputs` stages the
-    // round into that port and refuses a wider span. The prefill templates
-    // stay out of reach until a port carries their rows.
+    // This Image's Live port carries 8 token rows (tok 32 B), so a *window*
+    // round is 8 rows wide: `stage_inputs` stages it into that port. That is
+    // not a prefill's bound — a prefill's rows are the copies the runtime
+    // stages itself — so `largest_window` reports the widest round the Image
+    // can run, which is its 512-row prefill.
     assert_eq!(model.live().roles.tok.bytes / 4, 8, "the probe port's rows");
-    assert_eq!(slot.largest_window().expect("a round shape exists"), 8);
+    assert_eq!(slot.largest_window().expect("a round shape exists"), 512);
     // 512 rows has its own template, and anything between 9 and 505 takes
     // the 505-row one rather than failing at the window's 8.
     for (rows, expected) in [(9u32, 505u32), (505, 505), (512, 512)] {

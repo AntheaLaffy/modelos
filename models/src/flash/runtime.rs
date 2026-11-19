@@ -53,6 +53,16 @@ struct Request {
 /// The most rows a window runs (the Live port's own token count is 8).
 const MAX_WINDOW: usize = 8;
 
+/// The most rows one prefill round runs. A prefill's rows are not a Live
+/// port's: they arrive as the copies the runtime stages itself (one 4-byte
+/// copy per row, `prefill_row_copies`), so this is storage, and it is the
+/// Image's own widest prefill template that has to fit. The prefill
+/// templates shipped so far run 505 or 512 rows, and one round of either is
+/// one template, so the round arrays hold the widest. A window's rows are
+/// still `MAX_WINDOW`: the two widths are different questions, and only the
+/// window's is the token port's.
+const MAX_PREFILL: usize = 512;
+
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]
 struct Round {
@@ -61,7 +71,7 @@ struct Round {
     /// A round whose token a window already accepted: it runs nothing.
     held: bool,
     /// The window's own tokens, from `position`: its real rows.
-    tokens: [u32; MAX_WINDOW],
+    tokens: [u32; MAX_PREFILL],
     rows: usize,
     position: u32,
     /// A prompt round, and whether it is the prompt's last.
@@ -80,10 +90,10 @@ struct Round {
     decided: bool,
     /// What the window keeps: its first token, then the ones the engine's
     /// next rounds answer from the Request's sequence.
-    emitted: [u32; MAX_WINDOW],
+    emitted: [u32; MAX_PREFILL],
     emitted_count: usize,
     /// Every row's pick as the verdict read it, before the draft head ran.
-    picks: [u32; MAX_WINDOW],
+    picks: [u32; MAX_PREFILL],
     /// A slot window: each state slot's Request, position and token.
     slots: bool,
     banks: [Option<(usize, u32, u32)>; MAX_SLOTS],
@@ -513,10 +523,10 @@ impl<'a> FlashSlot<'a> {
         // from the tokens it is handed (`src/prefill/prefill.cpp`), and its
         // grouping buffers are separate named roles (`prefill:group_ids`,
         // `prefill:group_inputs`, 512 rows' worth on the prefill capture) —
-        // so this bound is the *window* port's and applies to a prefill only
-        // because nothing stages a prefill yet. Widening it needs the round
-        // storage (`MAX_WINDOW` row arrays), `stage_inputs`'s port check and
-        // the prefill's own staging, not the port alone.
+        // so this bound is the *window* port's alone. A prefill's width is
+        // the round storage's (`MAX_PREFILL`) and its rows are the copies the
+        // runtime stages, so `largest_window` takes a prefill at its own rows
+        // and only a window is bounded by `port`.
         let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
         let mut rows = 0;
         let mut window = 0;
@@ -528,7 +538,7 @@ impl<'a> FlashSlot<'a> {
                 if fits {
                     rows = rows.max(template.rows());
                 }
-            } else if template.kind() == modelos_core::image::TEMPLATE_PREFILL && fits {
+            } else if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
                 rows = rows.max(template.rows());
             }
         }
@@ -1076,7 +1086,7 @@ impl<'a> FlashSlot<'a> {
     /// commit port, and the draft head's ports.
     fn judge(&self, round: &mut Round) -> Result<()> {
         let cells = self.port(self.output_address, round.rows as u64 * 4)?.cast::<i32>();
-        let mut picks = [0u32; MAX_WINDOW];
+        let mut picks = [0u32; MAX_PREFILL];
         for (t, pick) in picks.iter_mut().enumerate().take(round.rows) {
             *pick = unsafe { cells.add(t).read_volatile() } as u32;
         }
@@ -1111,7 +1121,7 @@ impl<'a> FlashSlot<'a> {
             // A draft-prompt row's token is the prompt's next one, or the
             // window's first output after the prompt's last row; a draft's
             // row t token is the window's pick for it.
-            let mut next = [0u32; MAX_WINDOW];
+            let mut next = [0u32; MAX_PREFILL];
             let request = self.requests[round.request].as_ref().ok_or(Error::State)?;
             let n = if kind == 2 {
                 for (t, slot) in next.iter_mut().enumerate().take(round.rows) {
@@ -1210,7 +1220,7 @@ impl<'a> FlashSlot<'a> {
         let mut round = Round {
             request: self.slot(first)?,
             held: false,
-            tokens: [0; MAX_WINDOW],
+            tokens: [0; MAX_PREFILL],
             rows: 0,
             position: 0,
             prompt: false,
@@ -1220,9 +1230,9 @@ impl<'a> FlashSlot<'a> {
             meet: false,
             value: 0,
             decided: false,
-            emitted: [0; MAX_WINDOW],
+            emitted: [0; MAX_PREFILL],
             emitted_count: 0,
-            picks: [0; MAX_WINDOW],
+            picks: [0; MAX_PREFILL],
             slots: false,
             banks: [None; MAX_SLOTS],
         };
@@ -1283,7 +1293,7 @@ impl<'a> FlashSlot<'a> {
             if round.prompt {
                 let end = (first.position + first.count) as usize;
                 let rows = end.saturating_sub(start as usize);
-                if rows == 0 || rows > MAX_WINDOW || end > request.count {
+                if rows == 0 || rows > MAX_PREFILL || end > request.count {
                     return Err(Error::Invalid);
                 }
                 round.tokens[..rows].copy_from_slice(&request.prompt[start as usize..end]);
