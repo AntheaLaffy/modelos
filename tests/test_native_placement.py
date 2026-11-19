@@ -52,6 +52,52 @@ class Placement(unittest.TestCase):
             self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'kept')
             self.assertTrue(connection.closed)
 
+    def test_spill_waits_for_a_new_committed_move_before_park_and_reuses_the_original_case(self):
+        with tempfile.TemporaryDirectory() as temp:
+            job=Path(temp);(job/'guest').mkdir()
+            log=job/'guest/eval-boot.log'
+            old='ROLE_PREFIX_MOVE committed object=old from=ram to=disk\n'
+            log.write_text(old)
+            (job/'native-request.sse').write_bytes(b'first raw stream')
+            connection=Connection([1,1,7,5,6,1])
+            submit=connection.request
+            fence='ROLE_PREFIX_MOVE committed object=actual generation=1 from=ram to=disk'
+            def command(method,path,headers):
+                submit(method,path,headers)
+                if path.endswith('/prefix-spill/3'):
+                    with log.open('a') as stream:stream.write('ROLE_PREFIX_MOVE pending from=ram to=disk\n')
+                if path.endswith('/park/3'):
+                    self.assertIn(fence,log.read_text())
+            connection.request=command
+            def complete_move(_):
+                self.assertNotIn(('POST','/modelos/control/park/3'),connection.calls)
+                with log.open('a') as stream:stream.write(fence+'\n')
+            config=dict(target=dict(instance=3),spill_prefix=True)
+            with patch.object(native_placement.http.client,'HTTPConnection',return_value=connection),patch.object(native_placement.time,'sleep',side_effect=complete_move),patch.object(native_placement,'request',return_value=dict(complete=True,status=200)) as request:
+                result=native_placement.run(SimpleNamespace(host='guest'),job,config,dict(complete=True,status=200),time.monotonic()+10)
+            self.assertTrue(result['pass_'])
+            self.assertEqual(result['prefix_spill_fence'],fence)
+            self.assertEqual(connection.calls[:3],[('GET','/modelos/control/state/3'),('POST','/modelos/control/prefix-spill/3'),('POST','/modelos/control/park/3')])
+            self.assertIs(request.call_args.args[2],config)
+            self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'first raw stream')
+
+    def test_spill_acceptance_without_a_completed_move_never_parks_or_repeats_the_request(self):
+        with tempfile.TemporaryDirectory() as temp:
+            job=Path(temp);(job/'guest').mkdir()
+            (job/'guest/eval-boot.log').write_text('ROLE_PREFIX_MOVE committed object=old from=ram to=disk\n')
+            (job/'native-request.sse').write_bytes(b'kept')
+            connection=Connection([1,1])
+            ticks=iter([0,0,0,0,2])
+            with patch.object(native_placement.http.client,'HTTPConnection',return_value=connection),patch.object(native_placement.time,'monotonic',side_effect=lambda:next(ticks,2)),patch.object(native_placement,'request') as request:
+                result=native_placement.run(SimpleNamespace(host='guest'),job,dict(target=dict(instance=3),spill_prefix=True),dict(complete=True,status=200),1)
+            self.assertFalse(result['pass_']);request.assert_not_called()
+            self.assertTrue(result['prefix_spill_accept']['accepted'])
+            self.assertNotIn('prefix_spill_fence',result)
+            self.assertIn('write/flush did not complete',result['error'])
+            self.assertEqual(connection.calls,[('GET','/modelos/control/state/3'),('POST','/modelos/control/prefix-spill/3')])
+            self.assertEqual((job/'before-park/native-request.sse').read_bytes(),b'kept')
+            self.assertTrue(connection.closed)
+
     def test_owner_growth_finishes_before_explicit_park_without_repeating_the_request(self):
         with tempfile.TemporaryDirectory()as temp:
             job=Path(temp);(job/'native-request.sse').write_bytes(b'first cohort')

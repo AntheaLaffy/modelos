@@ -58,6 +58,21 @@ def run(vm, job, config, before, deadline):
         # A completed cohort may leave an owner-initiated capacity rebuild
         # draining. Let that same lifecycle finish before requesting park.
         result['before_state'] = until(1)
+        if config.get('spill_prefix'):
+            # Move the already-saved frame through the same owner/queue. The
+            # HTTP acknowledgement selects it; only the original data+flush
+            # completion allows this functional workload to proceed to park.
+            log=job/'guest/eval-boot.log'
+            offset=log.stat().st_size
+            result['prefix_spill_accept']=control('prefix-spill','POST')
+            while time.monotonic()<deadline:
+                with log.open('rb') as stream:
+                    stream.seek(offset);lines=stream.read().decode(errors='replace').splitlines()
+                fences=[line for line in lines if 'ROLE_PREFIX_MOVE committed' in line and 'from=ram to=disk' in line]
+                if fences:
+                    result['prefix_spill_fence']=fences[-1];break
+                time.sleep(.05)
+            else:raise TimeoutError('Prefix Move write/flush did not complete; original owners retained')
         result['park_accept'] = control('park', 'POST')
         result['parked'] = until(5)
         result['activate_accept'] = control('activate', 'POST')

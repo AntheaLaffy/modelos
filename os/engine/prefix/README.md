@@ -34,6 +34,15 @@ across passes. Readback reservations are charged before completion. Multiple
 Stores do not yet share this boot binding; actual hardware disk-hit evidence
 is still pending.
 
+`POST /modelos/control/prefix-spill/<instance or name>` selects one saved,
+unleased RAM frame on a Ready, idle Instance with a bound medium. Acceptance
+only selects the original Move: MMU retirement, writes and flush still run
+through the same owner. The optional functional request-file `spill_prefix`
+asks `native-placement` to wait for the new committed RAM-to-disk record before
+its ordinary park/reactivation and same-case request. An acknowledgement or
+an older log record cannot stand in for the actual write/flush completion.
+The subsequent readback and model restore need their own actual receipts.
+
 Run scoped `engine::objects` and `engine::prefix::tests` CPU cases with the
 kernel feature, plus `qwen_snapshot`/`flash_snapshot` via `models/Cargo.toml`.
 CPU fixtures emulate transfer/MMU completion and prove no guest cache hit.

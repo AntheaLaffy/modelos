@@ -205,3 +205,12 @@ fn lifecycle_routes_take_a_model_name_or_the_one_instance(){
     assert_eq!(http::named_key(b"POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1"), b"Qwen3.8-Flash-Next");
     assert_eq!(http::named_key(b"GET /modelos/control/state/x HTTP/1.1"), b"x");
 }
+
+#[test]
+fn prefix_spill_selects_one_named_instance_and_is_not_a_flush(){
+    assert_eq!(http::route(b"POST /modelos/control/prefix-spill/17 HTTP/1.1"),http::Route::PrefixSpill(http::Name::Id(17)));
+    assert_eq!(http::route(b"POST /modelos/control/prefix-spill/Qwen3.8-27B-NVFP4 HTTP/1.1"),http::Route::PrefixSpill(http::Name::Key));
+    assert_eq!(http::route(b"POST /modelos/control/prefix-spill/0 HTTP/1.1"),http::Route::Unknown);
+    assert!(http::Route::PrefixSpill(http::Name::Id(17)).control_plane());
+    assert!(http::Route::PrefixSpill(http::Name::Id(17)).served());
+}

@@ -53,6 +53,8 @@ pub enum Route {
     Instance(Name),
     /// Hide cached prefixes from new Requests; existing readers retain ownership.
     PrefixFlush(Name),
+    /// Request a Move of one saved, unleased RAM prefix onto its bound medium.
+    PrefixSpill(Name),
     /// `POST /modelos/control/load/<instance or name>`: activate a parked
     /// Instance, which is the same lifecycle verb `Activate` is.
     Load(Name),
@@ -96,6 +98,7 @@ impl Route {
             | Route::Activate(_)
             | Route::Instance(_)
             | Route::PrefixFlush(_)
+            | Route::PrefixSpill(_)
             | Route::Load(_)
             | Route::Unload(_)
             | Route::Stats
@@ -222,18 +225,18 @@ pub fn route(line: &[u8]) -> Route {
     // name form is what a scene writes (`/modelos/control/park/Qwen3.8-Flash-Next`),
     // and the number the registry gave that Instance is only knowable once the
     // head is complete, so `Named` carries the name and `Connection` keeps it.
-    for(prefix,kind)in[(b"POST /modelos/control/park/".as_slice(),0),(b"POST /modelos/control/activate/".as_slice(),1),(b"GET /modelos/control/state/".as_slice(),2),(b"POST /modelos/control/prefix-flush/".as_slice(),3),(b"POST /modelos/control/load/".as_slice(),4),(b"POST /modelos/control/unload/".as_slice(),5)]{
+    for(prefix,kind)in[(b"POST /modelos/control/park/".as_slice(),0),(b"POST /modelos/control/activate/".as_slice(),1),(b"GET /modelos/control/state/".as_slice(),2),(b"POST /modelos/control/prefix-flush/".as_slice(),3),(b"POST /modelos/control/load/".as_slice(),4),(b"POST /modelos/control/unload/".as_slice(),5),(b"POST /modelos/control/prefix-spill/".as_slice(),6)]{
         if let Some(rest)=after(line,prefix){
             let end=rest.iter().position(|b|*b==b' ').unwrap_or(rest.len());
             let key=&rest[..end];
             if let Some(id)=ordinal(key).filter(|id|*id!=0){
-                return match kind{0=>Route::Park(Name::Id(id)),1=>Route::Activate(Name::Id(id)),2=>Route::Instance(Name::Id(id)),3=>Route::PrefixFlush(Name::Id(id)),4=>Route::Load(Name::Id(id)),_=>Route::Unload(Name::Id(id))};
+                return match kind{0=>Route::Park(Name::Id(id)),1=>Route::Activate(Name::Id(id)),2=>Route::Instance(Name::Id(id)),3=>Route::PrefixFlush(Name::Id(id)),4=>Route::Load(Name::Id(id)),5=>Route::Unload(Name::Id(id)),_=>Route::PrefixSpill(Name::Id(id))};
             } else if key.iter().all(u8::is_ascii_digit) {
                 // Digits that are not an ordinal are not a model name either:
                 // `park/0` names no Instance, which the owner answers 404 to.
                 return Route::Unknown;
             } else if !key.is_empty() && key.len()<=crate::server::stage::NAMED_BYTES && !key.contains(&b'/') {
-                return match kind{0=>Route::Park(Name::Key),1=>Route::Activate(Name::Key),2=>Route::Instance(Name::Key),3=>Route::PrefixFlush(Name::Key),4=>Route::Load(Name::Key),_=>Route::Unload(Name::Key)};
+                return match kind{0=>Route::Park(Name::Key),1=>Route::Activate(Name::Key),2=>Route::Instance(Name::Key),3=>Route::PrefixFlush(Name::Key),4=>Route::Load(Name::Key),5=>Route::Unload(Name::Key),_=>Route::PrefixSpill(Name::Key)};
             }
             return Route::Unknown;
         }

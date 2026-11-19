@@ -70,6 +70,8 @@ def inputs(case_id=None, reference=None, catalog=(), requests=None, request_file
                           'all requested streams complete for functional evidence; per-request reference '
                           'differences and actual dispatched shapes are report-only, no performance claim'))
 
+    if functional and specification.get('spill_prefix') is True:
+        result['spill_prefix']=True
     if functional and specification.get('cache_volume'):
         volume=Path(specification['cache_volume'])
         if not volume.is_absolute():volume=request_file.parent/volume

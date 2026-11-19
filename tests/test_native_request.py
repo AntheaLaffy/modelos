@@ -313,7 +313,7 @@ class NativeCacheVolume(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             root=Path(root);volume=root/'cache.raw';volume.write_bytes(bytes(4096))
             spec=root/'requests.json'
-            spec.write_text(json.dumps(dict(model=entry['catalog']['name'],cache_volume='cache.raw',
+            spec.write_text(json.dumps(dict(model=entry['catalog']['name'],cache_volume='cache.raw',spill_prefix=True,
                 requests=[dict(case_id='cache',input_ids=[10,11,12],output_tokens=1)])))
             row=inputs(request_file=spec,catalog=[entry])
             self.assertEqual(row['cache_volume'],dict(path=str(volume.resolve()),bytes=4096))
@@ -321,5 +321,7 @@ class NativeCacheVolume(unittest.TestCase):
             found=boot_inputs('native-placement',request_file=spec)
             self.assertEqual(found['writable_disks'],[row['cache_volume']])
             self.assertEqual(found['native_request']['case']['output_tokens'],1)
+            self.assertTrue(row['spill_prefix'])
+            self.assertTrue(found['native_request']['spill_prefix'])
             self.assertTrue(found['native_placement'])
             self.assertNotIn('cache_volume',entry)

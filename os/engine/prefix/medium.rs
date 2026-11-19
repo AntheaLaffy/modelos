@@ -221,6 +221,17 @@ impl Store {
         if !self.enabled || self.cache.is_some(){return Err((Error::State,medium))}
         self.disk_budget(medium.namespace().bytes);self.cache=Some(medium);Ok(())
     }
+    /// Queue one ordinary Move of an unleased saved RAM frame. Selection is
+    /// data; the existing owner still performs MMU, write and flush Steps.
+    pub(crate) fn request_spill(&mut self)->Result<()> {
+        let medium=self.cache.as_ref().ok_or(Error::State)?;
+        medium.available()?;
+        self.select_spill()?;Ok(())
+    }
+    fn select_spill(&mut self)->Result<ObjectId>{
+        let object=self.spill_candidate().ok_or(Error::State)?;
+        self.detaching=Some(object);Ok(object)
+    }
     pub(super) unsafe fn service_cache(&mut self,space:&mut super::Space<'_>,serial:&mut u64,retired:bool)->Result<Pass> {
         let Some(mut medium)=self.cache.take()else{return Ok(Pass::default())};
         let result=self.advance_cache(&mut medium,space,serial,retired);
@@ -303,7 +314,8 @@ mod detach_tests {
         let(mut store,mut memory,slot)=super::super::tests::saved();
         let object=store.frames[slot].snapshot.as_ref().unwrap().object();
         let work=crate::Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0};
-        store.detaching=Some(object);
+        assert_eq!(store.request_spill(),Err(Error::State),"no physical medium grants no Move");
+        assert_eq!(store.select_spill(),Ok(object));
         assert!(store.spill_candidate().is_none());
         assert_eq!(store.start_restore(work,&[9,10,11],7,81),Ok(crate::memory::prefix::PrefixRestore::Miss));
         assert!(store.pending.is_none());assert_eq!(store.invalidate(),Err(Error::State));
@@ -338,3 +350,6 @@ mod boot_namespace_tests {
         memory.unpin(pin).unwrap();memory.free(source).unwrap();
     }
 }
+
+#[cfg(not(feature="kernel"))]
+impl Store {pub(crate) fn request_spill(&mut self)->Result<()> {Err(Error::State)}}

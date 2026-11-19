@@ -72,6 +72,7 @@ pub fn read(
                     | http::Route::Activate(http::Name::Key)
                     | http::Route::Instance(http::Name::Key)
                     | http::Route::PrefixFlush(http::Name::Key)
+                    | http::Route::PrefixSpill(http::Name::Key)
                     | http::Route::Load(http::Name::Key)
                     | http::Route::Unload(http::Name::Key) = route
                     {
@@ -449,6 +450,7 @@ pub fn control_reply(
             http::Name::Key=>unsafe{crate::engine::instance_id_by_name(&c.name[..c.named])}.ok(),
             http::Name::First=>unsafe{crate::engine::first_instance()},
         }};
+        let spill=match c.route{http::Route::PrefixSpill(slot)=>Some(named(slot)),_=>None};
         let unload=match c.route{http::Route::Unload(slot)=>Some(named(slot)),_=>None};
         let management=match c.route{
             http::Route::Park(slot)=>named(slot).map(|id|(id,crate::engine::Management::Park)),
@@ -470,7 +472,18 @@ pub fn control_reply(
         // reset, the GPU path).
         if !c.route.control_plane() { continue; }
         let counters = http::Route::Stats==c.route;
-        if c.control_reply.is_none(){if let Some(id)=unload.flatten(){
+        if c.control_reply.is_none(){if let Some(id)=spill.flatten(){
+            // This selects work once; its data/flush completion comes from the
+            // original prefix owner on later passes, not from HTTP acceptance.
+            let outcome=unsafe{crate::engine::instance_by_id(id)}.and_then(|instance|{
+                if instance.state()!=crate::InstanceState::Ready || instance.accounting().live!=0{return Err(Error::State)}
+                instance.engine.prefix.request_spill()
+            });
+            let info=crate::engine::manage(id,crate::engine::Management::State).ok();
+            c.control_reply=Some(super::stage::ControlReply{accepted:outcome.is_ok(),instance:id,
+                state:info.as_ref().map_or(0,|v|v.state),live:info.as_ref().map_or(0,|v|v.live),
+                error:outcome.err().map_or(0,|e|e as u32)});
+        }else if let Some(id)=unload.flatten(){
             // Safety: the registry is the owner core's, entered between passes.
             // Unload retires the Instance but KEEPS its entry: `0` is the
             // registry's "unloaded", a scene reads that row, and `load`
@@ -502,7 +515,7 @@ pub fn control_reply(
                         state:info.as_ref().map_or(0,|v|v.state),live:info.as_ref().map_or(0,|v|v.live),error:error as u32}
                 },
             });
-        }else if matches!(c.route, http::Route::Park(_) | http::Route::Activate(_) | http::Route::Load(_) | http::Route::Unload(_) | http::Route::Instance(_) | http::Route::PrefixFlush(_)) {
+        }else if matches!(c.route, http::Route::Park(_) | http::Route::Activate(_) | http::Route::Load(_) | http::Route::Unload(_) | http::Route::Instance(_) | http::Route::PrefixFlush(_) | http::Route::PrefixSpill(_)) {
             // The route named a model this build has no Instance for: an honest
             // refusal, not a 404 on a path that exists and a receipt it cannot
             // give. `Stale` is what the registry returns for a missing id.
