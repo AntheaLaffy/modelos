@@ -33,6 +33,52 @@ pub(super) fn rank_scan(
     let at = rank.min(count);
     (at..count).chain(0..at)
 }
+/// The most words one captured publication carries. A prefill's 896-byte
+/// record plus its tail and methods is under 400; a window's is far smaller.
+const PACKET_WORDS: usize = 512;
+
+/// The methods a publication's 4-byte row copy is written with: source
+/// (offset-mode `0x22062`, then the 64-bit address as two words) and length
+/// (`0x22060 <- 4`).
+const COPY_SOURCE: u32 = 0x20022062;
+const COPY_LENGTH: u32 = 0x20022060;
+const ROW_BYTES: u32 = 4;
+
+/// Rewrite the publication's one 4-byte row copy to read `source`.
+///
+/// A prefill publication carries exactly one 4-byte copy, and its source is
+/// the capture's host ring slot. Everything else in the packet is the
+/// template's own, so this is the whole of what a row needs.
+fn row_source(words: &mut [u32], source: u64) -> Result<()> {
+    let at = (0..words.len().saturating_sub(4))
+        .find(|&i| {
+            words[i] == COPY_SOURCE
+                && words[i + 3] == COPY_LENGTH
+                && words[i + 4] == ROW_BYTES
+        })
+        .ok_or(gpu::Error::Missing)?;
+    words[at + 1] = (source >> 32) as u32;
+    words[at + 2] = source as u32;
+    Ok(())
+}
+
+/// A prefill round's prompt rows: the runtime's own staging, one 4-byte
+/// token a row, and how many rows the round runs.
+///
+/// A prefill template delivers each row through the one 4-byte copy its
+/// publication carries. In the capture that copy's source is a host staging
+/// slot (`0x2_06a37c4<..>`, eight slots cycled by publication index) that the
+/// Image does not map, so replaying the packet as captured names an address
+/// nothing holds. Replaying it with the source rewritten to these bytes is
+/// what puts the prompt in the round.
+#[derive(Clone, Copy)]
+pub struct Rows {
+    /// The staging address of row 0; row `r` is at `at + 4*r`.
+    pub at: u64,
+    /// The rows the round runs, at most the template's own.
+    pub count: u32,
+}
+
 /// The one registry the activation built: `image::modules`'s entries and
 /// functions over this Image's uploaded modules. A Flash kernel's entry is the
 /// one whose source is `Model::kernel_binding`'s record for it.
@@ -503,6 +549,7 @@ impl<'image> Model<'image> {
         copies: &[(u64, u64, u64)],
         rendezvous: Option<(u32, &gpu::program::CoherentFlag<'_>, &gpu::program::CoherentFlag<'_>)>,
         then: Option<u32>,
+        rows: Option<Rows>,
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
@@ -520,6 +567,27 @@ impl<'image> Model<'image> {
         let mut program = self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             for &(source, destination, bytes) in copies {
                 sequence.copy(source, destination, u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?)?;
+            }
+            if let Some(rows) = rows {
+                // A prefill row reaches the round through the 4-byte copy its
+                // own publication carries; the capture's source for that copy
+                // is a host slot the Image does not map (`0x2_06a37c4<..>`),
+                // so it is rewritten to this round's staging. Everything else
+                // in the packet is the template's own.
+                let mut words = [0u32; PACKET_WORDS];
+                for p in 0..template.pushes() {
+                    let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
+                    let n = push.bytes.len() / 4;
+                    if push.bytes.len() % 4 != 0 || n > words.len() {
+                        return Err(gpu::Error::Bounds);
+                    }
+                    for (w, b) in words[..n].iter_mut().zip(push.bytes.chunks_exact(4)) {
+                        *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                    }
+                    let row = (p % rows.count.max(1)) as u64;
+                    row_source(&mut words[..n], rows.at + 4 * row)?;
+                    sequence.packet(&words[..n])?;
+                }
             }
             let meet = |sequence: &mut gpu::program::Sequence<'_>| -> gpu::Result<()> {
                 if let Some((_, forward, verdict)) = rendezvous {
@@ -657,5 +725,70 @@ impl<'image> Model<'image> {
             batch,
             operands,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    /// The r10 Image: a 505-row prefill template and an 8-row Live port.
+    fn probe() -> Option<std::vec::Vec<u8>> {
+        std::fs::read("/workspaces/core/g2-probe/cold-w8-slots-prefill-r10/strata-model-initialization.bin").ok()
+    }
+    #[test]
+    fn every_prefill_publication_copies_one_row_word_from_a_ring_the_image_lacks() {
+        // The replay's whole premise: a prefill publication carries exactly one
+        // 4-byte copy, its source is an address no bank of the Image maps, and
+        // rewriting that source is what makes the packet carry a prompt row.
+        use modelos_core::model::Runtime as _;
+        let Some(input) = probe() else {
+            std::eprintln!("no G2 probe Image; the prefill packet case did not run");
+            return;
+        };
+        let model = Model::parse(&input).expect("the probe Image is admitted");
+        let image = model.image();
+        let template = (0..image.graphs.count())
+            .filter_map(|i| image.graphs.get(i).ok())
+            .find(|t| t.kind() == modelos_core::image::TEMPLATE_PREFILL && t.rows() == 505)
+            .expect("the probe Image has a 505-row prefill");
+        assert!(template.pushes() > 0);
+        let mut ring = [false; 8];
+        for p in 0..template.pushes() {
+            let push = template.push(p).expect("the publication exists");
+            let n = push.bytes.len() / 4;
+            let mut words = [0u32; PACKET_WORDS];
+            for (w, b) in words[..n].iter_mut().zip(push.bytes.chunks_exact(4)) {
+                *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            }
+            assert_eq!(push.bytes.len() % 4, 0);
+            // Exactly one 4-byte copy, so exactly one row source to rewrite.
+            let copies = (0..n.saturating_sub(4))
+                .filter(|&i| words[i] == COPY_SOURCE && words[i + 3] == COPY_LENGTH && words[i + 4] == ROW_BYTES)
+                .count();
+            assert_eq!(copies, 1, "publication {p} carries one row word");
+            let at = (0..n.saturating_sub(4))
+                .find(|&i| words[i] == COPY_SOURCE && words[i + 3] == COPY_LENGTH && words[i + 4] == ROW_BYTES)
+                .unwrap();
+            let captured = (u64::from(words[at + 1]) << 32) | u64::from(words[at + 2]);
+            // The capture's ring: 8 slots `0x206a37c44..7c`, cycled by publication.
+            assert_eq!(captured >> 32, 0x2, "publication {p} reads the capture's host ring");
+            let slot = ((captured & 0xff) as usize).wrapping_sub(0x44) / 8;
+            assert!(slot < 8, "publication {p} names slot {slot}");
+            ring[slot] = true;
+            // Rewriting must touch those two words and nothing else.
+            let before = words;
+            row_source(&mut words[..n], 0x7fb3_0000_1000).expect("the row's copy is found");
+            let mut changed = 0;
+            for (i, (a, b)) in before.iter().zip(words.iter()).enumerate() {
+                if a != b {
+                    assert!(i == at + 1 || i == at + 2, "publication {p} word {i} moved");
+                    changed += 1;
+                }
+            }
+            assert_eq!(changed, 2);
+            assert_eq!((u64::from(words[at + 1]) << 32) | u64::from(words[at + 2]), 0x7fb3_0000_1000);
+        }
+        assert_eq!(ring, [true; 8], "the publications cycle all eight ring slots");
     }
 }

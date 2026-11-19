@@ -482,6 +482,15 @@ impl<'a> Sequence<'a> {
     pub fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> Result<()> {
         self.copy_slot(source, destination, bytes).map(|_| ())
     }
+    /// Publish an already-encoded push packet verbatim: the words a template
+    /// recorded, which name their own sources and lengths. The recorder only
+    /// bounds them against this Program's push storage.
+    pub fn packet(&mut self, words: &[u32]) -> Result<()> {
+        if self.failed {
+            return Err(Error::Invalid);
+        }
+        self.words(words)
+    }
     /// Record through the same copy path and retain its operand update slot.
     /// Only unpublished/drained command storage may later be refreshed.
     pub fn copy_slot(&mut self, source: u64, destination: u64, bytes: u32) -> Result<CopySlot> {

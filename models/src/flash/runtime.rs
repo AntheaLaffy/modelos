@@ -569,7 +569,7 @@ impl<'a> FlashSlot<'a> {
     /// with them, after copying this port) advance the GDN states, indexer
     /// tails and PLE histories to the last kept row, and a padding row's K/V
     /// cells are written again by the round that reaches them.
-    fn stage_inputs(&self, index: usize, start: u32, tokens: &[u32], span: u64, prefilling: bool) -> Result<()> {
+    fn stage_inputs(&self, index: usize, start: u32, tokens: &[u32], span: u64, prefilling: bool) -> Result<Option<crate::flash::program::Rows>> {
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
         let live = self.model().live();
         let roles = &live.roles;
@@ -671,7 +671,19 @@ impl<'a> FlashSlot<'a> {
             filler.begin_ple(&staged[..rows as usize * ple::HEADS], self.port(roles.ple.va, bytes)?.cast())?;
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(())
+        // A prefill's rows: the template's publications copy one 4-byte word
+        // each from a ring the Image does not map, so the round carries them
+        // in its own staging and each publication's source is rewritten to it.
+        if !prefilling {
+            return Ok(None);
+        }
+        let at = self.port(self.model().live().plan.staging, rows * 4)?;
+        unsafe {
+            for t in 0..rows as usize {
+                core::ptr::write_unaligned(at.add(t * 4).cast::<u32>(), tokens[t]);
+            }
+        }
+        Ok(Some(crate::flash::program::Rows { at: self.model().live().plan.staging, count: rows as u32 }))
     }
     /// The Image's payload spans inside slot 0's state ranges, each as its
     /// VA and length, in one fixed order (bank, span, range).
@@ -1356,6 +1368,7 @@ impl<'a> FlashSlot<'a> {
                 word.store(0, core::sync::atomic::Ordering::Release);
             }
         }
+        let mut rows = None;
         // The slots each Request now holds.
         if round.slots {
             for (k, bank) in round.banks.iter().enumerate() {
@@ -1377,7 +1390,8 @@ impl<'a> FlashSlot<'a> {
                 .get(index)
                 .map(|t| t.kind() == modelos_core::image::TEMPLATE_PREFILL)
                 .unwrap_or(false);
-            self.stage_inputs(round.request, round.position, &round.tokens[..round.rows], round.span, prefilling)
+            rows = self
+                .stage_inputs(round.request, round.position, &round.tokens[..round.rows], round.span, prefilling)
                 .inspect_err(|e| refuse(7, *e as u64))?;
         }
         let registry = self.registry.ok_or(Error::State).inspect_err(|e| refuse(2, *e as u64))?;
@@ -1474,7 +1488,7 @@ impl<'a> FlashSlot<'a> {
         let model = self.model();
         let program = match model.compile_template(
             index, registry, storage, key, batch, self.mappings,
-            &copies[..copied], split.map(|s| (s, &forward, &verdict)), round.head.map(|(_, i)| i),
+            &copies[..copied], split.map(|s| (s, &forward, &verdict)), round.head.map(|(_, i)| i), rows,
         ) {
             Ok(program) => program,
             Err(error) => {
