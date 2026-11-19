@@ -371,6 +371,9 @@ pub trait Engine {
     /// Dynamic providers select model-proved committed prefixes from actual
     /// available byte budget, without a fixed captured token length.
     fn dynamic_prefix(&self)->bool{false}
+    /// Read-only model preference for a new cache split; existing Snapshot
+    /// validity and restore support are independent of this scheduling hint.
+    fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>>{Ok(Some(maximum))}
     /// Actual/reserved provider host storage, included in admission accounting.
     fn prefix_host_bytes(&self)->u64{0}
     /// Total storage headroom after ordinary live Request/weight charges.
@@ -1652,8 +1655,8 @@ impl<E: Engine> Instance<E> {
         let quantum = if phase == Phase::Prefill {
             // Dynamic snapshots need a consumed prefix shorter than the
             // prompt, so a later hit can run its last input and output head.
-            // Expose that boundary before an in-place recurrent model loses
-            // it. Pass the cap into the provider so its retained quantum and
+            // Let the model prefer its original numerical block boundary.
+            // Pass the cap into the provider so its retained quantum and
             // this Flight advance by the same amount. Private/no-cache work
             // and the legacy fixed-prefix policy keep their original budget.
             let mut requested = self.budget.prefill_tokens;
@@ -1662,7 +1665,10 @@ impl<E: Engine> Instance<E> {
                     let r = self.requests[w.handle.slot as usize].as_ref().unwrap();
                     let remaining = r.prompt.saturating_sub(r.position);
                     if r.cacheable && remaining > 1 {
-                        requested = requested.min(remaining - 1);
+                        if let Some(tokens)=self.engine.preferred_prefix_tokens(r.position,remaining-1)? {
+                            if tokens==0||tokens>=remaining{return Err(Error::Invalid);}
+                            requested=requested.min(tokens);
+                        }
                     }
                 }
             }

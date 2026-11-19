@@ -11,7 +11,7 @@ struct Saving {
     pending: Option<(Work,u64)>,
     compute_polls: u32,
     released: u32,
-    dynamic:bool,storage:u64,limit:u64,cancelled:u32,quanta:Vec<u32>,
+    dynamic:bool,storage:u64,limit:u64,cancelled:u32,quanta:Vec<u32>,preference:Option<Option<u32>>,
 }
 impl Saving {
     fn finish(&mut self, result: Result<PrefixPublish>) -> Result<PrefixPublish> {
@@ -29,6 +29,7 @@ impl Engine for Saving {
     fn prefill_quantum(&mut self,requested:u32,initial:u32,work:&[Work])->Result<u32>{
         self.quanta.push(requested);self.cpu.prefill_quantum(requested,initial,work)
     }
+    fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>>{Ok(self.preference.unwrap_or(Some(maximum)))}
     fn dynamic_prefix(&self)->bool{self.dynamic}
     fn prefix_host_bytes(&self)->u64{self.storage}
     fn set_prefix_budget(&mut self,bytes:u64){self.limit=bytes;}
@@ -61,7 +62,7 @@ fn owner()->TestInstance<Saving> {
     let mut image=Image::candidate(id,template.image.bounds());image.validate(id).unwrap();
     let mut c=load_instance(image,Saving {
         cpu:Cpu::default(),start:Ok(PrefixPublish::Pending(7)),
-        replies:VecDeque::new(),starts:Vec::new(),pending:None,compute_polls:0,released:0,dynamic:false,storage:0,limit:0,cancelled:0,quanta:Vec::new(),
+        replies:VecDeque::new(),starts:Vec::new(),pending:None,compute_polls:0,released:0,dynamic:false,storage:0,limit:0,cancelled:0,quanta:Vec::new(),preference:None,
     },Policy::Deadline).unwrap();
     c.configure_prefix_layout(true,3,16,10,10).unwrap();c
 }
@@ -198,4 +199,13 @@ fn dynamic_snapshot_ram_allowance_preserves_request_geometry_and_survives_placem
     c.engine.storage=10;c.admit(admission(9,1),&[1,2,3,4,5]).unwrap();c.submit_step().unwrap();
     assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Ok(None));
     assert_eq!(c.engine.limit,260,"provider receives granted headroom minus ordinary charges");
+}
+
+#[test]
+fn dynamic_cache_split_uses_the_provider_preference_and_can_leave_a_remainder_unsplit(){
+    let mut c=dynamic_owner();let prompt=self::std::vec![17;125];let mut a=admission(1,1);a.output=1;
+    c.engine.preference=Some(Some(64));let h=c.admit(a,&prompt).unwrap();c.submit_step().unwrap();assert_eq!(c.engine.quanta,[64]);
+    let mut events=[None;TEST_ROWS];assert_eq!(c.poll_step(&mut events),Ok(Some(0)));assert!(events.iter().all(Option::is_none));assert_eq!(c.requests[h.slot as usize].unwrap().position,64);
+    c.engine.preference=Some(None);c.submit_step().unwrap();assert_eq!(c.engine.quanta,[64,128]);assert_eq!(c.poll_step(&mut events),Ok(Some(1)));assert_eq!(c.requests[h.slot as usize].unwrap().position,125);
+    for invalid in [0,125]{let mut c=dynamic_owner();c.engine.preference=Some(Some(invalid));c.admit(a,&prompt).unwrap();assert_eq!(c.submit_step(),Err(Error::Invalid));assert!(c.engine.quanta.is_empty());}
 }

@@ -112,6 +112,9 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().normalize(b, q)
     }
     fn prompt_rows(&self)->u32 {self.native().prompt_rows()}
+    fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>>{
+        self.native().preferred_prefix_tokens(position,maximum)
+    }
     fn mixed(&self) -> bool {
         self.native().mixed()
     }

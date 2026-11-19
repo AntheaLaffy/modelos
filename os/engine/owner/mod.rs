@@ -87,6 +87,9 @@ impl Engine for ModelGpu<'_> {
         self.device_busy_ns
     }
     fn dynamic_prefix(&self)->bool{self.prefix.enabled()}
+    fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>>{
+        match self.native.as_ref(){Some(native)=>native.preferred_prefix_tokens(position,maximum),None=>Ok(Some(maximum))}
+    }
     fn prefix_host_bytes(&self)->u64{self.prefix.bytes()}
     fn set_prefix_budget(&mut self,bytes:u64){self.prefix.budget(bytes);}
     fn start_prefix_publish(&mut self,w:Work,scope:u64)->Result<PrefixPublish>{

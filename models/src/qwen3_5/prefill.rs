@@ -18,6 +18,16 @@ pub struct Specialization {
     pub conv_tokens:u32,pub conv_features:u32,pub gating_heads:u32,pub l2_rows:u32,pub chunk:u32,pub norm_rows:u32,
     pub epsilon_bits:u32,pub scale_bits:u32,pub resources:[Resources;9],
 }
+/// Prefer a complete original GDN chunk when introducing a cache split.
+/// This changes neither the state codec nor which old Snapshots can restore.
+/// Keeping the original chunk arithmetic avoids an artificial split inside
+/// its BF16 intermediate solve and FP32 recurrent update.
+pub fn preferred_prefix_tokens(position:u32,maximum:u32,chunk:u32)->Result<Option<u32>> {
+    if chunk==0{return Err(Error::Invalid);}
+    let end=position.checked_add(maximum).ok_or(Error::Bounds)?;
+    let boundary=end/chunk*chunk;
+    Ok(boundary.checked_sub(position).filter(|&tokens|tokens!=0))
+}
 fn mul(a:u64,b:u64)->Result<u64>{a.checked_mul(b).ok_or(Error::Bounds)}
 fn scalar(n:u64)->Result<u32>{if n>i32::MAX as u64{return Err(Error::Bounds);}Ok(n as u32)}
 fn span(rows:u64,stride:u64,width:u64)->Result<u64>{if rows==0||stride<width{return Err(Error::Bounds);}mul(rows-1,stride)?.checked_add(width).ok_or(Error::Bounds)}
@@ -82,5 +92,18 @@ impl Specialization {
             Stage::Norm=>{call.word(40,s.value_dim);call.word(44,s.value_dim);call.word(48,0);call.word(52,packed_stride);call.word(56,s.value_dim);call.word(60,value_rows);call.word(64,s.epsilon_bits);},
         }
         Ok(call)
+    }
+}
+
+#[cfg(test)]
+mod preferred_prefix_tests {
+    use super::*;
+    #[test]
+    fn prefer_original_absolute_chunks_and_leave_short_remainders_unsplit(){
+        for(position,maximum,chunk,expected)in[(0,124,64,Some(64)),(64,60,64,None),(0,63,64,None),(0,127,64,Some(64)),(1,124,64,Some(63)),(0,2047,64,Some(1984)),(0,47,16,Some(32))]{
+            assert_eq!(preferred_prefix_tokens(position,maximum,chunk),Ok(expected));
+        }
+        assert_eq!(preferred_prefix_tokens(u32::MAX,1,64),Err(Error::Bounds));
+        assert_eq!(preferred_prefix_tokens(0,1,0),Err(Error::Invalid));
     }
 }

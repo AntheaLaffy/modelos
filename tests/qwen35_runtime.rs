@@ -68,6 +68,8 @@ fn drive_case(rows:u32,cancel:bool,project:bool,parallel:Option<(u32,u32)>) {
     Engine::load(&mut gpu,&image).unwrap();unsafe{Engine::bind_batch_storage(&mut gpu,arena.as_mut_ptr(),arena.len())};
     let mut work:Vec<_>=(0..rows).map(|i|Work{handle:Handle{slot:i,generation:1},request:i+1,position:0,count:prompt_len,token:999}).collect();
     for w in &work {gpu.reserve(*w,&input_tokens,2).unwrap();}
+    assert_eq!(gpu.preferred_prefix_tokens(0,124),Ok(Some(64)));
+    assert_eq!(gpu.preferred_prefix_tokens(64,60),Ok(None));
     assert_eq!(gpu.prefill_quantum(quantum,image.bounds().prefill_quantum,&work),Ok(quantum));
     let positions:Vec<u32>=if parallel.is_some(){(0..prompt_len).step_by(quantum as usize).chain(std::iter::once(prompt_len)).collect()}else{(0..if cancel{2}else{3}).collect()};
     for position in positions {

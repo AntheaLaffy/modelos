@@ -162,6 +162,11 @@ pub trait Runtime<'a> {
     fn prompt_rows(&self) -> u32 {
         u32::MAX
     }
+    /// Preferred consumed prefix for a cache split, not a validity limit on
+    /// existing Snapshots. None leaves the ordinary prompt budget intact.
+    fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>> {
+        Ok(Some(maximum))
+    }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
     /// Prepare this round's complete original Programs for immutable
@@ -278,6 +283,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn prompt_rows(&self) -> u32 {
         self.port.prompt_rows()
+    }
+    pub(crate) fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>> {
+        self.port.preferred_prefix_tokens(position,maximum)
     }
     pub(crate) fn mixed(&self) -> bool {
         self.port.mixed()

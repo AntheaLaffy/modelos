@@ -2504,3 +2504,10 @@ qwen35-native-stages-r5结束0，原125IDs/128输出全部完成；118/128差异
 末行QKVZ与BA gate现均0差异，首个不同从投影缩到GDN output2212/6144/max0.015625/mean1.0683501488510197e-5，之后放大至层63output5058/5120/max20.5。真实原GPU程序没改；现在比较的是原125整段chunk计算与cache策略强行124+1的中间chunk续算。将由模型从自身原prefill chunk元数据给出preferred cache截点，避免OS固定选择prompt-1；不是宣称任意旧Snapshot无效，也不改变已有restore/Version/Codec支持。
 
 决定：按docs/design.md的模型自带state group/commit规则，新增很小的只读preferred-prefix提示，从模型NativePort经原Gpu Engine到原prefill预算计算；默认保持其他模型原行为，GDN选择原chunk的完整边界（125例为64+61）。没有新owner/loop/GPU数学，不改原benchmark输入/预算/reference/cache设置。此工作需要跨旧brief的runtime窄端口，已在共享COORDINATION声明单writer小范围；不改Flash实现或其资源处理，保留全部旧方法。2b/copies顺序仍在27B之后。
+
+
+### 2026-11-19T16:55:00.289086+00:00 — 模型选择原 GDN chunk 的新缓存截点
+
+在原125-token请求中，r5的QKVZ/BA已与原版逐字节相同，首差在124+1拆分后的GDN output（2212/6144，maxabs0.015625）；完整输出仍118/128不同、首差index7，不能称已修复输出。新增只读模型偏好，经既有NativePort/Gpu Engine传递给动态prefill预算；Qwen3.5从原prefill元数据chunk64选择64+61，其他模型默认保持原行为。已有任意Snapshot的有效性和恢复支持不变，没有改变输入、预算、reference或GPU数学。
+
+主机：核心kernel配置463测试通过0.78s，动态prefix发布子集10项通过，chunk边界1项通过；真实Image/ModelGpu/RuntimeSlot/Memory/Step的旧127+1 checkpoint案例通过15.89s，证明偏好没有收紧旧状态支持（CPU模拟MMU、算术与fence，不是物理恢复证据）。freestanding release检查3.22s通过。最初不带--lib的models广泛编译碰到既有snapshot_disk旧Migration导入及tensor_gemm旧Launch缺barriers字段，原日志保留；改用相关lib与runtime目标后通过。原始日志位于`/workspaces/modelos/jobs/qwen35-chunk-prefix-host-r1`。新64+61边界尚无GPU输出证据。依16:45协调，先处理0.6B扩容→park→reactivate回归，再回27B prompt尾。
