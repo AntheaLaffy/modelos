@@ -35,3 +35,17 @@ def build_locks(build, exclusive=False):
         # The stack itself, so a caller with more to hold can add it here and
         # release everything in one order.
         yield held
+
+
+@contextmanager
+def build_submission(build):
+    """Serialize build-to-submission handoffs across the one shared output.
+
+    A builder and a reader still acquire their own artifact leases. This
+    outer lock spans the gap between those child processes, without holding
+    an exclusive artifact lease that would deadlock the child builder.
+    """
+    build = Path(build).resolve()
+    with build.with_name(build.name + ".submit.lock").open("a") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        yield

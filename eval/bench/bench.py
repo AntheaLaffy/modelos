@@ -242,7 +242,8 @@ def cmd_run(a, entry=None):
         return value
     scene = absolute(scene)
     from tools.bench_identity import validate_expected_model, validate_closed_references
-    validate_expected_model(scene, a.build)
+    if getattr(a, "dry_run", False):
+        validate_expected_model(scene, a.build)
     validate_closed_references(scene)
     if scene.get("timeline_capture"):
         # The observer is a host build dependency, not another guest/kernel.
@@ -305,18 +306,25 @@ def cmd_run(a, entry=None):
     # plan.md section 1 and the baselines do; without the key the build's
     # own input file stands. `./modelos build` reuses its receipt only for
     # the same input file, so naming a different set is a real rebuild.
-    inputs = scene.get("inputs")
-    if inputs:
-        built = subprocess.call([str(ROOT / "modelos"), "build", "--inputs", str(ROOT / inputs),
-                                 "--out", str(a.build)], cwd=ROOT)
-        if built:
-            raise SystemExit(f"{a.experiment}: build with {inputs} failed")
-    argv = [str(ROOT / "modelos"), "test", e["kind"], "--build", str(a.build),
-            "--config", str(resolved), "--output", str(output)]
-    if a.wait:
-        argv.append("--wait")
-    print(" ".join(argv), flush=True)
-    code = subprocess.call(argv, cwd=ROOT)
+    from tools.paths import build_submission
+    # Both lanes use this outer resource lock for build -> submit. The child
+    # builder/readers keep their own artifact leases; holding those EX here
+    # would deadlock a child. --wait retains the transaction through teardown;
+    # without it, test returns after freezing its recorded submission inputs.
+    with build_submission(a.build):
+        inputs = scene.get("inputs")
+        if inputs:
+            built = subprocess.call([str(ROOT / "modelos"), "build", "--inputs", str(ROOT / inputs),
+                                     "--out", str(a.build)], cwd=ROOT)
+            if built:
+                raise SystemExit(f"{a.experiment}: build with {inputs} failed")
+        validate_expected_model(scene, a.build)
+        argv = [str(ROOT / "modelos"), "test", e["kind"], "--build", str(a.build),
+                "--config", str(resolved), "--output", str(output)]
+        if a.wait:
+            argv.append("--wait")
+        print(" ".join(argv), flush=True)
+        code = subprocess.call(argv, cwd=ROOT)
     if a.wait and (output / "done.json").is_file():
         from eval.result import index_row
         receipt = json.loads((output / "done.json").read_text())

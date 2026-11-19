@@ -54,6 +54,46 @@ class BenchSubmission(unittest.TestCase):
             self.assertEqual(row['values']['multi_image']['complete'], 6)
             self.assertIn('no density claim', row['boundary'])
 
+    def test_build_and_submission_hold_one_transaction_lock(self):
+        import fcntl
+        for wait, build_status in ((True, 0), (False, 0), (True, 1)):
+            with self.subTest(wait=wait, build_status=build_status), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                scene = root / 'bench/experiments/floor/one.json'
+                scene.parent.mkdir(parents=True)
+                scene.write_text(json.dumps(dict(inputs='one.json', corpus='/data/corpus')))
+                args = argparse.Namespace(experiment='one', build=root / 'build',
+                                          output=root / 'job', wait=wait)
+                order = []
+                def launched(argv, cwd):
+                    with (root / 'build.submit.lock').open('a') as rival:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(rival, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    order.append(argv[1])
+                    if argv[1] == 'build':
+                        self.assertEqual(argv[argv.index('--inputs')+1], str(root / 'one.json'))
+                        return build_status
+                    self.assertEqual(order, ['build', 'identity', 'test'])
+                    self.assertEqual('--wait' in argv, wait)
+                    return 0
+                def identity(*_):
+                    self.assertEqual(order, ['build'])
+                    order.append('identity')
+                with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                     patch.object(bench, 'manifest', return_value={'one': dict(kind='perf', claim='floor', case='one')}), \
+                     patch.object(bench, 'data', return_value={}), \
+                     patch('tools.bench_identity.validate_expected_model', side_effect=identity), \
+                     patch.object(bench.subprocess, 'call', side_effect=launched):
+                    if build_status:
+                        with self.assertRaises(SystemExit):
+                            bench.cmd_run(args)
+                        self.assertEqual(order, ['build'])
+                    else:
+                        self.assertEqual(bench.cmd_run(args), 0)
+                # Release on ordinary submission, non-wait submission and build failure.
+                with (root / 'build.submit.lock').open('a') as rival:
+                    fcntl.flock(rival, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def test_unknown_data_never_launches(self):
         with self.assertRaises(KeyError):
             bench.substitute({'nested': ['{data:missing}']}, {})
