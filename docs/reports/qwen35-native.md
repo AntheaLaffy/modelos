@@ -2706,3 +2706,16 @@ runtime原先prepare(common,None)同时用于prompt和Decode，遗漏原Decode s
 原完整128输出ID及text均相同，token差异0/128，shared128；此前同case121/128不同、first7的原数据保持。该步原生argmax恢复1865，logits1865=11.0625、830=10.75、gap0.3125、无NaN，没有改argmax/参考/输入/预算。实际命令16次partition1 attention、grid[2,1,4]/blocks2，以及16次原merge grid[170,1,1]；与旧强制direct/no-merge的首差相互印证。此case的输出错误由遗漏原Decode分块/merge闭环确认，不推论其他形状或全部11,520 IDs已精确。
 
 树RSS峰34,593,435,648B/watch36,507,222,016B，cgroup busy无硬聚合限额；原日志/source/reference/model盘保留，无手动停进程或性能资格。下一步一次B16及长prompt函数覆盖，再回完整agent/copies/load及activation分段观察。
+
+
+### 2026-11-19T21:04:51.742075+00:00 — 普通构建的批量与长prompt均完成，数值差异仍单列
+
+`qwen35-native-shapes-r1`正常marker0，实际cc4d5c50；一次普通--debug-info构建，无stageCopy或sampled debugger，两个独立函数boot各一次。cohort16-r2全部16/16 HTTP200/完整SSE，每个128输出、总2,048。原16个不同短请求实际125..145 input IDs；观察到prefill请求16/logical962、957、66，Decode请求16/logical16/1046kernels，后期请求10/logical10，证明真实派发过16行，不以客户端数量代替物理batch。原serial只记部分轮，不能把这些记录数当全轮统计。
+
+cohort比较1,480/2,048 IDs不同（72.265625%），一个case完整128精确；旧cohort16-r1的1,676/2,048保留。case4在独立B1已0/128，而本组120/128、first7 expected1865/actual86278；case25-128在本组first0 expected16/actual15、118/128不同。原reference的第一case来自source B1、另15个来自source B16，此边界不隐藏；这是未解决的批量路径函数问题，不称B16精确。
+
+long-r1实际2,055个input IDs（原nominal2048/128，未裁剪）、128输出完成；112/128不同（87.5%），first15 expected3184/actual1121。实际首个hidden prefill为2,048行；完整输出不等于原版相同。还需原长形状的首个不同操作定位，不能以已精确的125-token case代替它。
+
+cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016B、cgroup busy无硬聚合保证，正常终止无手动kill，全部原数据保留。仅函数完成/数值边界，无TTFT/TPOT/吞吐资格。单B1先前146项与128输出精确仍成立，未扩展成所有11,520原标准IDs精确。
+
+批量/长形状的继续定位仍OPEN；按操作者“item spans several turns则接下一项”的续接指令，同时推进原copies/load之后的完整agent场景函数确认，采用未改的既有场景运行一次。数值比较不作为阻止独立功能工作的gate，HiCache/Strata/性能仍等待函数工作。
