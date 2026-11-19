@@ -2759,3 +2759,10 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 原16回合完成后，函数探针在同Instance显式prefix-spill，等待原RAM→Disk写入与flush committed，park/wake后仅重放原首行一次（完整原行，包括到达、文本、references与64预算，不缩改）。要求随后原Disk→RAM Move的Instance/Object/generation/bytes对应以及实际model prefix restore，不能由RAM hit或仅accepted请求宣称磁盘读回。原16回合requests.json与额外prefix-probe结果独立；profile含额外函数工作，派生运行不发布性能资格。失败也保存prefix-function.json及已观察到的写/读/控制结果。
 
 22个相关CPU测试0.329s通过：actual scene确实在原16行replay一次后调用probe，原模型盘/可写盘分开，原首行字节语义保留，明确control refusal或无write-flush不执行park/probe，已完成请求但错误generation不声称readback。CPU假的Move日志/控制回复不等于物理磁盘或模型数学证据；下一次才以原agent trace做一次实际附卷函数确认，另保留1个原首回合probe。没有改OS tier/队列/GPU owner、baseline或canonical benchmark配置。
+
+
+### 2026-11-19T21:30:46.465195+00:00 — agent磁盘函数尚未提交，构建遇到另一lane的接口中间态
+
+`agent-disk-function-r1`driver1，selected0.6B构建在21:28:37–21:28:39失败，未进入actualcarrier预检、未创建GPU job/guest/缓存卷或发送任何请求。原错误E0061：Flash runtime.rs:1475对compile_template传9个参数，而正在修改的program.rs已要求第10个`Option<Rows>`。这属于共享树接口中间态，不是磁盘/agent请求失败。models/src/flash/program.rs和os/gpu/program/sequence.rs为OMP lane的未提交工作，已在COORDINATION写明完整错误位置与原build.log，未用任意None补它的prompt行逻辑。
+
+原build日志/stages/done全部保留，无wait-timeout/重复guesterror或live frontend/perf/qemu需要手动停止。独立推进27B只读观察器的批量vocabulary/实际尾行元数据修正；共享调用方完成后再作一次agent磁盘函数提交，不问审批、不等待决定、不跑性能。此次没有新的trace完成或磁盘读回数字。
