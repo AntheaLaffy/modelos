@@ -2650,3 +2650,12 @@ RSS峰34,600,411,136B/watch36,507,222,016B，cgroup busy无硬聚合保证；原
 原decode GDN模块返回tuple，实际数值输出是`linear_attn.attn.output.0`，`.output.1`是z；后续比较仅显式映射这个真实tuple元素，保留原名字及文件，不造张量。flattened归一化行偏移按position-capture.position计算，其他view按绝对token_start选行。
 
 实际树RSS峰36,041,420,800B/watch36,507,222,016B，cgroup busy，无硬聚合限额；原始数据均保留，无手动停进程。下一次仅观察原生第一个生成步(position125/input17/output index1)，与这次原数据比较137个操作。此前prompt末124全部137项精确，但完整输出仍121/128不同、firstindex7；函数尚未修好，不以本次源数据齐全代替原生输出结论。
+
+
+### 2026-11-19T20:36:05.954851+00:00 — 第一个生成步137项精确，下一观察直接到首个错误输出
+
+`qwen35-native-stages-r7`在42592a43上正常结束，build/同ELF marker与DWARF/actualcarrier dryrun/boot均0，实际Work position125/count1/input17。137个view均观察且均可比，739,424个BF16元素逐字节和逐元素差异0；source input IDs与native均[17]，显式GDN tuple.0对应有效，selector已恢复。原生该步输出18，与参考相同；top2为18=21.625、39=17.125，无NaN。这说明第一个decode步的已观察操作精确，不能推论所有后续状态或生成步均精确。
+
+同一次完整128输出仍121个不同(94.53125%)，firstindex7 expected1865/actual830，shared7。第一Hidden63仍仅1/137项有源可比(6144元素相差0)，其他136缺源，不扩大精确结论。实际decode命令为原48次conv更新、48次packed GDN及16次Mask0/tile16 attention，详细ABI/launch在sampled-decode-command-proof.json，无新增GPU数学。树RSS峰34,589,929,472B/watch36,507,222,016B，cgroup busy无硬聚合限额；这是Copy/debugger函数诊断，无性能结论。
+
+下一观察直接选择首个不同输出index7，对应position131/count1/input279；输入仍位于共同生成前缀，源位置131已采齐，不需要重跑stock或逐步重复健康生成。以实际Work与输入核实后比较同137操作，保留首差和覆盖分母；原数据和先前121/128差异记录均保留。
