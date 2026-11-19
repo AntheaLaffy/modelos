@@ -194,6 +194,12 @@ def observe(directory):
         receipt['transport'] = result
         count, phase = vector(stack['phase'])
         result['phases'] = save_bytes('tcp-owner-phases.bin', int(phase), count)
+        try:
+            handle_kind = gdb.lookup_type('core::option::Option<smoltcp::iface::socket_set::SocketHandle>')
+            count, handles = vector(stack['handles'], handle_kind)
+            result['handles'] = [view(handles[i], 3) for i in range(min(count, 1024))]
+        except Exception as error:
+            result['handles_error'] = repr(error)
         storage = stack['sockets']['sockets']['Owned']['__0']
         kind = gdb.lookup_type('smoltcp::iface::socket_set::SocketStorage')
         count, slots = vector(storage, kind)
