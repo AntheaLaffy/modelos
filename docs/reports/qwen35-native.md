@@ -2639,3 +2639,14 @@ RSS峰34,600,411,136B/watch36,507,222,016B，cgroup busy无硬聚合保证；原
 6个stage观察CPU测试通过，其中新夹具模拟原图向保留副本写入、位置/phase筛选和重复去重，确认额外clone不改变原CPU模型返回值，复制观察错误保留而不向原CPU模型抛出。初次新夹具暴露了positional forward_batch未取到的诊断问题，修正后通过；失败/修正日志均保留。相关stage/control/tensor-loader/source-control共22项在0.017s结束（1项需既有GPU组件收据的测试未选择而跳过），未初始化CUDA；不把这些CPU模拟当实际GPU graph/fence证明。
 
 派生诊断配置`qwen35-decode-stage-host-r1/decode-stage-capture-config.json`仅改变观察器arguments与measurement_policy说明，原server script/flags、权重、语料、128/128 B1的reference+production、repeat与warmup保持原配置。标准test perf入口没有dry-run，拒绝记录已保留；改用提交实际调用的freeze_perf+verify完成主机输入预检，无guest/GPU。下一次只补确实缺失的原decode操作数据，不是健康baseline或性能复测；原137项prefill末行已精确但完整输出仍121/128不同。
+
+
+### 2026-11-19T20:32:04.018833+00:00 — 原decode图实际采集完成，先比较第一个生成步
+
+`qwen35-original-decode-stages-r1`在b9426502上正常结束，marker0、done.pass_与execution_completed均True。原reference/production两phase各保留位置125..131，共14组，每组261个张量view；实际decode CUDA graph保持开启。输入依次17、18、19、39、1089、321、279，三轴MRoPE逐轴等于实际位置。两次完整128输出ID相差0，且与此前同case参考相差0/128；额外Copy节点是诊断开销，不发布原时延或吞吐资格。
+
+全部原始261×7个view合计1,827份、22,870,848字节，reference/production有115,891字节不同，全部在位置125的`model.layers.0.mlp.down_proj.input.1`，uint8形状[128,1088]、139,264字节。尚未证明哪些字节会被原kernel读取，不能将它们一概称为无效padding或宣布所有源字节精确。独立选取原生实现实际可比的137个BF16操作view，每个位置739,424元素，七位置总5,175,968元素相差0；两种分母分别保存在decode-source-spread.json与decode-source-target-spread.json。
+
+原decode GDN模块返回tuple，实际数值输出是`linear_attn.attn.output.0`，`.output.1`是z；后续比较仅显式映射这个真实tuple元素，保留原名字及文件，不造张量。flattened归一化行偏移按position-capture.position计算，其他view按绝对token_start选行。
+
+实际树RSS峰36,041,420,800B/watch36,507,222,016B，cgroup busy，无硬聚合限额；原始数据均保留，无手动停进程。下一次仅观察原生第一个生成步(position125/input17/output index1)，与这次原数据比较137个操作。此前prompt末124全部137项精确，但完整输出仍121/128不同、firstindex7；函数尚未修好，不以本次源数据齐全代替原生输出结论。
