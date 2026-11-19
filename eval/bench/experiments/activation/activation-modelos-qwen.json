@@ -2,6 +2,7 @@
  "schema": "modelos-bench-scene-v1",
  "kind": "perf",
  "served_model": "perf",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b.json",
  "port": 8000,
  "corpus": "bench/corpora/park-wake-128-1.jsonl",
  "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
@@ -45,10 +46,5 @@
  },
  "profile": "offload",
  "ready_timeout_s": 600,
- "request_timeout_ms": 120000,
- "data_disks": [
-  {
-   "path": "{data:strata_pack}"
-  }
- ]
+ "request_timeout_ms": 120000
 }

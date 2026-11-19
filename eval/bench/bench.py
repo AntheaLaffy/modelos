@@ -300,6 +300,17 @@ def cmd_run(a, entry=None):
         print(f"dry-run {a.experiment}: ok", flush=True)
         return 0
 
+    # A scene may name the boot input set it runs: which model Images the
+    # guest carries. A single-model number boots that model alone, as
+    # plan.md section 1 and the baselines do; without the key the build's
+    # own input file stands. `./modelos build` reuses its receipt only for
+    # the same input file, so naming a different set is a real rebuild.
+    inputs = scene.get("inputs")
+    if inputs:
+        built = subprocess.call([str(ROOT / "modelos"), "build", "--inputs", str(ROOT / inputs),
+                                 "--out", str(a.build)], cwd=ROOT)
+        if built:
+            raise SystemExit(f"{a.experiment}: build with {inputs} failed")
     argv = [str(ROOT / "modelos"), "test", e["kind"], "--build", str(a.build),
             "--config", str(resolved), "--output", str(output)]
     if a.wait:
