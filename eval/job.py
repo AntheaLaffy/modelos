@@ -571,6 +571,9 @@ def _run(job):
                         raise RuntimeError("Missing job input: " + str(path))
                 if inputs.get("capabilities"):
                     verify(inputs["capabilities"])
+                if inputs.get("source_control"):
+                    from eval.source_control import execute as source_control
+                    r["source_control"] = source_control(job, inputs["source_control"])
                 if inputs.get("offload_oracle"):
                     from eval.strata.oracle import execute as source_oracle
 
@@ -589,7 +592,7 @@ def _run(job):
                     from eval.perf import execute
 
                     r["measurements"] = execute(job, inputs)
-                elif not (inputs.get("strata_baseline") or inputs.get("lifecycle") or
+                elif not (inputs.get("source_control") or inputs.get("strata_baseline") or inputs.get("lifecycle") or
                           (inputs.get("offload_oracle") and not inputs["build"]) or
                           (inputs.get("training_reference") and not inputs["training_reference"].get("after_modelos"))):
                     # Configured baseline measurements are independent of the
@@ -821,6 +824,9 @@ def enqueue(job, inputs, wait, commit):
             names += ["tests/model_lifecycle.py"]
         if native_inputs.get("attention_inventory"):
             names += ["kernels/capture/attention.py"]
+    if inputs.get("source_control"):
+        module = importlib.import_module(inputs["source_control"]["module"])
+        names += ["eval/source_control.py", str(Path(module.__file__).resolve().relative_to(REPO))]
     if inputs.get("strata_baseline"):
         names += ["eval/strata_baseline.py", "eval/strata/oracle.py", "eval/strata/bench.py",
                   "eval/strata/observe.py", "eval/strata/http_client.py"]
@@ -1193,6 +1199,11 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             inputs["perf"] = freeze_perf(perf_config, owned_storage, job)
         if suite == "gpu" and config is not None:
             capabilities = json.loads(config.read_text())
+            source_config=capabilities.pop('source_control',None)
+            if source_config is not None:
+                from eval.source_control import freeze as freeze_source_control
+                inputs['source_control']=freeze_source_control(source_config,owned_storage)
+                inputs['boundary']=inputs['source_control']['inputs']['boundary']
             training_samples=capabilities.pop('training_samples',None)
             if training_samples is not None:inputs['training_samples']=training_samples
             strata_config = capabilities.pop("strata_baseline", None)
@@ -1223,7 +1234,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 native = importlib.import_module("eval.native")
                 inputs["native_kernel"] = native.freeze(native_config, owned_storage)
             if capabilities or (
-                native_config is None and offload_config is None and training_config is None and lifecycle_config is None and strata_config is None and training_samples is None
+                native_config is None and offload_config is None and training_config is None and lifecycle_config is None and strata_config is None and source_config is None and training_samples is None
             ):
                 inputs["capabilities"] = freeze_capabilities(capabilities, owned_storage, job)
         return enqueue(job, inputs, wait, r["repo_commit"])

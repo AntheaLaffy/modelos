@@ -90,7 +90,7 @@ def reusable(receipt, current):
 def needs_modelos(suite, config=None):
     config = config or {}
     if suite == "perf":return config.get("engine") == "modelos"
-    if suite == "gpu" and set(config) in ({"strata_baseline"}, {"offload_oracle"}):return False
+    if suite == "gpu" and set(config) in ({"strata_baseline"}, {"offload_oracle"}, {"source_control"}):return False
     if suite == "gpu" and set(config) == {"lifecycle"}:
         return config["lifecycle"].get("engine") == "modelos"
     return True
