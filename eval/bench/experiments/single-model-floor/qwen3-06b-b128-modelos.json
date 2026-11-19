@@ -5,6 +5,7 @@
  "served_model": "perf",
  "corpus": "bench/corpora/reference-corpus.jsonl",
  "reference_corpus": "bench/corpora/reference-corpus.jsonl",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b.json",
  "long_corpus": null,
  "open_rates": [
   192
