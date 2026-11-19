@@ -76,11 +76,20 @@ pub(crate) struct Store{
     owner:ObjectId,image:u64,identity:Option<Identity>,enabled:bool,limit:u64,disk_limit:u64,
     scopes:Vec<Scope>,frames:Vec<Box<Frame>>,pending:Option<Pending>,
     moving:Option<movement::Moving>,
+    #[cfg(feature="kernel")]cache:Option<Medium<crate::disk::virtio_blk::ModelDisk>>,
+    #[cfg(feature="kernel")]detaching:Option<ObjectId>,
 }
 impl Store{
     /// Construct metadata only; Image enables it after the real binding.
     pub const fn new()->Self{Self{owner:ObjectId{namespace:0,slot:0,generation:0},image:0,identity:None,
-        enabled:false,limit:0,disk_limit:0,scopes:Vec::new(),frames:Vec::new(),pending:None,moving:None}}
+        enabled:false,limit:0,disk_limit:0,scopes:Vec::new(),frames:Vec::new(),pending:None,moving:None,
+        #[cfg(feature="kernel")]cache:None,#[cfg(feature="kernel")]detaching:None}}
+    fn disk_busy(&self)->bool {
+        if self.moving.is_some(){return true}
+        #[cfg(feature="kernel")]
+        if self.detaching.is_some(){return true}
+        false
+    }
     /// Whether Image installed this logical Instance owner.
     pub fn enabled(&self)->bool{self.enabled}
     /// Bind the original logical owner, retained across physical reactivation.
@@ -107,7 +116,7 @@ impl Store{
     }
     /// Retain a producing Work and choose a model-proved prefix within budget.
     pub fn start_save(&mut self,native:&Native<'_>,work:Work,scope:u64,ticket:u64)->Result<PrefixPublish>{
-        if !self.enabled||scope==0||self.pending.is_some()||self.moving.is_some(){return Ok(PrefixPublish::Skipped)}
+        if !self.enabled||scope==0||self.pending.is_some()||self.disk_busy(){return Ok(PrefixPublish::Skipped)}
         let Some(full)=native.checkpoint_layout(work,StateCopy::Save)?else{return Ok(PrefixPublish::Skipped)};
         let prompt=native.prompt(work)?;
         let mut n=u32::try_from(full.version.position).map_err(|_|Error::Capacity)?.min(prompt.len().saturating_sub(1)as u32);
@@ -142,7 +151,7 @@ impl Store{
     }
     /// Acquire one literal scoped radix lease; copying is serviced by Image.
     pub fn start_restore(&mut self,work:Work,prompt:&[u32],scope:u64,ticket:u64)->Result<PrefixRestore>{
-        if !self.enabled||scope==0||self.pending.is_some()||self.moving.is_some(){return Ok(PrefixRestore::Miss)}
+        if !self.enabled||scope==0||self.pending.is_some()||self.disk_busy(){return Ok(PrefixRestore::Miss)}
         let Some(scope)=self.scopes.iter().position(|s|s.cache.identity.scope==scope)else{return Ok(PrefixRestore::Miss)};
         let c=&mut*self.scopes[scope].cache;let mut lease=index::Lease{entry:ptr::null_mut(),epoch:0};
         let rc=unsafe{index::mos_prefix_acquire(c,&c.identity,prompt.as_ptr(),prompt.len()as u64,&mut lease)};
@@ -179,7 +188,7 @@ impl Store{
     }
     /// Hide future lookup; existing immutable readers keep their leases.
     pub fn invalidate(&mut self)->Result<()>{
-        if self.moving.is_some(){return Err(Error::State)}
+        if self.disk_busy(){return Err(Error::State)}
         let pending=self.pending.as_mut().filter(|p|!p.done).map(|p|{
             if p.kind==Kind::Save{p.cancelled=true;if let Some(s)=p.step.as_mut(){s.cancel();}}p.slot
         });
@@ -199,13 +208,15 @@ impl Store{
     /// drain; old compiler mappings cannot retire while a transfer is pending.
     #[cfg(feature="kernel")]
     pub unsafe fn poll<'a>(&mut self,space:&mut Space<'_>,native:Option<&mut Native<'a>>,live:&'static[&'static Mapping],serial:&mut u64,retired:bool)->Result<bool>{
-        // The caller's original disk Step must drain before either the CPU
-        // frame alias or retired radix entries can be touched here.
-        if self.moving.is_some(){return Ok(false)}
+        // The same owner services its bound disk before any CPU alias or
+        // model RESTORE can touch a relocated frame.
+        let disk=self.service_cache(space,serial,retired)?;
+        if disk.blocked{return Ok(disk.progress)}
+        if self.disk_busy(){return Ok(false)}
         if retired{self.invalidate()?;}
         if let Some(mut op)=self.pending.take(){
             let result=if op.done{Ok(false)}else if let Some(native)=native{self.advance(&mut op,space,native,live)}else{Ok(false)};
-            self.pending=Some(op);return result;
+            self.pending=Some(op);return result.map(|progress|progress||disk.progress);
         }
         for f in &mut self.frames{
             if f.valid||!f.entry.cache.is_null(){continue}
@@ -223,7 +234,7 @@ impl Store{
             f.planned=false;f.snapshot=None;
         }
         if retired{self.scopes.clear();self.frames.clear();self.enabled=false;}
-        Ok(false)
+        Ok(disk.progress)
     }
     #[cfg(feature="kernel")]
     unsafe fn advance<'a>(&mut self,op:&mut Pending,space:&mut Space<'_>,native:&mut Native<'a>,live:&'static[&'static Mapping])->Result<bool>{

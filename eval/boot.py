@@ -203,6 +203,8 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
     if mode.get('native_request'):
         from eval.native_request import inputs as request_inputs
         result['native_request']=request_inputs(case_id, reference, build.get('native_text_catalog',()), requests, request_file)
+        if volume:=result['native_request'].get('cache_volume'):
+            result['writable_disks']=[volume]
         if reactivated_case is not None:
             result['reactivated_probe']=request_inputs(reactivated_case,reference,build.get('native_text_catalog',()),1)
         if observe_logits_step is not None:

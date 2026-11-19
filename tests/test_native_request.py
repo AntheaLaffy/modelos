@@ -302,3 +302,24 @@ class RequestCohort(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class NativeCacheVolume(unittest.TestCase):
+    def test_functional_cache_volume_uses_the_original_writable_guest_port(self):
+        import tempfile
+        from eval.boot import inputs as boot_inputs
+        build=json.loads(Path('/workspaces/core/mtp-build/build-done.json').read_text())
+        entry=build['native_text_catalog'][0]
+        with tempfile.TemporaryDirectory() as root:
+            root=Path(root);volume=root/'cache.raw';volume.write_bytes(bytes(4096))
+            spec=root/'requests.json'
+            spec.write_text(json.dumps(dict(model=entry['catalog']['name'],cache_volume='cache.raw',
+                requests=[dict(case_id='cache',input_ids=[10,11,12],output_tokens=1)])))
+            row=inputs(request_file=spec,catalog=[entry])
+            self.assertEqual(row['cache_volume'],dict(path=str(volume.resolve()),bytes=4096))
+            self.assertEqual(row['case']['input_ids'],[10,11,12])
+            found=boot_inputs('native-placement',request_file=spec)
+            self.assertEqual(found['writable_disks'],[row['cache_volume']])
+            self.assertEqual(found['native_request']['case']['output_tokens'],1)
+            self.assertTrue(found['native_placement'])
+            self.assertNotIn('cache_volume',entry)

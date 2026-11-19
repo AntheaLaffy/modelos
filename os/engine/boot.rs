@@ -143,6 +143,8 @@ pub struct Owner {
     >>,
     native_sources: image::loading::NativeSources,
     retained_activations: Option<crate::engine::Retained>,
+    cache_probed:bool,
+    prefix_cache:Option<crate::engine::prefix::Medium<crate::disk::virtio_blk::ModelDisk>>,
     refused_activation: Option<crate::engine::Completed>,
     native_catalogue_done: bool,
     native_image: Option<core::result::Result<
@@ -226,6 +228,7 @@ impl Owner {
             native_channels: None,
             native_sources: image::loading::NativeSources::new(),
             retained_activations: None,
+            cache_probed:false,prefix_cache:None,
             refused_activation: None,
             native_catalogue_done: false,
             native_image: None,
@@ -274,11 +277,53 @@ impl Owner {
         let stage = STAGES[self.stage_cursor];
         self.stage_cursor = (self.stage_cursor + 1) % STAGES.len();
         unsafe { stage(self) };
+        self.bind_prefix_cache();
         let placed=match(self.retained_activations.as_mut(),self.gpu_space.as_mut()){
             (Some(images),Some(Ok(space)))=>unsafe{images.poll(space,envelope::role_now_ns())},
             _=>false,
         };
         moved(placed, before, self.progress())
+    }
+
+    // Catalogue descriptors use one-based model/source disk ordinals. The
+    // job appends its writable state volume after all of those immutable disks.
+    // Probe once, keep its same queue, then lend it to the first prefix Store
+    // this boot actually binds. No Image sector is offered as cache capacity.
+    unsafe fn bind_prefix_cache(&mut self) {
+        if !self.cache_probed && self.retained_activations.is_some() && !self.system_ptr.is_null() {
+            if let Ok(catalogue)=(&*self.system_ptr).catalogue() {
+                let mut after=0;
+                for index in 0..catalogue.segment_count() {
+                    if let Ok(segment)=catalogue.segment(index){after=after.max(segment.device).max(segment.source_device);}
+                }
+                self.cache_probed=true;
+                let cache=match u16::try_from(after).map_err(|_|crate::Error::Invalid)
+                    .and_then(|ordinal|crate::disk::virtio_blk::ModelDisk::appended_cache(ordinal)) {
+                    Ok(cache)=>cache,
+                    Err(error)=>{puts(c"ROLE_PREFIX_CACHE probe_failed code=");envelope::role_hex(error as u64);puts(c"\n");None},
+                };
+                if let Some(queue)=cache {
+                    let bytes=queue.bytes();
+                    match crate::platform::objects::with_memory(|memory|
+                        crate::engine::prefix::Medium::admit(queue,crate::memory::Range{address:0,bytes},memory,4<<20)) {
+                        Ok(medium)=>{self.prefix_cache=Some(medium);puts(c"ROLE_PREFIX_CACHE admitted bytes=");envelope::role_hex(bytes);puts(c"; original_writable_queue\n");},
+                        Err(error)=>{puts(c"ROLE_PREFIX_CACHE refused code=");envelope::role_hex(error as u64);puts(c"\n");},
+                    }
+                }
+            }
+        }
+        if self.prefix_cache.is_none(){return}
+        let mut after=0;
+        while let Ok(Some(info))=crate::engine::owner::registry::next(after) {
+            after=info.id;
+            let Ok(instance)=crate::engine::owner::registry::get(info.id)else{continue};
+            if !instance.engine.prefix.enabled(){continue}
+            let medium=self.prefix_cache.take().unwrap();
+            match instance.engine.prefix.bind_cache(medium) {
+                Ok(())=>{puts(c"ROLE_PREFIX_CACHE bound instance=");envelope::role_hex(info.id);puts(c"\n");return},
+                Err((_,medium))=>self.prefix_cache=Some(medium),
+            }
+        }
     }
 
     /// Every stage's position, as one number: which stages have started,

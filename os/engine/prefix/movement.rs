@@ -5,7 +5,7 @@ use super::*;
 use core::pin::Pin;
 use crate::{disk::{BlockQueue,MoveStatus},memory::{Lease,ObjectMemory,Range,prefix::Migration}};
 
-pub(super) struct Moving {slot:usize,readback:bool}
+pub(super) struct Moving {pub(super) slot:usize,pub(super) readback:bool}
 // A radix placement label, not an allocation/pin or a reconstructed address.
 // Migration requires distinct source/destination labels while the original
 // Snapshot Object (including its generation) remains the physical authority.
@@ -20,7 +20,7 @@ impl Store {
     }
     /// One unleased RAM Snapshot eligible for the owner's placement decision.
     pub fn spill_candidate(&self)->Option<ObjectId> {
-        if self.pending.is_some()||self.moving.is_some(){return None}
+        if self.pending.is_some()||self.disk_busy(){return None}
         self.frames.iter().find(|f|f.valid&&!f.entry.cache.is_null()&&f.entry.readers==0
             &&f.entry.backing.tier==Tier::Ram as u32&&f.snapshot.is_some())
             .and_then(|f|f.snapshot.as_ref().map(Snapshot::object))
@@ -34,7 +34,7 @@ impl Store {
     pub unsafe fn begin_spill<Q:BlockQueue,const O:usize,const R:usize>(
         &mut self,mut io:Pin<&mut Migration<Q>>,memory:&mut ObjectMemory<O,R>,
         object:ObjectId,source:&mut Option<Lease>,namespace:Range,step:u64)->Result<()> {
-        if self.pending.is_some()||self.moving.is_some(){return Err(Error::State)}
+        if self.pending.is_some()||self.disk_busy(){return Err(Error::State)}
         let slot=self.frames.iter().position(|f|f.snapshot.as_ref().is_some_and(|s|s.object()==object)).ok_or(Error::Stale)?;
         let f=&mut*self.frames[slot];
         if !f.valid||f.buffer.is_some()||!f.refs.is_empty(){return Err(Error::State)}
@@ -56,7 +56,7 @@ impl Store {
     pub unsafe fn begin_readback<Q:BlockQueue,const O:usize,const R:usize>(
         &mut self,mut io:Pin<&mut Migration<Q>>,memory:&mut ObjectMemory<O,R>,
         within:Option<Range>,step:u64)->Result<()> {
-        if self.moving.is_some(){return Err(Error::State)}
+        if self.disk_busy(){return Err(Error::State)}
         let op=self.pending.as_mut().filter(|op|op.kind==Kind::Restore&&!op.done&&op.step.is_none()).ok_or(Error::State)?;
         let f=&mut*self.frames[op.slot];
         if op.source!=Tier::Disk||f.buffer.is_some()||!f.refs.is_empty(){return Err(Error::State)}
@@ -65,7 +65,7 @@ impl Store {
         let result=io.as_mut().begin_for_read(memory,f.snapshot.as_ref().unwrap(),&mut reader,
             within,4096,backing(object,Tier::Ram),step);
         if let Some(reader)=reader{op.lease=reader;}
-        else {self.moving=Some(Moving{slot:op.slot,readback:true});}
+        else {f.planned=true;self.moving=Some(Moving{slot:op.slot,readback:true});}
         result
     }
     /// One tick of the owner's original disk Step. Flush/data fences, radix
@@ -111,7 +111,7 @@ impl Store {
     /// All CPU/GPU/DMA aliases are joined; retain the returned pin on refusal.
     #[cfg(feature="kernel")]
     pub unsafe fn take_spill_pin(&mut self,object:ObjectId)->Result<Lease> {
-        if self.pending.is_some()||self.moving.is_some(){return Err(Error::State)}
+        if self.pending.is_some()||self.disk_busy(){return Err(Error::State)}
         let f=self.frames.iter_mut().find(|f|f.snapshot.as_ref().is_some_and(|s|s.object()==object)).ok_or(Error::Stale)?;
         if !f.valid||f.entry.readers!=0||!f.refs.is_empty()||f.mapping.id.is_some()
             ||f.mapping.pending.is_some()||f.mapping.mapped.is_some()||f.mapping.reservation.is_some(){return Err(Error::State)}

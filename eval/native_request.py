@@ -61,7 +61,7 @@ def inputs(case_id=None, reference=None, catalog=(), requests=None, request_file
     key=matches[0]['catalog']['key']
     if type(key)is not int or key<=0:raise ValueError('Invalid admitted Image identity')
     cohort=[cases[i%len(cases)] for i in range(count)]
-    return dict(reference=str(reference) if reference is not None else None,
+    result = dict(reference=str(reference) if reference is not None else None,
                 request_file=str(request_file) if functional else None,provenance=provenance,
                 case=cohort[0],cases=cohort,request_count=count,model=model,image_key=key,
                 boundary=('Functional input shapes through the same HTTP/owner/parser; output lengths '
@@ -69,6 +69,13 @@ def inputs(case_id=None, reference=None, catalog=(), requests=None, request_file
                           'Original cases through independent HTTP connections on the same owner; '
                           'all requested streams complete for functional evidence; per-request reference '
                           'differences and actual dispatched shapes are report-only, no performance claim'))
+
+    if functional and specification.get('cache_volume'):
+        volume=Path(specification['cache_volume'])
+        if not volume.is_absolute():volume=request_file.parent/volume
+        volume=volume.resolve()
+        result['cache_volume']=dict(path=str(volume),bytes=volume.stat().st_size)
+    return result
 
 
 def boot_log_mtime(job):

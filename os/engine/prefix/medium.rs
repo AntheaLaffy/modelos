@@ -13,6 +13,7 @@ pub(crate) struct Medium<Q> {
     namespace:Range,
     io:Pin<Box<Migration<CacheQueue<Q>>>>,
     active:Option<ObjectId>,
+    #[cfg(feature="kernel")]returned:Option<Lease>,
 }
 impl<Q:BlockQueue> Medium<Q> {
     /// Validate transport geometry before adding its exclusive namespace to
@@ -22,7 +23,7 @@ impl<Q:BlockQueue> Medium<Q> {
         if max_bytes==0 || queue.max_in_flight()==0 {return Err(Error::Invalid)}
         let queue=CacheQueue::admit(queue,namespace,memory).map_err(|(error,_)|error)?;
         let io=Box::pin(Migration::new(queue,max_bytes)?);
-        Ok(Self{namespace,io,active:None})
+        Ok(Self{namespace,io,active:None,#[cfg(feature="kernel")]returned:None})
     }
     pub fn namespace(&self)->Range {self.namespace}
     pub fn active_owner(&self)->Option<ObjectId> {self.active}
@@ -61,7 +62,12 @@ impl<Q:BlockQueue> Medium<Q> {
     pub unsafe fn poll<const O:usize,const R:usize>(&mut self,store:&mut Store,
         memory:&mut ObjectMemory<O,R>)->Result<MoveStatus> {
         if self.active!=Some(store.owner){return Err(Error::State)}
+        let moving=store.moving.as_ref().ok_or(Error::State)?;
+        let frame=&store.frames[moving.slot];
+        let object=frame.snapshot.as_ref().ok_or(Error::State)?.object();
+        let bytes=frame.frame.bytes;let readback=moving.readback;
         let status=store.poll_migration(self.io.as_mut(),memory)?;
+        if status==MoveStatus::Committed{record_move(object,bytes,readback);}
         if !matches!(status,MoveStatus::Pending|MoveStatus::Quarantined){self.active=None;}
         Ok(status)
     }
@@ -79,6 +85,17 @@ impl<Q:BlockQueue> Medium<Q> {
         (f.entry.backing.tier==crate::memory::Tier::Disk as u32)
             .then(||f.snapshot.as_ref().map(|s|s.object())).flatten()
     }
+}
+fn record_move(object:ObjectId,bytes:u64,readback:bool) {
+    #[cfg(all(feature="kernel",target_os="none"))]
+    unsafe {
+        use crate::platform::envelope::{write_str,role_hex};
+        write_str(c"ROLE_PREFIX_MOVE committed object=".as_ptr().cast());role_hex(u64::from(object.slot));
+        write_str(c" generation=".as_ptr().cast());role_hex(u64::from(object.generation));
+        write_str(c" bytes=".as_ptr().cast());role_hex(bytes);
+        write_str(if readback{c" from=disk to=ram; original_disk_step\n"}else{c" from=ram to=disk; original_disk_step\n"}.as_ptr().cast());
+    }
+    #[cfg(not(all(feature="kernel",target_os="none")))]let _=(object,bytes,readback);
 }
 #[cfg(feature="kernel")]
 impl Medium<crate::disk::virtio_blk::ModelDisk> {
@@ -156,6 +173,7 @@ mod tests {
         let entry=store.pending.as_ref().unwrap().lease.entry;let epoch=store.pending.as_ref().unwrap().lease.epoch;
         medium.readback(&mut store,&mut memory,None,82).unwrap();
         assert!(store.pending.as_ref().unwrap().lease.entry.is_null());
+        assert!(store.frames[slot].planned,"accepted readback destination is charged before its fence");
         assert_eq!(medium.poll(&mut other,&mut memory),Err(Error::State));
         for _ in 0..32 {if medium.poll(&mut store,&mut memory)==Ok(MoveStatus::Committed){break}}
         assert_eq!(medium.active_owner(),None);assert_eq!(memory.get(object).unwrap().location.tier,Tier::Ram);
@@ -188,4 +206,110 @@ mod tests {
         assert_eq!(medium.active_owner(),None);assert_eq!(memory.get(object).unwrap().location.tier,Tier::Ram);
         store.invalidate().unwrap();memory.free(object).unwrap();memory.free(store.owner).unwrap();
     }}
+}
+
+#[cfg(feature="kernel")]
+#[derive(Default)]
+pub(super) struct Pass {pub progress:bool,pub blocked:bool}
+
+#[cfg(feature="kernel")]
+impl Store {
+    /// The boot hands the actual queue to one original Store. A refused bind
+    /// returns the same medium; no hardware owner is silently discarded.
+    pub(crate) fn bind_cache(&mut self,medium:Medium<crate::disk::virtio_blk::ModelDisk>)
+        ->core::result::Result<(),(Error,Medium<crate::disk::virtio_blk::ModelDisk>)> {
+        if !self.enabled || self.cache.is_some(){return Err((Error::State,medium))}
+        self.disk_budget(medium.namespace().bytes);self.cache=Some(medium);Ok(())
+    }
+    pub(super) unsafe fn service_cache(&mut self,space:&mut super::Space<'_>,serial:&mut u64,retired:bool)->Result<Pass> {
+        let Some(mut medium)=self.cache.take()else{return Ok(Pass::default())};
+        let result=self.advance_cache(&mut medium,space,serial,retired);
+        self.cache=Some(medium);result
+    }
+    unsafe fn advance_cache(&mut self,medium:&mut Medium<crate::disk::virtio_blk::ModelDisk>,
+        space:&mut super::Space<'_>,serial:&mut u64,retired:bool)->Result<Pass> {
+        let mut pass=Pass::default();
+        if medium.returned.is_some(){return Err(Error::Quarantined)}
+        if medium.active_owner().is_some() {
+            if retired || self.pending.as_ref().is_some_and(|p|p.cancelled){medium.cancel(self)?;}
+            let slot=self.moving.as_ref().ok_or(Error::State)?.slot;
+            let status=crate::platform::objects::with_memory(|m|medium.poll(self,m))?;
+            pass.progress=true;
+            if matches!(status,MoveStatus::Pending|MoveStatus::Quarantined){pass.blocked=true;return Ok(pass)}
+            if status!=MoveStatus::Committed {
+                // Aborted spill returns the same Object to RAM after its data
+                // users drain. Rebuild only its CPU owner, never a fresh frame.
+                let frame=&mut self.frames[slot];
+                if frame.entry.backing.tier==crate::memory::Tier::Ram as u32 && frame.buffer.is_none() {
+                    let object=frame.snapshot.as_ref().ok_or(Error::State)?.object();
+                    let buffer=super::RamBuffer::from_object(object,frame.frame.bytes).map_err(|_|Error::Quarantined)?;
+                    frame.mapping.id=Some(object);frame.buffer=Some(buffer);
+                }
+            }
+        }
+        if retired && self.detaching.is_none(){return Ok(pass)}
+        if Medium::<crate::disk::virtio_blk::ModelDisk>::restore_object(self).is_some() {
+            *serial=serial.checked_add(1).ok_or(Error::Capacity)?;
+            match crate::platform::objects::with_memory(|m|medium.readback(self,m,None,*serial)) {
+                Ok(())=>{pass.progress=true;pass.blocked=true;return Ok(pass)},
+                Err(Error::Capacity)=>{
+                    // An unposted miss keeps its exact reader until the same
+                    // model restore path releases it and admits normal prefill.
+                    self.pending.as_mut().ok_or(Error::State)?.cancelled=true;
+                    return Ok(pass)
+                },
+                Err(error)=>return Err(error),
+            }
+        }
+        // A pressure-selected frame stays unavailable to new lookup while
+        // its original MMU retirement spans owner passes.
+        let object=match self.detaching {
+            Some(object)=>object,
+            None if self.pending.is_none() && self.bytes()>self.limit=>match self.spill_candidate(){
+                Some(object)=>{self.detaching=Some(object);object},None=>return Ok(pass),
+            },
+            None=>return Ok(pass),
+        };
+        *serial=(*serial).max(1);
+        if !self.unmap_for_spill(object,space,serial)? {pass.progress=true;pass.blocked=true;return Ok(pass)}
+        self.detaching=None;
+        if retired {pass.progress=true;return Ok(pass)}
+        let mut pin=Some(self.take_spill_pin(object)?);
+        *serial=serial.checked_add(1).ok_or(Error::Capacity)?;
+        let result=crate::platform::objects::with_memory(|m|medium.spill(self,m,object,&mut pin,*serial));
+        if let Some(pin)=pin {
+            let frame=self.frames.iter_mut().find(|f|f.snapshot.as_ref().is_some_and(|s|s.object()==object)).ok_or(Error::Stale)?;
+            match super::RamBuffer::from_lease(pin) {
+                Ok(buffer)=>{frame.mapping.id=Some(object);frame.buffer=Some(buffer);},
+                Err((_,pin))=>{
+                    // Retain the original pin even if recovery cannot build a
+                    // CPU owner; reset, never a guessed free, resolves it.
+                    medium.returned=Some(pin);return Err(Error::Quarantined)
+                },
+            }
+        }
+        match result {
+            Ok(())=>{pass.progress=true;pass.blocked=true;Ok(pass)},
+            Err(Error::Capacity)=>Ok(pass),Err(error)=>Err(error),
+        }
+    }
+}
+
+#[cfg(all(test,feature="kernel"))]
+mod detach_tests {
+    use super::*;
+    #[test]
+    fn selected_spill_excludes_new_lookup_before_the_unmap_finishes(){
+        let(mut store,mut memory,slot)=super::super::tests::saved();
+        let object=store.frames[slot].snapshot.as_ref().unwrap().object();
+        let work=crate::Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0};
+        store.detaching=Some(object);
+        assert!(store.spill_candidate().is_none());
+        assert_eq!(store.start_restore(work,&[9,10,11],7,81),Ok(crate::memory::prefix::PrefixRestore::Miss));
+        assert!(store.pending.is_none());assert_eq!(store.invalidate(),Err(Error::State));
+        assert_eq!(store.frames[slot].entry.readers,0);
+        assert_eq!(memory.get(object).unwrap().location.tier,crate::memory::Tier::Ram);
+        store.detaching=None;store.invalidate().unwrap();
+        memory.free(object).unwrap();memory.free(store.owner).unwrap();
+    }
 }

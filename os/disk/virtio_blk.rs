@@ -570,6 +570,20 @@ impl ModelDisk {
     pub unsafe fn bring_up_cache(index:u16)->Result<Self>{
         Self::open(index,true).map_err(|_|Error::Engine)
     }
+    /// Inspect only the separately appended device's write/flush authority.
+    /// Read-only Image devices are never reset or re-opened by this probe.
+    /// # Safety
+    /// The owner selects the ordinal after every catalogued model/source disk;
+    /// the job owns this extra device exclusively as its cache volume.
+    pub unsafe fn appended_cache(index:u16)->Result<Option<Self>> {
+        let Some(bdf)=virtio_block_function(index as usize)else{return Ok(None)};
+        let mut device=virtio::Device::empty();
+        virtio::map_capabilities(bdf,&mut device).map_err(|_|Error::Engine)?;
+        crate::pci::command(bdf,2,0);
+        let offered=virtio::device_features(&device,0);
+        if offered&FEATURE_RO!=0 || offered&FEATURE_FLUSH==0{return Ok(None)}
+        Self::bring_up_cache(index).map(Some)
+    }
     unsafe fn open(index:u16,writable:bool)->core::result::Result<Self,Refusal>{
         let slots = QUEUE_MAX / CHAIN;
         let bdf = virtio_block_function(index as usize).ok_or(Refusal::Missing)?;
