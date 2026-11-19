@@ -2804,3 +2804,14 @@ r3现场作业已运行约8分多钟，lane的15分钟超时包含之前等待�
 launcher实际vdb可写卷536870912B位于/local-nvme/timing/writable/...，原cache=none/io_uring，宿主预检dm0→nvme0n1p3→nvme0n1为NVMe；退出导出的cache-output-0.raw同536870912B保留。内存树RSS峰34508709888B/watch36507222016B，cgroup busy无硬聚合限额。原trace/单probe/Move/控制/缓存原始数据全部保留，无手动kill。此前r3自然结束为retained状态等待错误，原writeflush保留但无readback，不混入r4成功证据。
 
 agent内disk函数现在有实际硬件闭环；不由此推论多Store同时命中、所有三副本服务、无heldImage load或27B B16/long数值已解决。按21:49协调顺序，下一项先复用park留下的已relocated模块（或保留resident），补生命周期测试，再同原0.6B128/128做一次逐stage park/wake；不修改论文、design、场景或发起baseline性能campaign。
+
+
+### 2026-11-19T22:25:13.383119+00:00 — native park保留原模块，wake只重建新tensor视图与私有状态
+
+按21:49协调选择保留resident模块：同一Code继续持有原模块VRAM Object、Mapping/VA、relocated source、Uploaded及其真实原upload Step。park照常退休Acceptance/Resources/权重Upload，模型先retire并隐藏旧tensor视图；wake在本次权重DMA完整fence之后，使用同一个Factory及私有metadata frame绑定新的tensor Mapping，再把本次Upload的实际drained channel交给新Resources。既不继续用已释放权重映射，也不重做ELF relocation/模块DMA，没有伪造空Step来代替原Uploaded proof。Resources的下一serial取原module Step与本次tensor Step较大者再加1，避免原module Step较旧导致重用已提交serial。
+
+保留resident模块有park VRAM/RAM成本，不能称零idle成本；新的resident_code_objects/bytes日志统计原ObjectMemory实际模块对象/VRAM bytes（共享slot只计一次），不包括staging/control RAM，原free bytes也保留。unload仍完整退休；真实RAM压力回收park Body时先完整退休Code，保证payload/source借用先结束，后续cold rebuild仍可用。Graph park路径保持原行为。没有第二loader/owner/cache或GPU数学改动。
+
+新增实际Code::park_native生命周期CPU测试，使用原ObjectMemory的Program分配和仿真上传fence：unfinished拒绝、park原对象/VRAM charge与原Step保留、重复park、park无model视图/channel交接、隔离拒绝；旧module fence7加本次tensor fence77后新Resources必须从78开始。仅metadata/lifetime夹具，不声明执行模块初始化、MMU或真实channel/DMA完成，成功wake仍要下一次物理确认。选中1项通过；全部472个kernel host测试串行1.24s通过，freestanding kernel/build-std检查1.80s通过。默认并行全测有一次SIGSEGV，未定位归因；同binary在GDB串行472项1.26s及普通串行均通过，不能说默认并行故障已修。所有原失败/后续日志在jobs/module-reuse-host-r1留存（初次测试导入名和peer中间log调用编译错误、stable未开bootstrap的检查拒绝也保留）。
+
+下一次只用既有0.6B原128input/128output→park/wake→相同原128/128，原reference/预算/配置不变，记录code_reused、实际保留对象成本及每阶段wall；旧602.863154ms总/351.122234ms Code的边界并列。不能在运行前宣称新wake数值或已到C的36.7ms，也不启动baseline/性能campaign。

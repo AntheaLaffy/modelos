@@ -14,3 +14,13 @@ Templates, local/KV/input resources and the final Instance binding follow.
 Run the canonical kernel-feature check and original `qwen_module_activation`
 CPU fixture. It simulates upload/MMU hardware; the changed-source GPU guest
 must separately qualify real mapping, relocation and the final SYS release.
+
+Native park now retains the same immutable module VRAM objects, mappings/VA,
+relocated source and original Uploaded capability. Acceptance, state and weight
+mappings retire normally. Their old model view is hidden before weight retirement;
+wake binds fresh tensor mappings into the same private metadata frame and hands
+the current tensor upload's actual drained channel to new Resources. Its serial
+follows both uploads; no synthetic code-upload fence is created. This retains
+module VRAM while parked (reported separately as resident_code_objects/bytes),
+not weights or KV. Unload retires everything, and pressure eviction retires the
+parked Code before its Body/payload can be released. Graph park is unchanged.

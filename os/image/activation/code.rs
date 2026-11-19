@@ -84,6 +84,8 @@ pub struct Code<'c> {
     module_error: Option<gpu::Error>,
     started: u64,
     done: bool,
+    parked: bool,
+    tensors_step: u64,
 }
 impl<'c> Code<'c> {
     /// Consume the exact tensor-initialized owner's channel only after its whole
@@ -148,6 +150,8 @@ impl<'c> Code<'c> {
             module_error: None,
             started: now,
             done: false,
+            parked: false,
+            tensors_step: 0,
         };
         match code.prepare(space) {
             Ok(()) => Ok(code),
@@ -220,6 +224,8 @@ impl<'c> Code<'c> {
             module_error: None,
             started: now,
             done: false,
+            parked: false,
+            tensors_step: 0,
         };
         match code.prepare(space) {
             Ok(()) => Ok(code),
@@ -237,9 +243,9 @@ impl<'c> Code<'c> {
             Some(directory) => self.factory.native_layout(&directory)?,
             None => core::alloc::Layout::new::<u8>(),
         };
-        let (model,end)=region(0,1,model_layout.size(),model_layout.align())?;
-        let (parts, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
-        let (operand_refs, end) = region(
+        let (_,end)=region(0,1,model_layout.size(),model_layout.align())?;
+        let (_, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
+        let (_, end) = region(
             end,
             2,
             size_of::<&gpu::page_tables::Mapping>(),
@@ -278,27 +284,9 @@ impl<'c> Code<'c> {
         self.prepared = base.add(prepared).cast();
         self.uploaded = base.add(uploaded).cast();
         self.flights = base.add(flights).cast();
-        // Immutable model and Mapping-reference arrays are disjoint from mutable
-        // tickets/Flights/Prepared slots. Borrow no enclosing mutable frame.
-        if let Some(own) = self.parts.as_ref() {
-            let bound_parts = base.add(parts).cast::<MappedPart>();
-            let refs = base.add(operand_refs).cast::<&'static gpu::page_tables::Mapping>();
-            for (i, p) in own.iter().enumerate() {
-                bound_parts.add(i).write(MappedPart {
-                    source: p.source,
-                    mapping: p.mapping,
-                });
-                refs.add(i).write(p.mapping);
-            }
-            self.operands = core::slice::from_raw_parts(refs, 2);
-            if let Some(directory) = self.native {
-                self.model = Some(self.factory.bind_native(
-                    NativeBinding::new(directory, core::slice::from_raw_parts(bound_parts, 2))
-                        .map_err(|_| Error::Invalid)?,
-                    core::slice::from_raw_parts_mut(base.add(model), model_layout.size()),
-                )?);
-            }
-        }
+        // Binding the model is separate from uploading immutable modules.
+        // A native wake reuses this frame with its NEW fenced tensor mappings.
+        if let Some(parts) = self.parts.take() { self.bind_native_parts(parts)?; }
         self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
@@ -380,6 +368,73 @@ impl<'c> Code<'c> {
             })?);
         }
         Ok(())
+    }
+    /// Reconstruct only the private model view. Uploaded holds module mappings,
+    /// never these tensor references; its original upload proof stays untouched.
+    unsafe fn bind_native_parts(&mut self, parts:[MappedPart<'static>;2])->Result<()> {
+        if self.model.is_some(){return Err(Error::State)}
+        let directory=self.native.ok_or(Error::State)?;
+        let layout=self.factory.native_layout(&directory)?;
+        let (model,end)=region(0,1,layout.size(),layout.align())?;
+        let (bound,end)=region(end,2,size_of::<MappedPart>(),align_of::<MappedPart>())?;
+        let (refs,_)=region(end,2,size_of::<&gpu::page_tables::Mapping>(),align_of::<&gpu::page_tables::Mapping>())?;
+        let base=self.metadata.as_ref().ok_or(Error::State)?.pointer();
+        let bound=base.add(bound).cast::<MappedPart>();
+        let refs=base.add(refs).cast::<&'static gpu::page_tables::Mapping>();
+        for (i,p) in parts.iter().enumerate(){
+            bound.add(i).write(MappedPart{source:p.source,mapping:p.mapping});
+            refs.add(i).write(p.mapping);
+        }
+        let binding=NativeBinding::new(directory,core::slice::from_raw_parts(bound,2))
+            .map_err(|_|Error::Invalid)?;
+        self.model=Some(self.factory.bind_native(binding,
+            core::slice::from_raw_parts_mut(base.add(model),layout.size()))?);
+        self.operands=core::slice::from_raw_parts(refs,2);self.parts=Some(parts);Ok(())
+    }
+    /// Keep immutable uploaded modules at their original VA while parking only
+    /// a native Instance. Caller has drained/retired Acceptance and Resources,
+    /// and called Model::retire before releasing any tensor mapping.
+    pub(crate) fn park_native(&mut self)->Result<()> {
+        if self.native.is_none() || !self.done || self.failed.is_some()
+            || self.device.is_some() || self.taken.is_some()
+            || self.completed_step()?.status()!=Status::Complete{return Err(Error::State)}
+        self.model=None;self.operands=&[];self.parts=None;self.parked=true;Ok(())
+    }
+    pub(crate) fn parked_native(&self)->bool{self.parked}
+    /// Reuse the same Uploaded/module/relocation owners after a NEW tensor
+    /// upload. No parsing, relocation, map or module DMA is repeated here.
+    /// # Safety
+    /// Original Code maps/source/metadata stayed retained; no old Model,
+    /// Resources or Acceptance reader remains. Body is the same Image owner.
+    pub(crate) unsafe fn resume_native(&mut self,body:&Placed,tensors:&mut Upload<'c>)->Result<()> {
+        if !self.parked || self.instance!=body.instance() || self.queue!=tensors.queue_id()
+            || self.native.ok_or(Error::State)?.metadata().key!=body.native_directory()?.metadata().key
+            || self.device.is_some() || self.taken.is_some(){return Err(Error::State)}
+        let after=tensors.completed_step()?.id();
+        let parts=tensors.tensor_parts()?;
+        self.bind_native_parts(parts)?;
+        self.taken=Some(tensors.take_channel()?);
+        self.tensors_step=after;self.parked=false;Ok(())
+    }
+    /// Actual charged module objects kept in VRAM; shared module slots are
+    /// empty and counted once. Staging/control RAM is not included here.
+    pub(crate) unsafe fn resident_modules(&self)->Result<(usize,u64)>{
+        if !self.done || self.failed.is_some(){return Err(Error::State)}
+        let mut count=0;let mut bytes=0u64;
+        for i in 0..self.layout.modules{
+            if let Some(id)=(*self.slots.add(i)).id{
+                let object=crate::platform::objects::with_memory(|m|m.get(id)).map_err(|_|Error::Stale)?;
+                if object.location.tier!=Tier::Vram{return Err(Error::State)}
+                count+=1;bytes=bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
+            }
+        }
+        Ok((count,bytes))
+    }
+    /// New state initialization follows both the retained modules' original
+    /// upload and the current tensor upload. Reuse creates no synthetic fence.
+    pub(crate) fn next_step_id(&self)->Result<u64>{
+        self.completed_step()?.id().max(self.tensors_step).checked_add(1)
+            .filter(|n|*n<u64::MAX).ok_or(Error::Capacity)
     }
     /// One original map/fence or GPU Step action on the existing owner pass.
     /// A timer only quarantines; it cannot complete or retire code/DMA ownership.
@@ -633,6 +688,8 @@ impl<'c> Code<'c> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
+        if self.parked{return Err(Error::State)}
+        if let Some(taken)=self.taken.take(){return Ok(taken)}
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
             Ok(channel) => Ok(Taken {
@@ -667,3 +724,8 @@ impl<'c> Code<'c> {
     }
 
 }
+
+
+#[cfg(test)]
+#[path="code_tests.rs"]
+mod tests;

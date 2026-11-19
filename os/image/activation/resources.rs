@@ -171,13 +171,7 @@ impl<'c> Resources<'c> {
             .map(|n| n & !(ZERO_BYTES - 1)).ok_or((Error::Capacity, None))?;
         let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
-        let id = code
-            .completed_step()
-            .map_err(|e| (e, None))?
-            .id()
-            .checked_add(1)
-            .filter(|n| *n < u64::MAX)
-            .ok_or((Error::Capacity, None))?;
+        let id = code.next_step_id().map_err(|e| (e, None))?;
         let copy_count = local_bytes
             .div_ceil(ZERO_BYTES)
             .checked_add(kv_bytes.div_ceil(ZERO_BYTES))

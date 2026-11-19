@@ -194,7 +194,7 @@ impl Completed {
                 if let Some(code)=self.code.as_ref() { self.released_meta=Some(code.channel_metadata()); }
             }
             self.next=self.next.max(instance.engine.serial).max(1);
-            if !self.retire_stages(space)? { return Ok(true) }
+            if !self.retire_stages(space,false)? { return Ok(true) }
             self.retiring=false;
         }
         let Some(request)=instance.placement_request()else{return Ok(prefix_progress)};
@@ -221,7 +221,7 @@ impl Completed {
         }
         if self.operation!=Some(request){return Err(Error::Stale)}
         if !request.resident{
-            if !self.retire_stages(space)?{return Ok(true)}
+            if !self.retire_stages(space,self.body.as_ref().is_some_and(|b|b.is_native()))?{return Ok(true)}
             // These immutable backings are already charged and pinned in
             // RAM. Parking releases GPU state, never spends the retained RAM
             // again, and sheds it only after actual allocation pressure.
@@ -266,10 +266,13 @@ impl Completed {
                 }
                 let upload=self.upload.as_mut().unwrap();
                 if !upload.poll(body,space,now)? || !body_done {return Ok(true)}
+                activation_stage(&mut self.timing,TimedStage::Code,self.instance,request.ticket);
+                let reused=self.code.as_ref().is_some_and(|c|c.parked_native());
+                if reused{self.code.as_mut().unwrap().resume_native(body,upload)?;}
                 if self.code.is_none(){
-                    activation_stage(&mut self.timing,TimedStage::Code,self.instance,request.ticket);
                     match Code::new(body,upload,space,now,self.image.factory()){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
+                if reused && self.resources.is_none(){self.log(c"ROLE_IMAGE code_reused",space);}
             }
             let code=self.code.as_mut().unwrap();
             if !code.poll(space,now)?{return Ok(true)}
@@ -294,7 +297,13 @@ impl Completed {
     /// Shed only an already-drained parked body's immutable staging. A new
     /// activation may queue meanwhile; it waits for this same retirement and
     /// then uses the returned original reader, never a partly freed body.
-    unsafe fn evict_ram(&mut self, space:&crate::gpu::device::space::Space<'_>) -> Result<bool> {
+    unsafe fn evict_ram(&mut self, space:&mut crate::gpu::device::space::Space<'_>) -> Result<bool> {
+        // A parked native body can shed its retained modules on real RAM
+        // pressure too. Their payload borrows end before Body returns parts.
+        if let Some(code)=self.code.as_mut(){
+            if !code.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
+            self.code=None;
+        }
         if let Some(body) = self.body.as_mut() {
             if !body.retire()? { return Ok(true); }
             let body = self.body.take().unwrap();
@@ -313,10 +322,11 @@ impl Completed {
         Ok(true)
     }
     /// Retire the four stage owners over the Image, newest first, each
-    /// reporting `true` until its own retirement fenced. A park and an
-    /// `unload` both need it: park keeps the Instance and reloads, unload
-    /// drops the engine's model and lets `activate` rebuild.
-    unsafe fn retire_stages(&mut self, space:&mut crate::gpu::device::space::Space<'_>) -> Result<bool> {
+    /// reporting `true` only after every selected retirement fenced. Native
+    /// park retains immutable module mappings and their original upload proof;
+    /// unload, body eviction and graph park retire code as well. Private model
+    /// views always end before tensors are unmapped.
+    unsafe fn retire_stages(&mut self, space:&mut crate::gpu::device::space::Space<'_>,keep_native_code:bool) -> Result<bool> {
         if let Some(owner)=self.acceptance.as_mut(){
             match owner.retire(space,&mut self.next,&mut self.last){
                 Ok(false)=>return Ok(false),Ok(true)=>{},
@@ -331,7 +341,9 @@ impl Completed {
             }
             self.resources=None;
         }
-        if let Some(owner)=self.code.as_mut(){
+        if keep_native_code {
+            self.code.as_mut().ok_or(Error::State)?.park_native()?;
+        }else if let Some(owner)=self.code.as_mut(){
             match owner.retire(space,&mut self.next,&mut self.last){
                 Ok(false)=>return Ok(false),Ok(true)=>{},
                 Err(error)=>{self.log(c"ROLE_IMAGE retire_code_failed",space);return Err(error)}
@@ -364,6 +376,12 @@ impl Completed {
             for(tier,name)in[(crate::memory::Tier::Vram,c" vram_free="),(crate::memory::Tier::Ram,c" ram_free=")]{
                 let free=crate::platform::objects::with_memory(|m|m.stats(tier).free_bytes);
                 write_str(name.as_ptr().cast());role_hex(free);
+            }
+            if let Some(code)=self.code.as_ref(){
+                if let Ok((objects,bytes))=code.resident_modules(){
+                    write_str(c" resident_code_objects=".as_ptr().cast());role_hex(objects as u64);
+                    write_str(c" resident_code_bytes=".as_ptr().cast());role_hex(bytes);
+                }
             }
             if let Some(body) = self.body.as_ref() {
                 if let Ok((objects,bytes)) = body.retained_ram() {
@@ -431,7 +449,7 @@ impl Retained {
         for index in 0..self.slots.len() {
             let owner = &mut *self.slots.as_mut_ptr().add(index);
             if owner.failed.is_some() || owner.operation.is_some() || owner.body.is_none()
-                || owner.upload.is_some() || owner.code.is_some()
+                || owner.upload.is_some() || owner.code.as_ref().is_some_and(|code|!code.parked_native())
                 || owner.resources.is_some() || owner.acceptance.is_some() { continue; }
             let parked = crate::engine::owner::registry::get(owner.instance)
                 .is_ok_and(|instance| instance.state() == crate::InstanceState::Retained);

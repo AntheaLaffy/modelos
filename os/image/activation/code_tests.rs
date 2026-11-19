@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+//! Metadata/lifetime fixture for the actual Code park transition. The module
+//! allocation is real ObjectMemory; upload completion is CPU-emulated, and no
+//! executable module, MMU completion, GPU DMA or Ready capability is claimed.
+use super::*;
+use crate::resources::{Completion,Posted,Ticket};
+struct FactoryNeverCalled;
+impl Factory for FactoryNeverCalled {
+    fn native_layout(&self,_:&NativeDirectory<'_>)->Result<core::alloc::Layout>{panic!("park must not reparse/rebind the model")}
+    unsafe fn bind_native<'a>(&self,_:NativeBinding<'a>,_:&'a mut[u8])->Result<&'a dyn Model<'a>>{panic!("park must not bind against old tensors")}
+}
+static FACTORY:FactoryNeverCalled=FactoryNeverCalled;
+struct Fence;
+impl Device for Fence {
+    fn post(&mut self,_:Ticket,_:&crate::engine::Op<'_>,_:&[crate::Work])->Result<Posted>{Ok(Posted::Accepted)}
+    fn poll(&mut self)->Result<Option<Completion>>{Ok(None)}
+}
+#[test]
+fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_access(){unsafe{
+    let mut memory=crate::memory::ObjectMemory::<8,16>::new(71);
+    memory.add_range(Tier::Vram,crate::memory::Range{address:0x100000,bytes:1<<20}).unwrap();
+    let object=memory.allocate(Kind::Program,Tier::Vram,4096,4096).unwrap();
+    let mut allocation=Allocation::new();allocation.id=Some(object);
+    // Only primitive checked-directory metadata is used by this fixture; it
+    // is never parsed as an executable Image or handed to a model factory.
+    let mut header:crate::image::Header=core::mem::zeroed();header.key=9;
+    let directory=NativeDirectory{header,disk_bytes:0,data:&[],strings_end:0};
+    let node=[crate::engine::Node{device:0,op:crate::engine::Op::Gpu{program:9,segment:0,bindings:7},after:&[]}];
+    let mut code=Code{metadata:None,source:None,command:None,model:None,factory:&FACTORY,
+        programs:crate::image::Programs::Native(directory),native:Some(directory),slots:&mut allocation,
+        refs:ptr::null_mut(),prepared:ptr::null_mut(),uploaded:ptr::null_mut(),flights:ptr::null_mut(),
+        payload:ProgramPayload::new(crate::image::FileRange{offset:0,bytes:1},&[0]).unwrap(),
+        parts:None,operands:&[],layout:core::mem::zeroed(),mapped:1,depth:0,id:7,queue:3,instance:11,
+        rm_handle:5,compute:None,taken:None,device:None,step:Some(Step::new(7,&node,&[]).unwrap()),
+        storage:None,failed:None,mmu_error:None,module_error:None,started:0,done:true,parked:false,tensors_step:0};
+    let slots=code.slots;let free=memory.stats(Tier::Vram).free_bytes;
+    assert_eq!(code.park_native(),Err(Error::State),"an unfinished original upload cannot be reused");
+    let step=code.step.as_mut().unwrap();step.post_ready(&mut[&mut Fence]).unwrap();
+    step.complete(0,Completion{ticket:Ticket{step:7,op:0},result:Ok(()),busy_ns:0}).unwrap();
+    code.park_native().unwrap();code.park_native().unwrap();
+    assert!(code.parked_native());assert!(code.model().is_err());assert!(code.tensors().is_empty());
+    assert_eq!(code.completed_step().unwrap().id(),7,"keep the real original proof, not a new empty fence");
+    assert_eq!(code.slots,slots);assert_eq!((*code.slots).id,Some(object));
+    assert_eq!(memory.get(object).unwrap().location.tier,Tier::Vram);
+    assert_eq!(memory.stats(Tier::Vram).free_bytes,free,"park does not retire/reallocate the module");
+    assert!(code.take_channel().is_err(),"a parked model cannot hand a channel to new Resources");
+    // Emulate the later tensor-upload handoff serial. The original module
+    // fence remains 7, but new Resources must follow THIS upload, not reuse 8.
+    code.tensors_step=77;
+    assert_eq!(code.next_step_id(),Ok(78));
+    assert_eq!(code.completed_step().unwrap().id(),7);
+    code.failed=Some(Error::Quarantined);
+    assert_eq!(code.park_native(),Err(Error::State));
+    memory.free(object).unwrap();
+}}
