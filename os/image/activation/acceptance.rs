@@ -24,6 +24,10 @@ use core::{
 // Format roles: descriptor source, push/signal, model scratch, VRAM descriptors.
 const MAPS: usize = 4;
 
+#[cfg(test)]
+#[path="acceptance_tests.rs"]
+mod tests;
+
 fn place(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
     let start = at
         .checked_add(alignment - 1)

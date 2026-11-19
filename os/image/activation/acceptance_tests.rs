@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: MIT
+//! Actual Binding/Instance handoff and unload lifecycle. Device work and the
+//! completed activation fence are emulated; no GPU or MMU completion is claimed.
+use super::*;
+use crate::gpu::execution::GpuDevice;
+use crate::memory::Version;
+use crate::model::runtime::{Binding as ModelBinding, DrainedStep, ProgramInfo, Round, Runtime};
+use crate::{
+    ActivationState, ActivationStep, Envelope, Identity, Image, Instance, InstanceState,
+    InstanceWorkspace, InstanceWorkspaceLayout, Phase, Policy, Work,
+};
+extern crate std;
+use std::{boxed::Box, cell::Cell, vec};
+
+struct Fenced;
+impl ActivationStep for Fenced {
+    fn activation_id(&self) -> u64 {
+        1
+    }
+    fn activation_batch_empty(&self) -> bool {
+        true
+    }
+    fn activation_state(&self) -> ActivationState {
+        ActivationState::Complete
+    }
+}
+struct Port<'a>(&'a Cell<u32>);
+impl<'a> Runtime<'a> for Port<'_> {
+    fn activation_id(&self) -> u64 {
+        1
+    }
+    fn load(&mut self, _: &Image) -> Result<()> {
+        self.0.set(self.0.get() + 1);
+        Ok(())
+    }
+    fn retain_binding(&mut self, _: u64) {}
+    fn queue_id(&self) -> u32 {
+        0
+    }
+    fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
+        panic!("no device work in lifecycle fixture")
+    }
+    unsafe fn queue(&mut self, _: Round<'_, 'a>) -> Result<()> {
+        Err(Error::State)
+    }
+    fn validate_image(&self, _: &Image) -> Result<()> {
+        Ok(())
+    }
+    fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
+        Err(Error::State)
+    }
+    fn prompt(&self, _: Work) -> Result<&[u32]> {
+        Err(Error::State)
+    }
+    fn release(&mut self, _: Work) -> Result<()> {
+        Err(Error::State)
+    }
+    fn normalize(&self, _: &mut [Work], _: u32) -> Result<()> {
+        Err(Error::State)
+    }
+    fn mixed(&self) -> bool {
+        false
+    }
+    fn prepare(
+        &mut self,
+        _: Phase,
+        _: &'a [Work],
+        _: u64,
+        _: &mut [crate::step::Node<'static>],
+    ) -> Result<usize> {
+        Err(Error::State)
+    }
+    fn retire(&mut self, _: &dyn DrainedStep, _: &mut [u32], _: bool) -> Result<()> {
+        Err(Error::State)
+    }
+    unsafe fn restore(&self, _: Work, _: &Version, _: &dyn ActivationStep) -> Result<()> {
+        Err(Error::State)
+    }
+    fn version(&self, _: Work) -> Result<Version> {
+        Err(Error::State)
+    }
+    fn info(&self) -> Option<ProgramInfo> {
+        None
+    }
+    fn descriptors(&self) -> Option<&[u8]> {
+        None
+    }
+    fn detach(&mut self) -> Result<crate::Channel<'a>> {
+        Err(Error::State)
+    }
+    fn is_idle(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
+    // Acceptance retains its runtime for the boot lifetime. These tiny host
+    // fixtures have the same stable lifetime; no device resources are leaked.
+    let loads = Box::leak(Box::new(Cell::new(0)));
+    let port = Box::leak(Box::new(Port(loads)));
+    let binding = ModelBinding::after_retention(port).unwrap();
+    let layout = StagingLayout {
+        descriptors: 0,
+        push_words: 0,
+        kernels: 0,
+    };
+    // Metadata-only prepared stage: the exact Binding is transferred below.
+    // No storage/MMU capability is fabricated or dereferenced by this fixture.
+    let mut stage = Acceptance {
+        metadata: None,
+        arenas: [None, None, None, None],
+        slots: ptr::null_mut(),
+        refs: ptr::null_mut(),
+        flights: ptr::null_mut(),
+        depth: 0,
+        compute_units: 0,
+        mapped: 0,
+        upstream: &[],
+        layout,
+        execution: ExecutionLayout {
+            staging: layout,
+            frame: core::alloc::Layout::new::<()>(),
+            workspace_bytes: 0,
+        },
+        binding: Some(binding),
+        refused_channel: None,
+        failed: None,
+        mmu_error: None,
+        instance: 1,
+        image_key: 1,
+        done: true,
+        started: 0,
+    };
+    let identity = Identity {
+        weights: [1; 32],
+        code: [2; 32],
+        layout: 1,
+        platform: 120,
+        adapter: 0,
+    };
+    let mut image = Image::candidate(
+        identity,
+        Envelope {
+            host: 100,
+            device: 100,
+            weights_host: 20,
+            weights_device: 20,
+            request_host: 10,
+            request_device: 10,
+            max_prompt: 16,
+            max_output: 16,
+            max_sequence: 32,
+            vocab: 100,
+            max_batch: 1,
+            prefill_quantum: 64,
+        },
+    );
+    image.validate(identity).unwrap();
+    let workspace = InstanceWorkspaceLayout::for_image(&image).unwrap();
+    let mut arena = vec![0u64; workspace.bytes.div_ceil(8)].into_boxed_slice();
+    let mut slot = Box::<Instance<crate::engine::ModelGpu<'_>>>::new_uninit();
+    let mut instance = unsafe {
+        let workspace =
+            InstanceWorkspace::bind(&image, arena.as_mut_ptr().cast(), arena.len() * 8).unwrap();
+        Instance::load_into(
+            slot.as_mut_ptr(),
+            image,
+            crate::engine::ModelGpu::new(),
+            Policy::RoundRobin,
+            workspace,
+        )
+        .unwrap();
+        slot.assume_init()
+    };
+    let binding = stage.take_binding().unwrap();
+    instance
+        .bind_model_activation(binding, &Fenced)
+        .unwrap_or_else(|_| panic!("binding handoff"));
+    assert_eq!(instance.state(), InstanceState::Ready);
+    assert_eq!(loads.get(), 1);
+    assert!(stage.is_prepared());
+    assert!(!stage.has_binding());
+    assert!(
+        instance.engine.native.is_some(),
+        "the binding moved to the Engine"
+    );
+    for _ in 0..3 {
+        assert!(
+            !crate::engine::Completed::recycled_acceptance(&stage, &instance.engine),
+            "normal owner passes must keep the Ready Instance's stages"
+        );
+    }
+    instance.quiesce().unwrap();
+    assert_eq!(instance.state(), InstanceState::Drained);
+    assert!(
+        !crate::engine::Completed::recycled_acceptance(&stage, &instance.engine),
+        "draining alone has not released the Engine's binding"
+    );
+    instance.retire().unwrap();
+    assert_eq!(instance.state(), InstanceState::Retired);
+    assert!(instance.engine.native.is_none());
+    assert!(crate::engine::Completed::recycled_acceptance(
+        &stage,
+        &instance.engine
+    ));
+    instance.activate().unwrap();
+    assert_eq!(instance.state(), InstanceState::Restoring);
+    assert!(instance.placement_request().unwrap().resident);
+    assert!(
+        crate::engine::Completed::recycled_acceptance(&stage, &instance.engine),
+        "load after unload must rebuild the handed-off stages"
+    );
+}

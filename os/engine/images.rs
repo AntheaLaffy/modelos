@@ -47,6 +47,13 @@ struct Graph {
     programs: crate::image::Programs<'static>,
 }
 impl Completed {
+    /// Acceptance hands its Binding to the Engine on normal activation too.
+    /// Only the Engine releasing that binding makes those stages recyclable.
+    pub(crate) fn recycled_acceptance(
+        acceptance: &Acceptance, engine: &crate::engine::ModelGpu<'_>,
+    ) -> bool {
+        engine.native.is_none() && acceptance.is_prepared() && !acceptance.has_binding()
+    }
     /// Retain the same original owners, without copying or reconstructing
     /// them. A native Image has an upload and no residency; a graph Image a
     /// residency and its programs' bank, and no upload.
@@ -127,8 +134,8 @@ impl Completed {
         // the Engine still owns it. Only an actually released Engine binding
         // makes those stages recyclable; otherwise retirement unmaps live
         // command storage beneath the first submitted model Step.
-        let recycled = instance.engine.native.is_none()
-            && self.acceptance.as_ref().is_some_and(|a|a.is_prepared()&&!a.has_binding());
+        let recycled = self.acceptance.as_ref()
+            .is_some_and(|a|Self::recycled_acceptance(a,&instance.engine));
         if self.operation.is_none() && (recycled || instance.state()==crate::InstanceState::Retired) {
             // Retirement allocates its own MMU/VA serials above `next`, and
             // `Allocation::retire` refuses a zero one. Nothing has set
