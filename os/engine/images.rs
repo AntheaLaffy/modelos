@@ -123,7 +123,12 @@ impl Completed {
         // `bench-activation-modelos-qwen-1795062281490111971`, after the
         // earlier "Model never registered" was fixed. Tear down the same
         // stages a park tears down, so `activate` rebuilds them.
-        let recycled = self.acceptance.as_ref().is_some_and(|a|a.is_prepared()&&!a.has_binding());
+        // A successful bind_image also takes Acceptance's binding, while
+        // the Engine still owns it. Only an actually released Engine binding
+        // makes those stages recyclable; otherwise retirement unmaps live
+        // command storage beneath the first submitted model Step.
+        let recycled = instance.engine.native.is_none()
+            && self.acceptance.as_ref().is_some_and(|a|a.is_prepared()&&!a.has_binding());
         if self.operation.is_none() && (recycled || instance.state()==crate::InstanceState::Retired) {
             // Retirement allocates its own MMU/VA serials above `next`, and
             // `Allocation::retire` refuses a zero one. Nothing has set
