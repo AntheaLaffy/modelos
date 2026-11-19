@@ -38,6 +38,8 @@ use core::{
 // native causal metadata source, output cells and metadata destination.
 const MAPS: usize = 9;
 type Pool = KvPool<{ objects::RANGES }>;
+mod retained;
+use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 const ZERO_BYTES: u64 = 2 << 20;
 
@@ -109,6 +111,12 @@ pub struct Resources<'c> {
     local_thread: u32,
     local_bytes: u64,
     copy_count: usize,
+    copy_capacity: usize,
+    backup:Option<RamBuffer>,
+    state_phase:StatePhase,
+    state_cursor:usize,
+    state_restored:bool,
+    state_copy_started:u64,
     depth: usize,
     id: u64,
     instance: u64,
@@ -177,6 +185,7 @@ impl<'c> Resources<'c> {
             .checked_add(kv_bytes.div_ceil(ZERO_BYTES))
             .and_then(|n| usize::try_from(n).ok())
             .ok_or((Error::Capacity, None))?;
+        let copy_capacity=copy_count.checked_add(usize::try_from(native_bytes.div_ceil(ZERO_BYTES)).map_err(|_|(Error::Capacity,None))?).ok_or((Error::Capacity,None))?;
         let tensors = code.tensors();
         let instance = code.instance();
         let taken = code.take_channel().map_err(|e| (e, None))?;
@@ -217,7 +226,7 @@ impl<'c> Resources<'c> {
             templates_bytes,
             local_thread,
             local_bytes,
-            copy_count,
+            copy_count,copy_capacity,backup:None,state_phase:StatePhase::Active,state_cursor:0,state_restored:false,state_copy_started:0,
             depth,
             id,
             instance,
@@ -248,9 +257,9 @@ impl<'c> Resources<'c> {
             .upstream
             .len()
             .checked_add(self.tensors.len())
-            .and_then(|n| n.checked_add(MAPS))
+            .and_then(|n| n.checked_add(MAPS+1))
             .ok_or(Error::Capacity)?;
-        let (slots, end) = region(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
+        let (slots, end) = region(0, MAPS+1, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
         let (entries, end) = region(end, layout.entries, size_of::<Entry>(), align_of::<Entry>())?;
         let (functions, end) = region(
@@ -262,7 +271,7 @@ impl<'c> Resources<'c> {
         let (flights, end) = region(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
         let (copies, end) = region(
             end,
-            self.copy_count,
+            self.copy_capacity,
             size_of::<DmaCopy>(),
             align_of::<DmaCopy>(),
         )?;
@@ -300,12 +309,13 @@ impl<'c> Resources<'c> {
         self.pool.write(None);
         self.source = base.add(source).cast();
         self.source.write(None);
-        for i in 0..MAPS {
+        for i in 0..MAPS+1 {
             self.slots.add(i).write(Allocation::new());
         }
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
         }
+        for i in 0..self.copy_capacity { self.copies.add(i).write(DmaCopy{source:0,destination:0,release:0,bytes:0,value:0}); }
         // NativeContext v2 contains no driver windows. Lease new disjoint 4GiB
         // apertures in the actual private VA broker; original context methods in
         // the first model Program bind them. They consume no physical data backing.
@@ -351,7 +361,7 @@ impl<'c> Resources<'c> {
             ZERO_BYTES as usize,
         );
         let words = self
-            .copy_count
+            .copy_capacity
             .checked_mul(11)
             .and_then(|n| n.checked_add(6))
             .filter(|n| *n < (1 << 21))
@@ -529,7 +539,7 @@ impl<'c> Resources<'c> {
             }
             return Err(Error::Quarantined);
         }
-        let r = unsafe { self.advance(space) };
+        let r = unsafe {if matches!(self.state_phase,StatePhase::RestoreMap|StatePhase::RestoreCopy){self.advance_restore(space)}else{self.advance(space)}};
         if let Err(e) = r {
             self.failed = Some(e);
             if let Some(s) = self.step.as_mut() {
@@ -597,6 +607,10 @@ impl<'c> Resources<'c> {
         {
             return Err(Error::Stale);
         }
+        self.attach_model_views()?;
+        self.done=true;Ok(true)
+    }
+    unsafe fn attach_model_views(&mut self)->Result<()> {
         // Only this actual whole initialization Step may expose the original
         // KV source and initialize fresh logical Versions on later reserve.
         let memory = objects::with_memory(|m| m as *mut _);
@@ -638,10 +652,9 @@ impl<'c> Resources<'c> {
                 self.model.facts().batch as usize,
             ),
         )?;
-        self.done = true;
-        Ok(true)
+        Ok(())
     }
-    unsafe fn prepare_step(&mut self) -> Result<()> {
+    unsafe fn fill_refs(&mut self)->Result<()> {
         for (i, m) in self.upstream.iter().enumerate() {
             self.refs.add(i).write(*m);
         }
@@ -655,6 +668,11 @@ impl<'c> Resources<'c> {
             let m = if self.absent(i) { self.mapping(0)? } else { self.mapping(i)? };
             self.refs.add(own + i).write(m);
         }
+        Ok(())
+    }
+    unsafe fn prepare_step(&mut self) -> Result<()> {
+        self.fill_refs()?;
+        let own=self.own();
         let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(self.refs, own + MAPS);
         let windows = self.windows()?;
         let templates = self.templates.as_ref().unwrap();
@@ -743,6 +761,10 @@ impl<'c> Resources<'c> {
             self.entry_error = Some(e);
             Error::Invalid
         })?;
+        self.submit_copy(maps,words as u32,signal)
+    }
+    unsafe fn submit_copy(&mut self,maps:&'static[&'static Mapping],words:u32,signal:&'static UnsafeCell<u32>)->Result<()> {
+        let own=self.own();
         let key = Key {
             program: self.model.facts().key,
             segment: 0,
@@ -751,7 +773,7 @@ impl<'c> Resources<'c> {
         let submission = Submission::copy(
             key,
             maps[own + 3].virtual_address(),
-            words as u32,
+            words,
             signal,
             1,
             maps,
@@ -894,6 +916,9 @@ impl<'c> Resources<'c> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
+        self.detach_completed_channel()
+    }
+    fn detach_completed_channel(&mut self)->Result<Taken<'c>>{
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
             Ok(channel) => Ok(Taken {
@@ -928,6 +953,7 @@ impl<'c> Resources<'c> {
         super::retirement::buffer(&mut self.input_arena)?;
         super::retirement::buffer(&mut self.native_arena)?;
         super::retirement::buffer(&mut self.readback_arena)?;
+        super::retirement::buffer(&mut self.backup)?;
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
     }

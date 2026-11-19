@@ -272,16 +272,22 @@ impl Completed {
                 if self.code.is_none(){
                     match Code::new(body,upload,space,now,self.image.factory()){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
-                if reused && self.resources.is_none(){self.log(c"ROLE_IMAGE code_reused",space);}
+                if reused{self.log(c"ROLE_IMAGE code_reused",space);}
             }
             let code=self.code.as_mut().unwrap();
             if !code.poll(space,now)?{return Ok(true)}
+            activation_stage(&mut self.timing,TimedStage::State,self.instance,request.ticket);
+            if self.resources.as_ref().is_some_and(|resources|resources.parked_state()){
+                self.resources.as_mut().unwrap().resume_state(code,space,now)?;
+            }
             if self.resources.is_none(){
-                activation_stage(&mut self.timing,TimedStage::State,self.instance,request.ticket);
                 match Resources::new_for_tokens(code,space,now,self.state_tokens,&mut self.growth){Ok(owner)=>self.resources=Some(owner),Err((e,owner))=>{self.resources=owner;return Err(e)}}
             }
             let resources=self.resources.as_mut().unwrap();
             if !resources.poll(space,now)?{return Ok(true)}
+            let restored=resources.restored_state()&&self.acceptance.is_none();
+            if restored{self.log(c"ROLE_IMAGE state_restored",space);}
+            let resources=self.resources.as_mut().unwrap();
             if self.acceptance.is_none(){
                 activation_stage(&mut self.timing,TimedStage::Acceptance,self.instance,request.ticket);
                 match Acceptance::new(resources,space,now){Ok(owner)=>self.acceptance=Some(owner),Err((e,owner))=>{self.acceptance=owner;return Err(e)}}
@@ -300,6 +306,10 @@ impl Completed {
     unsafe fn evict_ram(&mut self, space:&mut crate::gpu::device::space::Space<'_>) -> Result<bool> {
         // A parked native body can shed its retained modules on real RAM
         // pressure too. Their payload borrows end before Body returns parts.
+        if let Some(resources)=self.resources.as_mut(){
+            if !resources.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
+            self.resources=None;
+        }
         if let Some(code)=self.code.as_mut(){
             if !code.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
             self.code=None;
@@ -334,7 +344,9 @@ impl Completed {
             }
             self.acceptance=None;
         }
-        if let Some(owner)=self.resources.as_mut(){
+        if keep_native_code && !self.growing {
+            if !self.resources.as_mut().ok_or(Error::State)?.park_state(space,&mut self.channel,&mut self.next,&mut self.last,crate::platform::envelope::role_now_ns())?{return Ok(false)}
+        }else if let Some(owner)=self.resources.as_mut(){
             match owner.retire(space,&mut self.next,&mut self.last){
                 Ok(false)=>return Ok(false),Ok(true)=>{},
                 Err(error)=>{self.log(c"ROLE_IMAGE retire_state_failed",space);return Err(error)}
@@ -376,6 +388,10 @@ impl Completed {
             for(tier,name)in[(crate::memory::Tier::Vram,c" vram_free="),(crate::memory::Tier::Ram,c" ram_free=")]{
                 let free=crate::platform::objects::with_memory(|m|m.stats(tier).free_bytes);
                 write_str(name.as_ptr().cast());role_hex(free);
+            }
+            if let Some(resources)=self.resources.as_ref(){
+                let bytes=resources.retained_state_bytes();
+                if bytes!=0{write_str(c" retained_state_ram_bytes=".as_ptr().cast());role_hex(bytes);}
             }
             if let Some(code)=self.code.as_ref(){
                 if let Ok((objects,bytes))=code.resident_modules(){
@@ -450,7 +466,7 @@ impl Retained {
             let owner = &mut *self.slots.as_mut_ptr().add(index);
             if owner.failed.is_some() || owner.operation.is_some() || owner.body.is_none()
                 || owner.upload.is_some() || owner.code.as_ref().is_some_and(|code|!code.parked_native())
-                || owner.resources.is_some() || owner.acceptance.is_some() { continue; }
+                || owner.resources.as_ref().is_some_and(|resources|!resources.parked_state()) || owner.acceptance.is_some() { continue; }
             let parked = crate::engine::owner::registry::get(owner.instance)
                 .is_ok_and(|instance| instance.state() == crate::InstanceState::Retained);
             if parked { owner.evicting_ram = true; return true; }

@@ -2839,3 +2839,14 @@ CPU新B16 fixture在旧实现实测unexpected decode_rows失败；修复后28个
 下一次用已committed的SGLang16-state capacity launcher（disable-radix-cache/max-mamba-cache-size16，其余0.85/FP32SSM/8192/原kernels不变），同原case4文本/nominal128 IDs/128输出预算重复16次，得到同token/位置的B16源，再与native实际尾行比较。现成capacity配置之前已验证真实16running，本次仍读实际startup/row数，不能仅凭client16宣称物理B16。此为job-only函数定位语料，不修改canonical benchmark或重做吞吐数字。现旧完整source corpus第7547行有未闭合字符串，预检如实发现并保留，不编辑/删除它；诊断选择其原第1行case4，与已提交short语料的文本/IDs完全一致，再生成独立16行重复诊断数据，所用行全部有效。
 
 freeze_perf/verify的CPU路径预检与driver语法将完成后一次source捕获：原closed adapter单对reference/production用于源自身spread，额外Tensor.clone明确改变图的诊断节点、原计算与源server设置保留，不发布性能资格。需实际16row、全部位置125..131、reference/production各capture及原输出完成，才有B16源证据；B1旧源不能代替。
+
+
+### 2026-11-19T23:38:59.631515+00:00 — 普通 native park 保存 State，wake 从同一 RAM Object 恢复（待硬件）
+
+按22:48协调，旧wake的State205.372761ms仍重新构造模板并清零GPU状态。现改原Image Resources：Engine排空并detach、Model视图退休后，以原CE/GpuDevice和实际whole Step把shader-local、完整KV及native设备metadata复制至同一Resources持有的RAM Object。只有Save Step完成才退休这三块VRAM；模板/注册信息、coherent host arenas、VA windows仍保留。wake在原权重DMA完成、复用Code重新绑定当前tensor mappings后，只重新分配这三块VRAM并由原CE恢复字节，真正Restore Step完成后才重建Model的CPU视图、交给Acceptance与Ready。实际serial沿原Code/Upload单调推进，不将map/accepted当完成，不增加tier、allocator或runtime。无live Request是park原契约，恢复后的逻辑broker为空；prefix Snapshot的Versions仍独立持有。增长沿原reserved-new-state路径，graph不变。
+
+保存的RAM Object及其Mapping在Ready和Retained期间都保留，下次idle detach后才覆盖。额外RAM的实际allocation字节由retained_state_ram_bytes记录；state_copy逐save/restore记录实际复制字节、完成Step和首次post尝试到fence的wall（含owner调度/背压，不称纯DMA）。原140MiB模块VRAM也仍驻留，不称zero-idle。unload/真实压力回收先完整退休Resources与backup，再Code/Body；分配后即记录KV原owner，后续分配拒绝也不会丢失物理所有权。
+
+两项CPU fixture以原DmaCopy布局、原batch builder及实际Step搭配模拟设备，三个非零且不同区域save→释放/重建模拟VRAM→restore逐字节一致；accepted但completion未返回时Step仍Running；边界包括2MiB分块、可选metadata、溢出及copy容量拒绝。这里只证明布局/复制/Step边界，不冒充实际MMU、Resources集成或GPU功能。474个kernel-feature串行单元测试1.26s通过，x86_64-unknown-none bootstrap检查1.49s通过；初始生命周期/fixture编译失败及修复日志完整保留在jobs/retained-state-host-r1。正常并行测试此前一次SIGSEGV仍未归因，不以串行通过称已修复。
+
+下一次只跑原0.6B native-placement一条128输入/128输出→同Instance park/wake→同原请求，记录前后原reference、Save/Restore实际fence/字节、resident成本和逐stage边界。尚无本改动硬件数字，不预测目标、不称36.7ms已达到。当前B16原版源任务第一次检查仍健康，启动/锁排队超过15分钟不是重复guest失败；新测试取同一build.submit.lock顺序执行，不覆盖正在使用的唯一Image，不杀它。27B B16/长prompt首差、无heldImage load硬件和ActivationStep统一仍OPEN，baseline性能继续后置。

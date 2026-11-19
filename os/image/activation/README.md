@@ -72,3 +72,23 @@ follows both uploads; no synthetic code-upload fence is created. This retains
 module VRAM while parked (reported separately as resident_code_objects/bytes),
 not weights or KV. Unload retires everything, and pressure eviction retires the
 parked Code before its Body/payload can be released. Graph park is unchanged.
+
+For an ordinary native idle park, Resources now saves shader-local, KV and
+native-device metadata bytes to an Image-owned RAM Object with the original
+CE/Step. Only its actual completion permits releasing those VRAM allocations.
+Original templates/registry, windows and coherent host arenas remain charged;
+old model/broker/tensor views end before retirement. Wake maps fresh VRAM and
+copies the retained bytes back, then attaches fresh Model views after that
+actual restore Step. It neither rebuilds entries nor zero-initializes the pool.
+The logical broker starts empty because park permits no live Requests; prefix
+Snapshots retain their own Versions independently. Capacity growth keeps the
+original reserved-new-state path. Graph placement is unchanged.
+
+The RAM state Object and its mapping stay owned by the same Resources across
+repeated parks/wakes (also while Ready), and are overwritten only after the
+next idle detach. They are additional real RAM cost, reported by
+retained_state_ram_bytes; not a second tier/cache/runtime. Unload and actual
+pressure eviction retire Resources and this RAM before Code/Body. Save/restore
+state_copy records require actual Step completion; their wall includes owner
+polling/backpressure, not only device time. Host fixtures emulate copies/fences;
+physical wake still needs its own served output and stage receipt.
