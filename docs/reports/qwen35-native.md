@@ -2231,3 +2231,12 @@ c-native-prefix-8b-disk-r1 ends1/pass false onf30213a7. Target is native8BInstan
 Root is the new boot round-robin policy: registry::next(after) follows newest-first linked-list links, not increasing numeric IDs. Once Flash registersInstance3 as the new head after8B's spill, the numeric wrap check info.id>cursor immediately stops at3 and never reaches pending8B2. The Medium/Snapshot remain retained; there is no readback I/O to complete. Fix traversal in registry order, including the cursor last, and test a new head inserted between spill and restore plus stale/empty cursors. No changes to peer-owned registry/owner files are needed.
 
 NEXT commitfailure receiptNOW thenownedbootpolicyfix+focusedtests andonefailed8Bsubsetretry. PeerWIP os/engine/owner/mod.rs/registry.rs untouched/uncommittedbyme. No STOP.
+
+
+## 2026-11-19T13:06:42.860799+00:00 — honor registry links when selecting the next cache Store
+
+Boot cache selection now follows registry::next links, wraps at the actual head and considers its previous cursor last. IDs serve only as identities; a new larger head cannot truncate the scan. An absent/retired cursor wraps to head; an initial cursor0 scans once. The production selector is directly exercised with links[3,2,1], matching0.6B1/8B2/newlyregisteredFlash3: pending8B2 is reached after its retained Snapshot spill, successor1 goes before wrapped3, cursor1 wraps to3, cursor3 reaches2, missingcursor99 still reaches2, idle visits[1,3,2] exactly once, initial scan[3,2,1] once and an empty registry returnsNone.
+
+The focused regression passes1case0.00s; final freestanding check passes0.51s. Queue ownership, namespace, Snapshot, disk I/O and model math are unchanged. The failure had no readback command to drain; correcting traversal lets the original exact held reader acquire the same idle Medium. No workaround timeout, prefix invalidation or fallback computation is introduced. Peer owner/mod.rs+registry.rs WIP stays untouched; checks currently compile with that shared WIP and its source receipt will remain visible if still present at build time.
+
+NEXT commit/pushonlyboot.rs/report NOW, then ONEdetached c-native-prefix-8b-disk-r2 repeats the FAILED same8B128IDs/1output/spill/parkreactivate subset underouterbuild.submit.lock and exactafterbuilddryrun. Fresh512MiBrawvolume, existing3modelinputs; no healthy27Bbaseline or performance optimization. Inspect new8Bbindingafterreactivation/Disk→RAMcommit/sameObjectgen andactual127-prefixrestore/onesuffix beforeclaimingservedDiskhit. No STOP.
