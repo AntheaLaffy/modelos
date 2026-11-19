@@ -11,6 +11,25 @@ import traceback
 import gdb
 
 
+def command_roots(native,read,root):
+    """Keep actual retained CPU command bytes, including headless Programs."""
+    compiler=native['compiler'];current=native['current']['Some']['__0']
+    storage,encoding=current['storage'],current['encoding']
+    entries=compiler['registry']['entries'];registry=[]
+    for i in range(int(entries['length'])):
+        entry=entries['data_ptr'][i]['kernel'];name=entry['_name']
+        resources={key:int(entry['resources'][key]) for key in
+            ('program','code_bytes','registers','barriers','shared_section_bytes','local_bytes','parameter_base','parameter_bytes')}
+        registry.append(dict(name=read(int(name['data_ptr']),int(name['length'])).decode(),resources=resources))
+    descriptors=read(int(storage['descriptor_bytes']['data_ptr']),int(encoding['used']))
+    push=read(int(storage['push_words']['data_ptr']),int(encoding['words'])*4)
+    region=storage['descriptors'];base=int(region['mapping'].dereference()['va'])+int(region['offset'])
+    root.mkdir(exist_ok=True)
+    (root/'descriptors.bin').write_bytes(descriptors);(root/'push.bin').write_bytes(push)
+    (root/'registry.json').write_text(json.dumps(dict(descriptor_va=base,entries=registry),indent=2)+'\n')
+    return registry,descriptors,push,base
+
+
 def locate(native,read,root):
     """Read fields through this artifact's DWARF, without executing a method."""
     compiler=native['compiler']
@@ -22,33 +41,17 @@ def locate(native,read,root):
         from tests.support.gpu_observation import kernel_parameters,hybrid_operand_views
         current=native['current']['Some']['__0']
         storage,encoding=current['storage'],current['encoding']
-        entries=compiler['registry']['entries']
-        matches=[];registry=[]
-        for i in range(int(entries['length'])):
-            entry=entries['data_ptr'][i]['kernel']
-            name=entry['_name']
-            name=read(int(name['data_ptr']),int(name['length']))
-            resources={key:int(entry['resources'][key]) for key in
-                ('program','code_bytes','registers','barriers','shared_section_bytes','local_bytes','parameter_base','parameter_bytes')}
-            registry.append(dict(name=name.decode(),resources=resources))
-            if name==b'softcap_inplace_logits_kernel':
-                matches.append(resources)
+        registry,descriptors,push,base=command_roots(native,read,root)
+        matches=[entry['resources'] for entry in registry if entry['name']=='softcap_inplace_logits_kernel']
         if len(matches)!=1:
             raise ValueError('Hybrid logits observation needs its sole original cast entry')
         entry=matches[0]
-        descriptors=read(int(storage['descriptor_bytes']['data_ptr']),int(encoding['used']))
-        push=read(int(storage['push_words']['data_ptr']),int(encoding['words'])*4)
-        region=storage['descriptors']
-        base=int(region['mapping'].dereference()['va'])+int(region['offset'])
         banks=kernel_parameters(push,descriptors,base,int(entry['program']),
             int(entry['parameter_base']),int(entry['parameter_bytes']))
         if len(banks)!=1 or len(banks[0]['parameters'])!=48:
             raise ValueError('Hybrid sampled Program needs one original 48-byte logit cast')
         bank=banks[0]
         head,count,stride,logits=struct.unpack_from('<QIIQ',bank['parameters'])
-        (root/'descriptors.bin').write_bytes(descriptors)
-        (root/'push.bin').write_bytes(push)
-        (root/'registry.json').write_text(json.dumps(dict(descriptor_va=base,entries=registry),indent=2)+'\n')
         extra={}
         try:
             embedding=next(e['resources'] for e in registry if 'indexSelectSmallIndex' in e['name'])
@@ -209,6 +212,10 @@ def observe(directory):
                                 work={name:int(work[name]) for name in ('request','position','count','token')},
                                 boundary='First hidden prefill retirement, actual copied last logical row; no sampled token or timing claim')
                             metadata['position']=metadata['work']['position']+metadata['work']['count']-1
+                            try:
+                                command_roots(value(native),read,root/'hidden-prefill')
+                                metadata['command_roots_observed']=True
+                            except Exception as error:metadata['command_roots_error']=repr(error)
                             HiddenFinished(gdb.newest_frame(),metadata)
                     except Exception as error:
                         (root/'hidden-prefill-error.json').write_text(json.dumps(dict(error=repr(error)))+'\n')

@@ -2470,3 +2470,8 @@ qwen35-native-stages-r3 全阶段0：原盘就地发布51programs、inode4884232
 HOST预览52programs、50compiled records，比51/49增加1entry；新增module0/bytes0、tail_shift0，仍未改原Image盘。原模块已在原盘，只有登记缺失。真实Table的两类原entry名字/mask/tile/block/shared校验与删除causal类型不得退回decode的负例通过（2项0.37s，最后负例补充重跑通过）；3个真实Memory/metadata案例0.41s通过，其中2048-token causal计划192blocks，ragged65/1/127计划20blocks，保留相同真实KV reservations和Request身份；原whole-prompt recipe1.58s通过，检查每次fullattention都选MaskMode1/tile64/原block与98304shared。24项Python0.007s与freestanding release1.32s通过。CPU的data/MMU/arithmetic/fences均模拟，尚无causal修复后的GPU输出。
 
 下一次功能检查沿用原125IDs/128输出reference，只观察原137 hidden/sample tails；就地发布后由共同Compiled/Submission/Step再检原entry，才构建唯一carrier并提交。重点首个不同层是否从3往后推进、完整128输出firstdiff/mismatch；旧118/128与9098/11520原记录不改写。没有性能campaign，后续copies/2b/磁盘顺序不变。
+
+
+## 2026-11-19T16:22:26.411330+00:00 — 保留第一轮真实 prefill 的命令收据
+
+为确认下一次GPU实际提交的是新的causal程序，现将原sampled观察已经读取的CPU descriptors/push/registry收据读取提成共用函数，也用于第一个Hidden退休之前；不执行guest函数、不改GPU命令或额外创建Program。Hidden和sampled仍按原真实fence后读取137个既有scratch tails。收据失败只记观察错误，不阻止原请求。19项观察回归0.007s通过。下一驱动会从真实CPU命令链识别MaskMode、该entry调用次数与首调用grid/block/shared/rows/blocks，不从source状态推定运行。因果修复3785435a的硬件结果仍pending。
