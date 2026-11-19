@@ -318,13 +318,30 @@ def main():
         publish(receipt,record)
         if a.runtime_only:
             print(json.dumps(record,indent=2));return
+
+        # The client every job runs, installed from the tree rather than
+        # compiled beside the kernel: `eval/loadgen/client.py` is the only
+        # implementation (9711ddba), and a job names `<job>/loadgen CONFIG`
+        # for ModelOS and for every baseline alike. Nothing used to write this
+        # path, so `eval/job.py` fell back to the ELF files a job had cached
+        # from 2026-11-14, whose C source was already deleted.
+        client=build/"client"
+        client.mkdir(parents=True,exist_ok=True)
+        loadgen=client/"loadgen"
+        shutil.copyfile(ROOT/"eval/loadgen/client.py",loadgen)
+        loadgen.chmod(0o755)
+        # A path, not a nested record: `eval/job.py:1139` copies whatever
+        # this names, and it falls back to the same path when absent.
+        record["loadgen"]=str(loadgen)
+        publish(receipt,record)
         shutil.copyfile(ROOT/"kernel/modelos.config",build/".config")
         subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","olddefconfig"],env=env,check=True)
         subprocess.run(["make","-C",str(linux),"O="+str(build),"LLVM=1","-j4","bzImage"],env=env,check=True)
         product=image(build,spec,rows,tokenizer,graphs)
         after=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
         final=dict(pass_=True,repo=identity["commit"],source_identity=identity,
-            kernel=str(build/"arch/x86/boot/bzImage"),runtime=record,native_text_catalog=text,
+            kernel=str(build/"arch/x86/boot/bzImage"),runtime=record,
+            loadgen=record["loadgen"],native_text_catalog=text,
             image_inputs=str(a.inputs.resolve()),
             reuse_state=initial if after==initial else None,
             reuse_outputs=[metadata(build/"arch/x86/boot/bzImage"),

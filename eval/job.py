@@ -60,15 +60,21 @@ def build_record(build_dir):
     archive = json.loads(runtime.read_text())
     if not archive.get("pass_"):
         raise ValueError("The build did not finish: " + str(runtime))
-    return dict(
+    record = dict(
         pass_=True,
         scope=archive.get("scope"),
         commit=(archive.get("source_identity") or {}).get("commit"),
         boundary=archive.get("boundary"),
         kernel=str(build_dir / "arch/x86/boot/bzImage"),
         disk=json.loads(image.read_text())["disk"],
-        loadgen=str(build_dir / "client/loadgen"),
     )
+    # The client a job runs is the tree's one implementation, installed by
+    # the build beside the kernel (`tools/build.py`). Read it from the receipt
+    # so a job copies what THAT build installed; the path is the same either
+    # way, and an older build that named nothing still has it there.
+    loadgen = archive.get("loadgen") or (archive.get("runtime") or {}).get("loadgen")
+    record["loadgen"] = loadgen or str(build_dir / "client/loadgen")
+    return record
 
 
 def request(host, case, outputs=None, observed_path=None):
