@@ -2540,3 +2540,16 @@ qwen35-native-stages-r5结束0，原125IDs/128输出全部完成；118/128差异
 前向修复：Space仍live且map返回Capacity/NoSpace时，保留原Reservation/RamBuffer并把未发布的拒绝交回既有Skipped/Miss路径；reserve拒绝也检查同一确定性，未知状态继续Engine。已经pending/mapped的MMU、已有复制Step/transfer/completion都不能走跳过路径，保持原隔离与能力。RESTORE跳过会释放恰好原radix读取租约并返回Miss，模型按原输入继续；SAVE返回Skipped，不能发布Snapshot。失败帧随后由原owner按原能力回收，无增加对象表界限、改缓存设置、假fence或新owner。
 
 新主机回归先在旧错误处理下失败（admission-before.log：应Skipped却Engine），再通过。它让真实ObjectMemory记录耗尽，经真实PageTables拒绝新映射，断言无PTE写/flush/invalidate/伪MMU完成，驱动原Store的SAVE与RESTORE ticket，检查不发布、原Snapshot版本不变、读取数1→0且下一真实lookup能再次持有同一Snapshot；未知空间的Capacity仍致命并保留Pending。核心kernel464项0.78s、相关tier10项0.00s、freestanding3.19s通过；同Binding的增长需求→park→reactivate回归亦在464中。日志位于`qwen06-growth-reactivation-build-r2/admission-*.log`。GPU/MMU完成不由CPU单测证明；下一次同169个输入只确认该修复，无性能复测。
+
+
+### 2026-11-19T17:51:36.064320+00:00 — 可选容量处理已推进，必需Resources仍暴露压力
+
+同169输入的`qwen06-growth-reactivation-r3`完成96/169、12,288输出（r2为32/169、4096），71次SAVE，0 RESTORE。观察一次原prefix_map Capacity后不再prefix_service_failed，原Request继续执行；随后第二个增长的必需Resources阶段仍Engine4，完整0.6B回归未修完，不能宣称已通过。deadline终止1，RSS34,664,312,832B/watch36,507,222,016B，无硬聚合cgroup或手动停止PID，raw全部保留。下一步需确认并处理必需激活元数据与闲置缓存映射竞争的实际拒绝，不能盲目扩大682记录界限。
+
+### Flash卸载的真实身份路由
+
+协调17:47新增Flash阻塞，按序先处理。`bench-flash-sharegpt-1client-1795107196632372263`的原日志已包含GRAPH_ACCEPTANCE bound、work_data_ready、catalogue exhausted；最后prefix RAM grant只调用grant_prefix_ram设置预算上限，没有分配2.08GB或等待，不能由最后一行判定激活卡住。真正等待在eval/perf.py：旧C owner的分支假设Qwen是默认模型，卸载Qwen时发送无身份`/unload`，但现在注册表在头部插入新Instance，首项是Flash3。操作卸载了另一实例，场景随后等Qwen1 unloaded直至deadline。
+
+修复scene adapter为每个明确命名的unload/load调用已有同名生命周期路由，删除过期C owner的固定模型路由假设，不改服务器默认选择、注册表、Flash runtime、场景配置或benchmark参数。新增测试直接运行真实perf.scene的完整生命周期段，以Flash3/8B2/0.6B1两种列表顺序测试HTTP状态转换：只卸载0.6B，再load8B，Flash保持Ready，最后向policy/3发请求。旧代码两顺序均因卸载错误实例失败，修复后26个scene/placement相关测试0.429s通过。原失败/修复日志保留在qwen06-growth-reactivation-build-r3/flash-scene-before.log和after.log。
+
+已通过原`flash-sharegpt-1client`公开dry-run；CLI输出是文本而非JSON，最初尝试JSON读取的错误不是任务dry-run失败。下一次只跑此原场景确认路由及首次请求，保持OMP拥有的配置：inputs为默认3-Image、unload_models只列0.6B，8B仍可能Ready，必须报告实际激活快照，不能将其称为纯Flash独占数字。性能仍暂停，此次为协调明确指定的功能确认。

@@ -438,19 +438,10 @@ def scene(job, inputs, cfg):
         from urllib.parse import quote
         before = control('GET', '/modelos/control/stats')
         for identity in cfg['scene'].get('unload_models', []):
-            row=next(row for row in before['models'] if row['id']==identity)
-            # The runtime has exactly three unload routes (core/http-owner.c): unscoped `/unload` for the default
-            # model, `/unload/Qwen3.8-Flash-Next` for the Flash model, and `/copies/<numeric>/unload` for an
-            # admitted copy. `instance` is not the discriminator -- it is present on every row -- so choose by
-            # identity, and use the numeric instance only where the route is numeric.
-            if identity == 'Qwen3.8-Flash-Next':
-                path = '/modelos/control/unload/' + quote(identity)
-            elif str(identity).startswith('native-copy-'):
-                # An admitted copy is the only route that is numeric (http-owner.c native_copy_info: every
-                # Instance except the default, carrying the native Image key).
-                path = '/modelos/control/copies/%d/unload' % row['instance']
-            else:
-                path = '/modelos/control/unload'
+            # Every registered Instance has the same named lifecycle route.
+            # The unscoped route selects the registry head, whose insertion
+            # order may put Flash or a runtime copy before this Image.
+            path = '/modelos/control/unload/' + quote(identity)
             control('POST',path)
             while True:
                 before=control('GET','/modelos/control/stats')
@@ -465,8 +456,7 @@ def scene(job, inputs, cfg):
             # read it tolerantly: an absent row is waited out below.
             model=next((row for row in active['models'] if row['id']==identity),None)
             if model is not None and model['state']!='ready':
-                suffix='' if model is active['models'][0] else '/'+quote(identity)
-                control('POST','/modelos/control/load'+suffix)
+                control('POST','/modelos/control/load/'+quote(identity))
             active,_=model_state(control,identity,'ready',cfg.get('ready_timeout_s',600))
             save(job/'activation.json',dict(before=before,after=active,target=target))
         # Copies for the many-model host: each is admitted from the same immutable Image with its own private
