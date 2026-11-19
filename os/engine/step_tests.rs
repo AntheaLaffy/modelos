@@ -424,3 +424,160 @@ fn a_multi_node_round_reads_through_the_same_drained_view() {
     assert_eq!(view.status(), Status::Complete);
     assert!(view.is_drained());
 }
+
+/// The model's channel must survive an unload. A park hands its channel to
+/// the Image owner through `detach_placement_channel`; an unload had nowhere
+/// to put it, so the native rebuild after `load` found `self.channel` empty
+/// and refused (`code=3 phase=body`, job
+/// `bench-activation-modelos-qwen-1795077432369153012`). `release_model`
+/// keeps the channel `detach_model` recovered.
+#[test]
+fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
+    extern crate std;
+    use crate::gpu::channel::{Aliases, Pending};
+    use crate::resources::table::Table;
+    use crate::Channel;
+    struct DeviceMemory {
+        fifo: [u64; 8],
+        userd: [u32; 0x90 / 4],
+        doorbell: [u32; 0x94 / 4],
+        pending: [Pending; 7],
+    }
+    // The channel's memory outlives the Gpu, so it is leaked, not dropped.
+    let memory = std::boxed::Box::leak(std::boxed::Box::new(DeviceMemory {
+        fifo: [0; 8],
+        userd: [0; 0x90 / 4],
+        doorbell: [0; 0x94 / 4],
+        pending: [Pending::FREE; 7],
+    }));
+    let channel = unsafe {
+        Channel::inherit_fenced(
+            Aliases {
+                fifo: memory.fifo.as_mut_ptr(),
+                entries: 8,
+                userd: memory.userd.as_mut_ptr(),
+                userd_bytes: 0x90,
+                doorbell: memory.doorbell.as_mut_ptr(),
+                doorbell_bytes: 0x94,
+                token: 7,
+            },
+            Table::from_raw_parts(memory.pending.as_mut_ptr(), memory.pending.len()),
+        )
+        .unwrap()
+    };
+    // A model whose one device is idle and whose detach returns this channel.
+    struct Port(Option<std::option::Option<Channel<'static>>>);
+    impl<'a> crate::model::runtime::Runtime<'a> for Port {
+        fn activation_id(&self) -> u64 {
+            1
+        }
+        fn load(&mut self, _: &crate::Image) -> Result<()> {
+            Ok(())
+        }
+        fn retain_binding(&mut self, _: u64) {}
+        fn queue_id(&self) -> u32 {
+            3
+        }
+        fn device_mut(&mut self) -> &mut crate::gpu::execution::GpuDevice<'a, 'a> {
+            panic!("no device work in this fixture")
+        }
+        unsafe fn queue(&mut self, _: crate::model::runtime::Round<'_, 'a>) -> Result<()> {
+            Err(Error::State)
+        }
+        fn validate_image(&self, _: &crate::Image) -> Result<()> {
+            Ok(())
+        }
+        fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
+            Err(Error::State)
+        }
+        fn prompt(&self, _: Work) -> Result<&[u32]> {
+            Err(Error::State)
+        }
+        fn release(&mut self, _: Work) -> Result<()> {
+            Err(Error::State)
+        }
+        fn normalize(&self, _: &mut [Work], _: u32) -> Result<()> {
+            Err(Error::State)
+        }
+        fn mixed(&self) -> bool {
+            false
+        }
+        fn prepare(
+            &mut self,
+            _: Phase,
+            _: &'a [Work],
+            _: u64,
+            _: &mut [Node<'static>],
+        ) -> Result<usize> {
+            Err(Error::State)
+        }
+        fn retire(
+            &mut self,
+            _: &dyn crate::model::runtime::DrainedStep,
+            _: &mut [u32],
+            _: bool,
+        ) -> Result<()> {
+            Err(Error::State)
+        }
+        unsafe fn restore(
+            &self,
+            _: Work,
+            _: &crate::memory::Version,
+            _: &dyn ActivationStep,
+        ) -> Result<()> {
+            Err(Error::State)
+        }
+        fn version(&self, _: Work) -> Result<crate::memory::Version> {
+            Err(Error::State)
+        }
+        fn info(&self) -> Option<crate::model::runtime::ProgramInfo> {
+            None
+        }
+        fn descriptors(&self) -> Option<&[u8]> {
+            None
+        }
+        fn detach(&mut self) -> Result<Channel<'a>> {
+            let taken = self.0.take().flatten().ok_or(Error::State)?;
+            let taken: Channel<'a> = unsafe { std::mem::transmute(taken) };
+            Ok(taken)
+        }
+        fn is_idle(&self) -> bool {
+            true
+        }
+    }
+    let port = std::boxed::Box::leak(std::boxed::Box::new(Port(Some(Some(channel)))));
+    // A loaded model: the Binding holds the retained runtime, and `load`
+    // turns it into the `Native` the Engine owns.
+    let image = crate::Image::candidate(
+        crate::Identity { weights: [1; 32], code: [2; 32], layout: 1, platform: 120, adapter: 0 },
+        crate::Envelope {
+            host: 60,
+            device: 60,
+            weights_host: 20,
+            weights_device: 20,
+            request_host: 10,
+            request_device: 10,
+            max_prompt: 16,
+            max_output: 16,
+            max_sequence: 32,
+            vocab: 100,
+            max_batch: 8,
+            prefill_quantum: 64,
+        },
+    );
+    let native = crate::model::runtime::Binding::after_retention(port)
+        .unwrap()
+        .load(&image)
+        .ok()
+        .unwrap();
+    let mut gpu = Gpu::new();
+    gpu.native = Some(native);
+    assert!(gpu.released.is_none());
+    gpu.release_model().unwrap();
+    assert!(gpu.native.is_none(), "unload drops the model");
+    assert_eq!(
+        gpu.released.as_ref().map(|c| c.depth()),
+        Some(7),
+        "unload keeps the detached channel for the rebuild a later load performs"
+    );
+}

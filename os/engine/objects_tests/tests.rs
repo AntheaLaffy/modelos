@@ -1125,3 +1125,49 @@ fn an_unusable_header_is_rejected_not_rounded_to_zero() {
     let identity = image.identity();
     assert_eq!(image.validate(identity), Err(crate::Error::Invalid));
 }
+
+/// `reload` rebuilds the Image through `Image::candidate`, which starts
+/// unnamed; the model's own `validate_image` compares the name and the
+/// prefix flag against the Image it is handed, and refused the rebuild
+/// (`code=5 phase=acceptance`, job
+/// `bench-activation-modelos-qwen-1795081075535812289`). The reload keeps the
+/// identity the first load recorded.
+#[test]
+fn reload_keeps_the_name_and_prefix_flag_the_load_recorded() {
+    let id = Identity { weights: [1; 32], code: [2; 32], layout: 1, platform: 120, adapter: 0 };
+    let mut image = Image::candidate(
+        id,
+        Envelope {
+            host: 60,
+            device: 60,
+            weights_host: 20,
+            weights_device: 20,
+            request_host: 10,
+            request_device: 10,
+            max_prompt: 16,
+            max_output: 16,
+            max_sequence: 32,
+            vocab: 100,
+            max_batch: 8,
+            prefill_quantum: 64,
+        },
+    )
+    .named(b"Qwen3-0.6B")
+    .unwrap();
+    image.publishes_prefix = false;
+    image.validate(id).unwrap();
+    let mut c = load_instance(image, Cpu::default(), Policy::Deadline).unwrap();
+    assert_eq!(c.image().publishes_prefix(), false);
+    c.quiesce().unwrap();
+    c.retire().unwrap();
+    assert_eq!(c.state(), InstanceState::Retired);
+    c.reload().unwrap();
+    assert_eq!(c.state(), InstanceState::Ready);
+    let name = c.image().name();
+    assert_eq!(
+        &name[..name.iter().position(|b| *b == 0).unwrap_or(name.len())],
+        b"Qwen3-0.6B",
+        "the reload must not hand the model an unnamed Image"
+    );
+    assert!(!c.image().publishes_prefix(), "the reload keeps the flag the load recorded");
+}
