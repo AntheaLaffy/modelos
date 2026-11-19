@@ -2606,3 +2606,14 @@ server元数据读到257连接/session171，但RawVec的内部指针是u8，旧�
 前向修复仅删除错误的ID上界。行数、body/storage容量、prompt/output长度、payload边界、非零ID重复检查仍由各自原协议处理，ID保持原u32身份，不用作行数组索引，不增加资源/请求上界或改benchmark设置。两个新CPU回归先在旧parser真实FAIL Invalid，再通过：129..137/257/u32MAX可在单行body保持原ID；相同高ID重复或两行超过单行容量仍拒绝；已adopt高ID原wire经serve进入原Instance并按原Handle释放，原字节不变。文本组件已有增长测试从仅128扩到169个真实JSON prepare/adopt，核对ID1..169、43,264待用tokens以及原289信用，ID1/129/169能输出真实SSE并全部释放。
 
 相关两项通过0.00s，真实文本组件增长/SSE测试0.05s，核心kernel468项0.79s，freestanding release检查3.24s。日志在`qwen06-growth-reactivation-build-r6/decoder-id-{before,after,text-cohort,text-events,core,none}.log`；CPU测试不证明物理GPU输出。下一次仅同169输入作功能确认；完整通过后回27B prompt尾64+61，性能仍暂停。
+
+
+### 2026-11-19T19:47:59.768812+00:00 — 0.6B原169输入全部完成，回到27B输出功能
+
+`qwen06-growth-reactivation-r7`的build/actual-carrier dryrun/native boot均0，原b5f231d6独立0.6B carrier。169/169请求均HTTP200并完整结束，每个128输出，总21,632；同原169个不同128-ID输入、原输出预算的并发burst，不是旧q1到达节奏/率场景。没有数值reference，不能称token内容与原版逐项相同。原始逐请求收据与派生计数`cohort-function-summary.json`均保留。
+
+实际增长16384再35072 state tokens，经历原park→activate→新绑定，156次RAM SAVE、0 RESTORE，无storage_refusal/placement_failed/prefix_service_failed/admit_refused。3次原1,213,401,088B DMA为79.066540/26.340793/26.089855ms；两次activate_begin→activated为615.943353/662.252836ms，不等同DMA或C系统park/wake数字。RSS峰34,513,911,808B，watch预算36,507,222,016B，cgroup busy无硬聚合限额；框架正常退出，无手动停止，raw全部保留。
+
+同输入历史是：r2完成32/169，观察可选prefix_map MemoryCapacity被当致命；edc37d50采用原Skipped/Miss路径后r3完成96/169，接着必需Resources增长Engine4；33b7625e在原copy/MMU fence之后归还Snapshot临时映射，r4/r5/r6均160/169且两次增长完成；r6原wire确认余9个合法decoder ID129..137被body行数上限误拒，b5f231d6删除此错误条件后r7完成169/169。r3的Engine4没有原Memory子错误，不能把它精确命名为某个未观察的表拒绝；映射生命周期修复后的增长及完整cohort结果现已有硬件证据。共享main的实际source/patch各job单独记录，这不是逐位隔离的性能归因。
+
+16:45要求的增长、停驻、再激活已由原生命周期单测以及r1显式128+128、r7同169不同输入硬件完成覆盖；不能据此宣布旧q1率场景、完整agent trace或NVMe步骤通过。后续不重复已健康0.6B性能测试，按协调顺序返回04932682的27B64+61 prompt尾，继续完整输出和首个不同中间操作。旧27B全128输出仍118不同、firstindex7，未以0.6B结果代替。
