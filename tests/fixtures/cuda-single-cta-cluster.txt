@@ -1,0 +1,13 @@
+Original CUDA driver CB0 cluster geometry, 48 live bytes.
+Source: /workspaces/core/mtp-family/family/controls/image.json and controls.bin
+First buffer: allocation1543503889 offset67648 VA139550970153024.
+Selected spans: CB0[0x200:0x20c], [0x210:0x21c], [0x2a0:0x2ac], [0x2b0:0x2bc].
+6524 of6570 original CB0 headers contain these single-CTA dimensions and reciprocals.
+46 have fallback1,1,1 and primary8,1,1; these are clustered captured launches, outside the generated single-CTA Launch contract.
+No driver pointer or other opaque header field is copied.
+Original 27B CUTLASS NVFP4 module: bench-qwen38-27b-nvfp4-linears-r1/kernel-capture/module-296-43.cubin.
+Its SASS reads SR_CgaSize, multiplies by-0xa0 and loads c[0][0x2a0+index], +4, +0x10, +0x14.
+The first two are integer dimensions; the latter two are f32 reciprocals used in cluster index division.
+The same failing native request retained zero for all48 live bytes.
+Raw analysis: qwen35-native-progress-r1/boot-failure-observation/original-driver-cluster-header.json and first-uncompleted-original.sass.
+Read-only data fixture, no GPU execution or numerical qualification.

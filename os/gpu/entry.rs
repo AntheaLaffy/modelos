@@ -117,6 +117,18 @@ fn driver_bank(
     bank[0x358..0x360].fill(0); // witnessed flat global-memory descriptor
     bank[0x2f0..0x2f8].copy_from_slice(&windows.shared.to_le_bytes());
     bank[0x2f8..0x300].copy_from_slice(&windows.local.to_le_bytes());
+    // Generated Launch QMDs use one CTA per cluster. CUTLASS's original
+    // SM120 cluster builtins index these primary/fallback ABI slots with
+    // SR_CgaSize (base 0x2a0, stride -0xa0). Its scheduler reads integer
+    // dimensions and f32 reciprocals even for a single-CTA cluster. Leaving
+    // them zero does not describe that launch. These 48 live bytes match
+    // original CUDA driver controls; no opaque driver pointers are copied.
+    for at in [0x200, 0x2a0] {
+        for axis in 0..3 {
+            bank[at+axis*4..at+axis*4+4].copy_from_slice(&1u32.to_le_bytes());
+            bank[at+16+axis*4..at+20+axis*4].copy_from_slice(&1f32.to_bits().to_le_bytes());
+        }
+    }
     bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
     Ok(())
 }
@@ -250,4 +262,33 @@ pub fn bind(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
     k.arguments_with(bank, args.len(), |i| args.get(i).copied().ok_or(Error::Arguments))?;
     driver_bank(bank, constant_va, k.parameter_base as u32, k.parameter_bytes as u32, windows)?;
     Ok(prepared)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn driver_bank_supplies_original_single_cta_cluster_builtins() {
+        // Original CUDA CB0 live spans, not a synthesized parameter packet.
+        // Provenance and the CUTLASS SR_CgaSize def-use chain sit beside it.
+        let original = include_bytes!("../../tests/fixtures/cuda-single-cta-cluster.bin");
+        let mut bank = [0xa5; 0xc80];
+        let windows = DriverWindows { shared: 0xb00000000, local: 0xa00000000 };
+        driver_bank(&mut bank, 0xeb4b2700, 896, 2304, &windows).unwrap();
+        for (i, at) in [0x200, 0x210, 0x2a0, 0x2b0].into_iter().enumerate() {
+            assert_eq!(&bank[at..at+12], &original[i*12..(i+1)*12]);
+            assert_eq!(&bank[at+12..at+16], &[0xa5; 4], "adjacent opaque driver fields stay untouched");
+        }
+        assert_eq!(&bank[896..], &[0xa5; 2304], "no model parameter is overwritten");
+        // CUTLASS indexes either ABI slot by SR_CgaSize. Both describe the
+        // generated QMD's single-CTA cluster and its nonzero divisors.
+        for cga_size in [0, 1] {
+            let at = 0x2a0 - 0xa0 * cga_size;
+            let dim = u32::from_le_bytes(bank[at..at+4].try_into().unwrap());
+            let inv = f32::from_bits(u32::from_le_bytes(bank[at+16..at+20].try_into().unwrap()));
+            assert_eq!(dim, 1);
+            assert_eq!((169.0 * inv) as u32, 169);
+        }
+    }
 }

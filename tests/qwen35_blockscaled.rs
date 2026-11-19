@@ -73,3 +73,26 @@ fn malformed_image_metadata_cannot_patch_outside_the_parameter_object() {
     let mut bad=f.frame.clone();let at=u32_at(&bad,92) as usize+184;bad[at]=1;
     assert!(matches!(Template::parse(&bad),Err(Error::Invalid)));
 }
+
+#[test]
+#[ignore="retained original CUTLASS module and MODELOS_FP4_BINDINGS; host ABI only"]
+fn original_fp4_entry_rebinds_cluster_builtins_without_changing_model_parameters() {
+    use modelos_core::gpu::{entry, Cubin};
+    let row=include_str!("fixtures/qwen35-fp4-module.txt").trim();
+    let (path,name)=row.split_once('\t').unwrap();let raw=std::fs::read(path).unwrap();
+    let c=Cubin::parse(&raw).unwrap();let r=entry::requirements(c,name).unwrap();
+    assert_eq!((r.parameter_base,r.parameter_bytes,r.registers,r.shared_section_bytes),(896,2304,168,1024));
+    let mut bytes=vec![0;r.constant0_bytes];
+    let windows=entry::DriverWindows{shared:0xb00000000,local:0xa00000000};
+    let template=entry::template(c,name,0x400000000,0x500000000,&mut bytes,&windows).unwrap();
+    // Reuse of a staging arena must still take this generated QMD's geometry.
+    bytes[0x2a0..0x2a4].copy_from_slice(&8u32.to_le_bytes());
+    let reference=bank().remove(0).reference;
+    let rebound=entry::rebind(&template,0xeb4b2700,&mut bytes,&reference,&windows).unwrap();
+    let original=include_bytes!("fixtures/cuda-single-cta-cluster.bin");
+    for (i,at) in [0x200,0x210,0x2a0,0x2b0].into_iter().enumerate(){
+        assert_eq!(&bytes[at..at+12],&original[i*12..(i+1)*12]);
+    }
+    assert_eq!(&bytes[896..3200],reference);
+    assert_eq!(&bytes[0x348..0x350],&(rebound.constants[0].address+896).to_le_bytes());
+}
