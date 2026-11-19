@@ -41,6 +41,53 @@ fn image()->Image {
         max_prompt:16,max_output:16,max_sequence:32,vocab:100,max_batch:257,prefill_quantum:16};
     let mut image=Image::candidate(id,b);image.validate(id).unwrap();image
 }
+
+#[test]
+fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() { unsafe {
+    use std::{cell::RefCell,rc::Rc,vec::Vec};
+    struct Step { id:u64, turns:Rc<RefCell<Vec<u64>>> }
+    impl crate::engine::owner::ActivationStep for Step {
+        unsafe fn poll_activation(&mut self, now:u64)->bool {
+            assert_eq!(get(self.id).unwrap().state(),InstanceState::Ready);
+            let mut turns=self.turns.borrow_mut();
+            turns.push(now);
+            turns.len()==1
+        }
+    }
+    let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+    provision();
+    let img=image();
+    let id=prepare(1,Policy::Deadline,move |engine| {
+        engine.load(&img)?;Ok((1,img))
+    }).unwrap();
+    struct Fenced;
+    impl crate::engine::objects::ActivationStep for Fenced {
+        fn activation_id(&self)->u64 { 1 }
+        fn activation_batch_empty(&self)->bool { true }
+        fn activation_state(&self)->crate::engine::objects::ActivationState {
+            crate::engine::objects::ActivationState::Complete
+        }
+    }
+    // Host execution uses an explicit completed activation proof, as do the
+    // original Instance tests; registration itself must never imply Ready.
+    get(id).unwrap().complete_activation(&Fenced).unwrap();
+    let turns=Rc::new(RefCell::new(Vec::new()));
+    let mut live=crate::engine::OwnerLive::new();
+    assert!(live.install_activation(Box::new(Step{id,turns:turns.clone()})).is_ok());
+    // A replacement cannot discard the owner of an accepted activation.
+    let rejected=live.install_activation(Box::new(Step{id,turns:turns.clone()})).err().unwrap();
+    drop(rejected);
+    let first=crate::engine::pass_once(&mut live,10).unwrap();
+    assert!(first.activation && first.active());
+    assert_eq!((first.events,first.posted,first.lost),(0,0,0));
+    assert!(live.published(&first).is_empty());
+    let next=crate::engine::pass_once(&mut live,20).unwrap();
+    assert!(!next.activation && !next.active());
+    assert_eq!(&*turns.borrow(),&[10,20]);
+    assert_eq!(get(id).unwrap().state(),InstanceState::Ready);
+    get(id).unwrap().quiesce().unwrap();get(id).unwrap().retire().unwrap();
+    destroy(id).unwrap();
+}}
 #[test]
 fn workspace_charge_survives_a_refused_free() {unsafe {
     let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());

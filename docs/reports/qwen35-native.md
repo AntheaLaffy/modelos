@@ -2367,3 +2367,12 @@ Next run this new committed configuration ONCE through the standard bench adapte
 HiCache-r2已终止：原0.6B launcher仍引用不存在的 /workspaces/models/qwen3-0.6b/hf，SGLang config加载失败，尚未HTTP Ready。实际同一BF16 checkpoint在 /local-nvme/models/qwen3-0.6b/hf，已在data.toml声明并由标准guest models只读mount提供；只修正物理地址，不改模型或服务参数。所有其他launcher显式依赖目录（原JITcache、CUDA_HOME、venv Python）实际存在；无新增源副本/镜像。参考0、trace0、输出0，无HiCache池/命中/时延数字。峰值RSS35956625408B/watch36507222016B，无硬cgroup限制。原始数据保留，无存活进程和wait-timeout。
 
 COORDINATION.md 14:44更新已读取：runtime Instance from Image和owner activation Step从OMP移交Codex；我拥有boot.rs、owner/及server copies route，OMP退出这些路径。接下来先实现copies/post和未持有Image的load两条路径并测试，再跑原agent-trace一次，之后HiCache/Strata。故此轮不再立即重启HiCache，把0请求失败如实记录；先提交地址修复和失败索引，再开始新优先级的功能实现。
+
+
+## 2026-11-19T14:51:35.670240+00:00 — 激活进入原 engine owner pass（14:44移交第一步）
+
+启动时将原boot Owner交给OwnerLive持有；platform entry只调用server stage的一个pass，engine pass在遍历Instance前推进同一个有界activation turn。原15阶段的实际disk/MMU/upload/binding代码和保留owner不复制。Pass单独记录activation进展，不能算成模型event；即使暂无Instance，激活进展仍使pass活跃。已有Ready Instance继续遍历。第二次安装返回原待装owner，不能替换已持有的激活owner。
+
+新增测试通过真正engine::pass_once在一个已完成host activation证明的Instance旁推进两轮，检查Ready保持、第一次有进展/第二次闲置、没有伪模型event，并检查第二次安装被拒绝且返回owner。首次测试把注册误当Ready，暴露测试夹具错误（不是生产状态机缺陷）；改用原Instance测试相同的显式fenced host证明，失败日志保留。kernel特性全456项单测通过0.76s；freestanding release检查通过1.97s（使用项目原-Zbuild-std，首次未带build-std缺core的日志保留）。源码未发布任何新的Ready捷径。
+
+这只完成单一调度入口，尚未完成整个review step3：boot中的原阶段/平台调用及prefix服务待继续归位，runtime copies/load还未接通，原agent不重跑。接下来复用同一已打开的只读ModelDisk队列，加入序列化读端口和源metadata的真实pin，再把copies/post和未持有Image的load交给已有activation stages；不重置队列、不克隆线性owner、不伪造绑定。

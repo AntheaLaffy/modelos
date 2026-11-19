@@ -142,6 +142,8 @@ pub fn pass<S>(
 /// What one pass did.
 #[derive(Clone, Copy, Debug)]
 pub struct Pass {
+    /// Activation advanced independently of model output publications.
+    pub activation: bool,
     pub polled: usize,
     pub posted: usize,
     pub events: usize,
@@ -158,6 +160,7 @@ pub struct Pass {
 impl Default for Pass {
     fn default() -> Self {
         Self {
+            activation: false,
             polled: 0,
             posted: 0,
             events: 0,
@@ -172,7 +175,7 @@ impl Default for Pass {
 impl Pass {
     /// Whether anything moved.
     pub fn active(&self) -> bool {
-        self.polled > 0 || self.posted > 0
+        self.activation || self.polled > 0 || self.posted > 0
     }
     /// The Instances the caller could not find, in visit order.
     pub fn lost(&self) -> &[u64] {
@@ -623,6 +626,7 @@ pub struct Live {
     pub events: Vec<Option<Event>>,
     pub posted_at: [u64; MAX_INSTANCES],
     pub runlists: crate::gpu::runlist::Runlists,
+    activation: Option<alloc::boxed::Box<dyn crate::engine::owner::ActivationStep>>,
 }
 
 impl Live {
@@ -632,7 +636,17 @@ impl Live {
             events: vec![None; EVENTS],
             posted_at: [0; MAX_INSTANCES],
             runlists: crate::gpu::runlist::Runlists::provisioned(),
+            activation: None,
         }
+    }
+    /// Transfer the one startup/runtime activation owner into the common pass.
+    /// A second installation returns its owner intact.
+    pub fn install_activation(&mut self, step: alloc::boxed::Box<dyn crate::engine::owner::ActivationStep>)
+        -> core::result::Result<(), alloc::boxed::Box<dyn crate::engine::owner::ActivationStep>>
+    {
+        if self.activation.is_some() { return Err(step); }
+        self.activation = Some(step);
+        Ok(())
     }
     /// The events this pass published, in the order it published them.
     pub fn published(&self, pass: &Pass) -> &[Option<Event>] {
@@ -652,6 +666,12 @@ impl Live {
 /// Instance it visits is the same `'static` registry entry the C entry points
 /// hand out, so no borrow outlives the pass.
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
+    // Startup and later Image activation share this turn with every Ready
+    // Instance. Never interpret activation progress as a model event.
+    let activation = match live.activation.as_mut() {
+        Some(step) => step.poll_activation(now),
+        None => false,
+    };
     let mut candidates = [Candidate {
         id: 0,
         state: 0,
@@ -680,9 +700,10 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         after = info.id;
     }
     if count == 0 {
-        return Ok(Pass::default());
+        live.events.fill(None);
+        return Ok(Pass { activation, ..Pass::default() });
     }
-    pass(
+    let mut result = pass(
         &mut candidates[..count],
         &mut (),
         |_, id| {
@@ -694,6 +715,8 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &live.runlists,
         &mut live.posted_at,
         now,
-    )
+    )?;
+    result.activation = activation;
+    Ok(result)
 }
 

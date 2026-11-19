@@ -212,6 +212,12 @@ pub struct Owner {
     native_acceptance_done: bool,
 }
 
+impl crate::engine::owner::ActivationStep for Owner {
+    unsafe fn poll_activation(&mut self, _now: u64) -> bool {
+        self.poll()
+    }
+}
+
 impl Owner {
     /// The one boot: the disk, then each native stage in order.
     pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>, models: &'static dyn crate::model::activation::Factory) -> Self {

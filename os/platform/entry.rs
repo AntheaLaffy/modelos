@@ -155,12 +155,6 @@ mod kernel_entry {
         let mut system = core::pin::pin!(core::mem::MaybeUninit::<
             crate::platform::system::System<crate::disk::nvme_device::Disk>,
         >::uninit());
-        let mut owner = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr(),models);
-        // The serving stage is the driver's, not the boot owner's: a boot
-        // stage names its own owner and nothing above it. The two passes run
-        // back to back on this one core, so a boot that has settled still
-        // serves what it was asked for, and a boot still moving still says
-        // so even when the serving pass carried nothing.
         // Reuse the existing heap's original initial-region policy before
         // Rust IO tables make the first allocation. Its RAM fallback remains
         // the original ObjectMemory resource admission.
@@ -168,12 +162,16 @@ mod kernel_entry {
         // The original ObjectMemory-backed allocator owns serving storage;
         // the same stage grows it as registered Image envelopes become known.
         let mut stage = crate::server::stage::Live::new();
+        let activation = alloc::boxed::Box::new(Owner::new(
+            system.as_mut().get_unchecked_mut().as_mut_ptr(), models));
+        if stage.engine.install_activation(activation).is_err() {
+            unreachable!("one activation owner at startup");
+        }
         loop {
-            // Safety: one owner core, one boot; every stage in `poll` has the
-            // same single-core contract the C boot had.
-            let booted = unsafe { owner.poll() };
+            // Admission, activation, model Steps and output drainage all
+            // advance through this one owner pass.
             let served = unsafe { crate::server::stage::pass_once(&mut stage, envelope::role_now_ns()) };
-            if booted || served {
+            if served {
                 continue;
             }
             core::hint::spin_loop();
