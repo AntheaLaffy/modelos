@@ -2850,3 +2850,16 @@ freeze_perf/verify的CPU路径预检与driver语法将完成后一次source捕�
 两项CPU fixture以原DmaCopy布局、原batch builder及实际Step搭配模拟设备，三个非零且不同区域save→释放/重建模拟VRAM→restore逐字节一致；accepted但completion未返回时Step仍Running；边界包括2MiB分块、可选metadata、溢出及copy容量拒绝。这里只证明布局/复制/Step边界，不冒充实际MMU、Resources集成或GPU功能。474个kernel-feature串行单元测试1.26s通过，x86_64-unknown-none bootstrap检查1.49s通过；初始生命周期/fixture编译失败及修复日志完整保留在jobs/retained-state-host-r1。正常并行测试此前一次SIGSEGV仍未归因，不以串行通过称已修复。
 
 下一次只跑原0.6B native-placement一条128输入/128输出→同Instance park/wake→同原请求，记录前后原reference、Save/Restore实际fence/字节、resident成本和逐stage边界。尚无本改动硬件数字，不预测目标、不称36.7ms已达到。当前B16原版源任务第一次检查仍健康，启动/锁排队超过15分钟不是重复guest失败；新测试取同一build.submit.lock顺序执行，不覆盖正在使用的唯一Image，不杀它。27B B16/长prompt首差、无heldImage load硬件和ActivationStep统一仍OPEN，baseline性能继续后置。
+
+
+### 2026-11-19T23:47:17.811325+00:00 — 保留状态硬件恢复：原0.6B前后精确，wake owner 76.101023ms
+
+jobs/qwen06-state-wake-r1（代码7775d479，原source-working-state仅peer results/index.jsonl，build/actualdryrun/guest均0）同Instance1先完成原128输入/128输出，再park→Retained5→activate→Ready1，之后同请求128输出；前后HTTP200，各自对原reference的IDs/text均0/128差异。真实state_copy Save Step138和Restore Step153各复制1009033216B并完成；实际save wall43.633763ms，restore21.283176ms，从首次post尝试至实际Step完成，含owner poll/背压。只有恢复完成后state_restored/Acceptance/Ready，不能以Mapping或accepted代替。此次随后确有独立prefix RAM restore consumed127，因此输出精确不冒充对每个GPU状态字节的硬件逐字节比对。
+
+顺序owner wall阶段（ms）：Prepare2.321881、Upload34.521034、Code4.711557、State28.772434、Acceptance4.306265、Bind1.467852，总76.101023，sumgap0。与同case上一轮255.592893/State205.372761相比消除了State的模板重建/清零；旧602.863154/Code351.122234仍保留。这里是Prepare→Ready边界，不称纯CPU/device时间、不以C36.7ms当同边界目标。旧log activate_begin→activated78.375063ms；park_begin→parked51.618768ms（上次4.787553，现增加保存），host POSTactivate→最后Ready查询110.296814ms，含50ms查询间隔，不能混成同一边界。权重1213401088B cold DMA79.652722ms、wake26.044113ms；Upload wall仍含别的owner调度。
+
+实际backup RAM Object allocation1010827264B=964MiB，在parked/activate/state_restored/activated持续占用；复制payload1009033216B不是padding后的allocation。原30模块Object/146800640B=140MiB VRAM也继续保留，另有Body5对象1384120320B与Code/host元数据，不称zero-idle。park前vram_free30704893952B，parked33608892416B，activated30704885760B，数字来自同ObjectMemory；RAM free park前29470637928、park后28461205440B，也含其余模板/控制退休差异，不仅backup。峰值treeRSS34459283456B/watch36507222016，cgroup busy、无硬aggregate保证。原raw全部保留，不重跑健康wake。
+
+另一个已完成任务jobs/qwen35-original-b16-stages-r1（23:07:30→23:16:46，marker0/实际16running/mamba16/CUDAgraphTrue）获得14个源capture，reference/production各位置125..131，三轴位置与16个实际输入ID，actual125input、原128output预算。目标146个BF16尾行15视图×7位置=1022项/5878432元素，源自身difference0、unavailable0；原261views/capture中未比较部分不称全部精确。输出pair16streams共2048expected/2048actual，IDs/text差异均0。旧B1源与这份B16源1936/2048 ID不同，源跨shape差异必须单列，不能将旧B1真值直接用于B16第一错误判断。峰值treeRSS35963252736B/watch36507222016，无硬aggregate；源完整报告与raw保留。27B native同shape比较仍OPEN。
+
+23:44协调在COORDINATION.md插入Flash prefill binding功能：先定位其map_index3/mmu_code1，修复测试后告知omp只跑一次原scene；不因B16源就绪抢先忽略这项阻塞。
