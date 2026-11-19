@@ -2730,3 +2730,12 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 原guest保留16次prefix SAVE、0次RESTORE，无storage_refusal/placement_failed/prefix_service_failed；结尾ring记录dropped78，不能把剩余日志说成完整事件清单。原profile仅control_plane stats，per-instance counters为空，因此不发布缓存命中率或额外精确counter。该场景无可写cachevolume，RAM保存不能替代agent内NVMe。树RSS峰34,507,583,488B/watch36,507,222,016B，cgroup busy无硬聚合限额；无wait-timeout/手动kill，所有raw保留。
 
 下一项2b只补activation各stage wall时间并做一次0.6B park/wake函数确认，解释原26ms DMA之外的时间；不跑性能campaign。B16 1,480/2,048及长输入112/128差异仍保留待定位，单B1 0/128结论不扩大。
+
+
+### 2026-11-19T21:14:00.485346+00:00 — 原保留Image再激活按stage记录wall时间
+
+为2b增加同一个retained activation owner的时间边界：prepare、upload（包含Body串流read）、code、state(Resources)、acceptance、bind，以及prepare→Ready total。读原role时钟，记录Instance/ticket、start/end/elapsed/step_elapsed；不改变阶段、poll、提交、fence、Ready或退休契约，没有新执行Step。Code/State/Acceptance各自构造之前即切换阶段，故同步构造花费也被记录。旧activate_begin/activated事件保留；新增total边界从prepare开始，不能把它与旧边界默认为完全相同。
+
+阶段只允许向前推进，反复poll先前已完成的阶段不会重置后来pending阶段的起点；失败不合成Ready/total。Graph保留原无Upload路径，不创造一段不存在的Upload。这些是顺序owner wall区间，含调度间隔、重poll和观察日志开销，不能当纯CPU或纯设备耗时；串流Body与Upload重叠的部分归入Upload，不重复相加。首次cold boot及新copy的15阶段尚未以此字段记录，本次目标是retained RAM的park→wake。
+
+两个CPU测试通过，覆盖重复poll保持Code原50单位等待、区间和等于总区间、Ready只结算一次、下一ticket重置、Graph跳过Upload及失败不报Ready。最初不带kernel feature只选择到0项，日志明确保留；正确kernel feature实测2项。最后全部471个kernel host测试0.77s通过，裸机kernel/build-std检查1.99s通过；CPU时间夹具不是硬件时间或DMA完成证据。下一次只一组原0.6B请求→park→wake→原请求，按真实日志解释旧26ms DMA之外的区间，无性能优化或benchmark重设。

@@ -5,6 +5,7 @@
 use crate::image::activation::{
     acceptance::Acceptance, body::{Body, Placed}, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
     Activation, Parts,
+    timing::{Timing,Stage as TimedStage},
 };
 use crate::{
     engine::step::Status,
@@ -34,6 +35,7 @@ pub struct Completed {
     state_tokens:u32,
     growth_attempt:Option<(u64,u64,u64)>,
     operation:Option<crate::step::PlacementRequest>,
+    timing:Timing,
     last:Option<crate::image::activation::retirement::Retirement>,
     next:u64,instance:u64,failed:Option<Error>,
 }
@@ -46,6 +48,29 @@ struct Graph {
     residency: Residency,
     _programs: crate::platform::objects::RamBuffer,
     programs: crate::image::Programs<'static>,
+}
+/// These are sequential owner wall intervals, including scheduling gaps and
+/// earlier-stage re-polls. Upload includes the body's streaming read work;
+/// they are not CPU-only counters or an extra activation Step.
+fn activation_stage(timing:&mut Timing,stage:TimedStage,instance:u64,ticket:u64){
+    unsafe{
+        let Some(row)=timing.enter(stage,crate::platform::envelope::role_now_ns()) else{return};
+        use crate::log::{write_str,role_hex};
+        write_str(c"ROLE_IMAGE activation_stage instance=".as_ptr().cast());role_hex(instance);
+        write_str(c" ticket=".as_ptr().cast());role_hex(ticket);
+        write_str(c" stage=".as_ptr().cast());write_str(row.stage.name().as_ptr().cast());
+        write_str(c" start_ns=".as_ptr().cast());role_hex(row.start);
+        write_str(c" end_ns=".as_ptr().cast());role_hex(row.end);
+        write_str(c" elapsed_ns=".as_ptr().cast());role_hex(row.elapsed);
+        write_str(c" step_elapsed_ns=".as_ptr().cast());role_hex(row.total);
+        write_str(c"; owner_wall_interval_includes_poll_gaps\n".as_ptr().cast());
+        if row.ready{
+            write_str(c"ROLE_IMAGE activation_total instance=".as_ptr().cast());role_hex(instance);
+            write_str(c" ticket=".as_ptr().cast());role_hex(ticket);
+            write_str(c" elapsed_ns=".as_ptr().cast());role_hex(row.total);
+            write_str(c"; prepare_through_ready_owner_wall\n".as_ptr().cast());
+        }
+    }
 }
 impl Completed {
     pub fn from_source(mut self,source:u64)->Self { self.source=source;self }
@@ -67,7 +92,7 @@ impl Completed {
             Graph{residency,_programs,programs:code.programs()}
         });
         Self{image,source:0,body:Some(body),upload,code:Some(code),graph,resources:Some(resources),acceptance:Some(acceptance),
-            channel:None,returned:None,evicting_ram:false,retiring:false,released_meta:None,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,last:None,next:0,instance,failed:None}
+            channel:None,returned:None,evicting_ram:false,retiring:false,released_meta:None,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,timing:Timing::default(),last:None,next:0,instance,failed:None}
     }
     fn validate(&self)->Result<()> {
         let code=self.code.as_ref().ok_or(Error::State)?;
@@ -178,6 +203,7 @@ impl Completed {
         // Acceptance retired and rebuilt.
         if self.operation.is_none(){
             self.operation=Some(request);self.next=request.ticket;self.last=None;
+            if request.resident{self.timing.begin(crate::platform::envelope::role_now_ns());}
             if !request.resident{
                 self.validate()?;
                 let (id,rm_handle,compute)=self.code.as_ref().unwrap().channel_metadata();
@@ -207,6 +233,7 @@ impl Completed {
                 // The banks stayed mapped in place: Code is rebuilt over the
                 // same residency, on the channel the park returned.
                 if self.code.is_none(){
+                    activation_stage(&mut self.timing,TimedStage::Code,self.instance,request.ticket);
                     let taken=self.channel.take().ok_or(Error::State)?;
                     let input=body.input();
                     let payload=crate::image::ProgramPayload::new(
@@ -217,6 +244,7 @@ impl Completed {
                         Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
             }else{
+                activation_stage(&mut self.timing,TimedStage::Upload,self.instance,request.ticket);
                 let body=self.body.as_mut().ok_or(Error::State)? else {return Err(Error::State)};
                 if !body.is_native(){return Err(Error::State)}
                 let body_done=body.poll(now)?;
@@ -239,22 +267,27 @@ impl Completed {
                 let upload=self.upload.as_mut().unwrap();
                 if !upload.poll(body,space,now)? || !body_done {return Ok(true)}
                 if self.code.is_none(){
+                    activation_stage(&mut self.timing,TimedStage::Code,self.instance,request.ticket);
                     match Code::new(body,upload,space,now,self.image.factory()){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
             }
             let code=self.code.as_mut().unwrap();
             if !code.poll(space,now)?{return Ok(true)}
             if self.resources.is_none(){
+                activation_stage(&mut self.timing,TimedStage::State,self.instance,request.ticket);
                 match Resources::new_for_tokens(code,space,now,self.state_tokens,&mut self.growth){Ok(owner)=>self.resources=Some(owner),Err((e,owner))=>{self.resources=owner;return Err(e)}}
             }
             let resources=self.resources.as_mut().unwrap();
             if !resources.poll(space,now)?{return Ok(true)}
             if self.acceptance.is_none(){
+                activation_stage(&mut self.timing,TimedStage::Acceptance,self.instance,request.ticket);
                 match Acceptance::new(resources,space,now){Ok(owner)=>self.acceptance=Some(owner),Err((e,owner))=>{self.acceptance=owner;return Err(e)}}
             }
             if !self.acceptance.as_mut().unwrap().poll(resources,space,now)?{return Ok(true)}
+            activation_stage(&mut self.timing,TimedStage::Bind,self.instance,request.ticket);
             bind_image(self.acceptance.as_mut().unwrap(), resources, Some(request.ticket))?;
             self.validate()?;self.operation=None;self.last=None;self.growing=false;self.growth_attempt=None;
+            activation_stage(&mut self.timing,TimedStage::Ready,self.instance,request.ticket);
             self.log(c"ROLE_IMAGE activated",space);Ok(true)
         }
     }
