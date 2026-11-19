@@ -407,11 +407,15 @@ def scene(job, inputs, cfg):
     target = cfg['scene']['model']
     data_disks=cfg.get('data_disks')
     if data_disks is None:data_disks=inputs['build'].get('model_disks',[])
+    from eval.scene_prefix import cache_disks, probe as prefix_probe
+    prefix_function = cfg.get('prefix_function')
+    writable_disks = cache_disks(job, prefix_function)
     with launch(['qemu-system-x86_64'], job / 'guest',
             profile=cfg.get('profile', 'small'), timing_disk=disk,
             firmware_disk=disk, nvme=True, lock_held=True,
             role_memory_mib=requested_role_memory(inputs['build']),
-            data_disks=[entry['path'] for entry in data_disks]) as vm, closing(
+            data_disks=[entry['path'] for entry in data_disks],
+            writable_disks=writable_disks) as vm, closing(
                 http.client.HTTPConnection(vm.host, cfg.get('port', 8000), timeout=30)) as connection:
         def control(method, path):
             try:
@@ -610,6 +614,10 @@ def scene(job, inputs, cfg):
             measured = dict(pass_=True, boundary='closed batch only; the replay is not run for this scene')
         else:
             measured = requests('requests')
+        prefix_result = None
+        if prefix_function is not None:
+            prefix_result = prefix_probe(job, prefix_function, cases, target,
+                control, requests, model_state, cfg.get('ready_timeout_s', 600))
         if closed_batch:
             # A closed-loop batch is NOT a replay: the standard client issues the whole batch at one
             # instant, repeats it, and compares each stream against the original worker's reference.
@@ -647,8 +655,11 @@ def scene(job, inputs, cfg):
             # Which Image each Instance bound, independent of whether traffic finished: a copy that loaded and
             # then failed to forward still has a `bound_image`, and that is the fact the images table reports.
             copies=json.loads((job/'copies.json').read_text()) if (job/'copies.json').is_file() else None,
+            prefix_function=prefix_result,
             closed=closed,
-            boundary='Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed')
+            boundary=('Original replay and separate post-replay prefix disk function probe; '
+                'profile includes probe work, no performance qualification' if prefix_result is not None else
+                'Configured model traffic only, shared canonical owner and compiled HTTP client; activation excluded, other resident models listed in activation.json; request counts accepted and mismatches observed'))
 
 
 def guest(job):

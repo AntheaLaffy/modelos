@@ -2750,3 +2750,12 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 原1,213,401,088B权重DMA：cold79.905204ms（同时有4个disk outstanding），RAM wake26.236842ms（disk outstanding0）。Upload wall包含原Body streaming、poll间隔和日志；Code351ms、State208ms主要解释了此前26ms DMA之外未细分的约552ms。它们仍是owner wall，不是纯CPU或纯GPU，不能拿总602.86ms当上传耗时，也不拿C的36.7ms作同边界性能比较。新字段解释已有功能路径，并未缩短它。
 
 树RSS峰34,458,726,400B/watch36,507,222,016B、cgroup busy无硬聚合限额；两次请求/所有原DMA与阶段日志保留，无手动kill或重试。2b的retained-RAM阶段数据现已有硬件证据，cold/new-copy15阶段组织与统一ActivationStep仍另OPEN。下一步agent内物理磁盘层函数证据，原canonical agent本身无volume不能由RAM SAVE替代。
+
+
+### 2026-11-19T21:25:39.890272+00:00 — agent磁盘函数探针保持原trace并单列额外请求
+
+增加scene可选prefix_function，仅job派生诊断配置使用；原committed agent配置、16行语料、到达间隔、3residentcopies与64输出均不改。原scene适配器没有将可写卷传入Guest，新增实际scene launch测试在旧实现失败(None vs per-job cache路径)，修复为可选每job生成缓存数据卷并复用统一Guest的writable_disks；普通配置不附卷。不是额外model/boot Image、base、build或第二VM。统一Guest原cache=none/io_uring和退出后cache-output.raw保留逻辑不变。
+
+原16回合完成后，函数探针在同Instance显式prefix-spill，等待原RAM→Disk写入与flush committed，park/wake后仅重放原首行一次（完整原行，包括到达、文本、references与64预算，不缩改）。要求随后原Disk→RAM Move的Instance/Object/generation/bytes对应以及实际model prefix restore，不能由RAM hit或仅accepted请求宣称磁盘读回。原16回合requests.json与额外prefix-probe结果独立；profile含额外函数工作，派生运行不发布性能资格。失败也保存prefix-function.json及已观察到的写/读/控制结果。
+
+22个相关CPU测试0.329s通过：actual scene确实在原16行replay一次后调用probe，原模型盘/可写盘分开，原首行字节语义保留，明确control refusal或无write-flush不执行park/probe，已完成请求但错误generation不声称readback。CPU假的Move日志/控制回复不等于物理磁盘或模型数学证据；下一次才以原agent trace做一次实际附卷函数确认，另保留1个原首回合probe。没有改OS tier/队列/GPU owner、baseline或canonical benchmark配置。
