@@ -6,10 +6,38 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from eval.observe_logits import gpu_bar0,Observation as GuestObservation
-from tests.support.gpu_observation import top_values,translate,program_values,fault_values,kernel_parameters,sampled_product,hybrid_operand_views,OperandReader,DIRECT
+from tests.support.gpu_observation import top_values,translate,program_values,fault_values,kernel_parameters,sampled_product,hybrid_operand_views,hybrid_logit_shape,hybrid_stage_row,work_values,OperandReader,DIRECT
 
 
 class Observation(unittest.TestCase):
+    def test_flat_b16_cast_keeps_vocabulary_and_first_row_argmax_separate(self):
+        raw=bytearray(48);struct.pack_into('<II',raw,8,64,64);struct.pack_into('<I',raw,24,64)
+        operands=dict(vocabulary=4,quantization=dict(batches=1,rows=16))
+        shape=hybrid_logit_shape(raw,operands)
+        self.assertEqual((shape['vocabulary'],shape['logit_rows'],shape['cast_elements']),(4,16,64))
+        values=[0.,1.,9.,2.]+[100.]*60;cast=struct.pack('<64f',*values)
+        self.assertEqual(top_values(cast[:shape['vocabulary']*4],2,[])['first_maximal'],2)
+        self.assertEqual(top_values(cast,2,[])['first_maximal'],4,'whole flattened cast chooses another Request')
+        operands['quantization']['rows']=1
+        with self.assertRaisesRegex(ValueError,'head shape'):hybrid_logit_shape(raw,operands)
+
+    def test_original_work_slice_identifies_prefill_tail_and_decode_sink(self):
+        rows=[dict(request=3,position=0,count=64,token=0),dict(request=8,position=64,count=61,token=0)]
+        work=work_values(dict(data_ptr=rows,length=2))
+        selected=hybrid_stage_row(work,128,16)
+        self.assertEqual((selected['stage_row'],selected['stage_position'],selected['stage_work']['request']),(124,124,8))
+        self.assertEqual(selected['logits_work']['request'],3)
+        single=[dict(request=9,position=124,count=1,token=0)]
+        self.assertEqual(hybrid_stage_row(single,128,1)['mode'],'prefill','count1 does not turn EXTEND into Decode')
+        decode=[dict(request=i+1,position=125,count=1,token=17) for i in range(16)]
+        full=hybrid_stage_row(decode,16,16)
+        self.assertEqual((full['stage_row'],full['stage_work']['request'],full['logits_work']['request']),(15,16,1))
+        partial=hybrid_stage_row(decode[:2],16,16)
+        self.assertIsNone(partial['stage_work']);self.assertIsNone(partial['stage_position'])
+        self.assertIn('sink',partial['unavailable_reason'])
+        hidden=hybrid_stage_row(work,0)
+        self.assertEqual(hidden['stage_position'],124);self.assertIsNone(hidden['logits_work'])
+
     def test_operand_reader_preserves_selector_across_vram_windows_and_bounds(self):
         selector=[37];writes=[];bar=DIRECT+0x80000000
         def write(at,raw):

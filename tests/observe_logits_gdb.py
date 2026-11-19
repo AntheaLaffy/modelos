@@ -38,7 +38,7 @@ def locate(native,read,root):
     except (KeyError,gdb.error):
         hybrid=None
     if hybrid is not None:
-        from tests.support.gpu_observation import kernel_parameters,hybrid_operand_views
+        from tests.support.gpu_observation import kernel_parameters,hybrid_operand_views,hybrid_logit_shape
         current=native['current']['Some']['__0']
         storage,encoding=current['storage'],current['encoding']
         registry,descriptors,push,base=command_roots(native,read,root)
@@ -101,11 +101,12 @@ def locate(native,read,root):
             extra['error']=repr(error)
         mapping=hybrid['workspace']['mapping'].dereference()
         identity=mapping['id']
+        shape=hybrid_logit_shape(bank['parameters'],extra)
         return dict(architecture='qwen3_5',operand_inputs=extra,mapping=dict(va=int(mapping['va']),bytes=int(mapping['bytes']),
             granule=int(mapping['granule']),root_tier=int(mapping['root']['tier']),
             root_address=int(mapping['root']['address'])),
             object={k:int(identity[k]) for k in ('namespace','slot','generation')},
-            channel=int(native['queue_id']),vocabulary=count,logits_address=logits,head_address=head,
+            channel=int(native['queue_id']),**shape,logits_address=logits,head_address=head,
             cast_qmd=bank['qmd'],cast_cb0=bank['cb0'],cast_input_stride=stride,
             readback_cpu=int(compiler['readback']['cpu']['data_ptr']))
     automatic=compiler['automatic']['Some']['__0']
@@ -146,7 +147,7 @@ def observe(directory):
     root = Path(directory)
     config = json.loads((root/'inputs.json').read_text())
     sys.path.insert(0,config['repository'])
-    from tests.support.gpu_observation import DIRECT, top_values, program_values, sampled_product, OperandReader
+    from tests.support.gpu_observation import DIRECT, top_values, program_values, sampled_product, OperandReader, work_values, hybrid_stage_row
     captured = {}
     inferior = gdb.selected_inferior()
     gdb.execute('set language c')
@@ -211,9 +212,9 @@ def observe(directory):
                     try:
                         metadata=hidden_stages(value(native),read)
                         if metadata is not None:
-                            work=current['batch']['data_ptr'].dereference()
+                            batch=work_values(current['batch']);selection=hybrid_stage_row(batch,0)
                             metadata.update(step_id=int(current['key']['bindings']),
-                                work={name:int(work[name]) for name in ('request','position','count','token')},
+                                work=batch[-1],batch=batch,stage_selection=selection,
                                 boundary='First hidden prefill retirement, actual copied last logical row; no sampled token or timing claim')
                             metadata['position']=metadata['work']['position']+metadata['work']['count']-1
                             try:
@@ -226,12 +227,15 @@ def observe(directory):
                 return False
             self.count += 1
             if self.count == config['step']+1:
-                batch=current['batch'];work=batch['data_ptr'].dereference()
+                batch=work_values(current['batch'])
                 captured.update(step_id=int(current['key']['bindings']),
-                    work={name:int(work[name]) for name in ('request','position','count','token')})
+                    work=batch[0],batch=batch)
                 captured.update(program_values(current,read))
                 try:
                     captured['located']=locate(value(native),read,root)
+                    located=captured['located']
+                    if located.get('architecture')=='qwen3_5':
+                        captured['stage_selection']=hybrid_stage_row(batch,located['operand_inputs']['rows'],located['logit_rows'])
                 except Exception as error:
                     captured['locate_error']=repr(error)
                 Finished(gdb.newest_frame(),native)
@@ -250,9 +254,9 @@ def observe(directory):
             raise RuntimeError(captured.get('locate_error','Original operand metadata unavailable'))
         located=captured['located']
         receipt.update(native_address=captured['native'],retirement_result=captured['result'],
-            step_id=captured['step_id'],work=captured['work'],**located,bar0_physical=config['bar0'])
+            step_id=captured['step_id'],work=captured['work'],batch=captured['batch'],**located,bar0_physical=config['bar0'])
         receipt.update({field:captured[field] for field in
-            ('encoding_reused','program','metadata_publication','program_observation_error','metadata_observation_error')
+            ('encoding_reused','program','metadata_publication','program_observation_error','metadata_observation_error','stage_selection')
             if field in captured})
         held=located['mapping']; count=located['vocabulary']
         f32=located['logits_address'];bf16=located['head_address']

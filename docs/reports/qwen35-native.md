@@ -2766,3 +2766,12 @@ cohort树RSS峰34,457,235,456B，long34,457,202,688B；各自watch36,507,222,016
 `agent-disk-function-r1`driver1，selected0.6B构建在21:28:37–21:28:39失败，未进入actualcarrier预检、未创建GPU job/guest/缓存卷或发送任何请求。原错误E0061：Flash runtime.rs:1475对compile_template传9个参数，而正在修改的program.rs已要求第10个`Option<Rows>`。这属于共享树接口中间态，不是磁盘/agent请求失败。models/src/flash/program.rs和os/gpu/program/sequence.rs为OMP lane的未提交工作，已在COORDINATION写明完整错误位置与原build.log，未用任意None补它的prompt行逻辑。
 
 原build日志/stages/done全部保留，无wait-timeout/重复guesterror或live frontend/perf/qemu需要手动停止。独立推进27B只读观察器的批量vocabulary/实际尾行元数据修正；共享调用方完成后再作一次agent磁盘函数提交，不问审批、不等待决定、不跑性能。此次没有新的trace完成或磁盘读回数字。
+
+
+### 2026-11-19T21:35:46.785091+00:00 — 批量观察器按真实head词表和Work行解释
+
+原native flat cast在B16覆盖16×vocabulary元素，旧观察器把它当成单行词表，可能将另一Request的logit选为row0的argmax。现从原embedding与head quantization元数据分离实际vocabulary、head rows和cast元素数，只读取readback对应的row0。原B1硬件command bank重放仍是248320词表/1行/248320元素，未改变先前B1结论。
+
+原stage Copy是最后logical行，不能把cohort第一个Work当它的来源。现记录整个实际Work slice，分别标注stage尾行及logits首行；packed prefill按各Work count定位尾行，count1的Prefill仍保留模式，partial Decode尾部若是padded sink则明确没有live Request，不伪造source对应。没有增加GPU Copy、改kernel数学、请求顺序或原Copy布局。后续B16/长输入定位仍需真实同形状source与匹配的Request位置，本次不宣称数值修复。
+
+16个观察器CPU测试0.019s通过，覆盖跨行较大logit导致旧flattened argmax选错、head形状不符、typed Work、prefill尾行、完整16行Decode、partial sink与无head Hidden。原日志及B1 metadata重放在jobs/qwen35-batch-observer-host-r1保留；未新跑27B GPU，B16的1480/2048和长输入112/128差异仍OPEN。共享Flash调用方现已提交实际Rows参数，agent磁盘函数可在同一build/submit锁内重试一次。

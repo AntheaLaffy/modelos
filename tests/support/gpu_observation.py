@@ -218,6 +218,47 @@ def hybrid_operand_views(embedding, quantization):
         quantization=dict(batches=b,rows=m,columns=k,padded_columns=pk,layout=layout),views=views)
 
 
+def hybrid_logit_shape(parameters, operands):
+    """The native flat cast spans rows*vocab; readback word0 selects row0."""
+    if len(parameters) != 48:
+        raise ValueError('Original cast parameter extent differs')
+    columns, stride = struct.unpack_from('<II', parameters, 8)
+    output_stride = struct.unpack_from('<I', parameters, 24)[0]
+    vocabulary = operands['vocabulary']
+    quant = operands['quantization']
+    rows = quant['batches']*quant['rows']
+    if not vocabulary or not rows or columns != rows*vocabulary or stride != columns or output_stride != columns:
+        raise ValueError('Original flat cast and actual head shape differ')
+    return dict(vocabulary=vocabulary,logit_rows=rows,logit_observed_row=0,cast_elements=columns)
+
+
+def work_values(batch):
+    """Actual typed Work slice, independent of client connection order."""
+    return [{name:int(batch['data_ptr'][i][name]) for name in ('request','position','count','token')}
+            for i in range(int(batch['length']))]
+
+
+def hybrid_stage_row(work, embedding_rows, head_rows=None):
+    """Identify the existing last-logical-row copies, including padded sinks."""
+    if not work:
+        raise ValueError('Observed Program has no retained Work')
+    prompt = head_rows is None or embedding_rows != head_rows
+    if prompt:
+        row = sum(w['count'] for w in work)-1
+        selected = work[-1]
+    else:
+        row = embedding_rows-1
+        selected = work[row] if row < len(work) else None
+    result = dict(mode='prefill' if prompt else 'decode',stage_row=row,stage_work=selected,
+        stage_position=None if selected is None else selected['position']+selected['count']-1,
+        logits_row=0,logits_work=work[0])
+    if selected is None:
+        result['unavailable_reason'] = 'Stage copy is the original padded sink row, not a live Request'
+    if head_rows is None:
+        result.update(logits_row=None,logits_work=None)
+    return result
+
+
 def program_values(current, read):
     """Inspect this artifact's typed current Program and its original CE slot.
 
