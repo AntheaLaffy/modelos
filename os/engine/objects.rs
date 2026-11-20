@@ -819,7 +819,16 @@ impl<E: Engine> Instance<E> {
             ||self.accounting.live!=0||self.flight.is_some()||self.engine.prefix_host_bytes()!=0 {
             return Err(Error::State);
         }
-        self.refresh_prefix_charge()?;self.prefix_ram_grant=None;Ok(())
+        if let Err(error)=self.refresh_prefix_charge(){
+            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            {
+                use crate::log::{put,put_hex};
+                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_PREFIX_CHARGE code=");
+                at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
+            }
+            return Err(error);
+        }self.prefix_ram_grant=None;Ok(())
     }
     /// Engine-declared cache storage. A captured in-place immutable prefix may
     /// charge zero extra bytes when its storage is already in the Image pool.
@@ -1901,7 +1910,16 @@ impl<E: Engine> Instance<E> {
             }
             return Err(Error::State);
         }
-        self.poll_prefix_restores()?;
+        if let Err(error)=self.poll_prefix_restores(){
+            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            {
+                use crate::log::{put,put_hex};
+                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_RESTORES code=");
+                at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
+            }
+            return Err(error);
+        }
         let Some(mut flight) = self.flight else {
             for r in self.requests.iter_mut().flatten() {
                 if r.state == RequestState::Cancelling && r.restoring.is_none() {
@@ -1926,7 +1944,16 @@ impl<E: Engine> Instance<E> {
             match self.engine.poll_batch(&mut self.output[..n]) {
                 Ok(false) => return Ok(None),
                 Ok(true) => {}
-                Err(_) => return Err(self.quarantine_batch(n)),
+                Err(error) => {
+                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    {
+                        use crate::log::{put,put_hex};
+                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_BATCH code=");
+                        at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                        unsafe { crate::log::write_bytes(&line[..at]) };
+                    }
+                    return Err(self.quarantine_batch(n));
+                }
             }
             flight.complete = true;
             self.flight = Some(flight);
@@ -1937,8 +1964,19 @@ impl<E: Engine> Instance<E> {
         {
             return Err(self.quarantine_batch(n));
         }
-        if !self.poll_prefix_publications()? {
-            return Ok(None);
+        match self.poll_prefix_publications(){
+            Ok(true)=>{}
+            Ok(false)=>return Ok(None),
+            Err(error)=>{
+                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                {
+                    use crate::log::{put,put_hex};
+                    let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_PUBLISH code=");
+                    at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                    unsafe { crate::log::write_bytes(&line[..at]) };
+                }
+                return Err(error);
+            }
         }
         // All request buffers remain owned until compute AND snapshot fences.
         self.flight = None;
