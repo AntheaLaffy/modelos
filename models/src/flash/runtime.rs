@@ -2066,7 +2066,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// A round takes up to the largest window's rows (see `normalize`); once
     /// several Requests share slot windows, a row a state slot.
     fn round_rows(&self) -> u32 {
-        if self.requests.iter().flatten().count() > 1 {
+        // The Step's width, not the Instance's: `prompt_batch()` is one, so
+        // a Step carries one Request and runs a whole window. Answering
+        // `MAX_SLOTS` (4) here whenever several Requests were *live* capped
+        // every prompt round at four rows — `ROLE_ENGINE_QUANTUM rows=4 rr=4
+        // bounds=8`, job bench-flash-qwen-strata-1795207713348508363.
+        if self.requests.iter().flatten().count() > 1 && self.prompt_batch() > 1 {
             return MAX_SLOTS as u32;
         }
         // The Image's header bounds a round (`ROLE_ENGINE_QUANTUM rows=4`
