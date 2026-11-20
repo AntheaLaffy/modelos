@@ -717,7 +717,19 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &live.runlists,
         &mut live.posted_at,
         now,
-    )?;
+    );
+    if let Err(error) = result.as_ref() {
+        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+        {
+            use crate::log::{put,put_hex};
+            let mut line=[0u8;160];let mut at=put(&mut line,0,b"ROLE_ENGINE_PASS_SITE code=");
+            at=put_hex(&mut line,at,*error as u64);
+            at=put(&mut line,at,b" count=");at=put_hex(&mut line,at,count as u64);
+            at=put(&mut line,at,b" act=");at=put_hex(&mut line,at,u64::from(activation));
+            unsafe { crate::log::write_bytes(&line[..at]) };
+        }
+    }
+    let mut result = result?;
     result.activation = activation;
     Ok(result)
 }
