@@ -1628,6 +1628,9 @@ impl<'a> FlashSlot<'a> {
         if round.prompt {
             let template = model.image().graphs.get(index).map_err(|_| Error::Invalid)?;
             let per_run = packet_run(&template, PACKET_BUDGET).map_err(|_| Error::Capacity)?;
+            note(b"ROLE_GRAPH_RUN from_template_pushes=", &[(b"", template.pushes() as u64),
+                (b" per_run=", u64::from(per_run)),
+                (b" rows=", rows.map_or(0, |r| u64::from(r.count)))]);
             let from = match self.requests[round.request].as_mut() {
                 Some(request) => {
                     if request.packet_cursor >= template.pushes() || rows.is_none() {
