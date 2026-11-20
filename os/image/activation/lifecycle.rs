@@ -26,6 +26,7 @@ pub struct Completed {
     channel:Option<crate::gpu::device::channels::Taken<'static>>,
     returned:Option<Parts>,
     evicting_ram: bool,
+    pressure: bool,
     retiring: bool,
     /// Channel metadata the retired stages held, for the rebuild after an
     /// `unload`, whose detached channel is bare (`Gpu::released`).
@@ -92,7 +93,7 @@ impl Completed {
             Graph{residency,_programs,programs:code.programs()}
         });
         Self{image,source:0,body:Some(body),upload,code:Some(code),graph,resources:Some(resources),acceptance:Some(acceptance),
-            channel:None,returned:None,evicting_ram:false,retiring:false,released_meta:None,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,timing:Timing::default(),last:None,next:0,instance,failed:None}
+            channel:None,returned:None,evicting_ram:false,pressure:false,retiring:false,released_meta:None,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,timing:Timing::default(),last:None,next:0,instance,failed:None}
     }
     fn validate(&self)->Result<()> {
         let code=self.code.as_ref().ok_or(Error::State)?;
@@ -120,16 +121,19 @@ impl Completed {
     /// returned/refused backing stays in this charged table through recovery.
     unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64)->Result<bool>{
         if self.failed.is_some(){return Ok(false)}
-        if self.evicting_ram { return self.evict_ram(space); }
         let instance=crate::engine::owner::registry::get(self.instance)?;
         // Same Image Space, same resource mappings, and the original model
         // Device service one prefix transfer between other owner Steps.
         let maps=match self.resources.as_ref(){Some(r)=>r.mappings().unwrap_or(&[]),None=>&[]};
         let prefix_progress=match instance.engine.service_prefix(space,maps,
-            crate::engine::owner::registry::object(self.instance)?,instance.state()==crate::InstanceState::Retired){
+            crate::engine::owner::registry::object(self.instance)?,self.pressure||instance.state()==crate::InstanceState::Retired){
             Ok(progress)=>progress,
             Err(error)=>{self.log(c"ROLE_IMAGE prefix_service_failed",space);return Err(error)}
         };
+        if self.evicting_ram {
+            if instance.engine.prefix.enabled(){return Ok(true)}
+            return self.evict_ram(space);
+        }
         // Demand is data from retained wires. Reserve the physical budget
         // before stopping admission; accepted Requests continue to drain.
         if !self.growing && self.operation.is_none() && instance.state()==crate::InstanceState::Ready{
@@ -221,13 +225,15 @@ impl Completed {
         }
         if self.operation!=Some(request){return Err(Error::Stale)}
         if !request.resident{
-            if !self.retire_stages(space,self.body.as_ref().is_some_and(|b|b.is_native()))?{return Ok(true)}
+            if !self.retire_stages(space,!self.pressure&&self.body.as_ref().is_some_and(|b|b.is_native()))?{return Ok(true)}
             // These immutable backings are already charged and pinned in
             // RAM. Parking releases GPU state, never spends the retained RAM
             // again, and sheds it only after actual allocation pressure.
             if let body=self.body.as_ref().ok_or(Error::State)?{ if body.is_native(){body.retained_ram()?;} }
             instance.complete_model_park(request.ticket,self.last.as_ref().ok_or(Error::State)?.completed_step()?)?;
-            self.operation=None;self.log(c"ROLE_IMAGE parked",space);Ok(true)
+            self.operation=None;
+            self.evicting_ram=self.pressure;
+            self.log(c"ROLE_IMAGE parked",space);Ok(true)
         }else{
             if let (Some(body),Some(graph))=(self.body.as_ref().filter(|b| !b.is_native()),self.graph.as_ref()){
                 // The banks stayed mapped in place: Code is rebuilt over the
@@ -327,14 +333,16 @@ impl Completed {
                 self.returned = Some(parts); return Err(error);
             }
         }
+        crate::engine::owner::registry::get(self.instance)?.release_prefix_ram()?;
         self.evicting_ram = false;
+        self.pressure = false;
         self.log(c"ROLE_IMAGE ram_evicted", space);
         Ok(true)
     }
     /// Retire the four stage owners over the Image, newest first, each
     /// reporting `true` only after every selected retirement fenced. Native
     /// park retains immutable module mappings and their original upload proof;
-    /// unload, body eviction and graph park retire code as well. Private model
+    /// unload, pressure/body eviction and graph park retire code as well. Private model
     /// views always end before tensors are unmapped.
     unsafe fn retire_stages(&mut self, space:&mut crate::gpu::device::space::Space<'_>,keep_native_code:bool) -> Result<bool> {
         if let Some(owner)=self.acceptance.as_mut(){
@@ -378,6 +386,7 @@ impl Completed {
             if let Some(error)=self.failed{write_str(c" code=".as_ptr().cast());role_hex(error as u64);}
             write_str(c" next_step=".as_ptr().cast());role_hex(self.next);
             write_str(c" state_tokens=".as_ptr().cast());role_hex(u64::from(self.state_tokens));
+            write_str(c" pressure=".as_ptr().cast());role_hex(u64::from(self.pressure));
             if let Some(growth)=self.growth.as_ref(){write_str(c" reserved_state_bytes=".as_ptr().cast());role_hex(growth.bytes());}
             let phase=if self.operation.is_some_and(|r|r.resident){
                 if self.acceptance.is_some(){c"acceptance"}else if self.resources.is_some(){c"resources"}else if self.code.is_some(){c"code"}else if self.upload.is_some(){c"upload"}else{c"body"}
@@ -441,6 +450,16 @@ impl Retained {
     pub unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,now:u64)->bool{
         let mut moved=false;
         for i in 0..self.slots.len(){
+            // A wake can need the same weight extents as first activation.
+            // Keep its original owner intact while another idle Image drains.
+            let current=&*self.slots.as_ptr().add(i);
+            let waiting=current.failed.is_none()&&!current.evicting_ram&&!current.pressure
+                &&current.upload.is_none()&&current.body.as_ref().is_some_and(|body|
+                    body.is_native()&&Upload::needs_room(body).unwrap_or(false))
+                &&crate::engine::owner::registry::get(current.instance).is_ok_and(|instance|
+                    instance.placement_request().is_some_and(|request|request.resident));
+            let exclude=current.instance;
+            if waiting&&self.request_pressure(exclude){moved=true;continue}
             let owner=&mut*self.slots.as_mut_ptr().add(i);
             match owner.poll(space,now){Ok(progress)=>moved|=progress,Err(error)=>{
                 owner.failed=Some(error);
@@ -454,22 +473,35 @@ impl Retained {
             }
         }moved
     }
-    /// A failed RAM admission asks the same owner to evict one parked
-    /// immutable body. No Ready/active model or accepted DMA is reclaimed.
+    /// A failed RAM admission asks the same owner for one parked body or an
+    /// idle native Instance. Accepted Request, copy and DMA users drain first.
     /// # Safety
     /// Serialized with this retained table and the canonical registry.
     pub unsafe fn request_ram_reclaim(&mut self) -> bool {
+        self.request_pressure(0)
+    }
+    /// One idle native Image yields its original VRAM and RAM. Existing
+    /// pressure retirement runs to completion before selecting another victim.
+    /// Live Requests, pending copies and the requesting Instance are excluded.
+    /// # Safety
+    /// Same serialized owner, registry and retained-stage table as poll.
+    pub unsafe fn request_pressure(&mut self,exclude:u64) -> bool {
         for index in 0..self.slots.len() {
-            if (*self.slots.as_mut_ptr().add(index)).evicting_ram { return true; }
+            let owner=&*self.slots.as_ptr().add(index);
+            if owner.instance!=exclude&&(owner.evicting_ram||owner.pressure){return true;}
         }
         for index in 0..self.slots.len() {
             let owner = &mut *self.slots.as_mut_ptr().add(index);
-            if owner.failed.is_some() || owner.operation.is_some() || owner.body.is_none()
-                || owner.upload.is_some() || owner.code.as_ref().is_some_and(|code|!code.parked_native())
-                || owner.resources.as_ref().is_some_and(|resources|!resources.parked_state()) || owner.acceptance.is_some() { continue; }
-            let parked = crate::engine::owner::registry::get(owner.instance)
-                .is_ok_and(|instance| instance.state() == crate::InstanceState::Retained);
-            if parked { owner.evicting_ram = true; return true; }
+            if owner.instance==exclude||owner.failed.is_some()||owner.operation.is_some()
+                ||owner.growing||owner.retiring||!owner.body.as_ref().is_some_and(|body|body.is_native()){continue}
+            let Ok(instance)=crate::engine::owner::registry::get(owner.instance)else{continue};
+            if !instance.engine.prefix.is_idle(){continue}
+            if instance.state()==crate::InstanceState::Retained&&owner.upload.is_none()
+                &&owner.code.as_ref().is_none_or(|code|code.parked_native())
+                &&owner.resources.as_ref().is_none_or(|resources|resources.parked_state())&&owner.acceptance.is_none(){
+                owner.pressure=true;owner.evicting_ram=true;return true;
+            }
+            if instance.park_idle().unwrap_or(false){owner.pressure=true;return true;}
         }
         false
     }

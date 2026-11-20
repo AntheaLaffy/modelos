@@ -72,6 +72,11 @@ def inputs(case_id=None, reference=None, catalog=(), requests=None, request_file
 
     if functional and specification.get('spill_prefix') is True:
         result['spill_prefix']=True
+    if functional and 'pressure_copies' in specification:
+        copies=specification['pressure_copies'];device=specification.get('pressure_source_device')
+        if type(copies)is not int or copies<1 or type(device)is not int or device<1:
+            raise ValueError('Pressure copies need a positive count and an actual Image device')
+        result.update(pressure_copies=copies,pressure_source_device=device)
     if functional and specification.get('cache_peers'):
         result['cache_peers']=[inputs(request_file=request_file.parent/peer,catalog=catalog)
             for peer in specification['cache_peers']]

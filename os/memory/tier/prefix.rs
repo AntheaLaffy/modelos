@@ -127,6 +127,9 @@ impl Store{
     }
     /// Whether Image installed this logical Instance owner.
     pub fn enabled(&self)->bool{self.enabled}
+    /// No accepted prefix transfer, disk move or reader handoff owns this
+    /// Instance. Pressure must not detach its model while these still drain.
+    pub(crate) fn is_idle(&self)->bool{self.pending.is_none()&&!self.disk_busy()}
     /// Bind the original logical owner, retained across physical reactivation.
     pub fn enable(&mut self,owner:ObjectId,image:u64,identity:Identity)->Result<()>{
         if self.enabled&&self.owner!=owner{return Err(Error::Stale)}
@@ -426,15 +429,19 @@ mod tests{
     #[test]
     fn original_radix_lease_survives_owner_vector_growth_and_never_crosses_scope(){unsafe{
         let(mut s,mut m,slot)=saved();let entry=s.frames[slot].entry();
+        assert!(s.is_idle());
         assert_eq!(s.start_restore(work(),&[9,10,11],8,21),Ok(PrefixRestore::Miss));
         assert_eq!(s.start_restore(work(),&[9,12,11],7,21),Ok(PrefixRestore::Miss));
         assert_eq!(s.start_restore(work(),&[9,10,11],7,21),Ok(PrefixRestore::Pending(21)));
+        assert!(!s.is_idle(),"pressure cannot detach the model of this exact reader");
         s.frames.reserve(128);assert_eq!(s.frames[slot].entry(),entry);assert_eq!((*entry).readers,1);
         assert_eq!(s.poll_restore(22),Err(Error::Stale));assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Pending(21)));
         s.cancel(21).unwrap();assert_eq!((*entry).readers,1);assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Pending(21)));
+        assert!(!s.is_idle(),"cancellation is not a transfer fence");
         // Emulate the external transfer's drainage, not a real Device fence.
         let p=s.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut p.lease),0);p.done=true;
         assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Miss));assert_eq!((*entry).readers,0);
+        assert!(s.is_idle(),"only the drained original lookup may yield to pressure");
         s.invalidate().unwrap();assert!((*entry).cache.is_null());assert_eq!(s.start_restore(work(),&[9,10,11],7,23),Ok(PrefixRestore::Miss));
         m.free(s.frames[slot].snapshot.take().unwrap().into_object()).unwrap();m.free(s.owner).unwrap();
     }}

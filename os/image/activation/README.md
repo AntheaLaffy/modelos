@@ -18,6 +18,17 @@ retains disk/System/GPU startup and passes their original ports into it. The
 existing callback still runs one selected stage per pass in the original
 15-position order; completion remains the original `ActivationStep` proof.
 
+Native activation asks for room using the upload's actual aligned weight and
+rotary extents before consuming its channel. On RAM refusal or insufficient
+VRAM, the same retained table can pressure-park an idle native Instance. It
+excludes live Requests, prefix transfers, existing placement and growth. That
+park retires Code and Resources instead of allocating a retained-state RAM
+backup, then returns the immutable Body to its original Image reader. Prefix
+frames drain through Memory's original retirement before their RAM is freed.
+Ordinary unpressured park retains its existing fast wake path. Graph pressure
+placement remains with the graph lifecycle work; this is not yet the full
+heterogeneous headline scene.
+
 `Activation::fork` creates a fresh charged metadata frame over an admitted
 Image. It independently pins the immutable source and metadata backings and
 lends a `disk::Reader` port over the same opened device. Body, GPU mappings,

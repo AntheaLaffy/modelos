@@ -33,6 +33,9 @@ pub(crate) struct Cpu {
     /// Placement posts the owner asked for, counted by `resident`: 0 copied,
     /// 1 resident. Empty means the trait default, which refuses.
     placement: [u32; 2],
+    placement_busy: bool,
+    placement_pending: bool,
+    prefix_bytes: u64,
     copies: [u32; 4],
     defer_publish: bool,
     prompts: self::std::collections::BTreeMap<u32,self::std::vec::Vec<u32>>,
@@ -40,6 +43,7 @@ pub(crate) struct Cpu {
     cache_tokens: u32,
 }
 impl Engine for Cpu {
+    fn prefix_host_bytes(&self)->u64{self.prefix_bytes}
     fn prefill_quantum(&mut self, requested: u32, _: u32, _: &[Work]) -> Result<u32> {
         Ok(requested)
     }
@@ -62,11 +66,12 @@ impl Engine for Cpu {
         self.prompts.remove(&work.handle.slot);Ok(())
     }
     fn post_placement(&mut self, resident: bool) -> Result<u64> {
+        if self.placement_busy { return Err(Error::State); }
         self.placement[usize::from(resident)] += 1;
         Ok(1)
     }
     fn poll_placement(&mut self, _: u64) -> Result<bool> {
-        Ok(true)
+        Ok(!self.placement_pending)
     }
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()> {
         self.copies[op as usize] += 1;
@@ -677,6 +682,44 @@ fn retained_instance_waits_for_its_disk_dma_activation_step() {
         (reserved.host, reserved.device)
     );
     c.admit(admission(1, 1), &[1]).unwrap();
+}
+#[test]
+fn pressure_park_excludes_live_requests_and_keeps_the_original_placement_fence() {
+    let mut c=instance(Policy::Deadline,1);
+    let h=c.admit(admission(1,10),&[3,4]).unwrap();
+    assert_eq!(c.park_idle(),Ok(false));
+    assert_eq!(c.release_prefix_ram(),Err(Error::State));
+    assert_eq!(c.state(),InstanceState::Ready);
+    assert_eq!(c.engine.placement,[0,0]);
+    let mut events=[None;TEST_ROWS];
+    while c.accounting().live!=0 {
+        c.advance(&mut events).unwrap();
+        c.acknowledge(1,h,1).unwrap();
+    }
+    c.engine.placement_busy=true;
+    assert_eq!(c.park_idle(),Ok(false));
+    assert_eq!(c.state(),InstanceState::Ready,"busy model remains available");
+    c.engine.placement_busy=false;c.engine.placement_pending=true;
+    c.engine.prefix_bytes=7;c.refresh_prefix_charge().unwrap();
+    let charged=c.accounting();
+    assert_eq!(c.park_idle(),Ok(true));
+    assert_eq!(c.engine.placement,[1,0]);
+    assert_eq!(c.state(),InstanceState::Parking);
+    assert_eq!(c.admit(admission(2,20),&[3]),Err(Error::State));
+    assert_eq!(c.park_idle(),Ok(false),"pressure does not duplicate a placement");
+    assert_eq!(c.poll_placement(),Ok(false));
+    assert_eq!((c.accounting().host,c.accounting().device),(charged.host,charged.device),
+        "an accepted park has not released any backing");
+    c.engine.placement_pending=false;
+    assert_eq!(c.poll_placement(),Ok(true));
+    assert_eq!(c.state(),InstanceState::Retained);
+    assert_eq!(c.release_prefix_ram(),Err(Error::State),"an original prefix frame still owns RAM");
+    // The fixture's original Store has now fenced and retired its bytes.
+    c.engine.prefix_bytes=0;c.release_prefix_ram().unwrap();
+    assert_eq!(c.accounting().host,charged.host-7,"retired RAM is no longer charged to this Instance");
+    c.activate().unwrap();assert_eq!(c.engine.placement,[1,1]);
+    c.poll_placement().unwrap();assert_eq!(c.state(),InstanceState::Ready);
+    c.admit(admission(2,20),&[3]).unwrap();
 }
 #[test]
 fn uncertain_activation_retains_reservations_and_blocks_retirement() {

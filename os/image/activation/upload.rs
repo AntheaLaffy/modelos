@@ -16,7 +16,7 @@ use crate::{
     },
     image::{MappedPart, NativePart},
     memory::{self, Kind, ObjectId, Tier},
-    platform::objects::RamBuffer,
+    platform::objects::{self,RamBuffer},
     Error, Result,
 };
 use core::{
@@ -77,6 +77,21 @@ pub struct Upload<'c> {
     disk_outstanding_at_posts: usize,
 }
 impl<'c> Upload<'c> {
+    /// The two actual VRAM allocations this upload will request. The owner
+    /// uses their existing alignment/extent to ask idle Images for room before
+    /// taking a channel or leaving a partly admitted upload on refusal.
+    pub(crate) fn device_bytes(body:&Placed)->Result<[u64;2]>{
+        let bytes=|kind|
+            body.source(kind).bytes.checked_add((2<<20)-1)
+                .map(|bytes|bytes&!((2<<20)-1)).ok_or(Error::Capacity);
+        Ok([bytes(NativePart::Weights)?,bytes(NativePart::Rotary)?])
+    }
+    pub(crate) fn needs_room(body:&Placed)->Result<bool>{
+        let bytes=Self::device_bytes(body)?;
+        let total=bytes[0].checked_add(bytes[1]).ok_or(Error::Capacity)?;
+        let stats=unsafe{objects::with_memory(|m|m.stats(Tier::Vram))};
+        Ok(total>stats.free_bytes||bytes.into_iter().max().unwrap_or(0)>stats.largest_free)
+    }
     /// Reserve target resources while Body reads. Source mappings and CE work
     /// are admitted only after each exact disk Step fences. Consume one actual
     /// inherited channel exactly once. Failure returns its
@@ -274,11 +289,7 @@ impl<'c> Upload<'c> {
                 let c = self.command.as_ref().unwrap();
                 (c.object(), c.physical().bytes, 4096)
             } else {
-                let bytes = self.ranges[i]
-                    .bytes
-                    .checked_add((2 << 20) - 1)
-                    .map(|n| n & !((2 << 20) - 1))
-                    .ok_or(Error::Capacity)?;
+                let bytes = Self::device_bytes(body)?[i];
                 let id = space
                     .allocate(Kind::Tensor, Tier::Vram, bytes, 2 << 20)
                     .map_err(|e| {

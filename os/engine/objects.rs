@@ -812,6 +812,15 @@ impl<E: Engine> Instance<E> {
         if host>self.host_limit(){return Err(Error::Capacity)}
         self.accounting.host=host;self.prefix_charged=bytes;Ok(())
     }
+    /// Image has drained and retired this idle Instance's original prefix
+    /// frames. Refresh real charges before returning its optional RAM ceiling.
+    pub(crate) fn release_prefix_ram(&mut self)->Result<()>{
+        if !matches!(self.state,InstanceState::Retained|InstanceState::Restoring|InstanceState::Retired)
+            ||self.accounting.live!=0||self.flight.is_some()||self.engine.prefix_host_bytes()!=0 {
+            return Err(Error::State);
+        }
+        self.refresh_prefix_charge()?;self.prefix_ram_grant=None;Ok(())
+    }
     /// Engine-declared cache storage. A captured in-place immutable prefix may
     /// charge zero extra bytes when its storage is already in the Image pool.
     /// max_prompt excludes lengths for which the engine has no suffix frame.
@@ -985,6 +994,23 @@ impl<E: Engine> Instance<E> {
         {
             return Err(Error::State);
         }
+        self.post_park()
+    }
+    /// Pressure closes admission only on an already idle Ready Instance.
+    /// A refused engine placement leaves it Ready; an accepted one still
+    /// needs the original empty-batch placement fence before becoming Retained.
+    pub(crate) fn park_idle(&mut self) -> Result<bool> {
+        if self.state != InstanceState::Ready || self.accounting.live != 0
+            || self.flight.is_some() || self.activation.is_some() {
+            return Ok(false);
+        }
+        match self.post_park() {
+            Ok(()) => Ok(true),
+            Err(Error::State) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+    fn post_park(&mut self) -> Result<()> {
         let ticket = self.engine.post_placement(false)?;
         if ticket == 0 {
             self.state = InstanceState::Failed;

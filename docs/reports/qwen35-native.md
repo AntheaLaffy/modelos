@@ -3097,3 +3097,18 @@ bench-qwen38-27b-nvfp4-modelos-fixed-r1，872d0868，02:39:41开始、02:41:14�
 统计包含全部五次，不删除首个短B1请求的6172.638ms TTFT（min146.762ms）；长B1 TTFT294.037..324.545ms，B16 2790.193..2851.316ms。TPOT由complete latency减client TTFT后除127，B16的client标量不是逐请求P99。吞吐用perf-done中complete tokens/latency字段；closed-harness另记748tok/s左右，不能与该字段混称同一口径。本次没有重新解释它。job/standard-summary.json保存三组完整中位/min/max与aggregate mismatch，原90份输出全保留。frontend尾部no segment finished来自旁路witness报告，它不读取此闭环数组；perf-done实际15项/90请求且execution_completed为true，不据该尾行宣称未运行。
 
 peak treeRSS35757842432<watch36507222016B，guest34420842496、host1346691072；rsswatchdog，cgroup EBUSY，无hardaggregate限制声称。开发共享host、diagnostic，不quiet-host final。profile.json缺席，component_profiles按原配置关闭；guest有实际round fences和峰值shape，原Ring drop0xe5保留。solekernel/bootbase/Image/build不变，source52programmodeldisk只读。现在继续number1压力park和保留RAM释放，停止输出对照及新诊断。
+
+
+### 2026-11-20T03:00:23.392580+00:00 — number1的idle压力park与RAM退休路径；待超VRAM硬件
+
+原来只有已park的immutable Body能响应RAM拒绝；Ready但无请求的Instance不会因另一激活的压力让位，普通park还保存1GB左右state到新RAM，并保留Code/Body。现由同一个Image Retained表在实际Body RAM拒绝或upload权重/rotary的对齐后VRAM需求不足时选idle native Instance，排除当前请求者、live Request/Flight、前缀copy/disk move、已有placement、growth/retirement。复用原post_placement(false)和actual MMU retirement，不新增owner、tier、线程或完成证明。重复需求等待同一次压力退休，不重复park。
+
+压力park保留原stage直到真正的fence，退休Code和Resources、旧snapshot帧，经原读者/映射退出后逐个归还Body RAM，不分配新的retained-state backup；Image保留原reader/目录及Instance身份。只有真正清空prefix host bytes后才刷新旧RAM记账并归还扩展预算ceiling。并发load可排队，它等本次退休完成后从同Image重新装入。普通无压力park保持原module reuse/state save的快速wake（design原义RAM预算允许则保留）。当前自动victim为native；Flash graph chunks/两body循环仍在OMP的生命周期任务，本步不称异构headline已完成，也不声称所有Code/State后续独立NoSpace已有预留。
+
+新增实际Instance端口回归覆盖live Request拒绝选中、busy engine不改变Ready、placement已受理而fence未到不释放记账、无重复placement、原prefix仍占RAM时拒绝归零、原Store退休后去掉7B模拟charge、同Instance再activate/admit。原radix回归新增pending/cancel仍不idle、原lease实际drain后才idle。core kernel串行476项1.25s通过（总2.44s），实际ObjectMemory/PageTables/MMIO unmap fence子集1项0.75s通过；core/models none1.88/3.23s通过。仅CPU模拟fence，不是pressure硬件资格。
+
+新pressure请求文件沿用原8B closed corpus首个128token输入、128output预算；客户端接入已有native-placement scope，解析guest实际native source，创建两个8B副本，分别服务，再load原8B并服务。客户端不发送park/unload；pass必须有真实pressure park和ram_evicted行及四次完整请求，各流单独保存、同一guest日志用symlink。新client及原placement相关12项CPU测试0.11s通过，检查source token不等于device、copies的实际Image key、拒绝后不发后续请求、保留原SSE。功能请求文件无qualified数值reference，差异率记录为不可用，不能写0。没有新对照定位或数值门槛。
+
+最初尝试0.6B/8B/27B三个Image的build plan被现有shared-native-codec要求拒绝（27B tokenizer不同），0GPU；未改codec或提供错误tokenizer绕过。改用同codec的两个原Image和两个运行时8B副本：0.6B加三个8B，纯权重50,337,671,168B，对34359738368B物理VRAM；这已足够直接验证本项而不扩展tokenizer范围。两个原Image磁盘只读，私有Instance权重/状态是运行数据，不是复制Image文件。新的committed测试输入selected build dryrun通过。
+
+曾把依赖actual默认0.6B carrier的三个legacy Python case也放入广组，在当前27B carrier上按真实identity失败；旧raw保留，不称全Python通过。detached driver会在新的正确双模型载体构建后仅重跑这三个CPU case，再实际request dryrun。host所有日志jobs/image-pressure-park-host-r1，8GiB进程AS/canonicalcargo，无第二build/tree。下一步ONE many-model-pressure-r1，600s原scope/32768MiB guest/原lease和RSSwatch，外层唯一submit锁覆盖build→test→end；硬件资格和真实释放bytes等回执后记录。

@@ -34,6 +34,9 @@ def committed_spill(line, target):
 
 
 def run(vm, job, config, before, deadline):
+    if config.get('pressure_copies'):
+        from eval.native_pressure import run as pressure
+        return pressure(vm,job,config,before,deadline)
     result = dict(pass_=False, before=before, controls=[],
         boundary='Same Image/Instance park then disk activation and one more original request; no timing or broader model claim')
     # Preserve every first-request byte before the same client writes its next

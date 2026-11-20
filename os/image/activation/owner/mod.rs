@@ -647,6 +647,11 @@ impl Owner {
             ) {
                 let body = body else { return };
                 if !body.is_native() { return };
+                if image::activation::upload::Upload::needs_room(body).unwrap_or(false)
+                    && self.retained_activations.as_mut()
+                        .is_some_and(|images|images.request_pressure(body.instance())) {
+                    return;
+                }
                 self.native_upload_started = true;
                 match channels.take_compute() {
                     Ok(channel) => {
