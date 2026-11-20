@@ -61,7 +61,18 @@ impl Residency {
         let align = align_of::<Part>()
             .max(align_of::<Allocation>())
             .max(align_of::<&Mapping>());
-        let frame = RamBuffer::allocate(4, end as u64, align as u64).map_err(|_| Error::Capacity)?;
+        let frame = RamBuffer::allocate(4, end as u64, align as u64).map_err(|error| {
+            unsafe {
+                use crate::log::{write_str,role_hex};
+                write_str(c"ROLE_GRAPH_RESIDENCY_FRAME memory_error=".as_ptr().cast());role_hex(error as u64);
+                write_str(c" bytes=".as_ptr().cast());role_hex(end as u64);
+                write_str(c" parts=".as_ptr().cast());role_hex(count as u64);
+                write_str(c" objects=".as_ptr().cast());role_hex(crate::platform::objects::with_memory(|m|m.objects().count()) as u64);
+                write_str(c" ram_free=".as_ptr().cast());role_hex(crate::platform::objects::with_memory(|m|m.stats(memory::Tier::Ram).free_bytes));
+                write_str(c"; original_allocation_refused\n".as_ptr().cast());
+            }
+            Error::Capacity
+        })?;
         let base = frame.pointer();
         let this = Self {
             parts: base.add(parts).cast(),

@@ -303,6 +303,7 @@ impl Completed {
                 if !body.is_native(){return Err(Error::State)}
                 let body_done=body.poll(now)?;
                 if self.upload.is_none(){
+                    if Upload::needs_room(body)? {return Ok(true)}
                     // A park hands the channel to this owner on
                     // `detach_placement_channel`; an unload leaves it on the
                     // engine (`Gpu::released`). Take whichever exists: the
@@ -463,6 +464,10 @@ impl Completed {
                 let free=crate::platform::objects::with_memory(|m|m.stats(tier).free_bytes);
                 write_str(name.as_ptr().cast());role_hex(free);
             }
+            if let Some(upload)=self.upload.as_ref(){
+                if let Some(error)=upload.mmu_error(){write_str(c" upload_memory_error=".as_ptr().cast());role_hex(error as u64);}
+            }
+            write_str(c" objects=".as_ptr().cast());role_hex(crate::platform::objects::with_memory(|m|m.objects().count()) as u64);
             if let Some(resources)=self.resources.as_ref(){
                 let bytes=resources.retained_state_bytes();
                 if bytes!=0{write_str(c" retained_state_ram_bytes=".as_ptr().cast());role_hex(bytes);}
@@ -520,12 +525,16 @@ impl Retained {
             let current=&*self.slots.as_ptr().add(i);
             let waiting=current.failed.is_none()&&!current.evicting_ram&&!current.pressure
                 &&current.upload.is_none()&&current.image.header().is_ok_and(|header|
-                    Upload::needs_room_for(header,crate::platform::objects::with_memory(|m|
-                        m.stats(crate::memory::Tier::Vram))).unwrap_or(false))
+                    Upload::retained_demand(header).unwrap_or(false))
                 &&crate::engine::owner::registry::get(current.instance).is_ok_and(|instance|
                     instance.placement_request().is_some_and(|request|request.resident));
             let exclude=current.instance;
-            if waiting&&self.request_pressure(exclude){moved=true;continue}
+            if waiting {
+                // No idle victim in THIS pass is not an allocation grant.
+                // Keep the original cold owner/channel intact until another
+                // activation or live Request drains and yields its backing.
+                moved|=self.request_pressure(exclude);continue;
+            }
             let (waiting_device,waiting_ram)={
                 let owner=&mut*self.slots.as_mut_ptr().add(i);
                 match owner.poll(space,now){Ok(progress)=>moved|=progress,Err(error)=>{

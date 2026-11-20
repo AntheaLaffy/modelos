@@ -89,17 +89,27 @@ impl<'c> Upload<'c> {
                 .map(|bytes|bytes&!((2<<20)-1)).ok_or(Error::Capacity);
         Ok([bytes(weights)?,bytes(rotary)?])
     }
+    #[cfg(test)]
     fn needs_room_bytes(bytes:[u64;2],stats:memory::Stats)->Result<bool>{
         let total=bytes[0].checked_add(bytes[1]).ok_or(Error::Capacity)?;
         Ok(total>stats.free_bytes||bytes.into_iter().max().unwrap_or(0)>stats.largest_free)
     }
     pub(crate) fn needs_room(body:&Placed)->Result<bool>{
-        let stats=unsafe{objects::with_memory(|m|m.stats(Tier::Vram))};
-        Self::needs_room_bytes(Self::device_bytes(body)?,stats)
+        let bytes=Self::device_bytes(body)?;
+        unsafe{objects::with_memory(|m|Self::target_demand(m,bytes))}
+    }
+    fn target_demand<const O:usize,const R:usize>(memory:&memory::ObjectMemory<O,R>,bytes:[u64;2])->Result<bool>{
+        memory.needs_room_for(Tier::Vram,bytes.map(|n|Ok((n,2<<20))))
+            .map_err(|_|Error::Capacity)
+    }
+    pub(crate) fn retained_demand(header:crate::image::NativeHeader)->Result<bool>{
+        let bytes=Self::aligned_device_bytes(header.weights().bytes,header.rotary().bytes)?;
+        unsafe{objects::with_memory(|m|Self::target_demand(m,bytes))}
     }
     /// Pressure may have returned every Body buffer to the Image. Its same
     /// admitted header still names the exact two target allocations, before
     /// rebuilding Body or consuming the retained placement channel.
+    #[cfg(test)]
     pub(crate) fn needs_room_for(header:crate::image::NativeHeader,stats:memory::Stats)->Result<bool>{
         Self::needs_room_bytes(Self::aligned_device_bytes(header.weights().bytes,header.rotary().bytes)?,stats)
     }
@@ -296,9 +306,9 @@ impl<'c> Upload<'c> {
         // Distinct original RAM Objects and newly charged VRAM Objects. Never
         // fabricate a Mapping or infer a GPU alias from a physical/CPU pointer.
         for i in 0..3 {
-            let (id, bytes, alignment) = if i == 2 {
+            let (id, alignment) = if i == 2 {
                 let c = self.command.as_ref().unwrap();
-                (c.object(), c.physical().bytes, 4096)
+                (c.object(), 4096)
             } else {
                 let bytes = Self::device_bytes(body)?[i];
                 let id = space
@@ -307,11 +317,11 @@ impl<'c> Upload<'c> {
                         self.mmu_error = Some(e);
                         Error::Capacity
                     })?;
-                (id, bytes, 2 << 20)
+                (id, 2 << 20)
             };
             let slot = &mut *self.slots.add(i);
             slot.id = Some(id);
-            slot.reservation = Some(space.reserve(bytes, alignment).map_err(|e| {
+            slot.reservation = Some(space.reserve_object(id, alignment).map_err(|e| {
                 self.mmu_error = Some(e);
                 Error::Capacity
             })?);
@@ -366,7 +376,7 @@ impl<'c> Upload<'c> {
                 slot.id = Some(part.object());
                 self.sources.add(index).write(part);
                 let p = &*self.sources.add(index);
-                slot.reservation = Some(space.reserve(p.owner.physical().bytes, 2 << 20).map_err(
+                slot.reservation = Some(space.reserve_object(p.owner.object(), 2 << 20).map_err(
                     |e| {
                         self.mmu_error = Some(e);
                         Error::Capacity
@@ -655,6 +665,23 @@ mod pressure_tests {
     use super::*;
     use std::{fs::File,io::Read};
     mod paths {extern crate std;include!(concat!(env!("CARGO_MANIFEST_DIR"),"/../tests/support/paths.rs"));}
+
+    #[test]
+    fn aligned_upload_demand_owns_no_target_and_clears_after_real_reclaim(){
+        let mut memory=memory::ObjectMemory::<16,16>::new(94);
+        memory.add_range(Tier::Vram,memory::Range{address:2<<20,bytes:10<<20}).unwrap();
+        let live=memory.allocate(Kind::Tensor,Tier::Vram,1<<20,1<<20).unwrap();
+        let bytes=[8<<20,1<<20];
+        let before=memory.stats(Tier::Vram);
+        assert!(!Upload::needs_room_bytes(bytes,before).unwrap(),"raw largest and total miss alignment padding");
+        assert!(Upload::target_demand(&memory,bytes).unwrap());
+        assert_eq!(memory.stats(Tier::Vram),before,"demand owns no targets, channel or VA");
+        memory.free(live).unwrap();
+        assert!(!Upload::target_demand(&memory,bytes).unwrap());
+        let targets=bytes.map(|n|memory.allocate(Kind::Tensor,Tier::Vram,n,2<<20).unwrap());
+        for id in targets {memory.free(id).unwrap();}
+        assert_eq!(memory.stats(Tier::Vram).free_bytes,10<<20);
+    }
 
     #[test]
     fn cold_wake_checks_retained_header_without_rebuilding_body_or_taking_channel(){

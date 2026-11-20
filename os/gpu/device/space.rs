@@ -83,10 +83,14 @@ mod tests {
     }
     #[test]
     fn pressure_reuse_keeps_small_tables_and_live_neighbors_without_exhausting_object_metadata(){
+        pressure_reuse(128<<20,1<<30);
+        pressure_reuse(16<<30,32<<30);
+    }
+    fn pressure_reuse(payload:u64,capacity:u64){
         let mut memory=memory::ObjectMemory::<64,128>::new(91);
         memory.add_range(Tier::Ram,Range{address:0x200000,bytes:4<<20}).unwrap();
-        memory.add_range(Tier::Vram,Range{address:0x200000,bytes:1<<30}).unwrap();
-        let managed=Range{address:1<<30,bytes:1<<30};
+        memory.add_range(Tier::Vram,Range{address:0x200000,bytes:capacity}).unwrap();
+        let managed=Range{address:1<<30,bytes:capacity};
         let mut addresses=AddressReservations::<64>::new(managed).unwrap();
         let mut tables=PageTables::<64>::new_in(Location{tier:Tier::Ram,address:0x1000},managed,Tier::Ram).unwrap();
         let mut hw=Mmu::default();let quiet=unsafe{Quiescent::after_work_fence()};
@@ -104,13 +108,13 @@ mod tests {
         tables.unmap(&mut memory,&mut hw,small_map,&quiet).ok().unwrap()
             .finish(&mut memory,&mut tables,&mut hw).ok().unwrap();
         memory.free(small).unwrap();addresses.release(old_va.ticket).unwrap();
-        let big=memory.allocate(Kind::KvBlock,Tier::Vram,128<<20,2<<20).unwrap();
+        let big=memory.allocate(Kind::Tensor,Tier::Vram,payload,2<<20).unwrap();
         let object=memory.get(big).unwrap();
         let naive=addresses.reserve(object.bytes,2<<20).unwrap();
         assert_eq!(naive.range.address,old_va.range.address);
         let tables_before=memory.objects().filter(|o|o.location.tier==Tier::Ram).count();
         assert_eq!(tables.map(&mut memory,&mut hw,big,naive.range.address,&quiet).err(),Some(memory::Error::Capacity),
-            "one retired small directory made the entire128MiB object use small pages");
+            "a retired small directory must not force a cold target into small pages");
         assert_eq!(memory.objects().filter(|o|o.location.tier==Tier::Ram).count(),tables_before,
             "unpublished table admission rolled back every temporary reservation");
         addresses.release(naive.ticket).unwrap();
@@ -120,8 +124,9 @@ mod tests {
         let mapping=tables.map(&mut memory,&mut hw,big,chosen.range.address,&quiet).unwrap()
             .finish(&mut tables,&mut hw).ok().unwrap();
         assert_eq!(mapping.granule_bytes(),2<<20);
-        assert_eq!(memory.objects().filter(|o|o.location.tier==Tier::Ram).count(),tables_before,
-            "reuse existing directory topology; no per2MiB small tables added");
+        assert!(memory.objects().filter(|o|o.location.tier==Tier::Ram).count()
+            <=tables_before+2*(payload>>30) as usize,
+            "large payloads add their normal upper directories, never one small table per2MiB");
         assert_eq!(memory.free(big),Err(memory::Error::Busy));
         assert_eq!(tables.map(&mut memory,&mut hw,live,live_va.range.address,&quiet).err(),Some(memory::Error::Busy),
             "the neighboring Ready mapping has never been overwritten");
@@ -131,7 +136,7 @@ mod tests {
         tables.unmap(&mut memory,&mut hw,live_map,&quiet).ok().unwrap()
             .finish(&mut memory,&mut tables,&mut hw).ok().unwrap();
         addresses.release(live_va.ticket).unwrap();memory.free(live).unwrap();
-        assert!(addresses.is_empty());assert_eq!(memory.stats(Tier::Vram).free_bytes,1<<30);
+        assert!(addresses.is_empty());assert_eq!(memory.stats(Tier::Vram).free_bytes,capacity);
     }
     #[test]
     fn mapping_topology_read_failure_returns_unposted_va_lease(){
