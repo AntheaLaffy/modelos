@@ -141,6 +141,28 @@ pub fn packet_run(template: &Template<'_>, budget: usize) -> Result<u32> {
 /// one whose source is `Model::kernel_binding`'s record for it.
 pub use modelos_core::image::modules::{Entry, Function, Registry};
 
+/// The shift from the base a Flash capture placed the Live ports at to the
+/// base this Image places them at, at identical offsets (`commit`
+/// 0x37c45000, `out` 0x37c59200 on both sides; capture `0x7fb300000000`,
+/// Live `0x7fae00000000`).
+fn capture_base(model: &Model<'_>) -> u64 {
+    const CAPTURED_BASE: u64 = 0x7fb3_0000_0000;
+    let mut low = u64::MAX;
+    for role in model.live().roles.iter() {
+        if role.va != 0 && role.va < low {
+            low = role.va;
+        }
+    }
+    if low == u64::MAX {
+        return 0;
+    }
+    let live = low & !0xffff_ffff;
+    if live == 0 || live >= CAPTURED_BASE {
+        return 0;
+    }
+    CAPTURED_BASE - live
+}
+
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
     _bank: Option<&'a modelos_core::image::BankBinding<'a>>,
@@ -815,6 +837,15 @@ impl<'image> Model<'image> {
             storage.value,
             storage.initialize_context,
         )?;
+        // The captured QMDs name the engine's ports at the base the capture
+        // used; this Image places the same ports at its own base, at equal
+        // offsets. Flash's capture base is `0x7fb300000000` and the Live
+        // ports sit at `0x7fae00000000` — a shift of `0x500000000`, the
+        // same for every role (`commit` 0x37c45000 and `out` 0x37c59200 on
+        // both sides). Without it every kernel writes a cell nothing reads
+        // and the runtime reads a cell nothing writes: `c0 = 0`, 128 zero
+        // tokens a stream (jobs …1795211047533183114, …1795213027751199135).
+        sequence.set_captured_base(capture_base(self));
         encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {

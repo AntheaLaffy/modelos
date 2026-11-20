@@ -240,6 +240,32 @@ pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32,
     }
     Ok(w)
 }
+
+/// `captured`, with the capture's own address base shifted by `delta` in the
+/// constant-bank base the QMD carries.
+///
+/// A captured QMD's constants name the engine's ports at the addresses the
+/// capture used (`0x7fb300000000` on Flash's Image); the Image places the
+/// same ports one base lower (`0x7fae00000000`), at identical offsets.
+/// Replaying the constants verbatim made every kernel write where nothing
+/// reads and the runtime read a cell nothing wrote: `c0 = 0`, and 128 zero
+/// tokens a stream (jobs …1795211047533183114, …1795213027751199135).
+pub fn captured_at(q: &[u32; 96], release_address: u64, release_value: u32,
+                   progress: Option<(u64, u32)>, delta: u64) -> Result<[u32; 96]> {
+    let mut out = captured(q, release_address, release_value, progress)?;
+    if delta != 0 {
+        let base = ((u64::from(out[43]) & 0x3ffff) << 38) | (u64::from(out[42]) & 0xffff_ffff);
+        if base != 0 {
+            let shifted = base.checked_add(delta).ok_or(Error::Bounds)?;
+            if shifted >= 1 << 57 {
+                return Err(Error::Invalid);
+            }
+            out[42] = (out[42] & 0xffff_0000) | (shifted as u32);
+            out[43] = (out[43] & !0x3ffff) | ((shifted >> 38) as u32 & 0x3ffff);
+        }
+    }
+    Ok(out)
+}
 /// Link two adjacent compute Ops at the producer's hardware completion.
 /// NVIDIA clcec0qmd.h QMDv5 dependent0 QMD_SCHEDULE: the root's
 /// INVALIDATE_SKED_CACHES already dropped any stale copy of the consumer,

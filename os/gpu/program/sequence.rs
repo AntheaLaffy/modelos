@@ -122,7 +122,8 @@ fn encode_kernel(list: &mut Run, stage: &mut [u8], device_va: u64,
 /// Image's (already initialized at their alias VAs), so nothing is staged
 /// beside it.
 fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &[u32; 96],
-                   release_address: u64, release_value: u32, progress: Option<(u64, u32)>) -> Result<()> {
+                   release_address: u64, release_value: u32, progress: Option<(u64, u32)>,
+                   captured_base: u64) -> Result<()> {
     if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
         return Err(Error::Invalid);
     }
@@ -144,7 +145,7 @@ fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &
         }
         Some(offset)
     };
-    let mut words = launch::captured(captured, release_address, release_value, progress)?;
+    let mut words = launch::captured_at(captured, release_address, release_value, progress, captured_base)?;
     if let Some(offset) = previous {
         let mut parent = read_qmd(&stage[offset..offset + 384]);
         // The consumer keeps its captured CWD membar type, as CUDA ran it;
@@ -224,6 +225,10 @@ pub struct Sequence<'a> {
     copies: u32,
     failed: bool,
     descriptor_upload: Option<(u64, u32)>,
+    /// Shift applied to every replayed QMD's constant-bank base: the
+    /// difference between the base a capture used and the base this Image
+    /// places the same ports at.
+    captured_base: u64,
 }
 impl<'a> Sequence<'a> {
     /// All storage is private, owner-charged and unposted. `signal` is one
@@ -276,6 +281,7 @@ impl<'a> Sequence<'a> {
             copies: 0,
             failed: false,
             descriptor_upload: None,
+            captured_base: 0,
         })
     }
     /// Record timestamps around device execution. The publisher validates the
@@ -460,6 +466,11 @@ impl<'a> Sequence<'a> {
     /// dependent run. Its code, constants and geometry are the Image's; only
     /// its chain and release are this Program's (`launch::captured`), and
     /// with `progress` it reports its ordinal there when it completes.
+    /// Shift every replayed QMD's constant-bank base by `delta` (capture base
+    /// minus this Image's base). Set once, before any packet or launch.
+    pub fn set_captured_base(&mut self, delta: u64) {
+        self.captured_base = delta;
+    }
     pub fn captured(&mut self, words: &[u32; 96], progress: Option<(u64, u32)>) -> Result<()> {
         if self.failed {
             return Err(Error::Invalid);
@@ -476,7 +487,7 @@ impl<'a> Sequence<'a> {
             self.run_value = self.value()?;
         }
         let count = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
-        encode_captured(&mut self.list, self.stage, self.base, words, self.signal, self.run_value, progress)?;
+        encode_captured(&mut self.list, self.stage, self.base, words, self.signal, self.run_value, progress, self.captured_base)?;
         self.kernels = count;
         Ok(())
     }
