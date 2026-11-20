@@ -128,7 +128,7 @@ impl Wave<'_,'_> {
             let activation=if prompt.is_some(){layers::Activation::MaterializedBf16}else{match &layer.mixing {Mixing::GatedDelta(_)=>layers::Activation::FusedQuant,Mixing::Attention(_)=>layers::Activation::MaterializedBf16}};
             match &layer.mixing {
                 Mixing::GatedDelta(w)=>{let (conv,recurrent)=self.state_layout.gdn(m.schema(),i,self.state)?;
-                    if let Some((plan,tables))=prompt {super::prompt::Gdn{model:m,scratch:s,weights:w,state:[conv,recurrent],tables,shape:plan.shape()}.build(&mut *sink)?;}
+                    if let Some((plan,tables))=prompt {super::prompt::Gdn{model:m,scratch:s,weights:w,state:[conv,recurrent],tables,shape:plan.shape()}.build_observed(if i==0{Some(plan)}else{None},&mut *sink)?;}
                     else{layers::gated_delta(m,s,&w,[conv,recurrent],self.inputs.gdn_indices,&mut *sink)?;}
                 },
                 Mixing::Attention(w)=>self.attention(i,requests,&w,&mut *sink)?,

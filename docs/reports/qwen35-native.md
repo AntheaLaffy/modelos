@@ -2994,3 +2994,14 @@ qwen35-native-gdn-states-r2（actual826eda8f，01:21:38→01:23:01，marker/buil
 Step1仅Request1/slot0从0算64token；Step5为Request2..16各0/64加Request1的64/61，共1021token；Step6为Request1的125/1加其余15个64/61，共916token，初态标志全1。CPU逐字节比Step5的15个新请求：conv 61440B和SSM 3145728B彼此全部相同，排除这一边界上它们已经彼此变异；相较Step1同0/64，conv仍精确，SSM741445/786432元素不同、maxabs0.073220253，跨实际128/2048矩阵形状差异单列。
 
 Step6结束后，15个共同continuation到position124的conv全部与原版position125-before精确；SSM均不同且彼此不同，maxabs1.99783至32.46645（另Request2为31.20755，Request3为10.53366），meanabs0.000521128至0.00950497。Request1前一步到124的SSM与源maxabs仅0.058391571/mean0.0000279642。因此明显的请求间SSM分歧出现在混合1+61×15的预填充，不能将当前decode输入相同外推为这整轮中间操作相同。无源position63的状态视图明确unavailable；前64token彼此一致也不是与原版一致的证明。完整原state、表、command roots及gdn-fresh-64-comparison.json保留，下一步按该轮原执行顺序比较投影、卷积、归一化、gating/cumsum及chunk解算输入，定位首个操作差异。
+
+
+### 2026-11-20T01:38:59.750514+00:00 — 第一层预填充有序中间值，两个实际continuation的完整61token窗口
+
+在原modelos_observe_stages条件中扩展现有Observation scratch，同一第一层prefill Program内按原运算顺序保存input norm、QKVZ、BA、卷积QKV、Q/K norm、g、beta、cumulative g、KKT、W/U、v_new及output共14阶段。选两个实际sequence的最后64token；混合1+61×15的目标轮选择sequence1和15，两者窗口均完整61token，记录真实Work/position/flattened start，不以HTTP行当sequence。单sequence只存一份、长sequence只存尾64并明确位置，未覆盖部分不当全输入证明。其它层和普通构建没有这些拷贝；原kernel参数、数学和状态所有权不改。
+
+27B诊断scratch增加16351232B（总Observation18030848B），每prefill至多28次原有序CE copy，编译容量同步计入；两个61窗口的14阶段下载15584768B。没有新Mapping、GPU kernel、owner、runtime或state搬移处。GDB只在新实际ELF marker存在时，用当前schema compiled KKT事实的原chunk及实际Work解读这些视图，只下载已拷贝live rows，恢复PRAMIN。额外copy会拆分dispatch并增加完成边界、wall；若观察下结果变化必须记录，不能声称这些快照完全不扰动执行。
+
+相关27项Python测试0.030s通过，覆盖全部14视图/28份窗口、真实gdn_states分支读取actual schema compiled bank、live60/64行不读padding、原reader部分失败仍恢复selector。Rust普通/诊断布局各2项通过（计算不重叠、prefill窗口对ragged sequence），原sole52program的whole prompt经真实Compiled/Submission/Step CPU模拟测试1项17.27s通过：原1462/1458kernel数不改、125/2048两形状、诊断copy及容量实际录制、模拟fence与tail。均不是GPU数学资格。原测试日志jobs/qwen35-gdn-prefill-probe-host-r1保留，8GiB进程AS上限。
+
+最初裸cargo none检查缺预装target，随后改用canonical build-std及现有RUSTC_BOOTSTRAP/flags；该检查撞上OMP正改的Flash compile_template API（program.rs增第11个packets参数，runtime.rs调用暂仍10个，E0061），已在COORD告知，不改其文件或报freestanding通过。自己的Qwen代码需下一次实际solecarrier构建复核；不为此安装第二toolchain/build或改变任何Image设置。

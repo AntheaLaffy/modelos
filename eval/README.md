@@ -53,6 +53,12 @@ It also reads completed prefill Programs up to that selected retirement,
 including their actual state indices, initial-state flags, sequence boundaries
 and chunk offsets, plus the first completed decode Program. Decode and prefill retain their distinct original ABIs;
 the per-sequence cell follows its Request, not the flattened token row.
+Diagnostic `--observe-stages` builds also retain first-layer prefill
+intermediates for two actual sequences' last64 tokens in the same scratch
+Mapping. The GDN readout downloads only live rows. For the 27B Image this adds
+16,351,232 scratch bytes and at most28 ordered CE copies to a prefill Program.
+These copies change dispatch boundaries and diagnostic wall time; a changed
+result under observation needs that qualification.
 The snapshot is after each GPU Step. Inferring a current pre-state from its
 predecessor is reported with those boundaries, not an extra execution fence.
 

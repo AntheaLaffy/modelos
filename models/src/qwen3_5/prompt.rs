@@ -48,6 +48,9 @@ impl Gdn<'_,'_>{
     /// SAME Program before these readers. Any refusal discards the unpublished
     /// whole recipe, even if earlier command bytes were already staged.
     pub fn build(&self,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()>{
+        self.build_observed(None,sink)
+    }
+    pub(super) fn build_observed(&self,_observation:Option<&super::prompt_tables::Plan>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()>{
         let m=self.model;let s=self.scratch;let w=self.weights;let shape=self.shape;let t=self.tables;
         s.validate(m)?;let layout=s.layout();
         if !layout.is_prompt()||shape.tokens==0||shape.tokens>s.rows()||shape.sequences>layout.requests()||shape.chunks>layout.chunks(){return Err(Error::Invalid);}
@@ -64,19 +67,35 @@ impl Gdn<'_,'_>{
         let k=strided(s.get(B::Qkv)?,keys as u64*2,shape.tokens,channels,keys)?;
         let v=strided(s.get(B::Qkv)?,keys as u64*4,shape.tokens,channels,values)?;
         let build=|stage:Stage,views:&[MappedRange<'_>],sink:&mut _|->Result<()>{emit(programs[stage as usize],&spec.build(stage,shape,views)?,sink)};
+        let probe=|_index:usize,_buffer:B,_sink:&mut _|->Result<()>{
+            #[cfg(modelos_observe_stages)]
+            if let Some(plan)=_observation{super::observation::copy_prefill(s,m.schema(),plan,_index,_buffer,_sink)?;}
+            Ok(())
+        };
+        probe(0,B::Hidden,sink)?;
         layers::fp8(m,s,&w.qkvz,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
+        probe(1,B::Packed,sink)?;
         let projection=gate::Projection{columns:ba_stride,inner:m.facts().hidden};let gate_spec=table.gate_matrix(s.rows(),projection.columns,projection.inner)?;
         projection.emit(s.rows(),gate_spec,gate::Buffers{input:s.get(B::Hidden)?,weight:w.ba.range(),output:s.get(B::GateBa)?},s.get(B::GateWorkspace)?,table.unique(Op::GateReduction)?.program,sink)?;
+        probe(2,B::GateBa,sink)?;
         build(Stage::Convolution,&[s.get(B::Packed)?,w.convolution.range(),self.state[0],t.indices,t.has_initial,t.indptr,s.get(B::Qkv)?],sink)?;
+        probe(3,B::Qkv,sink)?;
         let strides=[Strides{token:channels,head:spec.key_dim};3];
         emit(qkv_program,&materializer.build(shape.tokens,strides,[q,k,v],[s.get(B::PromptQ)?,s.get(B::PromptK)?,s.get(B::PromptV)?])?,sink)?;
         build(Stage::L2,&[s.get(B::PromptQ)?,s.get(B::PromptQNorm)?],sink)?;build(Stage::L2,&[s.get(B::PromptK)?,s.get(B::PromptKNorm)?],sink)?;
+        probe(4,B::PromptQNorm,sink)?;probe(5,B::PromptKNorm,sink)?;
         build(Stage::Gating,&[s.get(B::PromptG)?,s.get(B::PromptBeta)?,w.a_log.range(),a,b,w.dt_bias.range()],sink)?;
+        probe(6,B::PromptG,sink)?;probe(7,B::PromptBeta,sink)?;
         build(Stage::Cumsum,&[s.get(B::PromptG)?,s.get(B::PromptCumulative)?,t.indptr,t.chunk_indices],sink)?;
+        probe(8,B::PromptCumulative,sink)?;
         build(Stage::Kkt,&[s.get(B::PromptKNorm)?,s.get(B::PromptCumulative)?,s.get(B::PromptBeta)?,s.get(B::PromptA)?,t.indptr,t.chunk_indices],sink)?;
+        probe(9,B::PromptA,sink)?;
         build(Stage::Recompute,&[s.get(B::PromptKNorm)?,s.get(B::PromptV)?,s.get(B::PromptBeta)?,s.get(B::PromptW)?,s.get(B::PromptU)?,s.get(B::PromptA)?,s.get(B::PromptCumulative)?,t.indptr,t.chunk_indices],sink)?;
+        probe(10,B::PromptW,sink)?;probe(11,B::PromptU,sink)?;
         build(Stage::State,&[s.get(B::PromptKNorm)?,s.get(B::PromptU)?,s.get(B::PromptW)?,s.get(B::PromptVNew)?,s.get(B::PromptCumulative)?,s.get(B::PromptH)?,self.state[1],t.indices,t.indptr,t.chunk_offsets],sink)?;
+        probe(12,B::PromptVNew,sink)?;
         build(Stage::Output,&[s.get(B::PromptQNorm)?,s.get(B::PromptKNorm)?,s.get(B::PromptVNew)?,s.get(B::PromptH)?,s.get(B::PromptCumulative)?,s.get(B::Value)?,t.indptr,t.chunk_indices],sink)?;
+        probe(13,B::Value,sink)?;
         build(Stage::Norm,&[s.get(B::Value)?,s.get(B::Normalized)?,w.norm.range(),z,s.get(B::Rstd)?],sink)?;
         // Matrix rows stay at an original physical shape. Initialize only its
         // unused normalized tail before the original quantizer reads it; no

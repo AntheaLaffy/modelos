@@ -201,6 +201,26 @@ def gdn_states(native, read, write, bar0, destination, *, selected_only, interve
                     name='request-%d-%s.after.bin'%(row['work']['request'],view['name'])
                     (destination/name).write_bytes(data);view.update(observed=True,file=name)
                 except Exception as error:view.update(observed=False,error=repr(error))
+        marker='MODELOS_QWEN35_GDN_PREFILL_OBSERVATION'
+        lookup=getattr(gdb,'lookup_global_symbol',lambda name:None)
+        if mode=='prefill'and (lookup('modelos_models::qwen3_5::observation::'+marker)or lookup(marker))is not None:
+            try:
+                from models.qwen3_5.upgrade import metadata_parts
+                from models.qwen3_5.specializations import OPS
+                from tests.support.gdn_observation import prefill_probes
+                raw=read(int(schema['data']['data_ptr']),int(schema['data']['length']))
+                _,_,records=metadata_parts(raw)
+                kkt=next(struct.unpack('<18I',r)for r in records if struct.unpack_from('<I',r)[0]==OPS.index('PrefillKkt'))
+                chunk=kkt[12]
+                stage=hidden_stages(native,read)
+                views=prefill_probes(batch,stage['mapping']['va'],stage['geometry'],chunk)
+                receipt.update(prefill_chunk=chunk,prefill_observations=views)
+                for view in views:
+                    try:
+                        (destination/view['file']).write_bytes(reader.operand(view['address'],view['bytes'],stage['mapping']))
+                        view['observed']=True
+                    except Exception as error:view.update(observed=False,error=repr(error))
+            except Exception as error:receipt['prefill_probe_error']=repr(error)
         receipt['observed']=bool(selected)and all(r['views']and all(v.get('observed')for v in r['views'])for r in selected)
         receipt['page_words']=len(reader.page_cache)
     except Exception as error:receipt['error']=repr(error)

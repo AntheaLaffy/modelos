@@ -1,6 +1,31 @@
 """Read-only first-layer state extents from original decode/prefill parameters."""
 import struct
 
+PREFILL_NAMES=('input_norm','qkvz','ba','convolution','q_norm','k_norm','g','beta','cumulative','kkt','w','u','v_new','output')
+
+def prefill_probes(work,workspace,geometry,chunk):
+    """Same diagnostic layout as observation::Geometry; no GPU or state grant."""
+    from tests.support.gpu_observation import stage_views
+    if not work or chunk<=0:raise ValueError('Original prefill work/chunk unavailable')
+    classic=stage_views(workspace,**geometry)
+    at=(max(v['address']+v['bytes']for v in classic)-workspace+255)&~255
+    first=1 if len(work)>2 else 0;selected=[];start=0
+    for i,w in enumerate(work):
+        if i in {first,len(work)-1}:
+            rows=min(w['count'],64)
+            selected.append(dict(sequence=i,work=dict(w),rows=rows,flattened_start=start+w['count']-rows,position=w['position']+w['count']-rows))
+        start+=w['count']
+    g=geometry;heads=g['gates']//2;keys=(g['packed']-2*g['value'])//2
+    columns=[g['hidden'],g['packed'],g['gates'],g['packed']-g['value'],keys,keys,heads,heads,heads,heads*chunk,*([g['value']]*4)]
+    views=[]
+    for i,(name,width)in enumerate(zip(PREFILL_NAMES,columns)):
+        size=4 if 6<=i<=8 else 2
+        for slot,s in enumerate(selected):
+            views.append(dict(s,name=name,index=i,address=workspace+at+slot*64*width*size,bytes=s['rows']*width*size,
+                columns=width,dtype='torch.float32'if size==4 else'torch.bfloat16',file='prefill-%02d-sequence-%d.bin'%(i,s['sequence'])))
+        at=(at+2*64*width*size+255)&~255
+    return views
+
 
 def layout(conv,recurrent,*,rows,key_heads,value_heads,key_dim,value_dim,conv_width,state_slots,mode='decode'):
     if mode not in ('decode','prefill'):raise ValueError('Unknown original GDN operation')

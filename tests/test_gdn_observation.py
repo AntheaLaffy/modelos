@@ -1,8 +1,22 @@
 """Actual decode state layout and adjacent Request boundaries, no CUDA."""
 import struct,unittest
-from tests.support.gdn_observation import layout,cells,preceding
+from tests.support.gdn_observation import layout,cells,preceding,prefill_probes,PREFILL_NAMES
 
 class GdnReadout(unittest.TestCase):
+    def test_prefill_probe_windows_keep_every_token_of_two_ragged_continuations(self):
+        geometry=dict(layers=64,hidden=5120,intermediate=17408,packed=16384,gates=96,value=6144,query=6144,key=1024)
+        work=[dict(request=4,position=125,count=1),dict(request=99,position=64,count=61),dict(request=7,position=64,count=61)]
+        views=prefill_probes(work,0x400000000,geometry,64)
+        self.assertEqual(len(views),28)
+        self.assertEqual(views[0]['address'],0x400000000+1679616)
+        self.assertEqual([(v['sequence'],v['position'],v['rows'],v['flattened_start'])for v in views[:2]],[(1,64,61,1),(2,64,61,62)])
+        self.assertEqual([v['name']for v in views[::2]],list(PREFILL_NAMES))
+        self.assertEqual(views[18]['bytes'],61*48*64*2)
+        end=0
+        for v in views:
+            self.assertGreaterEqual(v['address'],end);end=v['address']+v['bytes']
+        single=prefill_probes([dict(request=1,position=0,count=125)],0x400000000,geometry,64)
+        self.assertEqual(len(single),14);self.assertEqual((single[0]['position'],single[0]['flattened_start'],single[0]['rows']),(61,61,64))
     def plan(self):
         c=bytearray(88);r=bytearray(96)
         struct.pack_into('<Q',c,48,0x10000000);struct.pack_into('<Q',r,56,0x20000000)
@@ -51,13 +65,13 @@ class GdnReadout(unittest.TestCase):
         with self.assertRaises(ValueError):layout(c,r,**args)
 
 class GdbGdnReadout(unittest.TestCase):
-    def readout(self,*,prefill=False,fail=True):
+    def readout(self,*,prefill=False,fail=True,probe=False):
         import runpy,tempfile
         from pathlib import Path
         from types import SimpleNamespace as NS
         from unittest.mock import patch,Mock
         from tests.support import gpu_observation
-        fake_gdb=NS(error=Exception)
+        fake_gdb=NS(error=Exception,lookup_global_symbol=lambda name:object()if probe else None)
         with patch.dict('sys.modules',gdb=fake_gdb):
             readout=runpy.run_path(str(Path(__file__).with_name('observe_logits_gdb.py')))['gdn_states']
         pointer=lambda value:NS(dereference=lambda:value)
@@ -74,6 +88,13 @@ class GdbGdnReadout(unittest.TestCase):
             work[:]=[dict(request=99,position=64,count=60,token=0),dict(request=7,position=0,count=64,token=0)]
             for p,at,value in [(conv,32,0x30001000),(conv,40,0x30002000),(recurrent,72,0x30002000),(recurrent,80,0x30003000)]:struct.pack_into('<Q',p,at,value)
             struct.pack_into('<I',recurrent,64,786432)
+        if probe:
+            from models.qwen3_5.image import HEADER
+            from models.qwen3_5.specializations import OPS
+            fields=[0]*16;fields[4:10]=[16,48,128,128,4,17];fields[15]=HEADER.size
+            facts=[0]*18;facts[0]=OPS.index('PrefillKkt');facts[12]=64
+            raw=bytearray(HEADER.pack(b'MOSHYB01',2,HEADER.size,HEADER.size+88,*fields)+struct.pack('<8sII18I',b'MOSSPC01',1,1,*facts))
+            schema['data']['length']=len(raw)
         names=('_causal_conv1d_fwd_kernel','chunk_gated_delta_rule_fwd_kernel_h_blockdim64')if prefill else('_fused_qkvzba_causal_conv1d_update_contiguous_kernel','fused_recurrent_gated_delta_rule_packed_decode_kernel')
         registry=[dict(name=name,resources=dict(program=i,parameter_base=0,parameter_bytes=len(p)))for i,(name,p)in enumerate(zip(names,[conv,recurrent]),1)]
         descriptors=bytearray(384);struct.pack_into('<I',descriptors,156,2)
@@ -89,11 +110,14 @@ class GdbGdnReadout(unittest.TestCase):
                 return bytes([23])*size
             def restore(self):restored.append(True)
         def parameters(push,descriptors,base,program,*args):return [dict(qmd=0,parameters=conv if program==1 else recurrent)]
-        read=Mock(return_value=bytes(raw))
-        with tempfile.TemporaryDirectory()as temp,patch.dict(readout.__globals__,command_roots=lambda *args:(registry,descriptors,b'',0)),patch.object(gpu_observation,'kernel_parameters',side_effect=parameters),patch.object(gpu_observation,'OperandReader',Reader):
+        read=Mock(side_effect=lambda at,n:bytes(raw[:n]))
+        stage=dict(mapping=mapping,geometry=dict(layers=64,hidden=5120,intermediate=17408,packed=16384,gates=96,value=6144,query=6144,key=1024))
+        with tempfile.TemporaryDirectory()as temp,patch.dict(readout.__globals__,command_roots=lambda *args:(registry,descriptors,b'',0),hidden_stages=lambda *args:stage),patch.object(gpu_observation,'kernel_parameters',side_effect=parameters),patch.object(gpu_observation,'OperandReader',Reader):
             receipt=readout(native,read,Mock(),0x80000000,Path(temp)/'current',selected_only=not prefill,mode='prefill'if prefill else'decode')
             self.assertTrue(receipt['selector_restored']);self.assertEqual(restored,[True])
-            read.assert_called_once_with(0x1000,64)
+            self.assertEqual(read.call_args_list[0].args,(0x1000,64));self.assertEqual(read.call_count,2 if probe else 1)
+            for view in receipt.get('prefill_observations',[]):
+                self.assertEqual((Path(temp)/'current'/view['file']).stat().st_size,view['bytes'])
         return receipt
     def test_real_reader_uses_actual_schema_and_restores_selector_on_partial_read_failure(self):
         receipt=self.readout()
@@ -105,5 +129,12 @@ class GdbGdnReadout(unittest.TestCase):
         self.assertTrue(receipt['observed']);self.assertEqual(receipt['layout']['mode'],'prefill')
         self.assertEqual(receipt['tables'],dict(has_initial=[1,0],indptr=[0,60,124],chunk_offsets=[0,1,2]))
         self.assertEqual([(r['work']['request'],r['work']['position'],r['work']['count'],r['slot'])for r in receipt['rows']],[(99,64,60,6),(7,0,64,3)])
+    def test_real_prefill_reader_downloads_each_live_probe_without_padding(self):
+        receipt=self.readout(prefill=True,fail=False,probe=True)
+        self.assertTrue(receipt['observed']);self.assertNotIn('prefill_probe_error',receipt)
+        self.assertEqual(receipt['prefill_chunk'],64)
+        self.assertEqual(len(receipt['prefill_observations']),28)
+        self.assertTrue(all(v.get('observed')for v in receipt['prefill_observations']))
+        self.assertEqual([(v['sequence'],v['rows'],v['position'])for v in receipt['prefill_observations'][:2]],[(0,60,64),(1,64,0)])
 
 if __name__=='__main__':unittest.main()
