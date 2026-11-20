@@ -63,28 +63,6 @@ fn row_source(words: &mut [u32], source: u64) -> Result<()> {
     Ok(())
 }
 
-/// Rewrite a replayed packet's release target to the round's own word.
-///
-/// A publication's `0x188` (offset-mode) pair names a host slot the capture's
-/// driver owned (`0x2_6a590380`); the Image maps no such address, so the
-/// inline QMD's completion store lands nowhere and the packet's trailing wait
-/// — which `row_wait` points at the round's word — is never raised by the
-/// device. Pointing the release at the same word makes one writer: the
-/// device raises it when the publication is done, and the wait reads it.
-fn row_release(words: &mut [u32], at: u64) -> Result<()> {
-    let n = words.len();
-    let mut i = 0;
-    while i + 3 <= n {
-        if words[i] == 0x20012088 {
-            words[i + 1] = (at >> 32) as u32;
-            words[i + 2] = at as u32;
-            return Ok(());
-        }
-        i += 1;
-    }
-    Err(gpu::Error::Missing)
-}
-
 /// Rewrite a replayed packet's trailing work-completion wait to read `at`.
 ///
 /// The words are `0x200426c0` (method `0x1b00`, four of them) and
@@ -696,9 +674,6 @@ impl<'image> Model<'image> {
                     // one value satisfies all of them: the run's own copy
                     // count, which is what the programs's copies reach.
                     row_wait(&mut words[..n], rows.wait_at, reached)?;
-                    if row_release(&mut words[..n], rows.wait_at).is_err() {
-                        return Err(gpu::Error::Missing);
-                    }
                     packet_words += n;
                     sequence.packet(&words[..n])?;
                 }
