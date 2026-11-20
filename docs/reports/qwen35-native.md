@@ -2965,3 +2965,14 @@ qwen35-original-gdn-stages-r2正常完成（00:42:47→00:52:02，marker/driver0
 前次State.after仅在实际Request相同、slot相同、position+count邻接，且中间hidden Program未碰此Request时作为当前before的候选；记录中间实际Work/step，未知或相关中间Program则该推断不可用。这里是两次完成GPU Step后的状态，推为当前pre-state有这些边界，不能冒称另加了fence或已排除任何未观察到的外部写入。所有live前次slot都记录，当前batch顺序变化不会配错Request。负slot/padded tail/读不到的SSM记录不可用；部分读取失败仍恢复selector，不改变模型完成或数值pass条件。
 
 24项相关CPU测试0.036s通过：实际索引挑slot、原ABI/extent、不同batch序的request邻接、中间hidden写或unknown拒绝推断、真实gdn_states函数用fake原DWARF/command roots/MMUReader走通且SSM失败仍保存conv/恢复selector、既有GPU/head/cohort观察行为、实际CLI提交和worker准备新flag不丢失。py_compile/diff检查通过。均非GPU/MMU资格；下一次只跑原125/128×16请求+这项原退休读取，与刚完成且自身精确的GDN源按actual Request/slot/position对照，不重发modelImage或加Native math。
+
+
+### 2026-11-20T01:14:50.247844+00:00 — GDN当前输入相同，历史SSM已在此前分歧
+
+qwen35-native-gdn-states-r1（actual8d745b55，01:08:46→01:09:32，build/actualdryrun/job与marker均0）16/16请求完成2048输出，仍1870/2048 ID不同；与r3一致，不把请求完成称数值修复。原退休读取previous Step11/current Step12均observed/selector_restored，无中间hidden Work。当前实际tail row15是Request8/slot7/position130/token321，前次同Request在row0/slot7/position129；全部16客户端到该输入前的共同前缀与源相同。源tail row15实际slot16，Native容量19/源17；只按真实索引选相同请求的cell，不按slot号或容量相等推断。
+
+四个state视图全部可读。候选before=前次已完成同Request/同slot/相邻position的after，有前述观察边界；它与源before的conv BF16 30720元素/61440B全部相同，current after conv也全部相同。SSM FP32 before 786432元素中556971不同（1745951/3145728字节，maxabs11.36613655090332，meanabs0.004073041765888601）；after 556937元素不同（1744046字节，maxabs11.301825046539307，meanabs0.004031571120950716），两者nonfinite0。当前embedding/norm/QKVZ/BA仍0diff，GDNattention仍3833/6144；差异已在当前递归之前的SSM历史，不直接据此修改当前recurrence。
+
+额外CPU比较previous全部16实际Request cell（原raw不改，gdn-all-slots-summary.json新增）：全部与同position源after不同。最先Request1/slot0到pos130的SSM maxabs0.0549631、meanabs0.0000298778；其余到pos129，maxabs1.33726至28.6737，存在随实际prefill分组/slot变化的模式。此关联尚不是索引错或prefill缺陷的证明；继续检查真实varlen prefill参数、初始状态和chunk表。完整32份previous状态/当前2份状态、实际command roots、源参考及输出全保留。只读诊断暂停owner，时间不作性能资格，唯一Image仍52program只读，无新模型Op/数学/参考或benchmark设置变化。
+
+接下来定位历史SSM首次写错；GDN项后仍按00:48把activation/park/wake收拢os/image、state moves合一、一个ActivationStep。
