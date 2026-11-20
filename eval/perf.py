@@ -237,7 +237,7 @@ def _copy_model_ids(corpus, copies):
     return ids[1:]
 
 
-def _source_copies(control, wanted, job):
+def _source_copies(control, wanted, job, timeout=0, poll_seconds=.1):
     """Resolve each scene-named model Image device to the runtime's own source token.
 
     `POST /modelos/control/copies/post/<source>` takes a source token, which is `slot+1`
@@ -245,14 +245,27 @@ def _source_copies(control, wanted, job):
     segment layout, so read it from the guest's enumeration instead of writing a number down. Returns
     `(source, model, row)` per Image, in the scene's order.
     """
-    enumeration = control('GET', '/modelos/control/native-images')
-    by_device = {int(row['device']): row for row in enumeration.get('native_sources') or []}
+    # The first Instance can be Ready while later catalogue sources are still
+    # starting. Enumeration is progressive; a missing later source is not a
+    # permanent absence until the scene's existing readiness deadline expires.
+    deadline=time.monotonic()+timeout
+    observed=None
+    while True:
+        enumeration = control('GET', '/modelos/control/native-images')
+        by_device = {int(row['device']): row for row in enumeration.get('native_sources') or []}
+        if job is not None and enumeration!=observed:
+            with (job/'source-enumerations.jsonl').open('a') as stream:
+                stream.write(json.dumps(dict(observed_monotonic=time.monotonic(),**enumeration))+'\n')
+        observed=enumeration
+        missing=[device for device in wanted.values() if int(device)not in by_device]
+        if not missing:break
+        if time.monotonic()>=deadline:
+            raise RuntimeError('Scene names model Image device %s and the guest has %s after source readiness wait'
+                               % (missing[0], sorted(by_device)))
+        time.sleep(poll_seconds)
     rows = []
     for model, device in wanted.items():
-        row = by_device.get(int(device))
-        if row is None:
-            raise RuntimeError('Scene names model Image device %s and the guest has %s'
-                               % (device, sorted(by_device)))
+        row = by_device[int(device)]
         rows.append((int(row['source']), model, row))
     if job is not None:
         save(job/'native-sources.json', dict(enumerated=enumeration.get('native_sources'), scene=wanted))
@@ -493,7 +506,7 @@ def scene(job, inputs, cfg):
         # hardcoding a number that moves with the segment layout. `native-images` reports
         # {source, slot, device, bytes} per Image, where `source` is slot+1 (image.c:268).
         wanted = cfg['scene'].get('source_copies') or {}
-        source_copies = _source_copies(control, wanted, job) if wanted else []
+        source_copies = _source_copies(control, wanted, job,cfg.get('ready_timeout_s',600)) if wanted else []
         for index, (source, model, row) in enumerate(source_copies):
             op = control('POST', '/modelos/control/copies/post/%d' % source)
             started = time.monotonic()

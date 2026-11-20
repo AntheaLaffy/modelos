@@ -6,6 +6,7 @@ import unittest
 from eval.perf import _copy_model_ids, _model_routes, _scene_client, _source_copies
 import os
 import sys
+from unittest.mock import patch
 
 
 def _stub_client(path, body):
@@ -29,6 +30,39 @@ class _Guest:
 
 
 class SceneCopyRoutes(unittest.TestCase):
+    def test_later_graph_source_may_publish_after_the_default_instance_is_ready(self):
+        responses=iter([
+            dict(native_sources=[dict(device=1,source=9),dict(device=2,source=14)]),
+            dict(native_sources=[dict(device=1,source=9),dict(device=2,source=14),dict(device=4,source=27)])])
+        calls=[]
+        def control(method,path):calls.append((method,path));return next(responses)
+        with patch('eval.perf.time.monotonic',side_effect=[100,100.1]),patch('eval.perf.time.sleep')as pause:
+            rows=_source_copies(control,{'native':2,'graph':4},None,timeout=600)
+        self.assertEqual([(token,model)for token,model,row in rows],[(14,'native'),(27,'graph')])
+        self.assertEqual(calls,[('GET','/modelos/control/native-images')]*2)
+        pause.assert_called_once_with(.1)
+
+    def test_missing_source_still_reports_the_actual_devices_at_the_readiness_deadline(self):
+        def control(method,path):return dict(native_sources=[dict(device=1,source=9)])
+        with patch('eval.perf.time.monotonic',side_effect=[100,101]),patch('eval.perf.time.sleep')as pause:
+            with self.assertRaisesRegex(RuntimeError,r'device 4.*\[1\].*source readiness'):
+                _source_copies(control,{'graph':4},None,timeout=1)
+        pause.assert_not_called()
+
+    def test_source_publication_changes_are_retained_beside_the_final_mapping(self):
+        replies=iter([dict(native_sources=[]),dict(native_sources=[]),
+                      dict(native_sources=[dict(device=4,source=27)])])
+        with tempfile.TemporaryDirectory()as directory:
+            job=Path(directory)
+            with patch('eval.perf.time.monotonic',return_value=100),patch('eval.perf.time.sleep'):
+                rows=_source_copies(lambda method,path:next(replies),{'graph':4},job,timeout=600)
+            self.assertEqual(rows,[(27,'graph',dict(device=4,source=27))])
+            log=[json.loads(line)for line in (job/'source-enumerations.jsonl').read_text().splitlines()]
+            self.assertEqual([row['native_sources']for row in log],[[],[dict(device=4,source=27)]])
+            final=json.loads((job/'native-sources.json').read_text())
+            self.assertEqual(final['enumerated'],[dict(device=4,source=27)])
+            self.assertEqual(final['scene'],{'graph':4})
+
     def test_single_agent_trace_keeps_one_default_route_beside_resident_copies(self):
         corpus=Path('eval/bench/corpora/agent-trace-2k-swesmith.jsonl')
         original=corpus.read_bytes();cases=[json.loads(line) for line in original.splitlines()]

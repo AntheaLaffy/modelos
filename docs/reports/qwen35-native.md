@@ -3179,3 +3179,10 @@ peak treeRSS34,460,368,896B/watch36,507,222,016B，guest34,423,648,256、host61,
 ebc056ec，driver03:34:58→03:35:25，唯一carrier build14.914s、实际bench dryrun0.056s通过；标准bench真实11.8s后退出，错误Scene names model Image device4 and guest has[1,2]。默认0.6B在约5.68s Ready后，8B刚注册为activating，Graph source尚未轮到start_next_image发布；客户端_source_copies只GET一次便把后续来源当永久缺失。System Image确有native0.6/8B及Flash的原segments，不是build丢了Flash。没有copy operation、没有246trace请求、没有Flash执行失败证据。TTFT/TPOT/SLO/mismatch均不可用，不能拿0请求setup失败当capacity测量。
 
 原native-images接口明确返回sources enumerated so far，发布与逐Image启动同序。修复放在同一标准perf适配器：在scene原ready_timeout_s内等所需devices出现，保持原source token解析和op顺序；不改OS Ready/fence/初始activation顺序、不硬编码source或device fallback。新增append-only source-enumerations.jsonl记录实际变化，最终native-sources.json保持原格式；超时仍报实际devices。原raw及自己的结果index行保留，peer32行隔离。peak treeRSS34,497,155,072B/watch36,507,222,016B，RSSwatch/nohardaggregate。没有timeout/kill。下一步CPU回归后同一committed246request配置r2一次；Graph生命周期/副本私有资格仍未到达实测阶段。
+
+
+### 2026-11-20T03:40:37.085370+00:00 — 渐进来源枚举的客户端等待已修
+
+_source_copies接入scene既有ready_timeout_s，只有所需device还未出现时才在同一控制端点等待；全部已公布时不增加等待，原辅助函数默认0保留原直接调用语义。source token仍来自guest，后续copies/post和load操作次序不变。每次来源变化追加source-enumerations.jsonl，最终native-sources.json沿用原字段；重复相同枚举不反复写，超时保留实际device列表，不回退到错误Image。
+
+新增三回归：默认模型Ready、native来源已公布而Graph晚一轮出现；原scene deadline到达仍准确拒绝缺失device；两次相同空枚举后Graph出现，rawlog保留两个变化、最终映射正确。与原六路trace/copy routing合22项0.310s通过（wall0.377s），8GiB进程AS；首次新fixture误把save附带end字段当核心映射比较，1failure raw保留后修正断言，最终22通过。public标准dryrun通过，hostlogs azure-source-readiness-host-r1。无Rust/模型/benchmarksetting或语料变更，未重跑无关kernel或Flash数值测试。4f62b860已推送r1报告和仅该job的index行，privateindex文本patch没有带入peer32行。现在相同committed配置r2一次验证；仍0请求前无SLO/输出差异资格。
