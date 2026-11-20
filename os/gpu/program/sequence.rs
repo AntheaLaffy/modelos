@@ -493,7 +493,20 @@ impl<'a> Sequence<'a> {
         if self.failed {
             return Err(Error::Invalid);
         }
-        let result = self.words(words).and_then(|()| {
+        let result = self.root_of(words).and_then(|root| {
+            self.words(words)?;
+            // A packet names its own launches (`0x2b4`) but, as captured, no
+            // root: the capture's driver appended it to a stream whose root
+            // was already published. Replaying it needs one, or nothing
+            // rings the channel's doorbell: the run below is that root, and
+            // `finish` flushes it with the first packet's first launch.
+            if self.list.root == 0 {
+                self.list.root = root;
+                self.list.count = 1;
+            }
+            if self.run_value == 0 {
+                self.run_value = self.value()?;
+            }
             self.packets = self.packets.checked_add(1).ok_or(Error::Bounds)?;
             self.kernels = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
             self.start_timing()
@@ -502,6 +515,24 @@ impl<'a> Sequence<'a> {
             self.failed = true;
         }
         result
+    }
+    /// The QMD address a packet's first launch names (`0x2b4`, method 0x2b4,
+    /// one argument, a count of 256-byte units).
+    fn root_of(&self, words: &[u32]) -> Result<u64> {
+        let mut at = 0;
+        while at < words.len() {
+            let h = words[at];
+            let n = ((h >> 16) & 0x1fff) as usize;
+            if h == 0 { at += 1; continue; }
+            if h >> 29 != 1 || n == 0 || n > words.len() - at - 1 { return Err(Error::Invalid); }
+            if (h & 8191) * 4 == 0x2b4 && n == 1 {
+                let address = u64::from(words[at + 1]) << 8;
+                if address == 0 || address & 255 != 0 || address >= 1 << 40 { return Err(Error::Invalid); }
+                return Ok(address);
+            }
+            at += n + 1;
+        }
+        Err(Error::Missing)
     }
     /// Record through the same copy path and retain its operand update slot.
     /// Only unpublished/drained command storage may later be refreshed.
@@ -625,10 +656,10 @@ impl<'a> Sequence<'a> {
         // A replayed template packet carries its own QMD and its own
         // completion, so a Program of packets has no staged QMD run to
         // terminate: it is complete when its last packet's release fires.
-        if self.list.count == 0 {
-            // Nothing is staged, so there is no root of ours to publish: each
-            // packet ends by publishing its own. The Program's release is
-            // still ours to write — the Channel waits on that word.
+        if self.list.count == 0 || self.packets != 0 {
+            // The Program's release is ours to write — the Channel waits on
+            // that word — after the run's root publishes its first launch.
+            self.flush(true)?;
             self.words(&dma::semaphore(self.signal, self.final_value, false)?)?;
             return Ok(Recording {
                 first_root: self.first_root,
