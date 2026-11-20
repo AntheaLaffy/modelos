@@ -2936,3 +2936,12 @@ Flash方面COORD00:14已验证omp的bench-flash-prefill-1client-1795132715328585
 新增可选gdn_state（默认false不改变旧hook）在源进程中暂时包裹首层原GDNAttnBackend.forward_decode、原fused convolution/public recurrent wrappers；仍原参数原返回一次调用，不改SG​Lang磁盘源码/内核、flag、模型数学或Request路径。记录原卷积QKV/Z/B/A、递归out，及前后conv/SSM cache的有序graph-owned clone和实际state_indices的独立clone。图重放后按实际尾batch row的index取slot，只下载所选slot；不把batch row15当slot15。完整cache clone的GPU储存一直由原observer/graph持有，原数据不会因in-place update丢失；只读slot前后，不生成假fence。观察全部完成后恢复原Python wrappers，图仍持有snapshot storage。观察错误记入报告，仍调用原decode，不改变completion/pass。
 
 CPU fake-source测试以真实Torch Tensor模拟原wrapper的in-place状态写入，验证keyword layer参数/原wrapper只调用一次、实际indices[1]=3而非row1、laterindices/state原地改写不污染快照、SSM前后字节/conv中间值、其它层不快照、完整后恢复原方法以及state观察失败仍完成原decode。连同旧stage/GPU观察器26项通过，CUDA未初始化；不冒充真实GDN算子数值或CUDAgraph资格。日志jobs/qwen35-gdn-observer-host-r1保留，freeze_perf+verify、driver预检通过后只跑一次原独立B16源pair，原125input/128output×16、相同16-state launcher/原server flags保持。实际GPU clone占用与报告完整性仍需读真实job，不称零诊断成本。
+
+
+### 2026-11-20T00:41:51.821408+00:00 — GDN源r1在启动时被外部SIGTERM，尚无状态数据
+
+qwen35-original-gdn-stages-r1（actual677609ef）driver00:35:44→00:38:55，returncode-15/marker241；统一worker最终报告Perf HTTP readiness failed。guest已加载原模型、真实mamba16/1slot perRequest、FP32SSM2.39GB、conv0.05GB、FP8KV与4.70GB free，00:37:09进入原FlashInfer autotune，00:38:13记原fusedGDN入口，然后qemu日志明确“terminating on signal15 from pid845530 (omp)”。该PID的进程名/启动时间也查为omp/11-19 23:45:08。没有Traceback、OOM或重复GDN错误；不将外部停止归因于模型/GDN观察器故障。没有停止其它进程，也不删除任何raw。
+
+source observer已installed104modules，gdn_error/error均None，但captures0，源HTTP未Ready、无任何已完成请求，gdn-source-summary StopIteration是没有capture的后果，不是state比较。RSS peak35962085376B/watch36507222016B，cgroupbusy无hardaggregate，未越watch预算。没有新GDN数值/卷积/SSM比较，当前native1870/2048及GDN3833/6144差异仍OPEN。原图CPU26tests/预检通过不扩成GPU资格。
+
+在COORDINATION.md记录精确job、信号来源和共享submit锁交接，按原配置重排一次source r2；仍原输入/预算/flags/参考pair/内存预算，只换未用输出目录，已有原build.submit.lock覆盖job，原数据全部留存。不为此次中断调参、扩大budget或重做健康kernel测试。
