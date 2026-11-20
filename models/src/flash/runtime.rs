@@ -1627,7 +1627,11 @@ impl<'a> FlashSlot<'a> {
         // engine asks for the same rows again and the next run continues.
         if round.prompt {
             let template = model.image().graphs.get(index).map_err(|_| Error::Invalid)?;
-            let per_run = packet_run(&template, PACKET_BUDGET).map_err(|_| Error::Capacity)?;
+            // Isolation probe: one publication a run. A run that fences
+            // alone names the packet chain as the blocker; one that does not
+            // names the root/frame.
+            let first_push = template.push(0).map_err(|_| Error::Invalid)?.bytes.len() / 4;
+            let per_run = packet_run(&template, first_push).map_err(|_| Error::Capacity)?;
             note(b"ROLE_GRAPH_RUN from_template_pushes=", &[(b"", template.pushes() as u64),
                 (b" per_run=", u64::from(per_run)),
                 (b" rows=", rows.map_or(0, |r| u64::from(r.count)))]);
