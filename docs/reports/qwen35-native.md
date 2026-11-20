@@ -3141,3 +3141,12 @@ e15f555f，03:15:34→03:16:19，build20.340s、实际dryrun0.061s都0；job man
 无客户端park/unload；真实压力自动收id1、id2、id3，原Image reader/身份保留，前三个pressurepark均实际退Code/Resources/Body。原KV拓扑修复有真实副本服务资格。当前wake预检查要求body存在，而完整RAMeviction后body=None，poll本轮才take_parts创建Body并直接Upload::new，因此漏选最后idle copy4回收。修复方向为在body缺席时用仍保留的同一Image header精确weights/rotary大小做同一次VRAM预检查，不等待payload恢复，不多分配或伪造fence。
 
 peak treeRSS34,459,291,648B/watch36,507,222,016B，guest34,422,718,464/host61,022,208；RSSwatch，无hardaggregate。r2原streams/guest/done/driver/pressure-summary和lifecycle-counts.json保留，无timeout、无kill。下一步CPU回归后相同场景一次，headline仍后续主项。
+
+
+### 2026-11-20T03:21:52.563936+00:00 — 冷重载在Body缺席时也先请求压力回收
+
+Retained.poll现在从同一个已admit的Image header读取weights/rotary，用与Upload::new完全相同的2MiB取整计算，先看实际Memory VRAMfree/largest，再选idle victim。没有依赖Body是否仍在；因此完整RAM回收后的原Instance load，在take_parts、重建Body、拿placement channel之前也会等待回收。已部分创建Upload仍由原owner保持，普通retained-RAM wake不多做上传；graph Image无native header，仍原路。没有新循环、completion证明、容量预算、fence或算法。
+
+新增CPU回归只读原8B Image前4096B并parse原header，不造Body、payload、channel或GPU Ready：原ObjectMemory32GiB中20GiB在用，原weights分配确为NoSpace；header预检查必须请求room。实际free那个Object后预检查解除，weights+rotary两次原分配都成功。再造四块8GiB、释放间隔两块，free总量够而largest不够，预检查仍请求room；全归还后解除。kernel479串行通过（1.317s含编译），目标1项1.134s、core/models kernel-none1.953/3.225s通过，8GiB进程AS/solecargo，logs cold-wake-pressure-host-r1。最初fixture include漏nested std和路径参数重复qwen3前缀的两次失败raw保留，修正后目标及全组通过。
+
+下一步同一压力场景r3一次；仍原两Image/两个runtime8B副本、四个128/128请求、没有显式park/unload或数值reference，差异率不可用。硬件确认前不称第四请求已完成。后续headline开始核对：现有headline-qwen3-mixed-modelos仅3条probe且无copies，并非plan的AzureFunctions/AzureLLM异构多副本；原配置不修改，新的主场景需要独立committed配置/数据来源与每模型SLO计数。server/stage已有Retained请求自动activate路径，继续复用原端口，Flash graph生命周期由OMP继续。

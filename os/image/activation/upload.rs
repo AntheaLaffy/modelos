@@ -81,16 +81,27 @@ impl<'c> Upload<'c> {
     /// uses their existing alignment/extent to ask idle Images for room before
     /// taking a channel or leaving a partly admitted upload on refusal.
     pub(crate) fn device_bytes(body:&Placed)->Result<[u64;2]>{
-        let bytes=|kind|
-            body.source(kind).bytes.checked_add((2<<20)-1)
+        Self::aligned_device_bytes(body.source(NativePart::Weights).bytes,body.source(NativePart::Rotary).bytes)
+    }
+    fn aligned_device_bytes(weights:u64,rotary:u64)->Result<[u64;2]>{
+        let bytes=|n:u64|
+            n.checked_add((2<<20)-1)
                 .map(|bytes|bytes&!((2<<20)-1)).ok_or(Error::Capacity);
-        Ok([bytes(NativePart::Weights)?,bytes(NativePart::Rotary)?])
+        Ok([bytes(weights)?,bytes(rotary)?])
+    }
+    fn needs_room_bytes(bytes:[u64;2],stats:memory::Stats)->Result<bool>{
+        let total=bytes[0].checked_add(bytes[1]).ok_or(Error::Capacity)?;
+        Ok(total>stats.free_bytes||bytes.into_iter().max().unwrap_or(0)>stats.largest_free)
     }
     pub(crate) fn needs_room(body:&Placed)->Result<bool>{
-        let bytes=Self::device_bytes(body)?;
-        let total=bytes[0].checked_add(bytes[1]).ok_or(Error::Capacity)?;
         let stats=unsafe{objects::with_memory(|m|m.stats(Tier::Vram))};
-        Ok(total>stats.free_bytes||bytes.into_iter().max().unwrap_or(0)>stats.largest_free)
+        Self::needs_room_bytes(Self::device_bytes(body)?,stats)
+    }
+    /// Pressure may have returned every Body buffer to the Image. Its same
+    /// admitted header still names the exact two target allocations, before
+    /// rebuilding Body or consuming the retained placement channel.
+    pub(crate) fn needs_room_for(header:crate::image::NativeHeader,stats:memory::Stats)->Result<bool>{
+        Self::needs_room_bytes(Self::aligned_device_bytes(header.weights().bytes,header.rotary().bytes)?,stats)
     }
     /// Reserve target resources while Body reads. Source mappings and CE work
     /// are admitted only after each exact disk Step fences. Consume one actual
@@ -635,5 +646,43 @@ impl<'c> Upload<'c> {
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod pressure_tests {
+    extern crate std;
+    use super::*;
+    use std::{fs::File,io::Read};
+    mod paths {extern crate std;include!(concat!(env!("CARGO_MANIFEST_DIR"),"/../tests/support/paths.rs"));}
+
+    #[test]
+    fn cold_wake_checks_retained_header_without_rebuilding_body_or_taking_channel(){
+        // Read only the SAME original 8B Image's metadata. There is no Body,
+        // upload, payload read, placement channel or new physical backing.
+        let mut file=File::open(paths::present(paths::native_image("8b"))).unwrap();
+        let mut page=[0;4096];file.read_exact(&mut page).unwrap();
+        let header=crate::image::NativeHeader::parse(&page,file.metadata().unwrap().len()).unwrap();
+        let bytes=Upload::aligned_device_bytes(header.weights().bytes,header.rotary().bytes).unwrap();
+        assert!(bytes[0]>12<<30);
+        let mut memory=memory::ObjectMemory::<16,16>::new(93);
+        memory.add_range(Tier::Vram,memory::Range{address:2<<20,bytes:32<<30}).unwrap();
+        let other=memory.allocate(Kind::Tensor,Tier::Vram,20<<30,2<<20).unwrap();
+        assert!(Upload::needs_room_for(header,memory.stats(Tier::Vram)).unwrap(),
+            "a fully evicted Instance still asks an idle victim for room before reconstructing Body");
+        assert_eq!(memory.allocate(Kind::Tensor,Tier::Vram,bytes[0],2<<20),Err(memory::Error::NoSpace));
+        memory.free(other).unwrap();
+        assert!(!Upload::needs_room_for(header,memory.stats(Tier::Vram)).unwrap());
+        let weights=memory.allocate(Kind::Tensor,Tier::Vram,bytes[0],2<<20).unwrap();
+        let rotary=memory.allocate(Kind::Tensor,Tier::Vram,bytes[1],2<<20).unwrap();
+        memory.free(rotary).unwrap();memory.free(weights).unwrap();
+        let mut blocks=[None;4];
+        for block in &mut blocks{*block=Some(memory.allocate(Kind::Tensor,Tier::Vram,8<<30,2<<20).unwrap());}
+        memory.free(blocks[0].take().unwrap()).unwrap();memory.free(blocks[2].take().unwrap()).unwrap();
+        let stats=memory.stats(Tier::Vram);
+        assert!(stats.free_bytes>=bytes[0]+bytes[1]);
+        assert!(Upload::needs_room_for(header,stats).unwrap(),"fragmented free bytes also need pressure");
+        for block in blocks.into_iter().flatten(){memory.free(block).unwrap();}
+        assert!(!Upload::needs_room_for(header,memory.stats(Tier::Vram)).unwrap());
     }
 }

@@ -454,8 +454,9 @@ impl Retained {
             // Keep its original owner intact while another idle Image drains.
             let current=&*self.slots.as_ptr().add(i);
             let waiting=current.failed.is_none()&&!current.evicting_ram&&!current.pressure
-                &&current.upload.is_none()&&current.body.as_ref().is_some_and(|body|
-                    body.is_native()&&Upload::needs_room(body).unwrap_or(false))
+                &&current.upload.is_none()&&current.image.header().is_ok_and(|header|
+                    Upload::needs_room_for(header,crate::platform::objects::with_memory(|m|
+                        m.stats(crate::memory::Tier::Vram))).unwrap_or(false))
                 &&crate::engine::owner::registry::get(current.instance).is_ok_and(|instance|
                     instance.placement_request().is_some_and(|request|request.resident));
             let exclude=current.instance;
