@@ -119,6 +119,12 @@ pub enum Policy {
     /// the rotation cursor's. Named `strata` because that is the mechanism the
     /// Image carries; the owner contributes no placement of its own.
     Strata,
+    /// The same ordering as `strata`, with the Image's RAM tier reading the
+    /// round's own entries in order instead of the mechanism's random draw.
+    /// The tier holds a slot's clock, so a scan that follows the walk's
+    /// order evicts the coldest key rather than a random one; the two-model
+    /// scene posts this name to compare the two.
+    Lru,
 }
 impl Policy {
     /// The policy's name, as the control port and the logs report it.
@@ -127,6 +133,7 @@ impl Policy {
             Self::RoundRobin => c"round-robin",
             Self::Deadline => c"deadline",
             Self::Strata => c"strata",
+            Self::Lru => c"lru",
         }
     }
     /// The policy a control request names, or `None` for one this build does
@@ -138,6 +145,7 @@ impl Policy {
             b"round-robin" | b"round_robin" => Some(Self::RoundRobin),
             b"deadline" => Some(Self::Deadline),
             b"strata" => Some(Self::Strata),
+            b"lru" => Some(Self::Lru),
             _ => None,
         }
     }
@@ -431,6 +439,9 @@ pub trait Engine {
     /// engine, one for a model whose round pays a fixed cost whatever its
     /// width.
     fn prompt_batch(&self)->u32{u32::MAX}
+    /// The eviction order a placement policy selects. A mechanism that owns
+    /// a cache reads it between Steps; one that does not ignores it.
+    fn set_eviction(&mut self, _lru: bool) {}
     /// Actual/reserved provider host storage, included in admission accounting.
     fn prefix_host_bytes(&self)->u64{0}
     /// Total storage headroom after ordinary live Request/weight charges.
@@ -967,6 +978,7 @@ impl<E: Engine> Instance<E> {
             return Err(Error::State);
         }
         self.policy = policy;
+        self.engine.set_eviction(matches!(policy, Policy::Lru));
         Ok(())
     }
     /// One knob's value as the reply reports it. Unset is 0, which is the

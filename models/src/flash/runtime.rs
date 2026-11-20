@@ -2094,6 +2094,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn prompt_batch(&self) -> u32 {
         1
     }
+    fn set_eviction(&mut self, lru: bool) {
+        if let Some(filler) = self.filler { filler.set_eviction(lru) }
+    }
     /// The width a prompt round of this model runs: the window's rows. A
     /// Step that carries several Requests is bounded in `normalize` instead,
     /// by `prompt_batch`, which is one Request for this model — so a round

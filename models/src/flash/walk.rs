@@ -373,6 +373,11 @@ impl Filler {
     pub fn gpu_shared(&self) -> u64 {
         u64::from(self.fills.gpu_shared.load(Ordering::Relaxed))
     }
+    /// Select the tier's eviction order (the `lru` policy): taken in cursor
+    /// order over the clock instead of the mechanism's random draw.
+    pub fn set_eviction(&self, lru: bool) {
+        self.tier.set_lru(lru);
+    }
     pub fn given(&self) -> bool {
         self.given.get()
     }

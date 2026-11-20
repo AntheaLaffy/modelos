@@ -78,6 +78,11 @@ pub struct RamTier {
     tables: UnsafeCell<Option<RamBuffer>>,
     hand: Cell<u32>,
     held: Cell<u64>,
+    /// Whether a victim is taken in cursor order over the clock instead of by
+    /// the random draw: the `lru` policy the two-model scene posts. The draw
+    /// is the default because a sweep longer than the pool keeps nothing
+    /// either way, and a random sample beats a scan's empty set there.
+    lru: Cell<bool>,
 }
 
 impl RamTier {
@@ -90,6 +95,7 @@ impl RamTier {
             key_count: Cell::new(0), minimum_slots: Cell::new(0),
             tables: UnsafeCell::new(None),
             hand: Cell::new(0),
+            lru: Cell::new(false),
             held: Cell::new(0),
         }
     }
@@ -292,9 +298,29 @@ impl RamTier {
     /// (boot-1795029701283042523). A random slot keeps a random sample of
     /// the working set instead, which is the best a pool of 1.3 GB can do
     /// for 15.6 GB of keys.
+    /// Select the eviction order: `true` takes the coldest slot in cursor
+    /// order (the `lru` policy), `false` the random draw.
+    pub fn set_lru(&self, lru: bool) {
+        self.lru.set(lru);
+    }
     pub fn victim(&self, clock: &mut [u8]) -> Option<u32> {
         let slots = self.pool_slots.get();
         if slots == 0 {
+            return None;
+        }
+        if self.lru.get() {
+            // Cursor order, coldest class first: 0 never used, 1 released by
+            // the last round, 2 referenced by this one.
+            for want in 0..3u8 {
+                for offset in 0..slots as usize {
+                    let at = (self.hand.get() as usize + offset) % slots as usize;
+                    if clock[at] == want {
+                        self.hand.set(at as u32 + 1);
+                        clock[at] = 0;
+                        return Some(at as u32);
+                    }
+                }
+            }
             return None;
         }
         // Three passes over the same random draw, coldest class first: a
