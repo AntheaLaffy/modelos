@@ -68,12 +68,14 @@ impl Engine for ModelGpu<'_> {
         #[cfg(all(feature="kernel",target_os="none",not(test)))]
         {
             use crate::log::{put,put_hex};
-            let mut line=[0u8;160];let mut at=put(&mut line,0,b"ROLE_ENGINE_QUANTUM rows=");
+            let mut line=[0u8;256];let mut at=put(&mut line,0,b"ROLE_ENGINE_QUANTUM rows=");
             at=put_hex(&mut line,at,u64::from(rows));
             at=put(&mut line,at,b" prompts=");at=put_hex(&mut line,at,u64::from(prompts));
             at=put(&mut line,at,b" decodes=");at=put_hex(&mut line,at,u64::from(decodes));
             at=put(&mut line,at,b" q=");at=put_hex(&mut line,at,u64::from(quantum));
             at=put(&mut line,at,b" req=");at=put_hex(&mut line,at,u64::from(requested));
+            at=put(&mut line,at,b" bounds=");at=put_hex(&mut line,at,u64::from(self.bounds.map(|b| b.prefill_quantum).unwrap_or(0)));
+            at=put(&mut line,at,b" rr=");at=put_hex(&mut line,at,u64::from(self.native.as_ref().map_or(u32::MAX, |n| n.round_rows())));
             at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
         }
         if requested == 0 || quantum == 0 { return Err(Error::Invalid); }
