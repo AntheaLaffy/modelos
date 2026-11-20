@@ -2335,23 +2335,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let vocab = self.model().image().description().vocab;
             if !round.held && round.slots {
                 let cells = self.port(self.output_address, MAX_SLOTS as u64 * 4)?.cast::<i32>();
-                {
-                    // Which port actually holds the picks: print the first word of
-                    // every Live role at the round the answer is taken from.
-                    let roles = self.model().live().roles;
-                    let mut vals = [0u64; 18];
-                    for (i, r) in roles.iter().enumerate().take(18) {
-                        if r.bytes >= 4 {
-                            if let Ok(p) = self.port(r.va, 4) {
-                                vals[i] = u64::from(unsafe { *p.cast::<u32>() });
-                            }
-                        }
-                    }
-                    note(b"ROLE_GRAPH_PORTS serial=", &[(b"", self.serial),
-                        (b" r0=", vals[0]), (b" r1=", vals[1]), (b" r2=", vals[2]),
-                        (b" r3=", vals[3]), (b" r4=", vals[4]), (b" r5=", vals[5]),
-                        (b" r6=", vals[6])]);
-                }
                 let mut picks = 0u64;
                 for (k, bank) in round.banks.iter().enumerate() {
                     let pick = unsafe { cells.add(k).read_volatile() };
