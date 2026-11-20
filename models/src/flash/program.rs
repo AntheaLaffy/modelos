@@ -605,6 +605,11 @@ impl<'image> Model<'image> {
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
+        // Only a prefill template publishes: every one of its publications is
+        // part of the forward, and each carries its own copies and launches.
+        // A window round names its launches as QMDs and stages its own rows,
+        // even when it is a prompt round and carries `rows`.
+        let publishing = template.kind() == modelos_core::image::TEMPLATE_PREFILL;
         // The progress cell is the descriptor staging's last 64 bytes, which
         // a recording that reaches them is refused for.
         let storage = storage;
@@ -620,7 +625,7 @@ impl<'image> Model<'image> {
             for &(source, destination, bytes) in copies {
                 sequence.copy(source, destination, u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?)?;
             }
-            if let Some(rows) = rows {
+            if let Some(rows) = rows.filter(|_| publishing) {
                 // A prefill row reaches the round through the 4-byte copy its
                 // own publication carries; the capture's source for that copy
                 // is a host slot the Image does not map (`0x2_06a37c4<..>`),
@@ -675,7 +680,7 @@ impl<'image> Model<'image> {
             // Replaying that template's QMDs as well launches each of them a
             // second time, on a schedule edge its packet already consumed,
             // so every launch after the first waits forever.
-            for rank in if rows.is_some() { 0..0 } else { 0..count } {
+            for rank in if publishing { 0..0 } else { 0..count } {
                 // One QMD carries each rank (the ranks are a permutation of
                 // the QMD indices), so the first QMD of that rank in the
                 // in-order scan is the launch. Stopping at it is what makes

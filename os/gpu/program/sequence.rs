@@ -173,6 +173,12 @@ pub struct Recording {
     pub packets: u32,
 }
 
+/// Where the last push write overflowed, and the numbers it compared.
+pub static PUSH_SITE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static PUSH_LEFT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static PUSH_RIGHT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub static PUSH_CAP: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
 /// One encoded CE copy/acquire in an unpublished Program. Refresh changes
 /// only its data operands, retaining the original release/acquire dependency.
 /// It is command metadata, never a completion or permission to reuse storage.
@@ -355,6 +361,10 @@ impl<'a> Sequence<'a> {
     fn words(&mut self, words: &[u32]) -> Result<()> {
         let end = self.words.checked_add(words.len()).ok_or(Error::Bounds)?;
         if end > self.push.len() {
+            PUSH_SITE.store(1, core::sync::atomic::Ordering::Relaxed);
+            PUSH_LEFT.store(self.words as u64, core::sync::atomic::Ordering::Relaxed);
+            PUSH_RIGHT.store(end as u64, core::sync::atomic::Ordering::Relaxed);
+            PUSH_CAP.store(self.push.len() as u64, core::sync::atomic::Ordering::Relaxed);
             return Err(Error::Bounds);
         }
         self.push[self.words..end].copy_from_slice(words);

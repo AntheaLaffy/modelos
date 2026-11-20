@@ -1617,7 +1617,19 @@ impl<'a> FlashSlot<'a> {
                     (b" qmds=", u64::from(shape.0)), (b" pushes=", u64::from(shape.1)),
                     (b" rows=", round.rows as u64),
                     (b" descriptors=", u64::try_from(keep.descriptor_len).unwrap_or(0)),
-                    (b" push_words=", u64::try_from(keep.push_len).unwrap_or(0))]);
+                    (b" push_words=", u64::try_from(keep.push_len).unwrap_or(0)),
+                    (b" from=", u64::from(round.packets.0)), (b" count=", u64::from(round.packets.1))]);
+                if let (Ok(site), Ok(left), Ok(right)) = (
+                    // The recorder's own push bound, when that is what refused.
+                    Ok::<_, ()>(modelos_core::gpu::program::PUSH_SITE.load(core::sync::atomic::Ordering::Relaxed)),
+                    Ok::<_, ()>(modelos_core::gpu::program::PUSH_LEFT.load(core::sync::atomic::Ordering::Relaxed)),
+                    Ok::<_, ()>(modelos_core::gpu::program::PUSH_RIGHT.load(core::sync::atomic::Ordering::Relaxed)),
+                ) {
+                    if site != 0 {
+                        note(b"ROLE_GRAPH_PUSH", &[(b" site=", site), (b" used=", left), (b" end=", right),
+                            (b" cap=", modelos_core::gpu::program::PUSH_CAP.load(core::sync::atomic::Ordering::Relaxed))]);
+                    }
+                }
                 refuse(4, error as u64);
                 self.storage = Some(unsafe { keep.restore() });
                 return Err(Error::Invalid);
