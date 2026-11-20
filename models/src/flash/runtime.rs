@@ -724,7 +724,17 @@ impl<'a> FlashSlot<'a> {
         unsafe {
             core::ptr::copy_nonoverlapping(tokens.as_ptr(), self.port(cache, bytes)?.cast::<u32>(), rows as usize);
         }
-        Ok(Some(crate::flash::program::Rows { at: cache, count: rows as u32 }))
+        // The replayed packets' trailing waits read this word. It sits past
+        // the rows, in the same port, and is raised to the run's highest
+        // completion count before the submission: the capture's driver wrote
+        // each publication's count before submitting it, and every row of a
+        // run is staged by the time the run posts.
+        let wait_at = cache + bytes;
+        if roles.ple.bytes < bytes + 4 {
+            return Err(Error::Capacity);
+        }
+        unsafe { *self.port(wait_at, 4)?.cast::<u32>() = 0 };
+        Ok(Some(crate::flash::program::Rows { at: cache, count: rows as u32, wait_at }))
     }
     /// The Image's payload spans inside slot 0's state ranges, each as its
     /// VA and length, in one fixed order (bank, span, range).
@@ -1561,6 +1571,24 @@ impl<'a> FlashSlot<'a> {
             let count = per_run.min(template.pushes().saturating_sub(from));
             round.packets = (from, count);
             round.final_run = from + count >= template.pushes();
+            // Raise the word every replayed packet's trailing wait reads to
+            // the run's highest publication count. The capture's driver wrote
+            // each publication's count before submitting it; here the run's
+            // rows are all staged before it posts, so one write for the run
+            // satisfies every packet's `>=` condition.
+            if let Some(rows) = rows {
+                let last = from + count;
+                let value = (from..last)
+                    .filter_map(|p| template.push(p).ok())
+                    .filter(|push| push.tail != 0)
+                    .map(|push| push.value)
+                    .max()
+                    .unwrap_or(0);
+                if value != 0 {
+                    unsafe { *self.port(rows.wait_at, 4)?.cast::<u32>() = value };
+                    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+                }
+            }
         }
         let program = match model.compile_template(
             index, registry, storage, key, batch, self.mappings,

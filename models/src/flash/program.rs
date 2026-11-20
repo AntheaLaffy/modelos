@@ -63,6 +63,22 @@ fn row_source(words: &mut [u32], source: u64) -> Result<()> {
     Ok(())
 }
 
+/// Rewrite a replayed packet's trailing work-completion wait to read `at`.
+///
+/// The four words are `0x200426c0, 2, <address high and low>, <count>, 4`: a
+/// semaphore acquire of the count the capture's driver wrote before it
+/// submitted the publication. The address is a host slot the Image does not
+/// map, so replaying it as captured waits on a word nothing writes.
+fn row_wait(words: &mut [u32], at: u64) -> Result<()> {
+    let n = words.len();
+    if n < 5 || words[n - 5] != 0x200426c0 || words[n - 1] & !4 != 0 {
+        return Err(gpu::Error::Invalid);
+    }
+    words[n - 3] = (at >> 32) as u32;
+    words[n - 2] = at as u32;
+    Ok(())
+}
+
 /// A prefill round's prompt rows: the runtime's own staging, one 4-byte
 /// token a row, and how many rows the round runs.
 ///
@@ -78,6 +94,9 @@ pub struct Rows {
     pub at: u64,
     /// The rows the round runs, at most the template's own.
     pub count: u32,
+    /// The word a replayed packet's trailing wait reads: the run's own
+    /// completion count, raised by the runtime before the submission.
+    pub wait_at: u64,
 }
 
 /// A round's replayed packet words: the template's publications that deliver
@@ -627,6 +646,13 @@ impl<'image> Model<'image> {
                     }
                     let row = (p % rows.count.max(1)) as u64;
                     row_source(&mut words[..n], rows.at + 4 * row)?;
+                    // The packet's last four words wait on the driver's own
+                    // work-completion count for its publication. In the
+                    // capture that word is a host address the Image does not
+                    // map, so it is rewritten to the round's own word, which
+                    // the runtime raises to the run's highest count before
+                    // posting: the whole run's rows are staged by then.
+                    row_wait(&mut words[..n], rows.wait_at)?;
                     sequence.packet(&words[..n])?;
                 }
             }
