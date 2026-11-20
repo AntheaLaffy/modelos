@@ -2916,3 +2916,16 @@ qwen35-native-b16-stages-r2（actualb690c35a，00:02:57→00:03:32，build/actua
 实际source bank3cases/6084B，[16,16384,5120]、[16,5120,6144]、[16,14336,5120]均原32x64x64_stage5/Grid split3。现有Rust fp8_matrix三项（include-ignored并指向本次actual-source bank）通过0.01s：原matrix+quantizer规范化参数/launch逐字节相同、relocation仅九处变、reset owner/extent和坏frame拒绝。producer/upgrade/image Python subset通过；最初prototype bank保留但未发布，校准为原SASS规范化reference/symbolic zeros约定后的verified bank才用于真实Rust验证，记录各自路径，不覆盖raw。
 
 8GiB producer-AS上限内canonical upgrade --dry-run完成：soleImage bytes20336312320保持，52→52 Programs、0 new modules、21templates、tail_shift0，权重/rotary/代码无需搬移；只读预检目录jobs/qwen35-b16-first-projection-host-r1/image-upgrade-dryrun保留header/schema/plan。尚未实际publish，也未宣称GPU改善。下一次锁内原位publish（唯一Image有效header最后写入）、重建唯一carrier、actualdryrun后一次同原125input/128output×16与相同独立B16源捕获。继续检查第一QKVZ和后续GDN/层输出/全2048outputs；1852/2048、mixed-batch输入以及不同prefill窗口问题仍OPEN，不假定换原变体就解释所有后继差异。
+
+
+### 2026-11-20T00:25:55.324838+00:00 — 首投影计划对齐后QKVZ/BA精确，下一首差在GDN
+
+qwen35-native-b16-stages-r3（Image生产器ea9d6b3d，00:20:50→00:21:30）锁内canonical dryrun/publish/build/actualdryrun/job均0。Image实际原位published inode4884232→4884232，bytes20336312320、52Programs/21templates/0newmodules/tailshift0，原payload不搬。实际completed Program三种FP8都用原32x64stage5：16x16384x5120 grid1,256,3，16x5120x6144 grid1,80,3，16x14336x5120 grid1,224,3，block128/shared30720，与这次独立源计划一致。
+
+实际相同尾row15/request8/position130/input321，另Native row8 input279仍先前进一位；source row15/input321。observer/selector恢复true，146/146视图839776BF16元素800955不同。embedding/norm/QKVZ16384/BA96各0diff，旧QKVZ1elem差消除。按实际计算顺序现在首差是GDN attention.output（即卷积/递归组合）的3833/6144，maxabs0.4375/mean0.0005367736344510377；GDNnorm3741/6144、GDNout5018/5120仍不同。说明换原版模板只消除首投影计划差，没有解决历史状态/后继GDN问题。
+
+16/16complete2048输出，对同shape源仍1870/2048diff（旧r1/r2为1852），未隐藏变差或把完成当数值正确。输出首差多7，一条14、一条27，逐client参考历史和actualProgram行分开。treeRSS34591920128/watch36507222016，无hardaggregate/cgroupbusy。原始publication/FP8commandplan/stagecomparison/所有请求和旧模板证据完整保留。
+
+下一步只增加首层GDN诊断：源图中分别记录原卷积输出QKV/Z/B/A、实际state_indices与所选slot在GDN前后的conv/SSM状态，再与native的原算子和初始状态比较。当前Source模块hook不记录这些内部状态，不能凭同token/QKVZ精确就认定递归数学错误；不同prefill窗口或更早状态也可能是原因。继续原input/预算/原server设置、只增加有序诊断拷贝，性能仍停。
+
+Flash方面COORD00:14已验证omp的bench-flash-prefill-1client-1795132715328585839完成5/5，原4ca8f338映射阻塞已通过硬件；但输出以0,0开头、与Strata数值核对仍由omp处理，不能称Flash完整函数已精确。
