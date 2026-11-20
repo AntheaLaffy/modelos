@@ -3159,3 +3159,16 @@ Retained.poll现在从同一个已admit的Image header读取weights/rotary，用
 客户端没有park/unload，真实压力自动park并ram_evicted id1/id2/id3/id4；原id2由保留Image header先选最后copy4回收，完成同Instance实际upload/code/state/acceptance后Ready并服务。回执lifecycle-counts.json保存四组原始时间和free数及原owner activation per-stage行；既有GPU MMU/Step fence，未假造Ready。metadata Capacity修复和cold-wake admission都有本次物理资格。各8B Body退休16,573,792,256B、Code138,412,032B；0.6B Body1,384,120,320B、Code146,800,640B。目录/reader/固定共享开销仍留。park和evict期间新的激活并发分配，net free不是独占backing字节或纯DMA；不能把最后copy4的较小VRAM净增当未释放。
 
 peak treeRSS34,460,368,896B/watch36,507,222,016B，guest34,423,648,256、host61,759,488，原RSSwatch/cgroupEBUSY，无hardaggregate。profile.json未生成；全部done/driver/SSE与guest原日志保留。此项功能证实native idle让出VRAM/RAM并重新加载，scope仍两native Image/四实例；异构Flash+AzureFunctions/AzureLLM headline、所有Code/State独立压力规划仍后续工作，不扩充本次结论。
+
+
+### 2026-11-20T03:32:53.983537+00:00 — 六实例异构Azure主场景已配置，下一次标准run验证功能
+
+新增headline-azure6-modelos，原headline-qwen3-mixed的3条probe/同构qwen4/所有旧corpus与settings未修改。唯一inputs.json带原0.6/8B/Flash三个Image；各原Instance加一个runtime copies/post，同一owner/guest，六个有流量的logical IDs，私有副本不称fine-tune或六checkpoint。graph source由guest enumeration中initializer device4解析，不假定source token=4。模型route对应原Image name与独立generate/Instance URL。三副本通过原标准perf setup创建，不由客户端显式park/unload。六实例只是一个count点，最大count搜索与pairedbaseline仍未测，不能把6registered直接当6满足99%SLO。
+
+新生成器eval/traces/headline.py从已有原始Functions day-one32-function pool选最繁忙小时12，保留该小时全部246到达，源span3483.685239067s，scene固定6倍压缩到580.614206511s，所有gap ratios/ties保留。32原function身份按排序循环绑定六logical模型；0.6B copy0/copy1各70，8B原17/新13，Flash原65/新11。每个请求稳定配对Azure conversation CSV的前246个正length且total<=8192的原input/output对；输入2..4107、输出12..594，无改为固定128、无截断budget。两个独立trace按ordinal构造join，不能声称原始到达与length的生产相关性。
+
+文本为既有ShareGPT first6000真实连续前缀，在所选Image tokenizer下exact roundtrip。Qwen3两native同codec，Flash从原parts.raw的Part::Tokenizer读取原始JSON；把既有tests/test_flash_tokenizer.py读取函数移到既有tokenizer_import.py，测试与生成器复用同一解析，不加另一个tokenizer/下载或复制Image。所有numeric references保持空，mismatch unavailable，不跑输出对照。新corpus828,743B和独立manifest已写；生成4.696s/8GiB AS，已有原始data与旧corpus不删。
+
+新trace选择tests覆盖hour tie稳定排序/重复到达/原lengthpair及source row/不足length不缩trace；实际scene route测试使用guest source tokens9/14/27与devices1/2/4，六URL/三ImageNames/六流量ID各自保存。新trace4项加既有copyroutes15项，共19项0.316s通过；真实Flash part/codec/hosttext组件3项1.766s通过。selectedbuild dryrun和publicbench dryrun通过，日志headline-azure6-host-r1。未改Rust，无新大kernel全组；未起GPU、未产生SLO性能结论。新独立report table用现有500msTTFT/30msTPOT及100ms层，不造新阈值。
+
+下一步ONE `./modelos bench run headline-azure6-modelos --wait`，先唯一carrier build+实际dryrun，再标准bench自行同submitlock build(scene.inputs)→submit→end，防两lane替镜像，不递归锁。功能尚需本次真实boot/三副本/六路重放确认：graph alias Residency现在park保留、graph Body不支持into_parts，graph copy的private model/stage资格尚未给；不将CPU路由资格当这些已实现，失败按原owner回执补必要功能，不改trace筛结果。OMP仍写Flashruntime，Codex的Image lifecycle/copy接口与新scene在COORD记明，避免同文件双writer。

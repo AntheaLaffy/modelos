@@ -705,3 +705,12 @@ runtime = "~10 min (one guest, sixteen turns)"
 tolerance = "completion counts; numerical and timing differences are recorded"
 backs = "Coordinator 2026-11-19T13:17Z number 8: committed agent-trace baseline"
 baseline = "SGLang 0.5.23 HiCache GPU/host tiers on the original Qwen3-0.6B trace, one timed replay. No external storage tier or native resident-copy equivalence claim."
+
+[experiment.headline-azure6-modelos]
+claim = "Many-model host, heterogeneous Azure trace"
+kind = "perf"
+case = "bench-headline-azure6-modelos"
+runtime = "one hour of source arrivals compressed6x, plus three runtime copy activations"
+tolerance = "report completion counts and per-model SLO fractions; one six-Instance count point, not a maximum-capacity claim"
+backs = "docs/osdi/plan.md many-model host: Qwen3-0.6B, Qwen3-8B and Flash with private copies, Azure Functions arrivals and Azure LLM lengths"
+baseline = "not yet paired; original homogeneous and three-Image probe controls stay separately named"

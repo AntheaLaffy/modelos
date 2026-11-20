@@ -11,12 +11,10 @@ Host only: it asserts the bytes the boot now hands `mos_text_init`, not a GPU
 step or a network registration.
 """
 import ctypes
-from pathlib import Path
-import json
-import struct
 import unittest
 
 from tools.paths import paths
+from kernels.capture.image.tokenizer_import import tokenizer_part
 
 
 PROMPT = '<|im_start|>user\nWhat is a hash table?<|im_end|>\n<|im_start|>assistant\n'
@@ -25,35 +23,6 @@ PROMPT = '<|im_start|>user\nWhat is a hash table?<|im_end|>\n<|im_start|>assista
 # text 151644/151645 and a different word split for every other token.
 FLASH_IDS = [248045, 846, 198, 3710, 369, 264, 5010, 1898, 30, 248046, 198,
              248045, 74455, 198]
-
-
-def tokenizer_part(disk):
-    """The graph Image's `Part::Tokenizer` bytes, from the parts container."""
-    with Path(disk).open('rb') as stream:
-        header = stream.read(512)
-        if header[:8] != b'MOSFLC01':
-            raise AssertionError('not a Flash parts container: ' + str(disk))
-        at, bytes_ = struct.unpack_from('<QQ', header, 48)
-        stream.seek(at)
-        initializer = stream.read(bytes_)
-    locator = struct.unpack_from('<8sQQII', initializer, len(initializer) - 32)
-    magic, root, extent, version, reserved = locator
-    if magic != b'MOSFLEND' or version != 1 or reserved:
-        raise AssertionError('invalid graph Image directory')
-    directory = initializer[root:root + extent]
-    # Root: 8s II Q Q Q I I Q then the part offsets, of which `text` (the
-    # tokenizer) is the eighteenth field. Reading the field is the point: a
-    # constant offset would only hold for one Image.
-    fields = struct.unpack_from('<8sIIQQQIIQ' + 'I' * 14, directory, 0)
-    names = ['magic', 'version', 'header_bytes', 'payload_bytes', 'key',
-             'context', 'vocab', 'name', 'program_bytes', 'bank_count',
-             'map_count', 'banks', 'maps', 'data', 'controls', 'graphs',
-             'state', 'text', 'prompt', 'catalog', 'live', 'experts']
-    at = fields[names.index('text')]
-    offset, span = struct.unpack_from('<QQ', directory, at)
-    if not span:
-        raise AssertionError('graph Image carries no tokenizer part')
-    return initializer[offset:offset + span]
 
 
 class FlashTokenizer(unittest.TestCase):

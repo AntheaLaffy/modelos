@@ -1,4 +1,4 @@
-"""Produce a model's HF tokenizer input from its actual immutable GGUF metadata.
+"""Read an Image's tokenizer part or import its immutable GGUF metadata.
 
 Only metadata is read, through the existing admitted source extent reader.
 HF tokenizers implements BPE/byte decoding; the qwen35 split expression is
@@ -9,6 +9,35 @@ import json
 from pathlib import Path
 import struct
 import subprocess
+
+
+def tokenizer_part(disk):
+    """The graph Image's `Part::Tokenizer` bytes, from the parts container."""
+    with Path(disk).open('rb') as stream:
+        header = stream.read(512)
+        if header[:8] != b'MOSFLC01':
+            raise ValueError('not a Flash parts container: ' + str(disk))
+        at, bytes_ = struct.unpack_from('<QQ', header, 48)
+        stream.seek(at)
+        initializer = stream.read(bytes_)
+    locator = struct.unpack_from('<8sQQII', initializer, len(initializer) - 32)
+    magic, root, extent, version, reserved = locator
+    if magic != b'MOSFLEND' or version != 1 or reserved:
+        raise ValueError('invalid graph Image directory')
+    directory = initializer[root:root + extent]
+    # Root: 8s II Q Q Q I I Q then the part offsets, of which `text` (the
+    # tokenizer) is the eighteenth field. Reading the field is the point: a
+    # constant offset would only hold for one Image.
+    fields = struct.unpack_from('<8sIIQQQIIQ' + 'I' * 14, directory, 0)
+    names = ['magic', 'version', 'header_bytes', 'payload_bytes', 'key',
+             'context', 'vocab', 'name', 'program_bytes', 'bank_count',
+             'map_count', 'banks', 'maps', 'data', 'controls', 'graphs',
+             'state', 'text', 'prompt', 'catalog', 'live', 'experts']
+    at = fields[names.index('text')]
+    offset, span = struct.unpack_from('<QQ', directory, at)
+    if not span:
+        raise ValueError('graph Image carries no tokenizer part')
+    return initializer[offset:offset + span]
 
 
 class MetadataReader:

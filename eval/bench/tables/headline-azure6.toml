@@ -1,0 +1,7 @@
+title = "Many-model host: six Instances of three Images on the Azure trace point"
+mode = "per-model"
+columns = ["Results line", "Logical model", "Requests", "Complete", "Fraction", "SLO requests", "Fraction at SLO", "due->first p50 (ms)", "due->first p99 (ms)", "due->end p99 (ms)"]
+line = ["headline-azure6-modelos"]
+count_line = true
+fields = ["line", "model_id", "requests", "complete", "fraction_complete", "slo_requests", "fraction_slo", "due_to_first_p50_ms", "due_to_first_p99_ms", "due_to_end_p99_ms"]
+note = "One count point at six private Instances over three original model Images; this is not the largest model count. All 246 arrivals in the busiest retained Functions hour are kept, uniformly compressed 6x. The independent Azure LLM length pairs are joined by ordinal, not a measured correlation. Every logical model has routed traffic; references are unavailable. Original controls keep their own corpora and settings; no direct paired-baseline claim."

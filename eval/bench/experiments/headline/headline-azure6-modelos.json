@@ -1,0 +1,76 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs.json",
+ "profile": "offload",
+ "ready_timeout_s": 600,
+ "request_timeout_ms": 120000,
+ "corpus": "bench/corpora/headline-azure6.jsonl",
+ "scene": {
+  "model": "Qwen3-0.6B",
+  "replay_time_scale": 0.16666666666666666,
+  "model_instances": {
+   "qwen3-0.6b-copy0": 1,
+   "qwen3-8b-copy0": 2,
+   "flash-copy0": 3
+  },
+  "model_names": {
+   "qwen3-0.6b-copy0": "Qwen3-0.6B",
+   "qwen3-8b-copy0": "Qwen3-8B",
+   "flash-copy0": "Qwen3.8-Flash-Next",
+   "qwen3-0.6b-copy1": "Qwen3-0.6B",
+   "qwen3-8b-copy1": "Qwen3-8B",
+   "flash-copy1": "Qwen3.8-Flash-Next"
+  },
+  "source_copies": {
+   "qwen3-0.6b-copy1": 1,
+   "qwen3-8b-copy1": 2,
+   "flash-copy1": 4
+  }
+ },
+ "expected_model": {
+  "catalog": {
+   "architecture": "qwen3",
+   "key": 1,
+   "name": "Qwen3-0.6B",
+   "source": "Qwen/Qwen3-0.6B"
+  },
+  "configuration": {
+   "hidden_size": 1024
+  }
+ },
+ "expected_models": [
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 3,
+    "name": "Qwen3-8B",
+    "source": "Qwen/Qwen3-8B"
+   },
+   "configuration": {
+    "hidden_size": 4096
+   },
+   "device": "vdb"
+  }
+ ],
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "bench/corpora/headline-azure6.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/headline-azure6.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  }
+ ],
+ "measurement_policy": "completion and per-model SLO fractions reported; token/text differences report-only, unavailable without independent references",
+ "boundary": "One owner, one32GiB guest, three original Image disks: Qwen3-0.6B, Qwen3-8B, Flash; two private Instances per Image (one catalogue Instance plus one copies/post from the guest-enumerated device source). Six traffic-bearing logical models, not six distinct checkpoints or fine-tunes. All246 arrivals in the busiest hour (hour12) of the retained day-one32-function AzureFunctions pool, sorted identities cyclically bound to the sixInstances. First246 positive original AzureLLM conversation input/output pairs with total<=8192, paired by ordinal: a constructed independent-dataset join, not a captured correlation. Real contiguous ShareGPT text prefixes round-trip under each selected Image tokenizer; Flash uses Part::Tokenizer read from its own parts disk. Uniform6x arrival compression, all gap ratios/ties/requests retained, no truncation or synthetic128-token replacement. One count point at6, not a largest-count or P99.9 conclusion. Report every model completion and fraction at existing500msTTFT/30msTPOT SLO plus existing100ms tier, no new thresholds. Runtime idle pressure decides reclamation; no explicit scene park/unload. No original-worker references yet: mismatch unavailable. Existing homogeneous/three-probe scene settings remain unchanged; quiet-host/repeats remain for the end."
+}
