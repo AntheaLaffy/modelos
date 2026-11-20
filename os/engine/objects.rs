@@ -1217,6 +1217,9 @@ impl<E: Engine> Instance<E> {
         // fewer Requests a Step: a round that costs the same at any width
         // asks for one Request's rows, which is what makes `fill` take one.
         let per_request = if waiting == 0 { 0 } else { rows.div_ceil(waiting) };
+        // `fill` turns this capacity into `capacity / per_request` Requests;
+        // the average rows a Request takes is the divisor it will use, so a
+        // model that names one Request publishes one average Request's rows.
         let prompt_batch = u64::from(self.engine.prompt_batch());
         let capacity = if prompt_batch >= self.image.bounds.max_batch as u64 {
             self.image.bounds.max_batch as u64
@@ -1761,9 +1764,14 @@ impl<E: Engine> Instance<E> {
             // its prompts split a row each. `policy::fill` derives that from
             // the queue's capacity, which the Instance publishes from the
             // same model preference.
-            self.budget
-                .prefill_batch
-                .min((self.queue().capacity as usize).max(1))
+            match self.engine.prompt_batch() {
+                u32::MAX => self.budget.prefill_batch,
+                batch => self
+                    .budget
+                    .prefill_batch
+                    .min((crate::engine::policy::fill(&self.queue()).0 as usize).max(1))
+                    .min(batch as usize),
+            }
         } else {
             self.budget.decode_batch
         };
