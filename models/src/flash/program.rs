@@ -63,6 +63,41 @@ fn row_source(words: &mut [u32], source: u64) -> Result<()> {
     Ok(())
 }
 
+/// Shift every replayed copy whose source lies in the capture's own address
+/// base into the base this Image maps the same bytes at.
+///
+/// A publication opens with a copy from the capture's constant region
+/// (`0x7fb36edc9b80` on the 8-row template). Nothing in the Image places
+/// those bytes where the capture had them — the shifted form
+/// (`0x7fae6edc9b80`) is bank90 — so the copy read an unmapped cell, the
+/// stage computed on stale bytes, and every pick came out 0 (jobs
+/// …1795211047533183114, …1795213027751199135, …179521779…): `picks=0`,
+/// `128` zero tokens a stream.
+fn copy_sources(words: &mut [u32], delta: u64) -> usize {
+    if delta == 0 {
+        return 0;
+    }
+    let mut shifted = 0usize;
+    let mut i = 0;
+    while i + 3 < words.len() {
+        if words[i] == COPY_SOURCE {
+            let addr = (u64::from(words[i + 1]) << 32) | u64::from(words[i + 2]);
+            // The capture's base is `0x7fb3…`/`0x7fb4…`; a copy whose source
+            // sits there is one the Image has moved, and only one that is
+            // inside a mapped region is moved (so a constant that merely
+            // looks like an address stays put).
+            if addr >> 32 == 0x7fb3 || addr >> 32 == 0x7fb4 {
+                let to = addr.saturating_sub(delta);
+                words[i + 1] = (to >> 32) as u32;
+                words[i + 2] = to as u32;
+                shifted += 1;
+            }
+        }
+        i += 1;
+    }
+    shifted
+}
+
 /// Rewrite a replayed packet's trailing work-completion wait to read `at`.
 ///
 /// The words are `0x200426c0` (method `0x1b00`, four of them) and
@@ -145,6 +180,8 @@ pub use modelos_core::image::modules::{Entry, Function, Registry};
 /// base this Image places them at, at identical offsets (`commit`
 /// 0x37c45000, `out` 0x37c59200 on both sides; capture `0x7fb300000000`,
 /// Live `0x7fae00000000`).
+pub(crate) fn capture_delta(model: &Model<'_>) -> u64 { capture_base(model) }
+
 fn capture_base(model: &Model<'_>) -> u64 {
     const CAPTURED_BASE: u64 = 0x7fb3_0000_0000;
     let mut low = u64::MAX;
@@ -631,6 +668,7 @@ impl<'image> Model<'image> {
         then: Option<u32>,
         rows: Option<Rows>,
         packets: Option<(u32, u32)>,
+        capture_delta: u64,
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
@@ -686,6 +724,9 @@ impl<'image> Model<'image> {
                     }
                     let row = (p % rows.count.max(1)) as u64;
                     row_source(&mut words[..n], rows.at + 4 * row)?;
+                    // The publication's own copies from the capture's
+                    // constant region move to the base this Image maps.
+                    copy_sources(&mut words[..n], capture_delta);
                     // The packet's last four words wait on the driver's own
                     // work-completion count for its publication. In the
                     // capture that word is a host address the Image does not

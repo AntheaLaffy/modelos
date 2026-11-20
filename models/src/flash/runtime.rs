@@ -1681,10 +1681,12 @@ impl<'a> FlashSlot<'a> {
                 }
             }
         }
+        let run_delta = crate::flash::program::capture_delta(self.model());
         let program = match model.compile_template(
             index, registry, storage, key, batch, self.mappings,
             &copies[..copied], split.map(|s| (s, &forward, &verdict)), round.head.map(|(_, i)| i), rows,
             if round.prompt { Some(round.packets) } else { None },
+            run_delta,
         ) {
             Ok(program) => program,
             Err(error) => {
