@@ -536,8 +536,14 @@ def route_models(cases, config, protocol):
         require(endpoint.startswith("http://") and target,
                 "Each model_map route requires direct HTTP url and model")
         # Under sglang the endpoint alone selects the worker; under openai the
-        # body's model name is part of the choice.
-        instance = endpoint if protocol == "sglang" else endpoint + "\n" + target
+        # body's model name is part of the choice. A ModelOS owner with
+        # several Instances answers one endpoint and picks the Instance by the
+        # request's model field, so its routes are distinct even when the URL
+        # is shared (number 7: two models on one ModelOS endpoint).
+        shared_by_body = protocol != "sglang" or str(config.get("engine", "")) == "modelos"
+        instance = endpoint + "\n" + target if shared_by_body else endpoint
+        # The refusal stays for a server that picks by endpoint alone, and for
+        # two routes that name the same model: those really are one worker.
         require(instance not in instances,
                 "Distinct logical models must not collapse onto the same worker instance")
         instances.add(instance)
