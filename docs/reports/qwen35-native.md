@@ -2976,3 +2976,12 @@ qwen35-native-gdn-states-r1（actual8d745b55，01:08:46→01:09:32，build/actua
 额外CPU比较previous全部16实际Request cell（原raw不改，gdn-all-slots-summary.json新增）：全部与同position源after不同。最先Request1/slot0到pos130的SSM maxabs0.0549631、meanabs0.0000298778；其余到pos129，maxabs1.33726至28.6737，存在随实际prefill分组/slot变化的模式。此关联尚不是索引错或prefill缺陷的证明；继续检查真实varlen prefill参数、初始状态和chunk表。完整32份previous状态/当前2份状态、实际command roots、源参考及输出全保留。只读诊断暂停owner，时间不作性能资格，唯一Image仍52program只读，无新模型Op/数学/参考或benchmark设置变化。
 
 接下来定位历史SSM首次写错；GDN项后仍按00:48把activation/park/wake收拢os/image、state moves合一、一个ActivationStep。
+
+
+### 2026-11-20T01:19:40.170528+00:00 — 沿原Step补读prefill状态与真实变长表（待硬件）
+
+显式GDN只读观察现在同时支持原decode 88/96B和prefill 80/112B ABI。预填充从原conv/state CB0读取独立state基址、真实indices、has_initial、indptr与int64 chunk_offsets，核对两个算子共享indices/indptr及原FP32 slot stride；state cell按sequence的实际slot取，不拿展开token行作sequence。真实旧hidden-prefill命令中48个原conv/48个State调用，首层CB0分别80/112B、stride786432元素、sequence1，CPU布局解析通过，不能冒称GPU新数据。
+
+当开启原--observe-gdn-state，原Native::retire入口除原选定previous/current外，也读选定退休之前已完成的prefill Programs及首次decode；每份保留实际Work/step/indices/表和原layer0 conv/SSM after。相同原完成边界、原Mapping/PRAMIN读取，selector恢复，无GPU新算子/写状态/新allocator。默认关闭行为不变；预填充读数失败留receipt，不影响原请求继续，不能把缺失当数值相同。额外CPU读数会延长诊断wall、raw随实际早期prefill数增加，不是性能测量。
+
+25项相关CPU测试0.019s通过：原实际readout函数覆盖混合新请求/continuation、不同indices真实slot、两个sequence合124token仍只两cell、has_initial/indptr/int64chunk_offsets、stride或边界错配显式不可用，以及原decode部分SSM读取失败恢复selector。没有CUDA初始化或模型算术变化。下一次同125输入/128输出×16原功能请求，针对最早state差异采证，不扩展benchmark矩阵。

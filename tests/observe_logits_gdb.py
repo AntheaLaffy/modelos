@@ -143,7 +143,7 @@ def hidden_stages(native, read):
     return dict(mapping=held,geometry=geometry,views=stage_views(held['va'],**geometry))
 
 
-def gdn_states(native, read, write, bar0, destination, *, selected_only, intervening=()):
+def gdn_states(native, read, write, bar0, destination, *, selected_only, intervening=(), mode='decode'):
     """Read actual live state after its GPU Step, before CPU retirement.
 
     No new device operation, state initialization or model callback. The
@@ -164,15 +164,19 @@ def gdn_states(native, read, write, bar0, destination, *, selected_only, interve
             banks=kernel_parameters(push,descriptors,base,entry['program'],entry['parameter_base'],entry['parameter_bytes'])
             if not banks:raise ValueError('Original decode state entry has no launch')
             return banks[0]
-        conv=first('_fused_qkvzba_causal_conv1d_update_contiguous_kernel')
-        recurrent=first('fused_recurrent_gated_delta_rule_packed_decode_kernel')
+        if mode=='prefill':
+            conv=first('_causal_conv1d_fwd_kernel')
+            recurrent=first('chunk_gated_delta_rule_fwd_kernel_h_blockdim64')
+        else:
+            conv=first('_fused_qkvzba_causal_conv1d_update_contiguous_kernel')
+            recurrent=first('fused_recurrent_gated_delta_rule_packed_decode_kernel')
         qmd=descriptors[conv['qmd']-base:conv['qmd']-base+384]
         if len(qmd)!=384:raise ValueError('Original convolution QMD truncated')
         rows=(int.from_bytes(qmd,'little')>>1248)&0xffffffff
         model=hybrid['model'].dereference();schema=model['schema']
         kh,vh,kd,vd,cw,slots=struct.unpack_from('<6I',read(int(schema['data']['data_ptr']),64),40)
         plan=layout(conv['parameters'],recurrent['parameters'],rows=rows,key_heads=kh,
-            value_heads=vh,key_dim=kd,value_dim=vd,conv_width=cw,state_slots=slots)
+            value_heads=vh,key_dim=kd,value_dim=vd,conv_width=cw,state_slots=slots,mode=mode)
         maps=[];operands=current['encoding']['operands']
         for i in range(int(operands['length'])):
             m=operands['data_ptr'][i].dereference()
@@ -185,6 +189,11 @@ def gdn_states(native, read, write, bar0, destination, *, selected_only, interve
         indices=list(struct.unpack('<%di'%rows,raw));(destination/'state-indices.i32').write_bytes(raw)
         selected=cells(plan,indices,batch,selected_only=selected_only)
         receipt.update(step_id=int(current['key']['bindings']),batch=batch,indices=indices,layout=plan,rows=selected)
+        for table in plan.get('tables',[]):
+            raw=reader.operand(table['address'],table['bytes'],mapping(table['address'],table['bytes']))
+            (destination/(table['name']+'.bin')).write_bytes(raw)
+            count=table['bytes']//struct.calcsize(table['format'])
+            receipt.setdefault('tables',{})[table['name']]=list(struct.unpack('<%d%s'%(count,table['format']),raw))
         for row in selected:
             for view in row['views']:
                 try:
@@ -256,12 +265,28 @@ def observe(directory):
             self.hidden_seen = False
             self.gdn_previous = False
             self.gdn_intervening = []
+            self.gdn_first_decode = False
         def stop(self):
             # SysV ABI: Result<(), Error> is a scalar return, self is RDI.
             # The stopped frame's typed DWARF, not guessed field offsets,
             # describes the original model-owned compiler/argument frame.
             native = int(gdb.parse_and_eval('$rdi'))
             current=value(native)['current']['Some']['__0']
+            mode='decode'
+            if config.get('gdn_state'):
+                try:
+                    batch=work_values(current['batch'])
+                    mode='prefill'if any(w['count']>1 for w in batch)else'decode'
+                    if mode=='prefill':
+                        step=int(current['key']['bindings'])
+                        gdn_states(value(native),read,inferior.write_memory,config['bar0'],
+                            root/('gdn-prefill-%d'%step),selected_only=False,mode=mode)
+                    elif not self.gdn_first_decode:
+                        self.gdn_first_decode=True
+                        gdn_states(value(native),read,inferior.write_memory,config['bar0'],
+                            root/'gdn-first-decode',selected_only=False,mode=mode)
+                except Exception as error:
+                    (root/'gdn-prefill-error.json').write_text(json.dumps(dict(error=repr(error)))+'\n')
             # One output may follow several hidden prompt continuation Steps.
             # Use this retained Program's actual Product, not retirement ordinal.
             try:
@@ -299,7 +324,7 @@ def observe(directory):
                     self.gdn_intervening=[]
                 try:
                     gdn_states(value(native),read,inferior.write_memory,config['bar0'],
-                        root/('gdn-'+phase),selected_only=phase=='current',intervening=self.gdn_intervening)
+                        root/('gdn-'+phase),selected_only=phase=='current',intervening=self.gdn_intervening,mode=mode)
                 except Exception as error:
                     (root/('gdn-'+phase+'-error.json')).write_text(json.dumps(dict(error=repr(error)))+'\n')
             if self.count == config['step']+1:

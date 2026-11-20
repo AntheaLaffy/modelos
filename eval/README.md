@@ -49,6 +49,10 @@ previous and selected completed Program retirements. It uses actual original
 kernel parameters, schema dimensions and GPU state indices. Previous rows
 match current rows by Request, slot and adjacent token position, including
 intervening hidden-Program records; this readout changes no model operations.
+It also reads completed prefill Programs up to that selected retirement,
+including their actual state indices, initial-state flags, sequence boundaries
+and chunk offsets, plus the first completed decode Program. Decode and prefill retain their distinct original ABIs;
+the per-sequence cell follows its Request, not the flattened token row.
 The snapshot is after each GPU Step. Inferring a current pre-state from its
 predecessor is reported with those boundaries, not an extra execution fence.
 
