@@ -10,9 +10,6 @@ pub mod rm;
 pub mod runlist;
 pub mod waits;
 
-pub mod access;
-pub mod fault;
-pub mod fault_buffer;
 pub mod notification;
 
 pub mod mapping;

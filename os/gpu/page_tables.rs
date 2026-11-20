@@ -7,7 +7,6 @@
 use crate::memory::{Error, Kind, Lease, Location, ObjectId, ObjectMemory, Range, Tier};
 pub mod mmu;
 pub mod bar;
-pub mod demand;
 mod relocation;
 pub use relocation::{CopyComplete, PendingCopyDestination, PendingRelocation, Relocation};
 
