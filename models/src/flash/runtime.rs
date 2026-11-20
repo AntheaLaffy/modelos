@@ -2047,14 +2047,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.requests.iter().flatten().count() > 1 {
             return MAX_SLOTS as u32;
         }
-        self.largest_window().unwrap_or(1)
+        // The same width `normalize` runs a prompt round at: the engine
+        // advances a Request by this quantum a round, so a wider figure here
+        // than the round's own rows leaves the engine's position ahead of
+        // the model's frontier (serial 2: position 0x9d, frontier 0x10, and
+        // the third round's answer refused `State`).
+        if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
     }
     /// A slot window runs one row of each Request.
     fn prompt_rows(&self) -> u32 {
         if self.requests.iter().flatten().count() > 1 {
             return 1;
         }
-        self.largest_window().unwrap_or(1)
+        if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         if quantum == 0 {
