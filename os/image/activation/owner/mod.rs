@@ -1,0 +1,1037 @@
+// SPDX-License-Identifier: MIT
+//! Image activation's single stage machine, for startup and runtime creation.
+//! Original stage owners stay here through binding and transfer to Retained;
+//! the engine boot adapter supplies only disk/System/GPU startup handoffs.
+use crate::{image, platform::envelope};
+mod graph;
+mod prefix;
+
+/// Print one NUL-terminated static to the serial line.
+fn puts(text: &core::ffi::CStr) {
+    // Safety: `text` is a static, terminated string; the envelope reads it.
+    unsafe { envelope::write_str(text.as_ptr().cast()) }
+}
+
+
+const STAGES: [unsafe fn(&mut Owner); 12] = [
+    Owner::native_image,
+    Owner::native_body,
+    Owner::graph_body,
+    Owner::graph_residency,
+    Owner::native_upload_start,
+    Owner::native_upload,
+    Owner::native_code_start,
+    Owner::native_code,
+    Owner::native_resources_start,
+    Owner::native_resources,
+    Owner::native_acceptance_start,
+    Owner::native_acceptance,
+];
+
+
+fn positions(flags: &[bool]) -> u32 {
+    flags
+        .iter()
+        .enumerate()
+        .fold(0u32, |bits, (bit, moved)| bits | (u32::from(*moved) << bit))
+}
+
+pub(crate) struct Owner {
+    models: &'static dyn crate::model::activation::Factory,
+    boot: crate::platform::boot::Boot,
+    /// Non-owning view of the driver's one pinned System; no copied catalogue.
+    system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
+    gpu_settled: bool,
+    gpu_space: Option<core::result::Result<
+        crate::gpu::device::space::Space<'static>,
+        (crate::resources::Error, Option<crate::gpu::device::space::Space<'static>>),
+    >>,
+    native_channels: Option<core::result::Result<
+        crate::gpu::device::channels::Channels<'static>,
+        (crate::gpu::Error, Option<crate::gpu::device::channels::Channels<'static>>),
+    >>,
+    native_sources: image::loading::NativeSources,
+    current_source: Option<u64>,
+    runtime_operation: Option<u64>,
+    next_activation_step: u64,
+    retained_activations: Option<crate::image::activation::Retained>,
+    cache_probed:bool,
+    prefix_cache:Option<crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk>>,
+    prefix_disk_bytes:u64,
+    prefix_cache_after:u64,
+    refused_activation: Option<crate::image::activation::Completed>,
+    native_catalogue_done: bool,
+    native_image: Option<core::result::Result<
+        image::activation::Activation,
+        (crate::engine::objects::Error, Option<image::activation::Activation>),
+    >>,
+    native_image_done: bool,
+    native_tokenizer: Option<&'static [u8]>,
+    /// The Image's loaded parts, whichever format it named itself in: both
+    /// read the same plan through the same reader and Step.
+    body: Option<core::result::Result<
+        image::activation::body::Body,
+        (crate::engine::objects::Error, image::activation::body::Body),
+    >>,
+    body_done: bool,
+    /// Whether that body was a graph Image's, which the residency and
+    /// programs stages below belong to.
+    graph_body: bool,
+    graph_body_done: bool,
+    /// The last step graph_code_start reached, beside its refusal.
+    graph_code_site: u8,
+    /// The Image's kernel bindings the graph form bound, for its log line.
+    graph_code_bindings: usize,
+    /// The graph body's tensor and control arenas, mapped for the GPU in
+    /// place; they stand where a native Image's uploaded parts stand.
+    graph_residency: Option<core::result::Result<
+        image::activation::residency::Residency,
+        crate::Error,
+    >>,
+    graph_residency_done: bool,
+    /// The VRAM that holds a graph Image's VRAM-tier banks (`vram_groups`).
+    graph_vram: [Option<crate::memory::ObjectId>; 16],
+    /// The cache's chunks the activation placed in VRAM, in slot order.
+    graph_cache_vram: [Option<crate::memory::ObjectId>; 64],
+    /// The program banks' VRAM copy, the program arena's layout.
+    graph_program_vram: Option<crate::memory::ObjectId>,
+    /// The program list the graph model binds, in charged RAM that
+    /// outlives the Code reading it.
+    graph_programs: Option<crate::platform::objects::RamBuffer>,
+    native_upload: Option<core::result::Result<
+        image::activation::upload::Upload<'static>,
+        (crate::engine::objects::Error, Option<image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
+    >>,
+    native_upload_started: bool,
+    native_upload_done: bool,
+    native_code: Option<core::result::Result<
+        image::activation::code::Code<'static>,
+        (crate::engine::objects::Error, Option<image::activation::code::Code<'static>>),
+    >>,
+    native_code_started: bool,
+    native_code_done: bool,
+    native_resources: Option<core::result::Result<
+        image::activation::resources::Resources<'static>,
+        (crate::engine::objects::Error, Option<image::activation::resources::Resources<'static>>),
+    >>,
+    native_resources_started: bool,
+    native_resources_done: bool,
+    native_acceptance: Option<core::result::Result<
+        image::activation::acceptance::Acceptance,
+        (crate::engine::objects::Error, Option<image::activation::acceptance::Acceptance>),
+    >>,
+    native_acceptance_started: bool,
+    native_acceptance_done: bool,
+}
+
+impl Owner {
+    /// The one Image pipeline, fed by startup and runtime catalogue requests.
+    pub(crate) unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>, models: &'static dyn crate::model::activation::Factory) -> Self {
+        Self {
+            models,
+            boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
+            system_ptr,
+            gpu_settled: false,
+            gpu_space: None,
+            native_channels: None,
+            native_sources: image::loading::NativeSources::new(),
+            current_source: None,
+            runtime_operation: None,
+            next_activation_step: 1,
+            retained_activations: None,
+            cache_probed:false,prefix_cache:None,prefix_disk_bytes:0,prefix_cache_after:0,
+            refused_activation: None,
+            native_catalogue_done: false,
+            native_image: None,
+            native_image_done: false,
+            native_tokenizer: None,
+            body: None,
+            body_done: false,
+            graph_body: false,
+            graph_body_done: false,
+            graph_code_site: 0,
+            graph_code_bindings: 0,
+            graph_residency: None,
+            graph_residency_done: false,
+            graph_vram: [None; 16],
+            graph_cache_vram: [None; 64],
+            graph_program_vram: None,
+            graph_programs: None,
+            native_upload: None,
+            native_upload_started: false,
+            native_upload_done: false,
+            native_code: None,
+            native_code_started: false,
+            native_code_done: false,
+            native_resources: None,
+            native_resources_started: false,
+            native_resources_done: false,
+            native_acceptance: None,
+            native_acceptance_started: false,
+            native_acceptance_done: false,
+        }
+    }
+
+    pub(crate) const STAGE_COUNT: usize = STAGES.len();
+    /// Shared startup timing only; this carries no activation completion proof.
+    pub(crate) fn startup(&mut self) -> &mut crate::platform::boot::Boot { &mut self.boot }
+    pub(crate) unsafe fn start_catalogue(&mut self, tokenizer: Option<&'static [u8]>, free_step: u64) {
+        self.native_tokenizer = tokenizer;
+        let start = (|| {
+            let catalogue = (&*self.system_ptr).catalogue().map_err(|_| crate::Error::Invalid)?;
+            self.retained_activations = Some(super::Retained::new(&catalogue)?);
+            self.start_next_image(free_step.checked_add(1).ok_or(crate::Error::Capacity)?)
+        })();
+        if let Err(code) = start {
+            self.native_image_done = true;
+            self.boot.fail(envelope::role_now_ns());
+            puts(c"ROLE_NATIVE_IMAGE source_error code="); envelope::role_hex(code as u64);
+            puts(c"; owners_retained\n");
+        }
+    }
+    pub(crate) unsafe fn prepare_pass(&mut self) -> bool { self.service_creation() }
+    pub(crate) unsafe fn poll_stage(&mut self, index: usize, gpu_settled: bool) {
+        self.gpu_settled = gpu_settled;
+        STAGES[index](self);
+    }
+    pub(crate) unsafe fn finish_pass(&mut self) -> bool {
+        let failed = self.creation_failure();
+        self.bind_prefix_cache();
+        let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
+            (Some(images), Some(Ok(space))) => images.poll(space, envelope::role_now_ns()),
+            _ => false,
+        };
+        placed || failed
+    }
+
+    /// Every stage's position, as one number: which stages have started,
+    /// which have finished. A pass that leaves it unchanged moved nothing,
+    /// so the driver spins instead of re-polling devices that are idle.
+    pub(crate) fn progress(&self) -> u32 {
+        positions([
+            self.native_image_done,
+            self.body_done,
+            self.graph_body_done,
+            self.graph_residency_done,
+            self.native_upload_started,
+            self.native_upload_done,
+            self.native_code_started,
+            self.native_code_done,
+            self.native_resources_started,
+            self.native_resources_done,
+            self.native_acceptance_started,
+            self.native_acceptance_done,
+        ].as_slice())
+    }
+
+    /// Consume the original restored GPU's Space/channel ports exactly once.
+    pub(crate) unsafe fn attach_gpu(&mut self, gpu: &mut crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>) {
+        self.gpu_space = Some(crate::gpu::device::space::Space::new(gpu));
+        if matches!(self.gpu_space, Some(Ok(_))) {
+            puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
+            // Number 10's ModelOS side, a record and not a gate:
+            // what each tier holds once the OS and the GPU are
+            // up, before any model activates.
+            let (vram, ram) = crate::platform::objects::with_memory(|m| {
+                (m.stats(crate::memory::Tier::Vram), m.stats(crate::memory::Tier::Ram))
+            });
+            puts(c"ROLE_MEMORY before_models vram_total=");
+            envelope::role_hex(vram.total_bytes);
+            puts(c" vram_free=");
+            envelope::role_hex(vram.free_bytes);
+            puts(c" ram_total=");
+            envelope::role_hex(ram.total_bytes);
+            puts(c" ram_free=");
+            envelope::role_hex(ram.free_bytes);
+            puts(c"\n");
+            self.native_channels = Some(gpu.take_channels());
+            match self.native_channels.as_ref().unwrap() {
+                Ok(channels) => {
+                    puts(c"ROLE_NATIVE_RESOURCES channels_ready count=");
+                    envelope::role_hex(channels.len() as u64);
+                    // The same selected reader opened
+                    // before the GPU is the one the
+                    // activation consumes; a second
+                    // open would claim the function
+                    // twice.
+                    puts(c"; model_image_pending\n");
+                    // The source cursor was started by the sealed
+                    // payload stage. Never open a second reader
+                    // for that source as a GPU fallback.
+                }
+                Err((code, _)) => {
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_NATIVE_RESOURCES channels_error code=");
+                    envelope::role_hex(*code as u64);
+                    puts(c"; owners_retained\n");
+                }
+            }
+        } else {
+            self.boot.fail(envelope::role_now_ns());
+            puts(c"ROLE_NATIVE_RESOURCES private_space_error; owners_retained code=");
+            if let Some(Err((code, _))) = self.gpu_space.as_ref() {
+                envelope::role_hex(*code as u64);
+            }
+            puts(c"\n");
+        }
+    }
+
+    /// Feed runtime work into these SAME stages after catalogue activation.
+    unsafe fn service_creation(&mut self)->bool {
+        use crate::engine::owner::loading;
+        if !self.native_catalogue_done { return false; }
+        if let Some(current)=self.runtime_operation {
+            // A failed stage still owns its possibly accepted device work.
+            // Do not overwrite it with a queued request or leave that client
+            // waiting forever on an activation that cannot currently start.
+            if loading::load_operation(current).is_ok_and(|op|op.state==loading::State::Failed) {
+                if let Some(op)=loading::next() {loading::fail(op.operation,crate::Error::Quarantined);return true;}
+            }
+            return false;
+        }
+        if self.native_image.is_some() {return false;}
+        let Some(op)=loading::next() else{return false};
+        if loading::begin(op.operation).is_err(){return false;}
+        let Some(retained)=self.retained_activations.as_ref() else {
+            loading::fail(op.operation,crate::Error::State);return true;
+        };
+        let image=retained.fork_source(op.source,self.next_activation_step,envelope::role_now_ns());
+        if let Err((error,None))=&image {loading::fail(op.operation,*error);return true;}
+        self.current_source=Some(op.source);
+        self.runtime_operation=Some(op.operation);
+        self.native_image=Some(image);
+        self.reset_image_stages();
+        true
+    }
+
+    unsafe fn creation_failure(&mut self)->bool {
+        use crate::engine::owner::loading;
+        let Some(id)=self.runtime_operation else{return false};
+        if !loading::load_operation(id).is_ok_and(|op|op.state==loading::State::Loading) {return false;}
+        let error=self.native_image.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e)
+            .or_else(||self.body.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
+            .or_else(||self.native_upload.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_,_)|*e))
+            .or_else(||self.native_code.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
+            .or_else(||self.native_resources.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
+            .or_else(||self.native_acceptance.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
+            .or_else(||self.boot.stopped().map(|_|crate::Error::State));
+        if let Some(error)=error {loading::fail(id,error);return true;}
+        false
+    }
+
+    fn reset_image_stages(&mut self) {
+        self.native_image_done=false;self.body_done=false;
+        self.native_upload_started=false;self.native_upload_done=false;
+        self.native_code_started=false;self.native_code_done=false;
+        self.native_resources_started=false;self.native_resources_done=false;
+        self.native_acceptance_started=false;self.native_acceptance_done=false;
+        self.graph_body=false;self.graph_body_done=false;self.graph_residency_done=false;
+    }
+
+    /// Start the next catalogue source with the same reader/stage pipeline.
+    /// A fresh VA lease has no accepted users; earlier mappings and actual
+    /// compiler/channel owners remain retained independently.
+    unsafe fn start_next_image(&mut self,first_step:u64)->crate::Result<()> {
+        let catalogue=(&*self.system_ptr).catalogue().map_err(|_|crate::Error::Invalid)?;
+        match self.native_sources.next(&catalogue)? {
+            Some((index,source))=>{
+                self.current_source=Some(u64::from(index)+1);
+                puts(c"ROLE_NATIVE_CATALOGUE source_index=");envelope::role_hex(index as u64);
+                puts(c"; same_activation_owner\n");
+                // Publish this source so the control plane can name it: a
+                // copy request names `slot + 1`, and the row carries the
+                // device and the admission the request will need.
+                let (device, bytes) = match source {
+                    image::ModelSource::Native { image } => (image.device, image.bytes),
+                    image::ModelSource::Graph { initializer, .. } => (initializer.device, initializer.bytes),
+                };
+                unsafe { crate::engine::owner::publish_source(index as u64, u64::from(device), bytes) };
+                self.native_image=Some(image::activation::Activation::open(source,first_step,envelope::role_now_ns(),self.models));
+            },
+            None=>{
+                self.native_catalogue_done=true;
+                puts(c"ROLE_NATIVE_CATALOGUE exhausted loaded=");
+                envelope::role_hex(self.retained_activations.as_ref().map_or(0,|r|r.len()) as u64);
+                puts(c"; unsupported_formats_unbound\n");
+            },
+        }
+        Ok(())
+    }
+
+    /// Preserve every completed owner before progressing another Image. Static
+    /// views target each owner's charged immovable frame, not these handles.
+    unsafe fn continue_images(&mut self)->crate::Result<()> {
+        // A graph Image's loaded parts are its body and in-place residency;
+        // a native Image's are its body and upload. Code, Resources and
+        // Acceptance are the same owners either way.
+        let graph=self.graph_residency_done;
+        let loaded=if graph {
+            matches!(self.body,Some(Ok(_))) && matches!(self.graph_residency,Some(Ok(_))) && self.graph_programs.is_some()
+        } else {
+            matches!(self.body,Some(Ok(_))) && matches!(self.native_upload,Some(Ok(_)))
+        };
+        if self.retained_activations.is_none() || !loaded
+            || !matches!(self.native_image,Some(Ok(_))) || !matches!(self.native_code,Some(Ok(_)))
+            || !matches!(self.native_resources,Some(Ok(_))) || !matches!(self.native_acceptance,Some(Ok(_))) {
+            return Err(crate::Error::State);
+        }
+        let first_step=self.native_resources.as_ref().and_then(|r|r.as_ref().ok())
+            .ok_or(crate::Error::State)?.completed_step()?.id().checked_add(1).ok_or(crate::Error::Capacity)?;
+        let image=self.native_image.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let code=self.native_code.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let resources=self.native_resources.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let acceptance=self.native_acceptance.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        // A graph Image retains its residency and the bank its programs are
+        // read from; a native one retains the upload that staged it.
+        let body=self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let (upload,residency)=if graph {
+            let residency=self.graph_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+            let programs=self.graph_programs.take().ok_or(crate::Error::State)?;
+            (None,Some((residency,programs)))
+        } else {
+            let upload=self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+            (Some(upload),None)
+        };
+        let held=crate::image::activation::Completed::new(image,body,upload,code,resources,acceptance,residency)
+            .from_source(self.current_source.ok_or(crate::Error::State)?);
+        match self.retained_activations.as_mut().ok_or(crate::Error::State)?.push(held){
+            Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
+        }
+        self.next_activation_step=first_step;
+        if let Some(operation)=self.runtime_operation {
+            // bind_image already consumed the actual completed Acceptance.
+            crate::engine::owner::loading::complete(operation)?;
+            self.runtime_operation=None;
+            return Ok(());
+        }
+        // The cursor, not a model/default ordinal, decides whether to continue.
+        self.start_next_image(first_step)?;
+        if !self.native_catalogue_done {
+            self.reset_image_stages();
+        }
+        Ok(())
+    }
+
+    /// Read the selected Native Image and bind its tokenizer.
+    unsafe fn native_image(&mut self) {
+        if !self.native_image_done {
+            match self.native_image.as_mut() {
+                Some(Ok(image)) => match image.poll(envelope::role_now_ns()) {
+                    Ok(true) => {
+                        // Metadata can read beside firmware; a cold std
+                        // initializer cannot yet yield. Let the original
+                        // firmware post/reply sequence drain before it runs.
+                        if !self.gpu_settled { return; }
+                        self.native_image_done = true;
+                        // The two containers have different directories: a
+                        // native Image's header names one, and a graph
+                        // Image's directory IS the parse. Asking which this
+                        // activation admitted is the whole discriminator.
+                        if let Some(directory) = image.graph() {
+                            let description = directory.description();
+                            puts(c"ROLE_NATIVE_IMAGE graph_admitted key=");
+                            envelope::role_hex(description.key);
+                            puts(c" directory_bytes=");
+                            envelope::role_hex(directory.initializer_bytes());
+                            puts(c" context=");
+                            envelope::role_hex(description.context);
+                            puts(c" vocab=");
+                            envelope::role_hex(description.vocab as u64);
+                            puts(c"; activation_pending\n");
+                            // A graph Image carries its own codec: its
+                            // tokenizer part is the family its weights were
+                            // trained with, and the boot payload's is the
+                            // native catalogue's. Binding the boot's against
+                            // Flash's 248,320-word vocabulary is a codec that
+                            // encodes and decodes every request wrongly.
+                            let codec = match directory.part(crate::image::Part::Tokenizer) {
+                                Ok(Some(text)) => Ok(text),
+                                Ok(None) => self.native_tokenizer.ok_or(crate::Error::State),
+                                Err(code) => Err(crate::Error::from(code)),
+                            };
+                            match codec
+                                .and_then(|text| {
+                                    let model = image.graph_model()?;
+                                    crate::engine::owner::loading::publish(self.current_source.ok_or(crate::Error::State)?,
+                                        description.key,description.name)?;
+                                    let instance = match image.instance() {
+                                        Some(id) => id,
+                                        None => {
+                                            if self.runtime_operation.is_none() {
+                                                crate::server::register_text(text, description.key, description.name, false)?;
+                                            }
+                                            match self.runtime_operation {
+                                                Some(op)=>crate::engine::owner::loading::register(op,crate::engine::owner::Header::Graph(&model.facts()),description.name,image.graph_bytes()?,crate::Policy::RoundRobin)?,
+                                                None=>crate::engine::owner::create_from_image(crate::engine::owner::Header::Graph(&model.facts()), description.name, image.graph_bytes()?, crate::Policy::RoundRobin)?,
+                                            }
+                                        }
+                                    };
+                                    image.take_graph(instance)
+                                }) {
+                                Ok(parts) => {
+                                    puts(c"ROLE_GRAPH_INSTANCE registered id=");
+                                    envelope::role_hex(parts.instance);
+                                    puts(c"; banks_pending\n");
+                                    self.body = Some(match image::activation::body::GraphBody::new_graph(
+                                        parts,
+                                        envelope::role_now_ns(),
+                                    ) {
+                                        Ok(body) => Ok(body),
+                                        Err((e, body)) => Err((e, body)),
+                                    });
+                                    self.graph_body = true;
+                                }
+                                Err(code) => {
+                                    self.boot.fail(envelope::role_now_ns());
+                                    puts(c"ROLE_GRAPH_INSTANCE_ERROR handoff_code=");
+                                    envelope::role_hex(code as u64);
+                                    puts(c"; owners_retained\n");
+                                }
+                            }
+                            return;
+                        }
+                        let directory = match image.directory() {
+                            Ok(d) => d,
+                            Err(_) => return,
+                        };
+                        puts(c"ROLE_NATIVE_IMAGE admitted key=");
+                        envelope::role_hex(directory.metadata().key);
+                        puts(c" directory_bytes=");
+                        if let Ok(header) = image.header() {
+                            envelope::role_hex(header.directory().bytes);
+                        }
+                        puts(c"; activation_pending\n");
+                        match self.native_tokenizer.ok_or(crate::Error::State)
+                            .and_then(|text| {
+                                let instance = match image.instance() {
+                                    Some(id) => id,
+                                    None => {
+                                        let bounds = directory.envelope().map_err(|_| crate::Error::Invalid)?;
+                                        let name = directory.name().map_err(|_| crate::Error::Invalid)?;
+                                        crate::engine::owner::loading::publish(self.current_source.ok_or(crate::Error::State)?,bounds.key,name)?;
+                                        if self.runtime_operation.is_none() {
+                                            crate::server::register_text(text, bounds.key, name, true)?;
+                                        }
+                                        match self.runtime_operation {
+                                            Some(op)=>crate::engine::owner::loading::register(op,crate::engine::owner::Header::Native(&bounds),name,image.header()?.weights().bytes,crate::Policy::RoundRobin)?,
+                                            None=>crate::engine::owner::create_from_image(crate::engine::owner::Header::Native(&bounds), name, image.header()?.weights().bytes, crate::Policy::RoundRobin)?,
+                                        }
+                                    }
+                                };
+                                image.take_parts(instance)
+                            }) {
+                            Ok(parts) => {
+                                puts(c"ROLE_NATIVE_INSTANCE registered id=");
+                                envelope::role_hex(parts.instance);
+                                puts(c"; activating\n");
+                                self.body = Some(match image::activation::body::GraphBody::new_native(
+                                    parts,
+                                    envelope::role_now_ns(),
+                                ) {
+                                    Ok(body) => Ok(body),
+                                    Err((e, body)) => Err((e, body)),
+                                });
+                                self.graph_body = false;
+                            }
+                            Err(code) => {
+                                self.body_done = true;
+                                self.boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_NATIVE_BODY_ERROR handoff_code=");
+                                envelope::role_hex(code as u64);
+                                puts(c"; owners_retained\n");
+                            }
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(code) => {
+                        self.native_image_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_IMAGE_ERROR phase=");
+                        for byte in image.phase().bytes() {
+                            envelope::write_byte(byte);
+                        }
+                        puts(c" code=");
+                        envelope::role_hex(code as u64);
+                        // The disk's own check, then its class, then the
+                        // queue's: a poll error names only "quarantined".
+                        // A deadline below 10 s with nothing refused means
+                        // the read itself stalled, so name its progress.
+                        let (remaining, flight) = image.progress();
+                        puts(c" remaining=");
+                        envelope::role_hex(remaining);
+                        puts(c" in_flight=");
+                        envelope::role_hex(flight as u64);
+                        let (site, cause, queue) = image.refusal();
+                        puts(c" site=");
+                        envelope::role_hex(site as u64);
+                        puts(c" cause=");
+                        envelope::role_hex(cause as u64);
+                        puts(c" queue_site=");
+                        envelope::role_hex(queue as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                },
+                Some(Err((code, _))) => {
+                    self.native_image_done = true;
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_NATIVE_IMAGE_ERROR prepare_code=");
+                    envelope::role_hex(*code as u64);
+                    puts(c"; owners_retained\n");
+                }
+                None => {}
+            }
+    }
+    }
+
+    /// Adopt the body's wire and report what it holds.
+    unsafe fn native_body(&mut self) {
+        if !self.body_done {
+            match self.body.as_mut() {
+                // A graph body's own stage reports the rest; this one is the
+                // native Image's.
+                Some(Ok(body)) if !body.is_native() => {}
+                Some(Ok(body)) => match body.poll(envelope::role_now_ns()) {
+                    Ok(true) => {
+                        self.body_done = true;
+                        puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
+                        envelope::role_hex(
+                            body.source(image::NativePart::Weights).bytes,
+                        );
+                        puts(c" rotary_bytes=");
+                        envelope::role_hex(
+                            body.source(image::NativePart::Rotary).bytes,
+                        );
+                        puts(c" programs_bytes=");
+                        envelope::role_hex(
+                            body.source(image::NativePart::Programs).bytes,
+                        );
+                        puts(c"; gpu_upload_pending\n");
+                    }
+                    Ok(false) => {
+                        if body.ram_demand().is_some() {
+                            let reclaiming = self.retained_activations.as_mut()
+                                .is_some_and(|images| images.request_ram_reclaim());
+                            if !reclaiming { body.refuse_ram(); }
+                        }
+                    }
+                    Err(code) => {
+                        self.body_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_BODY_ERROR phase=");
+                        for byte in body.phase().bytes() {
+                            envelope::write_byte(byte);
+                        }
+                        puts(c" code=");
+                        envelope::role_hex(code as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                },
+                Some(Err((code, _))) => {
+                    self.body_done = true;
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_NATIVE_BODY_ERROR prepare_code=");
+                    envelope::role_hex(*code as u64);
+                    puts(c"; owners_retained\n");
+                }
+                None => {}
+            }
+    }
+    }
+
+    unsafe fn native_upload_start(&mut self) {
+        if !self.native_upload_started {
+            if let (Some(Ok(body)), Some(Ok(space)), Some(Ok(channels))) = (
+                self.body.as_ref(),
+                self.gpu_space.as_mut(),
+                self.native_channels.as_mut(),
+            ) {
+                let body = body else { return };
+                if !body.is_native() { return };
+                self.native_upload_started = true;
+                match channels.take_compute() {
+                    Ok(channel) => {
+                        self.native_upload =
+                            Some(image::activation::upload::Upload::new(
+                                body,
+                                channel,
+                                space,
+                                envelope::role_now_ns(),
+                            ))
+                    }
+                    Err(code) => {
+                        self.native_upload_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_UPLOAD_ERROR channel_code=");
+                        envelope::role_hex(code as u64);
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+    }
+    }
+
+    /// Poll the upload to its fence, or its error.
+    unsafe fn native_upload(&mut self) {
+        if !self.native_upload_done {
+            if let (Some(upload), Some(Ok(body)), Some(Ok(space))) =
+                (self.native_upload.as_mut(), self.body.as_ref(), self.gpu_space.as_mut())
+            {
+                let body = body else { return };
+                if !body.is_native() { return };
+                match upload {
+                    Ok(upload) => match upload.poll(body, space, envelope::role_now_ns()) {
+                        Ok(true) => {
+                            self.native_upload_done = true;
+                            puts(c"ROLE_NATIVE_UPLOAD tensors_fenced queue=");
+                            envelope::role_hex(upload.queue_id() as u64);
+                            let parts = upload.tensor_parts().unwrap();
+                            puts(c" weights_bytes=");
+                            envelope::role_hex(parts[0].source.bytes);
+                            puts(c" rotary_bytes=");
+                            envelope::role_hex(parts[1].source.bytes);
+                            puts(c"; code_kv_binding_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(code) => {
+                            self.native_upload_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_UPLOAD_ERROR code=");
+                            envelope::role_hex(code as u64);
+                            puts(c" map_index=");
+                            envelope::role_hex(upload.map_index() as u64);
+                            if let Some(e) = upload.mmu_error() {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Err((code, upload, _channel)) => {
+                        self.native_upload_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_UPLOAD_ERROR prepare_code=");
+                        envelope::role_hex(*code as u64);
+                        if let Some(u) = upload {
+                            if let Some(e) = u.mmu_error() {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                        }
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+    }
+    }
+
+    /// Start code once the upload fenced.
+    unsafe fn native_code_start(&mut self) {
+        if self.graph_residency_done && !self.native_code_started {
+            if matches!(self.graph_residency, Some(Ok(_))) {
+                self.native_code_started = true;
+                if let Err(code) = self.graph_code_start() {
+                    self.native_code_done = true;
+                    self.boot.fail(envelope::role_now_ns());
+                    puts(c"ROLE_GRAPH_CODE_ERROR start_code=");
+                    envelope::role_hex(code as u64);
+                    puts(c" site=");
+                    envelope::role_hex(self.graph_code_site as u64);
+                    let ram = crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Ram));
+                    puts(c" objects=");
+                    envelope::role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
+                    puts(c" ram_objects=");
+                    envelope::role_hex(ram.allocations as u64);
+                    puts(c" ram_free=");
+                    envelope::role_hex(ram.free_bytes);
+                    puts(c" ram_largest=");
+                    envelope::role_hex(ram.largest_free);
+                    puts(c"; owners_retained\n");
+                } else {
+                    // The graph form's answer to `graph_code_pending`: its
+                    // bindings and programs came from the Image's kernel list,
+                    // through the same Code the native form uses.
+                    puts(c"ROLE_GRAPH_CODE graph_bound bindings=");
+                    envelope::role_hex(self.graph_code_bindings as u64);
+                    puts(c"; graph_acceptance_pending\n");
+                }
+            }
+            return;
+        }
+        if self.body_done && self.native_upload_done && !self.native_code_started {
+            if let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
+                self.body.as_ref(),
+                self.native_upload.as_mut(),
+                self.gpu_space.as_mut(),
+            ) {
+                let body = body else { return };
+                if !body.is_native() { return };
+                self.native_code_started = true;
+                self.native_code = Some(image::activation::code::Code::new(
+                    body,
+                    tensors,
+                    space,
+                    envelope::role_now_ns(),
+                    self.models,
+                ));
+            }
+    }
+    }
+
+    /// Poll code to its fence, or its error.
+    unsafe fn native_code(&mut self) {
+        if !self.native_code_done {
+            if let (Some(code), Some(Ok(space))) = (self.native_code.as_mut(), self.gpu_space.as_mut()) {
+                match code {
+                    Ok(code) => match code.poll(space, envelope::role_now_ns()) {
+                        Ok(true) => {
+                            self.native_code_done = true;
+                            let layout = code.layout();
+                            puts(c"ROLE_NATIVE_CODE modules_fenced count=");
+                            envelope::role_hex(layout.modules as u64);
+                            puts(c" entries=");
+                            envelope::role_hex(layout.entries as u64);
+                            puts(c" functions=");
+                            envelope::role_hex(layout.functions as u64);
+                            puts(c" staging_bytes=");
+                            envelope::role_hex(layout.staging_bytes as u64);
+                            puts(c"; kv_inputs_binding_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.native_code_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_CODE_ERROR code=");
+                            envelope::role_hex(error as u64);
+                            puts(c" map_index=");
+                            envelope::role_hex(code.map_index() as u64);
+                            let (mmu, module) = code.errors();
+                            if let Some(e) = mmu {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            if let Some(e) = module {
+                                puts(c" module_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Err((error, code)) => {
+                        self.native_code_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_CODE_ERROR prepare_code=");
+                        envelope::role_hex(*error as u64);
+                        if let Some(code) = code {
+                            let (mmu, module) = code.errors();
+                            if let Some(e) = mmu {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            if let Some(e) = module {
+                                puts(c" module_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                        }
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+    }
+    }
+
+    /// Start resources once code fenced.
+    unsafe fn native_resources_start(&mut self) {
+        if self.native_code_done && !self.native_resources_started {
+            if let (Some(Ok(code)), Some(Ok(space))) =
+                (self.native_code.as_mut(), self.gpu_space.as_mut())
+            {
+                self.native_resources_started = true;
+                self.native_resources =
+                    Some(image::activation::resources::Resources::new(
+                        code,
+                        space,
+                        envelope::role_now_ns(),
+                    ));
+            }
+    }
+    }
+
+    /// Poll resources to their fence, or their error.
+    unsafe fn native_resources(&mut self) {
+        if !self.native_resources_done {
+            if let (Some(resources), Some(Ok(space))) =
+                (self.native_resources.as_mut(), self.gpu_space.as_mut())
+            {
+                match resources {
+                    Ok(resources) => match resources.poll(space, envelope::role_now_ns()) {
+                        Ok(true) => {
+                            self.native_resources_done = true;
+                            let registry = resources.registry().unwrap();
+                            let windows = resources.windows().unwrap();
+                            puts(c"ROLE_NATIVE_RESOURCES entries_local_fenced instance=");
+                            envelope::role_hex(resources.instance());
+                            puts(c" entries=");
+                            envelope::role_hex(registry.entries.len() as u64);
+                            puts(c" functions=");
+                            envelope::role_hex(registry.functions.len() as u64);
+                            puts(c" local_bytes=");
+                            envelope::role_hex(resources.local_bytes());
+                            puts(c" local_window=");
+                            envelope::role_hex(windows.local);
+                            puts(c" shared_window=");
+                            envelope::role_hex(windows.shared);
+                            puts(c" kv_bytes=");
+                            envelope::role_hex(resources.kv_bytes());
+                            puts(c" kv_slots=");
+                            envelope::role_hex(u64::from(resources.kv_slots()));
+                            puts(c"; context_binding_pending\n");
+                            puts(c"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=");
+                            envelope::role_hex(resources.instance());
+                            puts(c"; binding_pending\n");
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.native_resources_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_RESOURCES init_error code=");
+                            envelope::role_hex(error as u64);
+                            let (index, mmu, entry) = resources.errors();
+                            puts(c" map_index=");
+                            envelope::role_hex(index as u64);
+                            if let Some(e) = mmu {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            if let Some(e) = entry {
+                                puts(c" entry_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Err((error, resources)) => {
+                        self.native_resources_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_RESOURCES init_error prepare_code=");
+                        envelope::role_hex(*error as u64);
+                        if let Some(resources) = resources {
+                            let (_, mmu, entry) = resources.errors();
+                            if let Some(e) = mmu {
+                                puts(c" mmu_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            if let Some(e) = entry {
+                                puts(c" entry_code=");
+                                envelope::role_hex(e as u64);
+                            }
+                            // Every size it computed, at once, so one boot
+                            // names which allocation was too large.
+                            let names: [&core::ffi::CStr; 7] = [c" kv_bytes=", c" kv_tokens=", c" local_bytes=",
+                                c" local_thread=", c" templates_bytes=", c" input_bytes=", c" native_bytes="];
+                            for (name, value) in names.iter().zip(resources.sizes()) {
+                                puts(name);
+                                envelope::role_hex(value);
+                            }
+                        } else {
+                            puts(c" owner=none");
+                        }
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+    }
+    }
+
+    /// Start acceptance once resources fenced.
+    unsafe fn native_acceptance_start(&mut self) {
+        if self.native_resources_done && !self.native_acceptance_started {
+            if let (Some(Ok(resources)), Some(Ok(space))) = (self.native_resources.as_ref(), self.gpu_space.as_mut()) {
+                if resources.completed_step().is_ok() {
+                    self.native_acceptance_started = true;
+                    self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
+                        resources, space, envelope::role_now_ns()));
+                }
+            }
+    }
+    }
+
+    /// Poll acceptance to its fence, or its error.
+    unsafe fn native_acceptance(&mut self) {
+        let mut accepted=false;
+        if !self.native_acceptance_done {
+            if let (Some(acceptance), Some(Ok(resources)), Some(Ok(space))) =
+                (self.native_acceptance.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut()) {
+                match acceptance {
+                    Ok(a) => match a.poll(resources, space, envelope::role_now_ns()).and_then(|prepared| {
+                        if prepared { crate::image::activation::bind_image(a, resources, None)?; }
+                        Ok(prepared)
+                    }) {
+                        Ok(true) => {
+                            self.native_acceptance_done = true;
+                            puts(c"ROLE_NATIVE_ACCEPTANCE bound instance=");
+                            envelope::role_hex(a.instance());
+                            puts(c" descriptor_bytes=");
+                            envelope::role_hex(a.layout().descriptors as u64);
+                            puts(c" push_words=");
+                            envelope::role_hex(a.layout().push_words as u64);
+                            puts(c"; context_and_model_execution_pending\n");
+                            if self.graph_residency_done {
+                                puts(c"ROLE_GRAPH_ACCEPTANCE bound instance=");
+                                envelope::role_hex(a.instance());
+                                puts(c"; graph_execution_pending\n");
+                            }
+                            puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
+                            envelope::role_hex(a.instance());
+                            puts(c" image=");envelope::role_hex(a.image_key());
+                            puts(c" workspace_bytes=");
+                            envelope::role_hex(a.workspace_bytes());
+                            puts(c" compute_units=");
+                            envelope::role_hex(a.compute_units() as u64);
+                            puts(c"; model_execution_pending\n");
+                            // The boot ends here: the owner loop serves what
+                            // this pass bound. `Stage::` has had these two
+                            // names since the C boot log and nothing entered
+                            // them, so a reader could not see serving begin.
+                            let now = envelope::role_now_ns();
+                            let _ = self.boot.enter(crate::platform::boot::Stage::TextOwner, now);
+                            let _ = self.boot.enter(crate::platform::boot::Stage::Serving, now);
+                            accepted=true;
+                        }
+                        Ok(false) => {}
+                        Err(e) => {
+                            self.native_acceptance_done = true;
+                            self.boot.fail(envelope::role_now_ns());
+                            puts(c"ROLE_NATIVE_ACCEPTANCE bind_error code=");
+                            envelope::role_hex(e as u64);
+                            let (index, mmu) = a.errors();
+                            puts(c" map_index="); envelope::role_hex(index as u64);
+                            if let Some(e) = mmu {puts(c" mmu_code=");envelope::role_hex(e as u64);}
+                            puts(c"; owners_retained\n");
+                        }
+                    },
+                    Err((e, retained)) => {
+                        self.native_acceptance_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");
+                        envelope::role_hex(*e as u64);
+                        // The staging which failed: prepare records the MMU
+                        // refusal where every allocation records it, so this
+                        // names the arena rather than the whole prepare.
+                        if let Some(a) = retained.as_ref() {
+                            if let Some(m) = a.errors().1 { puts(c" mmu_code="); envelope::role_hex(m as u64); }
+                        }
+                        puts(c"; owners_retained\n");
+                    }
+                }
+            }
+        }
+        if accepted {
+            if let Err(code)=self.continue_images(){
+                self.native_catalogue_done=true;
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");envelope::role_hex(code as u64);
+                puts(c"; owners_retained\n");
+            }
+        }
+    }
+}

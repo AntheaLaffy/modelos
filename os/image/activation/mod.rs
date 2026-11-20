@@ -644,6 +644,8 @@ pub mod acceptance;
 
 /// Retained stage owners, park/wake and exact fenced binding publication.
 mod lifecycle;
+/// Shared startup/runtime Image stage ownership, driven by the one owner pass.
+pub(crate) mod owner;
 pub use lifecycle::{Completed, Retained, bind_image};
 
 pub(crate) mod retirement;

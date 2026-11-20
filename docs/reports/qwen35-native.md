@@ -3064,3 +3064,12 @@ qwen35-native-gdn-states-r6（02:15:16→02:17:19，solebuild/实际stage和GDN 
 把原engine/images.rs原位移为image/activation/lifecycle.rs：Completed持有原Body/Upload/Code/Resources/Acceptance，Retained保存同一实例的park/wake、增长和最终退休；bind_image仍只交付原fenced Binding。Boot和原Acceptance回归现在直接用Image的唯一入口，不保留Engine兼容别名，不复制源树、stage或资源，不改变完成证明/轮询顺序/Step。
 
 kernel-feature core串行475项全部通过（测试1.27s，构建加测试3.60s），含Ready交出binding仍保留stage、growth→park→reactivate及unload后重建的既有回归；core/models freestanding诊断none检查分别2.03/4.10s通过。8GiB进程AS，唯一canonical cargo目录；日志jobs/image-lifecycle-owner-host-r1。这是生命周期所有权移动，尚未把boot.rs中首次/运行时创建的整个stage machine移出，也尚未归并resources/retained.rs的state搬移，不把部分完成写成全部完成。
+
+
+### 2026-11-20T02:35:59.955366+00:00 — startup与Image首次/运行时激活分离
+
+engine/boot.rs从1986行到324行，仅持有磁盘、System载入、GPU固件Restore及单一owner回调的轮询接续。Image activation/owner持有同一组目录、Body、Upload、Code、Resources、Acceptance阶段，接受启动的原Space/channel端口，也消费copies/post或unheld Image load的原请求；完成后仍转交原Completed/Retained。graph body/residency/code和单一Memory medium接续分为同一私有owner的两个模块，没有新增loop、线程、ActivationStep trait、资源副本或独立状态机。System仍仅一个pinned实例，两个访问处都是其非拥有指针。
+
+保持原3个startup+12个Image的15位置轮转，每pass仍为runtime request→选中stage→failure/cache→retained lifecycle。迁移的19个方法18个原逻辑逐字未动，native_image原直接读取Restore的settled条件由启动端当轮读取相同值传入；没有提前授予完成。唯一Box回调仍一次持有整个启动适配和内嵌Image owner，未新增堆owner分配。
+
+kernel core475项串行1.28s通过（构建加测试2.58s），原Runtime创建、Ready/handed binding、growth/park/reactivate、retained保存恢复、cache registry环回测试全部继续；core/models freestanding none1.95/3.14s通过。8GiB进程AS、canonicalcargo，日志jobs/image-activation-owner-host-r1。迁移过程的未闭合语法/旧stage计数失败raw日志也保留，修正后完整检查通过。尚未运行迁移后的GPU，不以host回归替代；下一次同原27B B16功能诊断同时确认真实activation启动、已修projection快照和输出rate。resources/retained.rs的state copy归并仍另项OPEN。

@@ -11,6 +11,13 @@ activation module. The serialized owner pass advances them; `bind_image` hands
 only the original fenced Binding to the registered Engine. Moving handles does
 not transfer or release their resource pins.
 
+`owner` holds the same directory/body/upload/code/resources/acceptance stage
+machine for both catalogue startup and queued runtime creation. Its private
+graph stages and prefix-medium binding remain in that same owner. Engine boot
+retains disk/System/GPU startup and passes their original ports into it. The
+existing callback still runs one selected stage per pass in the original
+15-position order; completion remains the original `ActivationStep` proof.
+
 `Activation::fork` creates a fresh charged metadata frame over an admitted
 Image. It independently pins the immutable source and metadata backings and
 lends a `disk::Reader` port over the same opened device. Body, GPU mappings,
