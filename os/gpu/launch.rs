@@ -265,6 +265,10 @@ pub fn captured_at(q: &[u32; 96], release_address: u64, release_value: u32,
             if shifted >= 1 << 57 {
                 return Err(Error::Invalid);
             }
+            // `set(1375,1344,..)` writes 32 bits at 1344, i.e. the whole of
+            // word 42; `set(1394,1376,..)` writes 19 bits at 1376, the low
+            // 19 of word 43. Anything else in those words is the capture's
+            // and stays.
             let lo = (shifted >> 6) as u32;
             let hi = ((shifted >> 38) & 0x3ffff) as u32;
             out[42] = lo;
