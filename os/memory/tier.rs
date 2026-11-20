@@ -297,29 +297,25 @@ impl RamTier {
         if slots == 0 {
             return None;
         }
-        // Prefer an unused slot; a recently-referenced one (2) is taken only
-        // when nothing else is free. Measured on the window path
-        // (bench-flash-sharegpt-1client-...2921 and ...84576): a round
-        // touches ~980 distinct keys against 1,024 slots, and an
-        // unconditional draw evicted the just-filled ones, leaving `held` at
-        // 164 a round and re-reading ~2,900 parts from the disk every round.
-        // The second pass is what makes the preference real: one draw at a
-        // referenced slot demotes it, so a pool with any free or released
-        // slot never evicts a live key.
+        // Three passes over the same random draw, coldest class first: a
+        // slot never used (0), one the last round released (1), one this
+        // round references (2). Measured on the window path
+        // (bench-flash-sharegpt-1client-...2921 through ...89712): a round
+        // touches ~980 distinct keys against 1,024 slots, and a draw that
+        // did not separate the classes evicted the just-used ones, leaving
+        // `held` at ~166 a round — within-round duplicates only — and
+        // re-reading ~2,900 parts from the disk every round. Adjacent rows
+        // of one prompt share most of their experts, so the round the tier
+        // just served is the one worth keeping.
         let mut h = self.hand.get();
-        for pass in 0..2 {
+        for want in 0..3u8 {
             for _ in 0..2 * slots + 1 {
                 // xorshift32: no allocator, one multiply-free step.
                 h ^= h << 13;
                 h ^= h >> 17;
                 h ^= h << 5;
                 let at = h % slots;
-                let take = if pass == 0 {
-                    matches!(clock[at as usize], 0 | 1)
-                } else {
-                    clock[at as usize] == 2
-                };
-                if take {
+                if clock[at as usize] == want {
                     self.hand.set(h);
                     clock[at as usize] = 0;
                     return Some(at);
