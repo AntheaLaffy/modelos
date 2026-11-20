@@ -687,3 +687,12 @@ runtime = "one hour of source arrivals compressed6x, plus three runtime copy act
 tolerance = "report completion counts and per-model SLO fractions; one six-Instance count point, not a maximum-capacity claim"
 backs = "docs/osdi/plan.md many-model host: Qwen3-0.6B, Qwen3-8B and Flash with private copies, Azure Functions arrivals and Azure LLM lengths"
 baseline = "not yet paired; original homogeneous and three-Image probe controls stay separately named"
+
+[experiment.level0-sglang-agentsight]
+claim = "Overhead ladder level 0: SGLang baseline with the boot timeline"
+kind = "perf"
+case = "bench-level0-sglang-agentsight"
+runtime = "~20 min (five fresh guests)"
+tolerance = "within 10%"
+backs = "docs/osdi/overhead-ladder.md (operator quote 360)"
+baseline = "same protocol as cold-start-sglang; the timeline split is the addition"
