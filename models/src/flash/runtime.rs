@@ -2360,7 +2360,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         return Err(Error::Invalid);
                     }
                 }
-                let request = self.requests[round.request].as_mut().ok_or(Error::State)?;
+                let request = match self.requests[round.request].as_mut() {
+                    Some(request) => request,
+                    None => {
+                        note(b"ROLE_GRAPH_MISSING_REQUEST serial=", &[(b"", self.serial),
+                            (b" slot=", round.request as u64)]);
+                        return Err(Error::State);
+                    }
+                };
                 // A prefill forward's earlier runs leave the frontier and the
                 // cursor where they are, so the engine asks again and the
                 // next run continues; the run that replays the last
@@ -2408,7 +2415,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
             return Ok(());
         }
-        let readback = self.output.as_ref().ok_or(Error::State)?;
+        let readback = match self.output.as_ref() {
+            Some(readback) => readback,
+            None => {
+                note(b"ROLE_GRAPH_NO_OUTPUT serial=", &[(b"", self.serial)]);
+                return Err(Error::State);
+            }
+        };
         let vocab = self.model().image().description().vocab;
         readback.validate(self.output_address, out.len(), vocab)?;
         readback.read_validated(self.output_address, out);
