@@ -494,22 +494,24 @@ impl<'a> Sequence<'a> {
             return Err(Error::Invalid);
         }
         let result = self.root_of(words).and_then(|root| {
-            self.words(words)?;
             // A packet names its own launches (`0x2b4`) but, as captured, no
             // root: the capture's driver appended it to a stream whose root
-            // was already published. Replaying it needs one, or nothing
-            // rings the channel's doorbell: the run below is that root, and
-            // `finish` flushes it with the first packet's first launch.
+            // it had already published. Replaying it needs one *before* its
+            // words, or nothing rings the channel's doorbell — a round posts
+            // and never fences. The run is rooted here, at the first packet.
             if self.list.root == 0 {
                 self.list.root = root;
                 self.list.count = 1;
+                if self.run_value == 0 {
+                    self.run_value = self.value()?;
+                }
+                self.start_timing()?;
+                self.flush(true)?;
             }
-            if self.run_value == 0 {
-                self.run_value = self.value()?;
-            }
+            self.words(words)?;
             self.packets = self.packets.checked_add(1).ok_or(Error::Bounds)?;
             self.kernels = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
-            self.start_timing()
+            Ok(())
         });
         if result.is_err() {
             self.failed = true;
@@ -657,9 +659,8 @@ impl<'a> Sequence<'a> {
         // completion, so a Program of packets has no staged QMD run to
         // terminate: it is complete when its last packet's release fires.
         if self.list.count == 0 || self.packets != 0 {
-            // The Program's release is ours to write — the Channel waits on
-            // that word — after the run's root publishes its first launch.
-            self.flush(true)?;
+            // The run's root went out with the first packet; the Program's
+            // own release is what the Channel waits on.
             self.words(&dma::semaphore(self.signal, self.final_value, false)?)?;
             return Ok(Recording {
                 first_root: self.first_root,
@@ -778,6 +779,41 @@ mod encoding_tests {
             assert_eq!(q[9]&1,if i==0{0}else{1});
             if i==2{assert_eq!(q[17],91);}
         }
+    }
+    #[test]
+    fn a_run_of_packets_roots_its_first_launch_and_releases_after_it() {
+        // A captured prefill packet, roomy for one launch: `0x2b4` at QMD
+        // `0x2400`, its schedule, then the four-word work-completion wait.
+        let mut packet=[0u32;8];
+        packet[..8].copy_from_slice(&[
+            0x200120ad, 0x24, 0x200120b0, 3, 0x200426c0, 0x2, 0x6a0ffe0, 4,
+        ]);
+        let mut stage=Stage([0;8192]);let mut push=[0u32;128];let op=op();let base=0x500000000;
+        let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
+        sequence.packet(&packet).unwrap();
+        let done=sequence.finish().unwrap();
+        assert_eq!((done.packets,done.roots,done.kernels),(1,1,1));
+        // The root names the packet's own first launch, then the Program's
+        // release follows the packet's words: without the root nothing rings
+        // the channel's doorbell and a round posts and never fences.
+        assert_eq!(done.first_root,0x2400);
+        let words=&push[..done.words];
+        // The packet's words verbatim, preceded by the context setup and the
+        // root that publishes its first launch, and followed by the
+        // Program's own release.
+        let tail:&[u32]=&packet[4..];
+        let at=words.windows(4).position(|w|w==tail).unwrap();
+        let start=at-4;
+        assert_eq!(&words[start..start+packet.len()],&packet[..]);
+        // The context setup, then a root naming the packet's first launch,
+        // then the packet.
+        let setup=launch::local_pushbuffer(&op.local).unwrap();
+        assert_eq!(&words[..setup.len()],&setup[..]);
+        let root=words[setup.len()..start].to_vec();
+        assert!(root.len()>=10);
+        assert_eq!(root[..2],[0x20012000,0xcec0]);
+        assert!(root.windows(2).any(|w|w==[0x200120ad,0x24]));
+        assert_eq!(&words[start+packet.len()..],&dma::semaphore(op.release_address,91,false).unwrap());
     }
     #[test]
     fn captured_qmds_keep_their_code_and_take_this_programs_chain_and_release() {
