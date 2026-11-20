@@ -3073,3 +3073,12 @@ engine/boot.rs从1986行到324行，仅持有磁盘、System载入、GPU固件Re
 保持原3个startup+12个Image的15位置轮转，每pass仍为runtime request→选中stage→failure/cache→retained lifecycle。迁移的19个方法18个原逻辑逐字未动，native_image原直接读取Restore的settled条件由启动端当轮读取相同值传入；没有提前授予完成。唯一Box回调仍一次持有整个启动适配和内嵌Image owner，未新增堆owner分配。
 
 kernel core475项串行1.28s通过（构建加测试2.58s），原Runtime创建、Ready/handed binding、growth/park/reactivate、retained保存恢复、cache registry环回测试全部继续；core/models freestanding none1.95/3.14s通过。8GiB进程AS、canonicalcargo，日志jobs/image-activation-owner-host-r1。迁移过程的未闭合语法/旧stage计数失败raw日志也保留，修正后完整检查通过。尚未运行迁移后的GPU，不以host回归替代；下一次同原27B B16功能诊断同时确认真实activation启动、已修projection快照和输出rate。resources/retained.rs的state copy归并仍另项OPEN。
+
+
+### 2026-11-20T02:39:21.179000+00:00 — 依02:32新order停止输出定位，转标准27B与多模型压力
+
+已读coordinator.md及COORDINATION.md的02:32新order和quotes349/350：停止GDN/B16、逐层逐token定位。上一段拟再做的诊断r7不启动；3de4bde9观察地址修正仅保留已取得的host回归资格，不再为它安排额外GPU比对。旧raw完整保留，剩余331/2048（诊断B16、15+1分组）仅为历史差异率，不能替代标准新场景的rate。
+
+先依新order运行一次未改的qwen38-27b-nvfp4-modelos标准场景，原三形状/五次closed repeats和原corpora/reference不改，仅记录输出差异率。无GDB、stage/GDN观察器或新的等价门槛。当前solecarrier已被同workspace另一场景替换为0.6B，故public dry-run的真实identity检查先拒绝；不是27B模型运行失败，0 GPU。原selected build dry-run通过。detached driver将先在共用submit锁内构建原27B输入并实际public dry-run，再释放前置检查锁，让标准bench自己取得同锁、构建scene输入并持有至jobend，保证不会boot另一lane的Image。没有围住bench的递归锁或第二build/Image。
+
+该标准场景会首次覆盖5c2e4fee的实际启动/绑定接线；475个host kernel tests通过仍不替代硬件。随后主任务是number1：压力下park idle Instance并释放VRAM/RAM、host tests及超VRAM模型集boot，再做plan.md模型集/Azure Functions arrivals/Azure LLM lengths的headline标准场景。旧HiCache/Strata、进一步诊断和单独小模型扫描不插队。state moves合一仍记开放项，随此场景代码收拢，不借结构工作继续输出定位。
