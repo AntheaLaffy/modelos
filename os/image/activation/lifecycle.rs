@@ -156,6 +156,12 @@ impl Completed {
         }
         Ok(false)
     }
+    fn park_needs_ram(&self)->bool{
+        if self.failed.is_some() || self.pressure || self.growing || self.acceptance.is_some()
+            || !self.operation.is_some_and(|request|!request.resident)
+            || !self.body.as_ref().is_some_and(|body|body.is_native()){return false}
+        self.resources.as_ref().is_some_and(Resources::park_needs_ram)
+    }
     /// The original owner progresses this Image's placement once per pass.
     /// # Safety
     /// Serialized with the registry/model owner and the same GPU Space. All
@@ -578,7 +584,7 @@ impl Retained {
                 // activation or live Request drains and yields its backing.
                 moved|=self.request_pressure(exclude);continue;
             }
-            let (waiting_device,waiting_ram)={
+            let (waiting_device,waiting_ram,waiting_save)={
                 let owner=&mut*self.slots.as_mut_ptr().add(i);
                 match owner.poll(space,now){Ok(progress)=>moved|=progress,Err(error)=>{
                     owner.failed=Some(error);
@@ -587,7 +593,8 @@ impl Retained {
                 }}
                 let restoring=owner.failed.is_none()&&owner.operation.is_some_and(|r|r.resident);
                 (restoring&&owner.device_demand().unwrap_or(false),
-                 restoring&&owner.body.as_ref().is_some_and(|body|body.ram_demand().is_some()))
+                 restoring&&owner.body.as_ref().is_some_and(|body|body.ram_demand().is_some()),
+                 owner.park_needs_ram())
             };
             // Release the current owner borrow before selecting a different
             // victim in this same table. A stage with no idle victim refuses;
@@ -600,6 +607,11 @@ impl Retained {
                     owner.log(c"ROLE_IMAGE placement_failed",space);
                 }
             }
+            // Saving retained state has the same real RAM admission as a
+            // Body. Keep this Image's original state/channel while an OTHER
+            // idle Image drains; a still-activating neighbour may become that
+            // victim on a later pass. Prefix/device work keeps progressing.
+            if waiting_save {moved|=self.request_pressure(exclude);}
             if waiting_ram && !self.request_ram_reclaim() {
                 if let Some(body) = (*self.slots.as_mut_ptr().add(i)).body.as_mut() { body.refuse_ram(); }
             }

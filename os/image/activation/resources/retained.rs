@@ -28,6 +28,21 @@ impl Layout {
         }
         Ok(plan)
     }
+    fn backup_request(&self)->Result<(u64,u64)>{
+        let bytes=self.bytes.checked_add(ZERO_BYTES-1).map(|b|b&!(ZERO_BYTES-1)).ok_or(Error::Capacity)?;
+        Ok((bytes,ZERO_BYTES))
+    }
+    /// A missing RAM extent is pressure, not a lost state or a completed park.
+    /// No state/command owner is changed until this actual allocation succeeds.
+    unsafe fn admit_backup(&self,backup:&mut Option<RamBuffer>)->Result<bool>{
+        if backup.is_some(){return Ok(true)}
+        let(bytes,alignment)=self.backup_request()?;
+        match RamBuffer::allocate(4,bytes,alignment){
+            Ok(buffer)=>{*backup=Some(buffer);Ok(true)},
+            Err(memory::Error::NoSpace|memory::Error::Capacity)=>Ok(false),
+            Err(_)=>Err(Error::Engine),
+        }
+    }
     /// Resource slots describe geometry only; Memory's CopyPlan validates
     /// actual Mappings and owns the single descriptor-generation path.
     fn regions(&self,gpu:[u64;3])->[Region;3]{
@@ -45,6 +60,11 @@ impl<'c> Resources<'c>{
     pub(crate) fn restore_needs_room(&self)->Result<bool>{
         let plan=self.state_layout()?;
         unsafe{objects::with_memory(|memory|memory.needs_room_for(Tier::Vram,plan.requests())).map_err(|_|Error::Capacity)}
+    }
+    /// After park_state was called, Active with no backup means its actual
+    /// RAM grant refused. Derive demand from that owner, not a second ledger.
+    pub(crate) fn park_needs_ram(&self)->bool{
+        self.state_phase==Phase::Active && self.backup.is_none()
     }
     pub(crate) fn restored_state(&self)->bool{self.state_restored}
     pub(crate) fn retained_state_bytes(&self)->u64{self.backup.as_ref().map_or(0,|r|r.physical().bytes)}
@@ -69,11 +89,11 @@ impl<'c> Resources<'c>{
         if self.state_phase==Phase::Active{
             if !self.done||self.failed.is_some()||self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
             let plan=self.state_layout()?;
-            if self.backup.is_none(){
-                let bytes=plan.bytes.checked_add(ZERO_BYTES-1).map(|b|b&!(ZERO_BYTES-1)).ok_or(Error::Capacity)?;
-                self.backup=Some(RamBuffer::allocate(4,bytes,ZERO_BYTES).map_err(|_|Error::Capacity)?);
-                let slot=&mut*self.slots.add(MAPS);let buffer=self.backup.as_ref().unwrap();
-                slot.id=Some(buffer.object());slot.reservation=Some(space.reserve_object(buffer.object(),ZERO_BYTES).map_err(|_|Error::Capacity)?);
+            if !plan.admit_backup(&mut self.backup)?{return Ok(false)}
+            let slot=&mut*self.slots.add(MAPS);let buffer=self.backup.as_ref().unwrap();
+            if slot.id.is_none(){slot.id=Some(buffer.object());}
+            if slot.reservation.is_none(){
+                slot.reservation=Some(space.reserve_object(buffer.object(),ZERO_BYTES).map_err(|_|Error::Capacity)?);
             }
             self.mapped=MAPS+1;
             self.done=false;self.state_phase=Phase::SaveMap;self.started=now;self.state_restored=false;
@@ -200,6 +220,47 @@ impl<'c> Resources<'c>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn park_backup_waits_for_actual_idle_ram_release_and_reuses_its_original_object(){unsafe{
+        extern crate std;
+        use std::{boxed::Box,vec};
+        use crate::memory::{ObjectMemory,Range};
+        struct Pool{
+            saved:Option<ObjectMemory<{objects::OBJECTS},{objects::RANGES}>>,
+            _backing:Box<[u64]>,_serial:std::sync::MutexGuard<'static,()>,
+        }
+        impl Drop for Pool{fn drop(&mut self){unsafe{objects::with_memory(|m|*m=self.saved.take().unwrap());}}}
+        let serial=objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+        let saved=objects::with_memory(|m|core::mem::replace(m,ObjectMemory::new(objects::NAMESPACE)));
+        let mut backing=vec![0u64;(36<<20)/8].into_boxed_slice();
+        let base=((backing.as_mut_ptr()as u64)+ZERO_BYTES-1)&!(ZERO_BYTES-1);
+        objects::add_ram(Range{address:base,bytes:32<<20}).unwrap();
+        let _pool=Pool{saved:Some(saved),_backing:backing,_serial:serial};
+        let source=RamBuffer::allocate(4,8<<20,ZERO_BYTES).unwrap();
+        let mut victim=Some(RamBuffer::allocate(4,8<<20,ZERO_BYTES).unwrap());
+        source.pointer().write(0x5a);source.pointer().add((8<<20)-1).write(0xa5);
+        let plan=Layout::new(12<<20,6<<20,4096).unwrap();
+        assert_eq!(plan.backup_request().unwrap(),(20<<20,ZERO_BYTES));
+        let mut backup=None;let before=objects::with_memory(|m|m.stats(Tier::Ram));
+        assert!(!plan.admit_backup(&mut backup).unwrap(),"scarce RAM defers park instead of failing its Instance");
+        assert!(backup.is_none());assert_eq!(objects::with_memory(|m|m.stats(Tier::Ram)),before);
+        // Another original user still owns the victim. A refused retirement
+        // cannot turn its bytes into an admission or a fabricated save fence.
+        let lease=objects::with_memory(|m|m.pin(victim.as_ref().unwrap().object())).unwrap();
+        assert!(objects::retire_buffer(&mut victim).is_err());assert!(victim.is_some());
+        assert!(!plan.admit_backup(&mut backup).unwrap());
+        assert!(objects::with_memory(|m|m.try_unpin(lease)).is_ok());
+        objects::retire_buffer(&mut victim).unwrap();
+        assert!(plan.admit_backup(&mut backup).unwrap());
+        let id=backup.as_ref().unwrap().object();let charged=objects::free_bytes();
+        assert!(plan.admit_backup(&mut backup).unwrap());
+        assert_eq!(backup.as_ref().unwrap().object(),id);assert_eq!(objects::free_bytes(),charged);
+        assert_eq!(source.pointer().read(),0x5a);assert_eq!(source.pointer().add((8<<20)-1).read(),0xa5);
+        assert_eq!(objects::with_memory(|m|m.get(source.object())).unwrap().bytes,8<<20);
+        objects::retire_buffer(&mut backup).unwrap();
+        let mut source=Some(source);objects::retire_buffer(&mut source).unwrap();
+        assert_eq!(objects::free_bytes(),32<<20);
+    }}
     #[test]
     fn retained_state_geometry_is_opaque_regions_for_the_shared_copy_plan(){
         assert!(matches!(Layout::new(0,4096,0),Err(Error::Invalid)));
