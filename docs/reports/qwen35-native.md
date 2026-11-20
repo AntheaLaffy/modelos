@@ -3132,3 +3132,12 @@ peak treeRSS34,472,853,504B<watch36,507,222,016B，guest34,436,509,696/host60,43
 新回归在真实ObjectMemory/PageTables/原映射事务+CPU Hardware上，同时保持邻近活跃小映射，退休第二个小映射后验证旧候选必Capacity且临时table回滚，再用新候选以2MiB页成功、table数不增、旧ticket stale、邻近映射未覆盖；实际unmap/fence后VRAM恢复原量。另一回归注入拓扑读取Uncertain，验证错误传播、无PTE写入和无VA泄漏。478项kernel串行通过（3.016s含编译），原gpu_mmu目标1项通过（0.812s）；core/models kernel-feature none通过（1.975/3.307s），每进程8GiB AS、唯一canonical cargo。首次models none漏传kernel feature，已有TLS initialize按cfg缺失，日志保留；用项目原kernel feature重检通过，未改TLS。日志jobs/pressure-mapping-host-r1。
 
 这仍是CPU资格，不称r1的四请求场景已完成。下一步保持相同两原Image/两runtime8B副本/128输入128输出/600s/32GiB，ONE many-model-pressure-r2；仅重建当前唯一carrier并实际dryrun后启动，不再重复已通过的三个carrier兼容测试。不发送park/unload；要求实际压力回收、副本Ready及原8B同Instance reload后请求完整。纯权重50,337,671,168B超过34359738368B VRAM；数值reference不可用，差异率不可用，不做输出定位。全部r1raw保留，Flash/异构Azure headline仍下一步。
+
+
+### 2026-11-20T03:19:14.413893+00:00 — pressure r2：两副本均服务，原实例cold wake漏过VRAM预检查
+
+e15f555f，03:15:34→03:16:19，build20.340s、实际dryrun0.061s都0；job many-model-pressure-r2实际24.47s返回失败。原8B、copy0(id3)、copy1(id4)三次HTTP200各128token，共384。KV map_index4 Capacity未再出现；runtime copies均Ready并实际完成原请求。无qualified数值reference，差异率不可用，没有输出定位。最后load同原8B(id2)在upload权重分配16,383,737,856B时NoSpace，VRAM free约12.0GB；第四次请求未发，不能称完整场景通过。
+
+无客户端park/unload；真实压力自动收id1、id2、id3，原Image reader/身份保留，前三个pressurepark均实际退Code/Resources/Body。原KV拓扑修复有真实副本服务资格。当前wake预检查要求body存在，而完整RAMeviction后body=None，poll本轮才take_parts创建Body并直接Upload::new，因此漏选最后idle copy4回收。修复方向为在body缺席时用仍保留的同一Image header精确weights/rotary大小做同一次VRAM预检查，不等待payload恢复，不多分配或伪造fence。
+
+peak treeRSS34,459,291,648B/watch36,507,222,016B，guest34,422,718,464/host61,022,208；RSSwatch，无hardaggregate。r2原streams/guest/done/driver/pressure-summary和lifecycle-counts.json保留，无timeout、无kill。下一步CPU回归后相同场景一次，headline仍后续主项。
