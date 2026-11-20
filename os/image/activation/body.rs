@@ -844,6 +844,15 @@ fn graph_ram_requests(arenas: [u64; 4], reads: usize) -> Result<[(u64, u64); 5]>
     Ok(requests)
 }
 
+// Class identity is independent of allocation order. Admit the largest
+// mandatory arena first, so a small program/control arena cannot consume the
+// only gap that can hold the tensor arena while smaller gaps remain unused.
+fn graph_arena_order(requests: &[(u64, u64); 5]) -> [usize; 4] {
+    let mut order = [0, 1, 2, 3];
+    order.sort_unstable_by(|a, b| requests[*b].0.cmp(&requests[*a].0).then(a.cmp(b)));
+    order
+}
+
 impl GraphBody {
     /// Plan and start every load the Image's directory names.
     ///
@@ -1253,8 +1262,21 @@ impl GraphBody {
         // weight port or creating a partial body. Cache chunks already leave
         // CACHE_RESERVE for descriptors and later activation stages.
         let requests = graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), planned as usize)?;
-        if objects::with_memory(|m| m.needs_room_for(Tier::Ram, requests.into_iter().map(Ok)))
-            .map_err(|_| Error::Capacity)? {
+        let order = graph_arena_order(&requests);
+        let room = objects::with_memory(|m| m.needs_room_for(Tier::Ram,
+            order.into_iter().chain(core::iter::once(4)).map(|index| Ok(requests[index]))))
+            .map_err(|error| {
+                self.site = 51;
+                self.diagnostic = error as u64;
+                Error::Capacity
+            })?;
+        if room {
+            self.site = 50;
+            let (free, largest) = objects::with_memory(|m| (
+                m.stats(Tier::Ram).free_bytes, m.largest_free_aligned(Tier::Ram, LARGE).unwrap_or(0)));
+            self.diagnostic = largest;
+            self.span = requests.iter().map(|(bytes, _)| *bytes).max().unwrap_or(0);
+            self.extent_bytes = free;
             let bytes = requests.iter().try_fold(0u64, |sum, (bytes, _)| sum.checked_add(*bytes))
                 .ok_or(Error::Capacity)?;
             self.waiting_ram = Some(core::alloc::Layout::from_size_align(
@@ -1263,14 +1285,9 @@ impl GraphBody {
             return Ok(());
         }
         self.waiting_ram = None;
-        if self.weight != 0 || wanted != 0 {
-            let device = match self.segment {
-                ModelSource::Graph { source_device, .. } => source_device,
-                _ => return Err(Error::Invalid),
-            };
-            self.weight_disk = Some(WeightDisk::open(device, catalogue)?);
-        }
-        for (arena, (bytes, alignment)) in self.arenas.iter_mut().zip(requests) {
+        for index in order {
+            let arena = &mut self.arenas[index];
+            let (bytes, alignment) = requests[index];
             if arena.bytes == 0 {
                 continue;
             }
@@ -1283,7 +1300,27 @@ impl GraphBody {
             // transfer against the OBJECT's bytes, so the rounding must be
             // in the size, not only in the alignment request.
             arena.bytes = bytes;
-            arena.buffer = Some(RamBuffer::allocate(4, bytes, alignment).map_err(|_| Error::Capacity)?);
+            arena.buffer = Some(RamBuffer::allocate(4, bytes, alignment).map_err(|error| {
+                self.site = 53 + index as u8;
+                self.diagnostic = error as u64;
+                self.span = bytes;
+                self.extent_bytes = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+                Error::Capacity
+            })?);
+        }
+        // Device queue records are small RAM allocations too. Open the
+        // weight port only after the mandatory arenas, or its own metadata
+        // could split the very gap the largest arena was admitted against.
+        if self.weight != 0 || wanted != 0 {
+            let device = match self.segment {
+                ModelSource::Graph { source_device, .. } => source_device,
+                _ => return Err(Error::Invalid),
+            };
+            self.weight_disk = Some(WeightDisk::open(device, catalogue).map_err(|error| {
+                self.site = 52;
+                self.diagnostic = error as u64;
+                error
+            })?);
         }
         // The cache's chunks, while the RAM beside the reserve holds one more.
         let mut cache_parts = 0usize;
@@ -1329,7 +1366,13 @@ impl GraphBody {
             .ok_or(Error::Capacity)?;
         self.metadata = Some(
             RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64)
-                .map_err(|_| Error::Capacity)?,
+                .map_err(|error| {
+                    self.site = 57;
+                    self.diagnostic = error as u64;
+                    self.span = bytes as u64;
+                    self.extent_bytes = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+                    Error::Capacity
+                })?,
         );
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         let mut count = 0usize;
@@ -2237,6 +2280,36 @@ mod tests {
         for object in objects { memory.free(object).unwrap(); }
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 12 * G);
         assert_eq!(super::graph_ram_requests([u64::MAX, 0, 0, 0], 1), Err(crate::Error::Capacity));
+    }
+
+    #[test]
+    fn graph_small_arena_cannot_split_the_only_gap_for_its_large_arena() {
+        use crate::memory::{ObjectMemory, Range, Tier, Kind, Error};
+        const G: u64 = 1 << 30;
+        const L: u64 = 2 << 20;
+        let mut memory = ObjectMemory::<32, 64>::new(74);
+        memory.add_range(Tier::Ram, Range { address: L, bytes: 8 * G + G / 2 }).unwrap();
+        memory.add_range(Tier::Ram, Range { address: 16 * G, bytes: G / 2 }).unwrap();
+        let requests = super::graph_ram_requests([104 << 20, 8 * G + G / 2, 32 << 20, 0], 2106).unwrap();
+        // The old program-first order consumes the only tensor-sized gap,
+        // although another gap can hold all of the smaller class arenas.
+        assert!(memory.needs_room_for(Tier::Ram, requests.into_iter().map(Ok)).unwrap());
+        let program = memory.allocate(Kind::Program,Tier::Ram,requests[0].0,L).unwrap();
+        assert_eq!(memory.allocate(Kind::Program,Tier::Ram,requests[1].0,L),Err(Error::NoSpace));
+        memory.free(program).unwrap();
+        let order = super::graph_arena_order(&requests);
+        assert_eq!(order,[1,0,2,3]);
+        let before=memory.stats(Tier::Ram);
+        assert!(!memory.needs_room_for(Tier::Ram,
+            order.into_iter().chain(core::iter::once(4)).map(|index|Ok(requests[index]))).unwrap());
+        assert_eq!(memory.stats(Tier::Ram),before);
+        let mut held=alloc::vec::Vec::new();
+        for index in order.into_iter().chain(core::iter::once(4)) {
+            let (bytes,align)=requests[index];
+            if bytes!=0 {held.push(memory.allocate(Kind::Program,Tier::Ram,bytes,align).unwrap());}
+        }
+        for object in held {memory.free(object).unwrap();}
+        assert_eq!(memory.stats(Tier::Ram),before);
     }
 
     /// Two reads share a Step only when their rounded spans are disjoint.

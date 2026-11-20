@@ -133,6 +133,13 @@ impl Owner {
                     envelope::role_hex(body.span());
                     puts(c" extent_bytes=");
                     envelope::role_hex(body.extent_bytes());
+                    puts(c" ram_objects=");
+                    envelope::role_hex(crate::platform::objects::with_memory(|m|
+                        m.objects().filter(|object| object.location.tier == crate::memory::Tier::Ram).count()) as u64);
+                    puts(c" objects=");
+                    envelope::role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
+                    puts(c" object_capacity=");
+                    envelope::role_hex(crate::platform::objects::OBJECTS as u64);
                     puts(c"; owners_retained\n");
                 }
             },
@@ -146,10 +153,12 @@ impl Owner {
                 envelope::role_hex(body.weight_loads() as u64);
                 puts(c" site=");
                 envelope::role_hex(body.site() as u64);
-                puts(c" input_bytes=");
-                envelope::role_hex(body.diagnostic() >> 32);
-                puts(c" banks=");
-                envelope::role_hex(body.diagnostic() & 0xffff_ffff);
+                puts(c" detail=");
+                envelope::role_hex(body.diagnostic());
+                puts(c" span=");
+                envelope::role_hex(body.span());
+                puts(c" extent_bytes=");
+                envelope::role_hex(body.extent_bytes());
                 puts(c"; owners_retained\n");
             }
             Some(Err((code, _))) => {
