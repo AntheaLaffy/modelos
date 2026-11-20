@@ -18,6 +18,13 @@ use modelos_core::{gpu::{
     },image::{modules::Registry, Header, NativeBinding, NativeDirectory},memory::ReservationSource,ActivationState,ActivationStep,Error,Result};
 use core::{alloc::Layout, cell::UnsafeCell};
 
+/// The words a round's push stream spends besides its own packets: the local
+/// pushbuffer, one root a run, the descriptor publication, the first context
+/// setup and the device timer. `StagingLayout::for_launches` states the same
+/// constants for a window; a prefill round carries far more packets than
+/// launches, so it adds them to its replay instead.
+const PUSH_TAIL_WORDS: usize = 4096;
+
 /// Qwen's checked tensor view for typed Program producers. The factory retains
 /// its private initialized serializers beside this view in Image-owned storage.
 pub struct Qwen<'a> {
@@ -549,7 +556,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         if graphs.count() == 0 {
             return Err(Error::Invalid);
         }
-        let (mut kernels, mut round) = (0usize, 0usize);
+        let (mut kernels, mut round, mut replay) = (0usize, 0usize, 0usize);
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
             let qmds = template.qmds() as usize;
@@ -575,6 +582,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             // The bound is the widest round the runtime will run
             // (`round_rows`), not the template's full height.
             round = round.max(pushes);
+            // A prefill round replays the packets of the publications that
+            // deliver its own rows, so its push words follow the widest round
+            // the runtime runs, not the template's full height.
+            if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
+                let widest = usize::try_from(flash::runtime::PREFILL_ROWS).unwrap_or(0).min(template.rows() as usize);
+                replay = replay.max(flash::program::replay_words(&template, widest).map_err(|_| Error::Capacity)?);
+            }
             kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
         }
         let bank = registry
@@ -583,11 +597,24 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .map(|e| e.resources().constant0_bytes)
             .max()
             .ok_or(Error::Invalid)?;
+        // A prefill round's push stream is its replayed packets plus the
+        // recorder's own tail (the local pushbuffer, each run's root, the
+        // descriptor publication and the timer). `for_launches` sizes a
+        // window's at 14 words a launch; a replayed packet is far larger, so
+        // the arena is the larger of the two rules.
+        let staging = StagingLayout::for_launches(bank, kernels, round, flash::runtime::MAX_COPIES)
+            .map_err(|_| Error::Capacity)?;
+        let staging = StagingLayout {
+            push_words: staging
+                .push_words
+                .max(replay.checked_add(PUSH_TAIL_WORDS).ok_or(Error::Capacity)?)
+                .min((1 << 21) - 1),
+            ..staging
+        };
         Ok(modelos_core::model::ExecutionLayout {
             // A round's copies: the activation's upload of every VRAM-tier
             // bank, or a Request's slot state (`FlashSlot::round_copies`).
-            staging: StagingLayout::for_launches(bank, kernels, round, flash::runtime::MAX_COPIES)
-                .map_err(|_| Error::Capacity)?,
+            staging,
             // Flash's argument views are the Live port's own declared
             // arrays: `plan.arrays[n]` names each one's virtual address and
             // `plan.sizes[n]` its bytes, and the ledger already proves every
