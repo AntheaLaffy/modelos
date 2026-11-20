@@ -115,6 +115,24 @@ impl Completed {
             ||code.completed_step()?.status()!=Status::Complete||resources.completed_step()?.status()!=Status::Complete{return Err(Error::State)}
         Ok(())
     }
+    /// A later stage can become ready in THIS pass. Derive its pending
+    /// physical demand from the same retained owners, without a second plan.
+    fn device_demand(&self)->Result<bool>{
+        if self.code.is_none(){
+            if let (Some(body),Some(upload))=(self.body.as_ref(),self.upload.as_ref()){
+                if body.is_native()&&upload.completed_step().is_ok(){return Code::needs_room(body)}
+            }
+        }
+        if let Some(code)=self.code.as_ref().filter(|code|code.completed_step().is_ok()){
+            return match self.resources.as_ref(){
+                None=>Resources::needs_room(code,self.state_tokens,&self.growth),
+                Some(resources)if resources.parked_state()=>resources.restore_needs_room(),
+                Some(resources)if self.acceptance.is_none()&&resources.completed_step().is_ok()=>Acceptance::needs_room(resources),
+                _=>Ok(false),
+            }
+        }
+        Ok(false)
+    }
     /// The original owner progresses this Image's placement once per pass.
     /// # Safety
     /// Serialized with the registry/model owner and the same GPU Space. All
@@ -276,6 +294,7 @@ impl Completed {
                 let reused=self.code.as_ref().is_some_and(|c|c.parked_native());
                 if reused{self.code.as_mut().unwrap().resume_native(body,upload)?;}
                 if self.code.is_none(){
+                    if Code::needs_room(body)?{return Ok(true)}
                     match Code::new(body,upload,space,now,self.image.factory()){Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
                 if reused{self.log(c"ROLE_IMAGE code_reused",space);}
@@ -284,9 +303,11 @@ impl Completed {
             if !code.poll(space,now)?{return Ok(true)}
             activation_stage(&mut self.timing,TimedStage::State,self.instance,request.ticket);
             if self.resources.as_ref().is_some_and(|resources|resources.parked_state()){
+                if self.resources.as_ref().unwrap().restore_needs_room()?{return Ok(true)}
                 self.resources.as_mut().unwrap().resume_state(code,space,now)?;
             }
             if self.resources.is_none(){
+                if Resources::needs_room(code,self.state_tokens,&self.growth)?{return Ok(true)}
                 match Resources::new_for_tokens(code,space,now,self.state_tokens,&mut self.growth){Ok(owner)=>self.resources=Some(owner),Err((e,owner))=>{self.resources=owner;return Err(e)}}
             }
             let resources=self.resources.as_mut().unwrap();
@@ -472,8 +493,7 @@ impl Retained {
                     owner.log(c"ROLE_IMAGE placement_failed",space);
                 }}
                 let restoring=owner.failed.is_none()&&owner.operation.is_some_and(|r|r.resident);
-                (restoring&&owner.acceptance.is_none()&&owner.resources.as_ref().is_some_and(|r|
-                    r.completed_step().is_ok()&&Acceptance::needs_room(r).unwrap_or(false)),
+                (restoring&&owner.device_demand().unwrap_or(false),
                  restoring&&owner.body.as_ref().is_some_and(|body|body.ram_demand().is_some()))
             };
             // Release the current owner borrow before selecting a different

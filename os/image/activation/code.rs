@@ -15,7 +15,7 @@ use crate::{
     model::activation::{Factory,Model},
     gpu::device::{channels::Taken,space::Space},
     platform::{
-        objects::RamBuffer,
+        objects::{self,RamBuffer},
     },
     Error, Result,
 };
@@ -88,6 +88,22 @@ pub struct Code<'c> {
     tensors_step: u64,
 }
 impl<'c> Code<'c> {
+    fn needs_room_in<const O:usize,const R:usize>(programs:crate::image::Programs<'_>,payload:ProgramPayload<'_>,
+        memory:&memory::ObjectMemory<O,R>)->Result<bool>{
+        let requests=programs.iter().map(|source|{
+            let source=source.map_err(|_|memory::Error::Invalid)?;
+            let cubin=gpu::Cubin::parse(payload.module(source).map_err(|_|memory::Error::Invalid)?)
+                .map_err(|_|memory::Error::Invalid)?;
+            let bytes=large(cubin.image_bytes().map_err(|_|memory::Error::Invalid)?as u64)
+                .map_err(|_|memory::Error::Capacity)?;
+            Ok((bytes,2<<20))
+        });
+        memory.needs_room_for(Tier::Vram,requests).map_err(|_|Error::Capacity)
+    }
+    pub(crate) fn needs_room(body:&Placed)->Result<bool>{
+        let programs=crate::image::Programs::Native(body.native_directory()?);let payload=body.program_payload()?;
+        unsafe{objects::with_memory(|memory|Self::needs_room_in(programs,payload,memory))}
+    }
     /// Consume the exact tensor-initialized owner's channel only after its whole
     /// Step, using the same retained Image bytes and tensor Mapping identities.
     /// # Safety
@@ -322,7 +338,7 @@ impl<'c> Code<'c> {
             {
                 continue;
             }
-            let (id, bytes, alignment) = if i < self.layout.modules {
+            let (id, _bytes, alignment) = if i < self.layout.modules {
                 let source = self
                     .programs
                     .program(i as u32)
@@ -362,7 +378,7 @@ impl<'c> Code<'c> {
             };
             let slot = &mut *self.slots.add(i);
             slot.id = Some(id);
-            slot.reservation = Some(space.reserve(bytes, alignment).map_err(|e| {
+            slot.reservation = Some(space.reserve_object(id, alignment).map_err(|e| {
                 self.mmu_error = Some(e);
                 Error::Capacity
             })?);

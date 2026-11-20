@@ -12,6 +12,12 @@ struct Span {slot:usize,offset:u64,bytes:u64}
 #[derive(Clone,Copy,Debug)]
 pub(super) struct Layout {spans:[Span;3],count:usize,pub bytes:u64,pub copies:usize}
 impl Layout {
+    /// resume_state allocates the KV pool before the local/metadata loop.
+    pub(super) fn requests(&self)->impl Iterator<Item=memory::Result<(u64,u64)>>+'_{
+        let spans=&self.spans[..self.count];
+        spans.iter().filter(|span|span.slot==4).chain(spans.iter().filter(|span|span.slot!=4))
+            .map(|span|Ok((span.bytes,if span.slot==8{4096}else{ZERO_BYTES})))
+    }
     pub fn new(local:u64,kv:u64,metadata:u64)->Result<Self>{
         if local==0||kv==0{return Err(Error::Invalid)}
         let mut plan=Self{spans:[Span::default();3],count:0,bytes:0,copies:0};
@@ -45,6 +51,10 @@ impl<'c> Resources<'c>{
     fn state_layout(&self)->Result<Layout>{Layout::new(self.local_bytes,self.kv_bytes,
         if self.native_bytes==0{0}else{page(self.native_bytes)?})}
     pub(crate) fn parked_state(&self)->bool{self.state_phase==Phase::Parked}
+    pub(crate) fn restore_needs_room(&self)->Result<bool>{
+        let plan=self.state_layout()?;
+        unsafe{objects::with_memory(|memory|memory.needs_room_for(Tier::Vram,plan.requests())).map_err(|_|Error::Capacity)}
+    }
     pub(crate) fn restored_state(&self)->bool{self.state_restored}
     pub(crate) fn retained_state_bytes(&self)->u64{self.backup.as_ref().map_or(0,|r|r.physical().bytes)}
     unsafe fn map_slot(&mut self,index:usize,space:&mut Space<'_>)->Result<bool>{

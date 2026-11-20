@@ -89,15 +89,8 @@ impl Acceptance {
     }
     fn needs_room_in<const O:usize,const R:usize>(execution:ExecutionLayout,
         memory:&crate::memory::ObjectMemory<O,R>)->Result<bool>{
-        let requests=Self::device_bytes(execution)?;
-        let total=requests[0].0.checked_add(requests[1].0).ok_or(Error::Capacity)?;
-        if total>memory.stats(Tier::Vram).free_bytes{return Ok(true)}
-        for (bytes,alignment)in requests{
-            if bytes>memory.largest_free_aligned(Tier::Vram,alignment).map_err(|_|Error::Invalid)?{
-                return Ok(true)
-            }
-        }
-        Ok(false)
+        memory.needs_room_for(Tier::Vram,Self::device_bytes(execution)?.into_iter().map(Ok))
+            .map_err(|_|Error::Capacity)
     }
     pub(crate) fn needs_room(resources:&Resources<'static>)->Result<bool>{
         let execution=resources.model().execution_layout(resources.registry()?)?;

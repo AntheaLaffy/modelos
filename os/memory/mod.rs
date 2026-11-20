@@ -458,6 +458,25 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub fn stats(&self, tier: Tier) -> Stats {
         self.pools[tier as usize].stats()
     }
+    /// Read-only ordered byte-footprint query over the original range ledger.
+    /// A non-owning numerical snapshot uses the SAME take implementation:
+    /// first-fit KV can fragment the extent a later local allocation needs.
+    /// This issues no ObjectIds, physical grants, mappings or reservations.
+    /// Actual calls still admit their Objects against the live ledger.
+    /// Zero bytes describe an absent role, not a physical allocation.
+    pub fn needs_room_for(&self,tier:Tier,requests:impl IntoIterator<Item=Result<(u64,u64)>>)->Result<bool>{
+        let pool=&self.pools[tier as usize];
+        let mut snapshot=RangeAllocator{regions:pool.regions,region_count:pool.region_count,
+            live:pool.live,live_count:pool.live_count};
+        for request in requests{
+            let (bytes,alignment)=request?;
+            if bytes==0{continue}
+            match snapshot.take(bytes,alignment){
+                Ok(_)=>{},Err(Error::NoSpace)=>return Ok(true),Err(error)=>return Err(error),
+            }
+        }
+        Ok(false)
+    }
     pub fn largest_free_aligned(&self, tier: Tier, alignment: u64) -> Result<u64> {
         if !alignment.is_power_of_two() {
             return Err(Error::Invalid);

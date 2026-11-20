@@ -3215,3 +3215,16 @@ ec1eab29已推送r2报告及仅本job结果行，peer32rows仍留。没有改mod
 新03:53 coordinator已读：先修测量前copies refusal，随后同headline-azure6-modelos原样跑一次，Flash的SLO分数照录；不改设置使其pass、不做27B速度优化。当前仍0trace request，无TTFT/TPOT/SLO/mismatch资格（ref无）。第三Graphcopy未轮到，不能据此误报Flashcopy失败。State与Code构造入口将使用各自原declared extents问同一Retained idle回收，包含warm restore，避免只在Upload/Acceptance补局部而漏其它stage。
 
 peak treeRSS34,530,324,480B/watch36,507,222,016B，RSSwatch/nohardaggregate，正常退出无timeout/kill。原copies/native-sources/placement-receipt/guest/driver/perf-done保留；本次结果立即隔离peer32行只提交自己的index行。
+
+
+### 2026-11-20T04:06:31.685725+00:00 — State/Code完整按序足迹进入原压力路径，含保留状态恢复
+
+State在拿Code channel和预留growth backing之前，用与构造相同的model state_layout、LocalStorage::requirements读取KV/local/metadata大小；growth已有KV不重复计入。首次/运行时Owner和Retained wake都询问原idle回收；parked Resources恢复也按实际顺序KV pool先分配、再local/metadata查询。native Code解析自己的真实Program/CUBIN image_bytes，逐模块沿原2MiB取整，构造前同样等空间，warm已驻留modules不再申请。Code的实际VA映射沿用既有reserve_object，原GPU操作、MMU、placement完成证明和模型算法不变。
+
+仅看初始free和largest会漏掉组合碎片：State的first-fit KV可能先占local需要的大gap。Memory新增needs_room_for：在原range ledger的非拥有数值快照上，按真实顺序调用同一take算法；不复制Object/lease/namespace，不创建物理grant、Mapping、保留预算或第二活动tier。实际allocate仍是原Memory调用，预测不是未来全激活期原子预留，也不覆盖Object表metadata容量。Acceptance复用同一按序查询，避免另一路近似公式。快照只在activation入口临时使用；原owner boot stack为1MiB，原RANGES按OBJECTS预算，未扩kernel/stack/Memory预算。
+
+三个新回归：真实8GiB Memory的4GiB/1GiB两个free gap，KV+local+metadata总量及各最大值最初都够，但先KV后local的实际allocate失败；查询同样wait且原stats不变，真实回收中间Object后全部同顺序分配成功。warm恢复requests顺序等于cold构造；5GiB预算里的已有KV reservation不重复算。Code回归读取原0.6B Image header/directory/第一CUBIN，按原真实image_bytes核两module物理需求，阻塞对象存在时wait、真实free后可allocate两份，原Factory/channel/Mapping从未调用。
+
+最终kernel483串行1.34s通过（总2.932s含编译），原MMU1项0.776s通过，core/models kernel-none1.963/3.238s通过，8GiB每进程AS/canonicalcargo。初版Code缺objects import编译失败，以及误选CUDA数据fixture作CUBIN导致482pass/1fail的日志均保留，前向修正为实际Image的原module后完整通过，未revert/修改数学。日志state-code-pressure-host-r1。旧480含Acceptance回归仍过；settings/246trace/SLO/ref均未改，差异率仍unavailable。
+
+ff2988f9已推送r3原始失败及仅自己的index行，peer32行隔离。下一步同一headline-azure6-modelos标准r4一次，先看8B副本State是否经实际回收完成，再看Graphcopy真实到达的阶段。03:53新order已落：只修测量前拒绝，若测量进入每模型/Flash SLO照实录，不改设置、不做27B或Flash速度优化。当前483CPU不是六实例硬件资格，Graph fixedalias/private model/全RAM退出仍open，不能提前称其成功。

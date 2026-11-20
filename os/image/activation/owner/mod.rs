@@ -770,6 +770,9 @@ impl Owner {
             ) {
                 let body = body else { return };
                 if !body.is_native() { return };
+                if image::activation::code::Code::needs_room(body).unwrap_or(false)
+                    &&self.retained_activations.as_mut().is_some_and(|images|
+                        images.request_pressure(body.instance())){return;}
                 self.native_code_started = true;
                 self.native_code = Some(image::activation::code::Code::new(
                     body,
@@ -850,6 +853,9 @@ impl Owner {
             if let (Some(Ok(code)), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
+                if image::activation::resources::Resources::needs_room(code,0,&None).unwrap_or(false)
+                    &&self.retained_activations.as_mut().is_some_and(|images|
+                        images.request_pressure(code.instance())){return;}
                 self.native_resources_started = true;
                 self.native_resources =
                     Some(image::activation::resources::Resources::new(

@@ -43,6 +43,59 @@ use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 const ZERO_BYTES: u64 = 2 << 20;
 
+#[cfg(test)]
+mod pressure_tests {
+    use super::*;
+    #[test]
+    fn kv_first_can_fragment_shader_local_even_when_total_and_largest_initially_fit(){
+        let state=crate::model::StateLayout{kv_tokens:8192,kv_stride:1,kv_bytes:0x48200000,
+            input_bytes:0x100f00,metadata_bytes:0x1f0e0,page_tokens:1};
+        let (_,local)=LocalStorage::requirements(0x680,512).unwrap();
+        assert_eq!(local,0xd0000000);
+        let requests=Resources::device_bytes(state,local,false).unwrap();
+        let mut memory=memory::ObjectMemory::<16,16>::new(95);
+        memory.add_range(Tier::Vram,memory::Range{address:ZERO_BYTES,bytes:8<<30}).unwrap();
+        let a=memory.allocate(Kind::Tensor,Tier::Vram,4<<30,ZERO_BYTES).unwrap();
+        let middle=memory.allocate(Kind::Tensor,Tier::Vram,1<<30,ZERO_BYTES).unwrap();
+        let c=memory.allocate(Kind::Tensor,Tier::Vram,1<<30,ZERO_BYTES).unwrap();
+        let tail=memory.allocate(Kind::Tensor,Tier::Vram,2<<30,ZERO_BYTES).unwrap();
+        memory.free(a).unwrap();memory.free(c).unwrap();
+        let before=memory.stats(Tier::Vram);
+        assert!(before.free_bytes>=requests.iter().map(|r|r.0).sum());
+        assert!(before.largest_free>=local);
+        assert!(memory.needs_room_for(Tier::Vram,requests.into_iter().map(Ok)).unwrap(),
+            "the original first-fit KV allocation consumes the large gap local needs next");
+        assert_eq!(memory.stats(Tier::Vram),before);
+        let kv=memory.allocate(Kind::KvBlock,Tier::Vram,requests[0].0,requests[0].1).unwrap();
+        assert_eq!(memory.allocate(Kind::Program,Tier::Vram,local,ZERO_BYTES),Err(memory::Error::NoSpace));
+        memory.free(kv).unwrap();memory.free(middle).unwrap();
+        assert!(!memory.needs_room_for(Tier::Vram,requests.into_iter().map(Ok)).unwrap());
+        let mut held=[None;3];
+        for (slot,(bytes,alignment))in held.iter_mut().zip(requests){
+            *slot=Some(memory.allocate(Kind::Tensor,Tier::Vram,bytes,alignment).unwrap());
+        }
+        for id in held.into_iter().flatten(){memory.free(id).unwrap();}
+        memory.free(tail).unwrap();assert_eq!(memory.stats(Tier::Vram).free_bytes,8<<30);
+        let restore=retained::Layout::new(local,requests[0].0,requests[2].0).unwrap();
+        assert!(restore.requests().eq(requests.into_iter().map(Ok)),"warm restore uses the same actual allocation order");
+    }
+    #[test]
+    fn pre_reserved_growth_kv_is_not_charged_again_by_state_preflight(){
+        let state=crate::model::StateLayout{kv_tokens:8192,kv_stride:1,kv_bytes:0x48200000,
+            input_bytes:0,metadata_bytes:0x1f0e0,page_tokens:1};
+        let local=0xd0000000;
+        let fresh=Resources::device_bytes(state,local,false).unwrap();
+        let mut memory=memory::ObjectMemory::<16,16>::new(96);
+        memory.add_range(Tier::Vram,memory::Range{address:ZERO_BYTES,bytes:5<<30}).unwrap();
+        let reserved=memory.allocate(Kind::KvBlock,Tier::Vram,fresh[0].0,fresh[0].1).unwrap();
+        assert!(memory.needs_room_for(Tier::Vram,fresh.into_iter().map(Ok)).unwrap());
+        let growth=Resources::device_bytes(state,local,true).unwrap();
+        assert_eq!(growth[0].0,0);
+        assert!(!memory.needs_room_for(Tier::Vram,growth.into_iter().map(Ok)).unwrap());
+        memory.free(reserved).unwrap();
+    }
+}
+
 fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
     let start = at
         .checked_add(alignment - 1)
@@ -134,6 +187,29 @@ pub struct Resources<'c> {
     started: u64,
 }
 impl<'c> Resources<'c> {
+    /// The exact state layout and shader-local size used by construction.
+    /// Inspect before transferring a channel or pre-reserved growth backing.
+    fn device_layout(code:&Code<'c>,tokens:u32,reserved:&Option<ReservedState>)
+        ->Result<(crate::model::StateLayout,u32,u64)>{
+        let model=code.model()?;
+        let local_thread=code.uploaded()?.layout().local_bytes.max(16).max(model.local_bytes_per_thread());
+        let (_,local_bytes)=LocalStorage::requirements(local_thread,512).map_err(|_|Error::Invalid)?;
+        let state=if let Some(held)=reserved.as_ref(){
+            if held.key!=model.facts().key{return Err(Error::Stale)}
+            held.layout
+        }else if tokens!=0{model.state_layout_for_tokens(tokens)?}else{model.state_layout()?};
+        Ok((state,local_thread,local_bytes))
+    }
+    fn device_bytes(state:crate::model::StateLayout,local_bytes:u64,reserved:bool)->Result<[(u64,u64);3]>{
+        let kv=state.kv_bytes.checked_add(ZERO_BYTES-1).map(|bytes|bytes&!(ZERO_BYTES-1)).ok_or(Error::Capacity)?;
+        Ok([(if reserved{0}else{kv},ZERO_BYTES),(local_bytes,ZERO_BYTES),(page(state.metadata_bytes)?,4096)])
+    }
+    pub(crate) fn needs_room(code:&Code<'c>,tokens:u32,reserved:&Option<ReservedState>)->Result<bool>{
+        let (state,_,local)=Self::device_layout(code,tokens,reserved)?;
+        let requests=Self::device_bytes(state,local,reserved.is_some())?;
+        unsafe{objects::with_memory(|memory|memory.needs_room_for(Tier::Vram,requests.into_iter().map(Ok)))
+            .map_err(|_|Error::Capacity)}
+    }
     /// Borrow the exact Uploaded capability and consume its original drained
     /// channel once. No CUBIN loader, allocator or device transport is duplicated.
     /// # Safety
@@ -165,18 +241,10 @@ impl<'c> Resources<'c> {
                     .1;
             }
         }
-        let local_thread = layout.local_bytes.max(16).max(model.local_bytes_per_thread());
-        let (_, local_bytes) =
-            LocalStorage::requirements(local_thread, 512).map_err(|_| (Error::Invalid, None))?;
-        let state=if let Some(held)=reserved.as_ref(){
-            if held.key!=model.facts().key{return Err((Error::Stale,None));}
-            held.layout
-        }else if tokens!=0{model.state_layout_for_tokens(tokens).map_err(|e|(e,None))?}
-        else{model.state_layout().map_err(|e|(e,None))?};
+        let (state,local_thread,local_bytes)=Self::device_layout(code,tokens,reserved).map_err(|e|(e,None))?;
         let kv_tokens = state.kv_tokens;
         let kv_stride = state.kv_stride;
-        let kv_bytes = state.kv_bytes.checked_add(ZERO_BYTES - 1)
-            .map(|n| n & !(ZERO_BYTES - 1)).ok_or((Error::Capacity, None))?;
+        let kv_bytes = Self::device_bytes(state,local_bytes,false).map_err(|e|(e,None))?[0].0;
         let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
         let id = code.next_step_id().map_err(|e| (e, None))?;
