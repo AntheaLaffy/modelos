@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared original PyTorch embedding and SGLang dense SiLU call factories.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use crate::qwen3::native::{helpers::silu_arguments,tensor::{TensorKernel,EMBEDDING}};
 use super::{Invocation,Op};
 fn bytes(v:MappedRange<'_>,elements:u64,width:u64)->Result<()> {

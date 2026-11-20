@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Bind the actual tensor mappings, relocate the Image's original full modules
 //! with the one loader, then upload through the SAME GpuDevice and whole Step.
+use crate::memory::state::transfer::MappedRange;
 use super::retirement::Allocation;
 use super::{body::Placed, upload::Upload};
 use crate::{
     engine::{Device, Status, Step},
     gpu::{
         self,
-        checkpoint::MappedRange,
         execution::{Flight, GpuDevice, Key},
     },
     image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},

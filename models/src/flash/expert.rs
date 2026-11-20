@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original shared Expert and frozen-blob GPU group composition.
 //! Transfers and CPU-Expert rendezvous stay on the Engine's existing devices.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     linear::{Input, Projection, WeightId},
     mmq::{self, Phase, Product, Quantize},
@@ -9,7 +10,6 @@ use super::{
 };
 use modelos_core::{gpu::{
         self,
-        checkpoint::MappedRange,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, CoherentFlag, Storage},

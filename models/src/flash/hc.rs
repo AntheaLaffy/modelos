@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original hyper-connection read/write and optional following normalization.
 //! Each segment uses the same retained Program; no device post or host wait.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     linear::{Matrix, Precision},
     program::{self, Arguments as Args, Program, Registry},
@@ -8,7 +9,6 @@ use super::{
 };
 use modelos_core::{gpu::{
         self,
-        checkpoint::MappedRange,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},

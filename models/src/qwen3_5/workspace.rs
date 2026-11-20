@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Geometry of one owner-charged decode/prompt scratch Mapping. No allocator.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::image::{Schema,Template};
 #[derive(Clone,Copy,Debug)]
 #[repr(usize)]

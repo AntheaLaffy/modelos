@@ -76,8 +76,8 @@ struct Encoding<'a, 'image> {
 /// It is neither a tier Move nor an Op completion; the enclosing GPU Program
 /// initializes this separate operand before any kernel consumes it.
 pub(crate) struct InputUpload<'a> {
-    pub source: modelos_core::gpu::checkpoint::MappedRange<'a>,
-    pub destination: modelos_core::gpu::checkpoint::MappedRange<'a>,
+    pub source: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub destination: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub bytes: u32,
 }
 impl InputUpload<'_> {
@@ -237,13 +237,13 @@ impl<'a, 'image> Compiled<'a, 'image> {
     }
 }
 /// Exact retained Mapping lookup for copy operands, shared by native recipes.
-pub(crate) fn retained_range<'a>(maps:&[&'a Mapping],address:u64,bytes:u64)->Result<gpu::checkpoint::MappedRange<'a>> {
+pub(crate) fn retained_range<'a>(maps:&[&'a Mapping],address:u64,bytes:u64)->Result<modelos_core::memory::state::transfer::MappedRange<'a>> {
     let mut result=None;
     for &mapping in maps {if address>=mapping.virtual_address() {
         let offset=address-mapping.virtual_address();
         if offset<mapping.bytes() && bytes<=mapping.bytes()-offset {
             if result.is_some() {return Err(gpu::Error::Invalid);}
-            result=Some(gpu::checkpoint::MappedRange::new(mapping,offset,bytes)?);
+            result=Some(modelos_core::memory::state::transfer::MappedRange::new(mapping,offset,bytes)?);
         }
     }}result.ok_or(gpu::Error::Missing)
 }

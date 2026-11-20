@@ -2,8 +2,9 @@
 //! Qwen activation recipes over caller-owned, charged storage.
 //! These layouts bind tensor/KV operands and live round arguments. They do not
 //! allocate, map, upload, post, poll or grant readiness to an Instance.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{InputsLayout, NativeInputs, NativeRounds};
-use modelos_core::{gpu::{checkpoint::MappedRange, program::StagingLayout},image::modules::Registry,Error,Result};
+use modelos_core::{gpu::{ program::StagingLayout},image::modules::Registry,Error,Result};
 use crate::{qwen3::{
         native::{
             model::{Forward, Layer},

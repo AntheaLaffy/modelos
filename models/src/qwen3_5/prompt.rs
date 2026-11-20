@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Parallel GDN layer recipe, lowered to the SAME common native recorder.
 //! No allocation, scheduling, state ownership, upload or execution loop.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Model,Op,binding::GatedDelta,layers::{self,Scratch},workspace::Buffer as B,
     prefill::{Shape,Stage},prefill_qkv::Strides,gate,commands::{Command,emit}};
 #[derive(Clone,Copy)]

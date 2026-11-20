@@ -2,6 +2,7 @@
 //! Original Flash invocations -> same retained device Program and Engine Op.
 //! Architecture stages share this recorder; full forward composition remains
 //! unfinished. No owner loop, allocator, transport, GPU arithmetic or Commit.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::image::GraphTemplate as Template;
 use super::{
     decision::{self, ChoiceInput, ChoiceOp, RowsInput},
@@ -9,7 +10,6 @@ use super::{
 };
 use modelos_core::{engine::{Node, Op, Step},gpu::{
         self,
-        checkpoint::MappedRange,
         entry::{DriverWindows, Prepared},
         execution::{Key, Submission},
         page_tables::Mapping,

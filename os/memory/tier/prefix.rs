@@ -161,7 +161,7 @@ impl Store{
         let mut n=u32::try_from(full.version.position).map_err(|_|Error::Capacity)?.min(prompt.len().saturating_sub(1)as u32);
         while n!=0{
             let Some(layout)=native.checkpoint_layout(work,StateCopy::SavePrefix(n))?else{self.decision(b"no_prefix_layout",work,full.version.position,u64::from(n));return Ok(PrefixPublish::Skipped)};
-            let frame=crate::gpu::frame_layout(layout.space).map_err(|_|Error::Invalid)?;
+            let frame=crate::memory::state::transfer::frame_layout(layout.space).map_err(|_|Error::Invalid)?;
             let estimate=frame.bytes+size_of::<Frame>()as u64+size_of::<index::Cache>()as u64+u64::from(n)*4
                 +u64::from(layout.space.region_capacity)*size_of::<crate::memory::Region>()as u64
                 +layout.schema_bytes as u64;
@@ -416,7 +416,7 @@ mod tests{
         let mut store=Store::new();store.enable(owner,9,Identity{weights:[1;32],code:[2;32],layout:9,platform:1,adapter:3}).unwrap();store.budget(1<<20);
         let scope=store.scope(7).unwrap();let version=Version{epoch:2,position:2,history:[9,10],valid:1,reserved:0};
         let space=SchemaWorkspace{records:32,regions:32,bytes:32+size_of::<memory::Region>()as u64*2,region_capacity:2,map_capacity:0,map_bytes:0,payload_bytes:16};
-        let frame=crate::gpu::frame_layout(space).unwrap();let layout=CheckpointLayout{version,frozen:version,schema_bytes:32,space};
+        let frame=crate::memory::state::transfer::frame_layout(space).unwrap();let layout=CheckpointLayout{version,frozen:version,schema_bytes:32,space};
         let bytes=frame.bytes;
         let object=memory.allocate(MemoryKind::Program,Tier::Ram,bytes,4096).unwrap();let schema=alloc::vec![5;32];let mut prefix=[0;32];let ticket=Ticket{step:9,op:0};
         let save=Snapshot::prepare_save(memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();

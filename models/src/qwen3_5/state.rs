@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid state geometry over the one Memory KV Object and Request Version.
 //! No allocation, row-slot assignment, transfer, publication or runtime loop.
-use modelos_core::{gpu::{checkpoint::MappedRange,Error,Result},memory::Region};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{gpu::{Error,Result},memory::Region};
 use crate::qwen3::native::metadata::KvAssignment;
 use super::image::{Schema,Layer};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

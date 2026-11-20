@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! SGLang StoreKVCacheParams over FP8 rows and the owner's page assignments.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Invocation,Op};
 #[derive(Clone,Copy)]
 pub enum Index { I32, I64 }

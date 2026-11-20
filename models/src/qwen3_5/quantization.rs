@@ -2,7 +2,8 @@
 //! Original BF16-to-NVFP4 and fused SiLU/mul-to-NVFP4 entry ABIs.
 //! Scaling and activation arithmetic stay in the production kernels. These
 //! serializers describe their input/output spans over owner-retained mappings.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Invocation,Op};
 
 fn view(v:MappedRange<'_>,bytes:u64,alignment:u64)->Result<u64> {

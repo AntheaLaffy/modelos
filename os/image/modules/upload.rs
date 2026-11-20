@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Original Image modules -> ONE relocated upload Program -> the SAME Engine
 //! Step. No allocator, device polling, CUDA compiler or second transport.
+use crate::memory::state::transfer::MappedRange;
 use super::{Entry, Function};
 use crate::{
     gpu::{
         self,
-        checkpoint::MappedRange,
         dma::{self, DmaCopy},
         entry::DriverWindows,
         execution::{Key, Submission},

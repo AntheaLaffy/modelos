@@ -433,14 +433,14 @@ pub(crate) fn note(label: &[u8], values: &[(&[u8], u64)]) {
 /// kept whole.
 struct Keep<'a> {
     timing: Option<modelos_core::gpu::program::Timing<'a>>,
-    descriptors: modelos_core::gpu::checkpoint::MappedRange<'a>,
-    descriptor_source: Option<modelos_core::gpu::checkpoint::MappedRange<'a>>,
+    descriptors: modelos_core::memory::state::transfer::MappedRange<'a>,
+    descriptor_source: Option<modelos_core::memory::state::transfer::MappedRange<'a>>,
     descriptor_bytes: *mut u8,
     descriptor_len: usize,
-    push: modelos_core::gpu::checkpoint::MappedRange<'a>,
+    push: modelos_core::memory::state::transfer::MappedRange<'a>,
     push_words: *mut u32,
     push_len: usize,
-    signal: modelos_core::gpu::checkpoint::MappedRange<'a>,
+    signal: modelos_core::memory::state::transfer::MappedRange<'a>,
     signal_cpu: &'a core::cell::UnsafeCell<u32>,
     value: u32,
     windows: (u64, u64),
@@ -1566,7 +1566,7 @@ impl<'a> FlashSlot<'a> {
         };
         let forward = unsafe {
             modelos_core::gpu::program::CoherentFlag::after_prepare(
-                match modelos_core::gpu::checkpoint::MappedRange::new(fm, fo, 4) {
+                match modelos_core::memory::state::transfer::MappedRange::new(fm, fo, 4) {
                     Ok(range) => range,
                     Err(_) => {
                         refuse(10, Error::Invalid as u64);
@@ -1585,7 +1585,7 @@ impl<'a> FlashSlot<'a> {
         };
         let verdict = unsafe {
             modelos_core::gpu::program::CoherentFlag::after_prepare(
-                match modelos_core::gpu::checkpoint::MappedRange::new(vm, vo, 4) {
+                match modelos_core::memory::state::transfer::MappedRange::new(vm, vo, 4) {
                     Ok(range) => range,
                     Err(_) => {
                         refuse(11, Error::Invalid as u64);

@@ -2,7 +2,8 @@
 //! Original SGLang parallel GDN prefill entries, with fresh native arguments.
 //! These leaf recipes own no queue, table, state lease or runtime. The same
 //! model owner must materialize dense Q/K/V and retain real varlen tables.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Invocation,Op};
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 #[repr(usize)]

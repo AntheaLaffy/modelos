@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Installed SGLang strided Q/K/V materialization, before original L2 calls.
 //! This leaf retains no scratch allocation, queue, ownership or runtime state.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Invocation,Op};
 #[derive(Clone,Copy,Debug)]
 pub struct Strides {pub token:u32,pub head:u32}

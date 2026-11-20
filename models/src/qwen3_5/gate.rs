@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! BF16 GDN gate projection through the shared original cuBLAS factories.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use crate::qwen3::native::{gemv::Gemv,gemm::{WmmaGemm,WmmaVariant},tensor_gemm::{TensorMatrix,Variant}};
 use super::{Invocation,Op};
 pub struct Projection {pub columns:u32,pub inner:u32}

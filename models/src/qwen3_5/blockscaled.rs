@@ -2,7 +2,8 @@
 //! Original SM120 blockscaled parameter templates and named operand views.
 //! CUTLASS defines the descriptor geometry; the Image producer removes host
 //! padding and addresses. This leaf only relocates the six explicit operands.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Invocation,Op};
 
 const HEADER:usize=88;

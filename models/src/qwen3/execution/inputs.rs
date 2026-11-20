@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! One charged arena owns known prompts, private Memory pins, current model
 //! argument views and canonical Commit scratch. No allocator or polling loop.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{kv_error, qwen3};
-use modelos_core::{gpu::{checkpoint::MappedRange, page_tables::Mapping},memory::state::{
+use modelos_core::{gpu::{ page_tables::Mapping},memory::state::{
         commit_batch,
         kv::{KvReservation, ReservationSource},
         Commit, Version,

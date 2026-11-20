@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Native hybrid projection/GDN/MLP recipes over original entry serializers.
 //! Every mutable operand borrows caller-owned scratch/state through its fence.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Model,Op,binding::{Fp8,Nvfp4,GatedDelta},image::Template,commands::{Command,emit},
     workspace::{Layout,Buffer as B},quantization,blockscaled,fp8_matrix,gate,gdn};
 pub struct Scratch<'a> {layout:Layout,range:MappedRange<'a>,zeros:Option<MappedRange<'a>>,tokens:Option<MappedRange<'a>>}

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid tensor semantics over the one Image and its retained mappings.
 //! No allocation, upload, state ownership or device submission lives here.
+use modelos_core::memory::state::transfer::MappedRange;
 use core::fmt::Write;
-use modelos_core::{image::{NativeBinding,Program},gpu::{checkpoint::MappedRange,Error,Result}};
+use modelos_core::{image::{NativeBinding,Program},gpu::{Error,Result}};
 use super::image::{Schema,View,Layer as Kind,Template};
 
 const BF16:u32=0;const F32:u32=1;const FP8:u32=2;const U8:u32=3;const I64:u32=4;

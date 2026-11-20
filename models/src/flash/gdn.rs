@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash GDN projections, convolution and recurrence in one Program.
 //! Selected state is bound through actual retained bank owners, not a VA guess.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     state,
     linear::{Input, Projection, WeightId},
@@ -9,7 +10,6 @@ use super::{
 };
 use modelos_core::{gpu::{
         self,
-        checkpoint::MappedRange,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},

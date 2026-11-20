@@ -324,7 +324,7 @@ struct Placement{request:PlacementRequest,complete:bool,error:Option<Error>}
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
     pub(crate) native: Option<Native<'a>>,
-    pub(crate) prefix:crate::engine::prefix::Store,
+    pub(crate) prefix:crate::memory::tier::Store,
     placement:Option<Placement>,
     pending: Option<Binding<'a>>,
     /// The channel `unload` detached from this model, held for the rebuild a
@@ -359,7 +359,7 @@ impl<'a> Gpu<'a> {
     pub const fn new() -> Self {
         Self {
             native: None,
-            prefix:crate::engine::prefix::Store::new(),
+            prefix:crate::memory::tier::Store::new(),
             placement:None,
             pending: None,
             released: None,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Two original CE timestamp reports in caller-charged coherent RAM.
-use crate::gpu::{checkpoint::MappedRange, Error, Result};
+use crate::memory::state::transfer::MappedRange;
+use crate::gpu::{ Error, Result};
 use core::cell::UnsafeCell;
 /// Device-clock interval, not CPU wall time or SM-active cycles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

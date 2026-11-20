@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original embedding and PLE launch recipes, not new GPU arithmetic.
 //! CPU PLE hash/lookups and activation remain existing owner/device work.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     state,
     linear::{Input, Projection, WeightId},
@@ -10,7 +11,6 @@ use super::{
 };
 use modelos_core::{gpu::{
         self,
-        checkpoint::MappedRange,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},

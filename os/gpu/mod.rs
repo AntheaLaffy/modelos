@@ -3,7 +3,6 @@
 //! No model, request, placement policy or device program is defined here.
 pub use entry::DriverWindows;
 pub mod channel;
-pub mod checkpoint;
 pub mod dma;
 pub mod execution;
 pub mod launch;
@@ -29,7 +28,6 @@ pub mod program;
 
 pub use cubin::{Cubin, Kernel, Parameter, Section};
 
-pub use checkpoint::frame_layout;
 
 /// Paired-producer native queue metadata and exact retained RAM/BAR handoff.
 pub mod bootstrap;

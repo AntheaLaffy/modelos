@@ -212,7 +212,7 @@ impl Cached {
         let mut memory=ObjectMemory::new(73);memory.add_range(Tier::Ram,Range{address:4096,bytes:32768}).unwrap();
         memory.add_range(Tier::Disk,Range{address:BASE,bytes:32768}).unwrap();let queue=Queue::with_capacity(32768);
         let space=memory::SchemaWorkspace{records:32,regions:32,bytes:32+core::mem::size_of::<memory::Region>()as u64,region_capacity:1,
-            map_capacity:0,map_bytes:0,payload_bytes:512};let frame=crate::gpu::frame_layout(space).unwrap();
+            map_capacity:0,map_bytes:0,payload_bytes:512};let frame=crate::memory::state::transfer::frame_layout(space).unwrap();
         let object=memory.allocate(Kind::KvBlock,Tier::Ram,frame.bytes,4096).unwrap();
         let owner=memory.allocate(Kind::Program,Tier::Ram,512,512).unwrap();
         let version=memory::Version{epoch:7,position:3,history:[8,9],valid:1,reserved:0};

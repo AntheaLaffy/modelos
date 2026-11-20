@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original Q/K Gemma RMSNorm + partial MRoPE/gate and attention gating ABIs.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Invocation,Op};
 fn span(rows:u32,stride:u32,width:u32)->Result<u64> {
     if rows==0 || width==0 || stride<width || stride>i32::MAX as u32 {return Err(Error::Bounds);}

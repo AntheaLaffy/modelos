@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash QSA projection, append, index selection and attention recipe.
 //! Same recorder/Step; live page maps stay on the device in the selected bank.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     state,
     linear::{Input, Projection, WeightId},
@@ -9,7 +10,6 @@ use super::{
 };
 use modelos_core::{gpu::{
         self,
-        checkpoint::MappedRange,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},

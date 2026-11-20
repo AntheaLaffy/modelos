@@ -4,6 +4,7 @@
 //! distinct schema and must supply a complete binding before it can join here.
 //! Selection uses the checked Image ABI and tensor contract, never its name,
 //! disk ordinal, a captured address or a compiled model configuration.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     flash,
     qwen3::execution::Binding,
@@ -11,7 +12,6 @@ use super::{
 };
 use modelos_core::{gpu::{
         channel::Channel,
-        checkpoint::MappedRange,
         execution::Flight,
         page_tables::Mapping,
         program::{StagingLayout, Storage},

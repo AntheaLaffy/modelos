@@ -2,7 +2,8 @@
 //! Original FlashInfer BF16-query/FP8-KV paged attention and split merge ABIs.
 //! Plans and KV indices are data supplied by the model over retained mappings.
 //! This module owns no allocation, reservation, submission or device arithmetic.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Invocation,Op};
 
 /// FlashInfer uint_fastdiv with its vendored CCCL unsigned fast_mod_div.

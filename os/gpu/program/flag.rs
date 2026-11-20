@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! A retained coherent producer flag, distinct from the native Step release.
-use crate::gpu::{checkpoint::MappedRange, launch, Error, Result};
+use crate::memory::state::transfer::MappedRange;
+use crate::gpu::{ launch, Error, Result};
 use core::sync::atomic::{AtomicU32, Ordering};
 use crate::resources::{Producer, Release, ExecutionResult};
 

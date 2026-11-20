@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original CuTe RMS/residual norm over the shared Qwen argument factory.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use crate::qwen3::native::helpers::{cute_norm_arguments,RMS_NORM,ADD_RMS_NORM};
 use super::{Invocation,Op};
 #[derive(Clone,Copy)]

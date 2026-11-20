@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! SGLang fused decode convolution, packed recurrence and gated RMSNorm ABI.
 //! No GPU arithmetic: these arguments select unchanged captured entries.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::{
-    checkpoint::MappedRange,
     Error, Result,
 };
 

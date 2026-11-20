@@ -2,8 +2,9 @@
 //! Qwen BF16 KV projection from an actual private reservation. This codec
 //! describes bytes only; the Engine retains its producing Step and drives the
 //! original copy/MMU device. A layout is neither a snapshot nor a cache hit.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::native::model::Layer;
-use modelos_core::{gpu::{checkpoint::MappedRange,page_tables::Mapping},
+use modelos_core::{gpu::{page_tables::Mapping},
     memory::KvReservation, memory::Region, memory::SchemaWorkspace, memory::Version,
     model::runtime::{CheckpointLayout,StateCopy},Error,Result};
 

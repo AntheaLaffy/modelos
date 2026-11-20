@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Device Program staging borrowed from charged retained Mapping owners.
 //! No model facts, allocator, upload or submission loop.
+use crate::memory::state::transfer::MappedRange;
 use crate::gpu::{
-    checkpoint::MappedRange, entry::DriverWindows, launch::LocalStorage, Error, Result,
+     entry::DriverWindows, launch::LocalStorage, Error, Result,
 };
 use core::cell::UnsafeCell;
 /// All are slices of charged private storage supplied by the existing owner.

@@ -2,7 +2,8 @@
 //! Original cuBLAS FP8 XMMA shape templates and required workspace reset.
 //! Every address comes from the one owner's mappings. Scalar/live-field
 //! provenance belongs to the Image's original SASS/ELF producer.
-use modelos_core::gpu::{checkpoint::MappedRange,program::{KernelBinding,Sequence},Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{program::{KernelBinding,Sequence},Error,Result};
 use super::{Invocation,Op};
 const HEADER:usize=92;
 const PATCH_BYTES:usize=24;

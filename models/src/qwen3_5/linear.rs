@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original static FP8 quantization and SM120 single-row GEMV call layouts.
 //! Tensor transforms and scale values come from the original loaded Image.
-use modelos_core::gpu::{checkpoint::MappedRange, Error, Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{ Error, Result};
 use super::{Invocation,Op};
 fn view(v:MappedRange<'_>,bytes:u64,align:u64)->Result<u64> {
     if bytes==0 || bytes>v.bytes() || v.address()%align!=0 {return Err(Error::Bounds);}

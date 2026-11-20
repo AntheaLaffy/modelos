@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Current hybrid state over the SAME private reservation and retained pool.
 //! No allocation, transport, snapshot owner, Version publication or replay.
-use modelos_core::{gpu::{checkpoint::MappedRange,page_tables::Mapping},memory::KvReservation, memory::Region, memory::SchemaWorkspace,model::{CheckpointLayout,StateCopy},Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{gpu::{page_tables::Mapping},memory::KvReservation, memory::Region, memory::SchemaWorkspace,model::{CheckpointLayout,StateCopy},Error,Result};
 use super::{image::{Schema,Layer},state};
 const HEADER:usize=80;
 const MAGIC:[u8;8]=*b"QWHB\0\0\0\x01";

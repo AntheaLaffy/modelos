@@ -2,12 +2,13 @@
 //! NativeAcceptance returns the original fenced compiler binding to its caller.
 //! The resource Step initializes model state; coherent command Objects need
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
+use crate::memory::state::transfer::MappedRange;
 use super::retirement::Allocation;
 use super::resources::Resources;
 use crate::{
     model::activation::{BindFailure,ExecutionLayout},
     model::runtime::Binding,
-    gpu::{checkpoint::MappedRange, execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
+    gpu::{ execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
     memory::{Kind, ObjectId, Tier},
     gpu::device::{channels::Taken,space::Space},
     platform::{

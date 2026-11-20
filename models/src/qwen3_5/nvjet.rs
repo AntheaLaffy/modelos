@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Exact original SM120 nvjet shape templates and fresh admitted tensor views.
 //! The common entry binder supplies CB0's self address for inline TMA readers.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Invocation,Op};
 const HEADER:usize=64;const PARAMETERS:usize=640;
 const POINTERS:[(usize,usize);8]=[(0,72),(0,192),(1,64),(1,128),(2,80),(2,88),(3,584),(4,592)];

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash CUTLASS BF16/F16 projection and GGUF dequant launch data.
 //! No GPU implementation, allocation, upload, host wait, policy or Commit.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     program::{self, Call, Program, Registry},
     Model,
 };
 use modelos_core::{gpu::{
         self,
-        checkpoint::MappedRange,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},

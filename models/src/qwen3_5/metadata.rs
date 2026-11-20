@@ -2,7 +2,8 @@
 //! Hybrid wave metadata from the same Qwen prompt arena/Memory reservations.
 //! The existing common serializer validates prompt identity, Version and KV
 //! write ownership; this module stages only the new architecture's operands.
-use modelos_core::gpu::{checkpoint::MappedRange,page_tables::Mapping,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{page_tables::Mapping,Error,Result};
 use crate::qwen3::native::metadata as common;
 use super::{image::Schema,state,plan,forward,prompt,prompt_tables,workspace};
 use core::{mem::MaybeUninit,slice};

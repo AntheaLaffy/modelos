@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original PyTorch KV division/conversion and SGLang FP32 logit casting.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use crate::qwen3::native::tensor::integer_divider;
 use super::{Invocation,Op};
 fn view(v:MappedRange<'_>,bytes:u64,align:u64)->Result<u64> {

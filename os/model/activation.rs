@@ -2,11 +2,11 @@
 //! Architecture-independent activation ports over the Image owner's charged
 //! storage. A factory is supplied by the executable's composition root; the OS
 //! neither selects an architecture by name nor allocates model-private views.
+use crate::memory::state::transfer::MappedRange;
 use super::runtime::Binding;
 use crate::{
     gpu::{
         channel::Channel,
-        checkpoint::MappedRange,
         execution::Flight,
         page_tables::Mapping,
         program::{StagingLayout, Storage},

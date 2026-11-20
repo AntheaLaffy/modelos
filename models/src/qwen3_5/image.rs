@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Model-owned dtype/strides/aliases, layer kinds and original shape templates.
 //! The common Image owns byte ranges and the one owner retains every Mapping.
-use modelos_core::{image::{NativeDirectory,NativeBinding,RAW_BYTES},gpu::{Error,Result,checkpoint::MappedRange}};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{image::{NativeDirectory,NativeBinding,RAW_BYTES},gpu::{Error,Result}};
 use super::{blockscaled,fp8_matrix,nvjet,quantization};
 const HEADER:usize=88;
 const VIEW:usize=96;

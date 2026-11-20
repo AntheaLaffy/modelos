@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original PyTorch FP32 ArgMax, including its required semaphore reset.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use crate::qwen3::native::tensor::{TensorKernel,ARGMAX};
 use super::{Invocation,Op};
 #[derive(Clone,Copy)]

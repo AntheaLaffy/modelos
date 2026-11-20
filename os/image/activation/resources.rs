@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original uploaded entries and private shader-local backing, prepared on
 //! the SAME address broker, MMU, Channel, CAB5 and whole initialization Step.
+use crate::memory::state::transfer::MappedRange;
 use super::retirement::Allocation;
 use super::code::Code;
 use crate::{
@@ -9,7 +10,6 @@ use crate::{
     },
     gpu::{
         self,
-        checkpoint::MappedRange,
         dma::{self, DmaCopy},
         entry::DriverWindows,
         execution::{Flight, GpuDevice, Key, Submission},

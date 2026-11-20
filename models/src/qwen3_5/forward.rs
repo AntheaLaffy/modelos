@@ -2,7 +2,8 @@
 //! Native decode/prompt waves, expressed as original kernels and ordered copies.
 //! The sole owner stages tables from real KV reservations/row leases, retains
 //! every operand and publishes the Request Version only after Step completion.
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error,Result};
 use super::{Model,Op,norm,tensor,pointwise,transform,attention,kv_store,state,plan,sampling,
     binding::{Layer,Mixing,FullAttention},layers::{self,Scratch},workspace::Buffer as B,commands::{Command,emit}};
 #[derive(Clone,Copy)]

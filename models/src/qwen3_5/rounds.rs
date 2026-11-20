@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid live operands for the existing native compiler. No execution owner.
-use modelos_core::{gpu::{checkpoint::MappedRange,page_tables::Mapping,Error,Result},Work};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{gpu::{page_tables::Mapping,Error,Result},Work};
 use crate::qwen3::{native::metadata::{Metadata,KvAssignment},program::InputUpload};
 use super::{Model,binding::Layer,metadata::Port,layers::Scratch,state,forward::Wave,prompt,sampling,workspace};
 #[derive(Clone,Copy)]

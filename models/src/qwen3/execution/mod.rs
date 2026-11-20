@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 compiler resources on the one Engine/Step/GpuDevice path.
 //! No allocator, IO loop, fake activation or model-specific GPU implementation.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{gpu::{
         channel::Channel,
-        checkpoint::MappedRange,
         execution::{Flight, GpuDevice, Key},
         page_tables::Mapping,
         program::{overlap, Storage},
