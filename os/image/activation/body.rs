@@ -3,7 +3,7 @@
 //! SAME reader and DiskDevice/Move/Step. A native header names three extents;
 //! a graph directory names banks that alias each other, so each class gets one
 //! arena. Both end as the same `<bank, destination, source>` plan (`Loads`),
-//! and the two bodies below read it.
+//! and one bounded transfer lifecycle reads every projected record.
 use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
@@ -39,8 +39,8 @@ impl LoadedPart {
         unsafe { core::slice::from_raw_parts(self.owner.pointer().add(self.leading), self.logical) }
     }
 }
-/// A native Image's body, as the one `GraphBody` above stages it.
-pub type Placed = GraphBody;
+/// A native Image's body, as the one `Body` above stages it.
+pub type Placed = Body;
 /// One retained body activation. No automatic destructor releases the reader,
 /// source pin, current accepted Move, RAM or failed partial allocations.
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
@@ -88,6 +88,71 @@ pub(super) struct Read {
     saved: [u8; 1024],
     saved_front: usize,
     saved_back: usize,
+}
+
+impl Read {
+    /// A private piece's transfer starts at its backing origin; an aliased
+    /// arena transfer starts at the sector before its logical payload.
+    fn target_offset(&self) -> Result<u64> {
+        if self.buffer.is_some() { Ok(0) }
+        else { self.destination.checked_sub(self.leading as u64).ok_or(Error::Invalid) }
+    }
+
+    /// Only the exact drained node permits inspection/restoration of bytes
+    /// rounded outside this payload. An accepted or unrelated fence cannot
+    /// release those neighbours for the next alias read.
+    unsafe fn finish(&self, step: &Step<'_, LANES, 0>, lane: usize,
+        target_buffer: &RamBuffer, site: &mut u8, diagnostic: &mut u64,
+        span: &mut u64, extent_bytes: &mut u64) -> Result<()> {
+        let read = self;
+        let node = step.drained_node(lane as u16).map_err(|e| {
+            *site = 27;
+            *diagnostic = e as u64;
+            Error::Stale
+        })?;
+        // The draining read is `current`, and its node is the lane it was
+        // posted to, so the node's device is that read's lane rather than 0.
+        let plan: &'static Move = unsafe { &*read.plan.as_ptr() };
+        if step.id() != read.step
+            || !step.batch().is_empty()
+            || node.device != lane
+            || !matches!(node.op, Op::Move { plan: p } if ptr::eq(p, plan))
+        {
+            return Err(Error::Stale);
+        }
+        let expected_offset = read.target_offset()?;
+        objects::with_memory(|m| {
+            let object = m.get(target_buffer.object())?;
+            if object.location.tier != Tier::Ram {
+                *site = 31;
+                return Err(crate::memory::Error::Stale);
+            }
+            let target = plan.destination().address.checked_sub(object.location.address)
+                .ok_or(crate::memory::Error::Stale)?;
+            if target != expected_offset {
+                *site = 32; *span = target; *extent_bytes = expected_offset;
+                return Err(crate::memory::Error::Stale);
+            }
+            if plan.object().bytes != read.transfer {
+                *site = 33; *span = plan.object().bytes; *extent_bytes = read.transfer;
+                return Err(crate::memory::Error::Stale);
+            }
+            if expected_offset.checked_add(read.transfer).is_none_or(|end| end > object.bytes) {
+                *site = 34; *span = read.transfer; *extent_bytes = object.bytes;
+                return Err(crate::memory::Error::Stale);
+            }
+            Ok(())
+        }).map_err(|error| { *diagnostic = error as u64; Error::Stale })?;
+        // The neighbours' bytes the transfer's rounding overwrote.
+        {
+            let base = target_buffer.pointer();
+            let start = expected_offset as usize;
+            let end = (read.destination + read.bytes) as usize;
+            core::ptr::copy_nonoverlapping(read.saved.as_ptr(), base.add(start), read.saved_front);
+            core::ptr::copy_nonoverlapping(read.saved.as_ptr().add(512), base.add(end), read.saved_back);
+        }
+        Ok(())
+    }
 }
 
 /// One `Move` read's destination, as both readers check it: the plan's
@@ -144,13 +209,22 @@ pub(super) unsafe fn one_read(
     }
 }
 
-impl GraphBody {
+impl Body {
+    /// Project this Image's admitted directory into the common load records.
+    /// The source keeps its own model/alias geometry; every transfer is driven
+    /// by this Body's one bounded Step lifecycle.
+    pub unsafe fn new(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+        match parts.directory {
+            super::ParsedParts::Native(..) => Self::from_extents(parts, now),
+            super::ParsedParts::Graph(..) => Self::from_banks(parts, now),
+        }
+    }
     /// Consume the metadata owner's SAME reader and namespace exactly once.
     /// # Safety
     /// Serialized owner after actual metadata reads/direct-map setup. Every
     /// source/target is private and pinned through all accepted DMA and later
     /// GPU readers. Non-reused Step IDs continue from that metadata owner.
-    pub unsafe fn new_native(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+    unsafe fn from_extents(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
         let (header, directory) = match parts.directory.header() {
             Some(native) => native,
@@ -280,13 +354,6 @@ impl GraphBody {
             saved_back: 0,
         });
         self.prepared += 1;
-        let read = &mut *self.reads.add(index);
-        let target = read.buffer.as_ref().unwrap();
-        let plan = objects::with_memory(|m| {
-            m.copy_range(self.source, target.lease()?, first, 0, transfer)
-        })
-        .map_err(|_| Error::Invalid)?;
-        read.plan.write(plan);
         self.next += 1;
         Ok(true)
     }
@@ -339,48 +406,38 @@ impl GraphBody {
     /// read's destination is, not in how a pass is driven, so the budget,
     /// the quarantine and the failure record are one body's.
     pub fn poll(&mut self, now: u64) -> Result<bool> {
-        if self.is_native() {
-            self.poll_native(now)
-        } else {
-            self.poll_graph(now)
-        }
-    }
-    fn poll_native(&mut self, now: u64) -> Result<bool> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
-        if self.done {
-            return Ok(true);
-        }
+        if let Some(error) = self.failed { return Err(error); }
+        if self.done { return Ok(true); }
         if now.saturating_sub(self.started) > 120_000_000_000 {
             self.failed = Some(Error::Quarantined);
-            if let Some(s) = self.step.as_mut() {
-                s.quarantine();
-            }
+            if let Some(step) = self.step.as_mut() { step.quarantine(); }
             return Err(Error::Quarantined);
         }
-        let result = unsafe { self.advance_native(now) };
-        if let Err(e) = result {
-            self.failed = Some(e);
-            if let Some(s) = self.step.as_mut() {
-                if !s.is_drained() {
-                    s.quarantine();
-                }
+        let result = (|| unsafe {
+            // A directory projects aliases into arenas; an extent header
+            // projects bounded private pieces. Neither owns a transfer loop.
+            if self.waiting_ram.is_some() {
+                if let Some(directory) = self.directory { self.prepare(&directory)?; }
+            }
+            if self.step.is_some() {
+                self.first_move.get_or_insert(now);
+                self.last_move = self.last_move.max(now);
+            }
+            self.advance(now)
+        })();
+        if let Err(error) = result {
+            self.failed = Some(error);
+            if let Some(step) = self.step.as_mut() {
+                if !step.is_drained() { step.quarantine(); }
             }
         }
         result
     }
-    unsafe fn advance_native(&mut self, now: u64) -> Result<bool> {
-        // One new backing per pass, at most one record ahead of the current
-        // read. Disk completions and other Instances are serviced between
-        // these allocations instead of preparing the whole model at once.
-        if self.prepared < self.count && self.prepared <= self.current.saturating_add(1) {
-            self.prepare_native_read_impl()?;
-        }
-        if self.current == self.prepared && self.current != self.count {
-            return Ok(false);
-        }
-        if self.current == self.count {
+
+    /// Final executable validation is a declared-payload property, after
+    /// the common transfer loop drained every read. It posts no device work.
+    unsafe fn finish_body(&mut self) -> Result<bool> {
+        if self.native_directory.is_some() {
             let programs = self.raw_part(NativePart::Programs)?;
             let payload = ProgramPayload::new(programs.source, programs.bytes())
                 .map_err(|_| Error::Invalid)?;
@@ -396,83 +453,17 @@ impl GraphBody {
                 crate::gpu::Cubin::parse(payload.module(program).map_err(|_| Error::Invalid)?)
                     .map_err(|_| Error::Invalid)?;
             }
-            self.done = true;
-            crate::log::write_str(
-                c"ROLE_NATIVE_BODY disk_io_complete instance="
-                    .as_ptr()
-                    .cast(),
-            );
-            crate::log::role_hex(self.instance);
-            crate::log::write_str(c" logical_transfer_bytes=".as_ptr().cast());
-            crate::log::role_hex(self.read_bytes);
-            crate::log::write_str(c" first_accepted_ns=".as_ptr().cast());
-            crate::log::role_hex(self.first_dma.ok_or(Error::State)?);
-            crate::log::write_str(c" last_fenced_ns=".as_ptr().cast());
-            crate::log::role_hex(self.last_dma);
-            crate::log::write_str(c" elapsed_ns=".as_ptr().cast());
-            crate::log::role_hex(self.last_dma.saturating_sub(self.first_dma.unwrap()));
-            crate::log::write_str(c" read_steps_ns=".as_ptr().cast());
-            crate::log::role_hex(self.read_ns);
-            crate::log::write_str(c"; pinned_destination_dma_no_scratch\n".as_ptr().cast());
-            return Ok(true);
+            use crate::log::{write_str, role_hex};
+            write_str(c"ROLE_NATIVE_BODY disk_io_complete instance=".as_ptr().cast()); role_hex(self.instance);
+            write_str(c" logical_transfer_bytes=".as_ptr().cast()); role_hex(self.read_bytes);
+            write_str(c" first_accepted_ns=".as_ptr().cast()); role_hex(self.first_dma.ok_or(Error::State)?);
+            write_str(c" last_fenced_ns=".as_ptr().cast()); role_hex(self.last_dma);
+            write_str(c" elapsed_ns=".as_ptr().cast()); role_hex(self.last_dma.saturating_sub(self.first_dma.unwrap()));
+            write_str(c" read_steps_ns=".as_ptr().cast()); role_hex(self.read_ns);
+            write_str(c"; pinned_destination_dma_no_scratch\n".as_ptr().cast());
         }
-        let read = &*self.reads.add(self.current);
-        let plan: &'static Move = &*read.plan.as_ptr();
-        if self.step.is_none() {
-            self.step = Some(Step::new(
-                read.step,
-                &[Node {
-                    device: 0,
-                    op: Op::Move { plan },
-                    after: &[],
-                }],
-                &[],
-            )?);
-        }
-        let step = self.step.as_mut().unwrap();
-        let completion = self.disk.poll()?;
-        if completion.is_some() || self.disk.in_flight() {
-            self.first_dma.get_or_insert(now);
-            self.read_started.get_or_insert(now);
-        }
-        if !self.reading_reported && (completion.is_some() || self.disk.in_flight()) {
-            // Once per body, after the original transport accepted data.
-            // Serial positions can then place SSE events inside activation.
-            crate::log::write_str(c"ROLE_NATIVE_BODY reading instance=".as_ptr().cast());
-            crate::log::role_hex(self.instance);
-            crate::log::write_str(c" disk_step=".as_ptr().cast());
-            crate::log::role_hex(read.step);
-            crate::log::write_str(c"; original_transport_accepted\n".as_ptr().cast());
-            self.reading_reported = true;
-        }
-        if let Some(completion) = completion {
-            step.complete(0, completion)?;
-        }
-        if step.status() != Status::Complete {
-            step.post_ready(&mut [&mut self.disk])?;
-            return Ok(false);
-        }
-        let node = step.drained_node(0)?;
-        if step.id() != read.step
-            || !step.batch().is_empty()
-            || node.device != 0
-            || !matches!(node.op,Op::Move{plan:p}if ptr::eq(p,plan))
-        {
-            return Err(Error::Stale);
-        }
-        staged(read)?;
-        self.read_bytes = self
-            .read_bytes
-            .checked_add(read.transfer)
-            .ok_or(Error::Capacity)?;
-        self.read_ns = self
-            .read_ns
-            .checked_add(now.saturating_sub(self.read_started.take().ok_or(Error::State)?))
-            .ok_or(Error::Capacity)?;
-        self.last_dma = now;
-        self.step = None;
-        self.current += 1;
-        Ok(false)
+        self.done = true;
+        Ok(true)
     }
     fn raw_part(&self, kind: NativePart) -> Result<LoadedPart> {
         for index in 0..self.prepared {
@@ -746,7 +737,7 @@ pub struct LoadedBank {
 
 /// One retained graph body activation.
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
-pub struct GraphBody {
+pub struct Body {
     disk: super::Source,
     source: &'static crate::memory::Lease,
     segment: ModelSource,
@@ -893,7 +884,7 @@ fn graph_arena_order(requests: &[(u64, u64); 5]) -> [usize; 4] {
     order
 }
 
-impl GraphBody {
+impl Body {
     /// Plan and start every load the Image's directory names.
     ///
     /// # Safety
@@ -901,7 +892,7 @@ impl GraphBody {
     /// source and destination is private and stays pinned through all
     /// accepted DMA and later GPU readers. Step ids continue from the
     /// metadata owner's.
-    pub unsafe fn new_graph(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+    unsafe fn from_banks(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
         // `take_graph` is the only source of this bag, so it carries the
         // handoff; a native bag reached here is a caller bug, and the body
@@ -1056,11 +1047,6 @@ impl GraphBody {
     /// graph directory's banks.
     pub fn is_native(&self) -> bool {
         self.bag_header.is_some()
-    }
-    /// Plan the next native read, one ahead of the current one so a 1.5 GiB
-    /// payload never holds RAM all at once.
-    unsafe fn prepare_native_read(&mut self) -> Result<bool> {
-        Ok(false)
     }
     /// The exact failed backing admission, before any new DMA was posted.
     /// No parked backing can satisfy admission. Preserve any accepted Step
@@ -1559,6 +1545,7 @@ impl GraphBody {
         }
         model.cache_filled(self.cache_slots);
         self.count = count;
+        self.prepared = count;
         // Zero fills are BOUNDED work in `poll`, not a loop here: the plan
         // asks for 2.0 GB of zeros, and filling them in one pass holds the
         // owner for ~265 ms while every other serving model waits. The
@@ -1581,51 +1568,6 @@ impl GraphBody {
         Ok(())
     }
 
-    /// One bounded Step action per owner pass.
-    fn poll_graph(&mut self, now: u64) -> Result<bool> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
-        if self.done {
-            return Ok(true);
-        }
-        // The same wall-time budget native `body.rs` allows its own reads:
-        // this plan reads 5.5 GB (2,044,730,756 B of zeros, 543,482,912 B
-        // of payload and 4,932,698,112 B of weights) at the disk's measured
-        // ~130 MB/s, which is tens of seconds, not a few.
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            self.failed = Some(Error::Quarantined);
-            if let Some(s) = self.step.as_mut() {
-                s.quarantine();
-            }
-            return Err(Error::Quarantined);
-        }
-        if self.waiting_ram.is_some() {
-            let directory = self.directory.ok_or(Error::State)?;
-            if let Err(error) = unsafe { self.prepare(&directory) } {
-                self.failed = Some(error);
-                return Err(error);
-            }
-            if self.waiting_ram.is_some() { return Ok(false); }
-        }
-        if self.step.is_some() && self.first_move.is_none() {
-            self.first_move = Some(now);
-        }
-        if self.step.is_some() {
-            self.last_move = self.last_move.max(now);
-        }
-        let result = unsafe { self.advance() };
-        if let Err(e) = result {
-            self.failed = Some(e);
-            if let Some(s) = self.step.as_mut() {
-                if !s.is_drained() {
-                    s.quarantine();
-                }
-            }
-        }
-        result
-    }
-
     /// Post the Step's ready nodes to its one disk, recording the refusal in
     /// `(site, diagnostic)`.
     ///
@@ -1636,7 +1578,19 @@ impl GraphBody {
     /// Step's lifecycle state (bits 16..24). `post_ready`'s own
     /// `Quarantined` with no device class and a pre-existing `Quarantined`
     /// state means the Step was quarantined before this post, not by it.
-    unsafe fn advance(&mut self) -> Result<bool> {
+    unsafe fn advance(&mut self, now: u64) -> Result<bool> {
+        // Bounded extent records are admitted one ahead, including while an
+        // earlier Step is outstanding. Arena records already came from the
+        // same declared load plan. Retry accepted I/O even if the next target
+        // cannot fit; never treat a RAM query as a completion.
+        if self.native_directory.is_some() && self.prepared < self.count
+            && self.prepared <= self.current.saturating_add(1) {
+            self.prepare_native_read_impl()?;
+        }
+        if self.waiting_ram.is_some() && self.directory.is_some() { return Ok(false); }
+        if self.current == self.prepared && self.prepared < self.count {
+            return Ok(false);
+        }
         // The zero fills come first and in the plan's own order, because a
         // read's bytes are overwritten last and every zero byte lies inside
         // some read's span. At most one chunk is written per pass, so a
@@ -1667,10 +1621,7 @@ impl GraphBody {
             }
             return Ok(false);
         }
-        if self.current == self.count {
-            self.done = true;
-            return Ok(true);
-        }
+        if self.current == self.count { return self.finish_body(); }
         if self.step.is_none() {
             // Build the next Step: `new_step` plans every read it carries, so
             // the plan a node borrows is written before the Step names it.
@@ -1678,14 +1629,18 @@ impl GraphBody {
             // The id this Step is built with, which `plan_read` stamps on
             // every read it plans: the reads are posted under it, and the
             // drain checks that the Step that fenced is the one they name.
-            let step_id = self.next;
+            let head = &*self.reads.add(self.current);
+            // Private pieces reserved their serial with their RAM admission;
+            // arena loads reserve one serial for this group of lanes.
+            let reserved = head.buffer.is_some();
+            let step_id = if reserved { head.step } else { self.next };
             self.step_base = self.current;
             let step = self.new_step(step_id).map_err(|e| {
                 self.site = 20;
                 self.diagnostic = step_id;
                 e
             })?;
-            self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+            if !reserved { self.next = self.next.checked_add(1).ok_or(Error::Capacity)?; }
             self.step = Some(step);
         }
         let step_len = self.step_len;
@@ -1726,20 +1681,33 @@ impl GraphBody {
                     })?;
                 }
             }
-        } else if let Some(completion) = self.disk.poll().map_err(|e| {
+        } else {
+            let completion = self.disk.poll().map_err(|e| {
             self.site = 23;
             self.diagnostic = e as u64
                 | (self.disk.site() as u64) << 8
                 | (self.disk.cause() as u64) << 16
                 | (self.disk.queue_site() as u64) << 24;
             Error::State
-        })? {
-            let step = self.step.as_mut().ok_or(Error::State)?;
-            step.complete(0, completion).map_err(|e| {
-                self.site = 25;
-                self.diagnostic = e as u64;
-                Error::State
             })?;
+            if completion.is_some() || self.disk.in_flight() {
+                self.first_dma.get_or_insert(now);
+                self.read_started.get_or_insert(now);
+                if !self.reading_reported && head.kind.is_some() {
+                    crate::log::write_str(c"ROLE_NATIVE_BODY reading instance=".as_ptr().cast());
+                    crate::log::role_hex(self.instance);
+                    crate::log::write_str(c" disk_step=".as_ptr().cast());
+                    crate::log::role_hex(head.step);
+                    crate::log::write_str(c"; original_transport_accepted\n".as_ptr().cast());
+                    self.reading_reported = true;
+                }
+            }
+            if let Some(completion) = completion {
+                let step = self.step.as_mut().ok_or(Error::State)?;
+                step.complete(0, completion).map_err(|e| {
+                    self.site = 25; self.diagnostic = e as u64; Error::State
+                })?;
+            }
         }
         let step = self.step.as_mut().ok_or(Error::State)?;
         if step.status() != Status::Complete {
@@ -1755,85 +1723,11 @@ impl GraphBody {
         // One read drains per pass, in the Step's own node order: `current`
         // names it, and its node is the one whose op index is its offset
         // from `step_base`.
-        let node_index = (self.current - first) as u16;
-        let node = step.drained_node(node_index).map_err(|e| {
-            self.site = 27;
-            self.diagnostic = e as u64;
-            Error::Stale
-        })?;
-        // The draining read is `current`, and its node is the lane it was
-        // posted to, so the node's device is that read's lane rather than 0.
-        let read = unsafe { &*self.reads.add(self.current) };
-        let plan: &'static Move = unsafe { &*read.plan.as_ptr() };
-        let lane = (self.current - first) as usize;
-        if step.id() != read.step
-            || !step.batch().is_empty()
-            || node.device != lane
-            || !matches!(node.op, Op::Move { plan: p } if ptr::eq(p, plan))
-        {
-            return Err(Error::Stale);
-        }
-        let arena = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?;
-        objects::with_memory(|m| {
-            let o = m.get(arena.object())?;
-            let target = plan
-                .destination()
-                .address
-                .checked_sub(o.location.address)
-                .ok_or(crate::memory::Error::Stale)?;
-            // The plan's destination is the arena's own address plus the
-            // Image's destination offset, and its transfer is the whole
-            // aligned span the plan asked for. Each condition reports which
-            // one refused, with the two numbers it compared.
-            if o.location.tier != Tier::Ram {
-                self.site = 31;
-                self.span = (o.location.tier as u64) << 8 | Tier::Ram as u64;
-                return Err(crate::memory::Error::Stale);
-            }
-            // The plan's destination is the sector before the payload, so
-            // it lies `leading` bytes ahead of `read.destination` in the
-            // arena. Requiring equality here would refuse every unaligned
-            // load, which is 1,100 of the shipped Image's 1,839 (measured:
-            // graph-image-r5, span=500 extent_bytes=512, a leading of 12).
-            if target != read.destination - read.leading as u64 {
-                self.site = 32;
-                self.span = target;
-                self.extent_bytes = read.destination - read.leading as u64;
-                return Err(crate::memory::Error::Stale);
-            }
-            if plan.object().bytes != read.transfer {
-                self.site = 33;
-                self.span = plan.object().bytes;
-                self.extent_bytes = read.transfer;
-                return Err(crate::memory::Error::Stale);
-            }
-            // The arena must hold the PLAN's span, which starts `leading`
-            // before the payload, not the payload's own span.
-            let plan_end = read.destination - read.leading as u64 + read.transfer;
-            if plan_end > self.arenas[read.arena].bytes {
-                self.site = 34;
-                self.span = plan_end;
-                self.extent_bytes = self.arenas[read.arena].bytes;
-                return Err(crate::memory::Error::Stale);
-            }
-            Ok(())
-        })
-        .map_err(|e| {
-            if self.site == 0 {
-                self.site = 28;
-            }
-            self.diagnostic = e as u64;
-            Error::Stale
-        })?;
-        // The neighbours' bytes the transfer's rounding overwrote.
-        {
-            let read = &*self.reads.add(self.current);
-            let base = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?.pointer();
-            let start = (read.destination - read.leading as u64) as usize;
-            let end = (read.destination + read.bytes) as usize;
-            core::ptr::copy_nonoverlapping(read.saved.as_ptr(), base.add(start), read.saved_front);
-            core::ptr::copy_nonoverlapping(read.saved.as_ptr().add(512), base.add(end), read.saved_back);
-        }
+        let read = &*self.reads.add(self.current);
+        let target = read.buffer.as_ref().or(self.arenas[read.arena].buffer.as_ref())
+            .ok_or(Error::State)?;
+        read.finish(step, self.current - first, target, &mut self.site,
+            &mut self.diagnostic, &mut self.span, &mut self.extent_bytes)?;
         // A cache part goes from the bounce arena to its slot.
         let read = &*self.reads.add(self.current);
         if let Some((chunk, at)) = read.place {
@@ -1841,6 +1735,11 @@ impl GraphBody {
             let to = self.cache[chunk].as_ref().ok_or(Error::State)?.pointer();
             core::ptr::copy_nonoverlapping(from.add(read.destination as usize), to.add(at as usize), read.bytes as usize);
         }
+        self.read_bytes = self.read_bytes.checked_add(read.transfer).ok_or(Error::Capacity)?;
+        if let Some(started) = self.read_started.take() {
+            self.read_ns = self.read_ns.checked_add(now.saturating_sub(started)).ok_or(Error::Capacity)?;
+        }
+        self.last_dma = now;
         self.current += 1;
         // The Step carries several reads: it retires with the last of them,
         // and until then the next pass drains the next one from the same
@@ -1930,12 +1829,12 @@ impl GraphBody {
                 if read.zero || read.weight != weight {
                     return None;
                 }
-                let start = read.destination - read.leading as u64;
+                let start = read.target_offset().ok()?;
                 Some((read.arena, start, start + read.transfer))
             })
         };
         for index in self.step_base..self.step_base + len {
-            unsafe { self.plan_read(index)? };
+            unsafe { self.plan_read(index, step_id)? };
             let plan: &'static Move = unsafe { &*self.reads.add(index).as_ref().unwrap().plan.as_ptr() };
             nodes[index - self.step_base] = Some(Node {
                 // The node's device indexes the slice `post_ready` is given:
@@ -1968,9 +1867,9 @@ impl GraphBody {
     ///
     /// # Safety
     /// Owner core, before the Step that posts this read is built.
-    unsafe fn plan_read(&mut self, index: usize) -> Result<()> {
+    unsafe fn plan_read(&mut self, index: usize, step_id: u64) -> Result<()> {
         let read = &mut *self.reads.add(index);
-        let target = self.arenas[read.arena].buffer.as_ref().ok_or_else(|| {
+        let target = read.buffer.as_ref().or(self.arenas[read.arena].buffer.as_ref()).ok_or_else(|| {
             self.site = 21;
             Error::State
         })?;
@@ -1986,6 +1885,7 @@ impl GraphBody {
             (self.source.object(), read.source.offset & !511)
         };
         let arena_object = target.object();
+        let destination = read.target_offset()?;
         let plan = objects::with_memory(|m| {
             let lease = m.pin(source_id)?;
             let target = m.pin(arena_object)?;
@@ -1993,7 +1893,6 @@ impl GraphBody {
             // so the payload lands `leading` bytes into it. The destination is
             // the earlier sector boundary, which keeps the payload at
             // `read.destination` exactly as the Image names it.
-            let destination = read.destination - read.leading as u64;
             let plan = m.copy_range(&lease, &target, first, destination, read.transfer);
             // `copy_range` reserves nothing: the arena stays alive through
             // its RamBuffer's own pin. This extra pin only supplied a current
@@ -2015,9 +1914,9 @@ impl GraphBody {
         // its sector, and its read wrote 336 foreign bytes over the end of
         // layer 3's v projection (row 511 of 512), whose one non-finite
         // output the Hadamard rotation spread over its head.
-        {
+        if read.buffer.is_none() {
             let base = target.pointer();
-            let start = (read.destination - read.leading as u64) as usize;
+            let start = read.target_offset()? as usize;
             let end = (read.destination + read.bytes) as usize;
             let stop = start + read.transfer as usize;
             let front = read.leading as usize;
@@ -2031,7 +1930,7 @@ impl GraphBody {
             read.saved_front = front;
             read.saved_back = back;
         }
-        read.step = self.next;
+        read.step = step_id;
         Ok(())
     }
     pub fn load_count(&self) -> usize {
@@ -2293,6 +2192,84 @@ mod tests {
     }
     use super::{group_len, Plan, PlanError, FRONT, MODULE_BASE};
     use crate::image::FileRange;
+
+    #[test]
+    fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payload() {
+        use super::*;
+        use crate::resources::{Completion, Posted, Ticket};
+        use crate::memory::{ObjectMemory, Range};
+        struct Pool {
+            saved: Option<ObjectMemory<{objects::OBJECTS}, {objects::RANGES}>>,
+            _backing: std::boxed::Box<[u64]>,
+            _serial: std::sync::MutexGuard<'static, ()>,
+        }
+        impl Drop for Pool {
+            fn drop(&mut self) { unsafe { objects::with_memory(|m| *m = self.saved.take().unwrap()); } }
+        }
+        let serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let mut backing = std::vec![0u64; 12288].into_boxed_slice();
+        let saved = unsafe { objects::with_memory(|m| core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))) };
+        let _pool = Pool { saved: Some(saved), _serial: serial, _backing: {
+            unsafe { objects::add_ram(Range { address: backing.as_mut_ptr() as u64,
+                bytes: (backing.len()*8) as u64 }).unwrap(); }
+            backing
+        }};
+        struct Disk { ticket: Option<Ticket> }
+        impl Device for Disk {
+            fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[crate::Work]) -> Result<Posted> {
+                assert!(batch.is_empty());
+                let Op::Move { plan } = op else { return Err(Error::Invalid); };
+                unsafe { ptr::copy_nonoverlapping(plan.object().location.address as *const u8,
+                    plan.destination().address as *mut u8, plan.object().bytes as usize); }
+                self.ticket = Some(ticket); Ok(Posted::Accepted)
+            }
+            fn poll(&mut self) -> Result<Option<Completion>> {
+                Ok(self.ticket.take().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
+            }
+        }
+        for owned in [true, false] { unsafe {
+            let source = RamBuffer::allocate(4, 4096, 512).unwrap();
+            let target = RamBuffer::allocate(4, 4096, 512).unwrap();
+            for i in 0..4096 { *source.pointer().add(i) = (i%251+1) as u8; }
+            ptr::write_bytes(target.pointer(), 0x5a, 4096);
+            let mut read = one_read(target, 21, 700, 1024, 29);
+            let mut arena = None;
+            if !owned {
+                arena = read.buffer.take(); read.destination = 277; read.bytes = 700;
+                read.saved.fill(0x5a); read.saved_front = 21; read.saved_back = 303;
+            }
+            let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
+            let offset = read.target_offset().unwrap();
+            let plan = objects::with_memory(|m| m.copy_range(source.lease().unwrap(),
+                target.lease().unwrap(), 0, offset, read.transfer)).unwrap();
+            read.plan.write(plan);
+            let plan = &*read.plan.as_ptr();
+            let mut step = Step::<LANES>::new(29, &[Node { device: 0,
+                op: Op::Move { plan }, after: &[] }], &[]).unwrap();
+            let mut disk = Disk { ticket: None };
+            step.post_ready(&mut [&mut disk]).unwrap();
+            assert_eq!(step.status(), Status::Running);
+            let (mut site, mut diagnostic, mut span, mut extent) = (0, 0, 0, 0);
+            assert_eq!(read.finish(&step, 0, target, &mut site, &mut diagnostic,
+                &mut span, &mut extent), Err(Error::Stale));
+            if !owned { assert_ne!(*target.pointer().add(256), 0x5a,
+                "accepted data cannot restore alias neighbours before its fence"); }
+            step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
+            let unrelated = Step::<LANES>::new(30, &[], &[]).unwrap();
+            assert_eq!(read.finish(&unrelated, 0, target, &mut site, &mut diagnostic,
+                &mut span, &mut extent), Err(Error::Stale));
+            read.finish(&step, 0, target, &mut site, &mut diagnostic,
+                &mut span, &mut extent).unwrap();
+            let payload = if owned { 21 } else { 277 };
+            assert_eq!(core::slice::from_raw_parts(target.pointer().add(payload), 700),
+                core::slice::from_raw_parts(source.pointer().add(21), 700));
+            if !owned {
+                assert!(core::slice::from_raw_parts(target.pointer(), 277).iter().all(|v| *v==0x5a));
+                assert!(core::slice::from_raw_parts(target.pointer().add(977), 4096-977)
+                    .iter().all(|v| *v==0x5a));
+            }
+        }}
+    }
 
     #[test]
     fn graph_ram_admission_waits_without_allocating_then_uses_the_same_plan() {
@@ -2713,11 +2690,3 @@ mod tests {
         );
     }
 }
-
-/// The one body: whichever Image format the activation admitted, it reads the
-/// same `Loads` plan through the same reader. A native Image's body holds
-/// three extents; a graph Image's holds class arenas whose banks alias.
-///
-/// Both stand where `Completed` keeps its loaded parts, and both keep their
-/// own `poll`, `instance` and step-ID promises, so the caller asks one type.
-pub type Body = GraphBody;

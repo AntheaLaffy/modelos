@@ -13,10 +13,9 @@ fn puts(text: &core::ffi::CStr) {
 }
 
 
-const STAGES: [unsafe fn(&mut Owner); 12] = [
+const STAGES: [unsafe fn(&mut Owner); 11] = [
     Owner::native_image,
-    Owner::native_body,
-    Owner::graph_body,
+    Owner::body_step,
     Owner::graph_residency,
     Owner::native_upload_start,
     Owner::native_upload,
@@ -82,7 +81,6 @@ pub(crate) struct Owner {
     /// Whether that body was a graph Image's, which the residency and
     /// programs stages below belong to.
     graph_body: bool,
-    graph_body_done: bool,
     /// The last step graph_code_start reached, beside its refusal.
     graph_code_site: u8,
     /// The Image's kernel bindings the graph form bound, for its log line.
@@ -154,7 +152,6 @@ impl Owner {
             body: None,
             body_done: false,
             graph_body: false,
-            graph_body_done: false,
             graph_code_site: 0,
             graph_code_bindings: 0,
             graph_residency: None,
@@ -217,7 +214,6 @@ impl Owner {
         positions([
             self.native_image_done,
             self.body_done,
-            self.graph_body_done,
             self.graph_residency_done,
             self.native_upload_started,
             self.native_upload_done,
@@ -354,7 +350,7 @@ impl Owner {
         self.native_code_started=false;self.native_code_done=false;
         self.native_resources_started=false;self.native_resources_done=false;
         self.native_acceptance_started=false;self.native_acceptance_done=false;
-        self.graph_body=false;self.graph_body_done=false;self.graph_residency_done=false;
+        self.graph_body=false;self.graph_residency_done=false;
     }
 
     /// Start the next catalogue source with the same reader/stage pipeline.
@@ -507,7 +503,7 @@ impl Owner {
                                     puts(c"ROLE_GRAPH_INSTANCE registered id=");
                                     envelope::role_hex(parts.instance);
                                     puts(c"; banks_pending\n");
-                                    self.body = Some(match image::activation::body::GraphBody::new_graph(
+                                    self.body = Some(match image::activation::body::Body::new(
                                         parts,
                                         envelope::role_now_ns(),
                                     ) {
@@ -559,7 +555,7 @@ impl Owner {
                                 puts(c"ROLE_NATIVE_INSTANCE registered id=");
                                 envelope::role_hex(parts.instance);
                                 puts(c"; activating\n");
-                                self.body = Some(match image::activation::body::GraphBody::new_native(
+                                self.body = Some(match image::activation::body::Body::new(
                                     parts,
                                     envelope::role_now_ns(),
                                 ) {
@@ -618,59 +614,59 @@ impl Owner {
     }
     }
 
-    /// Adopt the body's wire and report what it holds.
-    unsafe fn native_body(&mut self) {
-        if !self.body_done {
-            match self.body.as_mut() {
-                // A graph body's own stage reports the rest; this one is the
-                // native Image's.
-                Some(Ok(body)) if !body.is_native() => {}
-                Some(Ok(body)) => match body.poll(envelope::role_now_ns()) {
-                    Ok(true) => {
-                        self.body_done = true;
-                        puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
-                        envelope::role_hex(
-                            body.source(image::NativePart::Weights).bytes,
-                        );
-                        puts(c" rotary_bytes=");
-                        envelope::role_hex(
-                            body.source(image::NativePart::Rotary).bytes,
-                        );
-                        puts(c" programs_bytes=");
-                        envelope::role_hex(
-                            body.source(image::NativePart::Programs).bytes,
-                        );
-                        puts(c"; gpu_upload_pending\n");
-                    }
-                    Ok(false) => {
-                        if body.ram_demand().is_some() {
-                            // A neighbour can still be draining. The original
-                            // Body deadline bounds this same admission wait.
-                            if let Some(images)=self.retained_activations.as_mut(){images.request_ram_reclaim();}
-                        }
-                    }
-                    Err(code) => {
-                        self.body_done = true;
-                        self.boot.fail(envelope::role_now_ns());
-                        puts(c"ROLE_NATIVE_BODY_ERROR phase=");
-                        for byte in body.phase().bytes() {
-                            envelope::write_byte(byte);
-                        }
-                        puts(c" code=");
-                        envelope::role_hex(code as u64);
-                        puts(c"; owners_retained\n");
-                    }
-                },
-                Some(Err((code, _))) => {
-                    self.body_done = true;
-                    self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_NATIVE_BODY_ERROR prepare_code=");
-                    envelope::role_hex(*code as u64);
-                    puts(c"; owners_retained\n");
+    /// One Body stage for every source projection. Alias placement waits
+    /// before the same read lifecycle; allocation pressure and failures are
+    /// handled once and retain the original Body and any accepted Step.
+    unsafe fn body_step(&mut self) {
+        if self.body_done { return; }
+        if let Some(Ok(body)) = self.body.as_ref() {
+            if self.graph_body && body.failed_error().is_none()
+                && self.retained_activations.as_mut().is_some_and(|images|
+                    images.request_graph_aliases(body.instance(), &body.directory())) {
+                if let Some(Ok(body)) = self.body.as_mut() {
+                    body.wait_for_aliases(envelope::role_now_ns());
                 }
-                None => {}
+                return;
             }
-    }
+        }
+        let Some(result) = self.body.as_mut() else { return; };
+        let (body, result, prepared) = match result {
+            Ok(body) => { let result = body.poll(envelope::role_now_ns()); (body, result, true) },
+            Err((error, body)) => (body, Err(*error), false),
+        };
+        match result {
+            Ok(true) => {
+                self.body_done = true;
+                if self.graph_body { Self::report_graph_body(body); }
+                else {
+                    puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
+                    envelope::role_hex(body.source(image::NativePart::Weights).bytes);
+                    puts(c" rotary_bytes="); envelope::role_hex(body.source(image::NativePart::Rotary).bytes);
+                    puts(c" programs_bytes="); envelope::role_hex(body.source(image::NativePart::Programs).bytes);
+                    puts(c"; gpu_upload_pending\n");
+                }
+            }
+            Ok(false) => {
+                if body.ram_demand().is_some() {
+                    if let Some(images) = self.retained_activations.as_mut() { images.request_ram_reclaim(); }
+                }
+            }
+            Err(error) => {
+                self.body_done = true; self.boot.fail(envelope::role_now_ns());
+                puts(if self.graph_body { c"ROLE_GRAPH_BODY_ERROR " } else { c"ROLE_NATIVE_BODY_ERROR " });
+                puts(if prepared { c"code=" } else { c"prepare_code=" }); envelope::role_hex(error as u64);
+                puts(c" phase="); for byte in body.phase().bytes() { envelope::write_byte(byte); }
+                puts(c" site="); envelope::role_hex(body.site() as u64);
+                puts(c" detail="); envelope::role_hex(body.diagnostic());
+                puts(c" span="); envelope::role_hex(body.span());
+                puts(c" extent_bytes="); envelope::role_hex(body.extent_bytes());
+                puts(c" ram_objects="); envelope::role_hex(crate::platform::objects::with_memory(|m|
+                    m.objects().filter(|o| o.location.tier==crate::memory::Tier::Ram).count()) as u64);
+                puts(c" objects="); envelope::role_hex(crate::platform::objects::with_memory(|m|m.objects().count()) as u64);
+                puts(c" object_capacity="); envelope::role_hex(crate::platform::objects::OBJECTS as u64);
+                puts(c"; owners_retained\n");
+            }
+        }
     }
 
     unsafe fn native_upload_start(&mut self) {

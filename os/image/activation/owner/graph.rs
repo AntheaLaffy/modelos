@@ -46,22 +46,8 @@ fn vram_groups(
 
 
 impl Owner {
-    /// A graph Image's own banks, through the same reader and Step.
-    pub(super) unsafe fn graph_body(&mut self) {
-        if self.graph_body_done {
-            return;
-        }
-        if let Some(Ok(body))=self.body.as_ref().filter(|r|r.as_ref().is_ok_and(|body|!body.is_native()&&body.failed_error().is_none())) {
-            if self.retained_activations.as_mut().is_some_and(|images|
-                images.request_graph_aliases(body.instance(),&body.directory())) {
-                if let Some(Ok(body))=self.body.as_mut(){body.wait_for_aliases(envelope::role_now_ns());}
-                return;
-            }
-        }
-        match self.body.as_mut() {
-            Some(Ok(body)) if !body.is_native() => match body.poll(envelope::role_now_ns()) {
-                Ok(true) => {
-                    self.graph_body_done = true;
+    /// Format-specific result data after the common Body Step drained.
+    pub(super) unsafe fn report_graph_body(body: &mut image::activation::body::Body) {
                     puts(c"ROLE_GRAPH_BODY disk_steps_complete loads=");
                     envelope::role_hex(body.load_count() as u64);
                     puts(c" bytes=");
@@ -119,64 +105,6 @@ impl Owner {
                             puts(c"\n");
                         }
                     }
-                }
-                Ok(false) => {
-                    if body.ram_demand().is_some() {
-                        // Keep this unallocated plan while live neighbours
-                        // drain; poll_graph still applies its original deadline.
-                        if let Some(images)=self.retained_activations.as_mut(){images.request_ram_reclaim();}
-                    }
-                }
-                Err(code) => {
-                    self.graph_body_done = true;
-                    self.boot.fail(envelope::role_now_ns());
-                    puts(c"ROLE_GRAPH_BODY_ERROR code=");
-                    envelope::role_hex(code as u64);
-                    puts(c" site=");
-                    envelope::role_hex(body.site() as u64);
-                    puts(c" detail=");
-                    envelope::role_hex(body.diagnostic());
-                    puts(c" span=");
-                    envelope::role_hex(body.span());
-                    puts(c" extent_bytes=");
-                    envelope::role_hex(body.extent_bytes());
-                    puts(c" ram_objects=");
-                    envelope::role_hex(crate::platform::objects::with_memory(|m|
-                        m.objects().filter(|object| object.location.tier == crate::memory::Tier::Ram).count()) as u64);
-                    puts(c" objects=");
-                    envelope::role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
-                    puts(c" object_capacity=");
-                    envelope::role_hex(crate::platform::objects::OBJECTS as u64);
-                    puts(c"; owners_retained\n");
-                }
-            },
-            Some(Ok(_)) => {}
-            Some(Err((code, body))) if !body.is_native() => {
-                self.graph_body_done = true;
-                self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_GRAPH_BODY_ERROR prepare_code=");
-                envelope::role_hex(*code as u64);
-                puts(c" weight_loads=");
-                envelope::role_hex(body.weight_loads() as u64);
-                puts(c" site=");
-                envelope::role_hex(body.site() as u64);
-                puts(c" detail=");
-                envelope::role_hex(body.diagnostic());
-                puts(c" span=");
-                envelope::role_hex(body.span());
-                puts(c" extent_bytes=");
-                envelope::role_hex(body.extent_bytes());
-                puts(c"; owners_retained\n");
-            }
-            Some(Err((code, _))) => {
-                self.graph_body_done = true;
-                self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_GRAPH_BODY_ERROR prepare_code=");
-                envelope::role_hex(*code as u64);
-                puts(c"; owners_retained\n");
-            }
-            None => {}
-        }
     }
 
     /// Start the upload once the body is adopted.
@@ -184,7 +112,7 @@ impl Owner {
     /// disk Steps drained. The program arena is not mapped: the one module
     /// loader uploads the modules straight from the Image's bytes.
     pub(super) unsafe fn graph_residency(&mut self) {
-        if self.graph_residency_done || !self.graph_body_done {
+        if self.graph_residency_done || !self.body_done || !self.graph_body {
             return;
         }
         let (Some(Ok(body)), Some(Ok(space))) =

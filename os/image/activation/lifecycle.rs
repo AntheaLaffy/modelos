@@ -267,7 +267,7 @@ impl Completed {
             }else if self.body.is_none(){
                 let mut parts=self.image.take_parts(self.instance)?;
                 parts.next_step=parts.next_step.max(request.ticket);
-                self.body=Some(match Placed::new_native(parts,now){Ok(body)=>body,Err((e,body))=>{self.body=Some(body);return Err(e)}});
+                self.body=Some(match Placed::new(parts,now){Ok(body)=>body,Err((e,body))=>{self.body=Some(body);return Err(e)}});
             }
             self.log(if request.resident{c"ROLE_IMAGE activate_begin"}else{c"ROLE_IMAGE park_begin"},space);
         }

@@ -298,12 +298,12 @@ mod progress_tests {
         // The driver spins exactly when this number is unchanged, so each
         // stage flag must reach its own bit. A stage added without one
         // would spin a boot that is still moving.
-        assert_eq!(positions(&[false; 15]), 0);
-        let mut flags = [false; 15];
+        assert_eq!(positions(&[false; 14]), 0);
+        let mut flags = [false; 14];
         flags[0] = true;
         assert_eq!(positions(&flags), 1, "the disk stage's own bit");
-        flags[14] = true;
-        assert_eq!(positions(&flags), 1 | (1 << 14), "and acceptance's");
+        flags[13] = true;
+        assert_eq!(positions(&flags), 1 | (1 << 13), "and acceptance's");
         assert_ne!(positions(&flags), 1);
         // One bit per stage and one stage per bit: a stage added to the
         // list without a flag (or the reverse) would make the driver's
