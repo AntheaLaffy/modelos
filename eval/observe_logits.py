@@ -12,6 +12,38 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def run_request(vm, job, selected, config, deadline):
+    """Observe the original runner; only actual Work can identify Program rows.
+
+    A cohort has no client-order to device-row correspondence. Its per-client
+    histories stay separate from the debugger's actual batch/stage_selection.
+    Missing observations and reference differences never change completion.
+    """
+    from eval.native_request import run
+    with Observation(vm, job, config, deadline) as observation:
+        result = run(vm, job, selected, deadline)
+    receipt = observation.receipt
+    step = config['step']
+
+    def history(row, case):
+        actual = row.get('output_ids', [])
+        expected = case.get('output_ids')
+        return dict(history_matches_reference=(len(actual) >= step and actual[:step] == expected[:step])
+                    if expected is not None else None,
+                    output_token_at_step=actual[step] if step < len(actual) else None)
+
+    if selected.get('request_count', 1) == 1:
+        receipt.update(history(result, selected['case']))
+    else:
+        cases = selected['cases']
+        receipt.update(history_matches_reference=None, output_token_at_step=None,
+            client_histories=[dict(client_index=i, case_id=cases[i % len(cases)]['case_id'],
+                **history(row, cases[i % len(cases)])) for i, row in enumerate(result.get('requests', []))],
+            history_boundary='Client index is HTTP result order, not an observed Program row; '
+                'use actual batch and stage_selection for device operands')
+    return result, receipt
+
+
 def gpu_bar0(pci):
     found=[]
     def visit(node):

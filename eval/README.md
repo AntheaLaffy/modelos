@@ -39,6 +39,11 @@ The sole build can retain DWARF with `--debug-info`. The helper and read-only
 page-table snapshot decoder live in `tests/`; the existing PRAMIN selector is
 restored before the debugger detaches. An unavailable observation is recorded
 beside the request, and never changes its completion outcome or sampling.
+For a cohort it observes the sampled Program retirement ordinal, retaining
+the actual Work batch and stage-row selection. Client-order reference
+histories are separate observations: they imply no client-to-device-row
+correspondence. A padded sink or a missing matching source row remains
+unavailable for operand comparison.
 
 ## Depends on
 

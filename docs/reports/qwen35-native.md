@@ -2885,3 +2885,12 @@ qwen35-native-b16-stages-r1（实际4ca8f338，23:56:42→23:57:22，build/actua
 stage-comparison-summary报告FileNotFoundError，实际没有logits-observation目录。原因已在eval/boot.py找到：虽然CLI/实际carrier支持observe_logits_step7且debug marker/DWARF通过，run仅在request_count==1时装原Observation；cohort走skipped分支，理由是client与Program行没有一一关系。现观察器23934476已读取全actualWork slice、stage_selection/row15与row0logits，所以这层旧跳过让本次诊断没有安装。尚未取得B16第一错操作，不能从最终输出差异猜具体算子；原数据完整保留。treeRSS34459086848/watch36507222016B，cgroup busy、无hardaggregate。
 
 接下来用同一原Observation包裹cohort请求，保留真实Work行、缺失/padding语义；cohort的客户端参考历史只按client记，绝不填成被观察Program行的参考历史。CPU验证实际装观察器、只调用原request runner一次、B1原行为与cohort不假定row对应，再一次同原125input/128output×16捕获。无新runtime、模型计算或benchmark设置改动。Flash4ca8f338修复已在COORD23:50通知omp一次原prefillboot；硬件结论仍待其回执。
+
+
+### 2026-11-20T00:01:42.497273+00:00 — 原观察器接入cohort，客户端历史不冒充GPU行
+
+删除boot的request_count==1跳过条件；同一Observation context现在包裹原native_request.run一次，仍用现有同VM/GPU lease/GDB/PRAMIN恢复与原deadline。没有新请求路径、row调度、算子或sampler。B1保留原history_matches_reference/output_token_at_step；cohort这两个顶层字段为None，逐client记录case/原prefix对照和该client的ID，明确不是Program row。真正的行/输入/位置只读GDB actual Work和stage_selection，padding/缺视图仍不可比较。reactivated_probe原B1观察逻辑保持。
+
+新3项host fixture在旧实现因run_request不存在报错，修复后原context先arm→只调用原runner一次→先close取receipt，分别覆盖B1历史、cohort两个不同原case/前缀而不生成GPU row、观察器/参考不可用和不完整client不被掩盖。与原RequestCohort/RequestConnection/GPU观察器合计30项0.019s通过，py_compile/diff检查通过。更宽37项尝试有两项环境失败：系统Python没有torch；旧test_same_case_ids读取当前solecarrier假设0.6B，而此刻27B载体没有该catalog。未改这两个无关fixture或报宽检查通过，所有日志jobs/native-cohort-observer-host-r1保留。
+
+下一次同原case4×16/125input/128output、独立同shapeB16源/实际16row对照，增加的只是现在真正安装观察器；仍原146orderedCopy/fence诊断，不重发modelImage，不跑性能矩阵。第一次1852/2048及uniqueNativeStreams16/source1原始事实保留，不能事后将无快照的r1称已定位。
