@@ -626,7 +626,7 @@ pub struct Live {
     pub events: Vec<Option<Event>>,
     pub posted_at: [u64; MAX_INSTANCES],
     pub runlists: crate::gpu::runlist::Runlists,
-    activation: Option<alloc::boxed::Box<dyn crate::engine::owner::ActivationStep>>,
+    activation: Option<alloc::boxed::Box<dyn FnMut(u64) -> bool>>,
 }
 
 impl Live {
@@ -639,13 +639,15 @@ impl Live {
             activation: None,
         }
     }
-    /// Transfer the one startup/runtime activation owner into the common pass.
-    /// A second installation returns its owner intact.
-    pub fn install_activation(&mut self, step: alloc::boxed::Box<dyn crate::engine::owner::ActivationStep>)
-        -> core::result::Result<(), alloc::boxed::Box<dyn crate::engine::owner::ActivationStep>>
+    /// Transfer the startup/runtime owner's bounded turn into this same pass.
+    /// The callback retains its owners and runs only under `pass_once`'s
+    /// single-core serialization. Its bool reports progress, never a fenced
+    /// ActivationStep receipt. A second installation returns its owner intact.
+    pub fn install_activation(&mut self, turn: alloc::boxed::Box<dyn FnMut(u64) -> bool>)
+        -> core::result::Result<(), alloc::boxed::Box<dyn FnMut(u64) -> bool>>
     {
-        if self.activation.is_some() { return Err(step); }
-        self.activation = Some(step);
+        if self.activation.is_some() { return Err(turn); }
+        self.activation = Some(turn);
         Ok(())
     }
     /// The events this pass published, in the order it published them.
@@ -669,7 +671,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
     let activation = match live.activation.as_mut() {
-        Some(step) => step.poll_activation(now),
+        Some(turn) => turn(now),
         None => false,
     };
     let mut candidates = [Candidate {

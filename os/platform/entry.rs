@@ -162,9 +162,12 @@ mod kernel_entry {
         // The original ObjectMemory-backed allocator owns serving storage;
         // the same stage grows it as registered Image envelopes become known.
         let mut stage = crate::server::stage::Live::new();
-        let activation = alloc::boxed::Box::new(Owner::new(
-            system.as_mut().get_unchecked_mut().as_mut_ptr(), models));
-        if stage.engine.install_activation(activation).is_err() {
+        let mut activation = Owner::new(
+            system.as_mut().get_unchecked_mut().as_mut_ptr(), models);
+        // Move the owner into its one stable heap allocation before its first
+        // poll can create internal borrows. This is a serving-loop callback;
+        // only a real fenced Step implements the activation completion proof.
+        if stage.engine.install_activation(alloc::boxed::Box::new(move |_now| activation.poll())).is_err() {
             unreachable!("one activation owner at startup");
         }
         loop {

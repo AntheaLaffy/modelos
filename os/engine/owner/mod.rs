@@ -148,15 +148,6 @@ fn prefix_restore_receipt(
 pub(crate) mod registry;
 pub(crate) mod loading;
 
-/// One bounded activation turn, serialized with the same owner's model Steps.
-/// Implementations retain their disk, mapping and binding owners between turns;
-/// progress is not an Instance-ready receipt or a model publication.
-pub trait ActivationStep {
-    /// # Safety
-    /// The single owner excludes concurrent registry, device and allocator use.
-    unsafe fn poll_activation(&mut self, now: u64) -> bool;
-}
-
 /// The first live Instance, or `None` while none is registered.
 ///
 /// The registry's own cursor is (id, state, channel) tuples an Instance

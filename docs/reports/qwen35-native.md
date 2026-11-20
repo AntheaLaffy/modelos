@@ -3032,3 +3032,12 @@ Native每个GDN prefill现在于同一原Program、KKT之前，用既有Zeros和
 实际published Image上的Gdn recipe毒化复用回归在修复前失败（1.21s，明确KKT前有效A非零），修复后通过（1.75s）。测试125/1、2048/16和混合1+61×15=916token，连续两次用不同旧值毒化同一scratch；执行原recipe的CE命令，在原KKT位置验证完整有效矩阵为零、未使用尾部仍毒化，然后按原十个16×16写集合标记sentinel，验证Recompute读到未写上方块为零。该哨兵标记只测初始化/范围/顺序，不模拟模型算术或声称CUDA数值正确。旧失败和新通过日志都保留，无revert。
 
 原CUBIN、真实Mapping/Registry/common Sequence录制目标1项15.04s通过；诊断构建真实wholeprompt经同Compiled/Submission/Step CPU模拟目标1项17.80s通过（125/2048两形状、sample/hidden，原1462/1458 kernel数不变、增加CE/roots，容量足够）。Freestanding诊断none检查1.67s通过。所有检查8GiB进程AS、canonical cargo目录，日志jobs/qwen35-kkt-reset-host-r1。未重跑无关core/Python子集。下一次同125/128×16原请求和原14视图诊断，确认上方块零、首错消失、前后SSM及最终ID差异；剩余形状舍入或其他缺陷按实测记录，尚未称全部输出已精确。
+
+
+### 2026-11-20T02:12:19.188791+00:00 — KKT确认r5又止于共享API构建；先完成单一ActivationStep接口
+
+r5等待原submit锁后于02:05:34→02:05:35构建，marker1。实际是Flash中途API迁移的两处不匹配：runtime.rs:1536缺compile_template第11个packets参数（E0061），activation.rs:590仍给replay_words usize、接口已改(u32,u32)（E0308）。没有native运行目录/GPU/请求/新KKT读数；1cdbd910硬件资格仍待确认。已写COORD，未修改或提交另一lane的Flash/Models activation WIP。检查当前源码，相关调用已更新，模型库canonical none检查1.37s通过，日志jobs/qwen35-kkt-reset-build-retry-host-r1/current-none.log；新旧失败raw均保留。
+
+该GDN项跨多轮且硬件因共享源码中途迁移未能进入，按已排队的00:48结构项先完成独立部分：删除owner模块里把轮询驱动命名为ActivationStep的第二个trait。保留objects::ActivationStep及所有真实Step的activation_id、empty batch、fence completion状态证明，Instance Ready/retain/restore/park等判定未变。Live持有一个FnMut owner-turn回调，其bool仅表示本轮有进展；同一pass串行调用，第二次安装仍完整返回原owner。启动时把尚未poll的Owner移入该回调的一个稳定堆分配，原System仍在驱动的pinned frame，不额外增加owner或执行循环。
+
+现有owner-pass回归继续验证回调进展不发布模型事件、Ready Instance保持、第二次安装拒绝且不丢失已安装owner；所有串行host core lib测试455项0.37s通过，core kernel none检查通过，8GiB进程AS/原canonicalcargo目录。日志jobs/activation-step-consolidation-host-r1。没有GPU资格或模块迁移完成之称：boot.rs的runtime activation/park/wake和多处state move仍待收拢os/image。本改动不触模型算术，随后同一KKT硬件诊断会同时验证实际启动回调接线。

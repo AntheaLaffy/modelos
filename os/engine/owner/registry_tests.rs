@@ -45,15 +45,14 @@ fn image()->Image {
 #[test]
 fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() { unsafe {
     use std::{cell::RefCell,rc::Rc,vec::Vec};
-    struct Step { id:u64, turns:Rc<RefCell<Vec<u64>>> }
-    impl crate::engine::owner::ActivationStep for Step {
-        unsafe fn poll_activation(&mut self, now:u64)->bool {
-            assert_eq!(get(self.id).unwrap().state(),InstanceState::Ready);
-            let mut turns=self.turns.borrow_mut();
+    let activation=|id:u64,turns:Rc<RefCell<Vec<u64>>>|->Box<dyn FnMut(u64)->bool>{
+        Box::new(move |now| {
+            assert_eq!(get(id).unwrap().state(),InstanceState::Ready);
+            let mut turns=turns.borrow_mut();
             turns.push(now);
             turns.len()==1
-        }
-    }
+        })
+    };
     let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     provision();
     let img=image();
@@ -73,9 +72,9 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() { un
     get(id).unwrap().complete_activation(&Fenced).unwrap();
     let turns=Rc::new(RefCell::new(Vec::new()));
     let mut live=crate::engine::OwnerLive::new();
-    assert!(live.install_activation(Box::new(Step{id,turns:turns.clone()})).is_ok());
+    assert!(live.install_activation(activation(id,turns.clone())).is_ok());
     // A replacement cannot discard the owner of an accepted activation.
-    let rejected=live.install_activation(Box::new(Step{id,turns:turns.clone()})).err().unwrap();
+    let rejected=live.install_activation(activation(id,turns.clone())).err().unwrap();
     drop(rejected);
     let first=crate::engine::pass_once(&mut live,10).unwrap();
     assert!(first.activation && first.active());
