@@ -18,6 +18,7 @@ fn original_gate_packets_use_shape_specific_factories_for_decode_and_prefill() {
         let mut owner=support::Owner::new();let maps=views::captured_maps(&mut owner,&objects);let v=views::capture_views(&maps,&objects);
         let projection=Projection {columns,inner};
         let calls:Vec<_>=if rows==1 {let c=projection.vector(buffers(&v)).unwrap();vec![(c.parameters().to_vec(),c.grid,c.block,c.shared)]}
+        else if n==3 {let c=projection.direct(rows,WmmaVariant::Tile16K128TwoStage,buffers(&v)).unwrap();vec![(c.parameters().to_vec(),c.grid,c.block,c.shared)]}
         else if rows==2048 {let c=projection.tensor(rows,splits,buffers(&v),v[3]).unwrap();vec![(c.multiply.parameters().to_vec(),c.multiply.grid,c.multiply.block,c.multiply.shared),(c.reduction.parameters().to_vec(),c.reduction.grid,c.reduction.block,c.reduction.shared)]}
         else {let variant=if rows==128{WmmaVariant::Tile32K128TwoStage}else{WmmaVariant::Tile16K128TwoStage};let c=projection.matrix_variant(rows,splits,variant,buffers(&v),v[3]).unwrap();vec![(c.multiply.parameters().to_vec(),c.multiply.grid,c.multiply.block,c.multiply.shared),(c.reduction.parameters().to_vec(),c.reduction.grid,c.reduction.block,c.reduction.shared)]};
         for (parameters,grid,block,shared) in calls {

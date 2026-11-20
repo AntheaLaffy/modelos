@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! BF16 GDN gate projection through the shared original cuBLAS factories.
+//! BF16 projections through the shared original cuBLAS factories.
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::{Error,Result};
 use crate::qwen3::native::{gemv::Gemv,gemm::{WmmaGemm,WmmaVariant},tensor_gemm::{TensorMatrix,Variant}};
@@ -24,6 +24,13 @@ impl Projection {
         let call=Gemv {columns:self.columns,inner:self.inner,lanes:32,reserved:0,
             input:b.input.address(),weight:b.weight.address(),output:b.output.address()}.build_128()?;
         Ok(Invocation {op:Op::GateVector,data:call.parameters,used:152,grid:call.grid,block:call.block,shared:call.dynamic_shared})
+    }
+    /// Original unsplit BF16 call writes the final output directly.
+    pub fn direct(&self,rows:u32,variant:WmmaVariant,b:Buffers<'_>)->Result<Invocation<360>> {
+        self.buffers(rows,&b)?;
+        let call=WmmaGemm{rows,columns:self.columns,inner:self.inner,splits:1,
+            input:b.input.address(),weight:b.weight.address(),source:b.output.address(),output:b.output.address()}.build_variant(variant)?;
+        Ok(Invocation{op:Op::GateMatrix,data:call.parameters,used:360,grid:call.grid,block:call.block,shared:call.dynamic_shared})
     }
     /// Match the original two-stage WMMA/split-K pair; no repeated GEMVs.
     /// Source and workspace are BF16; their retained mappings must not alias.

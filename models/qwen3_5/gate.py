@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Original GDN BF16 gates through the common GEMV/WMMA ABI."""
+"""Original BF16 projections through the common GEMV/WMMA ABI."""
 import argparse
 import json
 from pathlib import Path
@@ -10,14 +10,19 @@ from kernels.capture.recording.inventory import elf_sections,parameter_layout
 
 def decode(inventory,*,linear_variants=False):
     data,tensors,events=fp8_context(inventory,linear_variants=linear_variants)
+    names={t['name'] for t in tensors['tensors'] if t['name'].endswith('.linear_attn.in_proj_ba.weight')}
+    return decode_graphs(inventory,data,tensors,source_graphs(events,linear_variants=linear_variants),names)
+
+
+def decode_graphs(inventory,data,tensors,graphs,weight_names):
     raw=bytearray(struct.pack('<8sI',b'MOSBA001',0));cases=[]
-    for graph in source_graphs(events,linear_variants=linear_variants):
+    for graph in graphs:
         for i,node in enumerate(graph['nodes']):
             name=node.get('name','');vector='gemvx' in name;tensor='cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x64_64x3_tn_align8' in name
             matrix=tensor or any(entry in name for entry in ('cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_16x16_128x2_tn_align8','cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_128x2_tn_align8'))
             if not vector and not matrix:continue
             p=bytearray(packed(node['parameters']));weight=struct.unpack_from('<Q',p,0 if vector else 352 if tensor else 288)[0]
-            names=[t['name'] for t in tensors['tensors'] if t['address']==weight and t['name'].endswith('.linear_attn.in_proj_ba.weight')]
+            names=[t['name'] for t in tensors['tensors'] if t['address']==weight and t['name'] in weight_names]
             if not names:continue
             if vector:
                 k,n=struct.unpack_from('<2I',p,64);m=1;splits=1
@@ -25,9 +30,13 @@ def decode(inventory,*,linear_variants=False):
             else:
                 m,n,k=struct.unpack_from('<3I',p);splits=struct.unpack_from('<I',p,32)[0];actual=struct.unpack_from('<I',p,20)[0]
                 addresses=[struct.unpack_from('<Q',p,at)[0] for at in ([344,352,360,368] if tensor else [280,288,296,304])];sizes=[m*k*2,n*k*2,m*n*2,m*n*actual*2]
-                reduction=graph['nodes'][i+1]
-                if 'splitKreduce_kernel' not in reduction.get('name',''):raise ValueError('Original gate matrix lacks its split reduction')
-                nodes=[node,reduction]
+                if splits>1:
+                    reduction=graph['nodes'][i+1]
+                    if 'splitKreduce_kernel' not in reduction.get('name',''):raise ValueError('Original gate matrix lacks its split reduction')
+                    nodes=[node,reduction]
+                else:
+                    if addresses[2]!=addresses[3]:raise ValueError('Original unsplit BF16 source/output differ')
+                    addresses=addresses[:3];sizes=sizes[:3];nodes=[node]
             raw+=struct.pack('<5I',m,n,k,splits,len(addresses))
             for a,size in zip(addresses,sizes):raw+=struct.pack('<2Q',a,size)
             entries=[]
