@@ -2085,6 +2085,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         for work in batch.iter_mut() {
             work.count = rows(work)?;
         }
+        note(b"ROLE_GRAPH_NORMALIZE quantum=", &[(b"", u64::from(quantum)), (b" window=", u64::from(window)),
+            (b" rows=", u64::from(batch.first().map(|w| w.count).unwrap_or(0)))]);
         Ok(())
     }
     /// Flash's Expert walks run on worker cores after their layer's device
