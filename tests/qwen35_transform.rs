@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_models::qwen3_5::transform::{QkRope,QkStrides,QkBuffers,SigmoidGate};
+use modelos_models::qwen3_5::transform::{QkRope,QkStrides,QkBuffers,RopeBuffers,SigmoidGate};
 use modelos_core::memory::state::transfer::MappedRange;
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
@@ -19,6 +19,10 @@ fn every_original_transform_matches_parameters_and_launch() {
         let mut owner=support::Owner::new();let maps=views::captured_maps(&mut owner,&objects);let v=views::capture_views(&maps,&objects);
         let (args,grid,block,shared)=if w[0]==1 {
             let c=QkRope {query_heads:w[2],kv_heads:w[3],head_dim:w[4],rotary_dim:w[5],threads:w[6],shared:w[7]}.build(w[1],w[8],strides(&w[9..]),buffers(&v)).unwrap();
+            (c.parameters().to_vec(),c.grid,c.block,c.shared)
+        }else if w[0]==3 {
+            let b=RopeBuffers{query_gate:v[0],key:v[1],query_output:v[2],key_output:v[3],gate:v[4],query_weight:v[5],key_weight:v[6],cos_sin:v[7],positions:v[8]};
+            let c=QkRope{query_heads:w[2],kv_heads:w[3],head_dim:w[4],rotary_dim:w[5],threads:w[6],shared:w[7]}.build_rope(w[1],w[8],b).unwrap();
             (c.parameters().to_vec(),c.grid,c.block,c.shared)
         }else {
             let c=SigmoidGate {hidden:w[2],head_dim:w[3],tile:w[4],threads:w[5]}.build(w[1],w[6],w[7],v[0],v[1],v[2]).unwrap();

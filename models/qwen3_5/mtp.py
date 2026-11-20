@@ -29,6 +29,45 @@ def decode(inventory):
     return raw,report
 
 
+
+def decode_rotary(inventory):
+    import struct
+    from models.qwen3_5.capture import packed
+    from kernels.capture.recording.inventory import elf_sections,parameter_layout
+    data,tensors,events=fp8_context(inventory)
+    owned={t['address']:t for t in tensors['tensors']}
+    replayed={(r['pid'],r['executable'])for r in events if r['event']=='graph_replay'and r['phase'].startswith('production-')}
+    for graph in events:
+        if graph['event']!='graph_nodes'or(graph['pid'],graph['executable'])not in replayed:continue
+        for node in graph['nodes']:
+            if node.get('name')!='_fused_qk_rmsnorm_rope_gate_kernel':continue
+            args=packed(node['parameters'])
+            if len(args)!=120:continue
+            addresses=struct.unpack_from('<9Q',args)
+            if not all(a in owned for a in addresses[5:8]):continue
+            if owned[addresses[5]]['name']!='layers.0.self_attn.q_norm.weight':continue
+            source=next(r for r in data['triton']if r.get('function')==node['function']and r['pid']==graph['pid'])['arguments']
+            if source['HAS_MROPE']or not source['HAS_PASS']or source['norm_beta']!=1.0 or source['eps']!=1e-6 or source['INPUT_DTYPE']!='triton.language.bfloat16' or source['positions_stride_t']!=1:
+                raise ValueError('Original MTP rotary specialization needs another adapter')
+            qh,kh,dim,rotary=[source[k]for k in ['num_q_heads','num_kv_heads','head_dim','rotary_dim']]
+            rows=node['grid'][0];q=qh*dim;k=kh*dim;packed_width=2*q+2*k
+            strides=struct.unpack_from('<7I',args,72)
+            if strides!=(packed_width,packed_width,q,k,q,rotary,0):raise ValueError('Original MTP rotary layout differs')
+            cache=owned[addresses[7]]
+            if cache['dtype']!='torch.bfloat16'or cache['shape'][1]!=rotary:raise ValueError('MTP rotary cache is not original BF16')
+            cache_rows=cache['shape'][0]
+            sizes=[((rows-1)*s+w)*2 for s,w in zip(strides[:5],[2*q,k,q,k,q])]+[dim*2,dim*2,cache_rows*rotary*2,rows*8]
+            for index in range(5,8):
+                if owned[addresses[index]]['bytes']<sizes[index]:raise ValueError('Short original MTP model operand')
+            module=Path(next(r for r in data['launches']if r.get('function')==node['function']and r['pid']==graph['pid']and r['name']==node['name'])['module_paths'][0])
+            if parameter_layout(elf_sections(module)[0],node['name'])!=[(p['index'],p['offset'],p['size'])for p in node['parameters']]:raise ValueError('Original MTP rotary ELF ABI differs')
+            words=[3,rows,qh,kh,dim,rotary,node['block'][0],node['dynamic_shared'],cache_rows]
+            raw=bytearray(struct.pack('<8sII',b'MOSQKG01',1,len(words)))+struct.pack('<9I',*words)+struct.pack('<I',9)
+            for a,n in zip(addresses,sizes):raw+=struct.pack('<2Q',a,n)
+            raw+=struct.pack('<8I',*node['grid'],*node['block'],node['dynamic_shared'],len(args))+args
+            return bytes(raw),dict(format='modelos-qwen35-mtp-rotary-v1',inventory=str(inventory),entry=node['name'],module=str(module),rows=rows,words=words,model_operands=[owned[a]['name']for a in addresses[5:8]],boundary='Original MTP BF16 single-position QK/Gemma/partial-RoPE/gate ABI; no native GPU arithmetic qualification')
+    raise ValueError('No original replayed MTP rotary call with matching tensor owners')
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('inventory',type=Path);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
     raw,report=decode(a.inventory)

@@ -12,7 +12,7 @@ fn view(v:MappedRange<'_>,elements:u64,width:u64)->Result<u64> {
 }
 pub struct QkRope {
     /// Selected original constexpr geometry: BF16, gate, partial rotary,
-    /// three MRoPE axes, Gemma weight shift +1 and the recorded epsilon.
+    /// Gemma weight shift +1 and the recorded epsilon; each builder names its position/cache ABI.
     pub query_heads:u32,pub kv_heads:u32,pub head_dim:u32,pub rotary_dim:u32,
     pub threads:u32,pub shared:u32,
 }
@@ -25,7 +25,39 @@ pub struct QkBuffers<'a> {
     pub key_output:MappedRange<'a>,pub gate:MappedRange<'a>,pub query_weight:MappedRange<'a>,
     pub key_weight:MappedRange<'a>,pub cos_sin:MappedRange<'a>,pub positions:MappedRange<'a>,pub axis_map:MappedRange<'a>,
 }
+/// Original MTP entry uses one-dimensional positions and a BF16 RoPE table.
+pub struct RopeBuffers<'a> {
+    pub query_gate:MappedRange<'a>,pub key:MappedRange<'a>,pub query_output:MappedRange<'a>,
+    pub key_output:MappedRange<'a>,pub gate:MappedRange<'a>,pub query_weight:MappedRange<'a>,
+    pub key_weight:MappedRange<'a>,pub cos_sin:MappedRange<'a>,pub positions:MappedRange<'a>,
+}
 impl QkRope {
+    /// Dense original MTP QKV layout, Gemma shift +1, epsilon1e-6,
+    /// BF16 partial rotary cache and one position per live token.
+    pub fn build_rope(&self,rows:u32,cache_rows:u32,b:RopeBuffers<'_>)->Result<Invocation<128>> {
+        if self.query_heads==0 || self.kv_heads==0 || self.head_dim==0 || self.rotary_dim==0
+            || self.rotary_dim%2!=0 || self.rotary_dim>=self.head_dim || cache_rows==0
+            || self.threads==0 || self.threads>1024 {return Err(Error::Bounds);}
+        let q=self.query_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
+        let k=self.kv_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
+        let qg=q.checked_mul(2).ok_or(Error::Bounds)?;
+        let packed=qg.checked_add(k.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
+        let strides=[packed,packed,q,k,q,self.rotary_dim,0];
+        let widths=[qg,k,q,k,q];
+        for (stride,width) in strides[..5].iter().zip(widths) {
+            if span(rows,*stride,width)?>i32::MAX as u64 {return Err(Error::Bounds);}
+        }
+        let addresses=[view(b.query_gate,span(rows,packed,qg)?,2)?,view(b.key,span(rows,packed,k)?,2)?,
+            view(b.query_output,span(rows,q,q)?,2)?,view(b.key_output,span(rows,k,k)?,2)?,
+            view(b.gate,span(rows,q,q)?,2)?,view(b.query_weight,self.head_dim as u64,2)?,
+            view(b.key_weight,self.head_dim as u64,2)?,
+            view(b.cos_sin,span(cache_rows,self.rotary_dim,self.rotary_dim)?,2)?,view(b.positions,rows as u64,8)?];
+        let mut p=Invocation{op:Op::QkRopeGate,data:[0;128],used:120,
+            grid:[rows,self.query_heads.checked_add(self.kv_heads).ok_or(Error::Bounds)?,1],block:[self.threads,1,1],shared:self.shared};
+        for (i,address)in addresses.into_iter().enumerate(){p.wide(i*8,address);}
+        for (i,stride)in strides.into_iter().enumerate(){p.word(72+4*i,stride);}
+        Ok(p)
+    }
     /// The model stages positions in [0,cache_rows) and axis_map in [0,3)
     /// through its owner's retained aliases; no device readback is required.
     pub fn build(&self,rows:u32,cache_rows:u32,s:QkStrides,b:QkBuffers<'_>)->Result<Invocation<128>> {
