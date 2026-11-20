@@ -714,3 +714,12 @@ runtime = "one standard run"
 tolerance = "completion counts; numerical and timing differences report-only"
 backs = "Operator quote357: documented 27B MTP baseline"
 baseline = "Same-checkpoint original vllm; same three closed shapes and five repeats"
+
+[experiment.qwen38-27b-nvfp4-mtp-source]
+claim = "Diagnostic: native 27B MTP program inputs"
+kind = "perf"
+case = "qwen38-27b-nvfp4-mtp-source"
+runtime = "one original source capture"
+tolerance = "source evidence only; numerical and timing differences report-only"
+backs = "Operator quote357: ModelOS native27B MTP draft step"
+baseline = "Successful vLLM MTP2 standard, same original checkpoint and launcher"
