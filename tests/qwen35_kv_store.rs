@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::kv_store::{Store,Strides,Buffers,Index};
-use modelos_core::gpu::{checkpoint::MappedRange,Error};
+use modelos_core::gpu::{Error};
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
 fn word(p:&mut &[u8])->u32 {let v=u32::from_le_bytes(p[..4].try_into().unwrap());*p=&p[4..];v}

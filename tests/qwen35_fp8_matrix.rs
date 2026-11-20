@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original FP8 matrix/quantizer arguments and reset data flow, without GPU math.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::{fp8_matrix::{Template,Operands},linear::Quantization};
-use modelos_core::gpu::{checkpoint::MappedRange,Error};
+use modelos_core::gpu::{Error};
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
 struct Fixture {

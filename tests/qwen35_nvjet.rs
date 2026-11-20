@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original TMA frame and driver-header metadata, never kernel arithmetic.
-use modelos_core::gpu::{checkpoint::MappedRange,Error};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Error};
 use modelos_models::qwen3_5::nvjet::Template;
 #[path="support/gpu_program.rs"]mod support;
 #[path="support/capture_views.rs"]mod views;

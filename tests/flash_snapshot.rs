@@ -28,7 +28,7 @@ fn raw(s:&[u64])->&[u8] {unsafe{core::slice::from_raw_parts(s.as_ptr().cast(),s.
 // Model decoding and backend command sizing belong to this caller. Memory
 // retains the resulting opaque layout rather than importing a GPU encoder.
 fn frame(schema:&[u64],position:u64)->modelos_core::memory::state::abi::FrameLayout{
-    modelos_core::gpu::frame_layout(schema_workspace(raw(schema),schema.len()as u64*8,position).unwrap()).unwrap()
+    modelos_core::memory::state::transfer::frame_layout(schema_workspace(raw(schema),schema.len()as u64*8,position).unwrap()).unwrap()
 }
 fn setup()->(ObjectMemory<8,8>,ObjectId,ObjectId,Version,Vec<u64>,Vec<u8>,Ticket) {
     let schema=schema();let version=Version{epoch:5,position:0,history:[-1,-1],valid:1,..Version::default()};
@@ -91,7 +91,7 @@ fn invalid_commit_lineage_is_refused_before_frame_publication_or_pin() {unsafe {
 
 #[test]
 fn caller_frame_sizing_reports_typed_backend_errors(){
-    use modelos_core::gpu::{frame_layout,Error as GpuError};
+    use modelos_core::{memory::state::transfer::frame_layout,gpu::Error as GpuError};
     let schema=schema();
     let space=schema_workspace(raw(&schema),schema.len()as u64*8,0).unwrap();
     assert_eq!(frame_layout(modelos_core::memory::SchemaWorkspace{records:space.records|1,..space}),Err(GpuError::Invalid));

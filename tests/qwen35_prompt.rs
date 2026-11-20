@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Model-owned prompt tables/scratch/recipe, real metadata but no GPU math.
-use modelos_core::{gpu::{checkpoint::MappedRange,Error},image::{NativeHeader,NativeBinding,MappedPart}};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{gpu::{Error},image::{NativeHeader,NativeBinding,MappedPart}};
 use modelos_models::qwen3_5::{Model,Op,binding::Mixing,workspace::{Layout,Buffer as B,prompt_rows},layers::Scratch,prompt,prompt_tables::{Plan,Request,Tables},commands::Command,state};
 #[path="support/gpu_program.rs"]mod support;
 #[path="support/model_modules.rs"]mod model_modules;

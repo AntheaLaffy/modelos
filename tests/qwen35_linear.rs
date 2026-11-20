@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original FP8 byte banks and owned Mapping extents, without GPU arithmetic.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::linear::{Quantization,Gemv};
-use modelos_core::gpu::{checkpoint::MappedRange,Cubin,Error};
+use modelos_core::gpu::{Cubin,Error};
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
 struct Fixture {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use modelos_models::qwen3_5::tensor::{silu,embedding};
-use modelos_core::gpu::checkpoint::MappedRange;
+use modelos_core::memory::state::transfer::MappedRange;
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
 fn word(p:&mut &[u8])->u32 {let v=u32::from_le_bytes(p[..4].try_into().unwrap());*p=&p[4..];v}

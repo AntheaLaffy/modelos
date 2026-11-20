@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Actual 0.6B Image -> original SGLang calls/copies -> ONE Program/Step.
 //! Full original CUBIN relocation is real CPU work; upload/execution are mock.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::page_tables::Mapping;
 use modelos_core::{gpu::{
         self,
         channel::{Aliases, Channel, Pending},
-        checkpoint::MappedRange,
         entry::DriverWindows,
         execution::{Flight, GpuDevice, Key},
         launch::LocalStorage,

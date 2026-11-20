@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Real Rust Mapping pins and encoders; CPU-emulated aliases/releases only.
+use modelos_core::memory::state::transfer::MappedRange;
 #[path = "support/gpu_program.rs"]
 mod support;
 use modelos_core::{
     gpu::{
-        checkpoint::MappedRange,
         entry::{DriverWindows, Prepared},
         launch::{self, ConstantBank, LocalStorage},
         program::{CoherentFlag, Sequence},

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Actual immutable Flash Image/original modules -> route/Rows Program/Step.
 //! Full CPU relocation/command construction. GPU uploads/releases are emulated.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{gpu::{
         self,
         channel::{Aliases, Channel, Pending},
-        checkpoint::MappedRange,
         entry::DriverWindows,
         execution::{Flight, GpuDevice, Key},
         launch::LocalStorage,

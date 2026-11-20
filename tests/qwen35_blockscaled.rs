@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Actual CUTLASS parameter banks, borrowed mappings and explicit relocation.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::blockscaled::{Template,Operands};
-use modelos_core::gpu::{checkpoint::MappedRange,Error};
+use modelos_core::gpu::{Error};
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
 

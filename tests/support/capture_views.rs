@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original captured tensor views over the shared real Mapping fixture.
-use modelos_core::gpu::checkpoint::MappedRange;
+use modelos_core::memory::state::transfer::MappedRange;
 pub fn captured_maps(owner: &mut super::support::Owner, views:&[(u64,u64)]) -> Vec<modelos_core::gpu::page_tables::Mapping> {
     let mut ranges:Vec<_>=views.iter().map(|&(va,n)|(va & !4095,(va+n+4095)&!4095)).collect();
     ranges.sort_unstable();

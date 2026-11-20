@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Full original-entry recipe with real MMU Object owners, emulated data.
-use modelos_core::{image::{NativeHeader,NativeBinding,MappedPart},gpu::checkpoint::MappedRange};
+use modelos_core::{image::{NativeHeader,NativeBinding,MappedPart},memory::state::transfer::MappedRange};
 use modelos_models::qwen3_5::{Model,Op,workspace::{Layout,Buffer as B},layers::Scratch,state,forward::{Wave,Inputs,Tables},plan,sampling,commands::Command};
 use std::collections::BTreeMap;
 #[path="support/gpu_program.rs"] mod support;

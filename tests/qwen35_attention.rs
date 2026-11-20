@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original SDK/ELF packets and owned bounds; no attention arithmetic on CPU.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::attention::*;
-use modelos_core::gpu::{checkpoint::MappedRange,Error};
+use modelos_core::gpu::{Error};
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
 struct Fixture {attention:Attention,merge:Merge,views:Vec<(u64,u64)>,reference:[Vec<u8>;2]}

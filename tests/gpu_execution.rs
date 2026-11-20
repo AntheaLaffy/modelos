@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Real Step/Channel/ObjectMemory/PTE adapters, CPU-emulated GPU releases only.
+use modelos_core::memory::state::transfer::{CopyPlan,Direction,MappedRange};
 use modelos_core::{engine::{Device,Node,Op,Posted,Status,Step,Ticket},gpu::{
     channel::{Aliases,Channel,Pending,Table}, execution::{Flight,GpuDevice,Key,Submission},
     page_tables::{Hardware,Mapping,PageTables,Quiescent}},memory::{self,Kind,Location,
@@ -127,7 +128,7 @@ fn admission_preserves_original_channel_and_never_guesses_a_program_mapping(){
     assert!(device.into_channel().is_ok());drop(submissions);owner.retire(mapping);
 }
 
-use modelos_core::gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy};
+use modelos_core::gpu::{dma::DmaCopy};
 fn region(address:u64,bytes:u64,mirror:u64)->memory::Region{
     memory::Region{address,bytes,offset:0,mirror,role:7,layer:13}
 }
@@ -217,7 +218,7 @@ fn piecewise_copy_reuses_command_and_signal_only_after_actual_step_drain() {
 
 #[test]
 fn device_duration_is_observed_only_after_original_fence_and_never_gates_completion() {
-    use modelos_core::gpu::{program::Timing,checkpoint::MappedRange};
+    use modelos_core::gpu::{program::Timing};
     #[repr(align(16))]struct Reports([UnsafeCell<u64>;4]);
     let reports=Reports(std::array::from_fn(|_|UnsafeCell::new(0)));
     let mut owner=Owner::new();let mapping=owner.map();let mappings=[&mapping];

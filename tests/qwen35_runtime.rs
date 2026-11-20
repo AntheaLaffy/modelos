@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Actual original Image/Memory/MMU and the one Engine runtime. Data, aliases,
 //! activation visibility, kernel math and final GPU releases are EMULATED.
-use modelos_core::{gpu::{channel::{Aliases,Channel,Pending},checkpoint::MappedRange,entry::DriverWindows,execution::Flight,launch::LocalStorage,program::Storage},image::{modules::Registry,MappedPart,NativeBinding,ProgramPayload},memory::{self,state::kv::{KvPool,PoolSource}},model::{Factory as _,BindFailure},engine::ModelGpu,Engine,Error,Handle,Image,Phase,Work};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{gpu::{channel::{Aliases,Channel,Pending},entry::DriverWindows,execution::Flight,launch::LocalStorage,program::Storage},image::{modules::Registry,MappedPart,NativeBinding,ProgramPayload},memory::{self,state::kv::{KvPool,PoolSource}},model::{Factory as _,BindFailure},engine::ModelGpu,Engine,Error,Handle,Image,Phase,Work};
 use modelos_models::qwen3_5::activation::FACTORY;
 use std::cell::UnsafeCell;
 #[path="support/gpu_program.rs"] mod support;

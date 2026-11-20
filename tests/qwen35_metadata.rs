@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Actual Memory reservation/generation/Version and MMU, emulated data fences.
-use modelos_core::{image::NativeHeader,gpu::checkpoint::MappedRange,memory::{state::kv::KvPool,Tier},Handle,Work};
+use modelos_core::{image::NativeHeader,memory::state::transfer::MappedRange,memory::{state::kv::KvPool,Tier},Handle,Work};
 use modelos_models::{qwen3::native::metadata::{KvAssignment,Metadata},qwen3_5::{image::Schema,state,metadata::{Layout,Round}}};
 #[path="support/gpu_program.rs"] mod support;
 fn input()->(Vec<u8>,Vec<u8>,Vec<u8>) {

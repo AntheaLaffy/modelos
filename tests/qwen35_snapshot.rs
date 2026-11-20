@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Actual hybrid schema/reservations/MMU and common Snapshot/CopyPlan metadata.
 //! Payload copies, physical aliases, visibility and completions are EMULATED.
-use modelos_core::{gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy},image::NativeHeader,memory::{self,prefix::snapshot::Snapshot,state::{kv::KvPool,Region},Tier},model::StateCopy,resources::{Completion,Handle,Ticket}};
+use modelos_core::memory::state::transfer::{CopyPlan,Direction,MappedRange};
+use modelos_core::{gpu::{dma::DmaCopy},image::NativeHeader,memory::{self,prefix::snapshot::Snapshot,state::{kv::KvPool,Region},Tier},model::StateCopy,resources::{Completion,Handle,Ticket}};
 use modelos_models::{qwen3::native::metadata::KvAssignment,qwen3_5::{image::Schema,state,checkpoint::Checkpoint}};
 use std::collections::BTreeMap;
 #[path="support/gpu_program.rs"]mod support;
@@ -49,7 +50,7 @@ fn fixture_tier(roundtrip:bool,disk:bool) {
     assert!(view.encode(&mut short_header,&mut unchanged[..127]).is_err());assert!(short_header.iter().all(|&b|b==0xa5));assert!(unchanged.iter().all(|r|*r==sentinel));
     source.begin_write(42,3,1).unwrap();assert_eq!(view.encode(&mut short_header,&mut unchanged),Err(modelos_core::Error::State));assert!(short_header.iter().all(|&b|b==0xa5));assert!(unchanged.iter().all(|r|*r==sentinel));unsafe{source.abort_after_fence(42)}.unwrap();
     if roundtrip {
-        let frame=modelos_core::gpu::frame_layout(l.space).unwrap();let frame_map=owner.map_in(Tier::Ram,0x2400000000,frame.bytes);
+        let frame=modelos_core::memory::state::transfer::frame_layout(l.space).unwrap();let frame_map=owner.map_in(Tier::Ram,0x2400000000,frame.bytes);
         let logical_owner=owner.memory.allocate(memory::Kind::Program,Tier::Ram,4096,4096).unwrap();let ticket=Ticket{step:51,op:0};let mut prefix=vec![0;l.schema_bytes];
         let save=unsafe{Snapshot::prepare_save(&mut owner.memory,frame_map.object(),logical_owner,version,&header,frame,&mut prefix,ticket)}.unwrap();
         let payload=MappedRange::new(&frame_map,frame.payload,l.space.payload_bytes).unwrap();let release=MappedRange::new(&frame_map,frame.release,4).unwrap();let live=[&mapped,&target_map];

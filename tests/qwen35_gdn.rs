@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Source ABI, real Mapping views and original metadata; no GPU arithmetic.
-use modelos_core::gpu::{checkpoint::MappedRange, Cubin, Error};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Cubin, Error};
 use modelos_models::qwen3_5::gdn::{Buffers, Invocation, Op, Specialization};
 #[path = "support/gpu_program.rs"] mod support;
 

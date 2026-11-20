@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Exercise the runtime's one module-load/CE/Step path. Real ObjectMemory,
 //! Mapping and original CUBIN relocation; physical uploads/aliases/tails mock.
+use modelos_core::memory::state::transfer::MappedRange;
 use super::support::Owner;
 use modelos_core::{
     gpu::{
         channel::{Aliases, Channel, Pending},
-        checkpoint::MappedRange,
         execution::{Flight, GpuDevice, Key},
     },
     memory,

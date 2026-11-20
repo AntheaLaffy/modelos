@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Source quantizer packets and real Mapping bounds; no device arithmetic.
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::{quantization::{Quantization,SiluQuantization,ScaleLayout,Launch},Invocation};
-use modelos_core::gpu::{checkpoint::MappedRange,Error,Result};
+use modelos_core::gpu::{Error,Result};
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
 #[derive(Clone)]

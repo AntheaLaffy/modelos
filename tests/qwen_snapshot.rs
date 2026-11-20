@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Real Memory reservations/Mapping owners and native copy command planning.
 //! Payload bytes, completion and MMU are CPU-emulated: no guest or GPU math.
-use modelos_core::{gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy},
+use modelos_core::memory::state::transfer::{CopyPlan,Direction,MappedRange};
+use modelos_core::{gpu::{dma::DmaCopy},
     memory::{self,prefix::snapshot::Snapshot,state::{kv::KvPool,Region},Tier},
     model::{StateCopy,CheckpointLayout},resources::{Completion,Handle,Ticket}};
 use modelos_models::qwen3::{checkpoint::KvCheckpoint,native::model::Layer};
@@ -34,7 +35,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     assert_eq!((layout.space.region_capacity,layout.space.map_bytes,layout.space.payload_bytes),(4,0,2048));
     assert_eq!(regions[0].address,layers[0].k+4);
     assert_eq!(regions[3].address,layers[1].v+4);
-    let frame=modelos_core::gpu::frame_layout(layout.space).unwrap();
+    let frame=modelos_core::memory::state::transfer::frame_layout(layout.space).unwrap();
     let frame_map=owner.map_in(Tier::Ram,0x200000000,frame.bytes);
     let ticket=Ticket{step:51,op:0};let mut prefix=vec![0u8;32];
     let save=unsafe{Snapshot::prepare_save(&mut owner.memory,frame_map.object(),pool.object(),version,
@@ -115,7 +116,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix(){
     let layers=layers(range.address(),2304);
     let view=KvCheckpoint::new(range,&layers,1,2,&source,StateCopy::SavePrefix(127),&[7;128]).unwrap();
     let(layout,schema,_)=header(&view);assert_eq!((layout.version.position,layout.frozen.position),(127,128));
-    let frame=modelos_core::gpu::frame_layout(layout.space).unwrap();let object=owner.memory.allocate(memory::Kind::Program,Tier::Ram,frame.bytes,4096).unwrap();let mut prefix=[0;32];let ticket=Ticket{step:71,op:0};
+    let frame=modelos_core::memory::state::transfer::frame_layout(layout.space).unwrap();let object=owner.memory.allocate(memory::Kind::Program,Tier::Ram,frame.bytes,4096).unwrap();let mut prefix=[0;32];let ticket=Ticket{step:71,op:0};
     let save=unsafe{Snapshot::prepare_save_selected(&mut owner.memory,object,pool.object(),layout.version,layout.frozen,&schema,frame,&mut prefix,ticket)}.unwrap();
     let snapshot=save.finish(&mut owner.memory,Completion{ticket,result:Ok(()),busy_ns:0},layout.version,source.version()).ok().unwrap();assert_eq!(snapshot.version().position,127);
     owner.memory.free(snapshot.into_object()).unwrap();drop(view);owner.unmap(mapped);pool.release(&mut owner.memory,source).ok().unwrap();pool.retire(&mut owner.memory).ok().unwrap();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual original prefill entry ABI and MMU views; no GPU/data execution.
-use modelos_core::gpu::{checkpoint::MappedRange,Cubin,Error};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::{Cubin,Error};
 use modelos_models::qwen3_5::prefill::{Resources,Shape,Specialization,STAGES};
 #[path="support/gpu_program.rs"]mod support;
 #[path="support/capture_views.rs"]mod views;

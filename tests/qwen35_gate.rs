@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use modelos_models::qwen3_5::gate::{Projection,Buffers};
-use modelos_core::gpu::checkpoint::MappedRange;
+use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3::native::gemm::WmmaVariant;
 #[path="support/gpu_program.rs"] mod support;
 #[path="support/capture_views.rs"] mod views;
