@@ -2335,20 +2335,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let vocab = self.model().image().description().vocab;
             if !round.held && round.slots {
                 let cells = self.port(self.output_address, MAX_SLOTS as u64 * 4)?.cast::<i32>();
-                let all: [u32; MAX_SLOTS] = core::array::from_fn(|k| unsafe {
-                    cells.add(k).read_volatile() as u32
-                });
-                let req0 = round.banks[0].map_or(0, |b| b.0);
-                let pr = self.requests[req0].as_ref().map(|r| (r.count, r.prompt[0], r.prompt[r.count.saturating_sub(1) as usize])).unwrap_or((0,0,0));
-                note(b"ROLE_GRAPH_PROMPT serial=", &[(b"", self.serial), (b" count=", pr.0 as u64),
-                    (b" first=", u64::from(pr.1)), (b" last=", u64::from(pr.2))]);
-                note(b"ROLE_GRAPH_SLOT_CELLS serial=", &[(b"", self.serial),
-                    (b" c0=", u64::from(all[0])), (b" c1=", u64::from(all[1])),
-                    (b" c2=", u64::from(all[2])), (b" c3=", u64::from(all[3])),
-                    (b" tok0=", u64::from(round.banks[0].map_or(0, |b| b.2)))]);
                 let mut picks = 0u64;
                 for (k, bank) in round.banks.iter().enumerate() {
-                    let pick = all[k] as i32;
+                    let pick = unsafe { cells.add(k).read_volatile() };
                     picks |= u64::from(pick as u32 & 0xffff) << (16 * k);
                     if let Some((r, at, _)) = bank {
                         if pick < 0 || pick as u64 >= u64::from(vocab) {
@@ -2356,14 +2345,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         }
                         let request = self.requests[*r].as_mut().ok_or(Error::State)?;
                         let next = *at as usize + 1;
-                        let wrote = next >= request.count && next < MAX_PROMPT;
-                        if wrote {
+                        if next >= request.count && next < MAX_PROMPT {
                             request.prompt[next] = pick as u32;
                         }
-                        note(b"ROLE_GRAPH_SLOT_TOKEN serial=", &[(b"", self.serial), (b" slot=", k as u64),
-                            (b" pick=", u64::from(pick as u32)), (b" at=", u64::from(*at)),
-                            (b" next=", next as u64), (b" wrote=", u64::from(wrote)),
-                            (b" count=", request.count as u64)]);
                         request.frontier = at + 1;
                         request.draft_count = 0;
                     }
