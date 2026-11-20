@@ -174,7 +174,7 @@ impl<'a> Model<'a> {
             // One Request a single-sequence round, one a state slot in a slot
             // window (`Live::slots`).
             batch: self.live.slots.count.max(1),
-            rows: self.live.max_tokens,
+            rows: self.round_rows(),
             kv_slots: self.live.slots.count,
             attention_backend: g.attention_interval,
             attention_maximum: g.idx_top_k,
@@ -185,6 +185,32 @@ impl<'a> Model<'a> {
             programs: self.image.program_banks(),
             strings: 0,
         }
+    }
+    /// The widest round this Image runs: its Window templates' widest that
+    /// fits the Live token port, and any Prefill template at its own rows
+    /// (a Prefill stages its rows itself and never reads that port).
+    ///
+    /// The Image header's `rows` is what the engine plans a Step's tokens
+    /// with (`Envelope::declared` -> `prefill_quantum`), so it must be the
+    /// round a Step can ask for. Reporting the Live port's 8 here capped
+    /// every prompt at 8 rows on an Image whose Prefill templates run 505:
+    /// a 158-token prompt took 40 Steps and never selected template 3 or 4.
+    fn round_rows(&self) -> u32 {
+        use modelos_core::image::{TEMPLATE_PREFILL, TEMPLATE_WINDOW};
+        let port = u32::try_from(self.live.roles.tok.bytes / 4).unwrap_or(0);
+        let graphs = &self.image.graphs;
+        let mut rows = 0;
+        for index in 0..graphs.count() {
+            let Ok(template) = graphs.get(index) else { continue };
+            if template.kind() == TEMPLATE_WINDOW {
+                if template.rows() <= port {
+                    rows = rows.max(template.rows());
+                }
+            } else if template.kind() == TEMPLATE_PREFILL {
+                rows = rows.max(template.rows());
+            }
+        }
+        if rows == 0 { self.live.max_tokens } else { rows }
     }
     /// Whether these bytes are one admitted Flash graph Image.
     ///
