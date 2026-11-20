@@ -161,7 +161,18 @@ impl Device for GpuDevice<'_,'_> {
         let native=match unsafe{self.channel.post(submission.push,submission.words,
             submission.release.get(),submission.value)} {
             Ok(ticket)=>ticket,Err(super::Error::Busy)=>return Ok(Posted::Busy),
-            Err(_)=>return Err(Error::Engine),
+            Err(error)=>{
+                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                {
+                    use crate::log::{put,put_hex};
+                    let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_GPU_POST code=");
+                    at=put_hex(&mut line,at,error as u64);
+                    at=put(&mut line,at,b" push=");at=put_hex(&mut line,at,submission.push);
+                    at=put(&mut line,at,b" words=");at=put_hex(&mut line,at,u64::from(submission.words));
+                    at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                }
+                return Err(Error::Engine);
+            }
         };
         self.flights[slot]=Flight{step:Some(ticket),native,source};
         Ok(Posted::Accepted)
