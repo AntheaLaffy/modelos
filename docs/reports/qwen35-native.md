@@ -3012,3 +3012,14 @@ Step6结束后，15个共同continuation到position124的conv全部与原版posi
 qwen35-native-gdn-states-build-r3的marker1，01:42:29→01:42:30，solecarrier构建失败。实际错误是models/src/flash/program.rs:5导入私有modelos_core::image::graphs::Template（E0603），不是前一次少参数的E0061。没有生成qwen35-native-gdn-states-r3运行目录，没有QEMU、请求、快照或新的数值/性能数据；不能把它列成27B/GDN失败或已比较中间值。所有构建done、日志、source工作状态和原r2数据保留，无停止进程。
 
 检查当前共享源码，负责lane已改为公开GraphTemplate别名并保持原compile_template调用接口；Codex未改或提交Flash/Cargo/activation等其余lane的WIP。用canonical build-std、原freestanding flags和诊断cfg复核，models lib none release检查1.36s通过，日志jobs/qwen35-gdn-prefill-probe-host-r1/none-after-flash-import.log。这只恢复当前源码编译资格，不是GPU结果。原27Python、普通/诊断布局和原Compiled模拟测试仍有效，未重跑未变的子集。下一次r4保持同诊断、相同125/128×16和全部预算，先重新构建唯一载体/核实际新marker/实际dry-run，再提交一次原功能请求。
+
+
+### 2026-11-20T01:51:27.849762+00:00 — 首个缺陷已定位：KKT复用矩阵遗漏每次清零
+
+qwen35-native-gdn-states-r4（01:45:59→01:47:38，build/实际marker/DWARF/dryrun/job/marker均0）完成16/16、2048输出，仍1870/2048 ID不同，额外CE观察没有消除该total。3个prefill的全部新live视图可读、selector恢复、无probe_error；Step1单sequence及Step5不同绝对位置窗口明确不作彼此数值比较。peak treeRSS34607259648/watch36507222016B，无hardaggregate，非性能资格。
+
+Step6两实际continuation：sequence1=Request3/slot2、sequence15=Request2/slot1，位置64..124各完整61token；展开起点1和855。前次同Request/slot/相邻position的conv61440B、SSM3145728B已逐字节证明彼此完全相同。9个上游视图input_norm、QKVZ、BA、convQKV、Q/K norm、g、beta、cumulative全0diff。第一差KKT的187392个BF16中29040不同/maxabs1.05029296875/mean0.01884278847；随后W188756/374784、U256899/374784、v_new256821/374784、output351048/374784不同，不能称后继为首错。
+
+CPU按原KKT的16×16块写入区域分类：29040个差异全部位于原内核不写的上方6个块，实际写入的10个下方/对角块差异0。首差[local_token0,head0,column16]；73728个未写元素中两个窗口分别144与28992个非零。原installed SGLang chunk_fwd.py的wrapper每次torch.zeros(B,T,H,BT)，随后内核只存p_A00/A10/A11/A20/A21/A22/A30/A31/A32/A33；wy_fast.py后继加载完整矩阵作dot。Native复用PromptA而没有这一初始化，旧varlen/旧layer写过的下方区域可在新BOS下变成未写上方区域，留有旧值。源初始化和内核写集合与真实差异逐项吻合，是具体生命周期缺陷，不能继续归为形状舍入。
+
+原kkt-unwritten-region-summary.json及所有前后state/14视图/命令根留存；接下来先用实际Gdn recipe的毒化复用矩阵回归证明旧实现失败，再于每个prefill GDN的原Step中补等价live矩阵清零、计入编译容量，保持原kernel和状态归属，然后一次相同请求硬件确认。尚未称全部1870差异已修复。
