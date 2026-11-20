@@ -70,7 +70,20 @@ pub fn pass<S>(
         };
         let was_in_flight=instance.in_flight();
         if instance.needs_poll() {
-            let emitted=poll(instance,&mut events[pass.events..],now)?;
+            let emitted=match poll(instance,&mut events[pass.events..],now){
+                Ok(emitted)=>emitted,
+                Err(error)=>{
+                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    {
+                        use crate::log::{put,put_hex};
+                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_PASS_POLL id=");
+                        at=put_hex(&mut line,at,candidate.id);
+                        at=put(&mut line,at,b" code=");at=put_hex(&mut line,at,error as u64);
+                        at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                    }
+                    return Err(error);
+                }
+            };
             pass.polled+=emitted;pass.events+=emitted;
             if was_in_flight && !instance.in_flight() {
                 let since=posted_at[index];
@@ -104,8 +117,33 @@ pub fn pass<S>(
                 (Some(mine),Some(theirs))=>mine.preempts(&theirs),_=>false,
             },
             |id| {
-                let instance=lookup(storage,id).ok_or(Error::State)?;
-                let posted=post(instance,now)?;
+                let instance=match lookup(storage,id){
+                    Some(instance)=>instance,
+                    None=>{
+                        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                        {
+                            use crate::log::{put,put_hex};
+                            let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_PASS_LOOKUP id=");
+                            at=put_hex(&mut line,at,id);at=put(&mut line,at,b"\n");
+                            unsafe { crate::log::write_bytes(&line[..at]) };
+                        }
+                        return Err(Error::State);
+                    }
+                };
+                let posted=match post(instance,now){
+                    Ok(posted)=>posted,
+                    Err(error)=>{
+                        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                        {
+                            use crate::log::{put,put_hex};
+                            let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_PASS_POST id=");
+                            at=put_hex(&mut line,at,id);
+                            at=put(&mut line,at,b" code=");at=put_hex(&mut line,at,error as u64);
+                            at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                        }
+                        return Err(error);
+                    }
+                };
                 if posted!=0 {
                     let index=ids[..count].iter().position(|known|*known==id).ok_or(Error::State)?;
                     posted_at[index]=now;
