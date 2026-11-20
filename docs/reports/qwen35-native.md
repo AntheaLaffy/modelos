@@ -3228,3 +3228,12 @@ State在拿Code channel和预留growth backing之前，用与构造相同的mode
 最终kernel483串行1.34s通过（总2.932s含编译），原MMU1项0.776s通过，core/models kernel-none1.963/3.238s通过，8GiB每进程AS/canonicalcargo。初版Code缺objects import编译失败，以及误选CUDA数据fixture作CUBIN导致482pass/1fail的日志均保留，前向修正为实际Image的原module后完整通过，未revert/修改数学。日志state-code-pressure-host-r1。旧480含Acceptance回归仍过；settings/246trace/SLO/ref均未改，差异率仍unavailable。
 
 ff2988f9已推送r3原始失败及仅自己的index行，peer32行隔离。下一步同一headline-azure6-modelos标准r4一次，先看8B副本State是否经实际回收完成，再看Graphcopy真实到达的阶段。03:53新order已落：只修测量前拒绝，若测量进入每模型/Flash SLO照实录，不改设置、不做27B或Flash速度优化。当前483CPU不是六实例硬件资格，Graph fixedalias/private model/全RAM退出仍open，不能提前称其成功。
+
+
+### 2026-11-20 Azure6 r4: native copies Ready, Graph body RAM refusal
+
+`bench-headline-azure6-modelos-r4`, kernel source `a10c5388` including `cc3534db`: driver 04:09:33.024–04:10:43.450 UTC (31.505 s waiting for the shared build transaction; selected build 15.081 s, actual dry-run 0.046 s, standard run 23.792 s). The original three Images become Ready, followed by private 0.6B Instance 4 and 8B Instance 5. Ordered State preflight now parks Instance 4 and lets Instance 5 allocate its original 3,489,660,928-byte local extent, KV, metadata and Acceptance.
+
+The third copy, Flash Instance 6, registers, then GraphBody::prepare refuses RAM with Execution Capacity (2), before posting its body reads. Graph construction allocates all class arenas synchronously and does not participate in the native body's deferred RAM-admission/idle-retirement path. This is a premeasurement function failure, not a Flash output or SLO result: zero trace segments finish, references remain unavailable. The frozen scene and all 246 arrivals/length pairs stay unchanged.
+
+Raw guest/copies/source enumerations, done/perf-done, driver and placement-receipt remain under the job. Peak tree RSS 34,537,279,488 bytes, guest 34,469,195,776 and host 70,746,112; watchdog budget 36,507,222,016 with cgroup unavailable, not a hard aggregate memory limit. Normal failure exit; no process killed.
