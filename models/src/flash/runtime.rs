@@ -2475,11 +2475,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 // the model already answered (`frontier=0x84 at=0x85
                 // position=0x85`, job
                 // bench-flash-qwen-strata-1795208544359043426 round 0x4f).
-                let at = if (work.position as usize) < request.count {
-                    work.position + work.count
-                } else {
-                    request.frontier
-                };
+                // The frontier is where the answer is, for a prompt row
+                // and a decode row alike: the model sets it from the rows it
+                // just ran (`frontier=0x7d at=0x7e position=0x7c count=2`,
+                // job bench-flash-qwen-strata-1795208865723952374 round
+                // 0x117), and the Work's own count is the engine's request,
+                // not what the round consumed.
+                let at = request.frontier;
                 if request.frontier < at || at as usize >= MAX_PROMPT {
                     note(b"ROLE_GRAPH_ANSWER serial=", &[(b"", self.serial), (b" frontier=", u64::from(request.frontier)),
                         (b" at=", u64::from(at)), (b" position=", u64::from(work.position)),
