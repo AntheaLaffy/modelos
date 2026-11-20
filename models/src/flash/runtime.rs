@@ -80,7 +80,7 @@ pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
 /// width) instead of the widest window. Both paths stay (quote 137); this
 /// names which one the engine takes, and it is the prefill's own fence that
 /// decides it: the window path serves, the prefill path is G2.
-pub(crate) const PREFILL_PROMPTS: bool = false;
+pub(crate) const PREFILL_PROMPTS: bool = true;
 
 /// What `PREFILL_PROMPTS` states, for the activation's layout.
 pub const fn prefill_prompts() -> bool { PREFILL_PROMPTS }
