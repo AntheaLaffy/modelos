@@ -1426,7 +1426,11 @@ impl<'a> FlashSlot<'a> {
             round.position = start;
             round.prompt = (start as usize) < request.count;
             if round.prompt {
-                let end = (first.position + first.count) as usize;
+                // The round runs `count` rows from the frontier. The
+                // engine's Work position is the prompt's length every
+                // round, so the position does not say where this round
+                // starts.
+                let end = (start + first.count) as usize;
                 let rows = end.saturating_sub(start as usize);
                 if rows == 0 || rows > MAX_PREFILL || end > request.count {
                     return Err(Error::Invalid);
