@@ -131,21 +131,8 @@ def run(vm, job, config, before, deadline):
             result['probe_case'] = after_config['case']['case_id']
             result['boundary'] = ('Original pressure cohort then one original B1 case on the same '
                 'parked/reactivated Instance; cached lookup flushed before fresh prefill. '
-                'All numerical and logits observations are records, never functional gates.')
-        if after_config.get('observe_logits'):
-            from eval.observe_logits import Observation
-            observed = after_config['observe_logits']
-            with Observation(vm, job, observed, deadline) as observation:
-                result['after'] = request(vm, job, after_config, deadline)
-            result['logits_observation'] = observation.receipt
-            step = observed['step']
-            actual = result['after'].get('output_ids', [])
-            expected = after_config['case'].get('output_ids', [])
-            result['logits_observation'].update(history_matches_reference=
-                len(actual) >= step and actual[:step] == expected[:step],
-                output_token_at_step=actual[step] if step < len(actual) else None)
-        else:
-            result['after'] = request(vm, job, after_config, deadline)
+                'Numerical differences are records, never functional gates.')
+        result['after'] = request(vm, job, after_config, deadline)
         for _,record,directory,selected in nodes[1:]:
             record['after']=request(vm,directory,selected,deadline)
         result['pass_']=all(completed(record['after']) for _,record,_,_ in nodes)

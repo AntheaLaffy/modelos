@@ -33,35 +33,6 @@ runtime owns admission, chunking and actual Step shapes: client concurrency
 alone is not evidence of a GPU batch of that size. This is functional D
 coverage, not a new benchmark setting, reference or boot runner.
 
-`--observe-logits-step N` optionally observes the original head/cast operands
-after output N's model retirement using GDB on that same native-request guest.
-The sole build can retain DWARF with `--debug-info`. The helper and read-only
-page-table snapshot decoder live in `tests/`; the existing PRAMIN selector is
-restored before the debugger detaches. An unavailable observation is recorded
-beside the request, and never changes its completion outcome or sampling.
-For a cohort it observes the sampled Program retirement ordinal, retaining
-the actual Work batch and stage-row selection. Client-order reference
-histories are separate observations: they imply no client-to-device-row
-correspondence. A padded sink or a missing matching source row remains
-unavailable for operand comparison.
-`--observe-gdn-state` opts into retained first-layer conv/SSM reads at the
-previous and selected completed Program retirements. It uses actual original
-kernel parameters, schema dimensions and GPU state indices. Previous rows
-match current rows by Request, slot and adjacent token position, including
-intervening hidden-Program records; this readout changes no model operations.
-It also reads completed prefill Programs up to that selected retirement,
-including their actual state indices, initial-state flags, sequence boundaries
-and chunk offsets, plus the first completed decode Program. Decode and prefill retain their distinct original ABIs;
-the per-sequence cell follows its Request, not the flattened token row.
-Diagnostic `--observe-stages` builds also retain first-layer prefill
-intermediates for two actual sequences' last64 tokens in the same scratch
-Mapping. The GDN readout downloads only live rows. For the 27B Image this adds
-16,351,232 scratch bytes and at most28 ordered CE copies to a prefill Program.
-These copies change dispatch boundaries and diagnostic wall time; a changed
-result under observation needs that qualification.
-The snapshot is after each GPU Step. Inferring a current pre-state from its
-predecessor is reported with those boundaries, not an extra execution fence.
-
 ## Depends on
 
 `tools/paths.py` for host roots, the one GPU lock under `/workspaces/gpu.lock`,

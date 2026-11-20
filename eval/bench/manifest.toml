@@ -643,33 +643,6 @@ tolerance = "source bytes and ABI observations; timings diagnostic"
 backs = "docs/todo.md G6 under quote 336"
 baseline = "Accepted stock 27B SGLang launcher; captures its original post-load storage"
 
-[experiment.qwen38-27b-nvfp4-linears]
-claim = "Diagnostic: native 27B B16 linear inputs"
-kind = "perf"
-case = "qwen38-27b-nvfp4-linears"
-runtime = "~10 min"
-tolerance = "original method graphs and output samples; no HTTP timing requests"
-backs = "docs/todo.md G6 under quote 336"
-baseline = "Accepted stock 27B SGLang launcher and checkpoint, original quantization methods"
-
-[experiment.qwen38-27b-nvfp4-fp8-graphs]
-claim = "Diagnostic: native 27B FP8 graph inputs"
-kind = "perf"
-case = "qwen38-27b-nvfp4-fp8-graphs"
-runtime = "~10 min"
-tolerance = "original graph memory descriptors and argument ABI; differences report-only"
-backs = "docs/todo.md G6 under quote 336"
-baseline = "Accepted stock 27B SGLang launcher; only three FP8 linear methods targeted"
-
-[experiment.qwen38-27b-nvfp4-prefill-inputs]
-claim = "Diagnostic: native 27B parallel prefill inputs"
-kind = "perf"
-case = "qwen38-27b-nvfp4-prefill-inputs"
-runtime = "~10 min"
-tolerance = "original helper and large-row method ABI; all numerical differences report-only"
-backs = "docs/todo.md G6 under quote 336"
-baseline = "Accepted stock 27B SGLang launcher and checkpoint; no HTTP timing requests"
-
 [experiment.qwen38-27b-nvfp4-vllm]
 claim = "Single-model floor"
 kind = "perf"

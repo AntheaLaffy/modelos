@@ -24,7 +24,7 @@ class NativeRequest(unittest.TestCase):
         original=json.loads(reference.read_text())['cases']
         first,probe=original
         selected=boot_inputs('native-placement',case_id=[first['case_id'],probe['case_id']],
-            reference=reference,requests=128,reactivated_case=probe['case_id'],observe_logits_step=2)
+            reference=reference,requests=128,reactivated_case=probe['case_id'])
         self.assertEqual(selected['native_request']['request_count'],128)
         after=selected['reactivated_probe'];self.assertEqual(after['request_count'],1)
         self.assertEqual(after['case'],probe);self.assertEqual(after['reference'],str(reference))
@@ -55,7 +55,7 @@ class NativeRequest(unittest.TestCase):
                     patch.dict(job.os.environ):
                 code=main(['boot','--mode','native-placement','--reference',str(reference),
                     '--case',first['case_id'],'--requests','128',
-                    '--reactivated-case',probe['case_id'],'--observe-logits-step','2','--observe-gdn-state',
+                    '--reactivated-case',probe['case_id'],
                     '--output',str(directory),'--wait'])
             self.assertEqual(code,0)
             submitted=json.loads((directory/'submission.json').read_text())
@@ -64,9 +64,6 @@ class NativeRequest(unittest.TestCase):
             self.assertEqual(found['native_request']['request_count'],128)
             self.assertEqual(found['reactivated_probe']['request_count'],1)
             self.assertEqual(found['reactivated_probe']['case'],probe)
-            self.assertEqual(found['observe_logits']['step'],2)
-            self.assertTrue(found['observe_logits']['gdn_state'])
-            self.assertTrue(submitted['observe_gdn_state'])
 
     def test_ready_uses_the_requested_image_and_actual_instance(self):
         config={'image_key':3}

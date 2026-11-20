@@ -1,11 +1,8 @@
 """CPU checks for the read-only debugger decoder, not GPU math or MMU proof."""
 import struct
 import unittest
-from pathlib import Path
-import tempfile
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from eval.observe_logits import gpu_bar0,Observation as GuestObservation
+from eval.observe_failure import gpu_bar0
 from tests.support.gpu_observation import top_values,translate,program_values,fault_values,kernel_parameters,sampled_product,hybrid_operand_views,hybrid_logit_shape,hybrid_stage_row,work_values,OperandReader,DIRECT
 
 
@@ -57,31 +54,6 @@ class Observation(unittest.TestCase):
         reader.restore()
         self.assertEqual(writes,[1,2,37]);self.assertEqual(selector[0],37)
 
-    def test_hidden_stage_geometry_needs_no_logits_or_sample_product(self):
-        import runpy
-        fake=SimpleNamespace(lookup_global_symbol=lambda name:1)
-        schema=dict(directory=dict(header=dict(layers=64,hidden=5120,intermediate=17408,query_heads=24,kv_heads=4,head_dim=256)),data=dict(data_ptr=0x2000))
-        pointer=lambda value:SimpleNamespace(dereference=lambda:value)
-        mapping=dict(va=0x300000,bytes=2<<20,granule=4096,root=dict(tier=1,address=0x400000))
-        native=dict(compiler=dict(hybrid=dict(Some={'__0':dict(model=pointer(dict(schema=schema)),workspace=dict(mapping=pointer(mapping)))})))
-        with patch.dict('sys.modules',gdb=fake):
-            observer=runpy.run_path(str(Path(__file__).with_name('observe_logits_gdb.py')))
-        raw=bytearray(56);struct.pack_into('<4I',raw,40,16,48,128,128)
-        read=Mock(return_value=bytes(raw))
-        result=observer['hidden_stages'](native,read)
-        read.assert_called_once_with(0x2000,56)
-        self.assertEqual(result['mapping']['root_address'],0x400000)
-        self.assertEqual(len(result['views']),146)
-        self.assertEqual(result['views'][4]['bytes'],32768)
-        self.assertEqual(result['views'][136]['source_name'],'model.layers.63.residual')
-        self.assertEqual(result['views'][138]['bytes'],28672)
-        self.assertEqual(result['views'][-1]['source_name'],'model.layers.3.mlp.act_fn.output')
-        self.assertEqual(result['views'][-1]['address']+result['views'][-1]['bytes']-mapping['va'],1679616)
-        self.assertNotIn('logits_address',result)
-        fake.lookup_global_symbol=lambda name: None if 'ATTENTION_OBSERVATION' in name else 1
-        legacy=observer['hidden_stages'](native,read)
-        self.assertEqual(len(legacy['views']),137)
-        self.assertNotIn('query',legacy['geometry'])
 
     def test_original_embedding_and_head_quantizer_views_keep_relocated_addresses(self):
         embedding=bytearray(672)
@@ -233,16 +205,6 @@ class Observation(unittest.TestCase):
         self.assertEqual(gpu_bar0([dict(devices=[gpu,audio])]),0x80000000)
         with self.assertRaises(ValueError):gpu_bar0([audio])
 
-    def test_unavailable_debugger_is_a_record_not_a_request_gate(self):
-        vm=SimpleNamespace(qmp=Mock(side_effect=OSError('debugger unavailable')))
-        with tempfile.TemporaryDirectory() as temporary:
-            called=False
-            with GuestObservation(vm,Path(temporary),dict(boundary='host only'),100) as observation:
-                called=True
-            self.assertTrue(called)
-            self.assertFalse(observation.receipt['observed'])
-            self.assertIn('debugger unavailable',observation.receipt['error'])
-            self.assertTrue((Path(temporary)/'logits-observation/result.json').exists())
 
 
 if __name__=='__main__':unittest.main()

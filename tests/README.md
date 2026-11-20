@@ -37,14 +37,8 @@ cargo test --manifest-path os/Cargo.toml   # including the integration tests
 A guest test needs QEMU/KVM and the prepared inputs; see
 [getting started](../docs/getting-started.md).
 
-`observe_logits_gdb.py` is an optional host-debugger helper for the existing
-native-request guest. It reads the original operands after model retirement,
-using the artifact's DWARF and actual Mapping/root. Its snapshot decoder in
-`support/gpu_observation.py` creates no runtime mapping or device program.
-Run its scoped CPU checks with `python3 -m unittest tests.test_gpu_observation`;
-those checks do not qualify GPU arithmetic or physical page-table access.
-
-The optional logits debugger reads the one native Qwen round record and its
-retained workspace through actual artifact DWARF. Host factory inspection
-checks this view after prefill/decode retirement; it is separate from reading
-real GPU operands and does not qualify new numerical values.
+`observe_native_failure_gdb.py` inspects the existing failed guest and its
+retained owners. `support/gpu_observation.py` supplies its host decoders;
+`python3 -m unittest tests.test_gpu_observation tests.test_observe_failure`
+checks their decoding and monitor ownership without qualifying physical GPU
+access or arithmetic.

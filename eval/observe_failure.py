@@ -11,6 +11,26 @@ import time
 from eval.result import save
 
 
+def gpu_bar0(pci):
+    found=[]
+    def visit(node):
+        if isinstance(node,dict):
+            identity=node.get('id')
+            if isinstance(identity,dict) and identity.get('vendor')==0x10de:
+                found.extend(region['address'] for region in node.get('regions',[])
+                    if region.get('bar')==0 and region.get('type')=='memory'
+                    and region.get('size',0)>0xb830b4 and region.get('address',0)>0)
+            for value in node.values():
+                visit(value)
+        elif isinstance(node,list):
+            for value in node:
+                visit(value)
+    visit(pci)
+    if len(found)!=1:
+        raise ValueError('Observation needs the actual sole GPU BAR0 resource')
+    return found[0]
+
+
 def observe(vm, job, kernel, error):
     root = Path(job) / 'boot-failure-observation'
     root.mkdir(exist_ok=True)
@@ -32,7 +52,6 @@ def observe(vm, job, kernel, error):
         try:
             config = json.loads((Path(job)/'inputs.json').read_text())
             helper = Path(__file__).resolve().parents[1]/'tests/observe_native_failure_gdb.py'
-            from eval.observe_logits import gpu_bar0
             save(root/'inputs.json', dict(build=config['build'],
                 repository=str(Path(__file__).resolve().parents[1]),
                 image_key=config['native_request']['image_key'], bar0=gpu_bar0(receipt['pci'])))
