@@ -1265,7 +1265,7 @@ fn a_quarantined_instance_keeps_its_channel_without_stopping_other_polling() {
             let pass = owner_loop::pass(&mut candidates, &mut instances,
                 |all, id| all.get_mut(id as usize - 1)
                     .map(|instance| &mut *instance.instance as &mut dyn Loop),
-                &mut events, &crate::gpu::runlist::Runlists::empty(), &mut posted, now).unwrap();
+                &mut events, &crate::gpu::runlist::Runlists::empty(), &mut posted,&mut 0, now).unwrap();
             assert_eq!(pass.events, usize::from(now == 100 || failed_channel == 0));
             assert_eq!(pass.posted, usize::from(failed_channel == 0));
             assert_eq!(candidates[0].in_flight, 1, "no synthetic fence completion");

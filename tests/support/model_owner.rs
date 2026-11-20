@@ -438,12 +438,12 @@ fn drive_instance<'a>(
     use modelos_core::engine::owner_loop::{self,Candidate,Instance as OwnerInstance};
     let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
     let mut owner_events=[None;owner_loop::EVENTS];
-    let mut posted=[0;owner_loop::MAX_INSTANCES];
+    let mut posted=[0;owner_loop::MAX_INSTANCES];let mut cursor=0;
     let mut tick=|held:&mut Instance<ModelGpu<'a>>,now| {
         let pass=owner_loop::pass(&mut candidates,held,
             |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
             &mut owner_events,&modelos_core::gpu::runlist::Runlists::empty(),
-            &mut posted,now).unwrap();
+            &mut posted,&mut cursor,now).unwrap();
         (pass,owner_events)
     };
     if !automatic {unsafe { instance.queue_model_round(round.borrowed()) }.unwrap();}
@@ -554,11 +554,11 @@ fn drive_late_cohort<'a>(
     for w in &work[..work.len()-1] { handles.push(admit(instance,w)); }
     let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
     let mut events=vec![None;work.len()];
-    let mut posted=[0;owner_loop::MAX_INSTANCES];
+    let mut posted=[0;owner_loop::MAX_INSTANCES];let mut cursor=0;
     let mut tick=|instance: &mut modelos_core::Instance<ModelGpu<'a>>,now| {
         owner_loop::pass(&mut candidates,instance,
             |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
-            &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,now)
+            &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,&mut cursor,now)
             .map(|pass|(pass,events.to_vec()))
     };
     let (first,_) = tick(instance,1).unwrap();
@@ -623,7 +623,7 @@ fn drive_waiting_cohort<'a>(instance:&mut modelos_core::Instance<ModelGpu<'a>>,w
     let mut scratch=vec![0u32;work.iter().map(|w|w.count as usize+7).max().unwrap()];
     let mut handles=[modelos_core::Handle{slot:0,generation:0};1];
     let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
-    let mut events=vec![None;work.len()];let mut posted=[0;owner_loop::MAX_INSTANCES];
+    let mut events=vec![None;work.len()];let mut posted=[0;owner_loop::MAX_INSTANCES];let mut cursor=0;
     let mut sequences=vec![0u32;work.len()];let mut admitted=0;let mut completed=0;let mut waited=false;let mut widest=0;
     let steps=work.iter().map(|w|u64::from(w.count)+u64::from(budget)).sum::<u64>()+2;
     for now in 1..steps {
@@ -639,7 +639,7 @@ fn drive_waiting_cohort<'a>(instance:&mut modelos_core::Instance<ModelGpu<'a>>,w
         unsafe{std::ptr::write_volatile(signal.get(),91);}
         let pass=owner_loop::pass(&mut candidates,instance,
             |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
-            &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,now).unwrap();
+            &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,&mut cursor,now).unwrap();
         widest=widest.max(pass.events);
         for event in events[..pass.events].iter().flatten(){
             let index=(event.session-1000)as usize;

@@ -54,6 +54,7 @@ pub fn pass<S>(
     events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
     posted_at: &mut [u64; MAX_INSTANCES],
+    cursor: &mut u64,
     now: u64,
 ) -> Result<Pass> {
     let mut pass = Pass::default();
@@ -105,9 +106,8 @@ pub fn pass<S>(
     }
     order_events(&mut events[..pass.events]);
     if pass.may_dispatch() {
-        let mut cursor=0;
         pass.posted=post_ranked(
-            &mut candidates[..count],&mut cursor,
+            &mut candidates[..count],cursor,
             |candidate|runlist_of(runlists,candidate.channel),
             |list|runlists.get(list).map(|held|match held.priority {
                 crate::gpu::runlist::Priority::High=>0,
@@ -664,6 +664,7 @@ pub struct Live {
     pub events: Vec<Option<Event>>,
     pub posted_at: [u64; MAX_INSTANCES],
     pub runlists: crate::gpu::runlist::Runlists,
+    post_cursor: u64,
     activation: Option<alloc::boxed::Box<dyn FnMut(u64) -> bool>>,
 }
 
@@ -675,6 +676,7 @@ impl Live {
             posted_at: [0; MAX_INSTANCES],
             runlists: crate::gpu::runlist::Runlists::provisioned(),
             activation: None,
+            post_cursor: 0,
         }
     }
     /// Transfer the startup/runtime owner's bounded turn into this same pass.
@@ -754,6 +756,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut live.events,
         &live.runlists,
         &mut live.posted_at,
+        &mut live.post_cursor,
         now,
     );
     if let Err(error) = result.as_ref() {
