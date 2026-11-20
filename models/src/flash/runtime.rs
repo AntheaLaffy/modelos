@@ -2239,7 +2239,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             // their RAM copies join the Expert bank's RAM tier, and no later
             // activation copies them up again: the VRAM chunks stay with the
             // residency across a park.
-            if self.uploaded.get() && !self.cache_uploads.is_empty() {
+            // The RAM copies of the VRAM chunks are the prefill path's own
+            // (an Expert read over PCIe); a window build that never replays a
+            // prefill does not hand them to the tier.
+            if PREFILL_PROMPTS && self.uploaded.get() && !self.cache_uploads.is_empty() {
                 if let Some(filler) = self.filler {
                     if !filler.given() {
                         // Each with its GPU address: the staging mapping the
