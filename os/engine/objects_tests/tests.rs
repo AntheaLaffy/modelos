@@ -1233,3 +1233,49 @@ fn reload_keeps_the_name_and_prefix_flag_the_load_recorded() {
     );
     assert!(!c.image().publishes_prefix(), "the reload keeps the flag the load recorded");
 }
+
+
+#[test]
+fn a_quarantined_instance_keeps_its_channel_without_stopping_other_polling() {
+    use crate::engine::owner_loop::{self, Candidate, Instance as Loop, MAX_INSTANCES};
+    for failed_channel in [0, -1] {
+        let mut instances = [instance(Policy::Deadline, 1), instance(Policy::Deadline, 1),
+            instance(Policy::Deadline, 1)];
+        for (index, instance) in instances.iter_mut().enumerate() {
+            let mut request = admission(index as u32 + 1, 10);
+            request.output = 8;
+            instance.admit(request, &[1, 2, 3]).unwrap();
+        }
+        instances[0].engine.fail = true;
+        assert_eq!(instances[0].submit_step(), Err(Error::Quarantined));
+        let reserved = instances[0].accounting();
+        assert_eq!(instances[0].state(), InstanceState::Failed);
+        assert!(instances[0].step_in_flight());
+        assert!(!Loop::needs_poll(&*instances[0]),
+            "a quarantined compute fence stays owned, but poll_step cannot service Failed");
+        instances[1].submit_step().unwrap();
+        let mut candidates = core::array::from_fn::<_, 3, _>(|i| Candidate {
+            id: i as u64 + 1, state: instances[i].state() as u8,
+            channel: if i == 0 { failed_channel } else if i == 1 { 1 } else { 0 },
+            in_flight: u32::from(instances[i].step_in_flight()),
+        });
+        let mut events = [None; TEST_ROWS];
+        let mut posted = [0; MAX_INSTANCES];
+        for now in [100, 200] {
+            let pass = owner_loop::pass(&mut candidates, &mut instances,
+                |all, id| all.get_mut(id as usize - 1)
+                    .map(|instance| &mut *instance.instance as &mut dyn Loop),
+                &mut events, &crate::gpu::runlist::Runlists::empty(), &mut posted, now).unwrap();
+            assert_eq!(pass.events, usize::from(now == 100 || failed_channel == 0));
+            assert_eq!(pass.posted, usize::from(failed_channel == 0));
+            assert_eq!(candidates[0].in_flight, 1, "no synthetic fence completion");
+            let held = instances[0].accounting();
+            assert_eq!((held.live, held.released, held.host, held.device),
+                (reserved.live, reserved.released, reserved.host, reserved.device),
+                "no quarantine memory release");
+            assert_eq!(instances[0].state(), InstanceState::Failed);
+            assert!(!instances[2].step_in_flight(), "same-channel work stays blocked");
+            assert_eq!(instances[2].requests.iter().flatten().next().unwrap().position, 0);
+        }
+    }
+}

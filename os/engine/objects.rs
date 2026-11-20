@@ -2055,7 +2055,13 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
         self.step_in_flight()
     }
     fn needs_poll(&self)->bool{
-        self.flight.is_some()||self.requests.iter().flatten().any(|r|r.restoring.is_some()||r.state==RequestState::Cancelling)
+        // Failed compute retains its Flight and therefore channel occupancy.
+        // Only its existing recovery owner may retire those uncertain fences;
+        // poll_step accepts Ready/Quiescing and cannot service that failure.
+        // Repeated State errors here would stop every later Instance's turn.
+        matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
+            && (self.flight.is_some()||self.requests.iter().flatten()
+                .any(|r|r.restoring.is_some()||r.state==RequestState::Cancelling))
     }
     fn ready(&self) -> Result<crate::engine::owner_loop::Ready> {
         let ready = self.ready_work();
