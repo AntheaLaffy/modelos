@@ -18,3 +18,13 @@ pub(crate) struct Registration {
     pub weights: u64,
     pub tokenizer: &'static [u8],
 }
+
+
+/// Original catalogue source geometry; Engine publishes it for control clients.
+pub(crate) struct Source { pub slot: u64, pub device: u64, pub bytes: u64 }
+/// Whether the original stage owners can accept one explicit creation input.
+pub(crate) enum CreationState { Catalogue, Occupied(Option<u64>), Vacant }
+/// A failed Image keeps all accepted stages; Engine changes its control view.
+pub(crate) struct Failure {
+    pub operation: Option<u64>, pub instance: Option<u64>, pub error: crate::Error,
+}

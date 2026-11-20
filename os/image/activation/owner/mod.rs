@@ -51,6 +51,7 @@ pub(crate) struct Owner {
     >>,
     native_sources: image::loading::NativeSources,
     current_source: Option<u64>,
+    source_publication: Option<super::registration::Source>,
     runtime_operation: Option<u64>,
     restoring: Option<crate::step::PlacementRequest>,
     restore_failed: bool,
@@ -139,6 +140,7 @@ impl Owner {
             native_channels: None,
             native_sources: image::loading::NativeSources::new(),
             current_source: None,
+            source_publication: None,
             runtime_operation: None,
             restoring: None, restore_failed:false, restore_channel: None,restore_tokens:0,restore_growth:None,
             next_activation_step: 1,
@@ -198,13 +200,12 @@ impl Owner {
         STAGES[index](self);
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
-        let failed = self.creation_failure();
         self.bind_prefix_cache();
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
             (Some(images), Some(Ok(space))) => images.poll(space, envelope::role_now_ns()),
             _ => false,
         };
-        placed || failed
+        placed
     }
 
     /// Every stage's position, as one number: which stages have started,
@@ -278,36 +279,52 @@ impl Owner {
         }
     }
 
-    /// Feed runtime work into these SAME stages after catalogue activation.
+    /// Cold wakes reuse this Image pipeline before Engine may offer a new
+    /// creation request. This method never reads or mutates a loading queue.
     unsafe fn service_creation(&mut self)->bool {
-        use crate::engine::owner::loading;
-        if !self.native_catalogue_done { return false; }
-        if let Some(current)=self.runtime_operation {
-            // A failed stage still owns its possibly accepted device work.
-            // Do not overwrite it with a queued request or leave that client
-            // waiting forever on an activation that cannot currently start.
-            if loading::load_operation(current).is_ok_and(|op|op.state==loading::State::Failed) {
-                if let Some(op)=loading::next() {loading::fail(op.operation,crate::Error::Quarantined);return true;}
+        if !matches!(self.creation_state(), super::registration::CreationState::Vacant) { return false; }
+        if let Some(wake) = self.retained_activations.as_mut().and_then(|r|r.take_cold_wake()) {
+            self.resume_cold(wake); return true;
+        }
+        false
+    }
+    pub(crate) fn creation_state(&self) -> super::registration::CreationState {
+        use super::registration::CreationState;
+        if !self.native_catalogue_done { CreationState::Catalogue }
+        else if self.runtime_operation.is_some() || self.native_image.is_some() {
+            CreationState::Occupied(self.runtime_operation)
+        } else { CreationState::Vacant }
+    }
+    /// Accept exactly one Engine-selected operation, using this retained
+    /// Image source. Partial failure retains its original stage owner.
+    pub(crate) unsafe fn create(&mut self, source: u64, operation: u64) -> crate::Result<()> {
+        if !matches!(self.creation_state(), super::registration::CreationState::Vacant) {
+            return Err(crate::Error::State);
+        }
+        let retained = self.retained_activations.as_ref().ok_or(crate::Error::State)?;
+        let image = retained.fork_source(source,self.next_activation_step,envelope::role_now_ns());
+        if let Err((error,None)) = &image { return Err(*error); }
+        self.current_source=Some(source); self.runtime_operation=Some(operation);
+        self.restore_failed=false; self.native_image=Some(image); self.reset_image_stages();
+        Ok(())
+    }
+    pub(crate) fn source_publication(&mut self) -> Option<super::registration::Source> {
+        self.source_publication.take()
+    }
+    /// The same owner already retained every fenced stage. Engine verifies
+    /// its Instance and marks the operation Ready before this input is cleared.
+    pub(crate) fn completed_creation(&self) -> Option<u64> {
+        self.runtime_operation.filter(|_| !self.restore_failed && self.native_acceptance_done && self.native_image.is_none())
+    }
+    pub(crate) fn creation_completed(&mut self, result: crate::Result<()>) {
+        match result {
+            Ok(()) => self.runtime_operation=None,
+            Err(error) => {
+                self.restore_failed=true; self.boot.fail(unsafe{envelope::role_now_ns()});
+                puts(c"ROLE_IMAGE_LOAD_RESULT_ERROR code="); unsafe{envelope::role_hex(error as u64)};
+                puts(c"; completed_owners_retained\n");
             }
-            return false;
         }
-        if self.native_image.is_some() {return false;}
-        if let Some(wake)=self.retained_activations.as_mut()
-            .and_then(|retained|retained.take_cold_wake()) {
-            self.resume_cold(wake);return true;
-        }
-        let Some(op)=loading::next() else{return false};
-        if loading::begin(op.operation).is_err(){return false;}
-        let Some(retained)=self.retained_activations.as_ref() else {
-            loading::fail(op.operation,crate::Error::State);return true;
-        };
-        let image=retained.fork_source(op.source,self.next_activation_step,envelope::role_now_ns());
-        if let Err((error,None))=&image {loading::fail(op.operation,*error);return true;}
-        self.current_source=Some(op.source);
-        self.runtime_operation=Some(op.operation);
-        self.native_image=Some(image);
-        self.reset_image_stages();
-        true
     }
 
     /// Move the original retained owners into the already vacant pipeline.
@@ -320,12 +337,9 @@ impl Owner {
         self.native_image=Some(Ok(wake.image));self.reset_image_stages();
     }
 
-    unsafe fn creation_failure(&mut self)->bool {
-        use crate::engine::owner::loading;
-        if self.restore_failed{return false;}
-        if let Some(id)=self.runtime_operation {
-            if !loading::load_operation(id).is_ok_and(|op|op.state==loading::State::Loading) {return false;}
-        }else if self.restoring.is_none(){return false;}
+    /// Return a stage refusal once; no control table is written by Image.
+    pub(crate) fn creation_failure(&mut self) -> Option<super::registration::Failure> {
+        if self.restore_failed || (self.runtime_operation.is_none() && self.restoring.is_none()) { return None; }
         let error=self.native_image.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e)
             .or_else(||self.body.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
             .or_else(||self.native_upload.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_,_)|*e))
@@ -333,15 +347,9 @@ impl Owner {
             .or_else(||self.native_resources.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
             .or_else(||self.native_acceptance.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
             .or_else(||self.boot.stopped().map(|_|crate::Error::State));
-        if let Some(error)=error {
-            if let Some(id)=self.runtime_operation {loading::fail(id,error);}
-            else if let Some(instance)=self.native_image.as_ref().and_then(|r|r.as_ref().ok()).and_then(|i|i.instance()) {
-                if let Ok(owner)=crate::engine::owner::registry::get(instance){owner.fail_model_placement(error);}
-                self.restore_failed=true;
-            }
-            return true;
-        }
-        false
+        let error=error?; self.restore_failed=true;
+        Some(super::registration::Failure { operation:self.runtime_operation,
+            instance:self.native_image.as_ref().and_then(|r|r.as_ref().ok()).and_then(|i|i.instance()), error })
     }
 
     fn reset_image_stages(&mut self) {
@@ -370,7 +378,8 @@ impl Owner {
                     image::ModelSource::Native { image } => (image.device, image.bytes),
                     image::ModelSource::Graph { initializer, .. } => (initializer.device, initializer.bytes),
                 };
-                unsafe { crate::engine::owner::publish_source(index as u64, u64::from(device), bytes) };
+                self.source_publication=Some(super::registration::Source {
+                    slot:u64::from(index), device:u64::from(device), bytes });
                 self.native_image=Some(image::activation::Activation::open(source,first_step,envelope::role_now_ns(),self.models));
             },
             None=>{
@@ -428,10 +437,8 @@ impl Owner {
             Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
         }
         self.next_activation_step=first_step;
-        if let Some(operation)=self.runtime_operation {
-            // bind_image already consumed the actual completed Acceptance.
-            crate::engine::owner::loading::complete(operation)?;
-            self.runtime_operation=None;
+        if self.runtime_operation.is_some() {
+            // Engine consumes the completed outcome and checks actual Ready.
             return Ok(());
         }
         if self.restoring.take().is_some(){self.restore_tokens=0;return Ok(())}
@@ -1110,6 +1117,21 @@ mod cold_tests {
         assert_eq!(owner.restore_channel.as_ref().unwrap().id,902);
         assert!(owner.next_activation_step>=2902);assert_eq!(owner.progress(),0);
         assert_eq!(held.0.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[0]));
+        // Image must report a stage failure even when its operation identifier
+        // belongs to an external Engine queue. It must not consult that queue
+        // or release the original Image/channel while reporting the refusal.
+        owner.runtime_operation=Some(u64::MAX);
+        owner.native_acceptance=Some(Err((crate::Error::Capacity,None)));
+        let failure=owner.creation_failure().expect("stage refusal is an Image result");
+        assert_eq!(failure.operation,Some(u64::MAX));
+        assert_eq!(failure.instance,Some(ids[1]));
+        assert_eq!(failure.error,crate::Error::Capacity);
+        assert!(owner.creation_failure().is_none(),"one refusal outcome per activation");
+        assert!(owner.completed_creation().is_none(),"a refusal cannot publish Ready");
+        assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[1]));
+        assert_eq!(owner.restore_channel.as_ref().unwrap().id,902);
+        assert_eq!(owner.restore_tokens,16384);
+        for id in ids {assert_eq!(crate::engine::owner::registry::get(id).unwrap().state(),crate::InstanceState::Restoring);}
         drop(owner);drop(held);drop(entries);
         assert_eq!(crate::engine::owner::registry::next(0).unwrap().map(|info|info.id),before);
     }}
