@@ -42,6 +42,11 @@ impl Engine for ModelGpu<'_> {
         // submits and polls its native Step rather than spinning here.
         Err(Error::Engine)
     }
+    /// How many prompt Requests this model takes in one Step; `u32::MAX`
+    /// when it packs whatever the owner hands it.
+    fn prompt_batch(&self) -> u32 {
+        self.native.as_ref().map_or(u32::MAX, |n| n.prompt_batch())
+    }
     fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
         // per Request; divide the remaining rows among the prompt Requests.

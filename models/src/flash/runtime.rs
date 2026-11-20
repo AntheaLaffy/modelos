@@ -2069,6 +2069,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// A slot window runs one row of each Request; a single Request's
     /// prompt round runs up to a whole window, because that is what
     /// `normalize` gives it and the engine advances it by this quantum.
+    /// One Request a prompt Step. A round costs about the same at either
+    /// width — the Expert tier's misses dominate — so packing 4-5 Requests
+    /// into one 8-row window pays that cost once for a row each and leaves
+    /// every prompt to run its own 8-row rounds afterwards anyway. On the
+    /// 5-of-5 run (`4ca8f338`) each prompt round carried one Request and the
+    /// prompts ran one after another with first tokens at 8.6-22.7 s; today
+    /// 4-5 share a round, its fence-to-fence interval is 504.6M ticks
+    /// against 128.0M (coordinator 17:47Z), and every prompt passes 45 s.
+    fn prompt_batch(&self) -> u32 {
+        1
+    }
     fn prompt_rows(&self) -> u32 {
         if self.requests.iter().flatten().count() > 1 {
             return 1;

@@ -427,6 +427,10 @@ pub trait Engine {
     /// Read-only model preference for a new cache split; existing Snapshot
     /// validity and restore support are independent of this scheduling hint.
     fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>>{Ok(Some(maximum))}
+    /// How many prompt Requests one Step takes: `u32::MAX` for a batch
+    /// engine, one for a model whose round pays a fixed cost whatever its
+    /// width.
+    fn prompt_batch(&self)->u32{u32::MAX}
     /// Actual/reserved provider host storage, included in admission accounting.
     fn prefix_host_bytes(&self)->u64{0}
     /// Total storage headroom after ordinary live Request/weight charges.
@@ -2145,6 +2149,10 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
         )
     }
     fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()> {
+        // The model may take its prompts a Request a Step: a round that pays
+        // a fixed cost whatever its width (Flash's Expert walk) would divide
+        // one window between the Ready Requests and pay that cost per row.
+        let prefill = prefill.min(self.engine.prompt_batch().max(1));
         self.configure_step_budget(StepBudget {
             prefill_tokens: tokens,
             prefill_batch: prefill as usize,

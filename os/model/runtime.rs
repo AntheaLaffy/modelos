@@ -162,6 +162,13 @@ pub trait Runtime<'a> {
     fn prompt_rows(&self) -> u32 {
         u32::MAX
     }
+    /// How many Requests one prompt Step may carry, when the model's round
+    /// pays a fixed cost whatever its width. A model that answers fewer than
+    /// `u32::MAX` here runs its prompts one at a time; a batch engine keeps
+    /// the default and lets the owner pack the Step.
+    fn prompt_batch(&self) -> u32 {
+        u32::MAX
+    }
     /// Preferred consumed prefix for a cache split, not a validity limit on
     /// existing Snapshots. None leaves the ordinary prompt budget intact.
     fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>> {
@@ -283,6 +290,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn prompt_rows(&self) -> u32 {
         self.port.prompt_rows()
+    }
+    pub(crate) fn prompt_batch(&self) -> u32 {
+        self.port.prompt_batch()
     }
     pub(crate) fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>> {
         self.port.preferred_prefix_tokens(position,maximum)
