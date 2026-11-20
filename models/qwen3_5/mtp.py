@@ -75,6 +75,42 @@ def decode_rotary(inventory):
             return bytes(raw),dict(format='modelos-qwen35-mtp-rotary-v1',inventory=str(inventory),entry=node['name'],module=str(module),rows=rows,words=words,model_operands=[owned[a]['name']for a in addresses[5:8]],boundary='Original MTP BF16 single-position QK/Gemma/partial-RoPE/gate ABI; no native GPU arithmetic qualification')
     raise ValueError('No original replayed MTP rotary call with matching tensor owners')
 
+
+def decode_gdn(inventory):
+    """Read the original eager target-verification GDN CUDA call."""
+    import struct
+    from models.qwen3_5.capture import packed
+    from kernels.capture.recording.inventory import elf_sections,parameter_layout
+    data=json.loads(Path(inventory).read_text())
+    node=next(r for r in data['launches'] if r['phase'].startswith('production-')
+              and 'gdn_decode_post_conv_mtp_kernelIfLi3ELb0EE' in r['name'])
+    args=packed(node['parameters'])
+    if len(args)!=168 or node['block']!=[256,1,1] or node['dynamic_shared']!=0:
+        raise ValueError('Original fused GDN MTP entry needs another adapter')
+    module=Path(node['module_paths'][0])
+    if parameter_layout(elf_sections(module)[0],node['name'])!=[(p['index'],p['offset'],p['size'])for p in node['parameters']]:
+        raise ValueError('Original fused GDN ELF ABI differs')
+    kh,vh,columns,bias=struct.unpack_from('<4I',args,96)
+    norm_bf16=args[112];scale,eps=struct.unpack_from('<2I',args,116)
+    strides=struct.unpack_from('<5Q',args,128);requests=node['grid'][0]
+    if vh!=3*kh or not 1<=columns<=8 or bias not in(0,1,2) or norm_bf16 not in(0,1):
+        raise ValueError('Original GDN scalar/type specialization differs')
+    # Capacity for the staged query counts, not a claim about every runtime
+    # replay length or the original whole-cache allocation size.
+    tokens=requests*columns;slots=1+tokens;value=vh*128;channels=2*kh*128+value
+    span=lambda stride,width:(tokens-1)*stride+width
+    sizes=[span(strides[0],channels)*2,span(strides[1],vh)*2,span(strides[2],vh)*2,
+           vh*4,vh*(4 if bias==0 else 2),requests*columns*4,(requests+1)*4,requests*4,
+           ((slots-1)*strides[4]+value*128)*4,span(strides[3],value)*2,128*(2 if norm_bf16 else 4),tokens*value*2]
+    addresses=struct.unpack_from('<12Q',args)
+    words=[requests,tokens,kh,vh,columns,slots,bias,norm_bf16,scale,eps]
+    raw=bytearray(struct.pack('<8s10I5Q',b'MOSMGS01',*words,*strides))
+    for a,n in zip(addresses,sizes):raw+=struct.pack('<2Q',a,n)
+    raw+=struct.pack('<8I',*node['grid'],*node['block'],node['dynamic_shared'],len(args))+args
+    return bytes(raw),dict(format='modelos-qwen35-mtp-gdn-v1',inventory=str(inventory),entry=node['name'],module=str(module),words=words,strides=strides,
+        source_api='https://github.com/vllm-project/vllm/blob/main/csrc/gdn/fused_gdn_decode_kernel.cu',
+        boundary='Actual original production CUDA MTP verification program/ELF ABI, unchanged devicecode. Fixture extents admit one reservedzero plus distinct temporal slots; original full-pool capacity is not inferred. Caller still owns staged positive indices, accepted-prefix selection, Image binding, lifetimes and publication. No native MTP inference proof.')
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('inventory',type=Path);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
     raw,report=decode(a.inventory)

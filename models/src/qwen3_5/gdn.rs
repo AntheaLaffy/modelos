@@ -121,3 +121,72 @@ impl Specialization {
         emit(norm)
     }
 }
+
+/// Parameter element types of the original vLLM fused GDN MTP entry.
+#[derive(Clone,Copy)]
+pub enum MtpBias { Float32, Bfloat16, Float16 }
+impl MtpBias {
+    pub fn from_word(value:u32)->Result<Self> {
+        match value {0=>Ok(Self::Float32),1=>Ok(Self::Bfloat16),2=>Ok(Self::Float16),_=>Err(Error::Unsupported)}
+    }
+    fn code(self)->u32 {match self {Self::Float32=>0,Self::Bfloat16=>1,Self::Float16=>2}}
+    fn bytes(self)->u64 {match self {Self::Float32=>4,_=>2}}
+}
+/// The witnessed float-state, HV/H=3, SiLU original entry. Head dimensions
+/// are128; the installed original caller supports at most8 temporal columns.
+/// This constructs host arguments only, not a speculative execution owner.
+pub struct Mtp {
+    pub key_heads:u32,pub value_heads:u32,pub state_columns:u32,
+    pub bias:MtpBias,pub norm_bfloat16:bool,pub scale_bits:u32,pub epsilon_bits:u32,
+}
+#[derive(Clone,Copy)]
+pub struct MtpStrides {
+    pub mixed_row:u64,pub a_row:u64,pub b_row:u64,pub gate_row:u64,pub state_slot:u64,
+}
+pub struct MtpBuffers<'a> {
+    pub mixed_qkv:MappedRange<'a>,pub a:MappedRange<'a>,pub b:MappedRange<'a>,
+    pub a_log:MappedRange<'a>,pub dt_bias:MappedRange<'a>,pub state_indices:MappedRange<'a>,
+    pub cu_seqlens:MappedRange<'a>,pub accepted:MappedRange<'a>,pub state:MappedRange<'a>,
+    pub gate:MappedRange<'a>,pub norm_weight:MappedRange<'a>,pub output:MappedRange<'a>,
+}
+impl Mtp {
+    /// The owner stages monotone query offsets, valid positive state slots
+    /// and an accepted count in1..=state_columns for each nonempty sequence.
+    /// Original slot0 is invalid. Every temporal state and operand stays
+    /// retained through the Step fence; rejected suffixes are not published.
+    pub fn build(&self,requests:u32,tokens:u32,state_slots:u32,s:MtpStrides,b:MtpBuffers<'_>)->Result<Invocation<192>> {
+        if requests==0 || tokens==0 || state_slots<2 || state_slots>i32::MAX as u32
+            || self.key_heads==0 || self.key_heads.checked_mul(3)!=Some(self.value_heads)
+            || self.value_heads>i32::MAX as u32 || !(1..=8).contains(&self.state_columns)
+            || tokens as u64>requests as u64*self.state_columns as u64
+            || !f32::from_bits(self.scale_bits).is_finite() || f32::from_bits(self.scale_bits)<=0.0
+            || !f32::from_bits(self.epsilon_bits).is_finite() || f32::from_bits(self.epsilon_bits)<0.0 {return Err(Error::Invalid);}
+        let value=product(&[self.value_heads as u64,128])?;
+        let channels=product(&[self.key_heads as u64,256])?.checked_add(value).ok_or(Error::Bounds)?;
+        let cell=product(&[value,128])?;
+        if s.state_slot<cell || s.state_slot%4!=0 {return Err(Error::Bounds);}
+        let span=|rows:u32,stride:u64,width:u64|->Result<u64> {
+            if stride<width || stride>i64::MAX as u64 {return Err(Error::Bounds);}
+            let elements=(rows as u64-1).checked_mul(stride).and_then(|n|n.checked_add(width)).ok_or(Error::Bounds)?;
+            if elements>i64::MAX as u64 {return Err(Error::Bounds);} Ok(elements)
+        };
+        let bf=|stride,width|span(tokens,stride,width)?.checked_mul(2).ok_or(Error::Bounds);
+        let addresses=[view(b.mixed_qkv,bf(s.mixed_row,channels)?,2)?,
+            view(b.a,bf(s.a_row,self.value_heads as u64)?,2)?,view(b.b,bf(s.b_row,self.value_heads as u64)?,2)?,
+            view(b.a_log,product(&[self.value_heads as u64,4])?,4)?,
+            view(b.dt_bias,product(&[self.value_heads as u64,self.bias.bytes()])?,self.bias.bytes())?,
+            view(b.state_indices,product(&[requests as u64,self.state_columns as u64,4])?,4)?,
+            view(b.cu_seqlens,product(&[requests as u64+1,4])?,4)?,view(b.accepted,product(&[requests as u64,4])?,4)?,
+            view(b.state,product(&[span(state_slots,s.state_slot,cell)?,4])?,16)?,
+            view(b.gate,bf(s.gate_row,value)?,2)?,view(b.norm_weight,128*if self.norm_bfloat16 {2}else{4},if self.norm_bfloat16 {2}else{4})?,
+            view(b.output,product(&[tokens as u64,value,2])?,2)?];
+        let mut call=Invocation {op:Op::Recurrence,data:[0;192],used:168,
+            grid:[requests,self.value_heads,1],block:[256,1,1],shared:0};
+        for (i,address) in addresses.into_iter().enumerate(){call.wide(i*8,address);}
+        for (i,value) in [self.key_heads,self.value_heads,self.state_columns,self.bias.code(),u32::from(self.norm_bfloat16),self.scale_bits,self.epsilon_bits].into_iter().enumerate(){
+            call.word(96+i*4,value);
+        }
+        for (i,stride) in [s.mixed_row,s.a_row,s.b_row,s.gate_row,s.state_slot].into_iter().enumerate(){call.wide(128+i*8,stride);}
+        Ok(call)
+    }
+}

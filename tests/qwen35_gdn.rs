@@ -100,3 +100,27 @@ fn original_elf_admits_the_recorded_abi_boundaries() {
         assert_eq!(expected.len(),match name {"_fused_qkvzba_causal_conv1d_update_contiguous_kernel"=>11,"fused_recurrent_gated_delta_rule_packed_decode_kernel"=>12,_=>14});
     }
 }
+
+#[test]
+#[ignore="set MODELOS_GDN_MTP_BINDINGS to original production MTP source"]
+fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
+    use modelos_models::qwen3_5::gdn::{Mtp,MtpBias,MtpStrides,MtpBuffers};
+    let data=std::fs::read(std::env::var_os("MODELOS_GDN_MTP_BINDINGS").expect("original MTP GDN bank")).unwrap();
+    assert_eq!(&data[..8],b"MOSMGS01");let mut at=8;
+    let mut word=||{let v=u32::from_le_bytes(data[at..at+4].try_into().unwrap());at+=4;v};
+    let w:Vec<_>=(0..10).map(|_|word()).collect();
+    let mut wide=||{let v=u64::from_le_bytes(data[at..at+8].try_into().unwrap());at+=8;v};
+    let s:Vec<_>=(0..5).map(|_|wide()).collect();
+    let objects:Vec<_>=(0..12).map(|_|(wide(),wide())).collect();
+    let mut owner=support::Owner::new();let maps=captured_maps(&mut owner,&objects);let v=capture_views(&maps,&objects);
+    let spec=Mtp{key_heads:w[2],value_heads:w[3],state_columns:w[4],bias:MtpBias::from_word(w[6]).unwrap(),norm_bfloat16:w[7]!=0,scale_bits:w[8],epsilon_bits:w[9]};
+    let strides=MtpStrides{mixed_row:s[0],a_row:s[1],b_row:s[2],gate_row:s[3],state_slot:s[4]};
+    let buffers=|state|MtpBuffers{mixed_qkv:v[0],a:v[1],b:v[2],a_log:v[3],dt_bias:v[4],state_indices:v[5],cu_seqlens:v[6],accepted:v[7],state,gate:v[9],norm_weight:v[10],output:v[11]};
+    let call=spec.build(w[0],w[1],w[5],strides,buffers(v[8])).unwrap();
+    let mut word=||{let v=u32::from_le_bytes(data[at..at+4].try_into().unwrap());at+=4;v};
+    let grid=core::array::from_fn(|_|word());let block=core::array::from_fn(|_|word());let shared=word();let n=word()as usize;
+    assert_eq!((call.grid,call.block,call.shared),(grid,block,shared));assert_eq!(call.parameters(),&data[at..at+n]);assert_eq!(at+n,data.len());
+    let short=MappedRange::new(v[8].mapping(),v[8].address()-v[8].mapping().virtual_address(),v[8].bytes()-1).unwrap();
+    assert!(spec.build(w[0],w[1],w[5],strides,buffers(short)).is_err());
+    println!("original MTP GDN parameter_bytes={n} differences=0; owned temporal state bounds checked");
+}
