@@ -2469,10 +2469,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 // `position + 1`, one past what exists (`frontier=0x8a
                 // at=0x8b position=0x8a count=1 req_count=0x7d`, job
                 // bench-flash-qwen-strata-1795207713348508363 round 0x93).
+                // The frontier is where the answer is: a slot round sets
+                // it per bank, a decode row leaves it at the token it just
+                // produced, and the engine's Work position may name a row
+                // the model already answered (`frontier=0x84 at=0x85
+                // position=0x85`, job
+                // bench-flash-qwen-strata-1795208544359043426 round 0x4f).
                 let at = if (work.position as usize) < request.count {
                     work.position + work.count
                 } else {
-                    work.position
+                    request.frontier
                 };
                 if request.frontier < at || at as usize >= MAX_PROMPT {
                     note(b"ROLE_GRAPH_ANSWER serial=", &[(b"", self.serial), (b" frontier=", u64::from(request.frontier)),
