@@ -149,6 +149,16 @@ mod image_stage {
     /// `platform::objects`, so all three take the pool's lock.
     use crate::platform::objects::SERIAL;
 
+    // An isolated boot test must supply its own RAM, rather than depend on
+    // a registry test having happened to provision this process first. The
+    // canonical test pool retains the range, so its host backing stays live.
+    fn provision_ram() {
+        let bytes=std::boxed::Box::leak(vec![0u64; (16 << 20)/8].into_boxed_slice());
+        unsafe { crate::platform::objects::add_ram(crate::memory::Range {
+            address: bytes.as_mut_ptr() as u64, bytes: (bytes.len()*8) as u64,
+        }).unwrap(); }
+    }
+
     fn put_u32(at: usize, v: u32, out: &mut [u8]) { out[at..at + 4].copy_from_slice(&v.to_le_bytes()); }
     fn put_u64(at: usize, v: u64, out: &mut [u8]) { out[at..at + 8].copy_from_slice(&v.to_le_bytes()); }
 
@@ -267,6 +277,7 @@ mod image_stage {
     #[test]
     fn the_stage_reads_the_page_then_the_directory_it_names() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision_ram();
         let (page, directory, disk) = image_page();
         let mut source = OneImage { page, directory, offset: 16384, disk, reads: Vec::new() };
         let mut header = [0u8; super::super::PAGE_BYTES];
@@ -287,6 +298,7 @@ mod image_stage {
     #[test]
     fn the_boot_creates_an_instance_from_a_page_and_a_directory() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision_ram();
         let (page, directory, disk) = image_page();
         unsafe {
             let (id, name) = super::super::create_image(page, directory, disk, crate::Policy::Deadline)

@@ -297,9 +297,40 @@ mod tests {
     use super::*;
     use crate::resources::Error;
 
+    // These port tests deliberately use numerical physical addresses without
+    // host backing. They must not leave those ranges in the table from which
+    // registry/boot tests later allocate and dereference real Instances.
+    // SERIAL alone prevents concurrent access, not that ordering dependency.
+    struct PoolFixture {
+        saved: Option<ObjectMemory<OBJECTS, RANGES>>,
+        next_slot: u32,
+        _serial: std::sync::MutexGuard<'static, ()>,
+    }
+    impl PoolFixture {
+        fn new() -> Self {
+            let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            unsafe {
+                let saved = core::mem::replace(&mut *core::ptr::addr_of_mut!(MEMORY),
+                    ObjectMemory::new(NAMESPACE));
+                let next_slot = core::mem::replace(&mut *core::ptr::addr_of_mut!(NEXT_SLOT), 0);
+                Self { saved: Some(saved), next_slot, _serial: serial }
+            }
+        }
+    }
+    impl Drop for PoolFixture {
+        fn drop(&mut self) {
+            // All test-local buffers/leases are gone before this last guard.
+            // Restore even after an assertion panic, while SERIAL is held.
+            unsafe {
+                core::ptr::addr_of_mut!(MEMORY).write(self.saved.take().unwrap());
+                core::ptr::addr_of_mut!(NEXT_SLOT).write(self.next_slot);
+            }
+        }
+    }
+
     #[test]
     fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _pool = PoolFixture::new();
         unsafe {
             add_ram(Range {
                 address: 0x90000000,
@@ -329,7 +360,7 @@ mod tests {
 
     #[test]
     fn ram_owner_hands_off_its_exact_pin_without_freeing_and_recovers_without_repinning() {
-        let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+        let _pool = PoolFixture::new();
         unsafe {
             add_ram(Range{address:0xa0000000,bytes:0x100000}).unwrap();
             let buffer=RamBuffer::allocate(4,4096,4096).unwrap();
@@ -344,12 +375,10 @@ mod tests {
         }
     }
 
-    /// The ports are one table, so each test names its own range: two tests
-    /// adding the same RAM would see it as an overlap, which is correct but
-    /// not what either test is about.
+    /// Port calls within this test share its isolated physical-range table.
     #[test]
     fn an_object_is_its_own_address_until_freed() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _pool = PoolFixture::new();
         unsafe {
             // The one boot pool; a test adds its own non-overlapping range.
             add_ram(Range {
@@ -383,7 +412,7 @@ mod tests {
 
     #[test]
     fn an_unknown_kind_and_a_bad_alignment_are_the_callers_error() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _pool = PoolFixture::new();
         unsafe {
             assert_eq!(ram_alloc(9, 64, 64), Err(Error::Invalid));
             assert_eq!(ram_alloc(0, 64, 48), Err(Error::Invalid));
@@ -392,7 +421,7 @@ mod tests {
 
     #[test]
     fn a_freed_extent_is_reused_by_the_next_object() {
-        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _pool = PoolFixture::new();
         unsafe {
             add_ram(Range {
                 address: 0x8000_0000,
