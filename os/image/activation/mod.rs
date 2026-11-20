@@ -236,7 +236,9 @@ impl Activation {
             state.header=parent.header;
             state.directory=parent.directory;
             state.graph=parent.graph;
-            state.graph_model=parent.graph_model;
+            // The directory is immutable Image data; the model frame holds
+            // private mutable cache and binding state and is built below by
+            // graph_model() through this Instance's original factory.
             state.part=parent.part;
             state.segment=parent.segment;
             state.phase=Phase::Done;

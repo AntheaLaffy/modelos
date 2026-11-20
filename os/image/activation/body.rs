@@ -832,6 +832,18 @@ const BOUNCE_FRONT: u64 = 512;
 /// RAM the cache leaves free for the activation's later stages.
 const CACHE_RESERVE: u64 = 4 << 30;
 
+fn graph_ram_requests(arenas: [u64; 4], reads: usize) -> Result<[(u64, u64); 5]> {
+    const LARGE: u64 = 2 << 20;
+    let mut requests = [(0, LARGE); 5];
+    for (request, bytes) in requests.iter_mut().zip(arenas) {
+        request.0 = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+    }
+    requests[4] = (reads.checked_mul(size_of::<Read>()).and_then(|bytes| u64::try_from(bytes).ok())
+        .filter(|bytes| *bytes > 0 && *bytes <= isize::MAX as u64).ok_or(Error::Capacity)?,
+        align_of::<Read>() as u64);
+    Ok(requests)
+}
+
 impl GraphBody {
     /// Plan and start every load the Image's directory names.
     ///
@@ -1152,6 +1164,15 @@ impl GraphBody {
             self.site = 6;
             return Err(Error::Invalid);
         }
+        // A deferred admission has not allocated any arena or posted I/O.
+        // Recompute this original plan after another idle body releases RAM;
+        // never accumulate load counts or weight reads across those retries.
+        self.weight = 0;
+        for arena in &mut self.arenas {
+            debug_assert!(arena.buffer.is_none());
+            arena.bytes = 0;
+            arena.loads = 0;
+        }
         // Each arena's size is the furthest destination its class reaches.
         // The plan's destinations are the Image's own layout, so this is a
         // measurement of that layout, never a guessed capacity.
@@ -1227,6 +1248,21 @@ impl GraphBody {
                 self.arenas[BOUNCE].bytes = BOUNCE_FRONT + most + 1024;
             }
         }
+        // Mandatory arenas precede the optional cache. Ask the original RAM
+        // allocator about their actual ordered extents before opening the
+        // weight port or creating a partial body. Cache chunks already leave
+        // CACHE_RESERVE for descriptors and later activation stages.
+        let requests = graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), planned as usize)?;
+        if objects::with_memory(|m| m.needs_room_for(Tier::Ram, requests.into_iter().map(Ok)))
+            .map_err(|_| Error::Capacity)? {
+            let bytes = requests.iter().try_fold(0u64, |sum, (bytes, _)| sum.checked_add(*bytes))
+                .ok_or(Error::Capacity)?;
+            self.waiting_ram = Some(core::alloc::Layout::from_size_align(
+                usize::try_from(bytes).map_err(|_| Error::Capacity)?, LARGE as usize)
+                .map_err(|_| Error::Capacity)?);
+            return Ok(());
+        }
+        self.waiting_ram = None;
         if self.weight != 0 || wanted != 0 {
             let device = match self.segment {
                 ModelSource::Graph { source_device, .. } => source_device,
@@ -1234,7 +1270,7 @@ impl GraphBody {
             };
             self.weight_disk = Some(WeightDisk::open(device, catalogue)?);
         }
-        for arena in self.arenas.iter_mut() {
+        for (arena, (bytes, alignment)) in self.arenas.iter_mut().zip(requests) {
             if arena.bytes == 0 {
                 continue;
             }
@@ -1246,14 +1282,8 @@ impl GraphBody {
             // The extent is what the object must be, and `Move` checks the
             // transfer against the OBJECT's bytes, so the rounding must be
             // in the size, not only in the alignment request.
-            const LARGE: u64 = 2 << 20;
-            let bytes = arena
-                .bytes
-                .checked_add(LARGE - 1)
-                .map(|n| n & !(LARGE - 1))
-                .ok_or(Error::Capacity)?;
             arena.bytes = bytes;
-            arena.buffer = Some(RamBuffer::allocate(4, bytes, LARGE).map_err(|_| Error::Capacity)?);
+            arena.buffer = Some(RamBuffer::allocate(4, bytes, alignment).map_err(|_| Error::Capacity)?);
         }
         // The cache's chunks, while the RAM beside the reserve holds one more.
         let mut cache_parts = 0usize;
@@ -1481,6 +1511,14 @@ impl GraphBody {
                 s.quarantine();
             }
             return Err(Error::Quarantined);
+        }
+        if self.waiting_ram.is_some() {
+            let directory = self.directory.ok_or(Error::State)?;
+            if let Err(error) = unsafe { self.prepare(&directory) } {
+                self.failed = Some(error);
+                return Err(error);
+            }
+            if self.waiting_ram.is_some() { return Ok(false); }
         }
         if self.step.is_some() && self.first_move.is_none() {
             self.first_move = Some(now);
@@ -2167,6 +2205,39 @@ mod tests {
     }
     use super::{group_len, Plan, PlanError, FRONT, MODULE_BASE};
     use crate::image::FileRange;
+
+    #[test]
+    fn graph_ram_admission_waits_without_allocating_then_uses_the_same_plan() {
+        use crate::memory::{ObjectMemory, Range, Tier, Kind, Error};
+        const G: u64 = 1 << 30;
+        const L: u64 = 2 << 20;
+        let mut memory = ObjectMemory::<32, 64>::new(73);
+        memory.add_range(Tier::Ram, Range { address: L, bytes: 12 * G }).unwrap();
+        // Another idle Instance holds its immutable body. A graph copy's
+        // three arena extents cannot fit until that backing retires.
+        let victim = memory.allocate(Kind::Program, Tier::Ram, 8 * G, L).unwrap();
+        let arenas = [104_857_601, 4 * G + 17, 31_457_281, 0];
+        let plan = super::graph_ram_requests(arenas, 2106).unwrap();
+        assert_eq!(plan[0], (106_954_752, L));
+        assert_eq!(plan[1], (4 * G + L, L));
+        assert_eq!(plan[2], (31_457_280 + L, L));
+        assert_eq!(plan[3], (0, L));
+        let before = memory.stats(Tier::Ram);
+        for _ in 0..3 {
+            assert!(memory.needs_room_for(Tier::Ram, plan.into_iter().map(Ok)).unwrap());
+            assert_eq!(memory.stats(Tier::Ram), before, "waiting never owns a partial arena or descriptor");
+        }
+        assert_eq!(memory.allocate(Kind::Program, Tier::Ram, plan[1].0, L), Err(Error::NoSpace));
+        memory.free(victim).unwrap();
+        assert!(!memory.needs_room_for(Tier::Ram, plan.into_iter().map(Ok)).unwrap());
+        let mut objects = alloc::vec::Vec::new();
+        for (bytes, alignment) in plan {
+            if bytes != 0 { objects.push(memory.allocate(Kind::Program, Tier::Ram, bytes, alignment).unwrap()); }
+        }
+        for object in objects { memory.free(object).unwrap(); }
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 12 * G);
+        assert_eq!(super::graph_ram_requests([u64::MAX, 0, 0, 0], 1), Err(crate::Error::Capacity));
+    }
 
     /// Two reads share a Step only when their rounded spans are disjoint.
     /// This is the rule that lets the body keep several reads in flight: a
