@@ -111,6 +111,48 @@ def decode_gdn(inventory):
         source_api='https://github.com/vllm-project/vllm/blob/main/csrc/gdn/fused_gdn_decode_kernel.cu',
         boundary='Actual original production CUDA MTP verification program/ELF ABI, unchanged devicecode. Fixture extents admit one reservedzero plus distinct temporal slots; original full-pool capacity is not inferred. Caller still owns staged positive indices, accepted-prefix selection, Image binding, lifetimes and publication. No native MTP inference proof.')
 
+
+def decode_input(inventory,checkpoint):
+    import struct
+    from models.qwen3_5.capture import packed
+    from kernels.capture.recording.inventory import elf_sections,parameter_layout
+    data,tensors,events=fp8_context(inventory)
+    owners={t['address']:t['name']for t in tensors['tensors']}
+    config=json.loads((Path(checkpoint)/'config.json').read_text())['text_config']
+    hidden,vocab=config['hidden_size'],config['vocab_size']
+    replayed={(r['pid'],r['executable'])for r in events if r['event']=='graph_replay'and r['phase'].startswith('production-')}
+    embedding_pointers=set()
+    for graph in events:
+        if graph['event']!='graph_nodes'or(graph['pid'],graph['executable'])not in replayed:continue
+        for node in graph['nodes']:
+            if 'embedding'not in node.get('name',''):continue
+            for arg in node.get('parameters',[]):
+                if arg['size']==8:embedding_pointers.add(int.from_bytes(bytes.fromhex(arg['hex']),'little'))
+    raw=bytearray(struct.pack('<8sI',b'MOSMTI01',0));cases=[];seen=set()
+    for node in data['launches']:
+        if not node['phase'].startswith('production-')or node['name']!='triton_red_fused_0':continue
+        args=packed(node['parameters'])
+        if len(args)!=80:continue
+        addresses=list(struct.unpack_from('<7Q',args))
+        if owners.get(addresses[2])!='pre_fc_norm_embedding.weight'or owners.get(addresses[4])!='pre_fc_norm_hidden.weight':continue
+        rows,hidden_rows=struct.unpack_from('<2I',args,56)
+        if rows!=hidden_rows or addresses[6]!=addresses[5]+hidden*2:raise ValueError('Original MTP concatenation view differs')
+        key=(rows,node['function'])
+        if key in seen:continue
+        seen.add(key)
+        module=Path(node['module_paths'][0])
+        if parameter_layout(elf_sections(module)[0],node['name'])!=[(a['index'],a['offset'],a['size'])for a in node['parameters']]:raise ValueError('Original MTP input ELF ABI differs')
+        sizes=[rows*4,vocab*hidden*2,hidden*2,rows*hidden*2,hidden*2,rows*hidden*4]
+        words=[rows,hidden,vocab,node['block'][0],node['dynamic_shared']]
+        raw+=struct.pack('<5I',*words)
+        for a,n in zip(addresses[:6],sizes):raw+=struct.pack('<2Q',a,n)
+        raw+=struct.pack('<8I',*node['grid'],*node['block'],node['dynamic_shared'],len(args))+args
+        cases.append(dict(rows=rows,entry=node['name'],module=str(module),function=node['function'],shared_target_embedding=addresses[1]in embedding_pointers))
+    if not cases:raise ValueError('No original MTP input calls with owned norm tensors')
+    struct.pack_into('<I',raw,8,len(cases))
+    return bytes(raw),dict(format='modelos-qwen35-mtp-input-v1',inventory=str(inventory),cases=cases,
+        boundary='Actual production MTP int32 embedding/two-norm/concat calls; shared target embedding VA and norm owners reported, exact ELF ABI. No extra embedding payload or native inference proof.')
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('inventory',type=Path);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
     raw,report=decode(a.inventory)
