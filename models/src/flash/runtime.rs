@@ -2065,6 +2065,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.requests.iter().flatten().count() > 1 {
             return MAX_SLOTS as u32;
         }
+        // The Image's header bounds a round (`ROLE_ENGINE_QUANTUM rows=4`
+        // is `bounds.prefill_quantum = image.rows`), so a prompt round is
+        // that wide; answering the window's 8 here only made `normalize`
+        // widen a round the engine then advanced by the header's figure.
         // The same width `normalize` runs a prompt round at: the engine
         // advances a Request by this quantum a round, so a wider figure here
         // than the round's own rows leaves the engine's position ahead of
