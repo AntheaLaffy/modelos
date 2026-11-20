@@ -98,6 +98,12 @@ fn activation_stage(timing:&mut Timing,stage:TimedStage,instance:u64,ticket:u64)
 }
 impl Completed {
     pub fn from_source(mut self,source:u64)->Self { self.source=source;self }
+    fn cold(&self)->bool{
+        self.failed.is_none() && !self.evicting_ram && !self.pressure
+            && self.body.is_none() && self.returned.is_none()
+            && self.code.is_none() && self.resources.is_none() && self.acceptance.is_none()
+            && self.graph.is_none() && self.upload.is_none() && self.channel.is_some()
+    }
     /// Acceptance hands its Binding to the Engine on normal activation too.
     /// Only the Engine releasing that binding makes those stages recyclable.
     pub(crate) fn recycled_acceptance(
@@ -661,19 +667,19 @@ impl Retained {
         }
         false
     }
-    /// Transfer one fully evicted wake, native or Graph, into the original
-    /// initial/runtime owner. Its occupied Image slot serializes construction;
-    /// waiting Instances retain their charged metadata and detached channels.
-    pub(crate) unsafe fn take_cold_wake(&mut self)->Option<ColdWake> {
-        let index=self.slots.iter().position(|owner| owner.failed.is_none() && !owner.evicting_ram
-            && !owner.pressure && owner.body.is_none() && owner.returned.is_none()
-            && owner.code.is_none() && owner.resources.is_none() && owner.acceptance.is_none()
-            && owner.graph.is_none() && owner.upload.is_none()
-            && owner.channel.is_some() && crate::engine::owner::registry::get(owner.instance)
-                .is_ok_and(|i|i.placement_request().is_some_and(|r|r.resident)))?;
+    /// Original fully evicted owners only. Engine chooses which registered
+    /// Instance has an actual resident placement request; no registry is read
+    /// or duplicated here.
+    pub(crate) fn cold_instances(&self)->impl Iterator<Item=u64>+'_ {
+        self.slots.iter().filter(|owner|owner.cold()).map(|owner|owner.instance)
+    }
+    /// Move the same selected owner into the vacant common pipeline. Refusing
+    /// a stale input leaves its Frame/channel in this original retained table.
+    pub(crate) fn take_cold_wake(&mut self,instance:u64,request:crate::step::PlacementRequest)->Result<ColdWake> {
+        if !request.resident{return Err(Error::State)}
+        let index=self.slots.iter().position(|owner|owner.instance==instance&&owner.cold()).ok_or(Error::Stale)?;
         let mut owner=self.slots.remove(index);
-        let request=crate::engine::owner::registry::get(owner.instance).ok()?.placement_request()?;
-        Some(ColdWake{image:owner.image,source:owner.source,channel:owner.channel.take()?,request,
+        Ok(ColdWake{image:owner.image,source:owner.source,channel:owner.channel.take().unwrap(),request,
             next:owner.next,state_tokens:owner.state_tokens,growth:owner.growth.take()})
     }
     /// A new graph's capture addresses must not alias a Ready neighbour.

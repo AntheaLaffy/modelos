@@ -191,7 +191,6 @@ impl Owner {
             puts(c"; owners_retained\n");
         }
     }
-    pub(crate) unsafe fn prepare_pass(&mut self) -> bool { self.service_creation() }
     pub(crate) unsafe fn poll_stage(&mut self, index: usize, gpu_settled: bool) {
         self.gpu_settled = gpu_settled;
         STAGES[index](self);
@@ -275,14 +274,15 @@ impl Owner {
         }
     }
 
-    /// Cold wakes reuse this Image pipeline before Engine may offer a new
-    /// creation request. This method never reads or mutates a loading queue.
-    unsafe fn service_creation(&mut self)->bool {
-        if !matches!(self.creation_state(), super::registration::CreationState::Vacant) { return false; }
-        if let Some(wake) = self.retained_activations.as_mut().and_then(|r|r.take_cold_wake()) {
-            self.resume_cold(wake); return true;
-        }
-        false
+    pub(crate) fn cold_instances(&self)->impl Iterator<Item=u64>+'_ {
+        self.retained_activations.iter().flat_map(|retained|retained.cold_instances())
+    }
+    /// Accept Engine's actual Instance/ticket, preserving cold-wake priority
+    /// and every original Image/channel/grown-capacity owner.
+    pub(crate) fn wake(&mut self,instance:u64,request:crate::step::PlacementRequest)->crate::Result<()> {
+        if !matches!(self.creation_state(),super::registration::CreationState::Vacant){return Err(crate::Error::State)}
+        let wake=self.retained_activations.as_mut().ok_or(crate::Error::State)?.take_cold_wake(instance,request)?;
+        self.resume_cold(wake);Ok(())
     }
     pub(crate) fn creation_state(&self) -> super::registration::CreationState {
         use super::registration::CreationState;
@@ -324,7 +324,7 @@ impl Owner {
     }
 
     /// Move the original retained owners into the already vacant pipeline.
-    /// service_creation checks that vacancy before taking another cold wake.
+    /// wake checks that vacancy before taking another cold wake.
     fn resume_cold(&mut self,wake:super::lifecycle::ColdWake) {
         self.current_source=Some(wake.source);self.restoring=Some(wake.request);
         self.restore_failed=false;self.restore_channel=Some(wake.channel);
@@ -1107,18 +1107,26 @@ mod cold_tests {
         let mut owner=Owner::new(core::ptr::null_mut(),&FACTORY);
         owner.native_catalogue_done=true;
         owner.retained_activations=Some(crate::image::activation::Retained::evicted_fixture(vec![first,second]));
-        assert!(owner.prepare_pass());
+        let nonresident=crate::step::PlacementRequest{ticket:tickets[0].ticket,resident:false};
+        assert_eq!(owner.wake(ids[0],nonresident),Err(crate::Error::State));
+        assert_eq!(owner.wake(u64::MAX,tickets[0]),Err(crate::Error::Stale));
+        assert_eq!(owner.retained_activations.as_ref().unwrap().len(),2,
+            "refused Engine inputs leave both original Frames and channels retained");
+        assert!(owner.native_image.is_none());
+        assert!(crate::engine::image_activation::service_creation(&mut owner));
         assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[0]));
         assert_eq!(owner.restoring,Some(tickets[0]));assert_eq!(owner.restore_tokens,32768);
         assert_eq!(owner.restore_channel.as_ref().unwrap().id,901);
         assert_eq!(owner.retained_activations.as_ref().unwrap().len(),1);
-        assert_eq!(owner.progress(),0);assert!(!owner.prepare_pass(),"busy cold pipeline cannot consume a second Image");
+        assert_eq!(owner.wake(ids[1],tickets[1]),Err(crate::Error::State),
+            "an occupied pipeline refuses without taking the second cold owner");
+        assert_eq!(owner.progress(),0);assert!(!crate::engine::image_activation::service_creation(&mut owner),"busy cold pipeline cannot consume a second Image");
         assert_eq!(owner.retained_activations.as_ref().unwrap().len(),1);
         for id in ids {assert_eq!(crate::engine::owner::registry::get(id).unwrap().state(),crate::InstanceState::Restoring);}
         // Remove only the handoff, without pretending the GPU stages completed.
         // Keep every original owner for the fixture's failure/recovery lifetime.
         let held=(owner.native_image.take(),owner.restore_channel.take(),owner.restoring.take());
-        assert!(owner.prepare_pass());
+        assert!(crate::engine::image_activation::service_creation(&mut owner));
         assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[1]));
         assert_eq!(owner.restoring,Some(tickets[1]));assert_eq!(owner.restore_tokens,16384);
         assert_eq!(owner.restore_channel.as_ref().unwrap().id,902);

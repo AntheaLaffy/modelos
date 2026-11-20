@@ -45,6 +45,18 @@ pub(crate) unsafe fn service_creation(images: &mut crate::image::activation::own
         }
         CreationState::Vacant => (),
     }
+    // Cold placement precedes new copies, using the actual registered
+    // Instance request. Image only returns its original retained owners.
+    let cold=images.cold_instances().find_map(|id|{
+        let request=super::owner::registry::get(id).ok()?.placement_request()?;
+        request.resident.then_some((id,request))
+    });
+    if let Some((instance,request))=cold {
+        if let Err(error)=images.wake(instance,request) {
+            if let Ok(owner)=super::owner::registry::get(instance){owner.fail_model_placement(error);}
+        }
+        return true;
+    }
     let Some(operation)=loading::next() else { return false; };
     if loading::begin(operation.operation).is_err() { return false; }
     if let Err(error)=images.create(operation.source,operation.operation) {

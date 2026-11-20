@@ -56,8 +56,7 @@ impl Owner {
     /// One stage per pass, preserving the original startup/Image interleaving.
     pub unsafe fn poll(&mut self) -> bool {
         let before = self.progress();
-        let cold_wake = self.images.prepare_pass();
-        let requested = super::image_activation::service_creation(&mut self.images) || cold_wake;
+        let requested = super::image_activation::service_creation(&mut self.images);
         let at = self.stage_cursor;
         self.stage_cursor = (at + 1) % (STAGES.len() + image::activation::owner::Owner::STAGE_COUNT);
         if at < STAGES.len() {
