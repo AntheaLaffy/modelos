@@ -1509,6 +1509,12 @@ impl<'a> FlashSlot<'a> {
             Err(error) => {
                 // The compile consumed the storage; the snapshot hands the
                 // same borrows back, so the next round is not refused for it.
+                let shape = model.image().graphs.get(index).map(|t| (t.qmds(), t.pushes())).unwrap_or((0, 0));
+                note(b"ROLE_GRAPH_ROUND compile_refused", &[(b" template=", u64::from(index)),
+                    (b" qmds=", u64::from(shape.0)), (b" pushes=", u64::from(shape.1)),
+                    (b" rows=", round.rows as u64),
+                    (b" descriptors=", u64::try_from(keep.descriptor_len).unwrap_or(0)),
+                    (b" push_words=", u64::try_from(keep.push_len).unwrap_or(0))]);
                 refuse(4, error as u64);
                 self.storage = Some(unsafe { keep.restore() });
                 return Err(Error::Invalid);
