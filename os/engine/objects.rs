@@ -1745,7 +1745,13 @@ impl<E: Engine> Instance<E> {
         };
         self.output.fill(u32::MAX);
         let limit = if phase == Phase::Prefill {
-            self.budget.prefill_batch
+            // The model may take its prompts a Request a Step, whatever the
+            // budget says: `budget` arrives after this call, and a model
+            // whose round costs the same at any width would otherwise have
+            // its prompts split a row each.
+            self.budget
+                .prefill_batch
+                .min(self.engine.prompt_batch().max(1) as usize)
         } else {
             self.budget.decode_batch
         };
