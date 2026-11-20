@@ -375,7 +375,8 @@ pub(super) fn now_ns() -> u64 {
 
 /// One line to the serial log at once. A round's preparation, its refusal
 /// and its fence are rare events, not per-token output.
-pub(super) fn note(label: &[u8], values: &[(&[u8], u64)]) {
+pub(crate) fn layout_note(label: &[u8], values: &[(&[u8], u64)]) { note(label, values) }
+pub(crate) fn note(label: &[u8], values: &[(&[u8], u64)]) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {
         use modelos_core::log::{put, put_hex, ring};

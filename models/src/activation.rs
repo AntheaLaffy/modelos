@@ -615,6 +615,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 .min((1 << 21) - 1),
             ..staging
         };
+        flash::runtime::layout_note(b"ROLE_GRAPH_LAYOUT push=", &[(b"", staging.push_words as u64),
+            (b" replay=", replay as u64), (b" launch_rule=", 0), (b" round=", round as u64),
+            (b" kernels=", kernels as u64), (b" desc=", staging.descriptors as u64)]);
         Ok(modelos_core::model::ExecutionLayout {
             // A round's copies: the activation's upload of every VRAM-tier
             // bank, or a Request's slot state (`FlashSlot::round_copies`).
