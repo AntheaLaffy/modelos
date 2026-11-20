@@ -7,7 +7,7 @@ pub mod step;
 #[cfg(feature = "kernel")]
 pub mod boot;
 #[cfg(feature = "kernel")]
-mod image_activation;
+pub(crate) mod image_activation;
 pub mod training;
 pub mod prompt;
 pub mod worker;

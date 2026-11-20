@@ -61,6 +61,13 @@ pub(crate) unsafe fn consume(images: &mut crate::image::activation::owner::Owner
         let result=registration.and_then(|facts|register(&facts));
         images.registered(result); changed=true;
     }
+    if let Some((instance,prepared))=images.prepared_binding() {
+        let result=prepared.and_then(|prepared|bind(prepared));
+        if let Err(error)=images.binding_completed(instance,result) {
+            if let Ok(owner)=super::owner::registry::get(instance) {owner.fail_model_placement(error);}
+        }
+        changed=true;
+    }
     if let Some(operation)=images.completed_creation() {
         let result=super::owner::loading::complete(operation);
         if let Err(error)=result { super::owner::loading::fail(operation,error); }
@@ -74,4 +81,32 @@ pub(crate) unsafe fn consume(images: &mut crate::image::activation::owner::Owner
         changed=true;
     }
     changed
+}
+
+/// The registered Engine consumes the same prepared Binding for first load and
+/// wake. Refusal returns it to Acceptance, with every original mapping intact.
+pub(crate) fn bind_to(instance: &mut crate::Instance<super::ModelGpu<'static>>,
+    prepared: crate::image::activation::registration::PreparedBinding<'_>) -> Result<()> {
+    let acceptance=prepared.acceptance;
+    let binding=acceptance.take_binding()?;
+    let result=match prepared.reactivation {
+        Some(ticket)=>instance.bind_model_reactivation(binding,prepared.step,ticket),
+        None=>instance.bind_model_activation(binding,prepared.step),
+    };
+    match result {
+        Ok(())=>Ok(()),
+        Err((error,binding))=>{acceptance.refuse_binding(error,binding);Err(error)}
+    }
+}
+unsafe fn bind(prepared: crate::image::activation::registration::PreparedBinding<'_>) -> Result<()> {
+    let id=prepared.acceptance.instance();
+    let instance=super::owner::registry::get(id)?;
+    bind_to(instance,prepared)?;
+    // Publish prefixes at the real binding handoff, before first admission.
+    // Graph running-state banks do not publish native KV prefixes.
+    if instance.engine.publishes_prefix {
+        let owner=super::owner::registry::object(id)?;
+        instance.engine.prefix.enable(owner,instance.engine.image_key,instance.image().identity())?;
+    }
+    Ok(())
 }

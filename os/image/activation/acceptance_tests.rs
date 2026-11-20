@@ -210,10 +210,10 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         .unwrap();
         slot.assume_init()
     };
-    let binding = stage.take_binding().unwrap();
-    instance
-        .bind_model_activation(binding, &Fenced(1))
-        .unwrap_or_else(|_| panic!("binding handoff"));
+    crate::engine::image_activation::bind_to(&mut instance,
+        crate::image::activation::registration::PreparedBinding{
+            acceptance:&mut stage,step:&Fenced(1),reactivation:None,
+        }).unwrap_or_else(|_|panic!("Engine consumes original prepared binding"));
     assert_eq!(instance.state(), InstanceState::Ready);
     assert_eq!(loads.get(), 1);
     assert!(stage.is_prepared());
@@ -247,9 +247,10 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     assert_eq!(instance.state(),InstanceState::Restoring);
     let port=Box::leak(Box::new(Port(loads,ticket+1,Some(channel))));
     stage.binding=Some(ModelBinding::after_retention(port).unwrap());
-    let binding=stage.take_binding().unwrap();
-    instance.bind_model_reactivation(binding,&Fenced(ticket+1),ticket)
-        .unwrap_or_else(|_|panic!("same Instance rebuilt binding"));
+    crate::engine::image_activation::bind_to(&mut instance,
+        crate::image::activation::registration::PreparedBinding{
+            acceptance:&mut stage,step:&Fenced(ticket+1),reactivation:Some(ticket),
+        }).unwrap_or_else(|_|panic!("Engine consumes same Instance rebuilt binding"));
     assert_eq!(instance.state(),InstanceState::Ready);assert_eq!(loads.get(),2);
     for _ in 0..3{assert!(!crate::image::activation::Completed::recycled_acceptance(&stage,&instance.engine),
         "a completed growth reactivation must keep its newly mapped command stages");}
@@ -268,6 +269,22 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::image::activation::Completed::recycled_acceptance(&stage, &instance.engine),
         "load after unload must rebuild the handed-off stages"
     );
+    // A stale placement reply must return the SAME original Binding and its
+    // channel to Acceptance; no extra runtime load or Ready transition occurs.
+    let ticket=instance.placement_request().unwrap().ticket;
+    let channel=instance.engine.released.take().unwrap();
+    let port=Box::leak(Box::new(Port(loads,ticket+1,Some(channel))));
+    stage.binding=Some(ModelBinding::after_retention(port).unwrap());
+    let error=crate::engine::image_activation::bind_to(&mut instance,
+        crate::image::activation::registration::PreparedBinding{
+            acceptance:&mut stage,step:&Fenced(ticket+1),reactivation:Some(ticket+1),
+        });
+    assert_eq!(error,Err(Error::State));
+    assert!(stage.has_binding(),"refusal retains original runtime/channel owner");
+    assert!(!stage.is_prepared(),"refused stage cannot emit another Ready result");
+    assert_eq!(stage.binding.as_ref().unwrap().activation_id(),ticket+1);
+    assert_eq!(instance.state(),InstanceState::Restoring);
+    assert!(instance.engine.native.is_none());assert_eq!(loads.get(),2);
 }
 
 // The prefill Image carries a 515,178,496-byte descriptor Object. A whole

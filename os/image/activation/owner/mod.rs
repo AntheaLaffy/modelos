@@ -946,85 +946,96 @@ impl Owner {
     }
     }
 
-    /// Poll acceptance to its fence, or its error.
+    /// Poll acceptance to its real fence. Engine consumes the prepared
+    /// Binding; this stage alone cannot make its Instance Ready.
     unsafe fn native_acceptance(&mut self) {
-        let mut accepted=false;
+        if self.native_acceptance_done {return}
+        let error=match (self.native_acceptance.as_mut(),self.native_resources.as_mut(),self.gpu_space.as_mut()) {
+            (Some(Ok(acceptance)),Some(Ok(resources)),Some(Ok(space)))=>
+                acceptance.poll(resources,space,envelope::role_now_ns()).err(),
+            (Some(Err((error,retained))),_,_)=>{
+                self.native_acceptance_done=true;self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");envelope::role_hex(*error as u64);
+                if let Some(a)=retained.as_ref() {
+                    if let Some(m)=a.errors().1 {puts(c" mmu_code=");envelope::role_hex(m as u64);}
+                }
+                puts(c"; owners_retained\n");None
+            }
+            _=>None,
+        };
+        if let Some(error)=error {self.acceptance_failed(error);}
+    }
+    unsafe fn acceptance_failed(&mut self,error:crate::Error) {
+        self.native_acceptance_done=true;self.boot.fail(envelope::role_now_ns());
+        puts(c"ROLE_NATIVE_ACCEPTANCE bind_error code=");envelope::role_hex(error as u64);
+        if let Some(Ok(a))=self.native_acceptance.as_ref() {
+            let (index,mmu)=a.errors();puts(c" map_index=");envelope::role_hex(index as u64);
+            if let Some(error)=mmu {puts(c" mmu_code=");envelope::role_hex(error as u64);}
+        }
+        puts(c"; owners_retained\n");
+    }
+    pub(crate) fn prepared_binding(&mut self)
+        -> Option<(u64,crate::Result<super::registration::PreparedBinding<'_>>)> {
         if !self.native_acceptance_done {
-            if let (Some(acceptance), Some(Ok(resources)), Some(Ok(space))) =
-                (self.native_acceptance.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut()) {
-                match acceptance {
-                    Ok(a) => match a.poll(resources, space, envelope::role_now_ns()).and_then(|prepared| {
-                        if prepared { crate::image::activation::bind_image(a, resources, self.restoring.map(|r|r.ticket))?; }
-                        Ok(prepared)
-                    }) {
-                        Ok(true) => {
-                            self.native_acceptance_done = true;
-                            puts(c"ROLE_NATIVE_ACCEPTANCE bound instance=");
-                            envelope::role_hex(a.instance());
-                            puts(c" descriptor_bytes=");
-                            envelope::role_hex(a.layout().descriptors as u64);
-                            puts(c" push_words=");
-                            envelope::role_hex(a.layout().push_words as u64);
-                            puts(c"; context_and_model_execution_pending\n");
-                            if self.graph_residency_done {
-                                puts(c"ROLE_GRAPH_ACCEPTANCE bound instance=");
-                                envelope::role_hex(a.instance());
-                                puts(c"; graph_execution_pending\n");
-                            }
-                            puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
-                            envelope::role_hex(a.instance());
-                            puts(c" image=");envelope::role_hex(a.image_key());
-                            puts(c" workspace_bytes=");
-                            envelope::role_hex(a.workspace_bytes());
-                            puts(c" compute_units=");
-                            envelope::role_hex(a.compute_units() as u64);
-                            puts(c"; model_execution_pending\n");
-                            // The boot ends here: the owner loop serves what
-                            // this pass bound. `Stage::` has had these two
-                            // names since the C boot log and nothing entered
-                            // them, so a reader could not see serving begin.
-                            let now = envelope::role_now_ns();
-                            let _ = self.boot.enter(crate::platform::boot::Stage::TextOwner, now);
-                            let _ = self.boot.enter(crate::platform::boot::Stage::Serving, now);
-                            accepted=true;
-                        }
-                        Ok(false) => {}
-                        Err(e) => {
-                            self.native_acceptance_done = true;
-                            self.boot.fail(envelope::role_now_ns());
-                            puts(c"ROLE_NATIVE_ACCEPTANCE bind_error code=");
-                            envelope::role_hex(e as u64);
-                            let (index, mmu) = a.errors();
-                            puts(c" map_index="); envelope::role_hex(index as u64);
-                            if let Some(e) = mmu {puts(c" mmu_code=");envelope::role_hex(e as u64);}
-                            puts(c"; owners_retained\n");
-                        }
-                    },
-                    Err((e, retained)) => {
-                        self.native_acceptance_done = true;
-                        self.boot.fail(envelope::role_now_ns());
-                        puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");
-                        envelope::role_hex(*e as u64);
-                        // The staging which failed: prepare records the MMU
-                        // refusal where every allocation records it, so this
-                        // names the arena rather than the whole prepare.
-                        if let Some(a) = retained.as_ref() {
-                            if let Some(m) = a.errors().1 { puts(c" mmu_code="); envelope::role_hex(m as u64); }
-                        }
-                        puts(c"; owners_retained\n");
-                    }
+            if let Some(Ok(acceptance))=self.native_acceptance.as_mut() {
+                if acceptance.is_prepared() && acceptance.has_binding() {
+                    let instance=acceptance.instance();
+                    let result=match self.native_resources.as_ref() {
+                        Some(Ok(resources))=>super::registration::PreparedBinding::new(acceptance,resources,self.restoring.map(|r|r.ticket)),
+                        _=>Err(crate::Error::State),
+                    };
+                    return Some((instance,result))
                 }
             }
         }
-        if accepted {
-            if let Err(code)=self.continue_images(){
-                self.native_catalogue_done=true;
-                self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");envelope::role_hex(code as u64);
-                puts(c"; owners_retained\n");
-            }
-        }
+        self.retained_activations.as_mut()?.prepared_binding()
     }
+    pub(crate) unsafe fn binding_completed(&mut self,instance:u64,result:crate::Result<()>) -> crate::Result<()> {
+        let current=!self.native_acceptance_done && self.native_acceptance.as_ref()
+            .is_some_and(|a|a.as_ref().is_ok_and(|a|a.instance()==instance));
+        if !current {
+            let retained=self.retained_activations.as_mut().ok_or(crate::Error::Stale)?;
+            let space=self.gpu_space.as_ref().and_then(|s|s.as_ref().ok()).ok_or(crate::Error::State)?;
+            return retained.binding_completed(instance,result,space)
+        }
+        if let Err(error)=result {self.acceptance_failed(error);return Err(error)}
+        let a=self.native_acceptance.as_ref().and_then(|a|a.as_ref().ok()).ok_or(crate::Error::State)?;
+        self.native_acceptance_done = true;
+        puts(c"ROLE_NATIVE_ACCEPTANCE bound instance=");
+        envelope::role_hex(a.instance());
+        puts(c" descriptor_bytes=");
+        envelope::role_hex(a.layout().descriptors as u64);
+        puts(c" push_words=");
+        envelope::role_hex(a.layout().push_words as u64);
+        puts(c"; context_and_model_execution_pending\n");
+        if self.graph_residency_done {
+            puts(c"ROLE_GRAPH_ACCEPTANCE bound instance=");
+            envelope::role_hex(a.instance());
+            puts(c"; graph_execution_pending\n");
+        }
+        puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
+        envelope::role_hex(a.instance());
+        puts(c" image=");envelope::role_hex(a.image_key());
+        puts(c" workspace_bytes=");
+        envelope::role_hex(a.workspace_bytes());
+        puts(c" compute_units=");
+        envelope::role_hex(a.compute_units() as u64);
+        puts(c"; model_execution_pending\n");
+        // The boot ends here: the owner loop serves what
+        // this pass bound. `Stage::` has had these two
+        // names since the C boot log and nothing entered
+        // them, so a reader could not see serving begin.
+        let now = envelope::role_now_ns();
+        let _ = self.boot.enter(crate::platform::boot::Stage::TextOwner, now);
+        let _ = self.boot.enter(crate::platform::boot::Stage::Serving, now);
+        if let Err(code)=self.continue_images() {
+            self.native_catalogue_done=true;self.boot.fail(envelope::role_now_ns());
+            puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");envelope::role_hex(code as u64);
+            puts(c"; owners_retained\n");return Err(code)
+        }
+        Ok(())
+    }
+
 }
 
 

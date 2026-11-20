@@ -28,3 +28,19 @@ pub(crate) enum CreationState { Catalogue, Occupied(Option<u64>), Vacant }
 pub(crate) struct Failure {
     pub operation: Option<u64>, pub instance: Option<u64>, pub error: crate::Error,
 }
+
+/// The exact prepared command owner and resource fence, borrowed for Engine's
+/// binding handoff. Image keeps all backing; a refused Binding returns here.
+pub(crate) struct PreparedBinding<'a> {
+    pub acceptance: &'a mut super::acceptance::Acceptance,
+    pub step: &'a dyn crate::ActivationStep,
+    pub reactivation: Option<u64>,
+}
+impl<'a> PreparedBinding<'a> {
+    pub(super) fn new(acceptance: &'a mut super::acceptance::Acceptance,
+        resources: &'a super::resources::Resources<'static>, reactivation: Option<u64>)
+        -> crate::Result<Self> {
+        if acceptance.instance()!=resources.instance() {return Err(crate::Error::Stale)}
+        Ok(Self{acceptance,step:resources.completed_step()?,reactivation})
+    }
+}

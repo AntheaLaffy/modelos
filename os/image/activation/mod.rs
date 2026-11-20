@@ -643,7 +643,7 @@ mod lifecycle;
 /// Shared startup/runtime Image stage ownership, driven by the one owner pass.
 pub(crate) mod owner;
 pub(crate) mod registration;
-pub use lifecycle::{Completed, Retained, bind_image};
+pub use lifecycle::{Completed, Retained};
 pub(crate) use lifecycle::GraphMemory;
 
 pub(crate) mod retirement;

@@ -207,12 +207,12 @@ impl Completed {
         // but this owner's four stages outlive an Instance's state: a
         // completed Acceptance has already handed its binding to the model
         // whose engine `unload` released. Re-activation then finds that
-        // stage, passes its `poll` (it is `done`), and `bind_image` fails on
+        // stage, passes its `poll` (it is `done`), and the binding handoff fails on
         // the missing binding - `code=3` at `phase=acceptance` in job
         // `bench-activation-modelos-qwen-1795062281490111971`, after the
         // earlier "Model never registered" was fixed. Tear down the same
         // stages a park tears down, so `activate` rebuilds them.
-        // A successful bind_image also takes Acceptance's binding, while
+        // A successful binding handoff also takes Acceptance's binding, while
         // the Engine still owns it. Only an actually released Engine binding
         // makes those stages recyclable; otherwise retirement unmaps live
         // command storage beneath the first submitted model Step.
@@ -355,11 +355,31 @@ impl Completed {
             }
             if !self.acceptance.as_mut().unwrap().poll(resources,space,now)?{return Ok(true)}
             activation_stage(&mut self.timing,TimedStage::Bind,self.instance,request.ticket);
-            bind_image(self.acceptance.as_mut().unwrap(), resources, Some(request.ticket))?;
-            self.validate()?;self.operation=None;self.last=None;self.growing=false;self.growth_attempt=None;
-            activation_stage(&mut self.timing,TimedStage::Ready,self.instance,request.ticket);
-            self.log(c"ROLE_IMAGE activated",space);Ok(true)
+            // Return this exact prepared owner to Engine on its next pass.
+            // Only its reply can finish this placement and report Ready.
+            Ok(true)
         }
+    }
+    fn prepared_binding(&mut self) -> Option<crate::Result<super::registration::PreparedBinding<'_>>> {
+        let request=self.operation.filter(|request|request.resident)?;
+        if self.failed.is_some() {return None}
+        let acceptance=self.acceptance.as_mut()?;
+        if !acceptance.is_prepared() || !acceptance.has_binding() {return None}
+        let resources=match self.resources.as_ref() {Some(resources)=>resources,None=>return Some(Err(Error::State))};
+        Some(super::registration::PreparedBinding::new(acceptance,resources,Some(request.ticket)))
+    }
+    unsafe fn binding_completed(&mut self,result:Result<()>,space:&crate::gpu::device::space::Space<'_>) -> Result<()> {
+        let result=result.and_then(|()| {
+            self.validate()?;
+            let request=self.operation.filter(|request|request.resident).ok_or(Error::State)?;
+            self.operation=None;self.last=None;self.growing=false;self.growth_attempt=None;
+            activation_stage(&mut self.timing,TimedStage::Ready,self.instance,request.ticket);
+            self.log(c"ROLE_IMAGE activated",space);Ok(())
+        });
+        if let Err(error)=result {
+            self.failed=Some(error);self.log(c"ROLE_IMAGE placement_failed",space);
+        }
+        result
     }
     /// Shed only an already-drained parked body's immutable staging. A new
     /// activation may queue meanwhile; it waits for this same retirement and
@@ -585,6 +605,18 @@ impl Retained {
             }
         }moved
     }
+    pub(crate) fn prepared_binding(&mut self) -> Option<(u64,Result<super::registration::PreparedBinding<'_>>)> {
+        for owner in &mut self.slots {
+            let instance=owner.instance;
+            if let Some(result)=owner.prepared_binding() {return Some((instance,result))}
+        }
+        None
+    }
+    pub(crate) unsafe fn binding_completed(&mut self,instance:u64,result:Result<()>,
+        space:&crate::gpu::device::space::Space<'_>) -> Result<()> {
+        self.slots.iter_mut().find(|owner|owner.instance==instance).ok_or(Error::Stale)?
+            .binding_completed(result,space)
+    }
     /// A failed RAM admission asks the same owner for one parked body or an
     /// idle Instance. Accepted Request, copy and DMA users drain first.
     /// # Safety
@@ -659,47 +691,5 @@ impl Retained {
     }
     pub fn is_empty(&self) -> bool {
         self.slots.is_empty()
-    }
-}
-
-/// Consume Image's fenced Binding for the same registered Instance. Refusals
-/// return to that Image owner; no channel or operand lease is dropped here.
-/// # Safety
-/// The single Engine/boot owner retains all Image stages and the exact
-/// resource Step through model drainage, placement or reset recovery.
-pub unsafe fn bind_image(
-    acceptance: &mut Acceptance,
-    resources: &Resources<'static>,
-    reactivation: Option<u64>,
-) -> Result<()> {
-    if acceptance.instance() != resources.instance() { return Err(Error::Stale); }
-    let step = resources.completed_step()?;
-    let binding = acceptance.take_binding()?;
-    let result = match crate::engine::owner::registry::get(acceptance.instance()) {
-        Ok(instance) => match reactivation {
-            Some(ticket) => instance.bind_model_reactivation(binding, step, ticket),
-            None => instance.bind_model_activation(binding, step),
-        },
-        Err(error) => Err((error, binding)),
-    };
-    match result {
-        Ok(()) => {
-            // Enable at the actual binding handoff, before the first server
-            // admission. Moving stage handles into Completed on the next
-            // owner pass must not silently disable that Request's SAVE.
-            let instance=crate::engine::owner::registry::get(acceptance.instance())?;
-            let owner=crate::engine::owner::registry::object(acceptance.instance())?;
-            // A graph Image's state is a running bank per slot, not KV pages:
-            // its model restores and saves no prefix (FlashSlot::restore), so
-            // its Instance publishes none and its output is never held for one.
-            if instance.engine.publishes_prefix{
-                instance.engine.prefix.enable(owner,instance.engine.image_key,instance.image().identity())?;
-            }
-            Ok(())
-        },
-        Err((error, binding)) => {
-            acceptance.refuse_binding(error, binding);
-            Err(error)
-        }
     }
 }
