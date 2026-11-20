@@ -568,6 +568,12 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             // publication (6,897) and carries 165,528 resident descriptors,
             // so sizing the push stream by the QMD count overstates it 24×
             // and crosses the recorder's 2²¹-word bound.
+            //
+            // A prefill round replays only the publications that deliver its
+            // own rows, so its packet words follow the round's rows: 158 rows
+            // of the 505-row template are 892,258 words instead of 2,746,487.
+            // The bound is the widest round the runtime will run
+            // (`round_rows`), not the template's full height.
             round = round.max(pushes);
             kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
         }

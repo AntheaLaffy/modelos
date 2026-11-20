@@ -2,6 +2,7 @@
 //! Original Flash invocations -> same retained device Program and Engine Op.
 //! Architecture stages share this recorder; full forward composition remains
 //! unfinished. No owner loop, allocator, transport, GPU arithmetic or Commit.
+use modelos_core::image::GraphTemplate as Template;
 use super::{
     decision::{self, ChoiceInput, ChoiceOp, RowsInput},
     Model, Prompt,
@@ -77,6 +78,24 @@ pub struct Rows {
     pub at: u64,
     /// The rows the round runs, at most the template's own.
     pub count: u32,
+}
+
+/// A round's replayed packet words: the template's publications that deliver
+/// the round's own `rows` (those whose row index is inside the count), each at
+/// its captured packet length. `execution_layout` sizes the push arena with
+/// this, and `compile_template` replays exactly these, so the two agree.
+pub fn replay_words(template: &Template<'_>, rows: usize) -> Result<usize> {
+    let stride = template.rows().max(1) as u64;
+    let rows = rows as u64;
+    let mut total = 0usize;
+    for p in 0..template.pushes() {
+        if u64::from(p) % stride >= rows {
+            continue;
+        }
+        let bytes = template.push(p).map_err(|_| gpu::Error::Invalid)?.bytes.len();
+        total = total.checked_add(bytes / 4).ok_or(gpu::Error::Bounds)?;
+    }
+    Ok(total)
 }
 
 /// The one registry the activation built: `image::modules`'s entries and
@@ -575,6 +594,15 @@ impl<'image> Model<'image> {
                 // so it is rewritten to this round's staging. Everything else
                 // in the packet is the template's own.
                 let mut words = [0u32; PACKET_WORDS];
+                // A publication delivers the row `p % stride` of the
+                // template's `stride` rows: it copies that row's one token to
+                // the same destination and then runs its own launches. A
+                // round holds `rows.count` rows, so the publications that
+                // deliver them are exactly those whose row is inside it; the
+                // rest would copy rows this round does not hold. Replaying
+                // all 6,804 when the round has 158 rows costs 2,746,487 words
+                // for 860,000 of use, past the 2^21 a submission takes.
+                let stride = template.rows().max(1);
                 for p in 0..template.pushes() {
                     let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
                     let n = push.bytes.len() / 4;
@@ -584,8 +612,11 @@ impl<'image> Model<'image> {
                     for (w, b) in words[..n].iter_mut().zip(push.bytes.chunks_exact(4)) {
                         *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
                     }
-                    let row = (p % rows.count.max(1)) as u64;
-                    row_source(&mut words[..n], rows.at + 4 * row)?;
+                    let row = p % stride;
+                    if row >= rows.count {
+                        continue;
+                    }
+                    row_source(&mut words[..n], rows.at + 4 * u64::from(row))?;
                     sequence.packet(&words[..n])?;
                 }
             }

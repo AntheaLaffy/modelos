@@ -63,6 +63,12 @@ const MAX_WINDOW: usize = 8;
 /// window's is the token port's.
 pub(crate) const MAX_PREFILL: usize = 512;
 
+/// The widest prefill round one submission holds: the 505-row template's
+/// 352 rows replay 1,943,639 packet words and 384 rows 2,110,869, past the
+/// 2^21 words a `Submission` takes. The rows are the template's own, so this
+/// is a property of the capture, measured from its parts disk.
+pub(crate) const PREFILL_ROWS: u32 = 352;
+
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]
 struct Round {
@@ -1432,6 +1438,12 @@ impl<'a> FlashSlot<'a> {
             local: storage.local,
             initialize_context: storage.initialize_context,
         };
+        // A prefill template's own packet set is replayed in submission-sized
+        // runs: one `Submission` takes fewer than 2^21 words, and the
+        // 505-row template's 6,804 publications are 2,746,487. Each
+        // publication copies one row and then runs its own launches, so a run
+        // is a slice of publications and the round walks them in order. The
+        // segment names the key, so consecutive runs are distinct Programs.
         let key = Key { program: u64::from(index) + 1, segment: 0, bindings: self.activation_id };
         // The rendezvous: a single-sequence window publishes its picks before
         // its commit, and the commit and the draft head wait for the owner's
@@ -1908,8 +1920,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
             let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
             let prompt = u32::try_from(request.count).map_err(|_| Error::Invalid)?;
+            // A prefill round replays only the publications that deliver its
+            // own rows, so its packet words follow its rows; `PREFILL_ROWS`
+            // is where that replay crosses the submission's 2^21.
             Ok(if work.position < prompt {
-                quantum.min(prompt - work.position).min(window).min(limit - work.position)
+                quantum
+                    .min(prompt - work.position)
+                    .min(window)
+                    .min(limit - work.position)
+                    .min(PREFILL_ROWS)
             } else {
                 1
             })
