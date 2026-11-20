@@ -62,7 +62,7 @@ class Case:
 
     __slots__ = ("id", "shape", "text", "budget", "arrival", "model_id",
                  "prefix_group", "input_tokens", "url", "model",
-                 "reference", "reference_text", "has_reference", "text_gate")
+                 "reference", "reference_text", "has_reference", "text_gate", "protocol", "engine")
 
     def __init__(self, row, *, reference_engine, final_text_gate, url, model):
         self.id = str(row.get("case_id", ""))
@@ -79,6 +79,7 @@ class Case:
         self.input_tokens = 0
         self.url = url
         self.model = model
+        self.protocol = self.engine = ""
         reference = (row.get("references") or {}).get(reference_engine)
         self.reference = ids(reference.get("output_ids")) if reference else []
         self.reference_text = str(reference.get("output_text", "")) if reference else ""
@@ -210,6 +211,15 @@ def sse(request, line, protocol, engine):
             choice = choices[0]
             if isinstance(choice.get("text"), str):
                 request.text += choice["text"]
+            if protocol == "openai-chat":
+                content = (choice.get("delta") or {}).get("content")
+                if isinstance(content, str) and content:
+                    request.text += content
+                    if not request.first:request.first = stamp
+                    request.last = stamp
+                    request.events.append(stamp)
+                    # Content chunks do not prove one token per SSE event.
+                    request.single_events = False
             if isinstance(choice.get("token_ids"), list):
                 request.tokens.extend(ids(choice["token_ids"]))
                 request.token_ids = True
@@ -221,12 +231,21 @@ def sse(request, line, protocol, engine):
         usage = body.get("usage") or {}
         count = usage.get("completion_tokens")
         if isinstance(count, int) and count >= 0:
-            request.observed(count, stamp)
+            if protocol == "openai-chat" and request.first:
+                # Final usage gives real counts, not a later token timestamp.
+                request.output_count = count;request.known_count = True
+            else:request.observed(count, stamp)
 
 
 def body_for(request, protocol, engine, model):
     """The request body, in the protocol the engine speaks."""
     case = request.case
+    if protocol == "openai-chat":
+        return {"stream": True, "model": model,
+                "messages": [{"role": "user", "content": case.text}],
+                "temperature": 0, "max_tokens": case.budget, "ignore_eos": True,
+                "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False},
+                "stream_options": {"include_usage": True}}
     if protocol == "sglang":
         body = {"stream": True}
         # ModelOS picks the Instance by route; a name would be a second
@@ -279,6 +298,7 @@ def run_request(request, protocol, engine, headers, timeout):
     import urllib.request
 
     case = request.case
+    protocol = case.protocol or protocol;engine = case.engine or engine
     body = json.dumps(body_for(request, protocol, engine, case.model)).encode()
     message = urllib.request.Request(case.url, data=body, headers=headers, method="POST")
     try:
@@ -524,6 +544,9 @@ def route_models(cases, config, protocol):
         for case in cases:
             if case.model_id == model_id:
                 case.url, case.model = endpoint, target
+                case.protocol = str(route.get("protocol", protocol)) if route else protocol
+                case.engine = str(route.get("engine", config.get("engine", ""))) if route else str(config.get("engine", ""))
+                require(case.protocol in ("sglang", "openai", "openai-chat"), "Unknown model route protocol")
 
 
 def schedule(cases, config, replay, duration):
@@ -587,7 +610,7 @@ def main(argv=None):
     model = str(config.get("model", ""))
     protocol = str(config.get("protocol", ""))
     replay = bool(config.get("replay"))
-    require(protocol in ("sglang", "openai"), "protocol must be sglang or openai")
+    require(protocol in ("sglang", "openai", "openai-chat"), "protocol must be sglang, openai or openai-chat")
     require(url.startswith("http://"), "Use direct HTTP/TCP, no proxy or TLS")
     require(engine and model, "engine and model are required")
     fixture = bool(config.get("unit_fixture"))
@@ -601,6 +624,7 @@ def main(argv=None):
     plan, duration = schedule(cases, config, replay, duration)
 
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+    headers.update(config.get("headers") or {})
     timeout = int(config.get("timeout_ms", 30000)) / 1000
     pids = [int(pid) for pid in config.get("qemu_pids") or []]
     requests = [Request(case, offset) for case, offset in plan]

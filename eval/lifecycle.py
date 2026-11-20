@@ -266,10 +266,38 @@ def together_servers(job,mode,root):
         for backend in backends:backend.stop()
 
 
+def recorded_together(job,cfg,activation):
+    """Use the same recorded-arrival client and per-model SLO as ModelOS."""
+    from urllib.parse import urlsplit
+    from eval.result import save
+    mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
+    routes={m['model_id']:dict(url=f"http://{host}:{m['port']}/v1/"+('chat/completions' if m.get('api')=='chat' else 'completions'),
+        model=m['served_model'],engine=m['engine'],protocol='openai-chat' if m.get('api')=='chat' else 'openai')for m in mode['models']}
+    first=next(iter(routes.values()))
+    config=dict(engine='mixed',protocol='openai',model=first['model'],url=first['url'],
+        replay=mode['corpus'],replay_time_scale=mode.get('replay_time_scale',1),model_map=routes,
+        allow_missing_reference=True,diagnostic=True,timeout_ms=cfg.get('request_timeout_ms',120000),
+        qemu_pids=activation.get('qemu_pids',[]),launcher_manifest=activation.get('launcher'),
+        headers=cfg.get('headers',{}),output=str(job/'requests.json'),raw_output=str(job/'requests-observed.jsonl'))
+    save(job/'requests-config.json',config)
+    controller=f"http://{host}:{mode.get('control_port',8002)}"
+    before=control(controller,'/counters')
+    with (job/'requests.log').open('w')as log:
+        rc=subprocess.run([str(job/'loadgen'),str(job/'requests-config.json')],stdout=log,stderr=subprocess.STDOUT).returncode
+    if rc:raise RuntimeError('Recorded mixed replay client failed; see requests.log')
+    measured=json.loads((job/'requests.json').read_text())
+    result=dict(pass_=measured['complete']==measured['requests'],diagnostic=True,measurements=measured,
+        resources=control(controller,'/resources'),block_reads_before=before,block_reads_after=control(controller,'/counters'),
+        deployment_models=mode['models'],boundary='Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes. Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion.')
+    save(job/'lifecycle/together.json',result)
+    return result
+
+
 def together(job,cfg,activation):
     """Replay one corpus across the engines serving together. Rows route by
     model_id; each request is OpenAI streaming HTTP through SGLang's client
     (chat for a chat-only engine, else completions of the raw text)."""
+    if cfg['lifecycle'].get('recorded_replay'):return recorded_together(job,cfg,activation)
     import asyncio
     from urllib.parse import urlsplit
     from eval.result import save

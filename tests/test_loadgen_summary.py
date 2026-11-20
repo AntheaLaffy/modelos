@@ -3,7 +3,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from eval.loadgen.client import Case, Request, summarize
+from eval.loadgen.client import Case, Request, summarize, sse
+from unittest.mock import patch
 from eval.result import save
 
 class SummaryTest(unittest.TestCase):
@@ -48,3 +49,75 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(known["mismatch_rate_offered"],0)
         self.assertFalse(known["interactive_slo"]["rate_meets_99pct_with_exact"])
         json.dumps(all_missing, allow_nan=False)
+
+
+class MixedReplayTest(unittest.TestCase):
+    def test_chat_usage_does_not_move_content_timestamps(self):
+        case = Case(dict(case_id="chat", text="hello", shape="1/2"),
+                    reference_engine="sglang", final_text_gate=False, url="http://local", model="m")
+        case.model_id = "chat"
+        r = Request(case, 0)
+        r.due = 1_000_000
+        frames = [dict(choices=[dict(delta=dict(role="assistant"))]),
+                  dict(choices=[dict(delta=dict(content="a"))]),
+                  dict(choices=[dict(delta=dict(content="b"))]),
+                  dict(choices=[], usage=dict(completion_tokens=2))]
+        with patch("eval.loadgen.client.now_ns", side_effect=[2_000_000,11_000_000,21_000_000,31_000_000]):
+            for frame in frames:sse(r, "data: "+json.dumps(frame), "openai-chat", "strata")
+        self.assertEqual((r.first,r.last,r.output_count,r.text),(11_000_000,21_000_000,2,"ab"))
+        self.assertTrue(r.known_count)
+        self.assertFalse(r.token_ids)
+        self.assertFalse(r.single_events)
+        self.assertEqual((r.ttft(),r.tpot()),(10,10))
+
+    def test_mixed_protocol_replay_over_real_http(self):
+        import subprocess, sys, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen=[]
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def do_POST(self):
+                body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                seen.append((self.path,body,self.headers.get('Authorization')))
+                if self.path=='/chat':
+                    frames=[dict(choices=[dict(delta=dict(role='assistant'))]),
+                            dict(choices=[dict(delta=dict(content='a'))]),
+                            dict(choices=[dict(delta=dict(content='b'),finish_reason='length')]),
+                            dict(choices=[],usage=dict(completion_tokens=2))]
+                else:
+                    frames=[dict(choices=[dict(text='a',token_ids=[10])],usage=dict(completion_tokens=1)),
+                            dict(choices=[dict(text='b',token_ids=[11],finish_reason='length')],usage=dict(completion_tokens=2))]
+                self.send_response(200);self.send_header('Content-Type','text/event-stream');self.end_headers()
+                for frame in frames:
+                    raw=('data: '+json.dumps(frame)+'\n\n').encode()
+                    self.wfile.write(raw[:7]);self.wfile.flush();self.wfile.write(raw[7:]);self.wfile.flush()
+                self.wfile.write(b'data: [DONE]\n\n');self.wfile.flush()
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);url=f'http://127.0.0.1:{server.server_port}'
+                rows=[dict(case_id=m,model_id=m,text='original '+m,shape='1/2',arrival_ns=0,input_tokens=1,output_tokens=2)for m in ['native','flash']]
+                replay=root/'trace.jsonl';replay.write_text(''.join(json.dumps(x)+'\n'for x in rows))
+                config=dict(engine='mixed',protocol='openai',model='perf',url=url+'/native',
+                            model_map=dict(native=dict(url=url+'/native',model='perf',engine='vllm',protocol='openai'),
+                                           flash=dict(url=url+'/chat',model='flash',engine='strata',protocol='openai-chat')),
+                            replay=str(replay),replay_time_scale=1/6,allow_missing_reference=True,diagnostic=True,unit_fixture=True,
+                            headers={'Authorization':'Bearer fixture'},timeout_ms=1000,output=str(root/'result.json'),raw_output=str(root/'raw.jsonl'))
+                path=root/'config.json';path.write_text(json.dumps(config))
+                run=subprocess.run([sys.executable,str(Path('eval/loadgen/client.py').resolve()),str(path)],capture_output=True,text=True)
+                self.assertEqual(run.returncode,0,run.stderr[-2000:])
+                result=json.loads((root/'result.json').read_text());raw=[json.loads(x)for x in (root/'raw.jsonl').read_text().splitlines()]
+                self.assertEqual((result['requests'],result['complete']), (2,2))
+                self.assertEqual(len(result['models']),2)
+                self.assertTrue(all(x['output_tokens']==2 and x['output_text']=='ab' for x in raw))
+                self.assertEqual({x['model_id']:x['token_ids_available']for x in raw},{'native':True,'flash':False})
+                self.assertIsNone(result['mismatch_rate_offered'])
+            bypath={path:(body,auth)for path,body,auth in seen}
+            self.assertEqual(bypath['/native'][0]['prompt'],'original native')
+            self.assertEqual(bypath['/chat'][0]['messages'],[dict(role='user',content='original flash')])
+            self.assertEqual(bypath['/chat'][0]['max_tokens'],2)
+            self.assertEqual(bypath['/chat'][0]['stream_options'],dict(include_usage=True))
+            self.assertTrue(all(auth=='Bearer fixture'for _,auth in bypath.values()))
+        finally:
+            server.shutdown();server.server_close();thread.join()

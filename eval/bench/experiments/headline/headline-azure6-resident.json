@@ -313,7 +313,8 @@
     }
    ],
    "together": true,
-   "replay_time_scale": 0.16666666666666666
+   "replay_time_scale": 0.16666666666666666,
+   "recorded_replay": true
   },
   "loadgen_provenance": {
    "boundary": "host client only; carrier Image retains the build's commit",
@@ -328,13 +329,16 @@
   "oracle_provenance": {
    "engine": "resident vLLM and original Strata",
    "diagnostic": true,
-   "boundary": "Fixed six private processes on the original Azure6 trace,6xarrivalcompression246requests/originallengths. Original lifecycle vLLM launchers (0.6B accepted0.20 staticshare,8B default0.85) and original StrataIQ3S autoexpertcache,batch4 retained. All must reach readiness before replay; insufficient memory is an explicit setup refusal, not zero SLO or a measured capacitymaximum. This is the always-resident baseline, no sleep/CRIU relabel. Existing Python SSE client path differs from ModelOS compiled client; raw timing/protocol boundary is retained. Full common per-model SLO/deadline reporting remains to integrate before a comparative headline claim."
+   "boundary": "Fixed six private resident processes; original Azure6 trace,246 requests/original lengths,6xarrivalcompression. Original vLLM0.6B0.20/8B0.85 and StrataIQ3S autoexpertcache/batch4 retained. Same ModelOS recorded-arrival HTTP/SSE client,120s socket timeout,due-time TTFT/TPOT and per-model SLO (500ms first token,30ms or100ms TPOT). Flash uses original chat API; actual usage supplies token counts,content chunks supply timestamps,token IDs and per-token ITL unavailable are explicit. All processes must become ready before replay; memory setup refusal is not zero SLO or measured capacitymaximum. No comparative headline claim until actual run."
   },
   "port": 8001,
   "python": "{data:venv_sglang}/bin/python",
   "ready_timeout_s": 600,
   "served_model": "perf",
   "warmup_duration": 5,
-  "request_timeout_ms": 120000
+  "request_timeout_ms": 120000,
+  "headers": {
+   "Authorization": "Bearer modelos-local-benchmark"
+  }
  }
 }
