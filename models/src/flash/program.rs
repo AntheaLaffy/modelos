@@ -151,6 +151,7 @@ impl<'a, 'image> Program<'a, 'image> {
         self._bank = Some(bank);
         self
     }
+    pub fn release(&self) -> u64 { self.storage.signal.address() }
     pub fn recording(&self) -> Recording {
         self.recording
     }
@@ -705,6 +706,11 @@ impl<'image> Model<'image> {
             }
             Ok(())
         })?;
+        crate::flash::runtime::note(b"ROLE_GRAPH_ENC ", &[(b" packets=", u64::from(program.recording.packets)),
+            (b" kernels=", u64::from(program.recording.kernels)), (b" roots=", u64::from(program.recording.roots)),
+            (b" copies=", u64::from(program.recording.copies)), (b" words=", program.recording.words as u64),
+            (b" bytes=", program.recording.bytes as u64), (b" cell=", cell_at as u64),
+            (b" signal=", program.release())]);
         if program.recording.bytes > cell_at {
             return Err(gpu::Error::Bounds);
         }

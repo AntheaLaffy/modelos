@@ -362,7 +362,7 @@ impl<'a> Sequence<'a> {
         Ok(())
     }
     fn flush(&mut self, wait: bool) -> Result<()> {
-        if self.list.count == 0 && self.packets == 0 {
+        if self.list.count == 0 {
             return Ok(());
         }
         let root = self.list.root;
@@ -626,10 +626,9 @@ impl<'a> Sequence<'a> {
         // completion, so a Program of packets has no staged QMD run to
         // terminate: it is complete when its last packet's release fires.
         if self.list.count == 0 {
-            // The root that publishes the run, then an acquire of each
-            // packet's own completion as it is reached, then the Program's
-            // own release.
-            self.flush(true)?;
+            // Nothing is staged, so there is no root of ours to publish: each
+            // packet ends by publishing its own. The Program's release is
+            // still ours to write — the Channel waits on that word.
             self.words(&dma::semaphore(self.signal, self.final_value, false)?)?;
             return Ok(Recording {
                 first_root: self.first_root,
