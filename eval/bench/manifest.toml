@@ -696,3 +696,21 @@ runtime = "~20 min (five fresh guests)"
 tolerance = "within 10%"
 backs = "docs/osdi/overhead-ladder.md (operator quote 360)"
 baseline = "same protocol as cold-start-sglang; the timeline split is the addition"
+
+[experiment.qwen38-27b-nvfp4-sglang-mtp]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-sglang-mtp"
+runtime = "one standard run"
+tolerance = "completion counts; numerical and timing differences report-only"
+backs = "Operator quote357: documented 27B MTP baseline"
+baseline = "Same-checkpoint original sglang; same three closed shapes and five repeats"
+
+[experiment.qwen38-27b-nvfp4-vllm-mtp]
+claim = "Single-model floor"
+kind = "perf"
+case = "bench-floor-qwen38-27b-nvfp4-vllm-mtp"
+runtime = "one standard run"
+tolerance = "completion counts; numerical and timing differences report-only"
+backs = "Operator quote357: documented 27B MTP baseline"
+baseline = "Same-checkpoint original vllm; same three closed shapes and five repeats"

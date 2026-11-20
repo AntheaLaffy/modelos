@@ -1,0 +1,4 @@
+set -eu
+# Qwen3.5-27B model card MTP recipe; unchanged stock launcher and checkpoint.
+# https://huggingface.co/Qwen/Qwen3.5-27B#deployment
+exec bash /workspaces/repository/eval/bench/scripts/sglang-27b-nvfp4.sh --speculative-algorithm NEXTN --speculative-num-steps 3 --speculative-eagle-topk 1 --speculative-num-draft-tokens 4 "$@"
