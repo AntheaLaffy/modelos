@@ -682,16 +682,17 @@ impl<'a> FlashSlot<'a> {
         // A prefill's rows: the template's publications copy one 4-byte word
         // each from a ring the Image does not map, so the round carries them
         // in its own staging and each publication's source is rewritten to it.
-        if !prefilling {
-            return Ok(None);
-        }
-        // The round's rows live in the plan's own cache array (`arrays[7]`,
-        // `staging_cap * 8` bytes), the declared staging the ledger already
-        // proves inside the `plan` role; `plan.staging` is a 16-byte view.
-        let plan = &live.plan;
-        let cache = plan.arrays[7];
+        // The round's rows: a contiguous 4-byte word a row, which the
+        // publications' rewritten sources read. The plan's own cache array
+        // is the capture's 16-slot ring (`sizes[7]` = `staging_cap * 8` =
+        // 128 B), so it holds 16 rows and a 505-row prefill does not fit it.
+        // The Live `ple` port does, and a prefill template reads none of it:
+        // 0 of 163,296 and 0 of 165,528 QMD words fall in its range, the
+        // same measurement that let the window's PLE staging be skipped. So
+        // that port is this round's staging ground while it runs.
         let bytes = rows * 4;
-        if plan.sizes[7] < bytes {
+        let cache = roles.ple.va;
+        if roles.ple.bytes < bytes {
             return Err(Error::Capacity);
         }
         unsafe {
