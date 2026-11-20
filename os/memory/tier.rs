@@ -310,6 +310,16 @@ impl RamTier {
                     clock[at as usize] = 0;
                     return Some(at);
                 }
+                // A referenced slot (2) needs a second chance before its key
+                // is dropped: one pass promotes it out of the victim's way,
+                // so a round's own set survives the sweep that fills the
+                // next round. Measured on the window path
+                // (bench-flash-sharegpt-1client-...2921): a round touches
+                // ~980 distinct keys, the tier holds 1,024 slots, and the
+                // unconditional random draw evicted the referenced ones,
+                // leaving `held` at 164 a round and re-reading ~2,900 parts
+                // from the disk each round.
+                2 => clock[at as usize] = 1,
                 _ => {}
             }
         }
