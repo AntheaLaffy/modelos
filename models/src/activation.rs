@@ -593,7 +593,12 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             // the runtime runs, not the template's full height.
             if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
                 // One run's packets: the largest prefix a submission takes.
-                let run = flash::program::packet_run(&template, (1 << 21) - 1 - push_tail_words(flash::runtime::MAX_COPIES))
+                // The runtime's own budget, so the arena and the run it
+                // sizes are the same width: a run also spends its frame
+                // (context setup, root, root acquire, release) outside the
+                // packets, and an arena sized by a wider run refuses the
+                // narrower one with `Bounds`.
+                let run = flash::program::packet_run(&template, flash::runtime::packet_budget())
                     .map_err(|_| Error::Capacity)?;
                 replay = replay.max(flash::program::replay_words(&template, (0, run)).map_err(|_| Error::Capacity)?);
             }

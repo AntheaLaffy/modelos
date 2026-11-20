@@ -88,6 +88,10 @@ const PACKET_FRAME: usize = 7 + 22 + 8;
 /// and the frame above, which a run of packets spends outside its packets.
 const PACKET_BUDGET: usize = (1 << 21) - 1 - ((MAX_COPIES + 2) * 23 + 13 + 4096 + PACKET_FRAME);
 
+/// The same budget for the layout, which must size the push arena with the
+/// run the runtime will ask for.
+pub const fn packet_budget() -> usize { PACKET_BUDGET }
+
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]
 struct Round {
