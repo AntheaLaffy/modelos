@@ -3186,3 +3186,12 @@ ebc056ec，driver03:34:58→03:35:25，唯一carrier build14.914s、实际bench 
 _source_copies接入scene既有ready_timeout_s，只有所需device还未出现时才在同一控制端点等待；全部已公布时不增加等待，原辅助函数默认0保留原直接调用语义。source token仍来自guest，后续copies/post和load操作次序不变。每次来源变化追加source-enumerations.jsonl，最终native-sources.json沿用原字段；重复相同枚举不反复写，超时保留实际device列表，不回退到错误Image。
 
 新增三回归：默认模型Ready、native来源已公布而Graph晚一轮出现；原scene deadline到达仍准确拒绝缺失device；两次相同空枚举后Graph出现，rawlog保留两个变化、最终映射正确。与原六路trace/copy routing合22项0.310s通过（wall0.377s），8GiB进程AS；首次新fixture误把save附带end字段当核心映射比较，1failure raw保留后修正断言，最终22通过。public标准dryrun通过，hostlogs azure-source-readiness-host-r1。无Rust/模型/benchmarksetting或语料变更，未重跑无关kernel或Flash数值测试。4f62b860已推送r1报告和仅该job的index行，privateindex文本patch没有带入peer32行。现在相同committed配置r2一次验证；仍0请求前无SLO/输出差异资格。
+
+
+### 2026-11-20T03:47:30.941283+00:00 — Azure6 r2三原Image已激活，副本Acceptance遇碎片空间不足
+
+3499f4ff，driver03:41:33→03:42:09，build15.669s/actualdryrun.047s通过；标准job20.19s后失败。来源等待已实际读到sources1/2/3→devices1/2/4；原0.6、8B、Flash均完成work_data_ready，Graph catalogue exhausted loaded3。Flash图路径此时Ready，但尚未发请求，不能称Flash吞吐或输出资格。第一个copy0.6注册id4，真实压力park/ram_evicted id1，副本upload/code/resources完成后，Acceptance workspace VRAM请求0x28800000=679,477,248B、2MiB alignment返回Memory NoSpace2；总free0x3a2da000大于workspace但largest_aligned0x1c400000不足，copy op status2失败。0trace requests，没有SLO、TTFT、TPOT或mismatch资格。
+
+此前压力只在weights/rotary upload入口观察需求，后续模型声明workspace未接入回收；idle原8B仍可让出空间。现在按Acceptance执行layout的同一workspace/descriptor bytes与alignment，在创建任何Acceptance owner、RAM command backing或拿channel前请求原Retained idle压力回收；同接口也供retained wake走。实际Allocation/MMU/fence不变，后续mapping复用已有reserve_object，避开退休小页目录。原Graph功能未因此称全完成；graph copy还未轮到。
+
+peak treeRSS34,547,998,720B/watch36,507,222,016B，原RSSwatch/nohardaggregate；raw enum/copystatus/guest/perf-done均保留，正常退出无timeout/kill。r2结果即提交，只取本job index行，不带peer32行；CPU验证/同scene下一次另记。
