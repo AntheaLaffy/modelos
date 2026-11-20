@@ -2894,3 +2894,14 @@ stage-comparison-summary报告FileNotFoundError，实际没有logits-observation
 新3项host fixture在旧实现因run_request不存在报错，修复后原context先arm→只调用原runner一次→先close取receipt，分别覆盖B1历史、cohort两个不同原case/前缀而不生成GPU row、观察器/参考不可用和不完整client不被掩盖。与原RequestCohort/RequestConnection/GPU观察器合计30项0.019s通过，py_compile/diff检查通过。更宽37项尝试有两项环境失败：系统Python没有torch；旧test_same_case_ids读取当前solecarrier假设0.6B，而此刻27B载体没有该catalog。未改这两个无关fixture或报宽检查通过，所有日志jobs/native-cohort-observer-host-r1保留。
 
 下一次同原case4×16/125input/128output、独立同shapeB16源/实际16row对照，增加的只是现在真正安装观察器；仍原146orderedCopy/fence诊断，不重发modelImage，不跑性能矩阵。第一次1852/2048及uniqueNativeStreams16/source1原始事实保留，不能事后将无快照的r1称已定位。
+
+
+### 2026-11-20T00:12:57.623271+00:00 — 真正B16观察取得146视图，首差为原XMMA变体选择
+
+qwen35-native-b16-stages-r2（actualb690c35a，00:02:57→00:03:32，build/actualdryrun/job0）这次原GDB观察器装上、observed/selector_restored均true；16/16complete2048，对同shape源仍1852/2048diff。Program实际1046kernels/205roots/277copies，head16rows/vocab248320；sampled退休ordinal7所选尾row15是request8/position130/count1/token321，logits另属row0/request9。同position130源row15/token321，146/146视图均比较、无缺失，共839776BF16元素/800940不同；embedding5120与第一层norm5120均0差异。按计算顺序首差QKVZ16384元素中1个BF16，maxabs0.00390625，无nonfinite。随后GDNattn3833/6144与out5016/5120不同，不把后续差异全归给这一元素。
+
+实际native整batch并非source完全同步：CPUids第8行279，其余321；尾行自身匹配，不能冒称16行的全部算子输入一致。metadata observer另报DWARF Some字段缺失，但所有146视图/actualWork/CPUids独立取得，不隐瞒或扩大缺失范围。treeRSS34592935936/watch36507222016，无hardaggregate。
+
+进一步对实际CPU QMD/CB0与源replayed CUDAgraph比对：native的[16,16384,5120] QKVZ用sm89_xmma...tilesize128x128x64_stage3，grid[1,128,2]/shared49152；源同shape用tilesize32x64x64_stage5，grid[1,256,3]/shared30720。native[16,14336,5120]也用128变体，源用32变体；[16,5120,6144]双方均32变体。两种都来自原库，不能将1个舍入差冒称手写内核错误；但native Image保留的是旧独立linear捕获的shape模板，而当前被比较原版实际选另一原模板，最早算术计划不同已明确。源实际32变体容器与soleImage既有program2原容器逐字节相同（各1279360B），不需要新CUBIN、重复源或第二Image。CPU source-inventory已生成、source graph_errors0，原图reset/workspace和真实参数可用。
+
+下一步从这次实际replayed源graph导出原32变体的精确shape模板，替换soleImage里同shape旧FP8选择（不是追加后仍让runtime first-match取旧项），保留原指令与权重/行/输出预算，测试更新不影响其它shape。此为对齐被比较原版的操作计划，不改benchmark设置/扫描调参，也不称1852个后继差异全已解释。原3份B16结果、旧B1参考和shape跨源差异均保留。
