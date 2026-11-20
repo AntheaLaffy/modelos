@@ -1643,6 +1643,7 @@ impl<E: Engine> Instance<E> {
                 use crate::log::{put,put_hex,ring};
                 let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_SUBMIT_FLIGHT state=");
                 at=put_hex(&mut line,at,self.state as u64);at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+                    unsafe { ring::flush() };
             }
             return Err(Error::State);
         }
@@ -1655,6 +1656,7 @@ impl<E: Engine> Instance<E> {
                 at=put(&mut line,at,b" live=");at=put_hex(&mut line,at,self.accounting.live);
                 at=put(&mut line,at,b" act=");at=put_hex(&mut line,at,u64::from(self.activation.is_some()));
                 at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+                    unsafe { ring::flush() };
             }
             return Err(Error::State);
         }
@@ -1898,6 +1900,7 @@ impl<E: Engine> Instance<E> {
                 at=put(&mut line,at,b" flight=");at=put_hex(&mut line,at,u64::from(self.flight.is_some()));
                 at=put(&mut line,at,b" live=");at=put_hex(&mut line,at,self.accounting.live);
                 at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+                    unsafe { ring::flush() };
             }
             return Err(Error::State);
         }

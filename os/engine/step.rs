@@ -511,6 +511,7 @@ impl<'a> Gpu<'a> {
                 use crate::log::{put,put_hex,ring};
                 let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_BUSY serial=");
                 at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b" task=1\n");ring::record(&line[..at]);
+                    unsafe { ring::flush() };
             }
             return Err(Error::State);
         }
@@ -525,6 +526,7 @@ impl<'a> Gpu<'a> {
                     use crate::log::{put,put_hex,ring};
                     let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NONATIVE serial=");
                     at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+                    unsafe { ring::flush() };
                 }
                 return Err(Error::State);
             }
@@ -584,6 +586,7 @@ impl<'a> Gpu<'a> {
                     use crate::log::{put,put_hex,ring};
                     let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NONATIVE_POLL serial=");
                     at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+                    unsafe { ring::flush() };
                 }
                 return Err(Error::State);
             }
@@ -596,6 +599,7 @@ impl<'a> Gpu<'a> {
                     use crate::log::{put,put_hex,ring};
                     let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NOTASK serial=");
                     at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+                    unsafe { ring::flush() };
                 }
                 return Err(Error::State);
             }
