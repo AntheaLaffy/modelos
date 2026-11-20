@@ -145,12 +145,12 @@ pub struct Owner {
     current_source: Option<u64>,
     runtime_operation: Option<u64>,
     next_activation_step: u64,
-    retained_activations: Option<crate::engine::Retained>,
+    retained_activations: Option<crate::image::activation::Retained>,
     cache_probed:bool,
     prefix_cache:Option<crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk>>,
     prefix_disk_bytes:u64,
     prefix_cache_after:u64,
-    refused_activation: Option<crate::engine::Completed>,
+    refused_activation: Option<crate::image::activation::Completed>,
     native_catalogue_done: bool,
     native_image: Option<core::result::Result<
         image::activation::Activation,
@@ -545,7 +545,7 @@ impl Owner {
                         self.restore = Some(crate::gpu::device::Restore::new(initialized));
                         let start=(||{
                             let catalogue=(&*self.system_ptr).catalogue().map_err(|_|crate::Error::Invalid)?;
-                            self.retained_activations=Some(crate::engine::Retained::new(&catalogue)?);
+                            self.retained_activations=Some(crate::image::activation::Retained::new(&catalogue)?);
                             self.start_next_image(free_step.checked_add(1).ok_or(crate::Error::Capacity)?)
                         })();
                         if let Err(code)=start {
@@ -761,7 +761,7 @@ impl Owner {
             let upload=self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
             (Some(upload),None)
         };
-        let held=crate::engine::Completed::new(image,body,upload,code,resources,acceptance,residency)
+        let held=crate::image::activation::Completed::new(image,body,upload,code,resources,acceptance,residency)
             .from_source(self.current_source.ok_or(crate::Error::State)?);
         match self.retained_activations.as_mut().ok_or(crate::Error::State)?.push(held){
             Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
@@ -1840,7 +1840,7 @@ impl Owner {
                 (self.native_acceptance.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut()) {
                 match acceptance {
                     Ok(a) => match a.poll(resources, space, envelope::role_now_ns()).and_then(|prepared| {
-                        if prepared { crate::engine::bind_image(a, resources, None)?; }
+                        if prepared { crate::image::activation::bind_image(a, resources, None)?; }
                         Ok(prepared)
                     }) {
                         Ok(true) => {

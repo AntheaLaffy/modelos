@@ -195,14 +195,14 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     );
     for _ in 0..3 {
         assert!(
-            !crate::engine::Completed::recycled_acceptance(&stage, &instance.engine),
+            !crate::image::activation::Completed::recycled_acceptance(&stage, &instance.engine),
             "normal owner passes must keep the Ready Instance's stages"
         );
     }
     instance.quiesce().unwrap();
     assert_eq!(instance.state(), InstanceState::Drained);
     assert!(
-        !crate::engine::Completed::recycled_acceptance(&stage, &instance.engine),
+        !crate::image::activation::Completed::recycled_acceptance(&stage, &instance.engine),
         "draining alone has not released the Engine's binding"
     );
     // Buffered growth demand drives the SAME park/reactivate handshake as
@@ -211,7 +211,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     assert_eq!(instance.pending_state_tokens(),0x8000);
     instance.park().unwrap();let ticket=instance.placement_request().unwrap().ticket;
     let channel=instance.detach_placement_channel(ticket).unwrap();
-    assert!(crate::engine::Completed::recycled_acceptance(&stage,&instance.engine));
+    assert!(crate::image::activation::Completed::recycled_acceptance(&stage,&instance.engine));
     instance.complete_model_park(ticket,&Fenced(ticket+1)).unwrap();
     assert_eq!(instance.state(),InstanceState::Retained);
     instance.activate().unwrap();let ticket=instance.placement_request().unwrap().ticket;
@@ -222,13 +222,13 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     instance.bind_model_reactivation(binding,&Fenced(ticket+1),ticket)
         .unwrap_or_else(|_|panic!("same Instance rebuilt binding"));
     assert_eq!(instance.state(),InstanceState::Ready);assert_eq!(loads.get(),2);
-    for _ in 0..3{assert!(!crate::engine::Completed::recycled_acceptance(&stage,&instance.engine),
+    for _ in 0..3{assert!(!crate::image::activation::Completed::recycled_acceptance(&stage,&instance.engine),
         "a completed growth reactivation must keep its newly mapped command stages");}
     instance.quiesce().unwrap();
     instance.retire().unwrap();
     assert_eq!(instance.state(), InstanceState::Retired);
     assert!(instance.engine.native.is_none());
-    assert!(crate::engine::Completed::recycled_acceptance(
+    assert!(crate::image::activation::Completed::recycled_acceptance(
         &stage,
         &instance.engine
     ));
@@ -236,7 +236,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     assert_eq!(instance.state(), InstanceState::Restoring);
     assert!(instance.placement_request().unwrap().resident);
     assert!(
-        crate::engine::Completed::recycled_acceptance(&stage, &instance.engine),
+        crate::image::activation::Completed::recycled_acceptance(&stage, &instance.engine),
         "load after unload must rebuild the handed-off stages"
     );
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Catalogue iteration and retained completed Image activations.
-//! These own data and pins only; the original boot/Engine pass progresses every
-//! disk, mapping, upload and binding through its existing stages.
+//! Image-owned completed stages, park/wake and final retirement.
+//! The same serialized owner pass progresses their original Steps; Engine
+//! receives the fenced Binding while these exact Image/resource pins stay here.
 use crate::image::activation::{
     acceptance::Acceptance, body::{Body, Placed}, residency::Residency, code::Code, resources::{Resources,ReservedState}, upload::Upload,
     Activation, Parts,

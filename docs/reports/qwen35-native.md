@@ -3057,3 +3057,10 @@ qwen35-native-gdn-states-r6（02:15:16→02:17:19，solebuild/实际stage和GDN 
 现有诊断copy现在以该操作的实际行字节数定位行，并检查该行完整落在原source Range；不以可复用arena的最大分配宽作leading dimension。Packed的GDN宽16384、attention宽14336共用较大arena，但各原投影输出保持自己的连续布局。普通构建没有该copy，模型投影、QK处理、参数和状态均未修改。
 
 真实whole Wave的125/128和2048/16 CPU回归，直接检查layer3 projection copy的实际source/destination/bytes；旧实现1.29s失败（125形状偏移多507904B），修正后2.84s通过两形状。日志jobs/qwen35-observation-stride-host-r1，8GiB AS/canonicalcargo。该测试证明地址构造，未取得新的GPU raw行：r6错误视图仍保留且不可作为数值首错。剩余331/2048和15+1输出分组未因此改写。
+
+
+### 2026-11-20T02:30:05.195813+00:00 — 已完成的Image activation生命周期归入Image
+
+把原engine/images.rs原位移为image/activation/lifecycle.rs：Completed持有原Body/Upload/Code/Resources/Acceptance，Retained保存同一实例的park/wake、增长和最终退休；bind_image仍只交付原fenced Binding。Boot和原Acceptance回归现在直接用Image的唯一入口，不保留Engine兼容别名，不复制源树、stage或资源，不改变完成证明/轮询顺序/Step。
+
+kernel-feature core串行475项全部通过（测试1.27s，构建加测试3.60s），含Ready交出binding仍保留stage、growth→park→reactivate及unload后重建的既有回归；core/models freestanding诊断none检查分别2.03/4.10s通过。8GiB进程AS，唯一canonical cargo目录；日志jobs/image-lifecycle-owner-host-r1。这是生命周期所有权移动，尚未把boot.rs中首次/运行时创建的整个stage machine移出，也尚未归并resources/retained.rs的state搬移，不把部分完成写成全部完成。

@@ -31,13 +31,6 @@ pub use owner::loading::{post_image_copy,load_image,load_operation,Operation as 
 pub use objects::{Admission, Engine as EnginePort, Event as EngineEvent, Handle, Instance as PortInstance};
 pub use objects::{Policy, POLICY_KNOBS, POLICY_KNOB_NAMES, POLICY_KNOB_READ};
 
-/// Image lifecycle ownership and exact resource-binding publication.
-#[cfg(feature = "kernel")]
-mod images;
-#[cfg(feature = "kernel")]
-pub use images::{Completed, Retained, bind_image};
-
-
 /// Refresh the serving owner's buffered state demand for every registered
 /// Instance. This records data only and reserves no memory or Request.
 /// # Safety

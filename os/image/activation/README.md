@@ -5,6 +5,12 @@ Code, Resources and Acceptance retain that Image and Instance through the
 original DiskDevice/Move, MMU and GPU Steps. Failures retain their exact owners;
 no timeout grants release or reset.
 
+`Completed` and `Retained` own those same stages after binding, together with
+park/wake, capacity restoration and final retirement. They live in this Image
+activation module. The serialized owner pass advances them; `bind_image` hands
+only the original fenced Binding to the registered Engine. Moving handles does
+not transfer or release their resource pins.
+
 `Activation::fork` creates a fresh charged metadata frame over an admitted
 Image. It independently pins the immutable source and metadata backings and
 lends a `disk::Reader` port over the same opened device. Body, GPU mappings,
