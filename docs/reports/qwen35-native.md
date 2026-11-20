@@ -2905,3 +2905,14 @@ qwen35-native-b16-stages-r2（actualb690c35a，00:02:57→00:03:32，build/actua
 进一步对实际CPU QMD/CB0与源replayed CUDAgraph比对：native的[16,16384,5120] QKVZ用sm89_xmma...tilesize128x128x64_stage3，grid[1,128,2]/shared49152；源同shape用tilesize32x64x64_stage5，grid[1,256,3]/shared30720。native[16,14336,5120]也用128变体，源用32变体；[16,5120,6144]双方均32变体。两种都来自原库，不能将1个舍入差冒称手写内核错误；但native Image保留的是旧独立linear捕获的shape模板，而当前被比较原版实际选另一原模板，最早算术计划不同已明确。源实际32变体容器与soleImage既有program2原容器逐字节相同（各1279360B），不需要新CUBIN、重复源或第二Image。CPU source-inventory已生成、source graph_errors0，原图reset/workspace和真实参数可用。
 
 下一步从这次实际replayed源graph导出原32变体的精确shape模板，替换soleImage里同shape旧FP8选择（不是追加后仍让runtime first-match取旧项），保留原指令与权重/行/输出预算，测试更新不影响其它shape。此为对齐被比较原版的操作计划，不改benchmark设置/扫描调参，也不称1852个后继差异全已解释。原3份B16结果、旧B1参考和shape跨源差异均保留。
+
+
+### 2026-11-20T00:18:29.643147+00:00 — 原full-model图FP8精确模板与同shape替换，soleImage尚待原位更新
+
+新增CPU-only fp8_graph生产器从实际replayed生产CUDAgraph选择decode16的三种FP8 shape，join实际quantizer输出/scale与reset destination/workspace owner，按原ELF参数布局和原SASS live fields清除非运行字节；九个原指针patch保持显式原role/offset/extent，得到同既有格式的MOSF8B01 bank。没有生成CUDA内核或host数学；其它shape不外推。raw图没有DAG edges，匹配沿观察node index/dataflow witness，不冒称重建了未记录的依赖边。symbolic zeros view沿现有control-bank约定，runtime仍绑定原实际zeros；不将symbolic地址放入运行模板。
+
+升级器过去只append新增frame，runtime matrix返回首个exact-shape，旧模板不会被后来的原图选择替换。现显式供给的bank在原位置替换同operation/shape并移除其旧重复；FP8 XMMA/nvjet属同query、quantizer独立，其它shape保留。新回归用旧append策略实测FAIL，再覆盖替换首项、跨FP8家族旧重复、其它shape/quantizer保留、重复应用幂等。full-model bank用自身source inventory取原witness，而不是借旧prefill图的shape；相同原CUBIN可逐字节复用，不依赖路径名。源真实module47与soleImage program2旧module39均1279360B且byte-equal。
+
+实际source bank3cases/6084B，[16,16384,5120]、[16,5120,6144]、[16,14336,5120]均原32x64x64_stage5/Grid split3。现有Rust fp8_matrix三项（include-ignored并指向本次actual-source bank）通过0.01s：原matrix+quantizer规范化参数/launch逐字节相同、relocation仅九处变、reset owner/extent和坏frame拒绝。producer/upgrade/image Python subset通过；最初prototype bank保留但未发布，校准为原SASS规范化reference/symbolic zeros约定后的verified bank才用于真实Rust验证，记录各自路径，不覆盖raw。
+
+8GiB producer-AS上限内canonical upgrade --dry-run完成：soleImage bytes20336312320保持，52→52 Programs、0 new modules、21templates、tail_shift0，权重/rotary/代码无需搬移；只读预检目录jobs/qwen35-b16-first-projection-host-r1/image-upgrade-dryrun保留header/schema/plan。尚未实际publish，也未宣称GPU改善。下一次锁内原位publish（唯一Image有效header最后写入）、重建唯一carrier、actualdryrun后一次同原125input/128output×16与相同独立B16源捕获。继续检查第一QKVZ和后续GDN/层输出/全2048outputs；1852/2048、mixed-batch输入以及不同prefill窗口问题仍OPEN，不假定换原变体就解释所有后继差异。

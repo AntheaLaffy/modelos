@@ -38,4 +38,19 @@ class Upgrade(unittest.TestCase):
             self.assertEqual(len(row['frame']),704)
             for offset in (64,72,80,88,128,192,512,584,592):self.assertEqual(row['frame'][64+offset:64+offset+8],bytes(8))
 
+
+class ExactShapeReplacement(unittest.TestCase):
+    def test_new_source_shape_replaces_first_match_and_keeps_other_shapes(self):
+        from models.qwen3_5.upgrade import select_template
+        old=dict(kind=2,program=1,shape=[16,16384,5120],frame=b'old')
+        other=dict(kind=2,program=2,shape=[16,5120,6144],frame=b'keep')
+        duplicate=dict(old,kind=3,program=5,frame=b'older-nvjet')
+        quant=dict(old,kind=4,frame=b'keep-quantizer')
+        new=dict(old,program=2,frame=b'actual-original-plan')
+        rows=[old,other,duplicate,quant]
+        select_template(rows,new)
+        self.assertEqual(rows,[new,other,quant])
+        select_template(rows,new)
+        self.assertEqual(rows,[new,other,quant])
+
 if __name__=='__main__':unittest.main()

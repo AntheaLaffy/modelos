@@ -26,6 +26,19 @@ def metadata_parts(raw):
     if magic!=b'MOSSPC01' or version!=1 or len(bank)!=16+count*72:raise ValueError('Invalid current compiled-fact tail')
     return fields,rows,[bank[16+i*72:16+(i+1)*72] for i in range(count)]
 
+def select_template(templates,selected):
+    """An explicitly supplied source bank selects its exact operation shape.
+
+    The runtime returns the first exact match. Appending a new source plan
+    behind the old plan would leave that old arithmetic selected forever.
+    FP8 XMMA and nvjet share that runtime query; quantizers are independent.
+    """
+    family=lambda kind:2 if kind in (2,3) else kind
+    matches=[i for i,t in enumerate(templates)if family(t['kind'])==family(selected['kind'])and t['shape']==selected['shape']]
+    if not matches:templates.append(selected);return
+    templates[matches[0]]=selected
+    for i in reversed(matches[1:]):del templates[i]
+
 def assemble_metadata(old,templates,records):
     fields,_,_=metadata_parts(old);fields[14]=len(templates);at=fields[15]+len(templates)*image.TEMPLATE.size
     rows=[];frames=bytearray()
@@ -109,18 +122,27 @@ def prepare(directory,gdn_inventory,prompt_inventory,banks):
         program=len(programs);programs.append(dict(role='kernel/'+str(program),entry=name,offset=m['offset'],bytes=m['bytes'],module_index=m['index'],origin=path.parent.parent.name+'/'+path.name,function_only=False))
         raw=specializations.pack_record(program,op,[*node['grid'],*node['block'],node['dynamic_shared']],facts);records.append(raw);record_by_program[program]=raw
         return program
-    def witnessed(module,name):
-        for graph in graphs:
+    def witnessed(module,name,graph_rows=graphs,launch_rows=launches,logical_rows=logical):
+        for graph in graph_rows:
             for node in graph['nodes']:
                 if node.get('type')!=0 or node.get('name')!=name:continue
-                key=(graph['pid'],node['function'],name);launch=launches[key]
-                if Path(launch['module_paths'][0]).resolve()==Path(module).resolve():return node,logical.get(key)
+                key=(graph['pid'],node['function'],name);launch=launch_rows[key]
+                source=Path(launch['module_paths'][0]);selected=Path(module)
+                if source.resolve()==selected.resolve()or source.read_bytes()==selected.read_bytes():return node,logical_rows.get(key)
         raise ValueError('Missing original prompt graph entry: '+name)
     for path,kind in banks:
+        context={}
+        bank_report=json.loads(Path(path).with_suffix('.json').read_text())
+        if bank_report.get('format')=='modelos-qwen35-fp8-graph-source-v1':
+            source=json.loads(Path(bank_report['inventory']).read_text());root=Path(source['run'])
+            source_events=[json.loads(line)for p in root.glob('graphs-*.jsonl')for line in p.open()]
+            context=dict(graph_rows=source_graphs(source_events),
+                launch_rows={(n['pid'],n.get('function'),n['name']):n for n in source['launches']if len(n.get('module_paths',[]))==1},
+                logical_rows={(n['pid'],n['function'],n['name']):n['arguments']for n in source['triton']})
         for t in image.template_inputs(path,kind):
-            node,args=witnessed(t['module'],t['entry']);program=ensure(t['module'],t['entry'],node,args)
+            node,args=witnessed(t['module'],t['entry'],**context);program=ensure(t['module'],t['entry'],node,args)
             shape=list(struct.unpack_from('<3I',t['frame'],16 if kind in (3,4) else 32))
-            if not any(r['kind']==kind and r['program']==program and r['frame']==t['frame'] for r in templates):templates.append(dict(kind=kind,program=program,shape=shape,frame=t['frame']))
+            select_template(templates,dict(kind=kind,program=program,shape=shape,frame=t['frame']))
     # Prefill BA linears have different original library entries and BF16
     # partial counts from the decode16 entry already in the Image.
     for graph in graphs:
