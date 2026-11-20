@@ -2293,6 +2293,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             } else if !round.held {
                 if !round.decided {
                     if round.meet {
+                        note(b"ROLE_GRAPH_MEET serial=", &[(b"", self.serial), (b" rows=", round.rows as u64),
+                            (b" prompt=", u64::from(round.prompt)), (b" held=", u64::from(round.held))]);
                         return Err(Error::State);
                     }
                     self.judge(&mut round)?;
