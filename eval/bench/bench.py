@@ -111,13 +111,24 @@ def reference_self_agreement(path):
 
 
 def report_witness(receipt, output):
-    """Print a witness run's per-model ratios. Silence would be the old failure.
-
-    The smoke test's answer is two ratios per stream, and a reader who has to
-    open `done.json` to find them re-reads the job by hand. The reference is
-    named beside each model because the two halves use different engines.
-    """
+    """Print saved replay completion/SLO rows or a witness's stream ratios."""
     verdict = "PASS" if (receipt or {}).get("pass_") else "FAIL"
+    measured = (receipt or {}).get("measurements")
+    if not isinstance(measured, dict) or "requests" not in measured:
+        path = Path(output) / "perf-done.json"
+        if path.is_file():
+            measured = json.loads(path.read_text()).get("measurements")
+    if isinstance(measured, dict) and "requests" in measured:
+        print(f"\nreplay {output.name}: {verdict}  "
+              f"{measured.get('complete', 0)}/{measured['requests']} requests completed", flush=True)
+        for row in measured.get("models") or []:
+            fraction = row.get("fraction_slo")
+            percent = "unavailable" if fraction is None else f"{100 * fraction:.2f}%"
+            print(f"  {row['model_id']}: completed {row.get('complete', 0)}/{row['requests']}; "
+                  f"SLO {row.get('slo_requests', 0)}/{row['requests']} ({percent})", flush=True)
+        mismatch = measured.get("mismatch_rate_complete")
+        print("  mismatch rate: " + ("unavailable" if mismatch is None else str(mismatch)), flush=True)
+        return
     if not receipt.get("segments"):
         # The run faulted before it closed a segment. The witness saved what
         # finished, so print that; saying nothing is what hid the 0.6B result.
