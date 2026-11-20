@@ -952,6 +952,9 @@ impl Owner {
         if self.native_resources_done && !self.native_acceptance_started {
             if let (Some(Ok(resources)), Some(Ok(space))) = (self.native_resources.as_ref(), self.gpu_space.as_mut()) {
                 if resources.completed_step().is_ok() {
+                    if image::activation::acceptance::Acceptance::needs_room(resources).unwrap_or(false)
+                        &&self.retained_activations.as_mut().is_some_and(|images|
+                            images.request_pressure(resources.instance())){return;}
                     self.native_acceptance_started = true;
                     self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
                         resources, space, envelope::role_now_ns()));

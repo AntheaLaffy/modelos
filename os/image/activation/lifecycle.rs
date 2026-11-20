@@ -292,10 +292,13 @@ impl Completed {
             let resources=self.resources.as_mut().unwrap();
             if !resources.poll(space,now)?{return Ok(true)}
             let restored=resources.restored_state()&&self.acceptance.is_none();
+            if self.acceptance.is_none(){
+                activation_stage(&mut self.timing,TimedStage::Acceptance,self.instance,request.ticket);
+                if Acceptance::needs_room(resources)?{return Ok(true)}
+            }
             if restored{self.log(c"ROLE_IMAGE state_restored",space);}
             let resources=self.resources.as_mut().unwrap();
             if self.acceptance.is_none(){
-                activation_stage(&mut self.timing,TimedStage::Acceptance,self.instance,request.ticket);
                 match Acceptance::new(resources,space,now){Ok(owner)=>self.acceptance=Some(owner),Err((e,owner))=>{self.acceptance=owner;return Err(e)}}
             }
             if !self.acceptance.as_mut().unwrap().poll(resources,space,now)?{return Ok(true)}
@@ -461,15 +464,30 @@ impl Retained {
                     instance.placement_request().is_some_and(|request|request.resident));
             let exclude=current.instance;
             if waiting&&self.request_pressure(exclude){moved=true;continue}
-            let owner=&mut*self.slots.as_mut_ptr().add(i);
-            match owner.poll(space,now){Ok(progress)=>moved|=progress,Err(error)=>{
-                owner.failed=Some(error);
-                if let Ok(instance)=crate::engine::owner::registry::get(owner.instance){instance.fail_model_placement(error);}
-                owner.log(c"ROLE_IMAGE placement_failed",space);
-            }}
-            let waiting = owner.failed.is_none() && owner.operation.is_some_and(|request| request.resident)
-                && owner.body.as_ref().is_some_and(|body| body.ram_demand().is_some());
-            if waiting && !self.request_ram_reclaim() {
+            let (waiting_device,waiting_ram)={
+                let owner=&mut*self.slots.as_mut_ptr().add(i);
+                match owner.poll(space,now){Ok(progress)=>moved|=progress,Err(error)=>{
+                    owner.failed=Some(error);
+                    if let Ok(instance)=crate::engine::owner::registry::get(owner.instance){instance.fail_model_placement(error);}
+                    owner.log(c"ROLE_IMAGE placement_failed",space);
+                }}
+                let restoring=owner.failed.is_none()&&owner.operation.is_some_and(|r|r.resident);
+                (restoring&&owner.acceptance.is_none()&&owner.resources.as_ref().is_some_and(|r|
+                    r.completed_step().is_ok()&&Acceptance::needs_room(r).unwrap_or(false)),
+                 restoring&&owner.body.as_ref().is_some_and(|body|body.ram_demand().is_some()))
+            };
+            // Release the current owner borrow before selecting a different
+            // victim in this same table. A stage with no idle victim refuses;
+            // it never waits forever or reports a fabricated completion.
+            if waiting_device {
+                if self.request_pressure(exclude){moved=true;}else{
+                    let owner=&mut*self.slots.as_mut_ptr().add(i);
+                    owner.failed=Some(Error::Capacity);
+                    if let Ok(instance)=crate::engine::owner::registry::get(exclude){instance.fail_model_placement(Error::Capacity);}
+                    owner.log(c"ROLE_IMAGE placement_failed",space);
+                }
+            }
+            if waiting_ram && !self.request_ram_reclaim() {
                 if let Some(body) = (*self.slots.as_mut_ptr().add(i)).body.as_mut() { body.refuse_ram(); }
             }
         }moved

@@ -12,6 +12,35 @@ use crate::{
 extern crate std;
 use std::{boxed::Box, cell::Cell, vec};
 
+#[test]
+fn fragmented_acceptance_workspace_waits_for_idle_reclamation_before_any_owner_is_created(){
+    // The runtime copy reached Acceptance with enough total free VRAM but
+    // no contiguous workspace extent. Use its actual requested geometry;
+    // all physical Objects below are canonical Memory, not a GPU Ready proof.
+    let execution=ExecutionLayout{staging:StagingLayout{descriptors:0x12de00,push_words:0x2668,kernels:0},
+        frame:core::alloc::Layout::new::<()>(),workspace_bytes:0x28798800};
+    let mut memory=crate::memory::ObjectMemory::<16,16>::new(94);
+    memory.add_range(Tier::Vram,crate::memory::Range{address:2<<20,bytes:2<<30}).unwrap();
+    let mut blocks=[None;4];
+    for block in &mut blocks{*block=Some(memory.allocate(Kind::Tensor,Tier::Vram,512<<20,2<<20).unwrap());}
+    memory.free(blocks[0].take().unwrap()).unwrap();memory.free(blocks[2].take().unwrap()).unwrap();
+    let requests=Acceptance::device_bytes(execution).unwrap();
+    assert_eq!(requests[0],(0x28800000,2<<20));
+    assert!(memory.stats(Tier::Vram).free_bytes>=requests[0].0+requests[1].0);
+    assert_eq!(memory.allocate(Kind::Tensor,Tier::Vram,requests[0].0,requests[0].1),Err(crate::memory::Error::NoSpace));
+    let before=memory.stats(Tier::Vram);
+    assert!(Acceptance::needs_room_in(execution,&memory).unwrap());
+    assert_eq!(memory.stats(Tier::Vram),before,"preflight allocates no command backing or mapping");
+    // An actually retired idle victim returns its SAME original Object.
+    memory.free(blocks[1].take().unwrap()).unwrap();
+    assert!(!Acceptance::needs_room_in(execution,&memory).unwrap());
+    let workspace=memory.allocate(Kind::Tensor,Tier::Vram,requests[0].0,requests[0].1).unwrap();
+    let descriptors=memory.allocate(Kind::Program,Tier::Vram,requests[1].0,requests[1].1).unwrap();
+    memory.free(descriptors).unwrap();memory.free(workspace).unwrap();
+    for block in blocks.into_iter().flatten(){memory.free(block).unwrap();}
+    assert_eq!(memory.stats(Tier::Vram).free_bytes,2<<30);
+}
+
 struct Fenced(u64);
 impl ActivationStep for Fenced {
     fn activation_id(&self) -> u64 {

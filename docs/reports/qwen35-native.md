@@ -3195,3 +3195,14 @@ _source_copies接入scene既有ready_timeout_s，只有所需device还未出现�
 此前压力只在weights/rotary upload入口观察需求，后续模型声明workspace未接入回收；idle原8B仍可让出空间。现在按Acceptance执行layout的同一workspace/descriptor bytes与alignment，在创建任何Acceptance owner、RAM command backing或拿channel前请求原Retained idle压力回收；同接口也供retained wake走。实际Allocation/MMU/fence不变，后续mapping复用已有reserve_object，避开退休小页目录。原Graph功能未因此称全完成；graph copy还未轮到。
 
 peak treeRSS34,547,998,720B/watch36,507,222,016B，原RSSwatch/nohardaggregate；raw enum/copystatus/guest/perf-done均保留，正常退出无timeout/kill。r2结果即提交，只取本job index行，不带peer32行；CPU验证/同scene下一次另记。
+
+
+### 2026-11-20T03:51:27.384991+00:00 — Acceptance workspace/descriptor接入同一idle压力回收
+
+Acceptance的同一个device_bytes同时供构造分配和预检查使用，workspace按原2MiB取整、descriptor按原pages/descriptor_alignment；从同一Memory读free总量及各真实alignment的largest_free_aligned。原model.execution_layout决定尺寸，不按模型名写容量。首次/运行时Owner在创建Acceptance前请求Retained原idle victim；retained wake也在Resources真fenced后、创建Acceptance前等待原表回收。无idle victim则沿原失败类拒绝，不无限等、不拿接受park当完成，不扩大任何Object/VRAM预算。
+
+retained表把当前owner的借用结束后再选其它victim；Resources可能在本轮刚fenced也会观察到需求，不漏过新stage。命令RAM、workspace、descriptor的实际映射调用既有reserve_object，避免退休小页目录令大workspace退回4KiB叶。原MMU/placement/model Step与fence不变；普通Ready绑定不动。等待期间state_restored只在真可创建Acceptance后记一次，不因repoll刷日志。现读数是即时可用空间观察，不是全激活期的原子容量预留；Code/Resources/RAM后续独立压力及Graph完整退休仍open，不能称所有futureNoSpace已消失。
+
+新增回归用真实ObjectMemory2GiB、四512MiB对象，间隔free出1GiB；workspace0x28800000、descriptor0x12de00请求总量够但真实allocate为NoSpace。预检查返回等待且Memory统计不变（未创建命令owner/mapping），释放相邻原Object后预检查解除，两次同请求分配成功，最后全部归还。目标1项1.851s通过；最终kernel480串行2.511s(含编译)通过，MMU原目标1项0.041s通过，core-none最终2.095s及models-none3.467s通过，每进程8GiBAS/canonicalcargo。日志acceptance-pressure-host-r1，初版日志调整借用错误的编译输出保留，前向修正后完整kernel/core再过，无revert。仅CPU资格，下一次同committedAzure6 r3硬件确认；r2是976,068,608B总free、473,956,352B最大aligned连续块对679,477,248B workspace，不再只写近似。
+
+ec1eab29已推送r2报告及仅本job结果行，peer32rows仍留。没有改model math、输入length/reference/scene settings、GraphBody或OMP runtime；不新增数值探针。新的Acceptance预检查可能选另一nativeidle(原8B)，以实际park/ram_evicted/newcopybound原日志为资格，不能用host回归代替。

@@ -79,6 +79,30 @@ pub struct Acceptance {
     started: u64,
 }
 impl Acceptance {
+    /// The SAME workspace and descriptor requests prepare makes, before any
+    /// command storage, mapping or model channel is consumed.
+    fn device_bytes(execution:ExecutionLayout)->Result<[(u64,u64);2]>{
+        let workspace=execution.workspace_bytes().checked_add((2<<20)-1)
+            .map(|bytes|bytes&!((2<<20)-1)).ok_or(Error::Capacity)?;
+        let descriptors=pages(execution.staging().descriptors)?;
+        Ok([(workspace,2<<20),(descriptors as u64,descriptor_alignment(descriptors)as u64)])
+    }
+    fn needs_room_in<const O:usize,const R:usize>(execution:ExecutionLayout,
+        memory:&crate::memory::ObjectMemory<O,R>)->Result<bool>{
+        let requests=Self::device_bytes(execution)?;
+        let total=requests[0].0.checked_add(requests[1].0).ok_or(Error::Capacity)?;
+        if total>memory.stats(Tier::Vram).free_bytes{return Ok(true)}
+        for (bytes,alignment)in requests{
+            if bytes>memory.largest_free_aligned(Tier::Vram,alignment).map_err(|_|Error::Invalid)?{
+                return Ok(true)
+            }
+        }
+        Ok(false)
+    }
+    pub(crate) fn needs_room(resources:&Resources<'static>)->Result<bool>{
+        let execution=resources.model().execution_layout(resources.registry()?)?;
+        unsafe{crate::platform::objects::with_memory(|memory|Self::needs_room_in(execution,memory))}
+    }
     /// # Safety
     /// Called by the serialized original entry after Resources' complete Step.
     /// Resources, Space, Code and all upstream Objects remain pinned; this owner
@@ -184,38 +208,33 @@ impl Acceptance {
             ptr::write_bytes(self.arenas[i].as_ref().unwrap().pointer(), 0, bytes);
             // Store the charged Object before any fallible VA/MMU operation.
             (*self.slots.add(i)).reservation =
-                Some(space.reserve(bytes as u64, alignment).map_err(|e| {
+                Some(space.reserve_object(self.arenas[i].as_ref().unwrap().object(), alignment).map_err(|e| {
                     self.mmu_error = Some(e);
                     Error::Capacity
                 })?);
         }
-        let bytes = self
-            .execution
-            .workspace_bytes()
-            .checked_add((2 << 20) - 1)
-            .map(|n| n & !((2 << 20) - 1))
-            .ok_or(Error::Capacity)?;
+        let [(bytes,workspace_alignment),(descriptor_bytes,descriptor_alignment)]=Self::device_bytes(self.execution)?;
         (*self.slots.add(2)).id = Some(
             space
-                .allocate(Kind::Tensor, Tier::Vram, bytes, 2 << 20)
+                .allocate(Kind::Tensor, Tier::Vram, bytes, workspace_alignment)
                 .map_err(|e| {
                     self.mmu_error = Some(e);
                     Error::Capacity
                 })?,
         );
-        (*self.slots.add(2)).reservation = Some(space.reserve(bytes, 2 << 20).map_err(|e| {
+        (*self.slots.add(2)).reservation = Some(space.reserve_object((*self.slots.add(2)).id.unwrap(), workspace_alignment).map_err(|e| {
             self.mmu_error = Some(e);
             Error::Capacity
         })?);
-        let bytes = pages(self.layout.descriptors)? as u64;
-        let alignment=descriptor_alignment(bytes as usize)as u64;
+        let bytes = descriptor_bytes;
+        let alignment=descriptor_alignment;
         (*self.slots.add(3)).id = Some(
             space.allocate(Kind::Program, Tier::Vram, bytes, alignment).map_err(|e| {
                 self.mmu_error = Some(e);
                 Error::Capacity
             })?,
         );
-        (*self.slots.add(3)).reservation = Some(space.reserve(bytes, alignment).map_err(|e| {
+        (*self.slots.add(3)).reservation = Some(space.reserve_object((*self.slots.add(3)).id.unwrap(), alignment).map_err(|e| {
             self.mmu_error = Some(e);
             Error::Capacity
         })?);
