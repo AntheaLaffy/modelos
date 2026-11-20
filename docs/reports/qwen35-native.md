@@ -3050,3 +3050,10 @@ qwen35-native-gdn-states-r6（02:15:16→02:17:19，solebuild/实际stage和GDN 
 最终对同B16原版参考331/2048 ID不同（16.162109375%，原1870为91.30859375%），减少1539个。15个客户端各14/128不同、首次index114；另1个121/128不同、首次index7，共两种Native输出流，原来16种。这里只是实际client输出分组，不把client顺序推成Request/state slot。原版自身2048 IDs spread仍0，B1-vs-B16源1936/2048跨shape差异另列。该缺陷已修不等于剩余331已经归因或全部输出精确。peak treeRSS34601660416/watch36507222016B，无hardaggregate，诊断wall不作性能资格。
 
 当前146阶段共839776BF16元素，只有layer3 raw qkv projection视图14329不同，其余145视图全部相同，包括该层的Q norm、attention、o_proj及所有后继层。检查观察器发现该raw projection快照使用Packed最大分配宽16384取row15，而此实际attention投影的连续行宽是14336；快照源偏移多61440B。运行的attention builder正确使用packed=14336，其后继精确与此一致。该视图的旧raw仍保留，现标为观察地址错误，不能把它当剩余模型首错、改写成0diff或声称取得正确raw行。下一步用真实Wave回归证明旧地址失败并修观察步长，然后继续已排队的Image activation生命周期归并；剩余晚端index114和跨shape单流index7留作有边界的未归因数值项。
+
+
+### 2026-11-20T02:26:01.188021+00:00 — 修正projection诊断步长，不改模型执行
+
+现有诊断copy现在以该操作的实际行字节数定位行，并检查该行完整落在原source Range；不以可复用arena的最大分配宽作leading dimension。Packed的GDN宽16384、attention宽14336共用较大arena，但各原投影输出保持自己的连续布局。普通构建没有该copy，模型投影、QK处理、参数和状态均未修改。
+
+真实whole Wave的125/128和2048/16 CPU回归，直接检查layer3 projection copy的实际source/destination/bytes；旧实现1.29s失败（125形状偏移多507904B），修正后2.84s通过两形状。日志jobs/qwen35-observation-stride-host-r1，8GiB AS/canonicalcargo。该测试证明地址构造，未取得新的GPU raw行：r6错误视图仍保留且不可作为数值首错。剩余331/2048和15+1输出分组未因此改写。

@@ -131,8 +131,23 @@ fn exercise(record:bool,whole:bool){
             let fresh:Vec<_>=req.iter().filter(|r|!r.has_initial).map(|r|r.slot).collect();let device=sampling::Device{compute_units:170,max_threads_per_sm:512};
             let full=prompt::Wave{wave:forward::Wave{model:&model,layers:&layers,scratch:Scratch::bind_prompt(&model,rows,requests,shape.chunks,MappedRange::new(&workspace,0,layout.bytes()).unwrap()).unwrap(),state_layout,state:MappedRange::new(&state,0,state_layout.bytes()).unwrap(),inputs,device,initialize_slots:&fresh},plan,tables};
             let(mut kernels,mut copies,mut attentions,mut prefill_layers,mut kv_stores,mut heads,mut tma_quantizers)=(0,0,0,0,0,0,0);let mut final_norm=false;let mut gathered=0;
+            #[cfg(modelos_observe_stages)]
+            let projection_snapshot={
+                let g=modelos_models::qwen3_5::observation::Geometry::of(model.schema()).unwrap();let(at,bytes)=g.view(g.attention_start()+1).unwrap();
+                let width=2*(model.facts().query_heads+model.facts().kv_heads)*model.facts().head_dim*2;
+                (full.wave.scratch.get(B::Observation).unwrap().address()+at,
+                 full.wave.scratch.get(B::Packed).unwrap().address()+(tokens-1)as u64*width as u64,bytes)
+            };
+            #[cfg(modelos_observe_stages)]
+            let mut projection_copies=0;
             full.build(|command|{match command{
-                Command::Copy{source,destination,..}=>{copies+=1;if source>=full.wave.scratch.get(B::Hidden).unwrap().address()&&source<full.wave.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.wave.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.wave.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}},
+                Command::Copy{source,destination,bytes:_bytes}=>{
+                    #[cfg(modelos_observe_stages)]
+                    if destination==projection_snapshot.0{
+                        assert_eq!((source,u64::from(_bytes)),(projection_snapshot.1,projection_snapshot.2),"projection rows follow the operation's14336 columns, not the Packed arena's16384-column capacity");projection_copies+=1;
+                    }
+                    copies+=1;if source>=full.wave.scratch.get(B::Hidden).unwrap().address()&&source<full.wave.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.wave.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.wave.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
+                },
                 Command::Kernel(k)=>{kernels+=1;match k.op{
                     Op::PrefillAttention=>{attentions+=1;let entry=directory.program(k.program).unwrap();let name=std::str::from_utf8(entry.entry).unwrap();assert!(name.contains("MaskModeE1ELj64"));assert_eq!((k.block,k.shared),([32,4,1],98304));assert_eq!(k.grid,[summary.blocks,1,model.facts().kv_heads]);assert_eq!(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()),requests);assert_eq!(u32::from_le_bytes(k.parameters[360..364].try_into().unwrap()),tokens);assert_eq!(k.parameters[380],0);},
                     Op::KvStore=>{kv_stores+=1;assert_eq!(u32::from_le_bytes(k.parameters[80..84].try_into().unwrap()),tokens);},
@@ -144,6 +159,8 @@ fn exercise(record:bool,whole:bool){
                     _=>{},
                 }}
             }Ok(())}).unwrap();
+            #[cfg(modelos_observe_stages)]
+            assert_eq!(projection_copies,1);
             assert_eq!((kernels,attentions,prefill_layers,kv_stores,heads,gathered),(1462,16,48,16,1,requests));
             assert_eq!(tma_quantizers,if model.fp4_tma(rows,model.facts().hidden).unwrap().is_some(){128}else{0});
             let wrong_plan=Plan::new(&req,32,19,2048).unwrap();let wrong=prompt::Wave{plan:wrong_plan,..full};let mut staged=0;

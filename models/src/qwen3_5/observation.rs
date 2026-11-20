@@ -97,9 +97,12 @@ pub(super) fn copy_prefill(s:&super::layers::Scratch<'_>,schema:&Schema<'_>,plan
 pub(super) fn copy(s:&super::layers::Scratch<'_>,schema:&Schema<'_>,index:usize,buffer:super::workspace::Buffer,row:u32,sink:&mut impl FnMut(super::commands::Command<'_>)->Result<()>)->Result<()>{
     let(at,bytes)=Geometry::of(schema)?.view(index)?;
     let source=s.get(buffer)?;let destination=s.get(super::workspace::Buffer::Observation)?;
-    let stride=source.bytes()/s.rows() as u64;
-    if row>=s.rows()||bytes>stride||at+bytes>destination.bytes(){return Err(Error::Bounds);}
-    sink(super::commands::Command::Copy{source:source.address()+row as u64*stride,destination:destination.address()+at,bytes:u32::try_from(bytes).map_err(|_|Error::Bounds)?})
+    // Packed reserves the maximum of the GDN and attention widths. Each
+    // original projection still writes its own contiguous row width; the
+    // arena's capacity is not that operation's leading dimension.
+    let offset=u64::from(row).checked_mul(bytes).ok_or(Error::Bounds)?;
+    if row>=s.rows()||offset.checked_add(bytes).is_none_or(|end|end>source.bytes())||at+bytes>destination.bytes(){return Err(Error::Bounds);}
+    sink(super::commands::Command::Copy{source:source.address()+offset,destination:destination.address()+at,bytes:u32::try_from(bytes).map_err(|_|Error::Bounds)?})
 }
 
 #[cfg(test)]
