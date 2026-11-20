@@ -2463,7 +2463,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
             for (j, work) in step.batch().iter().enumerate() {
                 let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
-                let at = if (work.position as usize) < request.count { work.position + work.count } else { work.position + 1 };
+                // A prompt row answers the token after its own rows; a
+                // decode row answers the one token it produced, which sits at
+                // the Work's own position — the engine's next Step asks for
+                // `position + 1`, one past what exists (`frontier=0x8a
+                // at=0x8b position=0x8a count=1 req_count=0x7d`, job
+                // bench-flash-qwen-strata-1795207713348508363 round 0x93).
+                let at = if (work.position as usize) < request.count {
+                    work.position + work.count
+                } else {
+                    work.position
+                };
                 if request.frontier < at || at as usize >= MAX_PROMPT {
                     note(b"ROLE_GRAPH_ANSWER serial=", &[(b"", self.serial), (b" frontier=", u64::from(request.frontier)),
                         (b" at=", u64::from(at)), (b" position=", u64::from(work.position)),
