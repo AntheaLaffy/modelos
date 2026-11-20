@@ -29,7 +29,7 @@
  "oracle_provenance": {
   "engine": "vllm-native-mtp",
   "diagnostic": true,
-  "boundary": "Existing successful original NVFP4 MTP2 server, one standard128/128B1 pair. Observe Qwen3_5MTP.load_weights return and original replayed CUDA Programs for ModelOS draft integration; no source/device-code or tensor modification. Shared target embedding and readout are reused from the sole target Image; export draft FC/norm/onefull-attentionlayer only."
+  "boundary": "Existing successful original NVFP4 MTP2 server, one standard128/128B1 pair. Observe GPUModelRunner.load_model return after both target and drafter post-processing and original replayed CUDA Programs for ModelOS draft integration; no source/device-code or tensor modification. Shared target embedding and readout are reused from the sole target Image; export draft FC/norm/onefull-attentionlayer only."
  },
  "artifacts": [
   {
@@ -100,8 +100,8 @@
   "python_hooks": true,
   "coherent_share": true,
   "tensors": {
-   "method": "vllm.model_executor.models.qwen3_5_mtp.Qwen3_5MTP.load_weights",
-   "attribute": "model",
+   "method": "vllm.v1.worker.gpu_model_runner.GPUModelRunner.load_model",
+   "attribute": "drafter.model.model",
    "prefixes": [
     "fc.",
     "layers.",

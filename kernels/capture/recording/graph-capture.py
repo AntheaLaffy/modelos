@@ -106,4 +106,42 @@ def install(root,compiled_functions):
         if key not in seen:
             seen.add(key);write({'event':'graph_replay','phase':phase,'executable':executable})
     # Keep handles alive: removal is owned by this extraction process's lifetime.
-    return (graphs.register_graph_instantiate_hook(instantiated),graphs.register_graph_replay_start_hook(replay))
+    if callable(getattr(graphs,'register_graph_instantiate_hook',None)) and callable(getattr(graphs,'register_graph_replay_start_hook',None)):
+        return (graphs.register_graph_instantiate_hook(instantiated),graphs.register_graph_replay_start_hook(replay))
+    # Older PyTorch exposes CUDAGraph methods, but no notification hooks.
+    # Retain its raw graph for observation. For default keep_graph=False,
+    # instantiate at the original capture_end boundary; explicit keep_graph=True
+    # retains its original deferred instantiation. No node/parameter is edited.
+    # The extra raw-graph lifetime is extraction overhead, never baseline timing.
+    graph_type=graphs.CUDAGraph
+    original_new=graph_type.__new__;original_end=graph_type.capture_end
+    original_instantiate=graph_type.instantiate;original_replay=graph_type.replay
+    original_reset=graph_type.reset
+    def create(cls,keep_graph=False):
+        graph=original_new(cls,keep_graph=True)
+        graph._modelos_keep_graph=keep_graph
+        graph._modelos_instantiated=False
+        return graph
+    def instantiate(graph):
+        result=original_instantiate(graph)
+        graph._modelos_instantiated=True
+        instantiated(graph)
+        return result
+    def capture_end(graph):
+        result=original_end(graph)
+        graph._modelos_instantiated=False
+        graph._modelos_snapshot=None
+        if not graph._modelos_keep_graph:graph.instantiate()
+        return result
+    def replay_original(graph):
+        if not graph._modelos_instantiated:graph.instantiate()
+        replay(graph)
+        return original_replay(graph)
+    def reset(graph):
+        result=original_reset(graph)
+        graph._modelos_instantiated=False;graph._modelos_snapshot=None
+        return result
+    graph_type.__new__=staticmethod(create)
+    graph_type.capture_end=capture_end;graph_type.instantiate=instantiate
+    graph_type.replay=replay_original;graph_type.reset=reset
+    return (original_new,original_end,original_instantiate,original_replay,original_reset)
