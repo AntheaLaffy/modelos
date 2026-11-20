@@ -19,12 +19,12 @@ fn prefix(layer:u32)->Result<Name> {
     let mut name=Name{data:[0;96],used:0};
     write!(&mut name,"model.layers.{layer}.").map_err(|_|Error::Bounds)?;Ok(name)
 }
-fn exact(view:View,dtype:u32,shape:&[u64],stride:&[u64])->Result<View> {
+pub(super) fn exact(view:View,dtype:u32,shape:&[u64],stride:&[u64])->Result<View> {
     if view.dtype!=dtype || view.rank as usize!=shape.len() || shape.len()!=stride.len()
         || view.shape[..shape.len()]!=*shape || view.stride[..stride.len()]!=*stride {return Err(Error::Invalid);}
     Ok(view)
 }
-fn scalar(view:View)->Result<View> {
+pub(super) fn scalar(view:View)->Result<View> {
     if view.dtype!=F32 || !(view.rank==0 || (view.rank==1 && view.shape[0]==1 && view.stride[0]==1)) {return Err(Error::Invalid);}
     Ok(view)
 }
@@ -102,6 +102,7 @@ pub fn validate(schema:&Schema<'_>)->Result<()> {
             },
         }
     }
+    super::mtp::validate(schema)?;
     Ok(())
 }
 fn suffix(base:&str,end:&str)->Result<Name> {

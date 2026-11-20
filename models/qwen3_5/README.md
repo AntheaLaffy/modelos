@@ -7,3 +7,16 @@ selection (XMMA/nvjet share the FP8 query); appending it would leave the
 runtime's first match selecting the old plan. Other shapes and quantizers
 remain separate. Source modules may reuse an existing byte-identical original
 container; identity is not inferred from a filename.
+
+`mtp_image.py` prepares a small metadata preview from the current sole Image
+and the original MTP source recording. It appends the 19 original tensor views
+and their 13 physical extents, preserves existing Program IDs, and reuses
+byte-identical original containers/entries. Private schema version three binds
+15 projection recipes, the int32 embedding/two-norm/concat entry, BF16
+single-position rotary entry and target fused GDN verification entry. The
+Rust MTP binding checks each recipe against its actual Program factory and
+mapped tensor shape; the embedding and NVFP4 readout remain the main model's.
+The preview writes only metadata receipts and original module paths, never a
+second Image or an update to the current Image. Native head/state/output
+integration remains in progress; these bindings and host relocation checks
+are not native MTP inference or performance evidence.

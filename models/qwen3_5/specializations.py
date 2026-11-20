@@ -25,7 +25,7 @@ OPS=('Convolution','Recurrence','GatedNorm','Fp8Quant','Fp8Gemv','Fp4Gemm','Fp4Q
      'PagedAttention','AttentionMerge','Fp8Gemm','KvStore','GateVector','GateMatrix','GateReduction',
      'QkRopeGate','SigmoidGate','RmsNorm','ResidualNorm','KvDivide','KvFloat8','LogitsFloat32','SiluMul',
      'Embedding','ArgMax','ReferenceCacheTrack','PrefillConvolution','PrefillGating','PrefillL2','PrefillCumsum',
-     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet','Fp4QuantTma','GateTensor','PrefillAttention')
+     'PrefillKkt','PrefillRecompute','PrefillState','PrefillOutput','PrefillNorm','PrefillQkv','Fp8Nvjet','Fp4QuantTma','GateTensor','PrefillAttention','MtpInput','MtpRope','MtpVector','MtpMatrix','MtpTensor','MtpReduction','MtpGdn')
 def bits(value):return struct.unpack('<I',struct.pack('<f',value))[0]
 def u32(p,at):return struct.unpack_from('<I',p,at)[0]
 

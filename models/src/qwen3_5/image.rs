@@ -19,7 +19,7 @@ pub enum Template<'a> { Fp4(blockscaled::Template<'a>),Fp8(fp8_matrix::Template<
 pub struct Schema<'a> {data:&'a [u8],directory:NativeDirectory<'a>}
 impl<'a> Schema<'a> {
     pub fn parse(data:&'a [u8],directory:NativeDirectory<'a>)->Result<Self> {
-        if data.get(..8)!=Some(&b"MOSHYB01"[..]) || ![1,2].contains(&word(data,8)?) || word(data,12)? as usize!=HEADER
+        if data.get(..8)!=Some(&b"MOSHYB01"[..]) || ![1,2,3].contains(&word(data,8)?) || word(data,12)? as usize!=HEADER
             || wide(data,16)?!=data.len() as u64 {return Err(Error::Invalid);}
         let s=Self {data,directory};let views=s.count()? as u64;let layers=s.layers()? as u64;let extents=s.field(12)? as u64;let templates=s.templates()? as u64;
         let view_at=HEADER as u64;let layer_at=view_at+views*VIEW as u64;let extent_at=layer_at+layers*4;let template_at=extent_at+extents*16;
@@ -44,7 +44,8 @@ impl<'a> Schema<'a> {
         let meta=s.directory.tensor(s.count()?).map_err(|_|Error::Invalid)?;
         if meta.name!=b"modelos.qwen3_5" || meta.dtype!=RAW_BYTES || meta.bytes!=data.len() as u64 {return Err(Error::Invalid);}
         for i in 0..s.templates()? {s.template(i)?;}
-        if word(data,8)?==2 {s.compiled()?;}
+        if word(data,8)?>=2 {s.compiled()?;}
+        if word(data,8)?==3 {s.mtp()?.ok_or(Error::Missing)?;}
         Ok(s)
     }
     fn field(&self,index:usize)->Result<u32> {word(self.data,24+index*4)}
@@ -76,14 +77,26 @@ impl<'a> Schema<'a> {
     pub fn templates(&self)->Result<u32> {self.field(14)}
     /// Version two appends only address-free compiled facts after the original
     /// shape frames. Version one inputs stay readable as metadata previews.
-    pub fn compiled(&self)->Result<super::specialization::Table<'a>> {
-        if word(self.data,8)?!=2 {return Err(Error::Unsupported);}
+    pub fn compiled(&self)->Result<super::specialization::Table<'a>> {Ok(self.compiled_parts()?.0)}
+    fn compiled_parts(&self)->Result<(super::specialization::Table<'a>,usize)> {
+        let version=word(self.data,8)?;if version!=2&&version!=3{return Err(Error::Unsupported);}
         let mut end=self.field(15)? as usize+self.templates()? as usize*28;
         for i in 0..self.templates()? {
             let at=self.field(15)? as usize+i as usize*28;
             end=end.max((word(self.data,at+20)? as usize).checked_add(word(self.data,at+24)? as usize).ok_or(Error::Bounds)?);
         }
-        super::specialization::Table::parse(self.data.get(end..).ok_or(Error::Bounds)?,self.directory)
+        let count=word(self.data,end.checked_add(12).ok_or(Error::Bounds)?)? as usize;
+        let bytes=count.checked_mul(72).and_then(|n|n.checked_add(16)).ok_or(Error::Bounds)?;
+        let last=end.checked_add(bytes).ok_or(Error::Bounds)?;
+        if version==2&&last!=self.data.len(){return Err(Error::Bounds);}
+        Ok((super::specialization::Table::parse(self.data.get(end..last).ok_or(Error::Bounds)?,self.directory)?,last))
+    }
+    /// Version three appends the original MTP's address-free Program recipes.
+    /// The same checked directory retains every head tensor and container.
+    pub fn mtp(&self)->Result<Option<super::mtp::Descriptor<'a>>> {
+        if word(self.data,8)?!=3{return Ok(None);}
+        let end=self.compiled_parts()?.1;
+        super::mtp::Descriptor::parse(self.data.get(end..).ok_or(Error::Bounds)?,self).map(Some)
     }
     pub fn template(&self,index:u32)->Result<(u32,Template<'a>)> {
         if index>=self.templates()? {return Err(Error::Bounds);}

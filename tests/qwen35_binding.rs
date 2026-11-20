@@ -109,3 +109,61 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model(){
     println!("original_prefill_image views={} programs={} compiled={} templates={} GDNentries=9 materialization=1 new_matrix_shapes=10; SAMEModel/Mapping, EMULATED data/visibility, no GPU",schema.count().unwrap(),d.metadata().program_count,table.count(),schema.templates().unwrap());
     drop(model);owner.retire(weights);owner.retire(rotary);
 }
+
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW to the original MTP metadata preview"]
+fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout(){
+    std::thread::Builder::new().stack_size(16<<20).spawn(||{
+        use modelos_models::qwen3_5::mtp::Weight;
+        let(page,raw,data)=input();let h=NativeHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();
+        let schema=Schema::parse(&data,d).unwrap();validate(&schema).unwrap();let desc=schema.mtp().unwrap().unwrap();assert_eq!(desc.count(),15);
+        assert!(schema.named(b"mtp.embed_tokens.weight").is_err());assert!(schema.named(b"mtp.lm_head.weight").is_err());
+        for (weights_va,rope_va)in[(0x100000000,0x1000000000),(0x1800000000,0x2400000000)]{
+            let mut owner=support::Owner::new();let weights=owner.map(weights_va,h.weights().bytes);let rotary=owner.map(rope_va,h.rotary().bytes);
+            let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];
+            let model=Model::bind_inline(NativeBinding::new(d,&parts).unwrap()).unwrap();let mtp=model.mtp().unwrap().unwrap();
+            assert_eq!(mtp.fc.view().shape[..2],[5120,10240]);assert_eq!(mtp.qkv.view().shape[..2],[14336,5120]);
+            assert_eq!((mtp.rotary.view().dtype,mtp.rotary.view().shape[..2].to_vec()),(0,vec![262144,64]));
+            for w in Weight::ALL{let t=model.tensor(w.name()).unwrap();assert_eq!(t.range().address(),weights_va+t.view().offset-h.weights().offset);assert_eq!(t.range().mapping().object(),weights.object());
+                for rows in [1,16,128,2048]{let p=mtp.descriptor.projection(w,rows).unwrap();assert_eq!([p.columns as u64,p.inner as u64],t.view().shape[..2]);assert!(!d.program(p.program).unwrap().function_only);}}
+            let(_,input)=mtp.descriptor.input(model.schema()).unwrap();assert_eq!((input.hidden,input.vocabulary),(5120,248320));
+            let(_,rope,positions)=mtp.descriptor.rotary(model.schema()).unwrap();assert_eq!((rope.query_heads,rope.kv_heads,rope.head_dim,rope.rotary_dim,positions),(24,4,256,64,262144));
+            let(_,gdn)=mtp.descriptor.gdn(model.schema()).unwrap();assert_eq!((gdn.key_heads,gdn.value_heads,gdn.state_columns),(16,48,3));
+            drop(mtp);drop(model);owner.retire(weights);owner.retire(rotary);
+        }
+        let at=data.windows(8).rposition(|b|b==b"MOSMTP01").unwrap();
+        let mut bad=data.clone();bad[at+88+32..at+88+36].copy_from_slice(&u32::MAX.to_le_bytes());assert!(Schema::parse(&bad,d).is_err());
+        let mut bad=data.clone();bad[at+24+3*4..at+24+4*4].copy_from_slice(&128u32.to_le_bytes());assert!(Schema::parse(&bad,d).is_err());
+        let matrix=(0..desc.count()).find(|&i|desc.get(i).unwrap().phase==1).unwrap()as usize;
+        let mut bad=data.clone();let v=at+88+matrix*44+24;bad[v..v+4].copy_from_slice(&1u32.to_le_bytes());assert!(Schema::parse(&bad,d).is_err());
+        let mut bad=data.clone();bad[at+88+12..at+88+16].copy_from_slice(&5121u32.to_le_bytes());let s=Schema::parse(&bad,d).unwrap();assert!(validate(&s).is_err());
+        println!("original MTP views=19 projection_recipes=15 mapping_layouts=2; existing embedding/readout, no GPU upload or inference");
+    }).unwrap().join().unwrap();
+}
+
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW and MODELOS_MTP_LINEARS to original production inputs"]
+fn image_mtp_recipes_reconstruct_all_original_projection_calls(){
+    use modelos_models::qwen3_5::{mtp::Weight,commands::Command,gate::Buffers};
+
+    fn word(p:&mut&[u8])->u32{let v=u32::from_le_bytes(p[..4].try_into().unwrap());*p=&p[4..];v}
+    fn wide(p:&mut&[u8])->u64{let v=u64::from_le_bytes(p[..8].try_into().unwrap());*p=&p[8..];v}
+    let(page,raw,data)=input();let h=NativeHeader::parse(&page,u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();let d=h.bind(&raw).unwrap();let schema=Schema::parse(&data,d).unwrap();let desc=schema.mtp().unwrap().unwrap();
+    let bank=std::fs::read(std::env::var_os("MODELOS_MTP_LINEARS").expect("original MTP projections")).unwrap();assert_eq!(&bank[..8],b"MOSBA001");let mut p=&bank[8..];let count=word(&mut p);let mut bytes=0;
+    for _ in 0..count{
+        let rows=word(&mut p);let columns=word(&mut p);let inner=word(&mut p);let splits=word(&mut p);let n=word(&mut p);
+        let objects:Vec<_>=(0..n).map(|_|(wide(&mut p),wide(&mut p))).collect();let mut owner=support::Owner::new();
+        let maps=captured::captured_maps(&mut owner,&objects);let v=captured::capture_views(&maps,&objects);let zero_map=owner.map(0x500000000000,4096);let zeros=modelos_core::memory::state::transfer::MappedRange::new(&zero_map,0,4096).unwrap();
+        let weight=Weight::ALL.into_iter().find(|w|{let t=schema.named(w.name()).unwrap();t.shape[..2]==[columns as u64,inner as u64]}).unwrap();
+        let recipe=desc.projection(weight,rows).unwrap();assert_eq!(recipe.splits,splits);let mut calls=Vec::new();
+        recipe.emit(rows,Buffers{input:v[0],weight:v[1],output:v[2]},if n>3{v[3]}else{zeros},if n==5{v[4]}else{zeros},zeros,&mut|c|{
+            if let Command::Kernel(k)=c{calls.push((k.grid,k.block,k.shared,k.parameters.to_vec()));}Ok(())}).unwrap();
+        for(grid,block,shared,args)in calls{
+            let expected_grid=core::array::from_fn(|_|word(&mut p));let expected_block=core::array::from_fn(|_|word(&mut p));let expected_shared=word(&mut p);let size=word(&mut p)as usize;
+            assert_eq!((grid,block,shared),(expected_grid,expected_block,expected_shared));assert_eq!(args,&p[..size]);p=&p[size..];bytes+=size;
+        }
+    }
+    assert!(p.is_empty());assert_eq!(count,15);println!("Image MTP original projections={count} parameter_bytes={bytes} differences=0");
+}
+
+#[path="support/capture_views.rs"] mod captured;

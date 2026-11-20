@@ -39,3 +39,5 @@ pub mod prefill_qkv;
 pub mod nvjet;
 pub mod prompt_tables;
 pub mod prompt;
+
+pub mod mtp;
