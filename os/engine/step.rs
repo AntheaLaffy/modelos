@@ -565,8 +565,30 @@ impl<'a> Gpu<'a> {
         self.task = Some(Step::new(self.serial, nodes, batch)?);
         let task = self.task.as_mut().unwrap();
         match native.devices_mut() {
-            (gpu, Some(cpu)) => task.post_ready(&mut [gpu, cpu])?,
-            (gpu, None) => task.post_ready(&mut [gpu])?,
+            (gpu, Some(cpu)) => {
+                if let Err(error) = task.post_ready(&mut [gpu, cpu]) {
+                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    {
+                        use crate::log::{put,put_hex};
+                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POST_READY code=");
+                        at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                        unsafe { crate::log::write_bytes(&line[..at]) };
+                    }
+                    return Err(error);
+                }
+            }
+            (gpu, None) => {
+                if let Err(error) = task.post_ready(&mut [gpu]) {
+                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    {
+                        use crate::log::{put,put_hex};
+                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POST_READY code=");
+                        at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                        unsafe { crate::log::write_bytes(&line[..at]) };
+                    }
+                    return Err(error);
+                }
+            }
         };
         Ok(false)
     }
