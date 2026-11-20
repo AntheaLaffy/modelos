@@ -70,13 +70,20 @@ fn row_source(words: &mut [u32], source: u64) -> Result<()> {
 /// semaphore acquire of the count the capture's driver wrote before it
 /// submitted the publication. The address is a host slot the Image does not
 /// map, so replaying it as captured waits on a word nothing writes.
-fn row_wait(words: &mut [u32], at: u64) -> Result<()> {
+fn row_wait(words: &mut [u32], at: u64, count: u32) -> Result<()> {
     let n = words.len();
-    if n < 5 || words[n - 5] != 0x200426c0 || words[n - 1] & !4 != 0 {
+    if n < 5 || words[n - 5] != 0x200426c0 || words[n - 1] & !4 != 0 || count == 0 {
         return Err(gpu::Error::Invalid);
     }
     words[n - 4] = (at >> 32) as u32;
     words[n - 3] = at as u32;
+    // The capture's count is the original driver's publication ordinal
+    // (0x4abe); this replay's word only ever reaches the number of copies a
+    // round posts (0x13e), so an untouched `>= 0x4abe` spins forever — which
+    // is what left every prefill round stated and unfenced
+    // (bench-flash-sharegpt-1client-1795197016985474640: `rel=0x13f00000001`,
+    // the last copy's value, the tail't release never reached).
+    words[n - 2] = count;
     Ok(())
 }
 
@@ -641,6 +648,10 @@ impl<'image> Model<'image> {
                 // each a contiguous slice of publications; `packets` is the
                 // whole set otherwise.
                 let (first_packet, packet_count) = packets.unwrap_or((0, template.pushes()));
+                // What the round's copies take the signal to: `value()`
+                // starts at 2 (1 is the final value it skips), so the last of
+                // `copies.len()` copies writes `copies.len() + 1`.
+                let reached = (copies.len() as u32).saturating_add(1);
                 let mut packet_words = 0usize;
                 for p in first_packet..first_packet.saturating_add(packet_count) {
                     let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
@@ -659,7 +670,10 @@ impl<'image> Model<'image> {
                     // map, so it is rewritten to the round's own word, which
                     // the runtime raises to the run's highest count before
                     // posting: the whole run's rows are staged by then.
-                    row_wait(&mut words[..n], rows.wait_at)?;
+                    // Every row of the run is staged before it posts, so
+                    // one value satisfies all of them: the run's own copy
+                    // count, which is what the programs's copies reach.
+                    row_wait(&mut words[..n], rows.wait_at, reached)?;
                     packet_words += n;
                     sequence.packet(&words[..n])?;
                 }

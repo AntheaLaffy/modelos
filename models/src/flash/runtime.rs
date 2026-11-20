@@ -1659,18 +1659,12 @@ impl<'a> FlashSlot<'a> {
                 // spinning forever (job
                 // bench-flash-sharegpt-1client-1795196710624088053: one
                 // publication, `rel=0x13f00000001`, never fenced).
-                let mut value = 0u32;
-                for p in from..from + count {
-                    let Ok(push) = template.push(p) else { continue };
-                    let n = push.bytes.len() / 4;
-                    if n < 5 { continue }
-                    let words = push.bytes;
-                    let word = |i: usize| u32::from_le_bytes([
-                        words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3],
-                    ]);
-                    if word(n - 5) != 0x200426c0 || word(n - 1) & !4 != 0 { continue }
-                    value = value.max(word(n - 2));
-                }
+                // The programs's copies are what moves the signal, and their
+                // last value is `copied + 1` (`value()` starts at 2). The
+                // capture's own counts come from a longer driver stream and
+                // are unreachable here; `row_wait` writes this same figure
+                // into every packet's comparison, so both sides agree.
+                let value = (copied as u32).saturating_add(1);
                 if value != 0 {
                     unsafe { *self.port(rows.wait_at, 4)?.cast::<u32>() = value };
                     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
