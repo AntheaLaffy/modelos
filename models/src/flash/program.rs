@@ -65,7 +65,8 @@ fn row_source(words: &mut [u32], source: u64) -> Result<()> {
 
 /// Rewrite a replayed packet's trailing work-completion wait to read `at`.
 ///
-/// The four words are `0x200426c0, 2, <address high and low>, <count>, 4`: a
+/// The words are `0x200426c0` (method `0x1b00`, four of them) and
+/// `<address high>, <address low>, <count>, 4`: a
 /// semaphore acquire of the count the capture's driver wrote before it
 /// submitted the publication. The address is a host slot the Image does not
 /// map, so replaying it as captured waits on a word nothing writes.
@@ -74,8 +75,8 @@ fn row_wait(words: &mut [u32], at: u64) -> Result<()> {
     if n < 5 || words[n - 5] != 0x200426c0 || words[n - 1] & !4 != 0 {
         return Err(gpu::Error::Invalid);
     }
-    words[n - 3] = (at >> 32) as u32;
-    words[n - 2] = at as u32;
+    words[n - 4] = (at >> 32) as u32;
+    words[n - 3] = at as u32;
     Ok(())
 }
 
