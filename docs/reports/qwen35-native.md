@@ -3112,3 +3112,12 @@ peak treeRSS35757842432<watch36507222016B，guest34420842496、host1346691072；
 最初尝试0.6B/8B/27B三个Image的build plan被现有shared-native-codec要求拒绝（27B tokenizer不同），0GPU；未改codec或提供错误tokenizer绕过。改用同codec的两个原Image和两个运行时8B副本：0.6B加三个8B，纯权重50,337,671,168B，对34359738368B物理VRAM；这已足够直接验证本项而不扩展tokenizer范围。两个原Image磁盘只读，私有Instance权重/状态是运行数据，不是复制Image文件。新的committed测试输入selected build dryrun通过。
 
 曾把依赖actual默认0.6B carrier的三个legacy Python case也放入广组，在当前27B carrier上按真实identity失败；旧raw保留，不称全Python通过。detached driver会在新的正确双模型载体构建后仅重跑这三个CPU case，再实际request dryrun。host所有日志jobs/image-pressure-park-host-r1，8GiB进程AS/canonicalcargo，无第二build/tree。下一步ONE many-model-pressure-r1，600s原scope/32768MiB guest/原lease和RSSwatch，外层唯一submit锁覆盖build→test→end；硬件资格和真实释放bytes等回执后记录。
+
+
+### 2026-11-20T03:06:18.026663+00:00 — pressure r1：两次真实回收成功，首个8B副本KV映射失败
+
+many-model-pressure-r1在565228cd，03:02:20→03:02:58，marker1/无timeout；build、正确双模型carrier上的3个legacyCPU case、实际request dryrun都0。原8B请求HTTP200/128tokens完整；第一次copies/post枚举source2生成Instance3，真实权重上传和Code完成，随后Resources map_index4（KV）报state_map memory_error1 Invalid、init_error4/loads status3，未到副本Ready。两个副本及原8B reload尚未完成，不能称4实例超VRAM功能通过。没有额外输出定位；功能request-file没有qualified数值reference，差异率不可用。任务已退出，无kill其它job。
+
+客户端未POSTpark/unload。压力令0.6B(id1)与原8B(id2)自动park并进入ram_evicted：0.6B park_begin→parked7.146ms，VRAM free增加3,050,799,104B（含146,800,640B modules）；再1.780ms退休原Body1,384,120,320B，观察RAM free增加1,384,126,800B。8B park19.647ms，VRAM free增加21,757,571,072B（含138,412,032B modules）；再30.898ms退休Body16,573,792,256B，观察RAM free增加16,573,712,000B。后一个期间新副本已同时分配16.404GB左右VRAM，ram_evicted时VRAM free因此低于parked；这些是并发owner wall/netfree观察，不当纯DMA时间或精确全部backing大小。目录/reader/共享固定开销仍保留，不称park零内存。
+
+peak treeRSS34,472,853,504B<watch36,507,222,016B，guest34,436,509,696/host60,436,480，RSSwatch而非hardaggregate。raw streams在before-park，guest与全部done/压力日志保留。当前首个失败是回收后的新KV映射，不是RAM/VRAM未归还或numerical问题；接下来定位原VA/PTE/原Object映射拒绝，host回归后同场景一次。
