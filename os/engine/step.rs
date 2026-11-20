@@ -693,6 +693,13 @@ impl<'a> Gpu<'a> {
         let publish = task.status() == Status::Complete;
         let result = native.retire(task, output, publish);
         if !native.is_idle() {
+            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            {
+                use crate::log::{put,put_hex};
+                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NOT_IDLE code=");
+                at=put_hex(&mut line,at,result.err().map_or(0,|e|e as u64));at=put(&mut line,at,b"\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
+            }
             task.quarantine();
             return Err(Error::Quarantined);
         }
