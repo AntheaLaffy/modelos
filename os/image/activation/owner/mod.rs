@@ -61,9 +61,6 @@ pub(crate) struct Owner {
     next_activation_step: u64,
     retained_activations: Option<crate::image::activation::Retained>,
     cache_probed:bool,
-    prefix_cache:Option<crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk>>,
-    prefix_disk_bytes:u64,
-    prefix_cache_after:u64,
     refused_activation: Option<crate::image::activation::Completed>,
     native_catalogue_done: bool,
     native_image: Option<core::result::Result<
@@ -145,7 +142,7 @@ impl Owner {
             restoring: None, restore_failed:false, restore_channel: None,restore_tokens:0,restore_growth:None,
             next_activation_step: 1,
             retained_activations: None,
-            cache_probed:false,prefix_cache:None,prefix_disk_bytes:0,prefix_cache_after:0,
+            cache_probed:false,
             refused_activation: None,
             native_catalogue_done: false,
             native_image: None,
@@ -200,7 +197,6 @@ impl Owner {
         STAGES[index](self);
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
-        self.bind_prefix_cache();
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
             (Some(images), Some(Ok(space))) => images.poll(space, envelope::role_now_ns()),
             _ => false,

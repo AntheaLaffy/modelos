@@ -38,6 +38,7 @@ pub struct Owner {
     >>,
     restore_done: bool,
     images: image::activation::owner::Owner,
+    prefix: super::image_activation::PrefixCache,
 }
 
 impl Owner {
@@ -49,7 +50,7 @@ impl Owner {
             disk_startup: Some(crate::disk::nvme_device::Disk::begin(envelope::role_now_ns())),
             disk_done: false, initialization: None, payloads_done: false,
             restore: None, restore_done: false,
-            images,
+            images, prefix: super::image_activation::PrefixCache::new(),
         }
     }
     /// One stage per pass, preserving the original startup/Image interleaving.
@@ -70,6 +71,7 @@ impl Owner {
             self.images.poll_stage(at - STAGES.len(), settled);
         }
         let publication = super::image_activation::consume(&mut self.images);
+        self.prefix.poll(self.images.prefix_medium());
         let placed = self.images.finish_pass();
         moved(placed || requested || publication, before, self.progress())
     }

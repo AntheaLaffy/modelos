@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Engine consumes Image outcomes; registry and text publication stay here.
 use crate::{Error, Result, Policy};
+mod prefix;
+pub(super) use prefix::PrefixCache;
 use crate::image::activation::registration::{Description, Registration};
 
 /// # Safety
