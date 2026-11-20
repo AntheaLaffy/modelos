@@ -6,7 +6,7 @@ use alloc::boxed::Box;
 use core::pin::Pin;
 use crate::{disk::{BlockQueue,CacheQueue,MoveStatus},memory::{ObjectId,ObjectMemory,Range,Lease,tier::Migration},Error,Result};
 
-/// The Image owner retains this binding through all frames and accepted I/O.
+/// Engine and its selected Store retain this binding through frames and accepted I/O.
 /// This is an owned transport port, not another cache index or service loop.
 #[must_use="Retain the queue, pinned Migration and original Store through data/flush drainage or reset"]
 pub(crate) struct Medium<Q> {
@@ -29,6 +29,12 @@ impl<Q:BlockQueue> Medium<Q> {
     }
     pub fn namespace(&self)->Range {self.namespace}
     pub fn active_owner(&self)->Option<ObjectId> {self.active}
+    /// Rotate from the Store that actually last owned THIS medium. Engine
+    /// supplies traversal/waiting facts; Memory keeps the one handoff cursor
+    /// already carried by its transport, with no registry or second scheduler.
+    pub(crate) fn next_store(&self,next:impl FnMut(u64)->Option<u64>,waiting:impl FnMut(u64)->bool)->Option<u64>{
+        next_prefix_store(self.instance,next,waiting)
+    }
     fn available(&self)->Result<()> {
         if self.active.is_some(){Err(Error::State)}else{Ok(())}
     }
@@ -440,3 +446,46 @@ mod boot_namespace_tests {
 
 #[cfg(not(feature="kernel"))]
 impl Store {pub(crate) fn request_spill(&mut self)->Result<()> {Err(Error::State)}}
+
+/// Registry links define traversal order; IDs only identify entries. A new
+/// registration may prepend a larger ID while the previous Store keeps a disk
+/// Snapshot. Include that cursor last after wrapping, regardless of its value.
+fn next_prefix_store(cursor:u64,mut next:impl FnMut(u64)->Option<u64>,mut waiting:impl FnMut(u64)->bool)->Option<u64>{
+    for wrap in [false,true] {
+        if wrap && cursor==0{break}
+        let mut after=if wrap{0}else{cursor};
+        while let Some(id)=next(after) {
+            after=id;
+            if waiting(id){return Some(id)}
+            if wrap && id==cursor{break}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod rotation_tests {
+    use super::next_prefix_store;
+    #[test]
+    fn cache_readback_reaches_its_previous_store_after_a_new_registry_head(){
+        // Boot registered0.6B=1 and8B=2; while2 retained its disk Snapshot,
+        // Flash=3 became the newest head. next() follows these actual links.
+        let links=[3,2,1];
+        let next=|after|if after==0{links.first().copied()}else{
+            links.iter().position(|id|*id==after).and_then(|at|links.get(at+1)).copied()
+        };
+        assert_eq!(next_prefix_store(2,next,|id|id==2),Some(2),"pending8B readback cannot be skipped by newer Flash3");
+        assert_eq!(next_prefix_store(2,next,|id|id!=2),Some(1),"registry successor goes before wrapped head");
+        assert_eq!(next_prefix_store(1,next,|_|true),Some(3),"end wraps to actual head");
+        assert_eq!(next_prefix_store(3,next,|_|true),Some(2));
+        assert_eq!(next_prefix_store(99,next,|id|id==2),Some(2),"retired cursor wraps from head");
+        let mut visited=alloc::vec::Vec::new();
+        assert_eq!(next_prefix_store(2,next,|id|{visited.push(id);false}),None);
+        assert_eq!(visited,[1,3,2],"each registered Store visited once; cursor is last");
+        visited.clear();
+        assert_eq!(next_prefix_store(0,next,|id|{visited.push(id);false}),None);
+        assert_eq!(visited,links,"an initial idle scan visits the head only once");
+        assert_eq!(next_prefix_store(0,|_|None,|_|true),None);
+    }
+
+}
