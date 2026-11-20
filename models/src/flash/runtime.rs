@@ -2064,14 +2064,20 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
             let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
             let prompt = u32::try_from(request.count).map_err(|_| Error::Invalid)?;
-            Ok(if work.position < prompt {
+            // What is left to run is the Request's own frontier, not the
+            // Work's position: the engine hands the same position every
+            // round (the prompt's length), while the frontier is how far the
+            // template rounds have got. Reading the position made a 158-token
+            // prompt run one row a round after its first eight.
+            let left = prompt.saturating_sub(request.frontier);
+            Ok(if left > 0 {
                 // `quantum` is the engine's per-round token budget (the
                 // Image's own prefill width); a round is also no wider than
                 // the widest window it runs on.
                 quantum
                     .min(window)
-                    .min(prompt - work.position)
-                    .min(limit - work.position)
+                    .min(left)
+                    .min(limit.saturating_sub(request.frontier))
                     .min(PREFILL_ROWS)
             } else {
                 1
