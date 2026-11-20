@@ -69,8 +69,13 @@ class GraphCapture(unittest.TestCase):
         class Graph:
             def __new__(cls,keep_graph=False):
                 obj=object.__new__(cls);obj.keep=keep_graph;obj.instantiations=0;obj.replays=0;return obj
+            # Pybind has its own initializer after Python __new__, and it
+            # receives the caller's flag again. The original shim missed it.
+            def __init__(self,keep_graph=False):self.keep=keep_graph
             def capture_end(self):return sentinel
-            def instantiate(self):self.instantiations+=1;return sentinel
+            def instantiate(self):
+                if not self.keep:raise RuntimeError('instantiate requires keep_graph=true')
+                self.instantiations+=1;return sentinel
             def replay(self):self.replays+=1;return sentinel
             def reset(self):return sentinel
             def raw_cuda_graph(self):

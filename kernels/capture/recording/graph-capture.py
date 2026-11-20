@@ -114,7 +114,7 @@ def install(root,compiled_functions):
     # retains its original deferred instantiation. No node/parameter is edited.
     # The extra raw-graph lifetime is extraction overhead, never baseline timing.
     graph_type=graphs.CUDAGraph
-    original_new=graph_type.__new__;original_end=graph_type.capture_end
+    original_new=graph_type.__new__;original_init=graph_type.__init__;original_end=graph_type.capture_end
     original_instantiate=graph_type.instantiate;original_replay=graph_type.replay
     original_reset=graph_type.reset
     def create(cls,keep_graph=False):
@@ -122,6 +122,10 @@ def install(root,compiled_functions):
         graph._modelos_keep_graph=keep_graph
         graph._modelos_instantiated=False
         return graph
+    def initialize(graph,keep_graph=False):
+        # Pybind's initializer receives the constructor argument independently
+        # of Python __new__; both must retain the same raw graph.
+        original_init(graph,True)
     def instantiate(graph):
         result=original_instantiate(graph)
         graph._modelos_instantiated=True
@@ -141,7 +145,7 @@ def install(root,compiled_functions):
         result=original_reset(graph)
         graph._modelos_instantiated=False;graph._modelos_snapshot=None
         return result
-    graph_type.__new__=staticmethod(create)
+    graph_type.__new__=staticmethod(create);graph_type.__init__=initialize
     graph_type.capture_end=capture_end;graph_type.instantiate=instantiate
     graph_type.replay=replay_original;graph_type.reset=reset
-    return (original_new,original_end,original_instantiate,original_replay,original_reset)
+    return (original_new,original_init,original_end,original_instantiate,original_replay,original_reset)
