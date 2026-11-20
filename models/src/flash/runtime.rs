@@ -2335,9 +2335,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let vocab = self.model().image().description().vocab;
             if !round.held && round.slots {
                 let cells = self.port(self.output_address, MAX_SLOTS as u64 * 4)?.cast::<i32>();
+                let all: [u32; MAX_SLOTS] = core::array::from_fn(|k| unsafe {
+                    cells.add(k).read_volatile() as u32
+                });
+                note(b"ROLE_GRAPH_SLOT_CELLS serial=", &[(b"", self.serial),
+                    (b" c0=", u64::from(all[0])), (b" c1=", u64::from(all[1])),
+                    (b" c2=", u64::from(all[2])), (b" c3=", u64::from(all[3])),
+                    (b" tok0=", u64::from(round.banks[0].map_or(0, |b| b.2)))]);
                 let mut picks = 0u64;
                 for (k, bank) in round.banks.iter().enumerate() {
-                    let pick = unsafe { cells.add(k).read_volatile() };
+                    let pick = all[k] as i32;
                     picks |= u64::from(pick as u32 & 0xffff) << (16 * k);
                     if let Some((r, at, _)) = bank {
                         if pick < 0 || pick as u64 >= u64::from(vocab) {
