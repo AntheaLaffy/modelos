@@ -1948,9 +1948,11 @@ impl<E: Engine> Instance<E> {
                     #[cfg(all(feature="kernel",target_os="none",not(test)))]
                     {
                         use crate::log::{put,put_hex};
-                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_BATCH code=");
-                        at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
-                        unsafe { crate::log::write_bytes(&line[..at]) };
+                        let mut line=[0u8;160];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_BATCH code=");
+                        at=put_hex(&mut line,at,error as u64);
+                        at=put(&mut line,at,b" outlen=");at=put_hex(&mut line,at,self.output.len() as u64);
+                        at=put(&mut line,at,b" n=");at=put_hex(&mut line,at,n as u64);
+                        at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
                     }
                     return Err(self.quarantine_batch(n));
                 }
