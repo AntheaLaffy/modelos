@@ -518,6 +518,9 @@ impl<'a> FlashSlot<'a> {
                     (b" completed=", u64::from(program.progress().unwrap_or(0))),
                     (b" kernels=", program.recording().kernels as u64),
                     (b" flight=", self.device.as_ref().map_or(u64::MAX, |d| d.in_flight() as u64)),
+                    (b" rel=", self.device.as_ref().map_or(0, |d| { let (w, v) = d.release_word();
+                        if w.is_null() { 0 } else { (unsafe { core::ptr::read_volatile(w) } as u64) << 32 | u64::from(v) } })),
+                    (b" ple=", self.model().live().roles.ple.va),
                     (b" seq=", word(roles.seq.va)), (b" flag=", word(roles.flag.va)),
                     (b" flag_a=", word(roles.flag_a.va)), (b" flag_b=", word(roles.flag_b.va))]);
                 // Where the walk is and what the owner has read for it.
