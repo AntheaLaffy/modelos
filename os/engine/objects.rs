@@ -2071,26 +2071,7 @@ impl<E: Engine> Instance<E> {
             emitted += 1;
         }
         self.last_phase = Some(phase);
-        // A model that takes one Request a prompt Step keeps that Request
-        // until its prompt is consumed: rotating after one row sends every
-        // live prompt round-robin at 8 rows each, so four prompts share the
-        // Interpreter's misses and none finishes inside a 45 s window
-        // (0.90 s a round with four live against 0.35 s with one, jobs
-        // …1795210020088837334 and …1795209877913509790). A finished prompt
-        // hands the cursor on.
-        // Only a *prompt* Step is serialised. Decode rows are cheap and
-        // the slot template runs one of each per round, so packing them is
-        // what keeps four Requests' 128-token outputs inside one window:
-        // with the cursor held for decode too, each Request decoded alone
-        // and two of four were cut before their first token (job
-        // …1795210251864030785).
-        let busy = self.engine.prompt_batch() == 1
-            && phase == Phase::Prefill
-            && self.requests[first]
-                .is_some_and(|r| r.position < r.prompt && !matches!(r.state, RequestState::Completing));
-        if !busy {
-            self.cursor = (first + 1) % self.request_slots;
-        }
+        self.cursor = (first + 1) % self.request_slots;
         self.accounting.steps += n as u64;
         Ok(Some(emitted))
     }
