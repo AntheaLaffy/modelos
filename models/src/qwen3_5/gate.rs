@@ -48,11 +48,27 @@ impl Projection {
             reduction:Invocation {op:Op::GateReduction,data:reduction.parameters,used:224,grid:reduction.grid,block:[32,16,1],shared:0}})
     }
     pub fn tensor(&self,rows:u32,splits:u32,b:Buffers<'_>,workspace:MappedRange<'_>)->Result<Matrix<440>> {
+        self.tensor_variant(rows,splits,Variant::Tile128x64K64ThreeStage,b,workspace,16)
+    }
+    /// Original serial split-K writes the final output and requires the owner
+    /// to zero and retain every semaphore cell through the Step's fence.
+    pub fn tensor_serial(&self,rows:u32,splits:u32,variant:Variant,b:Buffers<'_>,semaphore:MappedRange<'_>)->Result<Invocation<440>> {
         self.buffers(rows,&b)?;
-        let multiply=TensorMatrix{variant:Variant::Tile128x64K64ThreeStage,rows,columns:self.columns,inner:self.inner,splits,
+        let call=TensorMatrix{variant,rows,columns:self.columns,inner:self.inner,splits,
+            input:b.input.address(),weight:b.weight.address(),source:b.output.address(),output:b.output.address(),semaphore:semaphore.address()}.build()?;
+        if semaphore.bytes()<call.semaphore_bytes{return Err(Error::Bounds);}
+        Ok(Invocation{op:Op::GateTensor,data:call.parameters,used:440,grid:call.grid,block:call.block,shared:call.dynamic_shared})
+    }
+    pub fn tensor_variant(&self,rows:u32,splits:u32,variant:Variant,b:Buffers<'_>,workspace:MappedRange<'_>,reduction_rows:u32)->Result<Matrix<440>> {
+        self.buffers(rows,&b)?;
+        let multiply=TensorMatrix{variant,rows,columns:self.columns,inner:self.inner,splits,
             input:b.input.address(),weight:b.weight.address(),source:b.output.address(),output:workspace.address(),semaphore:0}.build()?;
-        let reduction=WmmaGemm{rows,columns:self.columns,inner:self.inner,splits,input:b.input.address(),weight:b.weight.address(),source:b.output.address(),output:workspace.address()}.reduction()?;
-        if workspace.bytes()<multiply.workspace_bytes{return Err(Error::Bounds);}
+        let mut reduction=WmmaGemm{rows,columns:self.columns,inner:self.inner,splits,input:b.input.address(),weight:b.weight.address(),source:b.output.address(),output:workspace.address()}.reduction()?;
+        // The original parallel reduction host launch policy is
+        // part of the observed specialization, separate from its 32x16 block.
+        if reduction_rows==0{return Err(Error::Invalid);}
+        reduction.grid[1]=rows.div_ceil(reduction_rows);
+        if reduction.grid[1]>65535 || workspace.bytes()<multiply.workspace_bytes{return Err(Error::Bounds);}
         Ok(Matrix{workspace_bytes:multiply.workspace_bytes,
             multiply:Invocation{op:Op::GateTensor,data:multiply.parameters,used:440,grid:multiply.grid,block:multiply.block,shared:multiply.dynamic_shared},
             reduction:Invocation{op:Op::GateReduction,data:reduction.parameters,used:224,grid:reduction.grid,block:[32,16,1],shared:0}})

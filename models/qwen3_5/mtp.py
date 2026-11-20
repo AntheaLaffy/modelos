@@ -20,12 +20,19 @@ def decode(inventory):
         if event['event']=='graph_nodes':snapshots[key]=event
         elif event['event']=='graph_replay' and event['phase'].startswith('production-'):
             graphs[key]=snapshots[key]
+    # Prefill uses eager original calls outside the padded decode graphs.
+    for path in Path(data['run']).glob('cupti-*.jsonl'):
+        nodes=[]
+        for line in path.open():
+            row=json.loads(line)
+            if row.get('event')=='launch'and row.get('phase','').startswith('production-')and row.get('parameters'):nodes.append(row)
+        if nodes:graphs[('eager',path.name)]=dict(pid=int(path.stem.split('-')[1]),nodes=nodes)
     raw,report=decode_graphs(inventory,data,tensors,graphs.values(),WEIGHTS)
     found={name for case in report['cases'] for name in case['weight_names']}
     if found!=WEIGHTS:raise ValueError('Missing actual replayed MTP projections: '+str(WEIGHTS-found))
     report['format']='modelos-qwen35-mtp-linears-v1'
     report['tensor_manifest_model']=tensors['model']
-    report['boundary']='Original replayed MTP projection calls joined to post-load weight VAs and ELF ABI. Native factory parameter qualification only; attention, MTP state, accepted tokens and end-to-end native inference remain to integrate.'
+    report['boundary']='Original production MTP projection calls from eager prefill/tail and replayed draft graphs, joined to post-load weight VAs and ELF ABI. Native factory parameter qualification only; attention, MTP state, accepted tokens and end-to-end native inference remain to integrate.'
     return raw,report
 
 

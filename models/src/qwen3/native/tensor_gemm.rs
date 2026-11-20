@@ -5,6 +5,7 @@ use crate::qwen3::native::{Error, Result};
 #[derive(Clone, Copy)]
 pub enum Variant {
     Tile128x128K32FourStage,
+    Tile256x64K32FourStage,
     Tile256x128K32ThreeStage,
     Tile64x64K32TenStage,
     Tile64x64K64SixStage,
@@ -19,6 +20,11 @@ impl Variant {
     /// Tile and iterator facts of the loaded library entry, shared with dispatch.
     pub fn layout(self) -> (u32,u32,u32,i64,i64,[i64;8],u32,u32) {
         match self {
+            Self::Tile256x64K32FourStage => (
+                256, 64, 32, 16, 112,
+                [2, 4, 2, 2, 16, 0, 128, 16],
+                128, 81920,
+            ),
             Self::Tile128x128K32FourStage => (
                 128u32,
                 128u32,
