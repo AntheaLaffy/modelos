@@ -62,6 +62,35 @@ pub struct Buffers<'a> {
     pub rstd: MappedRange<'a>,
 }
 pub use super::program::{Invocation,Op};
+/// Borrowed operands of the original SGLang convolution alone. Separating
+/// this entry lets verification retain each temporal prefix before recurrence.
+#[derive(Clone,Copy)]
+pub struct ConvolutionBuffers<'a> {
+    pub projected_qkvz:MappedRange<'a>,pub projected_ba:MappedRange<'a>,
+    pub state:MappedRange<'a>,pub weight:MappedRange<'a>,pub indices:MappedRange<'a>,
+    pub qkv:MappedRange<'a>,pub z:MappedRange<'a>,pub b:MappedRange<'a>,pub a:MappedRange<'a>,
+}
+impl Specialization {
+    pub fn convolution(&self,rows:u32,b:ConvolutionBuffers<'_>)->Result<Invocation> {
+        let s=self;
+        if rows==0 || rows>s.state_slots || s.key_heads==0 || s.value_heads==0
+            || s.value_heads%s.key_heads!=0 || s.key_dim==0 || s.value_dim==0
+            || s.conv_width<2 || s.conv_tile==0 || s.conv_threads==0 || s.conv_threads>1024 {return Err(Error::Invalid);}
+        let value=product(&[s.value_heads as u64,s.value_dim as u64])?;
+        let channels=product(&[2,s.key_heads as u64,s.key_dim as u64])?.checked_add(value).ok_or(Error::Bounds)?;
+        let bf=|columns|product(&[rows as u64,columns,2]);
+        let operands=[view(b.qkv,bf(channels)?,2)?,view(b.z,bf(value)?,2)?,
+            view(b.b,bf(s.value_heads as u64)?,2)?,view(b.a,bf(s.value_heads as u64)?,2)?,
+            view(b.projected_qkvz,bf(channels.checked_add(value).ok_or(Error::Bounds)?)?,2)?,
+            view(b.projected_ba,bf(2*s.value_heads as u64)?,2)?,
+            view(b.state,product(&[s.state_slots as u64,channels,(s.conv_width-1)as u64,2])?,2)?,
+            view(b.weight,product(&[channels,s.conv_width as u64,2])?,2)?,view(b.indices,product(&[rows as u64,4])?,4)?];
+        let mut call=Invocation {op:Op::Convolution,data:[0;96],used:88,
+            grid:[rows,ceil(word(channels)?,s.conv_tile)?,1],block:[s.conv_threads,1,1],shared:0};
+        for(i,address)in operands.into_iter().enumerate(){call.wide(i*8,address);}
+        Ok(call)
+    }
+}
 impl Specialization {
     /// Compose one row per admitted Request. The enclosing model owns slot
     /// selection and checks the contents of state_indices before publication.
@@ -84,13 +113,13 @@ impl Specialization {
         let conv = product(&[s.state_slots as u64, channels, (s.conv_width-1) as u64, 2])?;
         let state = product(&[s.state_slots as u64, s.value_heads as u64, s.key_dim as u64, s.value_dim as u64, 4])?;
         // Validate all views before appending any work to a caller's recorder.
-        let qkvz = view(b.projected_qkvz,bf(qkvz)?,2)?;
-        let ba = view(b.projected_ba,bf(2*s.value_heads as u64)?,2)?;
-        let cs = view(b.conv_state,conv,2)?;
+        let _qkvz = view(b.projected_qkvz,bf(qkvz)?,2)?;
+        let _ba = view(b.projected_ba,bf(2*s.value_heads as u64)?,2)?;
+        let _cs = view(b.conv_state,conv,2)?;
         let h0 = view(b.initial_state,state,4)?;
         let ht = view(b.final_state,state,4)?;
         let indices = view(b.state_indices,product(&[rows as u64,4])?,4)?;
-        let cw = view(b.conv_weight,product(&[channels,s.conv_width as u64,2])?,2)?;
+        let _cw = view(b.conv_weight,product(&[channels,s.conv_width as u64,2])?,2)?;
         let a_log = view(b.a_log,product(&[s.value_heads as u64,4])?,4)?;
         let dt = view(b.dt_bias,product(&[s.value_heads as u64,2])?,2)?;
         let nw = view(b.norm_weight,product(&[s.value_dim as u64,2])?,2)?;
@@ -103,9 +132,8 @@ impl Specialization {
         let rstd = view(b.rstd,product(&[rows as u64,s.value_heads as u64,4])?,4)?;
         let heads = word(product(&[rows as u64,s.value_heads as u64])?)?;
         if heads > i32::MAX as u32 || s.value_dim > i32::MAX as u32 { return Err(Error::Bounds); }
-        let mut conv = Invocation {op:Op::Convolution,data:[0;96],used:88,
-            grid:[rows,ceil(word(channels)?,s.conv_tile)?,1],block:[s.conv_threads,1,1],shared:0};
-        for (i,p) in [qkv,z,beta,alpha,qkvz,ba,cs,cw,indices].into_iter().enumerate() { conv.wide(i*8,p); }
+        let conv=s.convolution(rows,ConvolutionBuffers{projected_qkvz:b.projected_qkvz,projected_ba:b.projected_ba,
+            state:b.conv_state,weight:b.conv_weight,indices:b.state_indices,qkv:b.qkv,z:b.z,b:b.b,a:b.a})?;
         let mut recurrent = Invocation {op:Op::Recurrence,data:[0;96],used:96,
             grid:[ceil(s.value_dim,s.recurrent_value_tile)?,heads,1],block:[s.recurrent_threads,1,1],shared:s.recurrent_shared};
         for (i,p) in [qkv,alpha,beta,a_log,dt,value,h0,ht,indices].into_iter().enumerate() { recurrent.wide(i*8,p); }
@@ -188,5 +216,96 @@ impl Mtp {
         }
         for (i,stride) in [s.mixed_row,s.a_row,s.b_row,s.gate_row,s.state_slot].into_iter().enumerate(){call.wide(128+i*8,stride);}
         Ok(call)
+    }
+}
+
+
+/// One real Request in a verification window. `previous` is the number of
+/// already published inputs in its prior window (1-based), or None after
+/// ordinary prefill/restore. The owner stages matching convolution indices,
+/// GDN temporal indices, accepted counts and query offsets from the same lease.
+#[derive(Clone,Copy)]
+pub struct MtpRequest {pub slot:u32,pub tokens:u32,pub previous:Option<u32>}
+/// Original SG convolution plus original fused MTP GDN recurrence. The SG
+/// convolution runs serially for each Request's candidate tokens; each compact
+/// history is saved by an ordered copy. This retains the original SG layout
+/// rather than allocating the vLLM convolution's large fixed slot strides.
+/// It builds commands only: no lease, writer, queue, fence or Commit is added.
+pub struct MtpVerification<'a,'r> {
+    pub convolution:Specialization,pub recurrence:Mtp,pub programs:[u32;2],
+    pub requests:&'r[MtpRequest],pub conv:ConvolutionBuffers<'a>,
+    /// [source convolution slot, temporal column, original history cell].
+    pub histories:MappedRange<'a>,pub recurrent_slots:u32,pub gdn:MtpBuffers<'a>,
+}
+fn subview<'a>(v:MappedRange<'a>,offset:u64,bytes:u64)->Result<MappedRange<'a>> {
+    if offset>v.bytes() || bytes>v.bytes()-offset {return Err(Error::Bounds);}
+    MappedRange::new(v.mapping(),(v.address()-v.mapping().virtual_address()).checked_add(offset).ok_or(Error::Bounds)?,bytes)
+}
+impl MtpVerification<'_,'_> {
+    /// The enclosing Program initializes fresh rows, retains all operands and
+    /// publishes only the accepted prefix after completion. Histories remain
+    /// keyed by the lease slot across batch reorder, never by transient row.
+    pub fn build(&self,mut sink:impl FnMut(super::commands::Command<'_>)->Result<()>)->Result<()> {
+        use super::commands::{Command,emit};
+        use modelos_core::gpu::program::overlap;
+        let s=&self.convolution;let r=&self.recurrence;let b=self.conv;
+        if self.requests.is_empty() || self.requests.len()>s.state_slots as usize || self.requests.len()>u32::MAX as usize
+            || s.key_heads!=r.key_heads || s.value_heads!=r.value_heads || s.key_dim!=128 || s.value_dim!=128 {return Err(Error::Invalid);}
+        let values=product(&[s.value_heads as u64,128])?;
+        let channels=product(&[s.key_heads as u64,256])?.checked_add(values).ok_or(Error::Bounds)?;
+        let widths=[channels.checked_add(values).ok_or(Error::Bounds)?,2*s.value_heads as u64,channels,values,s.value_heads as u64,s.value_heads as u64];
+        let cell=product(&[channels,(s.conv_width.checked_sub(1).ok_or(Error::Bounds)?)as u64,2])?;
+        let history_bytes=product(&[s.state_slots as u64,r.state_columns as u64,cell])?;
+        if cell>u32::MAX as u64 {return Err(Error::Bounds);}
+        view(self.histories,history_bytes,2)?;
+        for operand in [b.projected_qkvz,b.projected_ba,b.state,b.weight,b.indices,b.qkv,b.z,b.b,b.a,
+            self.gdn.mixed_qkv,self.gdn.a,self.gdn.b,self.gdn.a_log,self.gdn.dt_bias,self.gdn.state_indices,
+            self.gdn.cu_seqlens,self.gdn.accepted,self.gdn.state,self.gdn.gate,self.gdn.norm_weight,self.gdn.output] {
+            if overlap(self.histories,operand){return Err(Error::Invalid);}
+        }
+        // The fused recurrence reads Q/K and gates while other head CTAs
+        // write output. The old separate norm's dead-QKV alias is not valid.
+        if [b.qkv,b.a,b.b,b.z,self.gdn.state].into_iter().any(|v|overlap(v,self.gdn.output)){return Err(Error::Invalid);}
+        let mut tokens=0u32;
+        for(i,q)in self.requests.iter().enumerate(){
+            if q.slot>=s.state_slots || q.tokens==0 || q.tokens>r.state_columns
+                || q.previous.is_some_and(|n|n==0 || n>r.state_columns)
+                || self.requests[..i].iter().any(|old|old.slot==q.slot){return Err(Error::Invalid);}
+            tokens=tokens.checked_add(q.tokens).ok_or(Error::Bounds)?;
+        }
+        // The original recurrence accepts runtime strides, so dense SG
+        // convolution outputs can be consumed directly without repacking.
+        if self.gdn.mixed_qkv.address()!=b.qkv.address() || self.gdn.a.address()!=b.a.address()
+            || self.gdn.b.address()!=b.b.address() || self.gdn.gate.address()!=b.z.address(){return Err(Error::Invalid);}
+        let recurrence=r.build(self.requests.len()as u32,tokens,self.recurrent_slots,
+            MtpStrides{mixed_row:channels,a_row:s.value_heads as u64,b_row:s.value_heads as u64,
+                gate_row:values,state_slot:product(&[values,128])?},MtpBuffers{mixed_qkv:self.gdn.mixed_qkv,a:self.gdn.a,b:self.gdn.b,gate:self.gdn.gate,
+                a_log:self.gdn.a_log,dt_bias:self.gdn.dt_bias,state_indices:self.gdn.state_indices,
+                cu_seqlens:self.gdn.cu_seqlens,accepted:self.gdn.accepted,state:self.gdn.state,
+                norm_weight:self.gdn.norm_weight,output:self.gdn.output})?;
+        let row=|token:u32,request:usize|->Result<Invocation>{
+            let inputs=[b.projected_qkvz,b.projected_ba,b.qkv,b.z,b.b,b.a];
+            let mut v=[b.qkv;6];
+            for(i,width)in widths.into_iter().enumerate(){let bytes=product(&[width,2])?;v[i]=subview(inputs[i],product(&[token as u64,bytes])?,bytes)?;}
+            s.convolution(1,ConvolutionBuffers{projected_qkvz:v[0],projected_ba:v[1],state:b.state,weight:b.weight,
+                indices:subview(b.indices,product(&[request as u64,4])?,4)?,qkv:v[2],z:v[3],b:v[4],a:v[5]})
+        };
+        // Preflight every later row before emitting a restore or any kernel.
+        // A short final operand cannot partially update a prior Request.
+        let mut first=0;
+        for(i,q)in self.requests.iter().enumerate(){for t in 0..q.tokens{row(first+t,i)?;}first+=q.tokens;}
+        let history=|slot:u32,column:u32|->Result<u64>{Ok(self.histories.address().checked_add(product(&[slot as u64*r.state_columns as u64+column as u64,cell])?).ok_or(Error::Bounds)?)};
+        // Restore all old selections before replacing any history bank.
+        for q in self.requests {if let Some(n)=q.previous {
+            sink(Command::Copy{source:history(q.slot,n-1)?,destination:b.state.address()+q.slot as u64*cell,bytes:cell as u32})?;
+        }}
+        first=0;
+        for(i,q)in self.requests.iter().enumerate(){
+            for t in 0..q.tokens {
+                emit(self.programs[0],&row(first+t,i)?,&mut sink)?;
+                sink(Command::Copy{source:b.state.address()+q.slot as u64*cell,destination:history(q.slot,t)?,bytes:cell as u32})?;
+            }first+=q.tokens;
+        }
+        emit(self.programs[1],&recurrence,&mut sink)
     }
 }

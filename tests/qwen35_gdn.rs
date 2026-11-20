@@ -124,3 +124,61 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
     assert!(spec.build(w[0],w[1],w[5],strides,buffers(short)).is_err());
     println!("original MTP GDN parameter_bytes={n} differences=0; owned temporal state bounds checked");
 }
+
+#[test]
+fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overwrite() {
+    use modelos_models::qwen3_5::{commands::Command,gdn::{ConvolutionBuffers,Mtp,MtpBias,MtpBuffers,MtpRequest,MtpVerification}};
+    let f=fixture();let s=f.spec;assert_eq!((s.key_dim,s.value_dim),(128,128));
+    let mut owner=support::Owner::new();let map=owner.map(0x900000000,256<<20);let mut at=0;
+    let mut alloc=|bytes:u64|{let v=MappedRange::new(&map,at,bytes).unwrap();at=(at+bytes+255)&!255;v};
+    let (kh,vh)=(s.key_heads as u64,s.value_heads as u64);let value=vh*128;let channels=2*kh*128+value;
+    let rows=5;let cell=channels*(s.conv_width as u64-1)*2;
+    let packed=alloc(rows*(channels+value)*2);let ba=alloc(rows*2*vh*2);let state=alloc(s.state_slots as u64*cell);
+    let weight=alloc(channels*s.conv_width as u64*2);let indices=alloc(2*4);
+    let qkv=alloc(rows*channels*2);let z=alloc(rows*value*2);let b=alloc(rows*vh*2);let a=alloc(rows*vh*2);
+    let histories=alloc(s.state_slots as u64*3*cell);let a_log=alloc(vh*4);let dt=alloc(vh*2);
+    let temporal=alloc(2*3*4);let cu=alloc(3*4);let accepted=alloc(2*4);let recurrent=alloc(7*value*128*4);
+    let norm=alloc(128*2);let output=alloc(rows*value*2);
+    // Row order deliberately differs from lease order; a previous short
+    // accepted prefix must not be replaced by a later rejected candidate.
+    let requests=[MtpRequest{slot:1,tokens:3,previous:Some(2)},MtpRequest{slot:0,tokens:2,previous:Some(1)}];
+    let mut recipe=MtpVerification{convolution:s,recurrence:Mtp{key_heads:s.key_heads,value_heads:s.value_heads,state_columns:3,
+        bias:MtpBias::Bfloat16,norm_bfloat16:true,scale_bits:s.scale_bits,epsilon_bits:s.epsilon_bits},programs:[17,29],requests:&requests,
+        conv:ConvolutionBuffers{projected_qkvz:packed,projected_ba:ba,state,weight,indices,qkv,z,b,a},histories,recurrent_slots:7,
+        gdn:MtpBuffers{mixed_qkv:qkv,a,b,a_log,dt_bias:dt,state_indices:temporal,cu_seqlens:cu,accepted,state:recurrent,gate:z,norm_weight:norm,output}};
+    #[derive(Debug)] enum Event {Copy(u64,u64,u32),Kernel(u32,[u32;3],Vec<u8>)}
+    let mut events=Vec::new();recipe.build(|c|{events.push(match c{
+        Command::Copy{source,destination,bytes}=>Event::Copy(source,destination,bytes),
+        Command::Kernel(k)=>Event::Kernel(k.program,k.grid,k.parameters.to_vec()),});Ok(())}).unwrap();
+    assert_eq!(events.len(),13);
+    for(i,(slot,bank))in [(1,1),(0,0)].into_iter().enumerate(){match events[i]{
+        Event::Copy(source,destination,bytes)=>assert_eq!((source,destination,bytes),(histories.address()+(slot*3+bank)*cell,state.address()+slot*cell,cell as u32)),_=>panic!("all old selections must restore first")}}
+    let pointer=|p:&[u8],offset|u64::from_le_bytes(p[offset..offset+8].try_into().unwrap());
+    let mut row=0;
+    for(request,q)in requests.iter().enumerate(){for column in 0..q.tokens {
+        match &events[2+row*2]{Event::Kernel(program,grid,p)=>{
+            assert_eq!((*program,*grid),(17,[1,channels.div_ceil(s.conv_tile as u64)as u32,1]));
+            assert_eq!(pointer(p,32),packed.address()+row as u64*(channels+value)*2);
+            assert_eq!(pointer(p,64),indices.address()+request as u64*4);
+            assert_eq!(pointer(p,0),qkv.address()+row as u64*channels*2);
+        },_=>panic!("convolution must precede its history snapshot")}
+        match events[3+row*2]{Event::Copy(source,destination,bytes)=>assert_eq!((source,destination,bytes),
+            (state.address()+q.slot as u64*cell,histories.address()+(q.slot as u64*3+column as u64)*cell,cell as u32)),_=>panic!("missing prefix history")}
+        row+=1;
+    }}
+    match events.last().unwrap(){Event::Kernel(program,grid,p)=>{
+        assert_eq!((*program,*grid,p.len()),(29,[2,s.value_heads,1],168));
+        assert_eq!((pointer(p,0),pointer(p,8),pointer(p,16),pointer(p,72)),(qkv.address(),a.address(),b.address(),z.address()));
+        for(i,stride)in [channels,vh,vh,value,value*128].into_iter().enumerate(){assert_eq!(pointer(p,128+i*8),stride);}
+    },_=>panic!("one fused recurrence follows all candidate histories")}
+    // Every refusal precedes restores and kernels, including a late operand.
+    let original=recipe.histories;recipe.histories=MappedRange::new(&map,histories.address()-map.virtual_address(),histories.bytes()-1).unwrap();
+    let mut emitted=0;assert!(recipe.build(|_|{emitted+=1;Ok(())}).is_err());assert_eq!(emitted,0);recipe.histories=original;
+    let bad=[requests[0],MtpRequest{slot:1,..requests[1]}];recipe.requests=&bad;
+    assert!(recipe.build(|_|{emitted+=1;Ok(())}).is_err());assert_eq!(emitted,0);recipe.requests=&requests;
+    let bad=[MtpRequest{previous:Some(0),..requests[0]},requests[1]];recipe.requests=&bad;
+    assert!(recipe.build(|_|{emitted+=1;Ok(())}).is_err());assert_eq!(emitted,0);recipe.requests=&requests;
+    recipe.gdn.output=qkv;assert!(recipe.build(|_|{emitted+=1;Ok(())}).is_err());assert_eq!(emitted,0);
+    recipe.gdn.output=MappedRange::new(&map,output.address()-map.virtual_address(),output.bytes()-1).unwrap();
+    assert!(recipe.build(|_|{emitted+=1;Ok(())}).is_err());assert_eq!(emitted,0);
+}
