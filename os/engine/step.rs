@@ -588,7 +588,18 @@ impl<'a> Gpu<'a> {
                 return Err(Error::State);
             }
         };
-        let task = self.task.as_mut().ok_or(Error::State)?;
+        let task = match self.task.as_mut() {
+            Some(task) => task,
+            None => {
+                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                {
+                    use crate::log::{put,put_hex,ring};
+                    let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NOTASK serial=");
+                    at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+                }
+                return Err(Error::State);
+            }
+        };
         // Owner-pass work the round depends on, before its devices.
         if native.service().is_err() {
             task.quarantine();
