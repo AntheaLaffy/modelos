@@ -638,7 +638,16 @@ impl<'image> Model<'image> {
             };
             let split = rendezvous.map(|(launch, _, _)| launch);
             let mut local = 0u32;
-            for rank in 0..count {
+            // A window replays its QMDs one by one: its handful of waits were
+            // lowered to device semaphores, so the CPU owns the order and the
+            // rendezvous sits between two launches. A prefill publication is
+            // the opposite: it carries its copies, schedules the waits it
+            // needs in its own words and launches one QMD inline, and the
+            // hardware follows the waits' own continuation edges from there.
+            // Replaying that template's QMDs as well launches each of them a
+            // second time, on a schedule edge its packet already consumed,
+            // so every launch after the first waits forever.
+            for rank in if rows.is_some() { 0..0 } else { 0..count } {
                 // One QMD carries each rank (the ranks are a permutation of
                 // the QMD indices), so the first QMD of that rank in the
                 // in-order scan is the launch. Stopping at it is what makes

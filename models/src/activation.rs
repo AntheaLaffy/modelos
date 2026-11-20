@@ -593,7 +593,12 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     .map_err(|_| Error::Capacity)?;
                 replay = replay.max(flash::program::replay_words(&template, (0, run)).map_err(|_| Error::Capacity)?);
             }
-            kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
+            // A window's QMDs are its launches. A prefill's are not: its
+            // publications launch their compute inline and the hardware
+            // follows the waits, so only the packets are replayed.
+            kernels = kernels
+                .checked_add(if template.kind() == modelos_core::image::TEMPLATE_PREFILL { pushes } else { qmds })
+                .ok_or(Error::Capacity)?;
         }
         let bank = registry
             .entries

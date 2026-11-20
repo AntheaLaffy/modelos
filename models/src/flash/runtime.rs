@@ -517,6 +517,7 @@ impl<'a> FlashSlot<'a> {
                 note(b"ROLE_GRAPH_ROUND waiting serial=", &[(b"", self.serial), (b" passes=", self.passes),
                     (b" completed=", u64::from(program.progress().unwrap_or(0))),
                     (b" kernels=", program.recording().kernels as u64),
+                    (b" flight=", self.device.as_ref().map_or(u64::MAX, |d| d.in_flight() as u64)),
                     (b" seq=", word(roles.seq.va)), (b" flag=", word(roles.flag.va)),
                     (b" flag_a=", word(roles.flag_a.va)), (b" flag_b=", word(roles.flag_b.va))]);
                 // Where the walk is and what the owner has read for it.
