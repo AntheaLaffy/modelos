@@ -449,129 +449,10 @@ impl Owner {
             match self.native_image.as_mut() {
                 Some(Ok(image)) => match image.poll(envelope::role_now_ns()) {
                     Ok(true) => {
-                        // Metadata can read beside firmware; a cold std
-                        // initializer cannot yet yield. Let the original
-                        // firmware post/reply sequence drain before it runs.
+                        // Metadata can overlap firmware. Returning registration
+                        // facts waits for the same original GPU startup seam.
                         if !self.gpu_settled { return; }
                         self.native_image_done = true;
-                        // The two containers have different directories: a
-                        // native Image's header names one, and a graph
-                        // Image's directory IS the parse. Asking which this
-                        // activation admitted is the whole discriminator.
-                        if let Some(directory) = image.graph() {
-                            let description = directory.description();
-                            puts(c"ROLE_NATIVE_IMAGE graph_admitted key=");
-                            envelope::role_hex(description.key);
-                            puts(c" directory_bytes=");
-                            envelope::role_hex(directory.initializer_bytes());
-                            puts(c" context=");
-                            envelope::role_hex(description.context);
-                            puts(c" vocab=");
-                            envelope::role_hex(description.vocab as u64);
-                            puts(c"; activation_pending\n");
-                            // A graph Image carries its own codec: its
-                            // tokenizer part is the family its weights were
-                            // trained with, and the boot payload's is the
-                            // native catalogue's. Binding the boot's against
-                            // Flash's 248,320-word vocabulary is a codec that
-                            // encodes and decodes every request wrongly.
-                            let codec = match directory.part(crate::image::Part::Tokenizer) {
-                                Ok(Some(text)) => Ok(text),
-                                Ok(None) => self.native_tokenizer.ok_or(crate::Error::State),
-                                Err(code) => Err(crate::Error::from(code)),
-                            };
-                            match codec
-                                .and_then(|text| {
-                                    let model = image.graph_model()?;
-                                    crate::engine::owner::loading::publish(self.current_source.ok_or(crate::Error::State)?,
-                                        description.key,description.name)?;
-                                    let instance = match image.instance() {
-                                        Some(id) => id,
-                                        None => {
-                                            if self.runtime_operation.is_none() {
-                                                crate::server::register_text(text, description.key, description.name, false)?;
-                                            }
-                                            match self.runtime_operation {
-                                                Some(op)=>crate::engine::owner::loading::register(op,crate::engine::owner::Header::Graph(&model.facts()),description.name,image.graph_bytes()?,crate::Policy::RoundRobin)?,
-                                                None=>crate::engine::owner::create_from_image(crate::engine::owner::Header::Graph(&model.facts()), description.name, image.graph_bytes()?, crate::Policy::RoundRobin)?,
-                                            }
-                                        }
-                                    };
-                                    image.take_graph(instance)
-                                }) {
-                                Ok(parts) => {
-                                    puts(c"ROLE_GRAPH_INSTANCE registered id=");
-                                    envelope::role_hex(parts.instance);
-                                    puts(c"; banks_pending\n");
-                                    self.body = Some(match image::activation::body::Body::new(
-                                        parts,
-                                        envelope::role_now_ns(),
-                                    ) {
-                                        Ok(body) => Ok(body),
-                                        Err((e, body)) => Err((e, body)),
-                                    });
-                                    self.graph_body = true;
-                                }
-                                Err(code) => {
-                                    self.boot.fail(envelope::role_now_ns());
-                                    puts(c"ROLE_GRAPH_INSTANCE_ERROR handoff_code=");
-                                    envelope::role_hex(code as u64);
-                                    puts(c"; owners_retained\n");
-                                }
-                            }
-                            return;
-                        }
-                        let directory = match image.directory() {
-                            Ok(d) => d,
-                            Err(_) => return,
-                        };
-                        puts(c"ROLE_NATIVE_IMAGE admitted key=");
-                        envelope::role_hex(directory.metadata().key);
-                        puts(c" directory_bytes=");
-                        if let Ok(header) = image.header() {
-                            envelope::role_hex(header.directory().bytes);
-                        }
-                        puts(c"; activation_pending\n");
-                        match self.native_tokenizer.ok_or(crate::Error::State)
-                            .and_then(|text| {
-                                let instance = match image.instance() {
-                                    Some(id) => id,
-                                    None => {
-                                        let bounds = directory.envelope().map_err(|_| crate::Error::Invalid)?;
-                                        let name = directory.name().map_err(|_| crate::Error::Invalid)?;
-                                        crate::engine::owner::loading::publish(self.current_source.ok_or(crate::Error::State)?,bounds.key,name)?;
-                                        if self.runtime_operation.is_none() {
-                                            crate::server::register_text(text, bounds.key, name, true)?;
-                                        }
-                                        match self.runtime_operation {
-                                            Some(op)=>crate::engine::owner::loading::register(op,crate::engine::owner::Header::Native(&bounds),name,image.header()?.weights().bytes,crate::Policy::RoundRobin)?,
-                                            None=>crate::engine::owner::create_from_image(crate::engine::owner::Header::Native(&bounds), name, image.header()?.weights().bytes, crate::Policy::RoundRobin)?,
-                                        }
-                                    }
-                                };
-                                image.take_parts(instance)
-                            }) {
-                            Ok(parts) => {
-                                puts(c"ROLE_NATIVE_INSTANCE registered id=");
-                                envelope::role_hex(parts.instance);
-                                puts(c"; activating\n");
-                                self.body = Some(match image::activation::body::Body::new(
-                                    parts,
-                                    envelope::role_now_ns(),
-                                ) {
-                                    Ok(body) => Ok(body),
-                                    Err((e, body)) => Err((e, body)),
-                                });
-                                self.graph_body = false;
-                            }
-                            Err(code) => {
-                                self.body_done = true;
-                                self.boot.fail(envelope::role_now_ns());
-                                puts(c"ROLE_NATIVE_BODY_ERROR handoff_code=");
-                                envelope::role_hex(code as u64);
-                                puts(c"; owners_retained\n");
-                            }
-                        }
                     }
                     Ok(false) => {}
                     Err(code) => {
@@ -612,6 +493,63 @@ impl Owner {
                 None => {}
             }
     }
+    }
+
+    /// Return original parsed Image facts; Engine owns publication, text and
+    /// Instance registration. No body may consume the reader before its reply.
+    pub(crate) unsafe fn registration(&mut self)
+        -> Option<crate::Result<super::registration::Registration>>
+    {
+        if !self.native_image_done || self.body.is_some() || self.boot.stopped().is_some() { return None; }
+        let image = self.native_image.as_mut()?.as_mut().ok()?;
+        Some((|| {
+            use super::registration::{Description, Registration};
+            let (description, name, weights, tokenizer) = if let Some(directory) = image.graph() {
+                let facts = directory.description();
+                let tokenizer = directory.part(crate::image::Part::Tokenizer)
+                    .map_err(crate::Error::from)?.or(self.native_tokenizer).ok_or(crate::Error::State)?;
+                (Description::Graph(image.graph_model()?.facts()), facts.name,
+                    image.graph_bytes()?, tokenizer)
+            } else {
+                let directory = image.directory()?;
+                (Description::Native(directory.envelope().map_err(|_|crate::Error::Invalid)?),
+                    directory.name().map_err(|_|crate::Error::Invalid)?, image.header()?.weights().bytes,
+                    self.native_tokenizer.ok_or(crate::Error::State)?)
+            };
+            puts(if description.native() { c"ROLE_NATIVE_IMAGE admitted key=" } else { c"ROLE_NATIVE_IMAGE graph_admitted key=" });
+            envelope::role_hex(description.key()); puts(c" directory_bytes=");
+            if let Some(directory) = image.graph() {
+                envelope::role_hex(directory.initializer_bytes());
+                puts(c" context="); envelope::role_hex(directory.description().context);
+                puts(c" vocab="); envelope::role_hex(u64::from(directory.description().vocab));
+            } else { envelope::role_hex(image.header()?.directory().bytes); }
+            puts(c"; activation_pending\n");
+            Ok(Registration { source: self.current_source.ok_or(crate::Error::State)?,
+                operation: self.runtime_operation, instance: image.instance(),
+                description, name, weights, tokenizer })
+        })())
+    }
+    /// Continue this same admitted Image with Engine's registered identity.
+    /// Registration is not Ready; Body/Code/Resources/Acceptance must fence.
+    pub(crate) unsafe fn registered(&mut self, result: crate::Result<u64>) {
+        let parts = (|| {
+            let instance = result?;
+            let image = self.native_image.as_mut().and_then(|r|r.as_mut().ok()).ok_or(crate::Error::State)?;
+            self.graph_body = image.graph().is_some();
+            if self.graph_body { image.take_graph(instance) } else { image.take_parts(instance) }
+        })();
+        match parts {
+            Ok(parts) => {
+                puts(if self.graph_body { c"ROLE_GRAPH_INSTANCE registered id=" } else { c"ROLE_NATIVE_INSTANCE registered id=" });
+                envelope::role_hex(parts.instance); puts(c"; activating\n");
+                self.body = Some(image::activation::body::Body::new(parts, envelope::role_now_ns()));
+            }
+            Err(error) => {
+                self.body_done = true; self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_IMAGE_REGISTRATION_ERROR code="); envelope::role_hex(error as u64);
+                puts(c"; original_metadata_and_reader_retained\n");
+            }
+        }
     }
 
     /// One Body stage for every source projection. Alias placement waits

@@ -68,6 +68,10 @@ impl Owner {
             };
             self.images.poll_stage(at - STAGES.len(), settled);
         }
+        if let Some(registration) = self.images.registration() {
+            let result = registration.and_then(|facts| super::image_activation::register(&facts));
+            self.images.registered(result);
+        }
         let placed = self.images.finish_pass();
         moved(placed || requested, before, self.progress())
     }
