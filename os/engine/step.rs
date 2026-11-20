@@ -595,6 +595,14 @@ impl<'a> Gpu<'a> {
     /// Drain the current Step into `output`. Returns whether it completed; a
     /// quarantined device leaves the `Gpu` unusable until it is released.
     pub(crate) fn poll_gpu(&mut self, output: &mut [u32]) -> Result<bool> {
+        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+        {
+            use crate::log::{put,put_hex};
+            let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_ENTER count=");
+            at=put_hex(&mut line,at,self.count as u64);
+            at=put(&mut line,at,b" task=");at=put_hex(&mut line,at,u64::from(self.task.is_some()));
+            at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+        }
         if output.len() != self.count {
             return Err(Error::Invalid);
         }
