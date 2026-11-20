@@ -1407,8 +1407,14 @@ impl<'a> FlashSlot<'a> {
             };
             return Ok(1);
         }
-        let live = self.requests.iter().flatten().count();
-        let lone = live == 1 && batch.len() == 1;
+        // One Request in the Step takes a single-sequence window, even when
+        // other Requests are live: `prompt_batch()` is one, so the Step is
+        // one and the slot window would give it a row — a slot round runs
+        // one row of *every* live Request, which is not this Step's work.
+        // Round 7 of job bench-flash-sharegpt-1client-1795201191946313249
+        // chose a slot window for one Work, ran four rows, and the retire
+        // answered `frontier=0x1 at=0x4`.
+        let lone = batch.len() == 1;
         let context = self.model().image().description().context;
         let max_drafts = self.model().live().draft.max_drafts as usize;
         let mut moved = None;
