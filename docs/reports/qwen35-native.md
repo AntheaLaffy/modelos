@@ -3041,3 +3041,12 @@ r5等待原submit锁后于02:05:34→02:05:35构建，marker1。实际是Flash�
 该GDN项跨多轮且硬件因共享源码中途迁移未能进入，按已排队的00:48结构项先完成独立部分：删除owner模块里把轮询驱动命名为ActivationStep的第二个trait。保留objects::ActivationStep及所有真实Step的activation_id、empty batch、fence completion状态证明，Instance Ready/retain/restore/park等判定未变。Live持有一个FnMut owner-turn回调，其bool仅表示本轮有进展；同一pass串行调用，第二次安装仍完整返回原owner。启动时把尚未poll的Owner移入该回调的一个稳定堆分配，原System仍在驱动的pinned frame，不额外增加owner或执行循环。
 
 现有owner-pass回归继续验证回调进展不发布模型事件、Ready Instance保持、第二次安装拒绝且不丢失已安装owner；所有串行host core lib测试455项0.37s通过，core kernel none检查通过，8GiB进程AS/原canonicalcargo目录。日志jobs/activation-step-consolidation-host-r1。没有GPU资格或模块迁移完成之称：boot.rs的runtime activation/park/wake和多处state move仍待收拢os/image。本改动不触模型算术，随后同一KKT硬件诊断会同时验证实际启动回调接线。
+
+
+### 2026-11-20T02:22:58.441079+00:00 — KKT清零硬件确认，1870/2048降至331/2048
+
+qwen35-native-gdn-states-r6（02:15:16→02:17:19，solebuild/实际stage和GDN marker/DWARF/dryrun/job/marker均0）16/16完成2048输出。5个实际prefill窗口各73728个原未写上方元素全部raw零，observed/selector_restored均true。mixed Step6同先前conv/SSM、同位置64..124的两个61token窗口，14个阶段全部0diff；原KKT29040差异以及W/U/v_new/output后继差异全部消失。所选Request8/slot7在position130，与原版slot16的conv61440B、SSM3145728B，前后四份状态也全部逐字节相同。这给1cdbd910补上实际GPU状态/运算证据，951e7a7f的新启动callback接线也已进入Ready并完成原请求。
+
+最终对同B16原版参考331/2048 ID不同（16.162109375%，原1870为91.30859375%），减少1539个。15个客户端各14/128不同、首次index114；另1个121/128不同、首次index7，共两种Native输出流，原来16种。这里只是实际client输出分组，不把client顺序推成Request/state slot。原版自身2048 IDs spread仍0，B1-vs-B16源1936/2048跨shape差异另列。该缺陷已修不等于剩余331已经归因或全部输出精确。peak treeRSS34601660416/watch36507222016B，无hardaggregate，诊断wall不作性能资格。
+
+当前146阶段共839776BF16元素，只有layer3 raw qkv projection视图14329不同，其余145视图全部相同，包括该层的Q norm、attention、o_proj及所有后继层。检查观察器发现该raw projection快照使用Packed最大分配宽16384取row15，而此实际attention投影的连续行宽是14336；快照源偏移多61440B。运行的attention builder正确使用packed=14336，其后继精确与此一致。该视图的旧raw仍保留，现标为观察地址错误，不能把它当剩余模型首错、改写成0diff或声称取得正确raw行。下一步用真实Wave回归证明旧地址失败并修观察步长，然后继续已排队的Image activation生命周期归并；剩余晚端index114和跨shape单流index7留作有边界的未归因数值项。
