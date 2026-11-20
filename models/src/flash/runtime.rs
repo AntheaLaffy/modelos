@@ -1674,6 +1674,10 @@ impl<'a> FlashSlot<'a> {
                 if value != 0 {
                     unsafe { *self.port(rows.wait_at, 4)?.cast::<u32>() = value };
                     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+                    let read = unsafe { *(self.port(rows.wait_at, 4)?.cast::<u32>()) };
+                    note(b"ROLE_GRAPH_WAIT_AT at=", &[(b"", rows.wait_at),
+                        (b" written=", u64::from(value)), (b" reads=", u64::from(read)),
+                        (b" copies=", copied as u64)]);
                 }
             }
         }
