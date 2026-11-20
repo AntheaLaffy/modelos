@@ -3172,3 +3172,10 @@ peak treeRSS34,460,368,896B/watch36,507,222,016B，guest34,423,648,256、host61,
 新trace选择tests覆盖hour tie稳定排序/重复到达/原lengthpair及source row/不足length不缩trace；实际scene route测试使用guest source tokens9/14/27与devices1/2/4，六URL/三ImageNames/六流量ID各自保存。新trace4项加既有copyroutes15项，共19项0.316s通过；真实Flash part/codec/hosttext组件3项1.766s通过。selectedbuild dryrun和publicbench dryrun通过，日志headline-azure6-host-r1。未改Rust，无新大kernel全组；未起GPU、未产生SLO性能结论。新独立report table用现有500msTTFT/30msTPOT及100ms层，不造新阈值。
 
 下一步ONE `./modelos bench run headline-azure6-modelos --wait`，先唯一carrier build+实际dryrun，再标准bench自行同submitlock build(scene.inputs)→submit→end，防两lane替镜像，不递归锁。功能尚需本次真实boot/三副本/六路重放确认：graph alias Residency现在park保留、graph Body不支持into_parts，graph copy的private model/stage资格尚未给；不将CPU路由资格当这些已实现，失败按原owner回执补必要功能，不改trace筛结果。OMP仍写Flashruntime，Codex的Image lifecycle/copy接口与新scene在COORD记明，避免同文件双writer。
+
+
+### 2026-11-20T03:38:55.915349+00:00 — Azure6 r1在来源枚举中提前退出，0请求，非Flash执行故障
+
+ebc056ec，driver03:34:58→03:35:25，唯一carrier build14.914s、实际bench dryrun0.056s通过；标准bench真实11.8s后退出，错误Scene names model Image device4 and guest has[1,2]。默认0.6B在约5.68s Ready后，8B刚注册为activating，Graph source尚未轮到start_next_image发布；客户端_source_copies只GET一次便把后续来源当永久缺失。System Image确有native0.6/8B及Flash的原segments，不是build丢了Flash。没有copy operation、没有246trace请求、没有Flash执行失败证据。TTFT/TPOT/SLO/mismatch均不可用，不能拿0请求setup失败当capacity测量。
+
+原native-images接口明确返回sources enumerated so far，发布与逐Image启动同序。修复放在同一标准perf适配器：在scene原ready_timeout_s内等所需devices出现，保持原source token解析和op顺序；不改OS Ready/fence/初始activation顺序、不硬编码source或device fallback。新增append-only source-enumerations.jsonl记录实际变化，最终native-sources.json保持原格式；超时仍报实际devices。原raw及自己的结果index行保留，peer32行隔离。peak treeRSS34,497,155,072B/watch36,507,222,016B，RSSwatch/nohardaggregate。没有timeout/kill。下一步CPU回归后同一committed246request配置r2一次；Graph生命周期/副本私有资格仍未到达实测阶段。
