@@ -2078,7 +2078,14 @@ impl<E: Engine> Instance<E> {
         // (0.90 s a round with four live against 0.35 s with one, jobs
         // …1795210020088837334 and …1795209877913509790). A finished prompt
         // hands the cursor on.
+        // Only a *prompt* Step is serialised. Decode rows are cheap and
+        // the slot template runs one of each per round, so packing them is
+        // what keeps four Requests' 128-token outputs inside one window:
+        // with the cursor held for decode too, each Request decoded alone
+        // and two of four were cut before their first token (job
+        // …1795210251864030785).
         let busy = self.engine.prompt_batch() == 1
+            && phase == Phase::Prefill
             && self.requests[first]
                 .is_some_and(|r| r.position < r.prompt && !matches!(r.state, RequestState::Completing));
         if !busy {
