@@ -2080,10 +2080,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn prompt_batch(&self) -> u32 {
         1
     }
+    /// The width a prompt round of this model runs: the window's rows. A
+    /// Step that carries several Requests is bounded in `normalize` instead,
+    /// by `prompt_batch`, which is one Request for this model — so a round
+    /// here is always one Request wide and may take the whole window.
     fn prompt_rows(&self) -> u32 {
-        if self.requests.iter().flatten().count() > 1 {
-            return 1;
-        }
         if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
