@@ -3287,3 +3287,21 @@ Read-only physical ModelDisks now have one canonical source cache shared by meta
 Graph model contexts are private. Forks pin immutable Image metadata, not the parent's mutable context. After all typed model views and returned transports retire, concrete context destructors run before the original frame releases. The Expert tier checks live held-slot states; its cumulative hit receipt is not a live reservation count. A common original-RAM retirement helper preserves a refused owner/pin for recovery. Host stage tests use the existing host/guest alias convention instead of a kernel direct-map address in a host process; production alias bounds and the one canonical allocator remain unchanged.
 
 CPU validation: source reuse regression passes; real Expert RAM retirement refuses while a slot is held, then frees its original chunk/table and preserves a separate borrowed owner; the Graph Image placement contract now covers repeated park/wake with pending fences. Final 489 kernel-feature tests pass in parallel (2.202 s including compilation, 0.78 s running), 460 default tests pass (2.258 s including compilation, 0.19 s running), freestanding core/models checks pass (2.025/3.204 s), AS 8 GiB each, canonical target. Initial missing LANES/private-helper compilation failures are retained with the final logs in `/workspaces/modelos/jobs/graph-pressure-host-r1`. These are host ownership/contract tests, not proof of Graph MMU teardown and cold wake on hardware. One unchanged standard Azure6 r8 follows; no trace, token budget, SLO threshold, benchmark setting or output comparison changes.
+
+
+### Azure6 r8: copies complete, full arrival replay exposes cold-wake failures
+
+`bench-headline-azure6-modelos-r8` on `36880a95`, driver 05:09:31.387–05:21:53.586 UTC: sole build 20.553 s, actual dry-run 0.058 s, standard run 721.588 s. All three original Images and three private copies register and bind; Flash Instance 3 really parks and releases its Graph backing so Instance 6 binds. The unchanged 246-arrival trace runs through its entire 580.614207 s source-compressed window. 139 requests complete with 32,290 output tokens; 107 fail or are short. Numerical references are unavailable; no output localization.
+
+| Traffic identity | Completed/offered | SLO/offered (500 ms TTFT, 30 ms TPOT) | 100 ms tier/offered |
+|---|---:|---:|---:|
+| flash-copy0 | 0/65 | 0/65 (0.00%) | 0/65 |
+| flash-copy1 | 0/11 | 0/11 (0.00%) | 0/11 |
+| qwen3-0.6b-copy0 | 69/70 | 66/70 (94.29%) | 20/70 |
+| qwen3-0.6b-copy1 | 70/70 | 68/70 (97.14%) | 23/70 |
+| qwen3-8b-copy0 | 0/17 | 0/17 (0.00%) | 0/17 |
+| qwen3-8b-copy1 | 0/13 | 0/13 (0.00%) | 0/13 |
+
+Overall SLO is 134/246 (54.47%); six Instances do not meet 99%. Native 8B Instances 2 and 5 fail during cold Upload with Capacity (2), while Graph 3 fails and Graph 6 remains restoring at the final profile. These are unresolved function failures, not a reason to change the trace, model count, lengths, memory budget or SLO settings. The 0.6B rows alone cannot establish heterogeneous capacity. Dispatch p99.9 is 4,040.502 us and is reported unqualified by the existing client.
+
+The client preserves `requests.json` and all 246 raw observed rows, but its missing-first-token percentile is Infinity. Strict `perf-done.json` serialization consequently raises ValueError and the outer worker reports FileNotFoundError for that missing envelope, incorrectly saying no segment finished. No successful envelope or qualified overall benchmark is claimed; result saving needs to retain these failures as null/unavailable timing plus their failed counts. Peak tree RSS is 34,545,852,416 bytes (guest 34,435,862,528; host 110,231,552), watchdog budget 36,507,222,016 with cgroup unavailable, not a hard aggregate limit. All raw guest/copies/observed/profile/driver/memory and placement-receipt remain in the original job. No process killed.
