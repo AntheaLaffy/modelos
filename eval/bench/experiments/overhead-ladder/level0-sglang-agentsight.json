@@ -38,5 +38,35 @@
     "engine": "SGLang 0.5.23 fresh process",
     "diagnostic": true,
     "boundary": "Same launcher, timing disk and five-fresh-guest protocol as cold-start-sglang.json; the ladder's level 0 row is its cold-start span split by the boot markers."
-  }
+  },
+  "artifacts": [
+    {
+      "path": "{data:qwen3-0_6b_hf}",
+      "immutable": true
+    },
+    {
+      "path": "{data:venv_sglang}",
+      "immutable": true
+    },
+    {
+      "path": "{data:venv_sglang}/bin/python",
+      "immutable": false
+    },
+    {
+      "path": "bench/corpora/eval-corpus/cases.jsonl",
+      "immutable": true
+    },
+    {
+      "path": "{data:strata_pack}",
+      "immutable": true
+    },
+    {
+      "path": "bench/scripts/sglang-06b.sh",
+      "immutable": true
+    },
+    {
+      "path": "/workspaces/uefi/cold-sglang-cache-r1",
+      "immutable": true
+    }
+  ]
 }
