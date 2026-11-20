@@ -2985,3 +2985,12 @@ qwen35-native-gdn-states-r1（actual8d745b55，01:08:46→01:09:32，build/actua
 当开启原--observe-gdn-state，原Native::retire入口除原选定previous/current外，也读选定退休之前已完成的prefill Programs及首次decode；每份保留实际Work/step/indices/表和原layer0 conv/SSM after。相同原完成边界、原Mapping/PRAMIN读取，selector恢复，无GPU新算子/写状态/新allocator。默认关闭行为不变；预填充读数失败留receipt，不影响原请求继续，不能把缺失当数值相同。额外CPU读数会延长诊断wall、raw随实际早期prefill数增加，不是性能测量。
 
 25项相关CPU测试0.019s通过：原实际readout函数覆盖混合新请求/continuation、不同indices真实slot、两个sequence合124token仍只两cell、has_initial/indptr/int64chunk_offsets、stride或边界错配显式不可用，以及原decode部分SSM读取失败恢复selector。没有CUDA初始化或模型算术变化。下一次同125输入/128输出×16原功能请求，针对最早state差异采证，不扩展benchmark矩阵。
+
+
+### 2026-11-20T01:30:21.657997+00:00 — 真实预填充表正确，SSM请求间差异始于混合continuation
+
+qwen35-native-gdn-states-r2（actual826eda8f，01:21:38→01:23:01，marker/build/actualdryrun/job0），16/16完成2048输出，仍1870/2048 ID不同。取得3个prefill（Step1、5、6）和首次decode（Step7），全部observed/selector_restored。has_initial、indptr与实际Work均0差异，chunk_offsets也按64-token chunk正确累计，真实indices分别[0]、[1..15,0]和[0,2..15,1]。无timeout或guest模型错误；peak treeRSS34600382464B，仍低于36507222016B watch，无hardaggregate资格。
+
+Step1仅Request1/slot0从0算64token；Step5为Request2..16各0/64加Request1的64/61，共1021token；Step6为Request1的125/1加其余15个64/61，共916token，初态标志全1。CPU逐字节比Step5的15个新请求：conv 61440B和SSM 3145728B彼此全部相同，排除这一边界上它们已经彼此变异；相较Step1同0/64，conv仍精确，SSM741445/786432元素不同、maxabs0.073220253，跨实际128/2048矩阵形状差异单列。
+
+Step6结束后，15个共同continuation到position124的conv全部与原版position125-before精确；SSM均不同且彼此不同，maxabs1.99783至32.46645（另Request2为31.20755，Request3为10.53366），meanabs0.000521128至0.00950497。Request1前一步到124的SSM与源maxabs仅0.058391571/mean0.0000279642。因此明显的请求间SSM分歧出现在混合1+61×15的预填充，不能将当前decode输入相同外推为这整轮中间操作相同。无源position63的状态视图明确unavailable；前64token彼此一致也不是与原版一致的证明。完整原state、表、command roots及gdn-fresh-64-comparison.json保留，下一步按该轮原执行顺序比较投影、卷积、归一化、gating/cumsum及chunk解算输入，定位首个操作差异。
