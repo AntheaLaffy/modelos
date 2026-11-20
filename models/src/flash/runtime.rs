@@ -2054,11 +2054,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // the third round's answer refused `State`).
         if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
     }
-    /// A slot window runs one row of each Request.
+    /// A prompt round is a whole window wide, however many Requests share
+    /// it: `normalize` divides the window between them (`total > window` is
+    /// its own bound), and the engine advances each Request by this quantum.
+    /// Answering one row per Request made a five-Request scene run 185
+    /// 1-row rounds after its first six, paying the Expert walk's fixed
+    /// cost — 0.42 s of a 0.42 s round — once per row (job
+    /// bench-flash-sharegpt-1client-1795193686229406109).
     fn prompt_rows(&self) -> u32 {
-        if self.requests.iter().flatten().count() > 1 {
-            return 1;
-        }
         if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
@@ -2098,11 +2101,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 1
             })
         };
+        // A slot window runs one row of each Request, and the engine
+        // advances every Request of the batch by the same quantum: with more
+        // than one Request the round's capacity is the slot template's own
+        // width, not one window's, or a five-Request batch of one row each
+        // would be refused for exceeding a single 8-row window.
+        let capacity = if batch.len() > 1 { MAX_SLOTS as u32 } else { window };
         let mut total = 0u32;
         for work in batch.iter() {
             total = total.checked_add(rows(work)?).ok_or(Error::Capacity)?;
         }
-        if total > window {
+        if total > capacity {
             return Err(Error::Capacity);
         }
         for work in batch.iter_mut() {
