@@ -845,14 +845,10 @@ impl<'image> Model<'image> {
         // both sides). Without it every kernel writes a cell nothing reads
         // and the runtime reads a cell nothing writes: `c0 = 0`, 128 zero
         // tokens a stream (jobs …1795211047533183114, …1795213027751199135).
-        // The base shift is computed but not applied: pointing a QMD's bank
-        // base at the Image's own bank region (`0x7fae6e000000`) made round 1
-        // stall where the capture base fenced 374 rounds (job
-        // …1795216230335259650 against …1795214667046125664), because that
-        // region is the Image's bank, not the capture's. Relocating the
-        // *block contents* is the fix the 53,303-word count names; until then
-        // the base stays as captured.
-        let _ = capture_base(self);
+        // Both ends now come from the Image: the capture base from the Live
+        // part's own region table (`0x7fb3…`, five entries at +0x2fc), the
+        // Live base from the roles it maps at `0x7fae…`, delta `0x500000000`.
+        sequence.set_captured_base(capture_base(self));
         encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {
