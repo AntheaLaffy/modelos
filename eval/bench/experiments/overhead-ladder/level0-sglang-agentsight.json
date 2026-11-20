@@ -1,0 +1,42 @@
+{
+  "schema": "modelos-bench-scene-v1",
+  "kind": "perf",
+  "served_model": "perf",
+  "port": 8000,
+  "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+  "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+  "closed_shapes": [
+    [
+      "128/1",
+      1
+    ]
+  ],
+  "closed_repeats": 1,
+  "open_rates": [],
+  "open_repeats": 1,
+  "open_duration": 20,
+  "warmup_duration": 5,
+  "component_profiles": false,
+  "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+  "engine": "sglang-stock",
+  "python": "{data:venv_sglang}/bin/python",
+  "client_environment": "{data:venv_sglang}",
+  "server_script": "bench/scripts/sglang-06b.sh",
+  "disk": "{data:strata_pack}",
+  "cold_start": {
+    "samples": 5
+  },
+  "ladder": {
+    "level": 0,
+    "name": "SGLang baseline with the boot timeline",
+    "request": "docs/osdi/overhead-ladder.md (operator quote 360)",
+    "form": "guest",
+    "container_blocked": "the host kernel 7.3.0-070300rc3 has no nvidia module; every nvidia.ko on disk is vermagic 6.12.113+deb13-amd64, so a container cannot see the GPU. The guest form is the frozen baseline's own (cold-start-sglang.json), which carries its driver in the guest kernel.",
+    "timeline": "eval/cold.py's BOOT_MARKERS split firmware, kernel, image restore, GPU protocol, model load and serve readiness; the job's cold-start.json carries per-sample phase spans"
+  },
+  "oracle_provenance": {
+    "engine": "SGLang 0.5.23 fresh process",
+    "diagnostic": true,
+    "boundary": "Same launcher, timing disk and five-fresh-guest protocol as cold-start-sglang.json; the ladder's level 0 row is its cold-start span split by the boot markers."
+  }
+}
