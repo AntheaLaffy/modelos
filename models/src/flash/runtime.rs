@@ -536,7 +536,7 @@ impl<'a> FlashSlot<'a> {
     fn note_waiting(&mut self) {
         if let Some(program) = self.program.as_ref() {
             self.passes += 1;
-            if matches!(self.passes, 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000) {
+            if matches!(self.passes, 0x1_0000 | 0x4_0000 | 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000) {
                 // The window's rendezvous words: how far the doorbell rang
                 // (seq) and how far the CPU walks answered (flags).
                 let roles = &self.model().live().roles;
