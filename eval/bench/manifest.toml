@@ -723,3 +723,12 @@ runtime = "one original source capture"
 tolerance = "source evidence only; numerical and timing differences report-only"
 backs = "Operator quote357: ModelOS native27B MTP draft step"
 baseline = "Successful vLLM MTP2 standard, same original checkpoint and launcher"
+
+[experiment.headline-azure6-resident]
+claim = "Many-model host experiment"
+kind = "perf"
+case = "bench-headline-azure6-resident"
+runtime = "one fixed six-process scene"
+tolerance = "completion and capacity refusals reported; no timing or output gate"
+backs = "Number1 same Azure6 trace, always-resident baseline"
+baseline = "Original vLLM lifecycle and original Strata processes; same246arrivals/lengths,6xcompression"

@@ -275,6 +275,7 @@ def together(job,cfg,activation):
     from eval.result import save
     from eval.strata.http_client import upstream
     mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
+    scale=float(mode.get('replay_time_scale',1))
     route={m['model_id']:m for m in mode['models']}
     rows=[json.loads(line) for line in Path(mode['corpus']).read_text().splitlines() if line.strip()]
     sampling={'temperature':0,'seed':42,'presence_penalty':0,'frequency_penalty':0,'repetition_penalty':1}
@@ -284,7 +285,7 @@ def together(job,cfg,activation):
           'stream_options':{'include_usage':True}}
     async def one(row,begin):
         m=route[row['model_id']];base=f"http://{host}:{m['port']}"
-        delay=begin+row['arrival_ns']/1e9-time.monotonic()
+        delay=begin+row['arrival_ns']/1e9*scale-time.monotonic()
         if delay>0:await asyncio.sleep(delay)
         is_chat=m.get('api','completions')=='chat'
         request=upstream.RequestFuncInput(prompt=row['text'],
@@ -293,7 +294,7 @@ def together(job,cfg,activation):
             lora_name='',image_data=None,extra_request_body=dict(sampling,**(chat if is_chat else {})))
         due=time.monotonic()
         result=await (upstream.async_request_openai_chat_completions if is_chat else upstream.async_request_openai_completions)(request)
-        return dict(case_id=row['case_id'],model_id=row['model_id'],engine=m['engine'],arrival_s=row['arrival_ns']/1e9,
+        return dict(case_id=row['case_id'],model_id=row['model_id'],engine=m['engine'],arrival_s=row['arrival_ns']/1e9*scale,
             due_s=due-begin,success=result.success,error=result.error,output_tokens=result.output_len,
             ttft_ms=result.ttft*1e3 if result.ttft else None,latency_ms=result.latency*1e3,
             tpot_ms=(result.latency-result.ttft)*1e3/(result.output_len-1) if result.success and result.output_len>1 else None,
