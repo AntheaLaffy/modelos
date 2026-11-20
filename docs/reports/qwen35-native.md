@@ -3150,3 +3150,12 @@ Retained.poll现在从同一个已admit的Image header读取weights/rotary，用
 新增CPU回归只读原8B Image前4096B并parse原header，不造Body、payload、channel或GPU Ready：原ObjectMemory32GiB中20GiB在用，原weights分配确为NoSpace；header预检查必须请求room。实际free那个Object后预检查解除，weights+rotary两次原分配都成功。再造四块8GiB、释放间隔两块，free总量够而largest不够，预检查仍请求room；全归还后解除。kernel479串行通过（1.317s含编译），目标1项1.134s、core/models kernel-none1.953/3.225s通过，8GiB进程AS/solecargo，logs cold-wake-pressure-host-r1。最初fixture include漏nested std和路径参数重复qwen3前缀的两次失败raw保留，修正后目标及全组通过。
 
 下一步同一压力场景r3一次；仍原两Image/两个runtime8B副本、四个128/128请求、没有显式park/unload或数值reference，差异率不可用。硬件确认前不称第四请求已完成。后续headline开始核对：现有headline-qwen3-mixed-modelos仅3条probe且无copies，并非plan的AzureFunctions/AzureLLM异构多副本；原配置不修改，新的主场景需要独立committed配置/数据来源与每模型SLO计数。server/stage已有Retained请求自动activate路径，继续复用原端口，Flash graph生命周期由OMP继续。
+
+
+### 2026-11-20T03:25:00.650939+00:00 — many-model-pressure-r3：超VRAM四实例回收与重载完成
+
+800d207e，03:22:47→03:23:37，marker0/no timeout。唯一双源build20.283s/实际dryrun0.065s/stock native-placement29.310s均0。原8B、两个runtime8B副本、同原8B完整RAM回收后的reload，四个HTTP200请求各128token，共512，所有complete。最后stats保留四个真实registered Instances：原id2/Image3 ready，id1/Image1与copy3/copy4/Image3 retained，live均0。纯weights50,337,671,168B超过物理34,359,738,368B，两个原Image磁盘只读，私有副本为Instance数据。不是四实例同时resident或同SLO容量结论。无qualified数值reference，差异率不可用，未做输出定位。
+
+客户端没有park/unload，真实压力自动park并ram_evicted id1/id2/id3/id4；原id2由保留Image header先选最后copy4回收，完成同Instance实际upload/code/state/acceptance后Ready并服务。回执lifecycle-counts.json保存四组原始时间和free数及原owner activation per-stage行；既有GPU MMU/Step fence，未假造Ready。metadata Capacity修复和cold-wake admission都有本次物理资格。各8B Body退休16,573,792,256B、Code138,412,032B；0.6B Body1,384,120,320B、Code146,800,640B。目录/reader/固定共享开销仍留。park和evict期间新的激活并发分配，net free不是独占backing字节或纯DMA；不能把最后copy4的较小VRAM净增当未释放。
+
+peak treeRSS34,460,368,896B/watch36,507,222,016B，guest34,423,648,256、host61,759,488，原RSSwatch/cgroupEBUSY，无hardaggregate。profile.json未生成；全部done/driver/SSE与guest原日志保留。此项功能证实native idle让出VRAM/RAM并重新加载，scope仍两native Image/四实例；异构Flash+AzureFunctions/AzureLLM headline、所有Code/State独立压力规划仍后续工作，不扩充本次结论。
