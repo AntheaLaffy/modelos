@@ -625,10 +625,26 @@ impl<'a> Gpu<'a> {
                     self.device_busy_ns = self
                         .device_busy_ns
                         .saturating_add(completion.busy_ns);
-                    task.complete(0, completion)?;
+                    if let Err(error) = task.complete(0, completion) {
+                        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                        {
+                            use crate::log::{put,put_hex};
+                            let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_TASK_COMPLETE code=");
+                            at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                            unsafe { crate::log::write_bytes(&line[..at]) };
+                        }
+                        return Err(error);
+                    }
                 }
                 Ok(None) => {}
-                Err(_) => {
+                Err(error) => {
+                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    {
+                        use crate::log::{put,put_hex};
+                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_GPU_POLL code=");
+                        at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                        unsafe { crate::log::write_bytes(&line[..at]) };
+                    }
                     task.quarantine();
                     return Err(Error::Quarantined);
                 }
