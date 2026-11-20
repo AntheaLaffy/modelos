@@ -2345,9 +2345,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         }
                         let request = self.requests[*r].as_mut().ok_or(Error::State)?;
                         let next = *at as usize + 1;
-                        if next >= request.count && next < MAX_PROMPT {
+                        let wrote = next >= request.count && next < MAX_PROMPT;
+                        if wrote {
                             request.prompt[next] = pick as u32;
                         }
+                        note(b"ROLE_GRAPH_SLOT_TOKEN serial=", &[(b"", self.serial), (b" slot=", k as u64),
+                            (b" pick=", u64::from(pick as u32)), (b" at=", u64::from(*at)),
+                            (b" next=", next as u64), (b" wrote=", u64::from(wrote)),
+                            (b" count=", request.count as u64)]);
                         request.frontier = at + 1;
                         request.draft_count = 0;
                     }
