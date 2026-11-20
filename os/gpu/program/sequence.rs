@@ -509,7 +509,7 @@ impl<'a> Sequence<'a> {
             // it had already published. Replaying it needs one *before* its
             // words, or nothing rings the channel's doorbell — a round posts
             // and never fences. The run is rooted here, at the first packet.
-            if self.list.root == 0 {
+            if self.packets == 0 {
                 self.list.root = root;
                 self.list.count = 1;
                 if self.run_value == 0 {
