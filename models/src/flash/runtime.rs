@@ -86,11 +86,22 @@ const PACKET_FRAME: usize = 7 + 22 + 8;
 /// the local pushbuffer, one gather copy a bank (23 words each, as
 /// `StagingLayout::for_launches` states), one root and the device timer —
 /// and the frame above, which a run of packets spends outside its packets.
-const PACKET_BUDGET: usize = (1 << 21) - 1 - ((MAX_COPIES + 2) * 23 + 13 + 4096 + PACKET_FRAME);
+const PACKET_BUDGET: usize =
+    (1 << 21) - 1 - ((MAX_COPIES + 2) * 23 + 13 + 4096 + PACKET_FRAME + PACKET_SLACK);
+
+/// What a run leaves free in the arena after its last packet: one page, so a
+/// run's non-packet writes (its copies, its root, its timers and its release)
+/// never reach the arena's own end. Measured: a run of 5,154 packets left 267
+/// words before this, and a 379-word packet crossed it by 112.
+const PACKET_SLACK: usize = 4096;
 
 /// The same budget for the layout, which must size the push arena with the
 /// run the runtime will ask for.
 pub const fn packet_budget() -> usize { PACKET_BUDGET }
+
+/// What a packet run writes outside its packets, which the arena adds to the
+/// packets' own words.
+pub const fn packet_frame() -> usize { PACKET_FRAME }
 
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]

@@ -641,6 +641,7 @@ impl<'image> Model<'image> {
                 // each a contiguous slice of publications; `packets` is the
                 // whole set otherwise.
                 let (first_packet, packet_count) = packets.unwrap_or((0, template.pushes()));
+                let mut packet_words = 0usize;
                 for p in first_packet..first_packet.saturating_add(packet_count) {
                     let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
                     let n = push.bytes.len() / 4;
@@ -659,8 +660,11 @@ impl<'image> Model<'image> {
                     // the runtime raises to the run's highest count before
                     // posting: the whole run's rows are staged by then.
                     row_wait(&mut words[..n], rows.wait_at)?;
+                    packet_words += n;
                     sequence.packet(&words[..n])?;
                 }
+                crate::flash::runtime::layout_note(b"ROLE_GRAPH_PACKETS words=",
+                    &[(b"", packet_words as u64)]);
             }
             let meet = |sequence: &mut gpu::program::Sequence<'_>| -> gpu::Result<()> {
                 if let Some((_, forward, verdict)) = rendezvous {

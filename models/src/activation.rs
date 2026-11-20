@@ -623,7 +623,12 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let staging = StagingLayout {
             push_words: staging
                 .push_words
-                .max(replay.checked_add(push_tail_words(flash::runtime::MAX_COPIES)).ok_or(Error::Capacity)?)
+                .max(
+                    replay
+                        .checked_add(push_tail_words(flash::runtime::MAX_COPIES))
+                        .and_then(|n| n.checked_add(flash::runtime::packet_frame()))
+                        .ok_or(Error::Capacity)?,
+                )
                 .min((1 << 21) - 1),
             ..staging
         };
