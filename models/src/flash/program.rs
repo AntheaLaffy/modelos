@@ -845,10 +845,15 @@ impl<'image> Model<'image> {
         // both sides). Without it every kernel writes a cell nothing reads
         // and the runtime reads a cell nothing writes: `c0 = 0`, 128 zero
         // tokens a stream (jobs …1795211047533183114, …1795213027751199135).
-        // Both ends now come from the Image: the capture base from the Live
-        // part's own region table (`0x7fb3…`, five entries at +0x2fc), the
-        // Live base from the roles it maps at `0x7fae…`, delta `0x500000000`.
-        sequence.set_captured_base(capture_base(self));
+        // The base shift is measured correctly (both ends read from the
+        // Image: the Live part's own `0x7fb3…` region table at +0x2fc, and
+        // the roles it maps at `0x7fae…`, delta `0x500000000`) and applying
+        // it stops round 1 fencing — measured twice, once with the field
+        // arithmetic wrong and once corrected (jobs …1795216230335259650 and
+        // …1795217493564292853, against 374 rounds unshifted). So the QMD's
+        // bank base is not the lever; the capture-era references inside the
+        // block contents are, and the base stays as captured.
+        let _ = capture_base(self);
         encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {
