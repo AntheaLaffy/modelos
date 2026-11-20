@@ -2929,3 +2929,10 @@ qwen35-native-b16-stages-r3（Image生产器ea9d6b3d，00:20:50→00:21:30）锁
 下一步只增加首层GDN诊断：源图中分别记录原卷积输出QKV/Z/B/A、实际state_indices与所选slot在GDN前后的conv/SSM状态，再与native的原算子和初始状态比较。当前Source模块hook不记录这些内部状态，不能凭同token/QKVZ精确就认定递归数学错误；不同prefill窗口或更早状态也可能是原因。继续原input/预算/原server设置、只增加有序诊断拷贝，性能仍停。
 
 Flash方面COORD00:14已验证omp的bench-flash-prefill-1client-1795132715328585839完成5/5，原4ca8f338映射阻塞已通过硬件；但输出以0,0开头、与Strata数值核对仍由omp处理，不能称Flash完整函数已精确。
+
+
+### 2026-11-20T00:33:23.446010+00:00 — 首层GDN内部和状态观察器（待实际源捕获）
+
+新增可选gdn_state（默认false不改变旧hook）在源进程中暂时包裹首层原GDNAttnBackend.forward_decode、原fused convolution/public recurrent wrappers；仍原参数原返回一次调用，不改SG​Lang磁盘源码/内核、flag、模型数学或Request路径。记录原卷积QKV/Z/B/A、递归out，及前后conv/SSM cache的有序graph-owned clone和实际state_indices的独立clone。图重放后按实际尾batch row的index取slot，只下载所选slot；不把batch row15当slot15。完整cache clone的GPU储存一直由原observer/graph持有，原数据不会因in-place update丢失；只读slot前后，不生成假fence。观察全部完成后恢复原Python wrappers，图仍持有snapshot storage。观察错误记入报告，仍调用原decode，不改变completion/pass。
+
+CPU fake-source测试以真实Torch Tensor模拟原wrapper的in-place状态写入，验证keyword layer参数/原wrapper只调用一次、实际indices[1]=3而非row1、laterindices/state原地改写不污染快照、SSM前后字节/conv中间值、其它层不快照、完整后恢复原方法以及state观察失败仍完成原decode。连同旧stage/GPU观察器26项通过，CUDA未初始化；不冒充真实GDN算子数值或CUDAgraph资格。日志jobs/qwen35-gdn-observer-host-r1保留，freeze_perf+verify、driver预检通过后只跑一次原独立B16源pair，原125input/128output×16、相同16-state launcher/原server flags保持。实际GPU clone占用与报告完整性仍需读真实job，不称零诊断成本。

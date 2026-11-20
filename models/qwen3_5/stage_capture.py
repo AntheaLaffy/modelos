@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 class Capture:
-    def __init__(self, model, root, *, phases, rows=128, tail_rows=2, decode_positions=(), decode_rows=1):
+    def __init__(self, model, root, *, phases, rows=128, tail_rows=2, decode_positions=(), decode_rows=1, gdn_state=False):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=False)
         self.phase = self.root.parent/'phase'
@@ -22,6 +22,8 @@ class Capture:
         # finishes. Keep their owners through the source process's lifetime.
         self.graph_storage = []
         self.graph_handles = []
+        self.gdn_active = False
+        self.gdn_originals = []
         self.report = dict(format='modelos-original-stages-v1', complete=False,
             rows=rows, tail_rows=tail_rows, phases=list(phases), captures=[],
             boundary='Read-only actual original eager-prefill operands, last two token rows; no model/kernel/settings changes, no timing qualification or numerical gate')
@@ -42,10 +44,91 @@ class Capture:
             or name.startswith(('model.layers.0.', 'model.layers.3.', 'model.layers.63.'))}
         self.report['modules'] = {name: type(module).__module__+'.'+type(module).__name__
                                   for name,module in selected.items()}
+        if gdn_state:
+            try:
+                self.install_gdn(modules['model.layers.0.linear_attn.attn'])
+                self.report['gdn_state'] = 'First layer original decode; actual selected slot before/after and convolution outputs. Extra graph-owned snapshots, no timing qualification.'
+            except Exception as error:
+                self.report['gdn_error'] = repr(error)
+                self.close_gdn()
         for name,module in selected.items():
             self.handles.append(module.register_forward_pre_hook(self.pre(name), with_kwargs=True))
             self.handles.append(module.register_forward_hook(self.post(name), with_kwargs=True))
         self.save()
+
+    def install_gdn(self, observed_layer):
+        """Observe the original public wrappers; every call/result is unchanged."""
+        import functools
+        import importlib
+        backend = importlib.import_module('sglang.srt.layers.attention.linear.gdn_backend')
+        kernels = importlib.import_module('sglang.srt.layers.attention.linear.kernels.gdn_triton')
+        owner = self
+        original = backend.GDNAttnBackend.forward_decode
+
+        @functools.wraps(original)
+        def decode(backend_self, layer, *args, **kwargs):
+            if layer is not observed_layer or owner.graph_active is None:
+                return original(backend_self, layer, *args, **kwargs)
+            owner.gdn_active = True
+            try:
+                try:
+                    cache = backend_self.req_to_token_pool.mamba2_layer_cache(layer.layer_id)
+                    indices = backend_self.forward_metadata.mamba_cache_indices
+                    for name, value in [('conv', cache.conv[0]), ('ssm', cache.temporal)]:
+                        owner.graph_state('gdn.'+name+'.before', value, indices)
+                except Exception as error:
+                    owner.fail(error)
+                result = original(backend_self, layer, *args, **kwargs)
+                try:
+                    for name, value in [('conv', cache.conv[0]), ('ssm', cache.temporal)]:
+                        owner.graph_state('gdn.'+name+'.after', value, indices)
+                except Exception as error:
+                    owner.fail(error)
+                return result
+            finally:
+                owner.gdn_active = False
+
+        convolution = backend.fused_qkvzba_causal_conv1d_update_contiguous
+        @functools.wraps(convolution)
+        def conv(*args, **kwargs):
+            result = convolution(*args, **kwargs)
+            if owner.gdn_active:
+                try:
+                    for name, value in zip(('qkv', 'z', 'b', 'a'), result):
+                        owner.graph_write('gdn.convolution.'+name, value)
+                except Exception as error:
+                    owner.fail(error)
+            return result
+
+        recurrent = kernels.fused_recurrent_gated_delta_rule_packed_decode
+        @functools.wraps(recurrent)
+        def recurrence(*args, **kwargs):
+            result = recurrent(*args, **kwargs)
+            if owner.gdn_active:
+                try:
+                    owner.graph_write('gdn.recurrent.output', kwargs.get('out'))
+                except Exception as error:
+                    owner.fail(error)
+            return result
+
+        for target, name, replacement in [(backend.GDNAttnBackend, 'forward_decode', decode),
+                (backend, 'fused_qkvzba_causal_conv1d_update_contiguous', conv),
+                (kernels, 'fused_recurrent_gated_delta_rule_packed_decode', recurrence)]:
+            self.gdn_originals.append((target, name, getattr(target, name)))
+            setattr(target, name, replacement)
+
+    def close_gdn(self):
+        for target, name, original in reversed(self.gdn_originals):
+            setattr(target, name, original)
+        self.gdn_originals.clear()
+
+    def graph_state(self, name, value, indices):
+        # Indices live on the device and may change each replay. Keep both
+        # ordered graph copies; select the ACTUAL slot only after replay.
+        # The whole state cache is cloned, but only one slot is downloaded.
+        self.graph_active['views'].append(dict(name=name, snapshot=value.detach().clone(),
+            state_indices=indices.detach().clone(), shape=list(value.shape),
+            stride=list(value.stride()), address=value.data_ptr(), dtype=str(value.dtype)))
 
     def graph_start(self, graph):
         self.graph_current = id(graph)
@@ -104,9 +187,22 @@ class Capture:
             self.report['captures'].append(self.active)
             for view in template['views']:
                 if 'snapshot' in view:
-                    self.write(view['name'], view['snapshot'])
+                    value = view['snapshot']
+                    selection = None
+                    if 'state_indices' in view:
+                        indices = view['state_indices'].detach().to(device='cpu').reshape(-1).tolist()
+                        batch_row = self.active['rows']-1
+                        if batch_row >= len(indices) or not 0 <= indices[batch_row] < value.shape[0]:
+                            self.active['tensors'].append(dict(name=view['name'], omitted='Actual saved row has no live state slot', state_indices=indices))
+                            continue
+                        slot = indices[batch_row]
+                        value = value.narrow(0, slot, 1)
+                        selection = dict(row_kind='state', batch_row=batch_row, state_slot=slot, state_indices=indices)
+                    self.write(view['name'], value)
                     self.active['tensors'][-1].update(shape=view['shape'], stride=view['stride'],
                         address=view['address'], diagnostic_copy=True)
+                    if selection is not None:
+                        self.active['tensors'][-1].update(selection)
                 else:
                     self.active['tensors'].append(dict(view))
             if not any(view['name']=='model.input_embeds' for view in self.active['tensors']):
@@ -127,6 +223,7 @@ class Capture:
                 # Leave graph hooks registered: they retain this observer and
                 # all graph-written allocations until the source shuts down.
                 for handle in self.handles: handle.remove()
+                self.close_gdn()
         except Exception as error:
             self.fail(error)
 
