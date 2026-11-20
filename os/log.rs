@@ -32,6 +32,12 @@ unsafe fn inb(port: u16) -> u8 {
 ///
 /// # Safety
 /// The serial port is the boot's own; one core writes it.
+pub unsafe fn write_bytes(bytes: &[u8]) {
+    for byte in bytes {
+        write_byte(*byte);
+    }
+}
+
 pub unsafe fn write_byte(byte: u8) {
     while inb(LINE_STATUS) & TRANSMIT_EMPTY == 0 {
         core::arch::asm!("pause", options(nomem, nostack, preserves_flags));

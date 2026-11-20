@@ -1640,23 +1640,21 @@ impl<E: Engine> Instance<E> {
         if self.flight.is_some() {
             #[cfg(all(feature="kernel",target_os="none",not(test)))]
             {
-                use crate::log::{put,put_hex,ring};
+                use crate::log::{put,put_hex};
                 let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_SUBMIT_FLIGHT state=");
-                at=put_hex(&mut line,at,self.state as u64);at=put(&mut line,at,b"\n");ring::record(&line[..at]);
-                    unsafe { ring::flush() };
+                at=put_hex(&mut line,at,self.state as u64);at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(Error::State);
         }
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
             #[cfg(all(feature="kernel",target_os="none",not(test)))]
             {
-                use crate::log::{put,put_hex,ring};
+                use crate::log::{put,put_hex};
                 let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_ENGINE_SUBMIT_STATE state=");
                 at=put_hex(&mut line,at,self.state as u64);
                 at=put(&mut line,at,b" live=");at=put_hex(&mut line,at,self.accounting.live);
                 at=put(&mut line,at,b" act=");at=put_hex(&mut line,at,u64::from(self.activation.is_some()));
-                at=put(&mut line,at,b"\n");ring::record(&line[..at]);
-                    unsafe { ring::flush() };
+                at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(Error::State);
         }
@@ -1894,13 +1892,12 @@ impl<E: Engine> Instance<E> {
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
             #[cfg(all(feature="kernel",target_os="none",not(test)))]
             {
-                use crate::log::{put,put_hex,ring};
+                use crate::log::{put,put_hex};
                 let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_STATE state=");
                 at=put_hex(&mut line,at,self.state as u64);
                 at=put(&mut line,at,b" flight=");at=put_hex(&mut line,at,u64::from(self.flight.is_some()));
                 at=put(&mut line,at,b" live=");at=put_hex(&mut line,at,self.accounting.live);
-                at=put(&mut line,at,b"\n");ring::record(&line[..at]);
-                    unsafe { ring::flush() };
+                at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(Error::State);
         }
