@@ -2408,6 +2408,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
                 let at = if (work.position as usize) < request.count { work.position + work.count } else { work.position + 1 };
                 if request.frontier < at || at as usize >= MAX_PROMPT {
+                    note(b"ROLE_GRAPH_ANSWER serial=", &[(b"", self.serial), (b" frontier=", u64::from(request.frontier)),
+                        (b" at=", u64::from(at)), (b" position=", u64::from(work.position)),
+                        (b" count=", u64::from(work.count)), (b" req_count=", u64::from(request.count))]);
                     return Err(Error::State);
                 }
                 let token = request.prompt[at as usize];
