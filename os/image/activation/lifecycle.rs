@@ -175,10 +175,10 @@ impl Completed {
             if instance.engine.prefix.enabled(){return Ok(true)}
             return self.evict_ram(space);
         }
-        // A pressure-evicted graph needs the same complete Graph pipeline as
-        // first activation. The outer owner takes it into that pipeline,
-        // instead of treating its graph directory as native parts here.
-        if self.image.graph().is_some() && self.body.is_none()
+        // Every fully evicted Image needs the same complete cold pipeline as
+        // first activation. Only its one outer owner may reconstruct Body;
+        // otherwise parallel native wakes retain mutually blocking half-loads.
+        if self.body.is_none()
             && !self.evicting_ram && instance.placement_request().is_some_and(|r|r.resident) {
             return Ok(prefix_progress);
         }
@@ -488,6 +488,19 @@ impl Completed {
         }
     }
 }
+/// Exclusive handoff of a fully evicted Instance to the one activation pipeline.
+/// Owns its original Image/channel and any already reserved state; no new queue,
+/// registry identity, model selection or device completion is manufactured.
+pub(crate) struct ColdWake {
+    pub image:Activation,
+    pub source:u64,
+    pub channel:crate::gpu::device::channels::Taken<'static>,
+    pub request:crate::step::PlacementRequest,
+    pub next:u64,
+    pub state_tokens:u32,
+    pub growth:Option<ReservedState>,
+}
+
 /// One exact charged table keeps the original completed stage owners alive.
 /// No second object registry, allocation policy, model cache or device loop.
 #[must_use = "Keep completed activations until all original users drain or actual reset"]
@@ -507,6 +520,16 @@ impl Retained {
         }
         self.slots.push(completed);Ok(())
     }
+    #[cfg(test)]
+    pub(crate) fn evicted_fixture(wakes:Vec<ColdWake>)->Self {
+        Self{slots:wakes.into_iter().map(|wake|Completed{
+            instance:wake.image.instance().unwrap(),image:wake.image,source:wake.source,
+            body:None,upload:None,code:None,graph:None,resources:None,acceptance:None,
+            channel:Some(wake.channel),returned:None,evicting_ram:false,pressure:false,retiring:false,
+            released_meta:None,growth:wake.growth,growing:false,state_tokens:wake.state_tokens,
+            growth_attempt:None,operation:None,timing:Timing::default(),last:None,next:wake.next,failed:None,
+        }).collect()}
+    }
     /// Source tokens follow catalogue slots, never the registry list head.
     pub unsafe fn fork_source(&self,source:u64,next:u64,now:u64)
         ->core::result::Result<Activation,(Error,Option<Activation>)>
@@ -524,7 +547,7 @@ impl Retained {
             // Keep its original owner intact while another idle Image drains.
             let current=&*self.slots.as_ptr().add(i);
             let waiting=current.failed.is_none()&&!current.evicting_ram&&!current.pressure
-                &&current.upload.is_none()&&current.image.header().is_ok_and(|header|
+                &&current.body.is_some()&&current.upload.is_none()&&current.image.header().is_ok_and(|header|
                     Upload::retained_demand(header).unwrap_or(false))
                 &&crate::engine::owner::registry::get(current.instance).is_ok_and(|instance|
                     instance.placement_request().is_some_and(|request|request.resident));
@@ -594,17 +617,20 @@ impl Retained {
         }
         false
     }
-    /// Transfer one fully evicted Graph wake into the original initial/runtime
-    /// activation owner. It reuses its Image, registered Instance and channel.
-    pub(crate) unsafe fn take_graph_wake(&mut self)->Option<(Activation,u64,
-        crate::gpu::device::channels::Taken<'static>,crate::step::PlacementRequest,u64)> {
+    /// Transfer one fully evicted wake, native or Graph, into the original
+    /// initial/runtime owner. Its occupied Image slot serializes construction;
+    /// waiting Instances retain their charged metadata and detached channels.
+    pub(crate) unsafe fn take_cold_wake(&mut self)->Option<ColdWake> {
         let index=self.slots.iter().position(|owner| owner.failed.is_none() && !owner.evicting_ram
-            && !owner.pressure && owner.body.is_none() && owner.image.graph().is_some()
+            && !owner.pressure && owner.body.is_none() && owner.returned.is_none()
+            && owner.code.is_none() && owner.resources.is_none() && owner.acceptance.is_none()
+            && owner.graph.is_none() && owner.upload.is_none()
             && owner.channel.is_some() && crate::engine::owner::registry::get(owner.instance)
                 .is_ok_and(|i|i.placement_request().is_some_and(|r|r.resident)))?;
         let mut owner=self.slots.remove(index);
         let request=crate::engine::owner::registry::get(owner.instance).ok()?.placement_request()?;
-        Some((owner.image,owner.source,owner.channel.take()?,request,owner.next))
+        Some(ColdWake{image:owner.image,source:owner.source,channel:owner.channel.take()?,request,
+            next:owner.next,state_tokens:owner.state_tokens,growth:owner.growth.take()})
     }
     /// A new graph's capture addresses must not alias a Ready neighbour.
     /// Retire its actual conflicting mappings and body through the same

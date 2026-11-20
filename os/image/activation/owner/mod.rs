@@ -56,6 +56,8 @@ pub(crate) struct Owner {
     restoring: Option<crate::step::PlacementRequest>,
     restore_failed: bool,
     restore_channel: Option<crate::gpu::device::channels::Taken<'static>>,
+    restore_tokens:u32,
+    restore_growth:Option<super::resources::ReservedState>,
     next_activation_step: u64,
     retained_activations: Option<crate::image::activation::Retained>,
     cache_probed:bool,
@@ -140,7 +142,7 @@ impl Owner {
             native_sources: image::loading::NativeSources::new(),
             current_source: None,
             runtime_operation: None,
-            restoring: None, restore_failed:false, restore_channel: None,
+            restoring: None, restore_failed:false, restore_channel: None,restore_tokens:0,restore_growth:None,
             next_activation_step: 1,
             retained_activations: None,
             cache_probed:false,prefix_cache:None,prefix_disk_bytes:0,prefix_cache_after:0,
@@ -294,11 +296,9 @@ impl Owner {
             return false;
         }
         if self.native_image.is_some() {return false;}
-        if let Some((image,source,channel,request,next))=self.retained_activations.as_mut()
-            .and_then(|retained|retained.take_graph_wake()) {
-            self.current_source=Some(source);self.restoring=Some(request);self.restore_failed=false;self.restore_channel=Some(channel);
-            self.next_activation_step=self.next_activation_step.max(next);
-            self.native_image=Some(Ok(image));self.reset_image_stages();return true;
+        if let Some(wake)=self.retained_activations.as_mut()
+            .and_then(|retained|retained.take_cold_wake()) {
+            self.resume_cold(wake);return true;
         }
         let Some(op)=loading::next() else{return false};
         if loading::begin(op.operation).is_err(){return false;}
@@ -312,6 +312,16 @@ impl Owner {
         self.native_image=Some(image);
         self.reset_image_stages();
         true
+    }
+
+    /// Move the original retained owners into the already vacant pipeline.
+    /// service_creation checks that vacancy before taking another cold wake.
+    fn resume_cold(&mut self,wake:super::lifecycle::ColdWake) {
+        self.current_source=Some(wake.source);self.restoring=Some(wake.request);
+        self.restore_failed=false;self.restore_channel=Some(wake.channel);
+        self.restore_tokens=wake.state_tokens;self.restore_growth=wake.growth;
+        self.next_activation_step=self.next_activation_step.max(wake.next).max(wake.request.ticket);
+        self.native_image=Some(Ok(wake.image));self.reset_image_stages();
     }
 
     unsafe fn creation_failure(&mut self)->bool {
@@ -428,7 +438,7 @@ impl Owner {
             self.runtime_operation=None;
             return Ok(());
         }
-        if self.restoring.take().is_some(){return Ok(())}
+        if self.restoring.take().is_some(){self.restore_tokens=0;return Ok(())}
         // The cursor, not a model/default ordinal, decides whether to continue.
         self.start_next_image(first_step)?;
         if !self.native_catalogue_done {
@@ -634,9 +644,9 @@ impl Owner {
                     }
                     Ok(false) => {
                         if body.ram_demand().is_some() {
-                            let reclaiming = self.retained_activations.as_mut()
-                                .is_some_and(|images| images.request_ram_reclaim());
-                            if !reclaiming { body.refuse_ram(); }
+                            // A neighbour can still be draining. The original
+                            // Body deadline bounds this same admission wait.
+                            if let Some(images)=self.retained_activations.as_mut(){images.request_ram_reclaim();}
                         }
                     }
                     Err(code) => {
@@ -672,13 +682,13 @@ impl Owner {
             ) {
                 let body = body else { return };
                 if !body.is_native() { return };
-                if image::activation::upload::Upload::needs_room(body).unwrap_or(false)
-                    && self.retained_activations.as_mut()
-                        .is_some_and(|images|images.request_pressure(body.instance())) {
+                if image::activation::upload::Upload::needs_room(body).unwrap_or(false) {
+                    if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(body.instance());}
                     return;
                 }
                 self.native_upload_started = true;
-                match channels.take_compute() {
+                let channel=match self.restore_channel.take(){Some(channel)=>Ok(channel),None=>channels.take_compute()};
+                match channel {
                     Ok(channel) => {
                         self.native_upload =
                             Some(image::activation::upload::Upload::new(
@@ -795,9 +805,10 @@ impl Owner {
             ) {
                 let body = body else { return };
                 if !body.is_native() { return };
-                if image::activation::code::Code::needs_room(body).unwrap_or(false)
-                    &&self.retained_activations.as_mut().is_some_and(|images|
-                        images.request_pressure(body.instance())){return;}
+                if image::activation::code::Code::needs_room(body).unwrap_or(false){
+                    if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(body.instance());}
+                    return;
+                }
                 self.native_code_started = true;
                 self.native_code = Some(image::activation::code::Code::new(
                     body,
@@ -878,15 +889,14 @@ impl Owner {
             if let (Some(Ok(code)), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
-                if image::activation::resources::Resources::needs_room(code,0,&None).unwrap_or(false)
-                    &&self.retained_activations.as_mut().is_some_and(|images|
-                        images.request_pressure(code.instance())){return;}
+                if image::activation::resources::Resources::needs_room(code,self.restore_tokens,&self.restore_growth).unwrap_or(false){
+                    if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(code.instance());}
+                    return;
+                }
                 self.native_resources_started = true;
                 self.native_resources =
-                    Some(image::activation::resources::Resources::new(
-                        code,
-                        space,
-                        envelope::role_now_ns(),
+                    Some(image::activation::resources::Resources::new_for_tokens(
+                        code,space,envelope::role_now_ns(),self.restore_tokens,&mut self.restore_growth,
                     ));
             }
     }
@@ -983,9 +993,10 @@ impl Owner {
         if self.native_resources_done && !self.native_acceptance_started {
             if let (Some(Ok(resources)), Some(Ok(space))) = (self.native_resources.as_ref(), self.gpu_space.as_mut()) {
                 if resources.completed_step().is_ok() {
-                    if image::activation::acceptance::Acceptance::needs_room(resources).unwrap_or(false)
-                        &&self.retained_activations.as_mut().is_some_and(|images|
-                            images.request_pressure(resources.instance())){return;}
+                    if image::activation::acceptance::Acceptance::needs_room(resources).unwrap_or(false){
+                        if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(resources.instance());}
+                        return;
+                    }
                     self.native_acceptance_started = true;
                     self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
                         resources, space, envelope::role_now_ns()));
@@ -1073,4 +1084,99 @@ impl Owner {
             }
         }
     }
+}
+
+
+#[cfg(test)]
+mod cold_tests {
+    extern crate std;
+    use super::*;
+    use crate::{engine::objects::{Engine,Image,ActivationStep,ActivationState},
+        gpu::{channel::{Channel,Aliases,Pending,Table},device::channels::Taken},
+        image::activation::lifecycle::ColdWake};
+    use std::{boxed::Box,vec};
+    struct Factory;
+    impl crate::model::activation::Factory for Factory {
+        fn native_layout(&self,_:&crate::image::NativeDirectory<'_>)->crate::Result<core::alloc::Layout>{
+            panic!("handoff must not construct another model")
+        }
+        unsafe fn bind_native<'a>(&self,_:crate::image::NativeBinding<'a>,_:&'a mut[u8])
+            ->crate::Result<&'a dyn crate::model::Model<'a>>{panic!("handoff is not Ready")}
+    }
+    static FACTORY:Factory=Factory;
+    struct Fence;
+    impl ActivationStep for Fence {
+        fn activation_id(&self)->u64{100}
+        fn activation_batch_empty(&self)->bool{true}
+        fn activation_state(&self)->ActivationState{ActivationState::Complete}
+    }
+    struct Entries(std::vec::Vec<u64>);
+    impl Drop for Entries {
+        fn drop(&mut self){for id in &self.0{unsafe{let _=crate::engine::owner::registry::discard_unbound_fixture(*id);}}}
+    }
+    unsafe fn wake(source:u64,tokens:u32,entries:&mut Entries)->ColdWake {
+        use crate::engine::owner::registry;
+        let id=registry::prepare(source,crate::Policy::Deadline,|engine|{
+            let identity=crate::Identity{weights:[1;32],code:[2;32],layout:source,platform:1,adapter:0};
+            let bounds=crate::Envelope{host:2590,device:2590,weights_host:20,weights_device:20,
+                request_host:10,request_device:10,max_prompt:32768,max_output:32768,
+                max_sequence:65536,vocab:100,max_batch:4,prefill_quantum:16};
+            let mut image=Image::candidate(identity,bounds);image.validate(identity)?;
+            engine.load(&image)?;Ok((source,image))
+        }).unwrap();
+        entries.0.push(id);
+        let instance=registry::get(id).unwrap();
+        instance.complete_activation(&Fence).unwrap();instance.quiesce().unwrap();instance.retain().unwrap();
+        instance.activate().unwrap();
+        let request=instance.placement_request().unwrap();
+        assert_eq!(instance.state(),crate::InstanceState::Restoring);
+        let image=match crate::image::activation::Activation::frame(1000+source,0,&FACTORY){
+            Ok(image)=>image,Err(_)=>panic!("real charged Image frame")};
+        (*image.state).instance=Some(id);(*image.state).phase=crate::image::activation::Phase::Done;
+        assert!(image.graph().is_none(),"native cold wake was formerly excluded");
+        let fifo=Box::leak(Box::new([0u64;8]));
+        let userd=Box::leak(Box::new([0u32;0x90/4]));
+        let doorbell=Box::leak(Box::new([0u32;0x94/4]));
+        let pending=Box::leak(Box::new([Pending::FREE;7]));
+        let channel=Channel::inherit_fenced(Aliases{fifo:fifo.as_mut_ptr(),entries:8,
+            userd:userd.as_mut_ptr(),userd_bytes:0x90,doorbell:doorbell.as_mut_ptr(),
+            doorbell_bytes:0x94,token:source as u32},Table::from_raw_parts(pending.as_mut_ptr(),7)).unwrap();
+        ColdWake{image,source,channel:Taken{id:source as u32,rm_handle:77,compute:None,channel},
+            request,next:2000+source,state_tokens:tokens,growth:None}
+    }
+    #[test]
+    fn native_cold_wakes_share_one_pipeline_without_losing_instance_channel_or_grown_capacity(){unsafe{
+        let _serial=crate::platform::objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+        // Valid host backing, retained for this process just like registry tests;
+        // no numerical fake RAM can escape into another test's allocations.
+        let ram=Box::leak(vec![0u64;(32<<20)/8].into_boxed_slice());
+        crate::platform::objects::add_ram(crate::memory::Range{address:ram.as_mut_ptr()as u64,bytes:32<<20}).unwrap();
+        let before=crate::engine::owner::registry::next(0).unwrap().map(|info|info.id);
+        let mut entries=Entries(vec![]);
+        let first=wake(901,32768,&mut entries);let second=wake(902,16384,&mut entries);
+        let ids=[first.image.instance().unwrap(),second.image.instance().unwrap()];
+        let tickets=[first.request,second.request];
+        let mut owner=Owner::new(core::ptr::null_mut(),&FACTORY);
+        owner.native_catalogue_done=true;
+        owner.retained_activations=Some(crate::image::activation::Retained::evicted_fixture(vec![first,second]));
+        assert!(owner.prepare_pass());
+        assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[0]));
+        assert_eq!(owner.restoring,Some(tickets[0]));assert_eq!(owner.restore_tokens,32768);
+        assert_eq!(owner.restore_channel.as_ref().unwrap().id,901);
+        assert_eq!(owner.retained_activations.as_ref().unwrap().len(),1);
+        assert_eq!(owner.progress(),0);assert!(!owner.prepare_pass(),"busy cold pipeline cannot consume a second Image");
+        assert_eq!(owner.retained_activations.as_ref().unwrap().len(),1);
+        for id in ids {assert_eq!(crate::engine::owner::registry::get(id).unwrap().state(),crate::InstanceState::Restoring);}
+        // Remove only the handoff, without pretending the GPU stages completed.
+        // Keep every original owner for the fixture's failure/recovery lifetime.
+        let held=(owner.native_image.take(),owner.restore_channel.take(),owner.restoring.take());
+        assert!(owner.prepare_pass());
+        assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[1]));
+        assert_eq!(owner.restoring,Some(tickets[1]));assert_eq!(owner.restore_tokens,16384);
+        assert_eq!(owner.restore_channel.as_ref().unwrap().id,902);
+        assert!(owner.next_activation_step>=2902);assert_eq!(owner.progress(),0);
+        assert_eq!(held.0.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[0]));
+        drop(owner);drop(held);drop(entries);
+        assert_eq!(crate::engine::owner::registry::next(0).unwrap().map(|info|info.id),before);
+    }}
 }

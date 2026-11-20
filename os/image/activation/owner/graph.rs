@@ -122,9 +122,9 @@ impl Owner {
                 }
                 Ok(false) => {
                     if body.ram_demand().is_some() {
-                        let reclaiming = self.retained_activations.as_mut()
-                            .is_some_and(|images| images.request_ram_reclaim());
-                        if !reclaiming { body.refuse_ram(); }
+                        // Keep this unallocated plan while live neighbours
+                        // drain; poll_graph still applies its original deadline.
+                        if let Some(images)=self.retained_activations.as_mut(){images.request_ram_reclaim();}
                     }
                 }
                 Err(code) => {

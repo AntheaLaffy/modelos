@@ -220,6 +220,23 @@ pub unsafe fn destroy(id:u64)->Result<()> {
     Ok(())
 }
 
+/// Host fixtures may leave an unexecuted placement ticket; it is not a GPU
+/// binding or accepted work. Retire their real Entry/workspace before releasing
+/// SERIAL, so a later test sees its original registry, including on unwind.
+#[cfg(test)]
+pub(crate) unsafe fn discard_unbound_fixture(id:u64)->Result<()> {
+    let p=find(id)?;
+    if (*p).ready {
+        let instance=(*p).instance.assume_init_ref();
+        if instance.engine.native.is_some()||instance.step_in_flight()||instance.accounting().live!=0 {
+            return Err(Error::State);
+        }
+        core::ptr::drop_in_place((*p).instance.as_mut_ptr());
+        (*p).ready=false;(*p).failed=MaybeUninit::new(Gpu::new());
+    }
+    destroy(id)
+}
+
 #[cfg(test)]
 #[path = "registry_tests.rs"]
 mod tests;
