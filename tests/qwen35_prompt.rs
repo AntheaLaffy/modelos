@@ -4,6 +4,44 @@ use modelos_core::{gpu::{checkpoint::MappedRange,Error},image::{NativeHeader,Nat
 use modelos_models::qwen3_5::{Model,Op,binding::Mixing,workspace::{Layout,Buffer as B,prompt_rows},layers::Scratch,prompt,prompt_tables::{Plan,Request,Tables},commands::Command,state};
 #[path="support/gpu_program.rs"]mod support;
 #[path="support/model_modules.rs"]mod model_modules;
+/// Execute only the actual recipe's CE transfers on poisoned reused scratch.
+/// The original KKT's ten stored16x16 blocks are marked with a sentinel; no
+/// model arithmetic is emulated. Its consumer must see zero in every block
+/// that that original producer deliberately leaves unwritten.
+fn verify_kkt_reset(recipe:&prompt::Gdn<'_,'_>,requests:&[Request]){
+    let spec=recipe.model.compiled().unwrap().prefill(recipe.model.schema()).unwrap().1;
+    let a=recipe.scratch.get(B::PromptA).unwrap();let zeros=recipe.scratch.get(B::Zeros).unwrap();
+    let row_bytes=spec.value_heads as usize*spec.chunk as usize*2;let live=recipe.shape.tokens as usize*row_bytes;
+    let mut data=vec![0xa5;a.bytes() as usize];
+    for poison in [0xa5,0x5b]{
+        data.fill(poison);let(mut producer,mut consumer)=(0,0);
+        recipe.build(&mut |command|{match command{
+            Command::Copy{source,destination,bytes}if a.address()<=destination&&destination<a.address()+a.bytes()=>{
+                let d=(destination-a.address())as usize;let n=bytes as usize;assert!(d+n<=live);
+                if source==zeros.address(){assert!(bytes as u64<=zeros.bytes());data[d..d+n].fill(0);}
+                else{let s=source.checked_sub(a.address()).unwrap()as usize;assert!(s+n<=d,"zeroing copies must consume an already initialized nonoverlapping prefix");data.copy_within(s..s+n,d);}
+            },
+            Command::Kernel(k)if k.op==Op::PrefillKkt=>{
+                assert_eq!(u64::from_le_bytes(k.parameters[24..32].try_into().unwrap()),a.address());
+                assert!(data[..live].iter().all(|&b|b==0),"KKT reuses a matrix with unwritten upper tiles: each invocation needs the original wrapper's zero initialization");
+                assert!(data[live..].iter().all(|&b|b==poison),"only the live logical tensor is initialized");producer+=1;
+                let mut bos=0;
+                for request in requests{for row in 0..request.tokens as usize{for head in 0..spec.value_heads as usize{for column in 0..spec.chunk as usize{
+                    if column/16<=(row%spec.chunk as usize)/16{
+                        let at=((bos+row)*spec.value_heads as usize+head)*spec.chunk as usize*2+column*2;data[at..at+2].copy_from_slice(&0x3f80u16.to_le_bytes());
+                    }
+                }}}bos+=request.tokens as usize;}
+            },
+            Command::Kernel(k)if k.op==Op::PrefillRecompute=>{
+                assert_eq!(producer,1);let mut bos=0;
+                for request in requests{for row in 0..request.tokens as usize{for head in 0..spec.value_heads as usize{for column in 0..spec.chunk as usize{
+                    let at=((bos+row)*spec.value_heads as usize+head)*spec.chunk as usize*2+column*2;
+                    let expected=if column/16<=(row%spec.chunk as usize)/16{0x3f80u16}else{0};assert_eq!(&data[at..at+2],&expected.to_le_bytes());
+                }}}bos+=request.tokens as usize;}consumer+=1;
+            },_=>{},}Ok(())}).unwrap();
+        assert_eq!((producer,consumer),(1,1));
+    }
+}
 #[test]
 fn ragged_chunk_tables_follow_each_live_sequence_and_refuse_before_writes(){
     let req=[Request{slot:2,tokens:65,has_initial:true},Request{slot:15,tokens:1,has_initial:false},Request{slot:3,tokens:127,has_initial:true}];
@@ -50,8 +88,14 @@ fn exercise(record:bool,whole:bool){
         assert_eq!(scratch.get(B::PromptG).unwrap().bytes(),rows as u64*48*4);assert_eq!(scratch.get(B::PromptH).unwrap().bytes(),shape.chunks as u64*48*128*128*2);
         let tables=prompt::Tables{indices:at(0,requests as u64*4),has_initial:at(64,requests as u64),indptr:at(128,(requests as u64+1)*4),chunk_indices:at(256,shape.chunks as u64*8),chunk_offsets:at(1024,(requests as u64+1)*8)};
         let (conv,recurrent)=state_layout.gdn(model.schema(),0,MappedRange::new(&state,0,state_layout.bytes()).unwrap()).unwrap();let recipe=prompt::Gdn{model:&model,scratch:&scratch,weights:w,state:[conv,recurrent],tables,shape};
+        verify_kkt_reset(&recipe,&req);
+        if requests==16{
+            let mixed:Vec<_>=(0..16).map(|slot|Request{slot,tokens:if slot==0{1}else{61},has_initial:true}).collect();
+            let plan=Plan::new(&mixed,64,19,2048).unwrap();let mixed_scratch=Scratch::bind_prompt(&model,2048,16,plan.shape().chunks,MappedRange::new(&workspace,0,maximum.bytes()).unwrap()).unwrap();
+            verify_kkt_reset(&prompt::Gdn{model:&model,scratch:&mixed_scratch,weights:w,state:[conv,recurrent],tables,shape:plan.shape()},&mixed);
+        }
         let staging=modelos_core::gpu::program::StagingLayout::for_launches(3200,32,32,16).unwrap();let descriptors=if record{Some(owner.map(0x7000000000,staging.descriptors as u64))}else{None};let mut stage=vec![0;if record{staging.descriptors}else{0}];let mut push=vec![0;if record{staging.push_words}else{0}];
-        let mut sequence=descriptors.as_ref().map(|m|modelos_core::gpu::program::Sequence::new(&mut stage,m.virtual_address(),&mut push,&windows,&local,at(2048,4).address(),91,true).unwrap());let(mut ops,mut copies)=(Vec::new(),0);
+        let mut sequence=descriptors.as_ref().map(|m|modelos_core::gpu::program::Sequence::new(&mut stage,m.virtual_address(),&mut push,&windows,&local,at(2048,4).address(),91,true).unwrap());let(mut ops,mut copies,mut resets)=(Vec::new(),0,0);
         recipe.build(&mut |command|{
             if let Some(s)=sequence.as_mut(){command.record(directory,registry,s)?;}
             match command{Command::Kernel(k)=>{
@@ -64,14 +108,14 @@ fn exercise(record:bool,whole:bool){
                     assert_eq!((k.block,k.shared),([128,1,1],if rows==128{33792}else{73728}));
                 }
                 ops.push(k.op);
-            },Command::Copy{..}=>copies+=1}Ok(())
+            },Command::Copy{destination,..}=>{copies+=1;let a=scratch.get(B::PromptA).unwrap();if a.address()<=destination&&destination<a.address()+a.bytes(){resets+=1;}}}Ok(())
         }).unwrap();
-        assert_eq!(ops,[Op::Fp8Quant,Op::Fp8Nvjet,if rows==2048{Op::GateTensor}else{Op::GateMatrix},Op::GateReduction,Op::PrefillConvolution,Op::PrefillQkv,Op::PrefillL2,Op::PrefillL2,Op::PrefillGating,Op::PrefillCumsum,Op::PrefillKkt,Op::PrefillRecompute,Op::PrefillState,Op::PrefillOutput,Op::PrefillNorm,Op::Fp8Quant,Op::Fp8Nvjet]);assert_eq!(copies,if tokens==125{5}else{0});
+        assert_eq!(ops,[Op::Fp8Quant,Op::Fp8Nvjet,if rows==2048{Op::GateTensor}else{Op::GateMatrix},Op::GateReduction,Op::PrefillConvolution,Op::PrefillQkv,Op::PrefillL2,Op::PrefillL2,Op::PrefillGating,Op::PrefillCumsum,Op::PrefillKkt,Op::PrefillRecompute,Op::PrefillState,Op::PrefillOutput,Op::PrefillNorm,Op::Fp8Quant,Op::Fp8Nvjet]);assert!(resets>0);assert_eq!(copies,resets+if tokens==125{5}else{0});
         if let Some(s)=sequence{let r=s.finish().unwrap();assert_eq!((r.kernels,r.copies),(17,copies));println!("tokens={tokens} requests={requests} original_GDN_parallel_common_sequence_bytes={} push_words={} roots={}; EMULATED upload/data/MMU/fences",r.bytes,r.words,r.roots);}
         let mut gathered=Vec::new();prompt::gather_head(&model,&scratch,&plan,&mut |c|{if let Command::Copy{source,destination,bytes}=c{gathered.push((source,destination,bytes));}else{panic!("head gather emits only original CE copies");}Ok(())}).unwrap();
         assert_eq!(gathered.len(),requests as usize);
         for (i,&(source,destination,bytes))in gathered.iter().enumerate(){assert_eq!((source,destination,bytes),(scratch.get(B::Hidden).unwrap().address()+plan.last_row(i as u32).unwrap() as u64*10240,head.get(B::Hidden).unwrap().address()+i as u64*10240,10240));}
-        println!("parallel_GDN tokens={tokens} physical_rows={rows} live_requests={requests} chunks={} kernels=17 padding_copies={copies} scratch_bytes={} head_rows={}; same Model/Mapping, no GPU math",shape.chunks,layout.bytes(),head.rows());
+        println!("parallel_GDN tokens={tokens} physical_rows={rows} live_requests={requests} chunks={} kernels=17 copies={copies} kkt_reset_copies={resets} scratch_bytes={} head_rows={}; same Model/Mapping, no GPU math",shape.chunks,layout.bytes(),head.rows());
         drop(recipe);drop(head);drop(scratch);if let Some(m)=descriptors{owner.retire(m);}
         if whole{
             use modelos_models::qwen3_5::{forward,plan as attention_plan,sampling};

@@ -34,9 +34,12 @@ impl Model<'_> {
         let copies_for=|n:u64|->Result<usize>{let mut covered=n.min(4096);let mut count=1usize;while covered<n {covered=covered.checked_add(covered.min(n-covered).min(u32::MAX as u64)).ok_or(Error::Bounds)?;count+=1;}Ok(count)};
         let clears=copies_for(conv)?.checked_add(copies_for(recurrent)?).and_then(|n|n.checked_mul(counts[0] as usize)).and_then(|n|n.checked_mul(f.batch as usize)).ok_or(Error::Bounds)?;
         let [_,vh,_,vd,_]=self.schema().linear_geometry()?;
+        let chunk=self.compiled()?.prefill(self.schema())?.1.chunk;
+        let matrix=u64::from(f.rows).checked_mul(u64::from(vh)).and_then(|n|n.checked_mul(u64::from(chunk))).and_then(|n|n.checked_mul(2)).ok_or(Error::Bounds)?;
+        let resets=copies_for(matrix)?.checked_mul(counts[0] as usize).ok_or(Error::Bounds)?;
         let columns=(f.query_heads as u64*f.head_dim as u64).max(vh as u64*vd as u64);
         let tails=copies_for(f.rows as u64*columns*2)?.checked_mul(f.layers as usize).ok_or(Error::Bounds)?;
-        let copies=clears.checked_add((counts[0] as usize+counts[1] as usize).checked_mul(2).ok_or(Error::Bounds)?)
+        let copies=clears.checked_add(resets).and_then(|n|n.checked_add((counts[0] as usize+counts[1] as usize).checked_mul(2)?))
             .and_then(|n|n.checked_add(tails)).and_then(|n|n.checked_add(f.batch as usize))
             .and_then(|n|n.checked_add(copies_for(f.batch as u64*f.hidden as u64*2).ok()?)).and_then(|n|n.checked_add(1)).ok_or(Error::Bounds)?;
         #[cfg(modelos_observe_stages)]

@@ -88,6 +88,15 @@ impl Gdn<'_,'_>{
         probe(6,B::PromptG,sink)?;probe(7,B::PromptBeta,sink)?;
         build(Stage::Cumsum,&[s.get(B::PromptG)?,s.get(B::PromptCumulative)?,t.indptr,t.chunk_indices],sink)?;
         probe(8,B::PromptCumulative,sink)?;
+        // The original wrapper allocates A with torch.zeros EACH call. KKT
+        // stores only ten lower/diagonal16x16 tiles; Recompute reads the full
+        // matrix. A reused arena can contain a previous layer/varlen layout's
+        // lower tiles where this call leaves upper tiles unwritten.
+        let matrix=s.get(B::PromptA)?;
+        let bytes=u64::from(shape.tokens).checked_mul(u64::from(spec.value_heads))
+            .and_then(|n|n.checked_mul(u64::from(spec.chunk))).and_then(|n|n.checked_mul(2)).ok_or(Error::Bounds)?;
+        if bytes>matrix.bytes(){return Err(Error::Bounds);}
+        clear(matrix.address(),bytes,s.get(B::Zeros)?,sink)?;
         build(Stage::Kkt,&[s.get(B::PromptKNorm)?,s.get(B::PromptCumulative)?,s.get(B::PromptBeta)?,s.get(B::PromptA)?,t.indptr,t.chunk_indices],sink)?;
         probe(9,B::PromptA,sink)?;
         build(Stage::Recompute,&[s.get(B::PromptKNorm)?,s.get(B::PromptV)?,s.get(B::PromptBeta)?,s.get(B::PromptW)?,s.get(B::PromptU)?,s.get(B::PromptA)?,s.get(B::PromptCumulative)?,t.indptr,t.chunk_indices],sink)?;

@@ -3023,3 +3023,12 @@ Step6两实际continuation：sequence1=Request3/slot2、sequence15=Request2/slot
 CPU按原KKT的16×16块写入区域分类：29040个差异全部位于原内核不写的上方6个块，实际写入的10个下方/对角块差异0。首差[local_token0,head0,column16]；73728个未写元素中两个窗口分别144与28992个非零。原installed SGLang chunk_fwd.py的wrapper每次torch.zeros(B,T,H,BT)，随后内核只存p_A00/A10/A11/A20/A21/A22/A30/A31/A32/A33；wy_fast.py后继加载完整矩阵作dot。Native复用PromptA而没有这一初始化，旧varlen/旧layer写过的下方区域可在新BOS下变成未写上方区域，留有旧值。源初始化和内核写集合与真实差异逐项吻合，是具体生命周期缺陷，不能继续归为形状舍入。
 
 原kkt-unwritten-region-summary.json及所有前后state/14视图/命令根留存；接下来先用实际Gdn recipe的毒化复用矩阵回归证明旧实现失败，再于每个prefill GDN的原Step中补等价live矩阵清零、计入编译容量，保持原kernel和状态归属，然后一次相同请求硬件确认。尚未称全部1870差异已修复。
+
+
+### 2026-11-20T01:57:07.272419+00:00 — KKT每调用清零已修，毒化复用回归旧失败→新通过（待硬件）
+
+Native每个GDN prefill现在于同一原Program、KKT之前，用既有Zeros和原有序CE清空T×H×BT×2字节的有效PromptA前缀。保持原十块写内核和全部算术不变，未用新kernel或另一个runtime；padding之外不清。不是仅activation或第一次使用时清零：每个layer、每次调用复用同一arena都执行。最大row数的清零copy数量按原copies_for计入common staging_layout，每125token调用9次、2048token13次；48个GDN层的最大新增预留624次，不增加模型scratch Mapping。
+
+实际published Image上的Gdn recipe毒化复用回归在修复前失败（1.21s，明确KKT前有效A非零），修复后通过（1.75s）。测试125/1、2048/16和混合1+61×15=916token，连续两次用不同旧值毒化同一scratch；执行原recipe的CE命令，在原KKT位置验证完整有效矩阵为零、未使用尾部仍毒化，然后按原十个16×16写集合标记sentinel，验证Recompute读到未写上方块为零。该哨兵标记只测初始化/范围/顺序，不模拟模型算术或声称CUDA数值正确。旧失败和新通过日志都保留，无revert。
+
+原CUBIN、真实Mapping/Registry/common Sequence录制目标1项15.04s通过；诊断构建真实wholeprompt经同Compiled/Submission/Step CPU模拟目标1项17.80s通过（125/2048两形状、sample/hidden，原1462/1458 kernel数不变、增加CE/roots，容量足够）。Freestanding诊断none检查1.67s通过。所有检查8GiB进程AS、canonical cargo目录，日志jobs/qwen35-kkt-reset-host-r1。未重跑无关core/Python子集。下一次同125/128×16原请求和原14视图诊断，确认上方块零、首错消失、前后SSM及最终ID差异；剩余形状舍入或其他缺陷按实测记录，尚未称全部输出已精确。
