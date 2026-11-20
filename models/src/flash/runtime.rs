@@ -82,6 +82,9 @@ pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
 /// decides it: the window path serves, the prefill path is G2.
 pub(crate) const PREFILL_PROMPTS: bool = false;
 
+/// What `PREFILL_PROMPTS` states, for the activation's layout.
+pub const fn prefill_prompts() -> bool { PREFILL_PROMPTS }
+
 /// The words a run of packets spends before its first packet and after its
 /// last: the context setup (7), the root and its acquire (16 + 6), and the
 /// Program's own release (8).
