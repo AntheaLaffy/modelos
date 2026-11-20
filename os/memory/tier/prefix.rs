@@ -17,6 +17,10 @@ pub(crate) use medium::Medium;
 #[cfg(feature="kernel")]
 use crate::{gpu::device::space::Space,image::activation::retirement::{Allocation,Retirement}};
 
+fn clock()->u64{
+    #[cfg(all(feature="kernel",target_os="none"))]{unsafe{crate::platform::envelope::role_now_ns()}}
+    #[cfg(not(all(feature="kernel",target_os="none")))]{0}
+}
 struct Scope{cache:Box<index::Cache>}
 struct Frame{
     scope:usize,key:Vec<u32>,entry:index::Entry,nodes:[index::Node;2],registered:bool,
@@ -77,14 +81,28 @@ impl Frame{
             // would not contain the bytes the disk actually restored.
             let b=match self.snapshot.as_ref(){
                 Some(snapshot)=>RamBuffer::from_object(snapshot.object(),bytes),
-                None=>RamBuffer::allocate(4,bytes,4096),
+                None=>{
+                    // Keep the exact charged frame size, but let the existing
+                    // MMU use large leaves for its body and4KiB for its tail.
+                    // Fragmented RAM may still admit the original small pages.
+                    let alignment=if bytes>=2<<20{2<<20}else{4096};
+                    match RamBuffer::allocate(4,bytes,alignment){
+                        Err(crate::resources::Error::NoSpace) if alignment>4096=>RamBuffer::allocate(4,bytes,4096),
+                        result=>result,
+                    }
+                },
             }.map_err(|e|match e{crate::resources::Error::Capacity|crate::resources::Error::NoSpace=>Error::Capacity,_=>Error::Engine})?;
             self.mapping.id=Some(b.object());self.buffer=Some(b);
         }
         self.mapping.id=Some(self.buffer.as_ref().unwrap().object());
         if self.mapping.mapped.is_some(){return Ok(true)}
         if self.mapping.pending.is_none(){
-            if self.mapping.reservation.is_none(){self.mapping.reservation=Some(space.reserve(self.frame.bytes,4096).map_err(|error|Self::admission_error(error,space.domain().is_ok()))?);}
+            if self.mapping.reservation.is_none(){
+                let buffer=self.buffer.as_ref().unwrap();
+                let alignment=if self.frame.bytes>=2<<20&&buffer.physical().address&((2<<20)-1)==0{2<<20}else{4096};
+                self.mapping.reservation=Some(space.reserve_object(buffer.object(),alignment)
+                    .map_err(|error|Self::admission_error(error,space.domain().is_ok()))?);
+            }
             let r=self.mapping.reservation.take().unwrap();
             match space.map(self.buffer.as_ref().unwrap().object(),r){
                 Ok(p)=>self.mapping.pending=Some(p),Err((error,r))=>{crate::image::activation::retirement::refusal(c"prefix_map",error,Some(self.buffer.as_ref().unwrap().object()),self.frame.bytes);self.mapping.reservation=Some(r);return Err(Self::admission_error(error,space.domain().is_ok()))}
@@ -103,6 +121,7 @@ enum Transfer{Save(Save),Restore(Restore)}
 struct Pending{
     kind:Kind,slot:usize,work:Work,ticket:u64,cancelled:bool,done:bool,published:bool,
     source:Tier,
+    started:u64,mapped:u64,copied:u64,device_ns:u64,
     lease:index::Lease,transfer:Option<Transfer>,step:Option<Step<'static,1>>,
     completion:Option<Completion>,
 }
@@ -181,7 +200,7 @@ impl Store{
                     layout,frame,buffer:None,#[cfg(feature="kernel")]mapping:Allocation::new(),#[cfg(feature="kernel")]last:None,regions,schema,refs:Vec::new(),snapshot:None,valid:false,planned:true});
                 let slot=self.frames.len();self.frames.push(f);
                 self.pending=Some(Pending{kind:Kind::Save,slot,work,ticket,cancelled:false,done:false,published:false,
-                    source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
+                    source:Tier::Ram,started:clock(),mapped:0,copied:0,device_ns:0,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
                 return Ok(PrefixPublish::Pending(ticket));
             }
             self.decision(b"host_budget",work,full.version.position,estimate);
@@ -200,7 +219,7 @@ impl Store{
             unsafe{index::mos_prefix_release(&mut lease)};return Ok(PrefixRestore::Miss)
         };
         let source=if self.frames[slot].entry.backing.tier==Tier::Disk as u32{Tier::Disk}else{Tier::Ram};
-        self.pending=Some(Pending{kind:Kind::Restore,slot,work,ticket,cancelled:false,done:false,published:false,source,
+        self.pending=Some(Pending{kind:Kind::Restore,slot,work,ticket,cancelled:false,done:false,published:false,source,started:clock(),mapped:0,copied:0,device_ns:0,
             lease,transfer:None,step:None,completion:None});Ok(PrefixRestore::Pending(ticket))
     }
     /// Request cancellation without retiring accepted copy/mapping readers.
@@ -216,12 +235,14 @@ impl Store{
     pub fn poll_save(&mut self,ticket:u64)->Result<PrefixPublish>{
         let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Save).ok_or(Error::Stale)?;
         if !op.done||self.frames[op.slot].mapping_retained(){return Ok(PrefixPublish::Pending(ticket))}
+        if op.published{Self::record_timing(op);}
         let result=if op.published{PrefixPublish::Published}else{PrefixPublish::Skipped};self.pending=None;Ok(result)
     }
     /// A hit requires the copied bytes and canonical private Version.
     pub fn poll_restore(&mut self,ticket:u64)->Result<PrefixRestore>{
         let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Restore).ok_or(Error::Stale)?;
         if !op.done||self.frames[op.slot].mapping_retained(){return Ok(PrefixRestore::Pending(ticket))}
+        if !op.cancelled{Self::record_timing(op);}
         let result=if op.cancelled{PrefixRestore::Miss}else{
             PrefixRestore::Restored(PrefixReceipt{consumed:self.frames[op.slot].snapshot.as_ref().ok_or(Error::State)?.version().position as u32,source:op.source})
         };self.pending=None;Ok(result)
@@ -312,6 +333,7 @@ impl Store{
             }
             let mapping=f.mapped(space);
             if !Self::mapping_admission(f,op,mapping)?{return Ok(op.done)}
+            op.mapped=clock();
             let copy=match op.kind{Kind::Save=>StateCopy::SavePrefix(f.layout.version.position as u32),Kind::Restore=>StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())};
             let actual=native.checkpoint(op.work,copy,&mut f.schema,&mut f.regions)?;
             if actual.version!=f.layout.version||actual.space!=f.layout.space||op.kind==Kind::Save&&actual.frozen!=f.layout.frozen{return Err(Error::Stale)}
@@ -374,7 +396,21 @@ impl Store{
                 if !f.valid&&!f.entry.cache.is_null(){if index::mos_prefix_remove(f.entry())!=0{return Err(Error::State)}}
             }
         }
+        op.copied=clock();op.device_ns=completion.busy_ns;
         op.done=true;Ok(true)
+    }
+    fn record_timing(op:&Pending){
+        #[cfg(all(feature="kernel",target_os="none"))]{
+            use crate::log::{put,put_hex,ring};
+            let mut line=[0u8;320];let mut at=put(&mut line,0,b"ROLE_PREFIX_TRANSFER");
+            for(label,value)in[(b" request=" as &[u8],u64::from(op.work.request)),(b" ticket=",op.ticket),
+                (b" map_ns=",op.mapped.saturating_sub(op.started)),(b" copy_ns=",op.copied.saturating_sub(op.mapped)),
+                (b" unmap_ns=",clock().saturating_sub(op.copied)),(b" device_ns=",op.device_ns)]{
+                at=put(&mut line,at,label);at=put_hex(&mut line,at,value);
+            }
+            at=put(&mut line,at,b"; owner_wall_phases_device_overlaps_copy\n");ring::record(&line[..at]);
+        }
+        #[cfg(not(all(feature="kernel",target_os="none")))]let _=op;
     }
     // This describes an existing skipped decision, never a completed transfer.
     fn decision(&self,reason:&[u8],work:Work,position:u64,needed:u64) {
@@ -488,7 +524,7 @@ mod admission_tests{
             }else{
                 store.invalidate().unwrap();
                 store.pending=Some(Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:31,cancelled:false,done:false,published:false,
-                    source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
+                    source:Tier::Ram,started:clock(),mapped:0,copied:0,device_ns:0,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
             }
             let mut op=store.pending.take().unwrap();
             let result=Err(Frame::admission_error(cause,!tables.uncertain()));
@@ -507,7 +543,7 @@ mod admission_tests{
             // Uncertain storage keeps the ticket/reader pending; a capacity
             // label cannot manufacture a known-unpublished MMU transaction.
             let mut op=Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:33,cancelled:false,done:false,published:false,
-                source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None};
+                source:Tier::Ram,started:clock(),mapped:0,copied:0,device_ns:0,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None};
             assert_eq!(Store::mapping_admission(&mut store.frames[slot],&mut op,Err(Frame::admission_error(cause,false))),Err(Error::Engine));
             assert!(!op.done);
             for id in held{memory.free(id).unwrap();}
@@ -534,7 +570,7 @@ mod mapping_lifetime_tests{
                 assert_eq!(store.poll_restore(41),Ok(PrefixRestore::Pending(41)));
             }else{
                 store.pending=Some(Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:41,cancelled:false,done:true,published:true,
-                    source:Tier::Ram,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
+                    source:Tier::Ram,started:clock(),mapped:0,copied:0,device_ns:0,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None});
                 assert_eq!(store.poll_save(41),Ok(PrefixPublish::Pending(41)));
             }
             assert!(store.frames[slot].mapping.has_ownership());

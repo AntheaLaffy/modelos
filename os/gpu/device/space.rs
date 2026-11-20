@@ -86,6 +86,30 @@ mod tests {
         pressure_reuse(128<<20,1<<30);
         pressure_reuse(16<<30,32<<30);
     }
+    #[test]
+    fn aligned_ram_snapshot_keeps_large_body_small_tail_and_exact_charge(){
+        let mut memory=memory::ObjectMemory::<64,128>::new(97);
+        memory.add_range(Tier::Ram,Range{address:2<<20,bytes:256<<20}).unwrap();
+        let bytes=(75<<21)+4096;
+        let id=memory.allocate(Kind::Program,Tier::Ram,bytes,2<<20).unwrap();
+        let before=memory.stats(Tier::Ram).free_bytes;
+        let managed=Range{address:1<<30,bytes:1<<30};
+        let mut addresses=AddressReservations::<64>::new(managed).unwrap();
+        let mut tables=PageTables::<64>::new_in(Location{tier:Tier::Ram,address:0x1000},managed,Tier::Ram).unwrap();
+        let mut hw=Mmu::default();let quiet=unsafe{Quiescent::after_work_fence()};
+        let object=memory.get(id).unwrap();
+        let lease=reserve_mapping(&mut addresses,&mut tables,&mut memory,&mut hw,object,2<<20).unwrap();
+        let mapping=tables.map(&mut memory,&mut hw,id,lease.range.address,&quiet).unwrap()
+            .finish(&mut tables,&mut hw).ok().unwrap();
+        assert_eq!(mapping.granule_bytes(),2<<20);
+        assert_eq!(mapping.bytes(),bytes,"no2MiB payload rounding or budget increase");
+        assert!(memory.objects().count()<12,"RAM payload does not need75 small-page tables");
+        assert_eq!(memory.free(id),Err(memory::Error::Busy));
+        tables.unmap(&mut memory,&mut hw,mapping,&quiet).ok().unwrap()
+            .finish(&mut memory,&mut tables,&mut hw).ok().unwrap();
+        addresses.release(lease.ticket).unwrap();memory.free(id).unwrap();
+        assert!(memory.stats(Tier::Ram).free_bytes>=before,"original payload is returned after its fence");
+    }
     fn pressure_reuse(payload:u64,capacity:u64){
         let mut memory=memory::ObjectMemory::<64,128>::new(91);
         memory.add_range(Tier::Ram,Range{address:0x200000,bytes:4<<20}).unwrap();
