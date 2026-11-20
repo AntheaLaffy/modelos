@@ -1213,10 +1213,20 @@ impl<E: Engine> Instance<E> {
             .filter(|r| !matches!(r.state, RequestState::Quarantined | RequestState::Cancelled))
             .map(|r| u64::from(r.admission.output).saturating_add(u64::from(r.position)))
             .sum();
+        // The capacity is the Image's batch bound unless the model takes
+        // fewer Requests a Step: a round that costs the same at any width
+        // asks for one Request's rows, which is what makes `fill` take one.
+        let per_request = if waiting == 0 { 0 } else { rows.div_ceil(waiting) };
+        let prompt_batch = u64::from(self.engine.prompt_batch());
+        let capacity = if prompt_batch >= self.image.bounds.max_batch as u64 {
+            self.image.bounds.max_batch as u64
+        } else {
+            per_request.saturating_mul(prompt_batch).max(1)
+        };
         crate::engine::policy::Queue {
             waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
             rows,
-            capacity: self.image.bounds.max_batch as u64,
+            capacity,
         }
     }
     /// Owner snapshot: queued versus device/output work, without clocks.
@@ -1748,10 +1758,12 @@ impl<E: Engine> Instance<E> {
             // The model may take its prompts a Request a Step, whatever the
             // budget says: `budget` arrives after this call, and a model
             // whose round costs the same at any width would otherwise have
-            // its prompts split a row each.
+            // its prompts split a row each. `policy::fill` derives that from
+            // the queue's capacity, which the Instance publishes from the
+            // same model preference.
             self.budget
                 .prefill_batch
-                .min(self.engine.prompt_batch().max(1) as usize)
+                .min((self.queue().capacity as usize).max(1))
         } else {
             self.budget.decode_batch
         };
@@ -2155,10 +2167,9 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
         )
     }
     fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()> {
-        // The model may take its prompts a Request a Step: a round that pays
-        // a fixed cost whatever its width (Flash's Expert walk) would divide
-        // one window between the Ready Requests and pay that cost per row.
-        let prefill = prefill.min(self.engine.prompt_batch().max(1));
+        // The Step's prompt batch is `policy::fill`'s, read where the batch
+        // is sized (`gather`): a second clamp here would arrive after the
+        // flight and change nothing.
         self.configure_step_budget(StepBudget {
             prefill_tokens: tokens,
             prefill_batch: prefill as usize,
