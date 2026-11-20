@@ -3082,3 +3082,18 @@ kernel core475项串行1.28s通过（构建加测试2.58s），原Runtime创建�
 先依新order运行一次未改的qwen38-27b-nvfp4-modelos标准场景，原三形状/五次closed repeats和原corpora/reference不改，仅记录输出差异率。无GDB、stage/GDN观察器或新的等价门槛。当前solecarrier已被同workspace另一场景替换为0.6B，故public dry-run的真实identity检查先拒绝；不是27B模型运行失败，0 GPU。原selected build dry-run通过。detached driver将先在共用submit锁内构建原27B输入并实际public dry-run，再释放前置检查锁，让标准bench自己取得同锁、构建scene输入并持有至jobend，保证不会boot另一lane的Image。没有围住bench的递归锁或第二build/Image。
 
 该标准场景会首次覆盖5c2e4fee的实际启动/绑定接线；475个host kernel tests通过仍不替代硬件。随后主任务是number1：压力下park idle Instance并释放VRAM/RAM、host tests及超VRAM模型集boot，再做plan.md模型集/Azure Functions arrivals/Azure LLM lengths的headline标准场景。旧HiCache/Strata、进一步诊断和单独小模型扫描不插队。state moves合一仍记开放项，随此场景代码收拢，不借结构工作继续输出定位。
+
+
+### 2026-11-20T02:44:11.134486+00:00 — 标准27B固定输出版本一次完成，转number1压力
+
+bench-qwen38-27b-nvfp4-modelos-fixed-r1，872d0868，02:39:41开始、02:41:14结束；sole27B普通build、实际publicdryrun、标准bench均0。原committedscene三形状各5重复、90/90 streams完整、11520输出tokens，无GDB/stage/GDNobserver。原corpus/reference不变，仅记录差异率，不作任何位置/运算定位。该次实际Ready并完成全部请求，同时给d56ee0e3/5c2e4fee的Image activation迁移补上硬件启动/绑定资格。
+
+| 形状 | 完整请求 | TTFT中位ms | TPOT中位ms | 输出tok/s中位 | ID差异率 |
+|---|---:|---:|---:|---:|---:|
+|128/128 B1|5/5|147.164|14.382|64.715|0/640，0%|
+|2048/128 B1|5/5|308.789|14.446|59.651|560/640，87.5%|
+|128/128 B16|80/80|2795.377|21.567|369.919|7155/10240，69.8730%|
+
+统计包含全部五次，不删除首个短B1请求的6172.638ms TTFT（min146.762ms）；长B1 TTFT294.037..324.545ms，B16 2790.193..2851.316ms。TPOT由complete latency减client TTFT后除127，B16的client标量不是逐请求P99。吞吐用perf-done中complete tokens/latency字段；closed-harness另记748tok/s左右，不能与该字段混称同一口径。本次没有重新解释它。job/standard-summary.json保存三组完整中位/min/max与aggregate mismatch，原90份输出全保留。frontend尾部no segment finished来自旁路witness报告，它不读取此闭环数组；perf-done实际15项/90请求且execution_completed为true，不据该尾行宣称未运行。
+
+peak treeRSS35757842432<watch36507222016B，guest34420842496、host1346691072；rsswatchdog，cgroup EBUSY，无hardaggregate限制声称。开发共享host、diagnostic，不quiet-host final。profile.json缺席，component_profiles按原配置关闭；guest有实际round fences和峰值shape，原Ring drop0xe5保留。solekernel/bootbase/Image/build不变，source52programmodeldisk只读。现在继续number1压力park和保留RAM释放，停止输出对照及新诊断。
