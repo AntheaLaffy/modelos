@@ -76,6 +76,12 @@ pub(crate) const MAX_PREFILL: usize = 512;
 /// the round storage's, and the template is what sets the real width.
 pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
 
+/// Whether a prompt round takes the prefill template (`largest_window`'s
+/// width) instead of the widest window. Both paths stay (quote 137); this
+/// names which one the engine takes, and it is the prefill's own fence that
+/// decides it: the window path serves, the prefill path is G2.
+pub(crate) const PREFILL_PROMPTS: bool = false;
+
 /// The words a run of packets spends before its first packet and after its
 /// last: the context setup (7), the root and its acquire (16 + 6), and the
 /// Program's own release (8).
@@ -573,10 +579,11 @@ impl<'a> FlashSlot<'a> {
         // from the tokens it is handed (`src/prefill/prefill.cpp`), and its
         // grouping buffers are separate named roles (`prefill:group_ids`,
         // `prefill:group_inputs`, 512 rows' worth on the prefill capture) —
-        // so this bound is the *window* port's alone. A prefill's width is
-        // the round storage's (`MAX_PREFILL`) and its rows are the copies the
-        // runtime stages, so `largest_window` takes a prefill at its own rows
-        // and only a window is bounded by `port`.
+        // so this bound is the *window* port's alone.
+        //
+        // A prefill template's rows are its own height, not a round's: this
+        // is the widest round the Image can run, and `widest_window` is the
+        // widest ordinary one.
         let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
         let mut rows = 0;
         let mut window = 0;
@@ -596,6 +603,32 @@ impl<'a> FlashSlot<'a> {
         // shape here, so the Image's own windows are the floor.
         if window == 0 {
             return Err(Error::Invalid);
+        }
+        if rows == 0 {
+            return Err(Error::Capacity);
+        }
+        Ok(rows)
+    }
+    /// The widest *window* the Image runs: the round width that keeps every
+    /// prompt on the window templates, whose rounds fence today. A prefill
+    /// round replays publications and does not fence yet (`cont.md` 07:00Z),
+    /// so a prompt round is a window round unless `PREFILL_PROMPTS` asks for
+    /// the prefill: counting the prefill's 505 rows as a round's width made
+    /// every prompt round 157 rows wide and sent it to the prefill
+    /// (`ROLE_GRAPH_ROUND prepared template=3 rows=0x9d`), where the same
+    /// prompts had served 5 of 5 in eight-row window rounds.
+    fn widest_window(&self) -> Result<u32> {
+        let Some(model) = self.model else {
+            return Ok(MAX_REQUESTS as u32);
+        };
+        let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
+        let graphs = &model.image().graphs;
+        let mut rows = 0;
+        for index in 0..graphs.count() {
+            let template = graphs.get(index).map_err(|_| Error::Invalid)?;
+            if template.kind() == modelos_core::image::TEMPLATE_WINDOW && template.rows() <= port {
+                rows = rows.max(template.rows());
+            }
         }
         if rows == 0 {
             return Err(Error::Capacity);
@@ -1630,17 +1663,11 @@ impl<'a> FlashSlot<'a> {
                     (b" descriptors=", u64::try_from(keep.descriptor_len).unwrap_or(0)),
                     (b" push_words=", u64::try_from(keep.push_len).unwrap_or(0)),
                     (b" from=", u64::from(round.packets.0)), (b" count=", u64::from(round.packets.1))]);
-                if let (Ok(site), Ok(left), Ok(right)) = (
-                    // The recorder's own push bound, when that is what refused.
-                    Ok::<_, ()>(modelos_core::gpu::program::PUSH_SITE.load(core::sync::atomic::Ordering::Relaxed)),
-                    Ok::<_, ()>(modelos_core::gpu::program::PUSH_LEFT.load(core::sync::atomic::Ordering::Relaxed)),
-                    Ok::<_, ()>(modelos_core::gpu::program::PUSH_RIGHT.load(core::sync::atomic::Ordering::Relaxed)),
-                ) {
-                    if site != 0 {
-                        note(b"ROLE_GRAPH_PUSH", &[(b" site=", site), (b" used=", left), (b" end=", right),
-                            (b" cap=", modelos_core::gpu::program::PUSH_CAP.load(core::sync::atomic::Ordering::Relaxed))]);
-                    }
-                }
+                // The two numbers a push-bound refusal is about are the
+                // round's packet words (printed just above by
+                // `ROLE_GRAPH_PACKETS`) and the arena it wrote into (the
+                // `push_words` in this same line); the recorder keeps no
+                // state across modules for them.
                 refuse(4, error as u64);
                 self.storage = Some(unsafe { keep.restore() });
                 return Err(Error::Invalid);
@@ -2028,7 +2055,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // port), and the 1-row template advances its state inside its own
         // graph. A decode round is one token, as Qwen's `round_rows`: the
         // engine hands the prompt's length as the Work's count every round.
-        let window = self.largest_window()?;
+        let window = if PREFILL_PROMPTS { self.largest_window()? } else { self.widest_window()? };
         let rows = |work: &Work| -> Result<u32> {
             if work.count == 0 || work.position >= limit {
                 return Err(Error::Invalid);

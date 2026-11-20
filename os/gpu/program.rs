@@ -11,7 +11,7 @@ pub use storage::overlap;
 mod flag;
 pub use flag::CoherentFlag;
 mod sequence;
-pub use sequence::{CopySlot, Sequence,Recording,PUSH_SITE,PUSH_LEFT,PUSH_RIGHT,PUSH_CAP};
+pub use sequence::{CopySlot, Sequence,Recording};
 
 use super::{launch, Result};
 
