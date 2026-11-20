@@ -435,7 +435,7 @@ impl<'c> Resources<'c> {
             if self.absent(i) {
                 continue;
             }
-            let (id, bytes, align) = if i == 4 {
+            let (id, _bytes, align) = if i == 4 {
                 (
                     (&*self.pool).as_ref().unwrap().object(),
                     self.kv_bytes,
@@ -475,7 +475,7 @@ impl<'c> Resources<'c> {
             };
             let slot = &mut *self.slots.add(i);
             slot.id = Some(id);
-            slot.reservation = Some(space.reserve(bytes, align).map_err(|e| {
+            slot.reservation = Some(space.reserve_object(id, align).map_err(|e| {
                 self.mmu_error = Some(e);
                 Error::Capacity
             })?);

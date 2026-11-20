@@ -309,13 +309,22 @@ impl<const R: usize> AddressReservations<R> {
         Ok(())
     }
     pub fn reserve(&mut self, bytes: u64, alignment: u64) -> Result<AddressLease> {
+        self.reserve_within(bytes,alignment,None)
+    }
+    /// Reserve through the same domain/ledger, excluding addresses below a
+    /// caller's read-only mapping-topology observation. No second allocator.
+    pub fn reserve_from(&mut self,bytes:u64,alignment:u64,minimum:u64)->Result<AddressLease>{
+        let bytes_after=u64::MAX.checked_sub(minimum).filter(|bytes|*bytes!=0).ok_or(Error::NoSpace)?;
+        self.reserve_within(bytes,alignment,Some(Range{address:minimum,bytes:bytes_after}))
+    }
+    fn reserve_within(&mut self,bytes:u64,alignment:u64,within:Option<Range>)->Result<AddressLease>{
         let index = self
             .leases
             .iter()
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
         let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
-        let range = self.ranges.take(bytes, alignment)?;
+        let range = self.ranges.take_within(bytes, alignment,within)?;
         let lease = AddressLease { ticket, range };
         self.next = ticket;
         self.leases[index] = Some(lease);

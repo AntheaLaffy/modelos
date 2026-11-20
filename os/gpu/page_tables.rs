@@ -439,17 +439,25 @@ impl<const TABLES: usize> PageTables<TABLES> {
     fn large_slots_available<const O: usize, const R: usize, H: Hardware>(
         &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H, va: u64, bytes: u64,
     ) -> Result<bool, Error> {
+        Ok(self.large_slot_conflict(memory,hw,va,bytes)?.is_none())
+    }
+    /// First retained small-page directory in the proposed large-leaf body.
+    /// Read-only topology; an empty small directory remains owned and cannot
+    /// be replaced by a large PTE. Other failures retain their original error.
+    pub(crate) fn large_slot_conflict<const O:usize,const R:usize,H:Hardware>(
+        &mut self,memory:&mut ObjectMemory<O,R>,hw:&mut H,va:u64,bytes:u64,
+    )->Result<Option<u64>,Error>{
         let mut offset = 0;
         let mut entries = [0; 512];
         while offset < bytes {
             let count = leaf_count(va + offset, bytes - offset, LARGE);
             match self.slot(memory, hw, va + offset, false, LARGE) {
-                Err(Error::Busy) => return Ok(false),
+                Err(Error::Busy) => return Ok(Some(va+offset)),
                 Err(error) => return Err(error),
                 Ok(Some(slot)) => {
                     hw.read_entries(slot, &mut entries[..count * 2])?;
-                    for entry in entries[..count * 2].chunks_exact(2) {
-                        if entry[1] != 0 { return Ok(false); }
+                    for (index,entry) in entries[..count * 2].chunks_exact(2).enumerate() {
+                        if entry[1] != 0 { return Ok(Some(va+offset+index as u64*LARGE)); }
                         if entry[0] != 0 && entry[0] & 1 == 0 { return Err(Error::Invalid); }
                     }
                 }
@@ -457,7 +465,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
             }
             offset += count as u64 * LARGE;
         }
-        Ok(true)
+        Ok(None)
     }
 
     /// Metadata admission failures roll back before any hardware publication.

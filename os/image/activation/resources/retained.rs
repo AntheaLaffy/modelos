@@ -72,7 +72,7 @@ impl<'c> Resources<'c>{
                 let bytes=plan.bytes.checked_add(ZERO_BYTES-1).map(|b|b&!(ZERO_BYTES-1)).ok_or(Error::Capacity)?;
                 self.backup=Some(RamBuffer::allocate(4,bytes,ZERO_BYTES).map_err(|_|Error::Capacity)?);
                 let slot=&mut*self.slots.add(MAPS);let buffer=self.backup.as_ref().unwrap();
-                slot.id=Some(buffer.object());slot.reservation=Some(space.reserve(buffer.physical().bytes,ZERO_BYTES).map_err(|_|Error::Capacity)?);
+                slot.id=Some(buffer.object());slot.reservation=Some(space.reserve_object(buffer.object(),ZERO_BYTES).map_err(|_|Error::Capacity)?);
             }
             self.mapped=MAPS+1;
             self.done=false;self.state_phase=Phase::SaveMap;self.started=now;self.state_restored=false;
@@ -122,7 +122,7 @@ impl<'c> Resources<'c>{
             let id=if span.slot==4{(&*self.pool).as_ref().unwrap().object()}
                 else{space.allocate(if span.slot==1{Kind::Program}else{Kind::Tensor},Tier::Vram,span.bytes,if span.slot==1{ZERO_BYTES}else{4096}).map_err(|_|Error::Capacity)?};
             let slot=&mut*self.slots.add(span.slot);slot.id=Some(id);
-            slot.reservation=Some(space.reserve(span.bytes,if span.slot==8{4096}else{ZERO_BYTES}).map_err(|_|Error::Capacity)?);
+            slot.reservation=Some(space.reserve_object(id,if span.slot==8{4096}else{ZERO_BYTES}).map_err(|_|Error::Capacity)?);
         }
         self.id=code.next_step_id()?;self.taken=Some(code.take_channel()?);
         self.step=None;self.state_cursor=0;self.state_phase=Phase::RestoreMap;self.started=now;Ok(())
