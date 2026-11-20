@@ -2071,7 +2071,19 @@ impl<E: Engine> Instance<E> {
             emitted += 1;
         }
         self.last_phase = Some(phase);
-        self.cursor = (first + 1) % self.request_slots;
+        // A model that takes one Request a prompt Step keeps that Request
+        // until its prompt is consumed: rotating after one row sends every
+        // live prompt round-robin at 8 rows each, so four prompts share the
+        // Interpreter's misses and none finishes inside a 45 s window
+        // (0.90 s a round with four live against 0.35 s with one, jobs
+        // …1795210020088837334 and …1795209877913509790). A finished prompt
+        // hands the cursor on.
+        let busy = self.engine.prompt_batch() == 1
+            && self.requests[first]
+                .is_some_and(|r| r.position < r.prompt && !matches!(r.state, RequestState::Completing));
+        if !busy {
+            self.cursor = (first + 1) % self.request_slots;
+        }
         self.accounting.steps += n as u64;
         Ok(Some(emitted))
     }
