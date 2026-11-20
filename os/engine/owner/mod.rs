@@ -62,6 +62,17 @@ impl Engine for ModelGpu<'_> {
         // A model may take fewer of each Request's prompt tokens a round
         // than the rows divide to (one a Request in a slot window).
         let quantum = quantum.min(self.native.as_ref().map_or(u32::MAX, |n| n.prompt_rows()));
+        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+        {
+            use crate::log::{put,put_hex};
+            let mut line=[0u8;160];let mut at=put(&mut line,0,b"ROLE_ENGINE_QUANTUM rows=");
+            at=put_hex(&mut line,at,u64::from(rows));
+            at=put(&mut line,at,b" prompts=");at=put_hex(&mut line,at,u64::from(prompts));
+            at=put(&mut line,at,b" decodes=");at=put_hex(&mut line,at,u64::from(decodes));
+            at=put(&mut line,at,b" q=");at=put_hex(&mut line,at,u64::from(quantum));
+            at=put(&mut line,at,b" req=");at=put_hex(&mut line,at,u64::from(requested));
+            at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+        }
         if requested == 0 || quantum == 0 { return Err(Error::Invalid); }
         self.quantum = requested.min(quantum);
         Ok(self.quantum)
