@@ -3005,3 +3005,10 @@ Step6结束后，15个共同continuation到position124的conv全部与原版posi
 相关27项Python测试0.030s通过，覆盖全部14视图/28份窗口、真实gdn_states分支读取actual schema compiled bank、live60/64行不读padding、原reader部分失败仍恢复selector。Rust普通/诊断布局各2项通过（计算不重叠、prefill窗口对ragged sequence），原sole52program的whole prompt经真实Compiled/Submission/Step CPU模拟测试1项17.27s通过：原1462/1458kernel数不改、125/2048两形状、诊断copy及容量实际录制、模拟fence与tail。均不是GPU数学资格。原测试日志jobs/qwen35-gdn-prefill-probe-host-r1保留，8GiB进程AS上限。
 
 最初裸cargo none检查缺预装target，随后改用canonical build-std及现有RUSTC_BOOTSTRAP/flags；该检查撞上OMP正改的Flash compile_template API（program.rs增第11个packets参数，runtime.rs调用暂仍10个，E0061），已在COORD告知，不改其文件或报freestanding通过。自己的Qwen代码需下一次实际solecarrier构建复核；不为此安装第二toolchain/build或改变任何Image设置。
+
+
+### 2026-11-20T01:44:33.622542+00:00 — 中间值诊断r3止于共享构建，未启动GPU；当前none检查恢复
+
+qwen35-native-gdn-states-build-r3的marker1，01:42:29→01:42:30，solecarrier构建失败。实际错误是models/src/flash/program.rs:5导入私有modelos_core::image::graphs::Template（E0603），不是前一次少参数的E0061。没有生成qwen35-native-gdn-states-r3运行目录，没有QEMU、请求、快照或新的数值/性能数据；不能把它列成27B/GDN失败或已比较中间值。所有构建done、日志、source工作状态和原r2数据保留，无停止进程。
+
+检查当前共享源码，负责lane已改为公开GraphTemplate别名并保持原compile_template调用接口；Codex未改或提交Flash/Cargo/activation等其余lane的WIP。用canonical build-std、原freestanding flags和诊断cfg复核，models lib none release检查1.36s通过，日志jobs/qwen35-gdn-prefill-probe-host-r1/none-after-flash-import.log。这只恢复当前源码编译资格，不是GPU结果。原27Python、普通/诊断布局和原Compiled模拟测试仍有效，未重跑未变的子集。下一次r4保持同诊断、相同125/128×16和全部预算，先重新构建唯一载体/核实际新marker/实际dry-run，再提交一次原功能请求。
