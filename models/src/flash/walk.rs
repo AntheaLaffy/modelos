@@ -319,6 +319,7 @@ impl Filler {
             stride,
             layers: model.live().residency.layers,
             experts: model.live().residency.experts,
+            minimum_slots: model.live().plan.cap,
         };
         let addresses = self.addresses();
         if self.tier.adopt(sizing, &addresses).is_none() {

@@ -30,14 +30,9 @@ use core::{
 pub const POOL_CHUNK: usize = 256;
 pub const POOL_CHUNKS: usize = 64;
 const OWN_CHUNKS: usize = 16;
-/// (layer, Expert) keys the tier can name: 64 layers of 512 Experts.
-pub const MAX_KEYS: usize = 64 * 512;
 pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// RAM the tier leaves free for the other Instances' activations.
 pub const POOL_RESERVE: u64 = 2 << 30;
-/// Slots a usable tier holds at least: one request's whole miss set, so a
-/// tier that fits is sized for a request even when RAM is tight.
-pub const MIN_SLOTS: usize = 80;
 
 /// What a model's tier is sized from: its largest Expert blob, sector
 /// rounded, and the (layer, Expert) grid its keys are named in.
@@ -46,6 +41,19 @@ pub struct Sizing {
     pub stride: u64,
     pub layers: u32,
     pub experts: u32,
+    /// Image plan's maximum simultaneous miss set (plan.cap).
+    pub minimum_slots: u32,
+}
+struct Tables {key_offset:usize,clock_offset:usize,bytes:usize}
+impl Tables {
+    fn new(keys:usize)->Option<Self>{
+        let map_bytes=keys.checked_mul(core::mem::size_of::<u32>())?;
+        let alignment=core::mem::align_of::<usize>();
+        let key_offset=map_bytes.checked_add(alignment-1)?&!(alignment-1);
+        let clock_offset=key_offset.checked_add(MAX_POOL.checked_mul(core::mem::size_of::<usize>())?)?;
+        let bytes=clock_offset.checked_add(MAX_POOL)?.checked_add(4095)?&!4095;
+        Some(Self{key_offset,clock_offset,bytes})
+    }
 }
 
 /// The cluster of state a walk's kernels read: each chunk's CPU address and
@@ -65,6 +73,7 @@ pub struct RamTier {
     stride: Cell<u64>,
     pool_slots: Cell<u32>,
     experts: Cell<u32>,
+    key_count: Cell<usize>, minimum_slots: Cell<usize>,
     /// `map`, `keys` and `clock`, in one RAM buffer the adoption allocates.
     tables: UnsafeCell<Option<RamBuffer>>,
     hand: Cell<u32>,
@@ -78,6 +87,7 @@ impl RamTier {
             stride: Cell::new(0),
             pool_slots: Cell::new(0),
             experts: Cell::new(0),
+            key_count: Cell::new(0), minimum_slots: Cell::new(0),
             tables: UnsafeCell::new(None),
             hand: Cell::new(0),
             held: Cell::new(0),
@@ -95,7 +105,7 @@ impl RamTier {
             objects::retire_buffer(chunk).map_err(|_|crate::Error::State)?;
         }
         objects::retire_buffer(&mut *self.tables.get()).map_err(|_|crate::Error::State)?;
-        self.pool_slots.set(0);self.stride.set(0);self.experts.set(0);self.hand.set(0);self.held.set(0);
+        self.pool_slots.set(0);self.stride.set(0);self.experts.set(0);self.key_count.set(0);self.minimum_slots.set(0);self.hand.set(0);self.held.set(0);
         Ok(())
     }
     pub fn ready(&self) -> bool {
@@ -113,21 +123,22 @@ impl RamTier {
     pub fn held(&self) -> u64 {
         self.held.get()
     }
-    /// Size the pool from the RAM free now, `MAX_MISSES` slots at least, and
+    /// Size the pool from current RAM and the Image's own maximum miss set, and
     /// publish each chunk's address to the walk. Returns the slots it got,
     /// or `None` when the model's own grid cannot be named at all.
     ///
     /// # Safety
     /// Boot core, once, before any walk reads a chunk.
     pub unsafe fn adopt(&self, sizing: Sizing, addresses: &ChunkAddresses<'_>) -> Option<u32> {
-        let stride = (sizing.stride + 4095) & !4095;
+        let stride = sizing.stride.checked_add(4095)? & !4095;
         let experts = sizing.experts;
-        if experts == 0 || (sizing.layers as usize) * (experts as usize) > MAX_KEYS {
-            return None;
-        }
+        let keys=(sizing.layers as usize).checked_mul(experts as usize)?;
+        let minimum=sizing.minimum_slots as usize;
+        if stride==0 || keys==0 || minimum==0 {return None}
+        let layout=Tables::new(keys)?;
         let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
         let want = ((free.saturating_sub(POOL_RESERVE) / stride) as usize)
-            .clamp(MIN_SLOTS, OWN_CHUNKS * POOL_CHUNK);
+            .max(minimum).min(OWN_CHUNKS * POOL_CHUNK);
         let chunks = &mut *self.pool.get();
         let mut have = 0usize;
         for chunk in chunks.iter_mut() {
@@ -141,18 +152,19 @@ impl RamTier {
             }
             have += slots;
         }
-        let table_bytes = (MAX_KEYS * 2 + MAX_POOL * 3) as u64;
-        let tables = RamBuffer::allocate(2, (table_bytes + 4095) & !4095, 4096);
-        if have < MIN_SLOTS || tables.is_err() {
-            for chunk in chunks.iter_mut() {
-                *chunk = None;
-            }
+        let mut tables=RamBuffer::allocate(2,layout.bytes as u64,4096).ok();
+        if have < minimum || tables.is_none() {
+            // No address was published and no reader exists yet. Return these
+            // actual pins instead of dropping owner handles and leaking RAM.
+            for chunk in chunks.iter_mut(){let _=objects::retire_buffer(chunk);}
+            let _=objects::retire_buffer(&mut tables);
             return None;
         }
-        if let Ok(tables) = tables {
-            core::ptr::write_bytes(tables.pointer(), 0, table_bytes as usize);
-            *self.tables.get() = Some(tables);
+        if let Some(tables)=tables {
+            core::ptr::write_bytes(tables.pointer(),0,layout.bytes);
+            *self.tables.get()=Some(tables);
         }
+        self.key_count.set(keys);self.minimum_slots.set(minimum);
         let used = chunks.iter().take_while(|c| c.is_some()).count();
         for (c, chunk) in chunks.iter().enumerate().take(used) {
             if let Some(chunk) = chunk {
@@ -182,7 +194,7 @@ impl RamTier {
         }
         let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
         let want = ((free.saturating_sub(POOL_RESERVE) / stride) as usize)
-            .clamp(MIN_SLOTS, OWN_CHUNKS * POOL_CHUNK);
+            .max(self.minimum_slots.get()).min(OWN_CHUNKS * POOL_CHUNK);
         let have = self.pool_slots.get() as usize;
         if want <= have {
             return 0;
@@ -257,15 +269,14 @@ impl RamTier {
     /// The tier's tables: the slot (+ 1) each key is in, the key (+ 1) each
     /// slot holds, and each slot's clock state.
     #[allow(clippy::mut_from_ref)]
-    pub fn tier(&self) -> Option<(&mut [u16], &mut [u16], &mut [u8])> {
+    pub fn tier(&self) -> Option<(&mut [u32], &mut [usize], &mut [u8])> {
         let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
-        unsafe {
-            Some((
-                core::slice::from_raw_parts_mut(base.cast::<u16>(), MAX_KEYS),
-                core::slice::from_raw_parts_mut(base.add(MAX_KEYS * 2).cast::<u16>(), MAX_POOL),
-                core::slice::from_raw_parts_mut(base.add(MAX_KEYS * 2 + MAX_POOL * 2), MAX_POOL),
-            ))
-        }
+        let layout=Tables::new(self.key_count.get())?;
+        unsafe {Some((
+            core::slice::from_raw_parts_mut(base.cast::<u32>(),self.key_count.get()),
+            core::slice::from_raw_parts_mut(base.add(layout.key_offset).cast::<usize>(),MAX_POOL),
+            core::slice::from_raw_parts_mut(base.add(layout.clock_offset),MAX_POOL),
+        ))}
     }
     /// A slot to take for a blob the tier does not hold: one drawn at
     /// random, skipping slots the request being served pins or has just
@@ -327,21 +338,22 @@ impl RamTier {
             if expert >= self.experts.get() {
                 return Err(crate::Error::Invalid);
             }
-            let key = (layer * self.experts.get() + expert) as usize;
-            if key >= MAX_KEYS {
+            let key = (layer as usize).checked_mul(self.experts.get() as usize)
+                .and_then(|key|key.checked_add(expert as usize)).ok_or(crate::Error::Capacity)?;
+            if key >= map.len() {
                 return Err(crate::Error::Invalid);
             }
             let slot = if map[key] != 0 {
                 self.held.set(self.held.get() + 1);
-                u32::from(map[key] - 1)
+                map[key] - 1
             } else {
                 let slot = self.victim(clock).ok_or(crate::Error::Capacity)?;
                 let old = keys[slot as usize];
                 if old != 0 {
-                    map[old as usize - 1] = 0;
+                    map[old - 1] = 0;
                 }
-                keys[slot as usize] = key as u16 + 1;
-                map[key] = slot as u16 + 1;
+                keys[slot as usize] = key + 1;
+                map[key] = slot + 1;
                 need[needed] = k as u8;
                 needed += 1;
                 slot
@@ -367,7 +379,7 @@ impl RamTier {
             for &k in need {
                 let slot = slots.get(k as usize).copied().unwrap_or(0) as usize;
                 if slot < MAX_POOL && keys[slot] != 0 {
-                    map[keys[slot] as usize - 1] = 0;
+                    map[keys[slot] - 1] = 0;
                     keys[slot] = 0;
                     clock[slot] = 0;
                 }
@@ -382,6 +394,42 @@ mod retirement_tests {
     extern crate std;
     use super::*;
     #[test]
+    fn image_grid_and_miss_capacity_size_the_actual_ram_tier() { unsafe {
+        use crate::memory::{ObjectMemory, Range};
+        struct Restore(Option<ObjectMemory<{objects::OBJECTS},{objects::RANGES}>>);
+        impl Drop for Restore { fn drop(&mut self) { unsafe {
+            objects::with_memory(|m| *m = self.0.take().unwrap());
+        }}}
+        let _serial = objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+        let mut backing = std::vec![0u64;(8<<20)/8].into_boxed_slice();
+        let _restore = Restore(Some(objects::with_memory(|m|
+            core::mem::replace(m,ObjectMemory::new(objects::NAMESPACE)))));
+        objects::add_ram(Range{address:backing.as_mut_ptr() as u64,bytes:(backing.len()*8) as u64}).unwrap();
+        let cpu = core::array::from_fn(|_| AtomicU64::new(0));
+        let gpu = core::array::from_fn(|_| AtomicU64::new(0));
+        let addresses = ChunkAddresses{cpu:&cpu,gpu:&gpu};
+        let tier = RamTier::new();
+        let free = objects::free_bytes();
+        // A minimum larger than available RAM cannot leak unpublished pins.
+        let sizing = Sizing{stride:4096,layers:129,experts:512,minimum_slots:4096};
+        assert_eq!(tier.adopt(sizing,&addresses),None);
+        assert_eq!(objects::free_bytes(),free);
+        assert!(cpu.iter().all(|a|a.load(Ordering::Acquire)==0));
+        assert_eq!(tier.adopt(Sizing{minimum_slots:3,..sizing},&addresses),Some(POOL_CHUNK as u32));
+        assert!(tier.tier().unwrap().2[3..POOL_CHUNK].iter().all(|&state| state==3));
+        assert_eq!(tier.tier().unwrap().0.len(),129*512);
+        tier.reshuffle(1);
+        let mut slots=[0];let mut need=[0];
+        assert_eq!(tier.assign(128,&[511],&mut slots,&mut need),Ok(1));
+        assert!(slots[0]<3);
+        assert_eq!(tier.tier().unwrap().1[slots[0] as usize],129*512);
+        tier.release(&slots,&need,false);
+        assert_eq!(tier.assign(128,&[511],&mut slots,&mut need),Ok(0));
+        tier.release(&slots,&[],false);
+        tier.retire().unwrap();
+        assert_eq!(objects::free_bytes(),free);
+    }}
+    #[test]
     fn expert_ram_retirement_waits_for_held_slots_and_releases_only_its_owners() {unsafe {
         let _serial=objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
         let backing=std::boxed::Box::leak(std::vec![0u64;(8<<20)/8].into_boxed_slice());
@@ -390,7 +438,8 @@ mod retirement_tests {
         let own=RamBuffer::allocate(2,4096,4096).unwrap();let own_id=own.object();
         let borrowed=RamBuffer::allocate(2,4096,4096).unwrap();let borrowed_id=borrowed.object();
         (*tier.pool.get())[0]=Some(own);tier.pool_slots.set(1);
-        let bytes=(MAX_KEYS*2+MAX_POOL*3+4095)&!4095;
+        tier.key_count.set(3);
+        let bytes=Tables::new(3).unwrap().bytes;
         let tables=RamBuffer::allocate(2,bytes as u64,4096).unwrap();
         core::ptr::write_bytes(tables.pointer(),0,bytes);let table_id=tables.object();
         *tier.tables.get()=Some(tables);
