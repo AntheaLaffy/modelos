@@ -2338,6 +2338,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 let all: [u32; MAX_SLOTS] = core::array::from_fn(|k| unsafe {
                     cells.add(k).read_volatile() as u32
                 });
+                let req0 = round.banks[0].map_or(0, |b| b.0);
+                let pr = self.requests[req0].as_ref().map(|r| (r.count, r.prompt[0], r.prompt[r.count.saturating_sub(1) as usize])).unwrap_or((0,0,0));
+                note(b"ROLE_GRAPH_PROMPT serial=", &[(b"", self.serial), (b" count=", pr.0 as u64),
+                    (b" first=", u64::from(pr.1)), (b" last=", u64::from(pr.2))]);
                 note(b"ROLE_GRAPH_SLOT_CELLS serial=", &[(b"", self.serial),
                     (b" c0=", u64::from(all[0])), (b" c1=", u64::from(all[1])),
                     (b" c2=", u64::from(all[2])), (b" c3=", u64::from(all[3])),
