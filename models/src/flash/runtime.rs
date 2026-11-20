@@ -77,8 +77,10 @@ pub(crate) const MAX_PREFILL: usize = 512;
 pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
 
 /// The push words one prefill publication run may spend: a `Submission`
-/// accepts fewer than 2^21, and the run also carries the recorder's tail.
-const PACKET_BUDGET: usize = (1 << 21) - 1 - 8192;
+/// accepts fewer than 2^21, and the run also carries the recorder's tail —
+/// the local pushbuffer, one gather copy a bank (23 words each, as
+/// `StagingLayout::for_launches` states), one root and the device timer.
+const PACKET_BUDGET: usize = (1 << 21) - 1 - ((MAX_COPIES + 2) * 23 + 13 + 4096);
 
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]

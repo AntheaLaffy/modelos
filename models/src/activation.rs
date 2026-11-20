@@ -19,11 +19,13 @@ use modelos_core::{gpu::{
 use core::{alloc::Layout, cell::UnsafeCell};
 
 /// The words a round's push stream spends besides its own packets: the local
-/// pushbuffer, one root a run, the descriptor publication, the first context
-/// setup and the device timer. `StagingLayout::for_launches` states the same
-/// constants for a window; a prefill round carries far more packets than
-/// launches, so it adds them to its replay instead.
-const PUSH_TAIL_WORDS: usize = 4096;
+/// pushbuffer and first context setup, one gather copy a bank (17 CAB5 words
+/// and 6 acquire words, the same 23 `StagingLayout::for_launches` allows), one
+/// root, and the device timer. A prefill round carries far more packet words
+/// than a window does launches, so it adds these to its replay instead.
+fn push_tail_words(max_copies: usize) -> usize {
+    (max_copies + 2) * 23 + 13 + 4096
+}
 
 /// Qwen's checked tensor view for typed Program producers. The factory retains
 /// its private initialized serializers beside this view in Image-owned storage.
@@ -587,7 +589,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             // the runtime runs, not the template's full height.
             if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
                 // One run's packets: the largest prefix a submission takes.
-                let run = flash::program::packet_run(&template, (1 << 21) - 1 - 8192)
+                let run = flash::program::packet_run(&template, (1 << 21) - 1 - push_tail_words(flash::runtime::MAX_COPIES))
                     .map_err(|_| Error::Capacity)?;
                 replay = replay.max(flash::program::replay_words(&template, (0, run)).map_err(|_| Error::Capacity)?);
             }
@@ -609,7 +611,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let staging = StagingLayout {
             push_words: staging
                 .push_words
-                .max(replay.checked_add(PUSH_TAIL_WORDS).ok_or(Error::Capacity)?)
+                .max(replay.checked_add(push_tail_words(flash::runtime::MAX_COPIES)).ok_or(Error::Capacity)?)
                 .min((1 << 21) - 1),
             ..staging
         };
