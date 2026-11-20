@@ -2208,6 +2208,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// error rather than a plausible number.
     fn retire(&mut self, step: &dyn DrainedStep, out: &mut [u32], publish: bool) -> Result<()> {
         if !step.is_drained() {
+            note(b"ROLE_GRAPH_UNDRAINED serial=", &[(b"", self.serial)]);
             return Err(Error::State);
         }
         // The drained round's Program gives its staging back for the next.

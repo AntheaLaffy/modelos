@@ -506,6 +506,12 @@ impl<'a> Gpu<'a> {
     /// Returns whether the round already completed.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
         if self.task.is_some() {
+            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            {
+                use crate::log::{put,put_hex,ring};
+                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_BUSY serial=");
+                at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b" task=1\n");ring::record(&line[..at]);
+            }
             return Err(Error::State);
         }
         if work.is_empty() || work.len() > self.capacity || self.batch.is_null() {
