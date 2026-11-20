@@ -1638,9 +1638,24 @@ impl<E: Engine> Instance<E> {
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self) -> Result<bool> {
         if self.flight.is_some() {
+            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            {
+                use crate::log::{put,put_hex,ring};
+                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_SUBMIT_FLIGHT state=");
+                at=put_hex(&mut line,at,self.state as u64);at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+            }
             return Err(Error::State);
         }
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
+            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            {
+                use crate::log::{put,put_hex,ring};
+                let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_ENGINE_SUBMIT_STATE state=");
+                at=put_hex(&mut line,at,self.state as u64);
+                at=put(&mut line,at,b" live=");at=put_hex(&mut line,at,self.accounting.live);
+                at=put(&mut line,at,b" act=");at=put_hex(&mut line,at,u64::from(self.activation.is_some()));
+                at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+            }
             return Err(Error::State);
         }
         if self.engine.prefix_restore_serializes_steps()
