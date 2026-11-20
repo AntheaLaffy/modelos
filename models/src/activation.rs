@@ -586,8 +586,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             // deliver its own rows, so its push words follow the widest round
             // the runtime runs, not the template's full height.
             if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
-                let widest = usize::try_from(flash::runtime::PREFILL_ROWS).unwrap_or(0).min(template.rows() as usize);
-                replay = replay.max(flash::program::replay_words(&template, widest).map_err(|_| Error::Capacity)?);
+                // One run's packets: the largest prefix a submission takes.
+                let run = flash::program::packet_run(&template, (1 << 21) - 1 - 8192)
+                    .map_err(|_| Error::Capacity)?;
+                replay = replay.max(flash::program::replay_words(&template, (0, run)).map_err(|_| Error::Capacity)?);
             }
             kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
         }

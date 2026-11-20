@@ -814,6 +814,7 @@ fn actual() {
                 None,
                 None,
                 None,
+                None,
             )
             .unwrap();
         // One recording kernel per QMD that has a nonzero grid; the template's
@@ -857,6 +858,7 @@ fn actual() {
                 None,
                 None,
                 None,
+                None,
             )
             .unwrap();
         let kernels = program.recording().kernels;
@@ -884,6 +886,7 @@ fn actual() {
                 &work,
                 &operands,
                 &[],
+                None,
                 None,
                 None,
                 None,

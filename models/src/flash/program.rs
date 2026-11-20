@@ -84,18 +84,29 @@ pub struct Rows {
 /// the round's own `rows` (those whose row index is inside the count), each at
 /// its captured packet length. `execution_layout` sizes the push arena with
 /// this, and `compile_template` replays exactly these, so the two agree.
-pub fn replay_words(template: &Template<'_>, rows: usize) -> Result<usize> {
-    let stride = template.rows().max(1) as u64;
-    let rows = rows as u64;
+pub fn replay_words(template: &Template<'_>, packets: (u32, u32)) -> Result<usize> {
     let mut total = 0usize;
-    for p in 0..template.pushes() {
-        if u64::from(p) % stride >= rows {
-            continue;
-        }
+    for p in packets.0..packets.0.saturating_add(packets.1) {
         let bytes = template.push(p).map_err(|_| gpu::Error::Invalid)?.bytes.len();
         total = total.checked_add(bytes / 4).ok_or(gpu::Error::Bounds)?;
     }
     Ok(total)
+}
+
+/// How many of `template`'s publications one submission takes: the largest
+/// prefix whose packet words stay under the 2^21 a `Submission` accepts, less
+/// the recorder's own tail. A prefill round walks its publications in
+/// `packets` runs of this size.
+pub fn packet_run(template: &Template<'_>, budget: usize) -> Result<u32> {
+    let mut total = 0usize;
+    for p in 0..template.pushes() {
+        let bytes = template.push(p).map_err(|_| gpu::Error::Invalid)?.bytes.len() / 4;
+        match total.checked_add(bytes) {
+            Some(next) if next <= budget => total = next,
+            _ => return Ok(p.max(1)),
+        }
+    }
+    Ok(template.pushes().max(1))
 }
 
 /// The one registry the activation built: `image::modules`'s entries and
@@ -569,6 +580,7 @@ impl<'image> Model<'image> {
         rendezvous: Option<(u32, &gpu::program::CoherentFlag<'_>, &gpu::program::CoherentFlag<'_>)>,
         then: Option<u32>,
         rows: Option<Rows>,
+        packets: Option<(u32, u32)>,
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
@@ -594,16 +606,16 @@ impl<'image> Model<'image> {
                 // so it is rewritten to this round's staging. Everything else
                 // in the packet is the template's own.
                 let mut words = [0u32; PACKET_WORDS];
-                // A publication delivers the row `p % stride` of the
-                // template's `stride` rows: it copies that row's one token to
-                // the same destination and then runs its own launches. A
-                // round holds `rows.count` rows, so the publications that
-                // deliver them are exactly those whose row is inside it; the
-                // rest would copy rows this round does not hold. Replaying
-                // all 6,804 when the round has 158 rows costs 2,746,487 words
-                // for 860,000 of use, past the 2^21 a submission takes.
-                let stride = template.rows().max(1);
-                for p in 0..template.pushes() {
+                // Every publication is part of the forward: it copies one
+                // row's token to the destination and then runs its own
+                // launches, which are 24 of the template's QMDs. So a round
+                // replays all 6,804 of them whatever its row count, and the
+                // packet words are 2,746,487 — past the 2^21 a `Submission`
+                // takes. A prefill forward therefore runs in `packets` runs,
+                // each a contiguous slice of publications; `packets` is the
+                // whole set otherwise.
+                let (first_packet, packet_count) = packets.unwrap_or((0, template.pushes()));
+                for p in first_packet..first_packet.saturating_add(packet_count) {
                     let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
                     let n = push.bytes.len() / 4;
                     if push.bytes.len() % 4 != 0 || n > words.len() {
@@ -612,11 +624,8 @@ impl<'image> Model<'image> {
                     for (w, b) in words[..n].iter_mut().zip(push.bytes.chunks_exact(4)) {
                         *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
                     }
-                    let row = p % stride;
-                    if row >= rows.count {
-                        continue;
-                    }
-                    row_source(&mut words[..n], rows.at + 4 * u64::from(row))?;
+                    let row = (p % rows.count.max(1)) as u64;
+                    row_source(&mut words[..n], rows.at + 4 * row)?;
                     sequence.packet(&words[..n])?;
                 }
             }

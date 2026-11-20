@@ -9,7 +9,7 @@ use super::forward::{self, Expert, FlashRound, Forward};
 use super::prompt_step::{self, Stage};
 use crate::qwen3::execution::Readback;
 use super::Model;
-use super::program::{rank_scan, Program as Compiled, Registry};
+use super::program::{packet_run, rank_scan, Program as Compiled, Registry};
 use modelos_core::{
     engine::prompt::{MAX_LAYERS, MAX_STAGES},
     gpu::{
@@ -48,6 +48,12 @@ struct Request {
     drafts: [u32; MAX_WINDOW],
     draft_count: usize,
     drafts_at: u32,
+    /// A prefill forward is replayed in publication runs, because one
+    /// submission takes fewer than 2^21 push words and the 505-row template's
+    /// 6,804 publications are 2,746,487. This is the first publication the
+    /// next round replays; the round that replays the last ones is the one
+    /// that advances `frontier`.
+    packet_cursor: u32,
 }
 
 /// The most rows a window runs (the Live port's own token count is 8).
@@ -63,11 +69,16 @@ const MAX_WINDOW: usize = 8;
 /// window's is the token port's.
 pub(crate) const MAX_PREFILL: usize = 512;
 
-/// The widest prefill round one submission holds: the 505-row template's
-/// 352 rows replay 1,943,639 packet words and 384 rows 2,110,869, past the
-/// 2^21 words a `Submission` takes. The rows are the template's own, so this
-/// is a property of the capture, measured from its parts disk.
-pub(crate) const PREFILL_ROWS: u32 = 352;
+/// The widest prefill round the runtime runs: the template's own rows. Every
+/// publication is part of the forward (each runs 24 of the template's QMDs),
+/// so a round's packet words do not follow its rows; a round is cut into
+/// `Submission`-sized publication runs instead (`packet_run`). This bound is
+/// the round storage's, and the template is what sets the real width.
+pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
+
+/// The push words one prefill publication run may spend: a `Submission`
+/// accepts fewer than 2^21, and the run also carries the recorder's tail.
+const PACKET_BUDGET: usize = (1 << 21) - 1 - 8192;
 
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]
@@ -103,6 +114,11 @@ struct Round {
     /// A slot window: each state slot's Request, position and token.
     slots: bool,
     banks: [Option<(usize, u32, u32)>; MAX_SLOTS],
+    /// A prefill forward's publication runs: this round's slice, and whether
+    /// it is the last, which is the one that advances the Request and
+    /// publishes a token.
+    packets: (u32, u32),
+    final_run: bool,
 }
 
 /// State slots a slot window runs (the Image's `Live::slots`).
@@ -1279,6 +1295,8 @@ impl<'a> FlashSlot<'a> {
             picks: [0; MAX_PREFILL],
             slots: false,
             banks: [None; MAX_SLOTS],
+            packets: (0, 0),
+            final_run: true,
         };
         // Every token this round answers is known already: it runs nothing.
         let mut answered = true;
@@ -1343,6 +1361,12 @@ impl<'a> FlashSlot<'a> {
                 round.tokens[..rows].copy_from_slice(&request.prompt[start as usize..end]);
                 round.rows = rows;
                 round.last = end == request.count;
+                // Which publication run this round replays. A template
+                // whose packets fit one submission is one run; a wider one is
+                // walked in contiguous runs, and only the run that reaches
+                // the last publication advances the Request.
+                round.packets = (0, 0);
+                round.final_run = true;
             } else if request.draft_count == max_drafts && request.drafts_at == start
                 && u64::from(start) + 2 * MAX_WINDOW as u64 <= context
             {
@@ -1513,9 +1537,31 @@ impl<'a> FlashSlot<'a> {
         };
         round.meet = split.is_some();
         let model = self.model();
+        // A prefill forward whose packets do not fit one submission replays
+        // them in runs: the largest prefix from the cursor that stays under
+        // the submission's word bound. A run that does not reach the last
+        // publication leaves the Request's frontier where it was, so the
+        // engine asks for the same rows again and the next run continues.
+        if round.prompt {
+            let template = model.image().graphs.get(index).map_err(|_| Error::Invalid)?;
+            let per_run = packet_run(&template, PACKET_BUDGET).map_err(|_| Error::Capacity)?;
+            let from = match self.requests[round.request].as_mut() {
+                Some(request) => {
+                    if request.packet_cursor >= template.pushes() || rows.is_none() {
+                        request.packet_cursor = 0;
+                    }
+                    core::mem::take(&mut request.packet_cursor)
+                }
+                None => return Err(Error::State),
+            };
+            let count = per_run.min(template.pushes().saturating_sub(from));
+            round.packets = (from, count);
+            round.final_run = from + count >= template.pushes();
+        }
         let program = match model.compile_template(
             index, registry, storage, key, batch, self.mappings,
             &copies[..copied], split.map(|s| (s, &forward, &verdict)), round.head.map(|(_, i)| i), rows,
+            if round.prompt { Some(round.packets) } else { None },
         ) {
             Ok(program) => program,
             Err(error) => {
@@ -1856,6 +1902,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             drafts: [0; MAX_WINDOW],
             draft_count: 0,
             drafts_at: 0,
+            packet_cursor: 0,
         });
         Ok(())
     }
@@ -1920,9 +1967,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
             let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
             let prompt = u32::try_from(request.count).map_err(|_| Error::Invalid)?;
-            // A prefill round replays only the publications that deliver its
-            // own rows, so its packet words follow its rows; `PREFILL_ROWS`
-            // is where that replay crosses the submission's 2^21.
             Ok(if work.position < prompt {
                 quantum
                     .min(prompt - work.position)
@@ -2196,7 +2240,22 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     }
                 }
                 let request = self.requests[round.request].as_mut().ok_or(Error::State)?;
+                // A prefill forward's earlier runs leave the frontier and the
+                // cursor where they are, so the engine asks again and the
+                // next run continues; the run that replays the last
+                // publication is the one that answers.
+                if round.prompt && !round.final_run {
+                    let (from, count) = round.packets;
+                    request.packet_cursor = from + count;
+                    request.drafts = drafts;
+                    request.draft_count = draft_count;
+                    if round.position + round.rows as u32 <= request.frontier.max(round.position) {
+                        // Nothing to answer yet; the frontier stands.
+                    }
+                    return Ok(());
+                }
                 if round.prompt {
+                    request.packet_cursor = 0;
                     if round.last && request.count < MAX_PROMPT {
                         request.prompt[request.count] = round.emitted[0];
                     }
