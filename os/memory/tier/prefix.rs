@@ -6,7 +6,8 @@ use alloc::{boxed::Box,vec::Vec};
 use core::{cell::UnsafeCell,mem::size_of,ptr,slice};
 use crate::{Error,Result,Work,Identity,model::{CheckpointLayout,StateCopy,runtime::Native},
     memory::{self,ObjectId,Tier,prefix::{self as index,PrefixPublish,PrefixRestore,PrefixReceipt,snapshot::{Snapshot,Save,Restore}}},
-    gpu::{checkpoint::{CopyPlan,Direction,MappedRange},dma::DmaCopy,execution::{Key,Submission},page_tables::Mapping},
+    memory::state::transfer::{CopyPlan,Direction,MappedRange},
+    gpu::{dma::DmaCopy,execution::{Key,Submission},page_tables::Mapping},
     platform::objects::{self,RamBuffer},
     resources::{Completion,Device,Op,Status,Ticket},step::{Node,Step}};
 mod movement;

@@ -27,10 +27,12 @@ Submission borrows the actual Mapping owners; its unsafe preparation contract
 also retains every initialized operand and coherent release CPU alias through
 fencing or actual reset recovery. Returning an occupied Channel is refused.
 
-`dma` is the one CAB5 encoder. `checkpoint::CopyPlan` consumes canonical
+`dma` is the one CAB5 encoder. Memory's `state::transfer::CopyPlan` consumes canonical
 Memory Regions and actual retained Mapping references, validates Object-offset
 aliases, chunks at the existing copy bound, and encodes one copy Program with
-one final release. It neither submits nor polls. Readback and payload are
+one final release. `gpu::checkpoint` only re-exports those same types for
+existing model/program bindings; it has no second planner. The plan neither
+submits nor polls. Readback and payload are
 ordinary dependencies of the same Engine Step. `frame_layout` sizes the same
 charged snapshot frame. Old C callback ports, ImageCopy/StateCopy phase loops
 and the checkpoint state-owner loop are removed; no alternate transport or

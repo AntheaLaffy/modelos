@@ -15,3 +15,6 @@ mod tests;
 
 /// Actual private KV reservations and canonical fenced append progress.
 pub mod kv;
+
+/// Checked state copy plans over original Mapping owners; no device polling loop.
+pub mod transfer;

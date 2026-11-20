@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+//! Real map/descriptor/Step ownership with emulated MMU and copy completions.
+//! Host byte preservation does not qualify physical GPU state retirement.
+extern crate std;
+use super::*;
+use crate::{gpu::page_tables::{Hardware,PageTables,Quiescent},
+    memory::{self,ObjectMemory,Kind,Location,Range,Tier},
+    engine::{Node,Step},resources::{Completion,Device,Op,Posted,Status,Ticket}};
+use std::{cell::Cell,collections::BTreeMap,vec,vec::Vec};
+#[derive(Default)]struct Mmu(BTreeMap<(u32,u64),u64>);
+impl Hardware for Mmu {
+    type Fence=u64;
+    fn read(&mut self,p:Location)->memory::Result<u64>{Ok(*self.0.get(&(p.tier as u32,p.address)).unwrap_or(&0))}
+    fn write(&mut self,p:Location,v:u64)->memory::Result<()>{self.0.insert((p.tier as u32,p.address),v);Ok(())}
+    fn flush(&mut self)->memory::Result<()>{Ok(())}
+    fn invalidate(&mut self,_:Location)->memory::Result<u64>{Ok(1)}
+    fn completed(&mut self,_:&u64)->memory::Result<bool>{Ok(true)}
+}
+struct World{memory:ObjectMemory<128,128>,tables:PageTables<128>,hw:Mmu}
+impl World {
+    fn new()->Self {
+        let mut memory=ObjectMemory::new(97);
+        for tier in [Tier::Ram,Tier::Vram]{memory.add_range(tier,Range{address:2<<20,bytes:64<<20}).unwrap();}
+        Self{memory,tables:PageTables::new_in(Location{tier:Tier::Ram,address:0x1000},
+            Range{address:4<<30,bytes:16<<30},Tier::Ram).unwrap(),hw:Mmu::default()}
+    }
+    fn map(&mut self,index:u64,bytes:u64,tier:Tier)->Mapping {
+        let id=self.memory.allocate(Kind::Tensor,tier,bytes,4096).unwrap();
+        let quiet=unsafe{Quiescent::after_work_fence()};
+        self.tables.map(&mut self.memory,&mut self.hw,id,(4<<30)+index*(16<<20),&quiet).unwrap()
+            .finish(&mut self.tables,&mut self.hw).ok().unwrap()
+    }
+}
+struct CopyFence<'a>{copies:&'a[DmaCopy],memory:&'a mut[(u64,Vec<u8>)],ready:&'a Cell<bool>,ticket:Option<Ticket>}
+impl Device for CopyFence<'_>{
+    fn post(&mut self,ticket:Ticket,_:&Op<'_>,batch:&[crate::Work])->crate::Result<Posted>{
+        assert!(batch.is_empty());self.ticket=Some(ticket);
+        for copy in self.copies {
+            let(base,source)=self.memory.iter().find(|(base,data)|copy.source>=*base&&copy.source+u64::from(copy.bytes)<=*base+data.len()as u64).unwrap();
+            let at=(copy.source-base)as usize;let bytes=source[at..at+copy.bytes as usize].to_vec();
+            let(base,destination)=self.memory.iter_mut().find(|(base,data)|copy.destination>=*base&&copy.destination+u64::from(copy.bytes)<=*base+data.len()as u64).unwrap();
+            let at=(copy.destination-*base)as usize;destination[at..at+bytes.len()].copy_from_slice(&bytes);
+        }Ok(Posted::Accepted)
+    }
+    fn poll(&mut self)->crate::Result<Option<Completion>>{
+        Ok(if self.ready.get(){self.ticket.take().map(|ticket|Completion{ticket,result:Ok(()),busy_ns:0})}else{None})
+    }
+}
+#[test]
+fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fence(){
+    let mut world=World::new();let sizes=[4096,8192,4096];
+    let live:Vec<_>=sizes.into_iter().enumerate().map(|(i,n)|world.map(i as u64,n,Tier::Vram)).collect();
+    let refs:Vec<_>=live.iter().collect();let snapshot=world.map(3,16384,Tier::Ram);let signal=world.map(4,4096,Tier::Ram);
+    let mut offset=0;let regions:Vec<_>=live.iter().map(|m|{let r=Region{address:m.virtual_address(),bytes:m.bytes(),offset,..Default::default()};offset+=m.bytes();r}).collect();
+    let mut memory=vec![(live[0].virtual_address(),vec![0x17;4096]),(live[1].virtual_address(),vec![0x83;8192]),
+        (live[2].virtual_address(),vec![0xe9;4096]),(snapshot.virtual_address(),vec![0;16384])];
+    let expected:Vec<_>=memory[..3].iter().map(|(_,data)|data.clone()).collect();
+    for(direction,id)in [(Direction::Save,19),(Direction::Restore,31)]{
+        let plan=CopyPlan::new_chunked(&regions,&refs,MappedRange::new(&snapshot,0,16384).unwrap(),direction,2<<20).unwrap();
+        let mut copies=(0..plan.copy_count()).map(|_|DmaCopy{source:0,destination:0,release:0,bytes:0,value:0}).collect::<Vec<_>>();
+        assert_eq!(plan.descriptors(&mut copies,MappedRange::new(&signal,0,4).unwrap(),1),Ok(3));
+        let mut commands=vec![0;plan.word_count()];assert_eq!(dma::batch(&copies,&mut commands).unwrap(),39);
+        let ready=Cell::new(false);let mut device=CopyFence{copies:&copies,memory:&mut memory,ready:&ready,ticket:None};
+        let mut step=Step::<1>::new(id,&[Node{device:0,op:Op::Gpu{program:9,segment:0,bindings:id},after:&[]}],&[]).unwrap();
+        step.post_ready(&mut[&mut device]).unwrap();assert_eq!(step.status(),Status::Running);
+        assert!(device.poll().unwrap().is_none(),"accepted copy bytes alone are not a park/wake completion proof");
+        ready.set(true);step.complete(0,device.poll().unwrap().unwrap()).unwrap();assert_eq!(step.status(),Status::Complete);
+        drop(device);
+        if direction==Direction::Save{for(_,data)in &mut memory[..3]{data.fill(0);}}
+    }
+    for(index,(_,actual))in memory[..3].iter().enumerate(){assert_eq!(actual,&expected[index]);}
+}
+#[test]
+fn native_chunks_preserve_geometry_and_fail_before_writing_unpublished_descriptors(){
+    let mut world=World::new();let bytes=(2<<20)+4096;
+    let a=world.map(0,bytes,Tier::Vram);let b=world.map(1,2<<20,Tier::Vram);
+    let snapshot=world.map(2,bytes+(2<<20),Tier::Ram);let signal=world.map(3,4096,Tier::Ram);
+    let regions=[Region{address:a.virtual_address(),bytes,offset:0,..Default::default()},
+        Region{address:b.virtual_address(),bytes:2<<20,offset:bytes,..Default::default()}];let live=[&a,&b];
+    let payload=MappedRange::new(&snapshot,0,bytes+(2<<20)).unwrap();let release=MappedRange::new(&signal,0,4).unwrap();
+    let native=CopyPlan::new_chunked(&regions,&live,payload,Direction::Save,2<<20).unwrap();
+    assert_eq!(native.copy_count(),3);
+    let mut copies=(0..3).map(|_|DmaCopy{source:99,destination:99,release:99,bytes:99,value:99}).collect::<Vec<_>>();
+    assert_eq!(native.descriptors(&mut copies[..2],release,1),Err(Error::Bounds));
+    assert!(copies.iter().all(|c|c.value==99));
+    assert_eq!(native.descriptors(&mut copies,MappedRange::new(&snapshot,0,4).unwrap(),1),Err(Error::Bounds));
+    assert!(copies.iter().all(|c|c.value==99));
+    assert_eq!(native.descriptors(&mut copies,release,1),Ok(3));
+    assert_eq!(copies.iter().map(|c|u64::from(c.bytes)).sum::<u64>(),bytes+(2<<20));
+    assert_eq!(copies.iter().map(|c|c.bytes).collect::<Vec<_>>(),vec![2<<20,4096,2<<20]);
+    // Prefix callers keep their original1GiB chunks and pipelined encoding.
+    let prefix=CopyPlan::new(&regions,&live,payload,Direction::Save).unwrap();assert_eq!(prefix.copy_count(),2);
+    let mut commands=vec![0;prefix.word_count()];assert!(prefix.encode(&mut copies,&mut commands,release,1).is_ok());
+    let overlapping=[Region{address:a.virtual_address(),bytes:4096,..Default::default()}];
+    assert!(matches!(CopyPlan::new(&overlapping,&live,MappedRange::new(&a,0,4096).unwrap(),Direction::Save),Err(Error::Invalid)));
+}

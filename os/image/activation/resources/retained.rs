@@ -2,11 +2,10 @@
 //! Image-owned retained state over original allocations, CE and whole Steps.
 //! No independent tier, allocator, model runtime or completion authority.
 use super::*;
+use crate::memory::state::{Region,transfer::{CopyPlan,Direction,MappedRange}};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) enum Phase {Active,SaveMap,SaveCopy,Detach,Parked,RestoreMap,RestoreCopy}
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) enum Direction {Save,Restore}
 #[derive(Clone,Copy,Debug,Default)]
 struct Span {slot:usize,offset:u64,bytes:u64}
 #[derive(Clone,Copy,Debug)]
@@ -29,23 +28,15 @@ impl Layout {
         }
         Ok(plan)
     }
-    fn encode(&self,direction:Direction,gpu:[u64;3],ram:u64,release:u64,out:&mut[DmaCopy])->Result<usize>{
-        if out.len()<self.copies{return Err(Error::Capacity)}
-        let mut next=0;
-        for (index,span) in self.spans[..self.count].iter().enumerate(){
-            gpu[index].checked_add(span.bytes).ok_or(Error::Capacity)?;
-            ram.checked_add(span.offset).and_then(|v|v.checked_add(span.bytes)).ok_or(Error::Capacity)?;
-            let mut offset=0;
-            while offset<span.bytes{
-                let bytes=(span.bytes-offset).min(ZERO_BYTES)as u32;
-                let device=gpu[index]+offset;let host=ram+span.offset+offset;
-                let(source,destination)=match direction{Direction::Save=>(device,host),Direction::Restore=>(host,device)};
-                out[next]=DmaCopy{source,destination,release,bytes,value:1};
-                next+=1;offset+=u64::from(bytes);
-            }
-        }
-        Ok(next)
+    /// Resource slots describe geometry only; Memory's CopyPlan validates
+    /// actual Mappings and owns the single descriptor-generation path.
+    fn regions(&self,gpu:[u64;3])->[Region;3]{
+        core::array::from_fn(|i| {
+            let span=self.spans[i];Region{address:gpu[i],bytes:span.bytes,offset:span.offset,
+                mirror:0,role:span.slot as u32,layer:0}
+        })
     }
+
 }
 impl<'c> Resources<'c>{
     fn state_layout(&self)->Result<Layout>{Layout::new(self.local_bytes,self.kv_bytes,
@@ -160,15 +151,20 @@ impl<'c> Resources<'c>{
         let command=self.command.as_ref().ok_or(Error::State)?;
         let offset=command.physical().bytes-4;
         let signal=&*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();ptr::write_volatile(signal.get(),0);
-        let release=maps[self.own()+3].virtual_address()+offset;
         let plan=self.state_layout()?;let mut addresses=[0;3];
         for(index,span)in plan.spans[..plan.count].iter().enumerate(){
             let mapping=self.mapping(span.slot)?;
             if mapping.bytes()<span.bytes{return Err(Error::State)}
             addresses[index]=mapping.virtual_address();
         }
-        self.copy_count=plan.encode(direction,addresses,backup.virtual_address(),release,
-            core::slice::from_raw_parts_mut(self.copies,self.copy_capacity))?;
+        let regions=plan.regions(addresses);
+        let transfer=CopyPlan::new_chunked(&regions[..plan.count],maps,
+            MappedRange::new(backup,0,plan.bytes).map_err(|_|Error::Invalid)?,direction,ZERO_BYTES)
+            .map_err(|_|Error::Invalid)?;
+        self.copy_count=transfer.descriptors(
+            core::slice::from_raw_parts_mut(self.copies,self.copy_capacity),
+            MappedRange::new(maps[self.own()+3],offset,4).map_err(|_|Error::Invalid)?,1)
+            .map_err(|_|Error::Invalid)?;
         let words=dma::batch(core::slice::from_raw_parts(self.copies,self.copy_count),
             core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(),offset as usize/4)).map_err(|_|Error::Invalid)?;
         self.state_copy_started=0;
@@ -204,62 +200,15 @@ impl<'c> Resources<'c>{
 #[cfg(test)]
 mod tests {
     use super::*;
-    extern crate std;
-    use std::{cell::Cell,vec,vec::Vec};
-    use crate::resources::{Completion,Posted,Ticket};
-    struct CopyFence<'a>{copies:&'a[DmaCopy],memory:&'a mut[(u64,Vec<u8>)],ready:&'a Cell<bool>,ticket:Option<Ticket>}
-    impl Device for CopyFence<'_>{
-        fn post(&mut self,ticket:Ticket,_:&Op<'_>,batch:&[crate::Work])->Result<Posted>{
-            assert!(batch.is_empty());self.ticket=Some(ticket);
-            for copy in self.copies {
-                let(base,source)=self.memory.iter().find(|(base,data)|copy.source>=*base&&copy.source+u64::from(copy.bytes)<=*base+data.len()as u64).unwrap();
-                let at=(copy.source-base)as usize;let bytes=source[at..at+copy.bytes as usize].to_vec();
-                let(base,destination)=self.memory.iter_mut().find(|(base,data)|copy.destination>=*base&&copy.destination+u64::from(copy.bytes)<=*base+data.len()as u64).unwrap();
-                let at=(copy.destination-*base)as usize;destination[at..at+bytes.len()].copy_from_slice(&bytes);
-            }
-            Ok(Posted::Accepted)
-        }
-        fn poll(&mut self)->Result<Option<Completion>>{
-            Ok(if self.ready.get(){self.ticket.take().map(|ticket|Completion{ticket,result:Ok(()),busy_ns:0})}else{None})
-        }
-    }
     #[test]
-    fn park_state_copy_and_restore_preserve_all_three_regions_at_the_real_step_boundary(){
-        let plan=Layout::new(4096,8192,4096).unwrap();
-        assert_eq!((plan.count,plan.bytes,plan.copies),(3,16384,3));
-        let gpu=[0x10000,0x20000,0x30000];let ram=0x40000;
-        let mut memory=vec![(gpu[0],vec![0x17;4096]),(gpu[1],vec![0x83;8192]),(gpu[2],vec![0xe9;4096]),(ram,vec![0;16384])];
-        let expected:Vec<_>=memory[..3].iter().map(|(_,data)|data.clone()).collect();
-        let mut copies:Vec<_>=(0..plan.copies).map(|_|DmaCopy{source:0,destination:0,release:0,bytes:0,value:0}).collect();
-        for (direction,id) in [(Direction::Save,19),(Direction::Restore,31)]{
-            let count=plan.encode(direction,gpu,ram,0x50000,&mut copies).unwrap();assert_eq!(count,3);
-            let mut words=vec![0;count*11+6];assert!(dma::batch(&copies,&mut words).is_ok());
-            let ready=Cell::new(false);
-            let mut device=CopyFence{copies:&copies,memory:&mut memory,ready:&ready,ticket:None};
-            let mut step=Step::<1>::new(id,&[Node{device:0,op:Op::Gpu{program:9,segment:0,bindings:id},after:&[]}],&[]).unwrap();
-            step.post_ready(&mut[&mut device]).unwrap();assert_eq!(step.status(),Status::Running);
-            assert!(device.poll().unwrap().is_none(),"neither park nor Ready can use accepted copies as a fence");
-            ready.set(true);step.complete(0,device.poll().unwrap().unwrap()).unwrap();
-            assert_eq!(step.status(),Status::Complete);assert!(step.batch().is_empty());
-            drop(device);
-            if direction==Direction::Save{
-                // Emulate releasing/reallocating the VRAM backing after its
-                // save fence. RAM remains the exact data authority.
-                for(_,data)in &mut memory[..3]{data.fill(0);}
-            }
-        }
-        for(index,(_,actual))in memory[..3].iter().enumerate(){assert_eq!(actual,&expected[index]);}
-    }
-    #[test]
-    fn retained_state_geometry_is_checked_before_any_copy_is_submitted(){
+    fn retained_state_geometry_is_opaque_regions_for_the_shared_copy_plan(){
         assert!(matches!(Layout::new(0,4096,0),Err(Error::Invalid)));
         assert!(matches!(Layout::new(u64::MAX,4096,0),Err(Error::Capacity)));
         let plan=Layout::new(ZERO_BYTES+4096,ZERO_BYTES,0).unwrap();
         assert_eq!((plan.count,plan.copies),(2,3));
-        let mut copies=core::array::from_fn::<_,3,_>(|_|DmaCopy{source:0,destination:0,release:0,bytes:0,value:0});
-        assert_eq!(plan.encode(Direction::Save,[0x100000,0x800000,0],0x1000000,0x2000000,&mut copies),Ok(3));
-        assert_eq!(copies.iter().map(|c|u64::from(c.bytes)).sum::<u64>(),plan.bytes);
-        assert!(matches!(plan.encode(Direction::Restore,[0x100000,0x800000,0],u64::MAX,0,&mut copies),Err(Error::Capacity)));
-        assert!(matches!(plan.encode(Direction::Save,[0x100000,0x800000,0],0x1000000,0,&mut copies[..2]),Err(Error::Capacity)));
+        let regions=plan.regions([0x100000,0x800000,0]);
+        assert_eq!((regions[0].offset,regions[0].bytes,regions[0].role),(0,ZERO_BYTES+4096,1));
+        assert_eq!((regions[1].offset,regions[1].bytes,regions[1].role),(ZERO_BYTES+4096,ZERO_BYTES,4));
+        assert_eq!(regions[2].bytes,0);assert_eq!(plan.bytes,2*ZERO_BYTES+4096);
     }
 }

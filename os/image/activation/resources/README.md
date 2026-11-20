@@ -41,3 +41,10 @@ pressure eviction retire Resources and this RAM before Code/Body. Save/restore
 state_copy records require actual Step completion; their wall includes owner
 polling/backpressure, not only device time. Host fixtures emulate copies/fences;
 physical wake still needs its own served output and stage receipt.
+
+State copy planning now uses Memory's canonical `state::transfer::CopyPlan`,
+shared with prefix snapshots. Resources supplies its original local/KV/metadata
+regions and fenced mappings; its former raw-address descriptor encoder is gone.
+Its retained RAM, map retirement, original 2 MiB serial CAB5 copies and exact
+Step publication stay owned here. The import-only GPU checkpoint facade keeps
+existing model bindings on the same Mapping types; it is no second state mover.
