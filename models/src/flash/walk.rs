@@ -297,6 +297,15 @@ impl Filler {
     ///
     /// # Safety
     /// Owner core; nothing reads the pool before this returns.
+    #[cfg(feature="kernel")]
+    pub unsafe fn release_reader(&self)->modelos_core::Result<Option<WeightReader>> {
+        if (*self.reader.get()).as_ref().is_some_and(|reader|reader.busy()) {
+            return Err(modelos_core::Error::State);
+        }
+        self.tier.retire()?;
+        self.given.set(false);
+        Ok((*self.reader.get()).take())
+    }
     #[cfg(feature = "kernel")]
     pub unsafe fn adopt(&self, model: &super::Model<'_>, reader: WeightReader) -> core::result::Result<(), WeightReader> {
         let mut stride = 0u64;

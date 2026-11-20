@@ -53,6 +53,9 @@ pub(crate) struct Owner {
     native_sources: image::loading::NativeSources,
     current_source: Option<u64>,
     runtime_operation: Option<u64>,
+    restoring: Option<crate::step::PlacementRequest>,
+    restore_failed: bool,
+    restore_channel: Option<crate::gpu::device::channels::Taken<'static>>,
     next_activation_step: u64,
     retained_activations: Option<crate::image::activation::Retained>,
     cache_probed:bool,
@@ -137,6 +140,7 @@ impl Owner {
             native_sources: image::loading::NativeSources::new(),
             current_source: None,
             runtime_operation: None,
+            restoring: None, restore_failed:false, restore_channel: None,
             next_activation_step: 1,
             retained_activations: None,
             cache_probed:false,prefix_cache:None,prefix_disk_bytes:0,prefix_cache_after:0,
@@ -290,6 +294,12 @@ impl Owner {
             return false;
         }
         if self.native_image.is_some() {return false;}
+        if let Some((image,source,channel,request,next))=self.retained_activations.as_mut()
+            .and_then(|retained|retained.take_graph_wake()) {
+            self.current_source=Some(source);self.restoring=Some(request);self.restore_failed=false;self.restore_channel=Some(channel);
+            self.next_activation_step=self.next_activation_step.max(next);
+            self.native_image=Some(Ok(image));self.reset_image_stages();return true;
+        }
         let Some(op)=loading::next() else{return false};
         if loading::begin(op.operation).is_err(){return false;}
         let Some(retained)=self.retained_activations.as_ref() else {
@@ -306,8 +316,10 @@ impl Owner {
 
     unsafe fn creation_failure(&mut self)->bool {
         use crate::engine::owner::loading;
-        let Some(id)=self.runtime_operation else{return false};
-        if !loading::load_operation(id).is_ok_and(|op|op.state==loading::State::Loading) {return false;}
+        if self.restore_failed{return false;}
+        if let Some(id)=self.runtime_operation {
+            if !loading::load_operation(id).is_ok_and(|op|op.state==loading::State::Loading) {return false;}
+        }else if self.restoring.is_none(){return false;}
         let error=self.native_image.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e)
             .or_else(||self.body.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
             .or_else(||self.native_upload.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_,_)|*e))
@@ -315,7 +327,14 @@ impl Owner {
             .or_else(||self.native_resources.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
             .or_else(||self.native_acceptance.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
             .or_else(||self.boot.stopped().map(|_|crate::Error::State));
-        if let Some(error)=error {loading::fail(id,error);return true;}
+        if let Some(error)=error {
+            if let Some(id)=self.runtime_operation {loading::fail(id,error);}
+            else if let Some(instance)=self.native_image.as_ref().and_then(|r|r.as_ref().ok()).and_then(|i|i.instance()) {
+                if let Ok(owner)=crate::engine::owner::registry::get(instance){owner.fail_model_placement(error);}
+                self.restore_failed=true;
+            }
+            return true;
+        }
         false
     }
 
@@ -387,7 +406,12 @@ impl Owner {
         let (upload,residency)=if graph {
             let residency=self.graph_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
             let programs=self.graph_programs.take().ok_or(crate::Error::State)?;
-            (None,Some((residency,programs)))
+            let memory=super::GraphMemory {
+                banks:core::mem::replace(&mut self.graph_vram,[None;16]),
+                cache:core::mem::replace(&mut self.graph_cache_vram,[None;64]),
+                programs:self.graph_program_vram.take(),
+            };
+            (None,Some((residency,programs,memory)))
         } else {
             let upload=self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
             (Some(upload),None)
@@ -404,6 +428,7 @@ impl Owner {
             self.runtime_operation=None;
             return Ok(());
         }
+        if self.restoring.take().is_some(){return Ok(())}
         // The cursor, not a model/default ordinal, decides whether to continue.
         self.start_next_image(first_step)?;
         if !self.native_catalogue_done {
@@ -977,7 +1002,7 @@ impl Owner {
                 (self.native_acceptance.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut()) {
                 match acceptance {
                     Ok(a) => match a.poll(resources, space, envelope::role_now_ns()).and_then(|prepared| {
-                        if prepared { crate::image::activation::bind_image(a, resources, None)?; }
+                        if prepared { crate::image::activation::bind_image(a, resources, self.restoring.map(|r|r.ticket))?; }
                         Ok(prepared)
                     }) {
                         Ok(true) => {

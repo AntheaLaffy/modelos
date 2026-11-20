@@ -157,6 +157,13 @@ const fn map_base() -> u64 {
     0
 }
 
+fn ram_extent_valid(address:u64,bytes:u64)->bool {
+    #[cfg(all(feature="kernel",not(test)))]
+    { address < 64<<40 && bytes <= (64<<40)-address }
+    #[cfg(any(not(feature="kernel"),test))]
+    { address.checked_add(bytes).is_some() }
+}
+
 /// Release one object's extent.
 ///
 /// # Safety
@@ -205,8 +212,7 @@ impl RamBuffer {
             if need == 0
                 || o.location.tier != Tier::Ram
                 || need > o.bytes
-                || o.location.address >= 64 << 40
-                || o.bytes > (64 << 40) - o.location.address
+                || !ram_extent_valid(o.location.address,o.bytes)
             {
                 return Err(crate::resources::Error::Invalid);
             }
@@ -218,7 +224,7 @@ impl RamBuffer {
                     address: o.location.address,
                     bytes: o.bytes,
                 },
-                cpu: (crate::platform::entry::zero_page::DIRECT + o.location.address) as *mut u8,
+                cpu: (map_base() + o.location.address) as *mut u8,
             })
         })
     }
@@ -242,13 +248,12 @@ impl RamBuffer {
         let object = match with_memory(|m| m.pinned(&lease)) {
             Ok(object) => object, Err(error) => return Err((error, lease)),
         };
-        if object.location.tier != Tier::Ram || object.location.address >= 64 << 40
-            || object.bytes > (64 << 40) - object.location.address {
+        if object.location.tier != Tier::Ram || !ram_extent_valid(object.location.address,object.bytes) {
             return Err((crate::resources::Error::Invalid, lease));
         }
         Ok(Self { id: object.id, lease: Some(lease),
             range: Range { address: object.location.address, bytes: object.bytes },
-            cpu: (crate::platform::entry::zero_page::DIRECT + object.location.address) as *mut u8 })
+            cpu: (map_base() + object.location.address) as *mut u8 })
     }
     /// Original current Object identity; copying it does not copy this pin.
     pub fn object(&self) -> ObjectId {
@@ -289,6 +294,17 @@ impl RamBuffer {
         }
         Ok(())
     }
+}
+
+/// Release an original optional RAM owner after its callers have drained.
+/// A refusal restores the same owner, pin and address for recovery.
+/// # Safety
+/// No CPU/device/Move or mapping can still use the backing.
+pub(crate) unsafe fn retire_buffer(slot:&mut Option<RamBuffer>)->crate::memory::Result<()> {
+    if let Some(owner)=slot.take() {
+        if let Err((error,owner))=owner.retire() {*slot=Some(owner);return Err(error)}
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -341,7 +357,7 @@ mod tests {
             let id = buffer.object();
             assert_eq!(
                 buffer.pointer() as u64,
-                0xffff_8880_0000_0000 + buffer.physical().address
+                map_base() + buffer.physical().address
             );
             assert_eq!(object_free(id), Err(Error::Busy));
             assert!(with_memory(|m| m.begin_move(id, Tier::Ram, 4096)).is_err());

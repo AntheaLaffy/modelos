@@ -229,6 +229,10 @@ pub trait Model<'a> {
     ) -> Option<crate::WeightReader> {
         Some(reader)
     }
+    /// Return the model's original idle weight reader before pressure retires
+    /// its RAM frame. All Requests, CPU workers and device users have drained.
+    #[cfg(feature="kernel")]
+    fn release_weights(&self) -> Result<Option<crate::WeightReader>> { Ok(None) }
     /// Transfer the same compiler/Channel into the OS runtime interface.
     /// # Safety
     /// Original code, state and command aliases are initialized/fenced and kept

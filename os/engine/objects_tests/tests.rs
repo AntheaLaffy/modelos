@@ -1150,6 +1150,25 @@ fn a_graph_image_publishes_no_prefix_and_that_is_apart_from_its_identity() {
     let mut admitted = crate::engine::objects::Image::graph(&header, weights).unwrap();
     admitted.validate(own).unwrap();
     assert!(!admitted.publishes_prefix());
+    // Graph Images obey the same actual placement fence. Pressure cannot
+    // publish Retained, or a later Ready, while the owner still has work.
+    let mut live=load_instance(admitted,Cpu::default(),Policy::Deadline).unwrap();
+    for turn in 1..=2 {
+        live.engine.placement_pending=true;
+        assert_eq!(live.park_idle(),Ok(true));
+        assert_eq!(live.state(),InstanceState::Parking);
+        assert_eq!(live.poll_placement(),Ok(false));
+        live.engine.placement_pending=false;
+        assert_eq!(live.poll_placement(),Ok(true));
+        assert_eq!(live.state(),InstanceState::Retained);
+        assert_eq!(live.image().identity(),own);
+        live.engine.placement_pending=true;live.activate().unwrap();
+        assert_eq!(live.poll_placement(),Ok(false));
+        live.engine.placement_pending=false;assert_eq!(live.poll_placement(),Ok(true));
+        assert_eq!(live.state(),InstanceState::Ready);
+        assert!(!live.image().publishes_prefix());
+        assert_eq!(live.engine.placement,[turn,turn]);
+    }
     // A wrong identity is still refused, as for any Image.
     let mut refused = crate::engine::objects::Image::graph(&header, weights).unwrap();
     let mut other = own;

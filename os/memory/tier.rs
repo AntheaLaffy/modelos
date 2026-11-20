@@ -83,6 +83,21 @@ impl RamTier {
             held: Cell::new(0),
         }
     }
+    /// Return the Expert tier's own RAM after all model readers and held
+    /// slots drained. Given staging ranges are borrowed, never freed here.
+    /// # Safety
+    /// The Instance stopped its CPU workers and fenced its last GPU Step.
+    pub unsafe fn retire(&self)->crate::Result<()> {
+        if self.tier().is_some_and(|(_,_,clock)|clock.iter().any(|state|*state==2)) {
+            return Err(crate::Error::State);
+        }
+        for chunk in &mut *self.pool.get() {
+            objects::retire_buffer(chunk).map_err(|_|crate::Error::State)?;
+        }
+        objects::retire_buffer(&mut *self.tables.get()).map_err(|_|crate::Error::State)?;
+        self.pool_slots.set(0);self.stride.set(0);self.experts.set(0);self.hand.set(0);self.held.set(0);
+        Ok(())
+    }
     pub fn ready(&self) -> bool {
         unsafe { (*self.pool.get())[0].is_some() }
     }
@@ -359,4 +374,35 @@ impl RamTier {
             }
         }
     }
+}
+
+
+#[cfg(test)]
+mod retirement_tests {
+    extern crate std;
+    use super::*;
+    #[test]
+    fn expert_ram_retirement_waits_for_held_slots_and_releases_only_its_owners() {unsafe {
+        let _serial=objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+        let backing=std::boxed::Box::leak(std::vec![0u64;(8<<20)/8].into_boxed_slice());
+        objects::add_ram(crate::memory::Range{address:backing.as_mut_ptr() as u64,bytes:(backing.len()*8) as u64}).unwrap();
+        let tier=RamTier::new();
+        let own=RamBuffer::allocate(2,4096,4096).unwrap();let own_id=own.object();
+        let borrowed=RamBuffer::allocate(2,4096,4096).unwrap();let borrowed_id=borrowed.object();
+        (*tier.pool.get())[0]=Some(own);tier.pool_slots.set(1);
+        let bytes=(MAX_KEYS*2+MAX_POOL*3+4095)&!4095;
+        let tables=RamBuffer::allocate(2,bytes as u64,4096).unwrap();
+        core::ptr::write_bytes(tables.pointer(),0,bytes);let table_id=tables.object();
+        *tier.tables.get()=Some(tables);
+        let (_,_,clock)=tier.tier().unwrap();clock[0]=2;
+        assert_eq!(tier.retire(),Err(crate::Error::State));
+        assert!(objects::with_memory(|m|m.get(own_id)).is_ok());
+        tier.tier().unwrap().2[0]=1;
+        tier.held.set(9); // cumulative hit receipt, not a live reservation
+        tier.retire().unwrap();assert!(!tier.ready());assert_eq!(tier.slots(),0);
+        assert_eq!(objects::with_memory(|m|m.get(own_id)),Err(crate::memory::Error::Stale));
+        assert_eq!(objects::with_memory(|m|m.get(table_id)),Err(crate::memory::Error::Stale));
+        assert!(objects::with_memory(|m|m.get(borrowed_id)).is_ok());
+        borrowed.retire().ok().unwrap();tier.retire().unwrap();
+    }}
 }

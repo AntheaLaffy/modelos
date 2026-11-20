@@ -437,6 +437,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn adopt_weights(&self, reader: modelos_core::image::activation::body::WeightReader) -> Option<modelos_core::image::activation::body::WeightReader> {
         unsafe { self.filler.adopt(&self.model, reader).err() }
     }
+    #[cfg(feature="kernel")]
+    fn release_weights(&self)->Result<Option<modelos_core::WeightReader>> {
+        unsafe { self.filler.release_reader() }
+    }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
         let context = self.model.image().graphs.context().ok()?;
         Some(modelos_core::gpu::entry::DriverWindows {

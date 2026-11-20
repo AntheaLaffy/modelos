@@ -219,7 +219,7 @@ impl Activation {
                 .ok_or(Error::Capacity)?).map_err(|_|Error::Capacity)?;
             // Pin each actual metadata backing, not merely its parent handle.
             for id in [Some(self.metadata.object()),parent.header_buffer.as_ref().map(RamBuffer::object),
-                parent.directory_buffer.as_ref().map(RamBuffer::object),parent.graph_storage.as_ref().map(RamBuffer::object)]
+                parent.directory_buffer.as_ref().map(RamBuffer::object)]
                 .into_iter().flatten().chain(parent.shared_metadata.iter().map(Lease::object))
             {
                 state.shared_metadata.push(objects::with_memory(|m|m.pin(id)).map_err(|_|Error::State)?);
@@ -272,36 +272,17 @@ impl Activation {
         };
         let ordinal = device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
-        let disk = ModelDisk::bring_up(index).map_err(|_| Error::Engine)?;
-        let capacity = disk.bytes();
-        (*self.state).unbound = Some(Reader::new(disk));
+        let port = ModelDisk::source(index)?;
+        let capacity = port.bytes;
+        let logical = port.logical;
+        (*self.state).unbound = Some(port.reader);
         (*self.state).reader = Some((*self.state).unbound.as_ref().unwrap().fork()?);
-        // Read-only domains start at3: System0 and writable cache2 are never
-        // reused as model sources. ExtentQueue projects this original device.
-        let domain = ordinal
-            .checked_add(3)
-            .filter(|n| *n <= u16::MAX as u32)
-            .ok_or(Error::Invalid)?;
-        let logical = (domain as u64) << 48;
-        if capacity == 0 || capacity > 1 << 48 || bytes == 0 {
-            return Err(Error::Invalid);
-        }
         let part_base = part_sector.checked_mul(512).ok_or(Error::Invalid)?;
         if part_base.checked_add(bytes).filter(|end| *end <= capacity).is_none() {
             return Err(Error::Invalid);
         }
-        let range = Range {
-            address: logical,
-            bytes: capacity,
-        };
-        let id = objects::with_memory(|m| {
-            m.add_range(Tier::Disk, range)?;
-            m.import(Kind::Program, Tier::Disk, range)
-        })
-        .map_err(|_| Error::Capacity)?;
-        (*self.state).source_id = Some(id);
-        (*self.state).source_pin =
-            Some(objects::with_memory(|m| m.pin(id)).map_err(|_| Error::State)?);
+        (*self.state).source_id = Some(port.object);
+        (*self.state).source_pin = Some(objects::with_memory(|m| m.pin(port.object)).map_err(|_| Error::State)?);
         self.extent.write(SourceExtent {
             logical,
             physical: 0,
@@ -498,6 +479,19 @@ impl Activation {
             } {return Err((Error::State,parts))}
         state.disk=Some(parts.disk);state.next=parts.next_step;state.phase=Phase::Done;Ok(())
     }
+    /// Pressure returned the original drained Body reader and removed every
+    /// typed model view. A later activation constructs a fresh private frame.
+    pub(crate) unsafe fn retire_graph_context(&mut self)->Result<()> {
+        let state=&mut*self.state;
+        if state.phase!=Phase::Done || state.graph.is_none(){return Err(Error::State)}
+        if let Some(model)=state.graph_model.take() {
+            // The model returned its idle transport and every stage/view has
+            // retired; run concrete destructors before releasing its frame.
+            core::ptr::drop_in_place(model as *const dyn crate::model::Model<'static>
+                as *mut dyn crate::model::Model<'static>);
+        }
+        retirement::buffer(&mut state.graph_storage)
+    }
     /// Which check of the disk below this activation quarantined it, as
     /// `(device site, its class, the queue's site)`. A poll error names only
     /// "quarantined"; the device and then the queue know why.
@@ -649,6 +643,7 @@ mod lifecycle;
 /// Shared startup/runtime Image stage ownership, driven by the one owner pass.
 pub(crate) mod owner;
 pub use lifecycle::{Completed, Retained, bind_image};
+pub(crate) use lifecycle::GraphMemory;
 
 pub(crate) mod retirement;
 pub(crate) mod timing;

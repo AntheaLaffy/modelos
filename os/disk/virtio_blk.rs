@@ -547,10 +547,57 @@ pub struct ModelDisk {
     records: crate::platform::objects::RamBuffer,
     ring: crate::platform::objects::RamBuffer,
     staging: crate::platform::objects::RamBuffer,
+    read_domain: ReadDomain,
 }
+#[cfg(feature="kernel")]
+struct ReadDomain {
+    range_added: bool,
+    object: Option<crate::memory::ObjectId>,
+    pin: Option<crate::memory::Lease>,
+}
+#[cfg(feature="kernel")]
+pub(crate) struct SourcePort {
+    pub reader: super::reader::Reader<ModelDisk>,
+    pub object: crate::memory::ObjectId,
+    pub logical: u64,
+    pub bytes: u64,
+    pub queues: usize,
+}
+#[cfg(feature="kernel")]
+static mut READ_SOURCES: super::reader::Sources<ModelDisk> = super::reader::Sources::new();
 
 #[cfg(feature = "kernel")]
 impl ModelDisk {
+    /// One read-only physical source, shared by metadata, copies and weights.
+    /// Failed domain admission retains the opened queue in the same cache.
+    /// # Safety
+    /// The original serialized device owner; every returned port is retained
+    /// through its accepted Move. Writable cache media use their own authority.
+    pub(crate) unsafe fn source(index:u16)->Result<SourcePort> {
+        let root=(&mut *core::ptr::addr_of_mut!(READ_SOURCES)).root(index,
+            ||Self::bring_up(index).map_err(|_|Error::Engine))?;
+        let (object,logical,bytes,queues)=root.facts(|disk| {
+            let domain=u32::from(index).checked_add(3).filter(|n|*n<=u16::MAX as u32).ok_or(Error::Invalid)?;
+            let logical=u64::from(domain)<<48; let bytes=disk.bytes();
+            if bytes==0 || bytes>1<<48 {return Err(Error::Invalid)}
+            let range=crate::memory::Range{address:logical,bytes};
+            if !disk.read_domain.range_added {
+                crate::platform::objects::with_memory(|m|m.add_range(Tier::Disk,range)).map_err(|_|Error::Capacity)?;
+                disk.read_domain.range_added=true;
+            }
+            if disk.read_domain.object.is_none() {
+                disk.read_domain.object=Some(crate::platform::objects::with_memory(|m|
+                    m.import(crate::memory::Kind::Program,Tier::Disk,range)).map_err(|_|Error::Capacity)?);
+            }
+            let object=disk.read_domain.object.unwrap();
+            if disk.read_domain.pin.is_none() {
+                disk.read_domain.pin=Some(crate::platform::objects::with_memory(|m|m.pin(object)).map_err(|_|Error::State)?);
+            }
+            Ok((object,logical,bytes,disk.queue.queues.len()))
+        })?;
+        Ok(SourcePort{reader:root.fork()?,object,logical,bytes,queues})
+    }
+
     /// Find the virtio-blk function at `index` (in PCI enumeration order),
     /// reset it, bind every negotiated queue, and read its declared capacity.
     ///
@@ -673,7 +720,8 @@ impl ModelDisk {
         crate::log::write_str(c" writable=".as_ptr().cast());
         crate::log::role_hex(writable as u64);
         crate::log::write_str(c"; direct_payload_dma\n".as_ptr().cast());
-        Ok(Self { device, queue, records, ring, staging })
+        Ok(Self { device, queue, records, ring, staging,
+            read_domain:ReadDomain{range_added:false,object:None,pin:None} })
     }
     /// The namespace's length in bytes, as the device declared it.
     pub fn bytes(&self) -> u64 { self.queue.queues[0].bytes() }

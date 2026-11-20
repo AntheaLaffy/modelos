@@ -21,7 +21,30 @@ struct Shared<Q> {
 #[must_use = "Retain the source port through its accepted reads and recovery"]
 pub struct Reader<Q> { shared: Rc<RefCell<Shared<Q>>>, id: u64 }
 
+/// Canonical physical read-only sources. A repeated Image/copy gets a port
+/// of the admitted queue, never another controller reset or ring allocation.
+pub(crate) struct Sources<Q> { roots: alloc::vec::Vec<(u16, Reader<Q>)> }
+impl<Q: BlockQueue> Sources<Q> {
+    pub const fn new() -> Self { Self { roots: alloc::vec::Vec::new() } }
+    pub fn root(&mut self, key: u16, open: impl FnOnce() -> Result<Q>) -> Result<&Reader<Q>> {
+        let index = match self.roots.iter().position(|(id, _)| *id == key) {
+            Some(index) => index,
+            None => {
+                self.roots.try_reserve(1).map_err(|_| Error::Capacity)?;
+                self.roots.push((key, Reader::new(open()?)));
+                self.roots.len()-1
+            }
+        };
+        Ok(&self.roots[index].1)
+    }
+}
+
 impl<Q: BlockQueue> Reader<Q> {
+    // Serialized source owner only; used for this queue's admitted immutable
+    // capacity/domain, not for bypassing the port's post/poll arbitration.
+    pub(crate) fn facts<T>(&self, read: impl FnOnce(&mut Q) -> Result<T>) -> Result<T> {
+        read(&mut self.shared.borrow_mut().queue)
+    }
     pub fn new(queue: Q) -> Self {
         Self { shared: Rc::new(RefCell::new(Shared {
             queue, next: 2, owner: 0, accepted: 0, quarantined: false,
@@ -136,6 +159,22 @@ mod tests {
         assert_eq!(first.max_in_flight(),2);
         assert_eq!(copy.validate_write(0,4),Err(Error::Invalid));
         assert_eq!(copy.post_write(s,out.as_mut_ptr() as u64,4),Err(Error::Invalid));
+    }
+    #[test]
+    fn copies_reuse_the_physical_source_without_reopening_or_stealing_completions() {
+        let mut roots = Sources::new();
+        let mut opens = 0;
+        let mut a = roots.root(3, || { opens+=1; Ok(Queue { pending:VecDeque::new(),ready:true,
+            uncertain:false,posts:0,polls:0 }) }).unwrap().fork().unwrap();
+        let mut b = roots.root(3, || { panic!("a copy must not reset the physical device") }).unwrap().fork().unwrap();
+        let input=[11u8;4]; let mut out=[0u8;4]; let mut other=[0u8;4];
+        assert_eq!(a.post(input.as_ptr() as u64,out.as_mut_ptr() as u64,4),Ok(Posted::Accepted));
+        assert_eq!(b.post(input.as_ptr() as u64,other.as_mut_ptr() as u64,4),Ok(Posted::Busy));
+        assert_eq!(b.poll(),Ok(None));
+        assert_eq!(a.poll(),Ok(Some(Ok(()))));
+        assert_eq!(b.post(input.as_ptr() as u64,other.as_mut_ptr() as u64,4),Ok(Posted::Accepted));
+        assert_eq!(b.poll(),Ok(Some(Ok(()))));
+        assert_eq!(out,other); assert_eq!(opens,1);
     }
     #[test]
     fn uncertain_read_keeps_its_source_and_blocks_other_ports() {

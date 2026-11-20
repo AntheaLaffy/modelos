@@ -293,6 +293,15 @@ impl GraphBody {
     /// for drainage/reset rather than fabricating a read or freeing its target.
     /// This is valid only after every source read has fenced.
     pub(crate) fn retained_ram(&self) -> Result<(usize, u64)> {
+        if !self.is_native() {
+            if !self.done || self.step.is_some(){return Err(Error::State)}
+            let mut count=0;let mut bytes=0;
+            for buffer in self.arenas.iter().filter_map(|arena|arena.buffer.as_ref())
+                .chain(self.cache.iter().filter_map(Option::as_ref)).chain(self.metadata.iter()) {
+                count+=1;bytes+=buffer.physical().bytes;
+            }
+            return Ok((count,bytes));
+        }
         if !self.done || self.failed.is_some() || self.prepared != self.count || self.step.is_some()
         {
             return Err(Error::State);
@@ -666,8 +675,8 @@ impl GraphBody {
             instance: self.instance,
         })
     }
-    /// Retire the staging one buffer at a time; a graph body's arenas are
-    /// its residency, so it is never shed here.
+    /// Retire one original backing per pass after Code, model views and all
+    /// Graph residency aliases have drained and retired.
     ///
     /// # Safety
     /// Upload, Code, model views and every Step using these bytes drained.
@@ -675,16 +684,47 @@ impl GraphBody {
         if self.is_native() {
             unsafe { self.retire_native() }
         } else {
+            if self.step.as_ref().is_some_and(|step|step.status()!=Status::Complete) {return Err(Error::State)}
+            self.step=None;
+            if let Some(reader)=self.retained.as_mut() {
+                if !reader.retire()? {return Ok(false)}
+                self.retained=None;
+            }
+            if let Some(model)=self.model {
+                self.retained=model.release_weights()?;
+                self.model=None;
+                if self.retained.is_some(){return Ok(false)}
+            }
+            if let Some(disk)=self.weight_disk.as_mut() {
+                if !disk.retire()? {return Ok(false)}
+                self.weight_disk=None;
+            }
+            // No model views, source Moves or GPU aliases still borrow these
+            // original class/cache buffers. Release one per owner pass.
+            for arena in &mut self.arenas {
+                if arena.buffer.is_some() {super::retirement::buffer(&mut arena.buffer)?;return Ok(false)}
+            }
+            for chunk in &mut self.cache {
+                if chunk.is_some() {super::retirement::buffer(chunk)?;return Ok(false)}
+            }
+            super::retirement::buffer(&mut self.metadata)?;
+            self.reads=ptr::null_mut();self.count=0;self.current=0;self.prepared=0;
             Ok(true)
         }
     }
-    /// The native parts after their staging retired; a graph body keeps its
-    /// banks in place and has no `Parts` to return.
+    /// Return the same format's original reader after its backing retired.
     pub(crate) fn into_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
         if self.is_native() {
             self.into_native_parts(next)
         } else {
-            Err((Error::State, self))
+            if self.step.is_some()||self.metadata.is_some()||self.model.is_some()
+                ||self.retained.is_some()||self.weight_disk.is_some()
+                ||self.arenas.iter().any(|a|a.buffer.is_some())||self.cache.iter().any(Option::is_some) {
+                return Err((Error::State,self));
+            }
+            let Some(directory)=self.directory else{return Err((Error::State,self))};
+            Ok(Parts{disk:self.disk,source:self.source,directory:super::ParsedParts::Graph(directory),
+                graph:None,next_step:next,instance:self.instance})
         }
     }
     /// The program container's own bytes, which Code parses as modules.
@@ -1032,6 +1072,11 @@ impl GraphBody {
                 step.quarantine();
             }
         }
+    }
+    /// Waiting for another Image's captured aliases is still within the same
+    /// original body admission deadline; no mapping or completion is invented.
+    pub(crate) fn wait_for_aliases(&mut self,now:u64) {
+        if now.saturating_sub(self.started)>120_000_000_000 {self.failed=Some(Error::Quarantined);}
     }
     /// The body's own failure, as the enum reports it.
     pub fn failed_error(&self) -> Option<Error> {
@@ -1936,7 +1981,7 @@ impl GraphBody {
                 self.site = 22;
                 Error::State
             })?;
-            (disk._pin.object(), read.source.offset & !511)
+            (disk._pin.as_ref().ok_or(Error::State)?.object(), read.source.offset & !511)
         } else {
             (self.source.object(), read.source.offset & !511)
         };

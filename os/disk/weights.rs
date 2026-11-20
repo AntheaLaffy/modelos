@@ -28,9 +28,8 @@ const BOUNCE_FRONT: u64 = FRONT;
 /// here guesses a physical offset.
 pub struct WeightDisk {
     /// Extent table, borrowed by the queues for the disk's whole life.
-    _extents: RamBuffer,
+    _extents: Option<RamBuffer>,
     /// The device, its rings and queue records, for every lane's life.
-    _disk: crate::disk::virtio_blk::ModelDisk,
     /// One device a negotiated queue, each over the same extents: lane 0
     /// serves the body's own loads, and the reader keeps one Move in flight
     /// on each lane.
@@ -39,47 +38,14 @@ pub struct WeightDisk {
     /// The disk as one logical object, which a `Move` needs as its source.
     object: ObjectId,
     /// That object's current pin, borrowed by every plan it sources.
-    pub(crate) _pin: crate::memory::Lease,
+    pub(crate) _pin: Option<crate::memory::Lease>,
     pub(crate) capacity: u64,
 }
 
-pub type WeightQueue = crate::disk::ExtentQueue<'static, Lane>;
-
-/// Lanes of the weight source disk: as many of its negotiated queues, up to
-/// this many. A Move holds its device until it drains and a device holds one
-/// Move, so the Expert reads of a step went one at a time on one queue
-/// (Flash's body at 1.14 GB/s against the native body's 8.90).
+/// Maximum concurrent logical weight lanes; the canonical reader arbitrates
+/// their access to the one physical source and preserves completion ownership.
 pub const LANES: usize = 4;
-
-/// One negotiated virtio queue of the weight source disk as a queue of its
-/// own. Its record lives in the retained `ModelDisk`'s records Object.
-pub struct Lane(*mut crate::disk::virtio_blk::VirtioBlockQueue);
-impl Lane {
-    pub fn queue(&self) -> &crate::disk::virtio_blk::VirtioBlockQueue {
-        unsafe { &*self.0 }
-    }
-    pub fn queue_mut(&mut self) -> &mut crate::disk::virtio_blk::VirtioBlockQueue {
-        unsafe { &mut *self.0 }
-    }
-}
-impl crate::disk::BlockQueue for Lane {
-    fn max_in_flight(&self) -> usize { self.queue().max_in_flight() }
-    fn site(&self) -> u8 { self.queue().site() }
-    fn validate(&self, s: u64, n: u64) -> crate::Result<()> { self.queue().validate(s, n) }
-    fn max_bytes(&self, s: u64, d: u64, n: u32) -> u32 { self.queue().max_bytes(s, d, n) }
-    fn post(&mut self, s: u64, d: u64, n: u32) -> crate::Result<crate::step::Posted> { self.queue_mut().post(s, d, n) }
-    fn validate_write(&self, d: u64, n: u64) -> crate::Result<()> { self.queue().validate_write(d, n) }
-    fn max_write_bytes(&self, s: u64, d: u64, n: u32) -> u32 { self.queue().max_write_bytes(s, d, n) }
-    fn post_write(&mut self, s: u64, d: u64, n: u32) -> crate::Result<crate::step::Posted> { self.queue_mut().post_write(s, d, n) }
-    fn post_flush(&mut self) -> crate::Result<crate::step::Posted> { self.queue_mut().post_flush() }
-    fn validate_memory(&self, l: crate::memory::Location, n: u64, w: bool) -> crate::Result<()> { self.queue().validate_memory(l, n, w) }
-    fn max_bytes_to(&self, s: u64, d: crate::memory::Location, n: u32) -> u32 { self.queue().max_bytes_to(s, d, n) }
-    fn post_to(&mut self, s: u64, d: crate::memory::Location, n: u32) -> crate::Result<crate::step::Posted> { self.queue_mut().post_to(s, d, n) }
-    fn max_bytes_from(&self, s: crate::memory::Location, d: u64, n: u32) -> u32 { self.queue().max_bytes_from(s, d, n) }
-    fn post_from(&mut self, s: crate::memory::Location, d: u64, n: u32) -> crate::Result<crate::step::Posted> { self.queue_mut().post_from(s, d, n) }
-    fn poll(&mut self) -> crate::Result<Option<crate::Result<()>>> { self.queue_mut().poll() }
-}
-
+pub type WeightQueue = crate::disk::ExtentQueue<'static, crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>>;
 impl WeightDisk {
     /// Bring up the device the Image names and project the catalogue's
     /// extents through each of its queues, a lane each.
@@ -109,19 +75,9 @@ impl WeightDisk {
         sources.copy_extents(slice).map_err(|_| Error::Invalid)?;
         let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
-        let mut disk = crate::disk::virtio_blk::ModelDisk::bring_up(index)
-            .map_err(|_| Error::Engine)?;
-        let capacity = disk.bytes();
-        // Read-only domains start at 3, as the metadata disk's does, so a
-        // logical address can never name the System or a writable cache.
-        let domain = ordinal
-            .checked_add(3)
-            .filter(|n| *n <= u16::MAX as u32)
-            .ok_or(Error::Invalid)?;
-        let logical = (domain as u64) << 48;
-        if capacity == 0 || capacity > 1 << 48 {
-            return Err(Error::Invalid);
-        }
+        let port = crate::disk::virtio_blk::ModelDisk::source(index)?;
+        let capacity = port.bytes;
+        let logical = port.logical;
         // The catalogue's own logical offsets start at zero; every address
         // this disk is asked about is in the domain above, because the plan's
         // source is that object's base plus the Image's offset. Prefix each
@@ -135,49 +91,47 @@ impl WeightDisk {
         }
         let extents: &'static [crate::resources::SourceExtent] =
             core::slice::from_raw_parts(table.pointer().cast(), count as usize);
-        let (queues, count) = disk.queue_pointers();
-        let lanes = count.min(LANES);
+        let lanes = port.queues.min(LANES);
         let mut devices = [const { None }; LANES];
-        for (lane, cell) in devices.iter_mut().enumerate().take(lanes) {
-            let queue = match crate::disk::ExtentQueue::try_new(Lane(queues.add(lane)), extents, capacity) {
+        for cell in devices.iter_mut().take(lanes) {
+            let queue = match crate::disk::ExtentQueue::try_new(port.reader.fork()?, extents, capacity) {
                 Ok(queue) => queue,
                 Err(_) => {
                     // The device's rings are live: keep them, never drop.
-                    core::mem::forget(disk);
                     return Err(Error::Engine);
                 }
             };
             match crate::disk::DiskDevice::new(queue, u32::MAX) {
                 Ok(device) => *cell = Some(device),
                 Err(_) => {
-                    core::mem::forget(disk);
                     return Err(Error::Engine);
                 }
             }
         }
         if lanes == 0 {
-            core::mem::forget(disk);
             return Err(Error::Engine);
         }
-        let range = crate::memory::Range {
-            address: logical,
-            bytes: capacity,
-        };
-        let object = objects::with_memory(|m| {
-            m.add_range(Tier::Disk, range)?;
-            m.import(crate::memory::Kind::Program, Tier::Disk, range)
-        })
-        .map_err(|_| Error::Capacity)?;
+        let object = port.object;
         let pin = objects::with_memory(|m| m.pin(object)).map_err(|_| Error::State)?;
         Ok(Self {
-            _extents: table,
-            _disk: disk,
+            _extents: Some(table),
             devices,
             lanes,
             object,
-            _pin: pin,
+            _pin: Some(pin),
             capacity,
         })
+    }
+    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
+        if self.devices.iter().flatten().any(|device| !device.idle()) { return Err(Error::State); }
+        for device in &mut self.devices { *device=None; }
+        if let Some(pin)=self._pin.take() {
+            if let Err((_,pin))=objects::with_memory(|m|m.try_unpin(pin)) {
+                self._pin=Some(pin);return Err(Error::State);
+            }
+        }
+        objects::retire_buffer(&mut self._extents).map_err(|_|Error::State)?;
+        Ok(true)
     }
     /// Lane 0, the body's own loads' device.
     fn device(&mut self) -> &mut crate::disk::DiskDevice<WeightQueue> {
@@ -228,8 +182,8 @@ pub struct WeightReader {
 /// Step can borrow, and where the read in flight lands, its payload bytes
 /// and the caller's tag.
 pub struct ReaderLane {
-    bounce: RamBuffer,
-    plan: RamBuffer,
+    bounce: Option<RamBuffer>,
+    plan: Option<RamBuffer>,
     step: Option<Step<'static, 1, 0>>,
     pending: Option<(*mut u8, u64, u32)>,
 }
@@ -246,6 +200,16 @@ impl WeightReader {
     /// Whether a lane can take another read.
     pub fn free(&self) -> bool {
         self.slots.iter().flatten().any(|s| s.pending.is_none())
+    }
+    pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
+        if self.busy() || self.slots.iter().flatten().any(|slot|slot.step.is_some()) { return Err(Error::State); }
+        if let Some(slot)=self.slots.iter_mut().find(|slot|slot.is_some()) {
+            let lane=slot.as_mut().unwrap();
+            objects::retire_buffer(&mut lane.bounce).map_err(|_|Error::State)?;
+            objects::retire_buffer(&mut lane.plan).map_err(|_|Error::State)?;
+            *slot=None; return Ok(false);
+        }
+        self.disk.retire()
     }
     /// Reads completed, and which check last refused one.
     pub fn reads(&self) -> u64 {
@@ -275,7 +239,7 @@ impl WeightReader {
             return Err(Error::Capacity);
         }
         let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let (source_id, target_id) = (self.disk._pin.object(), slot.bounce.object());
+        let (source_id, target_id) = (self.disk._pin.as_ref().ok_or(Error::State)?.object(), slot.bounce.as_ref().ok_or(Error::State)?.object());
         let first = source.offset & !511;
         let plan = objects::with_memory(|m| {
             let lease = m.pin(source_id)?;
@@ -289,7 +253,7 @@ impl WeightReader {
             self.site = 4;
             Error::Invalid
         })?;
-        let cell = slot.plan.pointer().cast::<Move>();
+        let cell = slot.plan.as_ref().ok_or(Error::State)?.pointer().cast::<Move>();
         cell.write(plan);
         let plan: &'static Move = &*cell;
         slot.step = Some(
@@ -331,7 +295,7 @@ impl WeightReader {
                 })?;
                 continue;
             }
-            core::ptr::copy_nonoverlapping(slot.bounce.pointer().add(BOUNCE_FRONT as usize), to, bytes as usize);
+            core::ptr::copy_nonoverlapping(slot.bounce.as_ref().ok_or(Error::State)?.pointer().add(BOUNCE_FRONT as usize), to, bytes as usize);
             slot.step = None;
             slot.pending = None;
             self.reads += 1;
@@ -445,7 +409,7 @@ pub(crate) fn post_or_refuse<const N: usize>(
 /// A lane's read state, allocated by the body that opens the disk.
 impl ReaderLane {
     pub fn new(bounce: RamBuffer, plan: RamBuffer) -> Self {
-        Self { bounce, plan, step: None, pending: None }
+        Self { bounce:Some(bounce), plan:Some(plan), step: None, pending: None }
     }
 }
 /// The reader over an opened disk, one bounce and one plan per lane.

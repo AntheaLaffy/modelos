@@ -51,6 +51,13 @@ impl Owner {
         if self.graph_body_done {
             return;
         }
+        if let Some(Ok(body))=self.body.as_ref().filter(|r|r.as_ref().is_ok_and(|body|!body.is_native()&&body.failed_error().is_none())) {
+            if self.retained_activations.as_mut().is_some_and(|images|
+                images.request_graph_aliases(body.instance(),&body.directory())) {
+                if let Some(Ok(body))=self.body.as_mut(){body.wait_for_aliases(envelope::role_now_ns());}
+                return;
+            }
+        }
         match self.body.as_mut() {
             Some(Ok(body)) if !body.is_native() => match body.poll(envelope::role_now_ns()) {
                 Ok(true) => {
@@ -547,7 +554,10 @@ impl Owner {
             return Err(crate::Error::State);
         };
         self.graph_code_site = 3;
-        let taken = channels.take_compute().map_err(|_| crate::Error::Capacity)?;
+        let taken = match self.restore_channel.take() {
+            Some(channel)=>channel,
+            None=>channels.take_compute().map_err(|_| crate::Error::Capacity)?,
+        };
         self.graph_code_site = 4;
         self.native_code = Some(image::activation::code::Code::new_graph(
             image::Programs::Bound { list: programs, key: model.facts().key },

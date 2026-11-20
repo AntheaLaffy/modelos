@@ -213,6 +213,10 @@ impl<Q: BlockQueue> DiskDevice<Q> {
     /// `(remaining, in flight)` of the transfer this device holds, for a
     /// deadline that must say whether the device is moving or stuck.
     /// `(0,0)` means no transfer is active.
+    /// No accepted command, transfer or uncertain outcome still owns this port.
+    pub fn idle(&self) -> bool {
+        self.active.is_none() && self.flight==0 && !self.flushing && !self.quarantined
+    }
     pub fn progress(&self) -> (u64, usize) {
         match self.active.as_ref() {
             Some(transfer) => (transfer.remaining, self.flight),

@@ -43,12 +43,35 @@ pub struct Completed {
 /// A graph Image's loaded parts: its body, its arenas mapped for the GPU in
 /// place, and the program list its Code reads. They stand where a native
 /// Image's Body and Upload stand. It parks and re-activates over them: its
-/// banks stay mapped in place, and its Code, Resources and Acceptance are
-/// rebuilt from the same program list.
+/// fast park retains its mapped banks. Pressure retires those aliases and
+/// backings, then the shared activation owner reconstructs them on demand.
+pub(crate) struct GraphMemory {
+    pub banks:[Option<crate::memory::ObjectId>;16],
+    pub cache:[Option<crate::memory::ObjectId>;64],
+    pub programs:Option<crate::memory::ObjectId>,
+}
 struct Graph {
-    residency: Residency,
-    _programs: crate::platform::objects::RamBuffer,
+    residency: Option<Residency>,
+    _programs: Option<crate::platform::objects::RamBuffer>,
     programs: crate::image::Programs<'static>,
+    memory:GraphMemory,
+}
+impl Graph {
+    unsafe fn retire(&mut self,space:&mut crate::gpu::device::space::Space<'_>,next:&mut u64,
+        last:&mut Option<crate::image::activation::retirement::Retirement>)->Result<bool> {
+        if let Some(residency)=self.residency.as_mut() {
+            if !residency.retire(space,next,last)? {return Ok(false)}
+            self.residency=None;
+        }
+        for slot in self.memory.banks.iter_mut().chain(self.memory.cache.iter_mut())
+            .chain(core::iter::once(&mut self.memory.programs)) {
+            if let Some(object)=*slot {
+                space.free(object).map_err(|_|Error::Engine)?;*slot=None;return Ok(false);
+            }
+        }
+        super::retirement::buffer(&mut self._programs)?;
+        Ok(true)
+    }
 }
 /// These are sequential owner wall intervals, including scheduling gaps and
 /// earlier-stage re-polls. Upload includes the body's streaming read work;
@@ -85,12 +108,12 @@ impl Completed {
     /// Retain the same original owners, without copying or reconstructing
     /// them. A native Image has an upload and no residency; a graph Image a
     /// residency and its programs' bank, and no upload.
-    pub fn new(image:Activation,body:Body,upload:Option<Upload<'static>>,code:Code<'static>,
+    pub(crate) fn new(image:Activation,body:Body,upload:Option<Upload<'static>>,code:Code<'static>,
         resources:Resources<'static>,acceptance:Acceptance,
-        residency:Option<(Residency,crate::platform::objects::RamBuffer)>)->Self {
+        residency:Option<(Residency,crate::platform::objects::RamBuffer,GraphMemory)>)->Self {
         let instance=body.instance();let state_tokens=resources.kv_tokens();
-        let graph=residency.map(|(residency,_programs)|{
-            Graph{residency,_programs,programs:code.programs()}
+        let graph=residency.map(|(residency,_programs,memory)|{
+            Graph{residency:Some(residency),_programs:Some(_programs),programs:code.programs(),memory}
         });
         Self{image,source:0,body:Some(body),upload,code:Some(code),graph,resources:Some(resources),acceptance:Some(acceptance),
             channel:None,returned:None,evicting_ram:false,pressure:false,retiring:false,released_meta:None,growth:None,growing:false,state_tokens,growth_attempt:None,operation:None,timing:Timing::default(),last:None,next:0,instance,failed:None}
@@ -106,7 +129,7 @@ impl Completed {
                 &&self.image.directory()?.metadata().key==body.native_directory()?.metadata().key
                 &&self.upload.as_ref().ok_or(Error::State)?.completed_step()?.status()==Status::Complete,
             Some(body)=>body.instance()==self.instance
-                &&self.graph.as_ref().is_some_and(|g| g.residency.count()!=0),
+                &&self.graph.as_ref().is_some_and(|g| g.residency.as_ref().is_some_and(|r|r.count()!=0)),
             None=>false,
         };
         if self.instance==0||!loaded||code.instance()!=self.instance||resources.instance()!=self.instance
@@ -151,6 +174,13 @@ impl Completed {
         if self.evicting_ram {
             if instance.engine.prefix.enabled(){return Ok(true)}
             return self.evict_ram(space);
+        }
+        // A pressure-evicted graph needs the same complete Graph pipeline as
+        // first activation. The outer owner takes it into that pipeline,
+        // instead of treating its graph directory as native parts here.
+        if self.image.graph().is_some() && self.body.is_none()
+            && !self.evicting_ram && instance.placement_request().is_some_and(|r|r.resident) {
+            return Ok(prefix_progress);
         }
         // Demand is data from retained wires. Reserve the physical budget
         // before stopping admission; accepted Requests continue to drain.
@@ -262,7 +292,7 @@ impl Completed {
                     let input=body.input();
                     let payload=crate::image::ProgramPayload::new(
                         crate::image::FileRange{offset:0,bytes:input.len() as u64},input).map_err(|_|Error::Invalid)?;
-                    let operands=graph.residency.mappings()?;
+                    let operands=graph.residency.as_ref().ok_or(Error::State)?.mappings()?;
                     let id=self.next.max(request.ticket).checked_add(1).ok_or(Error::Capacity)?;
                     match Code::new_graph(graph.programs,payload,body.model(),operands,taken,id,self.instance,space,now,self.image.factory()){
                         Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
@@ -344,6 +374,10 @@ impl Completed {
             if !code.retire(space,&mut self.next,&mut self.last)?{return Ok(true)}
             self.code=None;
         }
+        if let Some(graph)=self.graph.as_mut() {
+            if !graph.retire(space,&mut self.next,&mut self.last)? {return Ok(true)}
+            self.graph=None;
+        }
         if let Some(body) = self.body.as_mut() {
             if !body.retire()? { return Ok(true); }
             let body = self.body.take().unwrap();
@@ -357,6 +391,7 @@ impl Completed {
                 self.returned = Some(parts); return Err(error);
             }
         }
+        if self.image.graph().is_some() {self.image.retire_graph_context()?;}
         crate::engine::owner::registry::get(self.instance)?.release_prefix_ram()?;
         self.evicting_ram = false;
         self.pressure = false;
@@ -400,6 +435,12 @@ impl Completed {
                 Err(error)=>{self.log(c"ROLE_IMAGE retire_tensors_failed",space);return Err(error)}
             }
             self.upload=None;
+        }
+        if self.pressure {
+            if let Some(graph)=self.graph.as_mut() {
+                if !graph.retire(space,&mut self.next,&mut self.last)? {return Ok(false)}
+                self.graph=None;
+            }
         }
         Ok(true)
     }
@@ -513,13 +554,13 @@ impl Retained {
         }moved
     }
     /// A failed RAM admission asks the same owner for one parked body or an
-    /// idle native Instance. Accepted Request, copy and DMA users drain first.
+    /// idle Instance. Accepted Request, copy and DMA users drain first.
     /// # Safety
     /// Serialized with this retained table and the canonical registry.
     pub unsafe fn request_ram_reclaim(&mut self) -> bool {
         self.request_pressure(0)
     }
-    /// One idle native Image yields its original VRAM and RAM. Existing
+    /// One idle Image yields its original VRAM and RAM. Existing
     /// pressure retirement runs to completion before selecting another victim.
     /// Live Requests, pending copies and the requesting Instance are excluded.
     /// # Safety
@@ -532,7 +573,7 @@ impl Retained {
         for index in 0..self.slots.len() {
             let owner = &mut *self.slots.as_mut_ptr().add(index);
             if owner.instance==exclude||owner.failed.is_some()||owner.operation.is_some()
-                ||owner.growing||owner.retiring||!owner.body.as_ref().is_some_and(|body|body.is_native()){continue}
+                ||owner.growing||owner.retiring||owner.body.is_none(){continue}
             let Ok(instance)=crate::engine::owner::registry::get(owner.instance)else{continue};
             if !instance.engine.prefix.is_idle(){continue}
             if instance.state()==crate::InstanceState::Retained&&owner.upload.is_none()
@@ -541,6 +582,40 @@ impl Retained {
                 owner.pressure=true;owner.evicting_ram=true;return true;
             }
             if instance.park_idle().unwrap_or(false){owner.pressure=true;return true;}
+        }
+        false
+    }
+    /// Transfer one fully evicted Graph wake into the original initial/runtime
+    /// activation owner. It reuses its Image, registered Instance and channel.
+    pub(crate) unsafe fn take_graph_wake(&mut self)->Option<(Activation,u64,
+        crate::gpu::device::channels::Taken<'static>,crate::step::PlacementRequest,u64)> {
+        let index=self.slots.iter().position(|owner| owner.failed.is_none() && !owner.evicting_ram
+            && !owner.pressure && owner.body.is_none() && owner.image.graph().is_some()
+            && owner.channel.is_some() && crate::engine::owner::registry::get(owner.instance)
+                .is_ok_and(|i|i.placement_request().is_some_and(|r|r.resident)))?;
+        let mut owner=self.slots.remove(index);
+        let request=crate::engine::owner::registry::get(owner.instance).ok()?.placement_request()?;
+        Some((owner.image,owner.source,owner.channel.take()?,request,owner.next))
+    }
+    /// A new graph's capture addresses must not alias a Ready neighbour.
+    /// Retire its actual conflicting mappings and body through the same
+    /// pressure path before preparing this one's residency.
+    pub(crate) unsafe fn request_graph_aliases(&mut self,exclude:u64,directory:&crate::image::Directory<'_>)->bool {
+        for owner in &self.slots {
+            if owner.instance!=exclude && owner.image.graph().is_some() && (owner.pressure||owner.evicting_ram) {return true}
+        }
+        for owner in &mut self.slots {
+            if owner.instance==exclude || owner.failed.is_some() || owner.operation.is_some()
+                || owner.growing || owner.retiring {continue}
+            let conflict=owner.graph.as_ref().and_then(|g|g.residency.as_ref())
+                .is_some_and(|r|r.conflicts(directory));
+            if !conflict {continue}
+            let Ok(instance)=crate::engine::owner::registry::get(owner.instance)else{continue};
+            if !instance.engine.prefix.is_idle(){continue}
+            if instance.park_idle().unwrap_or(false) {owner.pressure=true;}
+            // A live neighbour must drain before its captured VAs can move;
+            // continue serving it instead of failing a new reservation.
+            return true;
         }
         false
     }

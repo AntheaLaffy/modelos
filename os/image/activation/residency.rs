@@ -28,7 +28,7 @@ pub struct Part {
 
 #[must_use = "Retain the mappings through every reader, then retire them"]
 pub struct Residency {
-    _frame: RamBuffer,
+    _frame: Option<RamBuffer>,
     parts: *mut Part,
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
@@ -67,7 +67,7 @@ impl Residency {
             parts: base.add(parts).cast(),
             slots: base.add(slots).cast(),
             refs: base.add(refs).cast(),
-            _frame: frame,
+            _frame: Some(frame),
             count,
             mapped: 0,
             mmu_error: None,
@@ -118,7 +118,7 @@ impl Residency {
         // picks: its launches address it there. A staging part has none.
         let align = if part.va & ((2 << 20) - 1) == 0 && part.bytes & ((2 << 20) - 1) == 0 { 2 << 20 } else { 4096 };
         let reserved = if part.va == 0 {
-            space.reserve(part.bytes, align)
+            space.reserve_object(part.object, align)
         } else {
             space.reserve_at(memory::Range { address: part.va, bytes: part.bytes }, align)
         };
@@ -139,6 +139,40 @@ impl Residency {
         self.mmu_error = Some(e);
         self.failed = Some(Error::Engine);
         Error::Engine
+    }
+    /// Retire each original Mapping/VA through its actual MMU Step, then
+    /// release this owner frame. The Body and VRAM owners remain charged until
+    /// this returns true; callers have already detached all model readers.
+    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,
+        last:&mut Option<super::retirement::Retirement>)->Result<bool> {
+        if self.mapped!=0 {
+            let slot=&mut*self.slots.add(self.mapped-1);
+            if slot.retire(space,next,last)? {self.mapped-=1;}
+            return Ok(false);
+        }
+        super::retirement::buffer(&mut self._frame)?;
+        Ok(true)
+    }
+    pub(crate) fn conflicts(&self,directory:&crate::image::Directory<'_>)->bool {
+        let overlaps=|va:u64,bytes:u64| {
+            (0..self.count).any(|i| {let p=unsafe{&*self.parts.add(i)};
+                p.va!=0 && va<p.va.saturating_add(p.bytes) && p.va<va.saturating_add(bytes)})
+        };
+        for index in 0..directory.program_aliases() {
+            if let Ok(alias)=directory.alias(index) {
+                if directory.bank(alias.bank).is_ok_and(|bank|overlaps(alias.va,bank.bytes)){return true}
+            }
+        }
+        for tensors in [&directory.tensors,directory.controls()] {
+            for bank in 0..tensors.banks() {
+                if let Ok(bank)=tensors.bank(bank) {
+                    for index in 0..bank.aliases {
+                        if tensors.alias(bank.alias+index).is_ok_and(|alias|overlaps(alias.va,bank.bytes)){return true}
+                    }
+                }
+            }
+        }
+        false
     }
     /// Part `index`'s fenced mapping.
     pub fn mapping(&self, index: usize) -> Result<&'static Mapping> {
