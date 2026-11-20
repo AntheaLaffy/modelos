@@ -169,6 +169,8 @@ pub struct Recording {
     pub kernels: u32,
     pub roots: u32,
     pub copies: u32,
+    /// Passed-through captured packets, each a launch of its own.
+    pub packets: u32,
 }
 
 /// One encoded CE copy/acquire in an unpublished Program. Refresh changes
@@ -218,6 +220,7 @@ pub struct Sequence<'a> {
     first_root: u64,
     kernels: u32,
     roots: u32,
+    packets: u32,
     copies: u32,
     failed: bool,
     descriptor_upload: Option<(u64, u32)>,
@@ -269,6 +272,7 @@ impl<'a> Sequence<'a> {
             first_root: 0,
             kernels: 0,
             roots: 0,
+            packets: 0,
             copies: 0,
             failed: false,
             descriptor_upload: None,
@@ -489,7 +493,15 @@ impl<'a> Sequence<'a> {
         if self.failed {
             return Err(Error::Invalid);
         }
-        self.words(words)
+        let result = self.words(words).and_then(|()| {
+            self.packets = self.packets.checked_add(1).ok_or(Error::Bounds)?;
+            self.kernels = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
+            self.start_timing()
+        });
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
     }
     /// Record through the same copy path and retain its operand update slot.
     /// Only unpublished/drained command storage may later be refreshed.
@@ -607,8 +619,23 @@ impl<'a> Sequence<'a> {
     /// is returned even if a caller ignored the earlier error. Unused private
     /// staging may be dirty; it is never a ready Program.
     pub fn finish(mut self) -> Result<Recording> {
-        if self.failed || self.list.count == 0 {
+        if self.failed || (self.list.count == 0 && self.packets == 0) {
             return Err(Error::Invalid);
+        }
+        // A replayed template packet carries its own QMD and its own
+        // completion, so a Program of packets has no staged QMD run to
+        // terminate: it is complete when its last packet's release fires.
+        if self.list.count == 0 {
+            self.flush(false)?;
+            return Ok(Recording {
+                first_root: self.first_root,
+                bytes: self.list.used as usize,
+                words: self.words,
+                kernels: self.kernels,
+                roots: self.roots,
+                copies: self.copies,
+                packets: self.packets,
+            });
         }
         let at =
             usize::try_from(self.list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Bounds)?;
@@ -639,6 +666,7 @@ impl<'a> Sequence<'a> {
             kernels: self.kernels,
             roots: self.roots,
             copies: self.copies,
+            packets: self.packets,
         })
     }
 }
