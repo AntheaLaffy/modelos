@@ -2244,10 +2244,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             // their RAM copies join the Expert bank's RAM tier, and no later
             // activation copies them up again: the VRAM chunks stay with the
             // residency across a park.
-            // The RAM copies of the VRAM chunks are the prefill path's own
-            // (an Expert read over PCIe); a window build that never replays a
-            // prefill does not hand them to the tier.
-            if PREFILL_PROMPTS && self.uploaded.get() && !self.cache_uploads.is_empty() {
+            // The cache's VRAM chunks are resident for the Instance's life,
+            // so their RAM copies belong to the tier on both paths: the
+            // window path re-reads the same experts every round
+            // (`reads` +0x4b5f a round from 0x400 slots), and handing them
+            // over is what the 5-of-5 prefill run did (`given=0x1700`, 442
+            // reads). Gating this on `PREFILL_PROMPTS` left the window tier
+            // at its 0x400 floor.
+            if self.uploaded.get() && !self.cache_uploads.is_empty() {
                 if let Some(filler) = self.filler {
                     if !filler.given() {
                         // Each with its GPU address: the staging mapping the
