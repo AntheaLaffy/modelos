@@ -397,6 +397,7 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
                 if request.exact:
                     slo_exact[index] += 1
     total = len(requests)
+    offered_unavailable = sum(not request.case.has_reference for request in requests)
     summary = dict(
         corpus_unique_prompts=len(offered),
         corpus_reused_requests=total - len(offered),
@@ -408,6 +409,7 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
         exact_streams=exact,
         mismatched_complete_streams=mismatch,
         exact_gate_unavailable=unavailable,
+        offered_reference_unavailable=offered_unavailable,
         coalesced_token_streams=coalesced,
         per_token_sse_qualified=coalesced == 0,
         complete_output_tokens=tokens,
@@ -417,7 +419,7 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
         dispatch_qualified=(quantile(dispatch, 0.999) if dispatch else 0) < 100,
         mismatch_rate_complete=(
             mismatch / complete if complete and not unavailable else None),
-        mismatch_rate_offered=(None if unavailable else mismatch / total if total else None),
+        mismatch_rate_offered=(None if offered_unavailable else mismatch / total if total else None),
         producer_p999_us=quantile(producer, 0.999),
         owner_queue_p999_us=quantile(queue, 0.999),
         add_handle_p999_us=quantile(add, 0.999),
@@ -443,12 +445,12 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
         name = "server_slo" if index else "interactive_slo"
         summary[name] = dict(
             goodput_rps_without_exact=slo[index] / seconds,
-            goodput_rps_with_exact=(None if unavailable else slo_exact[index] / seconds),
+            goodput_rps_with_exact=(None if offered_unavailable else slo_exact[index] / seconds),
             fraction_slo_without_exact=slo[index] / total if total else None,
-            fraction_slo_with_exact=(None if unavailable else slo_exact[index] / total if total else None),
+            fraction_slo_with_exact=(None if offered_unavailable else slo_exact[index] / total if total else None),
             rate_meets_99pct_without_exact=slo[index] >= 0.99 * total,
             rate_meets_99pct_with_exact=(
-                None if unavailable else slo_exact[index] >= 0.99 * total),
+                None if offered_unavailable else slo_exact[index] >= 0.99 * total),
         )
     summary["models"] = models_rows(requests, seconds)
     return summary

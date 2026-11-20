@@ -36,4 +36,15 @@ class SummaryTest(unittest.TestCase):
         all_missing = summarize([missing], 120, None, 1, final_text_gate=False, replay=True)
         self.assertIsNone(all_missing["ttft_p50_ms"])
         self.assertEqual(all_missing["complete"], 0)
+        self.assertEqual(all_missing["offered_reference_unavailable"], 1)
+        self.assertIsNone(all_missing["mismatch_rate_offered"])
+        self.assertIsNone(all_missing["interactive_slo"]["goodput_rps_with_exact"])
+        self.assertIsNone(all_missing["interactive_slo"]["rate_meets_99pct_with_exact"])
+        # A real reference and a timed-out response are different facts:
+        # completion remains0, while known-reference offered agreement is0.
+        case.has_reference = True
+        known = summarize([missing],120,None,1,final_text_gate=False,replay=True)
+        self.assertEqual(known["offered_reference_unavailable"],0)
+        self.assertEqual(known["mismatch_rate_offered"],0)
+        self.assertFalse(known["interactive_slo"]["rate_meets_99pct_with_exact"])
         json.dumps(all_missing, allow_nan=False)
