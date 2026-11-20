@@ -3318,3 +3318,21 @@ The Upload's target/command/source VA reservations also use the existing object-
 A second real-allocation regression shows raw free/largest bytes accept a plan whose alignment padding makes its two targets fail. Ordered demand changes no live stats, then clears after the original blocker is actually freed, and both target allocations succeed. Upload Memory error and Object count are added to placement failure receipts; Graph Residency frame admission records its original Memory error, requested frame bytes, part count, actual Objects and free RAM. The latter is diagnosis of the still-open Graph cold-wake refusal, not a claim that it has been fixed. Hardware qualification remains open and the next run preserves all original Azure6 settings. Output comparison remains stopped.
 
 Final CPU confirmation: 490 kernel-feature tests pass in default parallel execution (2.242 s including compilation, 0.78 s running); 460 default tests pass (0.245 s including compilation), freestanding core kernel check passes (2.051 s), AS 8 GiB per process and sole canonical Cargo target. Logs are retained under `/workspaces/modelos/jobs/azure6-cold-admission-host-r1`. These checks establish demand and mapping ownership, not completed 8B/Flash cold-wake traffic on hardware.
+
+
+### Azure6 r9: complete replay saved, concurrent cold backing still fails
+
+`bench-headline-azure6-modelos-r9` names `defd2187` plus the preserved peer `models/src/flash/runtime.rs` patch captured in its source receipt. Driver 05:32:04.887–05:44:49.368 UTC, 19.730 s before the shared build transaction, selected build 14.925 s, actual dry-run 0.046 s, standard run 729.779 s. All three runtime copies bind and the unchanged 246 arrivals replay; strict perf-done.json now saves successfully with pass_=False. 70 requests complete, yielding 14,599 tokens; all 176 failed offers have no first token and remain in the SLO denominator. References are unavailable.
+
+| Traffic identity | Completed/offered | Original SLO/offered | 100 ms tier/offered |
+|---|---:|---:|---:|
+| flash-copy0 | 0/65 | 0/65 (0.00%) | 0/65 |
+| flash-copy1 | 0/11 | 0/11 (0.00%) | 0/11 |
+| qwen3-0.6b-copy0 | 0/70 | 0/70 (0.00%) | 0/70 |
+| qwen3-0.6b-copy1 | 70/70 | 1/70 (1.43%) | 0/70 |
+| qwen3-8b-copy0 | 0/17 | 0/17 (0.00%) | 0/17 |
+| qwen3-8b-copy1 | 0/13 | 0/13 (0.00%) | 0/13 |
+
+Aggregate SLO is 1/246 (0.41%), not a successful capacity point. Native 8B copy 5 and 0.6B original 1 fail in Upload with Capacity (2) and no Upload MMU error: Body RAM admission, rather than a reported target mapping failure. Graph 3 cold activation reaches the existing body deadline (Quarantined 5, site 50): mandatory contiguous arena 0x1fb600000 bytes against largest 0x140000000, free 0x3f9d406d8, RAM Objects 156, total Objects 620/682. Graph 6 remains Ready with four live requests; 8B original 2 is restoring. Native retained owners concurrently start cold Bodies alongside the shared Graph pipeline, holding partial backing; copy 4 parks/evicts 55 times and wakes 54 times while larger requests remain stalled. These are function failures, with original trace, budgets and thresholds unchanged.
+
+Peak tree RSS is 34,534,457,344 bytes (guest 34,441,932,800; host 107,401,216), original RSS watchdog rather than hard aggregate containment. All raw client rows, strict perf-done/done, profile, guest, source patch, copies, memory and driver remain under the job. No job killed. The public function-check message still says no segment finished despite the preserved 70 completions; it is not the measurement result. Next is one shared cold activation pipeline for both native and Graph Images; warm retained wake remains on its existing path.
