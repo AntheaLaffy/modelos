@@ -1627,11 +1627,7 @@ impl<'a> FlashSlot<'a> {
         // engine asks for the same rows again and the next run continues.
         if round.prompt {
             let template = model.image().graphs.get(index).map_err(|_| Error::Invalid)?;
-            // Isolation probe: one publication a run. A run that fences
-            // alone names the packet chain as the blocker; one that does not
-            // names the root/frame.
-            let first_push = template.push(0).map_err(|_| Error::Invalid)?.bytes.len() / 4;
-            let per_run = packet_run(&template, first_push).map_err(|_| Error::Capacity)?;
+            let per_run = packet_run(&template, PACKET_BUDGET).map_err(|_| Error::Capacity)?;
             note(b"ROLE_GRAPH_RUN from_template_pushes=", &[(b"", template.pushes() as u64),
                 (b" per_run=", u64::from(per_run)),
                 (b" rows=", rows.map_or(0, |r| u64::from(r.count)))]);
@@ -1653,13 +1649,28 @@ impl<'a> FlashSlot<'a> {
             // rows are all staged before it posts, so one write for the run
             // satisfies every packet's `>=` condition.
             if let Some(rows) = rows {
-                let last = from + count;
-                let value = (from..last)
-                    .filter_map(|p| template.push(p).ok())
-                    .filter(|push| push.tail != 0)
-                    .map(|push| push.value)
-                    .max()
-                    .unwrap_or(0);
+                // The word is what each packet's trailing wait compares
+                // *against*: `0x200426c0, hi, lo, count, 4` waits for
+                // `>= count`, and `row_wait` rewrites only the address. A
+                // packet whose count the run's rows satisfy is what makes
+                // the chain advance, so the run publishes the largest count
+                // its own packets name — one publication alone included,
+                // where a zero would leave the word at 0 and a `>= 1` wait
+                // spinning forever (job
+                // bench-flash-sharegpt-1client-1795196710624088053: one
+                // publication, `rel=0x13f00000001`, never fenced).
+                let mut value = 0u32;
+                for p in from..from + count {
+                    let Ok(push) = template.push(p) else { continue };
+                    let n = push.bytes.len() / 4;
+                    if n < 5 { continue }
+                    let words = push.bytes;
+                    let word = |i: usize| u32::from_le_bytes([
+                        words[i * 4], words[i * 4 + 1], words[i * 4 + 2], words[i * 4 + 3],
+                    ]);
+                    if word(n - 5) != 0x200426c0 || word(n - 1) & !4 != 0 { continue }
+                    value = value.max(word(n - 2));
+                }
                 if value != 0 {
                     unsafe { *self.port(rows.wait_at, 4)?.cast::<u32>() = value };
                     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
