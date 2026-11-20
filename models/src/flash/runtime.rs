@@ -1344,6 +1344,8 @@ impl<'a> FlashSlot<'a> {
         }
         let _ = self.prepared.take();
         let first = batch[0];
+        note(b"ROLE_GRAPH_PREPARE first=", &[(b"", u64::from(first.position)), (b" count=", u64::from(first.count)),
+            (b" serial=", serial)]);
         let refuse = |site: u64, code: u64| {
             note(b"ROLE_GRAPH_ROUND prepare_error site=", &[(b"", site), (b" code=", code),
                 (b" position=", u64::from(first.position)), (b" works=", batch.len() as u64)]);
