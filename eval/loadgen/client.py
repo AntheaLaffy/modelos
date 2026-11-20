@@ -45,11 +45,12 @@ def require(condition, message):
 
 
 def quantile(values, q):
-    """The nearest-rank quantile of a sample, or None when it is empty."""
+    """Nearest rank over all offers; an absent/infinite rank is unavailable."""
     if not values:
         return None
     ordered = sorted(values)
-    return ordered[max(1, math.ceil(q * len(ordered))) - 1]
+    value = ordered[max(1, math.ceil(q * len(ordered))) - 1]
+    return value if math.isfinite(value) else None
 
 
 def ids(row):
@@ -403,6 +404,7 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
         requests=total,
         complete=complete,
         failed_or_short=total - complete,
+        requests_without_first_token=sum(not request.first for request in requests),
         exact_streams=exact,
         mismatched_complete_streams=mismatch,
         exact_gate_unavailable=unavailable,
@@ -674,8 +676,8 @@ def main(argv=None):
                     output_text=request.text,
                     output_ids=request.tokens,
                 )) + "\n")
-    Path(config["output"]).write_text(json.dumps(summary) + "\n")
-    print(json.dumps(summary))
+    Path(config["output"]).write_text(json.dumps(summary, allow_nan=False) + "\n")
+    print(json.dumps(summary, allow_nan=False))
     return 0
 
 
