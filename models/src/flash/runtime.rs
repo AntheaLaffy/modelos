@@ -1343,6 +1343,9 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Invalid);
         }
         if self.program.is_some() || self.round.is_some() {
+            note(b"ROLE_GRAPH_BUSY serial=", &[(b"", serial), (b" program=", u64::from(self.program.is_some())),
+                (b" round=", u64::from(self.round.is_some())),
+                (b" round_pos=", self.round.as_ref().map_or(0, |r| u64::from(r.position)))]);
             return Err(Error::State);
         }
         let _ = self.prepared.take();
