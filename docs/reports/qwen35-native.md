@@ -2945,3 +2945,14 @@ qwen35-original-gdn-stages-r1（actual677609ef）driver00:35:44→00:38:55，ret
 source observer已installed104modules，gdn_error/error均None，但captures0，源HTTP未Ready、无任何已完成请求，gdn-source-summary StopIteration是没有capture的后果，不是state比较。RSS peak35962085376B/watch36507222016B，cgroupbusy无hardaggregate，未越watch预算。没有新GDN数值/卷积/SSM比较，当前native1870/2048及GDN3833/6144差异仍OPEN。原图CPU26tests/预检通过不扩成GPU资格。
 
 在COORDINATION.md记录精确job、信号来源和共享submit锁交接，按原配置重排一次source r2；仍原输入/预算/flags/参考pair/内存预算，只换未用输出目录，已有原build.submit.lock覆盖job，原数据全部留存。不为此次中断调参、扩大budget或重做健康kernel测试。
+
+
+### 2026-11-20T00:57:22.293970+00:00 — 原版GDN内部/state源捕获完成，源自身45MB精确
+
+qwen35-original-gdn-stages-r2正常完成（00:42:47→00:52:02，marker/driver0、worker/client pass）。实际同16running/Mamba16/原decode CUDAgraph，reference/production各16×128=2048输出完整，输出IDs/text自身0diff，亦与前次无GDN观察的B16源2048 IDs逐项0diff。仍原125实际输入/128输出预算/0.85/FP32SSM/16state launcher，未调server配置。完整14captures覆盖125..131。
+
+新增9个GDN视图×7位置=63对全部可读，参考与production共45217088 payload bytes自身差异0，无gdn_error/omitted/unavailable。源实际被观察batch row15对应state slot16，不是slot15：conv原cache[17,10240,3]、下载[1,10240,3] BF16 61440B；SSM原[17,48,128,128]、下载[1,48,128,128] FP32 3145728B，前后各一份。另原卷积QKV20480B/Z12288B/B96B/A96B及recurrence输出12288B，均按实际源尾行取值。完整cache有序clone逻辑109767680B/图（约104.7MiB），不含Torch allocator/graph pool及其它stage copies，不能当总GPU成本；只下载实际slot。peak treeRSS35971141632/watch36507222016B，cgroupbusy无hardaggregate。所有原图、CUPTI和前次外部SIGTERM raw保留。
+
+下一步优先沿现有Native退休断点读取layer0保留的conv/SSM状态：记录前一个完成Program的全部live Request slot以及当前Program实际尾行slot，验证request/slot/position相邻后与源before/after比。先不增加Native数学或执行图；只有读取不到必要边界才用原Program有序snapshot。当前投影QKVZ/BA精确、GDN3833/6144/完整输出1870/2048不同结论不变，源自身精确尚不等于Native精确。
+
+已接收00:48协调：GDN后activation/park/wake收拢到os/image，state moves合一、单一ActivationStep；不遗忘这项结构工作，也不把它当GDN数值已解决。
