@@ -206,7 +206,13 @@ impl<'a> Model<'a> {
                 if template.rows() <= port {
                     rows = rows.max(template.rows());
                 }
-            } else if template.kind() == TEMPLATE_PREFILL {
+            } else if template.kind() == TEMPLATE_PREFILL && crate::flash::runtime::prefill_prompts() {
+                // A prefill template is a round's shape only when this build
+                // takes it for a prompt round. Counting its 505 rows while
+                // the window path serves every prompt made the header say
+                // 505 and the engine slice a 158-token prompt into rounds of
+                // four (`ROLE_ENGINE_QUANTUM rows=4`, the window's own
+                // eight-row span measured as four).
                 rows = rows.max(template.rows());
             }
         }
