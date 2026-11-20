@@ -2063,9 +2063,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
             let prompt = u32::try_from(request.count).map_err(|_| Error::Invalid)?;
             Ok(if work.position < prompt {
+                // `quantum` is the engine's per-round token budget (the
+                // Image's own prefill width); a round is also no wider than
+                // the widest window it runs on.
                 quantum
-                    .min(prompt - work.position)
                     .min(window)
+                    .min(prompt - work.position)
                     .min(limit - work.position)
                     .min(PREFILL_ROWS)
             } else {
