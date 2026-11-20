@@ -143,6 +143,66 @@ def hidden_stages(native, read):
     return dict(mapping=held,geometry=geometry,views=stage_views(held['va'],**geometry))
 
 
+def gdn_states(native, read, write, bar0, destination, *, selected_only, intervening=()):
+    """Read actual live state after its GPU Step, before CPU retirement.
+
+    No new device operation, state initialization or model callback. The
+    caller matches adjacent actual Request/slot/position receipts, never
+    assumes the same batch row in two scheduler-selected Programs.
+    """
+    from tests.support.gpu_observation import kernel_parameters, work_values, OperandReader
+    from tests.support.gdn_observation import layout, cells
+    destination.mkdir(exist_ok=False)
+    receipt=dict(observed=False, intervening=list(intervening), boundary='Original completed GPU Step at Native::retire entry; read-only retained layer0 state, not an initialized-state grant')
+    reader=None
+    try:
+        compiler=native['compiler'];hybrid=compiler['hybrid']['Some']['__0']
+        current=native['current']['Some']['__0'];batch=work_values(current['batch'])
+        registry,descriptors,push,base=command_roots(native,read,destination)
+        def first(name):
+            entry=next(e['resources']for e in registry if e['name']==name)
+            banks=kernel_parameters(push,descriptors,base,entry['program'],entry['parameter_base'],entry['parameter_bytes'])
+            if not banks:raise ValueError('Original decode state entry has no launch')
+            return banks[0]
+        conv=first('_fused_qkvzba_causal_conv1d_update_contiguous_kernel')
+        recurrent=first('fused_recurrent_gated_delta_rule_packed_decode_kernel')
+        qmd=descriptors[conv['qmd']-base:conv['qmd']-base+384]
+        if len(qmd)!=384:raise ValueError('Original convolution QMD truncated')
+        rows=(int.from_bytes(qmd,'little')>>1248)&0xffffffff
+        model=hybrid['model'].dereference();schema=model['schema']
+        kh,vh,kd,vd,cw,slots=struct.unpack_from('<6I',read(int(schema['data']['data_ptr']),64),40)
+        plan=layout(conv['parameters'],recurrent['parameters'],rows=rows,key_heads=kh,
+            value_heads=vh,key_dim=kd,value_dim=vd,conv_width=cw,state_slots=slots)
+        maps=[];operands=current['encoding']['operands']
+        for i in range(int(operands['length'])):
+            m=operands['data_ptr'][i].dereference()
+            maps.append(dict(va=int(m['va']),bytes=int(m['bytes']),granule=int(m['granule']),
+                root_tier=int(m['root']['tier']),root_address=int(m['root']['address'])))
+        def mapping(address,size):
+            return next(m for m in maps if m['va']<=address and size<=m['bytes']-(address-m['va']))
+        reader=OperandReader(read,write,bar0)
+        view=plan['indices'];raw=reader.operand(view['address'],view['bytes'],mapping(view['address'],view['bytes']))
+        indices=list(struct.unpack('<%di'%rows,raw));(destination/'state-indices.i32').write_bytes(raw)
+        selected=cells(plan,indices,batch,selected_only=selected_only)
+        receipt.update(step_id=int(current['key']['bindings']),batch=batch,indices=indices,layout=plan,rows=selected)
+        for row in selected:
+            for view in row['views']:
+                try:
+                    data=reader.operand(view['address'],view['bytes'],mapping(view['address'],view['bytes']))
+                    name='request-%d-%s.after.bin'%(row['work']['request'],view['name'])
+                    (destination/name).write_bytes(data);view.update(observed=True,file=name)
+                except Exception as error:view.update(observed=False,error=repr(error))
+        receipt['observed']=bool(selected)and all(r['views']and all(v.get('observed')for v in r['views'])for r in selected)
+        receipt['page_words']=len(reader.page_cache)
+    except Exception as error:receipt['error']=repr(error)
+    finally:
+        if reader is not None:
+            try:reader.restore();receipt['selector_restored']=True
+            except Exception as error:receipt.update(selector_restored=False,restore_error=repr(error))
+        (destination/'result.json').write_text(json.dumps(receipt,indent=2)+'\n')
+    return receipt
+
+
 def observe(directory):
     root = Path(directory)
     config = json.loads((root/'inputs.json').read_text())
@@ -194,6 +254,8 @@ def observe(directory):
             super().__init__('*'+hex(config['retire_address']),internal=True)
             self.count = 0
             self.hidden_seen = False
+            self.gdn_previous = False
+            self.gdn_intervening = []
         def stop(self):
             # SysV ABI: Result<(), Error> is a scalar return, self is RDI.
             # The stopped frame's typed DWARF, not guessed field offsets,
@@ -207,6 +269,10 @@ def observe(directory):
             except gdb.error:
                 product=None
             if product is None:
+                if config.get('gdn_state') and self.gdn_previous:
+                    try:
+                        self.gdn_intervening.append(dict(step_id=int(current['key']['bindings']),batch=work_values(current['batch'])))
+                    except Exception as error:self.gdn_intervening.append(dict(error=repr(error)))
                 if not self.hidden_seen:
                     self.hidden_seen=True
                     try:
@@ -226,6 +292,16 @@ def observe(directory):
                         (root/'hidden-prefill-error.json').write_text(json.dumps(dict(error=repr(error)))+'\n')
                 return False
             self.count += 1
+            if config.get('gdn_state') and self.count in (config['step'],config['step']+1):
+                phase='current' if self.count==config['step']+1 else 'previous'
+                if phase=='previous':
+                    self.gdn_previous=True
+                    self.gdn_intervening=[]
+                try:
+                    gdn_states(value(native),read,inferior.write_memory,config['bar0'],
+                        root/('gdn-'+phase),selected_only=phase=='current',intervening=self.gdn_intervening)
+                except Exception as error:
+                    (root/('gdn-'+phase+'-error.json')).write_text(json.dumps(dict(error=repr(error)))+'\n')
             if self.count == config['step']+1:
                 batch=work_values(current['batch'])
                 captured.update(step_id=int(current['key']['bindings']),

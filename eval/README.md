@@ -44,6 +44,13 @@ the actual Work batch and stage-row selection. Client-order reference
 histories are separate observations: they imply no client-to-device-row
 correspondence. A padded sink or a missing matching source row remains
 unavailable for operand comparison.
+`--observe-gdn-state` opts into retained first-layer conv/SSM reads at the
+previous and selected completed Program retirements. It uses actual original
+kernel parameters, schema dimensions and GPU state indices. Previous rows
+match current rows by Request, slot and adjacent token position, including
+intervening hidden-Program records; this readout changes no model operations.
+The snapshot is after each GPU Step. Inferring a current pre-state from its
+predecessor is reported with those boundaries, not an extra execution fence.
 
 ## Depends on
 

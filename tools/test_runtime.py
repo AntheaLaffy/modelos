@@ -79,9 +79,13 @@ def main(argv):
                         help="For native request/placement: unchanged original reference file; its model selects the admitted Image")
     parser.add_argument('--observe-logits-step',type=int,
                         help='Debugger observation after this zero-based output, optionally on the reactivated B1; report only')
+    parser.add_argument('--observe-gdn-state',action='store_true',
+                        help='With --observe-logits-step: read first-layer GDN state at adjacent completed Program boundaries; diagnostic only')
     parser.add_argument('--observe-owner', action='store_true',
                         help='For native request/placement: read-only BSP/stack samples until first SSE; diagnostic only')
     args = parser.parse_args(argv)
+    if args.observe_gdn_state and args.observe_logits_step is None:
+        parser.error('--observe-gdn-state requires --observe-logits-step')
     if args.observe_owner and (args.suite!='boot' or args.mode not in ('native-request','native-placement')):
         parser.error('--observe-owner requires test boot --mode native-request or native-placement')
     if args.observe_logits_step is not None and (args.suite!='boot' or args.mode not in ('native-request','native-placement')):
@@ -100,10 +104,10 @@ def main(argv):
         if args.dry_run:
             from eval.boot import inputs as boot_inputs
             import json
-            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file, reactivated_case=args.reactivated_case),indent=2));return 0
+            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file, reactivated_case=args.reactivated_case, observe_gdn_state=args.observe_gdn_state),indent=2));return 0
         from eval.job import submit
         return submit(args.output or Path("auto"), "boot", args.wait,
-                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file, reactivated_case=args.reactivated_case)
+                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_logits_step=args.observe_logits_step, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file, reactivated_case=args.reactivated_case, observe_gdn_state=args.observe_gdn_state)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")

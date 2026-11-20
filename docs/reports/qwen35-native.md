@@ -2956,3 +2956,12 @@ qwen35-original-gdn-stages-r2正常完成（00:42:47→00:52:02，marker/driver0
 下一步优先沿现有Native退休断点读取layer0保留的conv/SSM状态：记录前一个完成Program的全部live Request slot以及当前Program实际尾行slot，验证request/slot/position相邻后与源before/after比。先不增加Native数学或执行图；只有读取不到必要边界才用原Program有序snapshot。当前投影QKVZ/BA精确、GDN3833/6144/完整输出1870/2048不同结论不变，源自身精确尚不等于Native精确。
 
 已接收00:48协调：GDN后activation/park/wake收拢到os/image，state moves合一、单一ActivationStep；不遗忘这项结构工作，也不把它当GDN数值已解决。
+
+
+### 2026-11-20T01:05:15.967742+00:00 — Native原退休断点读取GDN保留状态，不增加模型Op（待硬件）
+
+新增显式--observe-gdn-state附着现有--observe-logits-step，沿原CLI→submission→worker/boot→Observation配置保存，默认false。GDB在前一个sampled Program的原Native::retire入口读所有live Request的原layer0 conv/SSM最终状态，在选定当前Program入口只读实际尾行slot。原GPU Step已到原退休边界，不提交任何GPU Op、不改模型执行图/内核/metadata，仅暂选PRAMIN窗口并恢复。真实QMD grid给rows，原Schema6个字段给kh/vh/kd/vd/convwidth/stateslots，原conv/recurrence CB0给state/indices指针；从当前保留Mapping读取，不用猜地址或把client row当slot。
+
+前次State.after仅在实际Request相同、slot相同、position+count邻接，且中间hidden Program未碰此Request时作为当前before的候选；记录中间实际Work/step，未知或相关中间Program则该推断不可用。这里是两次完成GPU Step后的状态，推为当前pre-state有这些边界，不能冒称另加了fence或已排除任何未观察到的外部写入。所有live前次slot都记录，当前batch顺序变化不会配错Request。负slot/padded tail/读不到的SSM记录不可用；部分读取失败仍恢复selector，不改变模型完成或数值pass条件。
+
+24项相关CPU测试0.036s通过：实际索引挑slot、原ABI/extent、不同batch序的request邻接、中间hidden写或unknown拒绝推断、真实gdn_states函数用fake原DWARF/command roots/MMUReader走通且SSM失败仍保存conv/恢复selector、既有GPU/head/cohort观察行为、实际CLI提交和worker准备新flag不丢失。py_compile/diff检查通过。均非GPU/MMU资格；下一次只跑原125/128×16请求+这项原退休读取，与刚完成且自身精确的GDN源按actual Request/slot/position对照，不重发modelImage或加Native math。

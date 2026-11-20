@@ -158,7 +158,7 @@ FAILURES['graph-image-decode'] = FAILURES['graph-image']
 FAILURES['graph-image-concurrent'] = FAILURES['graph-image']
 FAILURES['graph-image-strata-offload'] = FAILURES['graph-image']
 
-def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None):
+def inputs(mode='control', case_id=None, reference=None, observe_logits_step=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None, observe_gdn_state=False):
     if observe_owner and mode not in ('native-request','native-placement'):
         raise ValueError('Owner observation requires a native request or placement')
     if observe_logits_step is not None and (mode not in ('native-request','native-placement') or observe_logits_step<0):
@@ -207,12 +207,15 @@ def inputs(mode='control', case_id=None, reference=None, observe_logits_step=Non
             result['writable_disks']=[volume]
         if reactivated_case is not None:
             result['reactivated_probe']=request_inputs(reactivated_case,reference,build.get('native_text_catalog',()),1)
+        if observe_gdn_state and observe_logits_step is None:
+            raise ValueError('GDN state observation uses the original logits retirement observer')
         if observe_logits_step is not None:
             result['observe_logits']=dict(step=observe_logits_step,
                 kernel=str(kernel.parents[3]/'vmlinux'),
                 debug_info=build.get('runtime',{}).get('debug_info',False),
                 candidates=result['native_request']['case'].get('output_ids',[])[observe_logits_step:observe_logits_step+1],
                 boundary='Read-only debugger observation of original head/cast operands after original model retirement; no timing, reference gate or replacement sampler')
+            if observe_gdn_state:result['observe_logits']['gdn_state']=True
     result['observe_owner'] = observe_owner
     return result
 
