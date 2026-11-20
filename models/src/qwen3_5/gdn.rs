@@ -245,6 +245,9 @@ impl MtpVerification<'_,'_> {
     /// The enclosing Program initializes fresh rows, retains all operands and
     /// publishes only the accepted prefix after completion. Histories remain
     /// keyed by the lease slot across batch reorder, never by transient row.
+    /// On completion the convolution's canonical cell is its FIRST candidate
+    /// prefix. The caller stages GDN column0 as its canonical recurrent cell
+    /// too; accepted cached suffixes are promoted before their own Commit.
     pub fn build(&self,mut sink:impl FnMut(super::commands::Command<'_>)->Result<()>)->Result<()> {
         use super::commands::{Command,emit};
         use modelos_core::gpu::program::overlap;
@@ -305,6 +308,13 @@ impl MtpVerification<'_,'_> {
                 emit(self.programs[0],&row(first+t,i)?,&mut sink)?;
                 sink(Command::Copy{source:b.state.address()+q.slot as u64*cell,destination:history(q.slot,t)?,bytes:cell as u32})?;
             }first+=q.tokens;
+        }
+        // A verification Step first publishes just one consumed input. Keep
+        // its convolution history canonical even when later candidates were
+        // computed. Cached accepted outputs promote their own saved history
+        // before their later publication; discarding a CPU cache is harmless.
+        for q in self.requests {
+            sink(Command::Copy{source:history(q.slot,0)?,destination:b.state.address()+q.slot as u64*cell,bytes:cell as u32})?;
         }
         emit(self.programs[1],&recurrence,&mut sink)
     }

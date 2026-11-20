@@ -150,7 +150,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let mut events=Vec::new();recipe.build(|c|{events.push(match c{
         Command::Copy{source,destination,bytes}=>Event::Copy(source,destination,bytes),
         Command::Kernel(k)=>Event::Kernel(k.program,k.grid,k.parameters.to_vec()),});Ok(())}).unwrap();
-    assert_eq!(events.len(),13);
+    assert_eq!(events.len(),15);
     for(i,(slot,bank))in [(1,1),(0,0)].into_iter().enumerate(){match events[i]{
         Event::Copy(source,destination,bytes)=>assert_eq!((source,destination,bytes),(histories.address()+(slot*3+bank)*cell,state.address()+slot*cell,cell as u32)),_=>panic!("all old selections must restore first")}}
     let pointer=|p:&[u8],offset|u64::from_le_bytes(p[offset..offset+8].try_into().unwrap());
@@ -165,6 +165,11 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         match events[3+row*2]{Event::Copy(source,destination,bytes)=>assert_eq!((source,destination,bytes),
             (state.address()+q.slot as u64*cell,histories.address()+(q.slot as u64*3+column as u64)*cell,cell as u32)),_=>panic!("missing prefix history")}
         row+=1;
+    }}
+    for(i,q)in requests.iter().enumerate(){match events[12+i]{
+        Event::Copy(source,destination,bytes)=>assert_eq!((source,destination,bytes),
+            (histories.address()+q.slot as u64*3*cell,state.address()+q.slot as u64*cell,cell as u32)),
+        _=>panic!("canonical history must match the first published input"),
     }}
     match events.last().unwrap(){Event::Kernel(program,grid,p)=>{
         assert_eq!((*program,*grid,p.len()),(29,[2,s.value_heads,1],168));
