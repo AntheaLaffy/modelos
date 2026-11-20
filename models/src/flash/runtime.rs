@@ -640,7 +640,15 @@ impl<'a> FlashSlot<'a> {
         // A predecessor is the prompt's token or one the Request emitted
         // (recorded when its round was staged); past the sequence the
         // array holds, it reads as missing.
-        if let Some(filler) = self.filler {
+        // A Prefill template names neither the `ple` port nor the window's
+        // token ports: its own publications stage its rows (measured on the
+        // 505- and 512-row templates: 0 of 163,296 and 0 of 165,528 QMD
+        // words fall inside the Live `ple` range). Staging the port for a
+        // prefill is therefore both needless and impossible: `ple` is the
+        // window's 8 rows (81,920 B at 16 heads x 160 x 4 B), and a 158-row
+        // round refused there (`prepare_error site=7 code=0`) before its own
+        // rows were ever staged.
+        if let Some(filler) = self.filler.filter(|_| !prefilling) {
             use super::{ple, walk::MAX_ROWS};
             let position = u64::from(start);
             let token_at = |q: i64| -> i32 {
