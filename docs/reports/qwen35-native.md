@@ -3206,3 +3206,12 @@ retained表把当前owner的借用结束后再选其它victim；Resources可能�
 新增回归用真实ObjectMemory2GiB、四512MiB对象，间隔free出1GiB；workspace0x28800000、descriptor0x12de00请求总量够但真实allocate为NoSpace。预检查返回等待且Memory统计不变（未创建命令owner/mapping），释放相邻原Object后预检查解除，两次同请求分配成功，最后全部归还。目标1项1.851s通过；最终kernel480串行2.511s(含编译)通过，MMU原目标1项0.041s通过，core-none最终2.095s及models-none3.467s通过，每进程8GiBAS/canonicalcargo。日志acceptance-pressure-host-r1，初版日志调整借用错误的编译输出保留，前向修正后完整kernel/core再过，无revert。仅CPU资格，下一次同committedAzure6 r3硬件确认；r2是976,068,608B总free、473,956,352B最大aligned连续块对679,477,248B workspace，不再只写近似。
 
 ec1eab29已推送r2报告及仅本job结果行，peer32rows仍留。没有改model math、输入length/reference/scene settings、GraphBody或OMP runtime；不新增数值探针。新的Acceptance预检查可能选另一nativeidle(原8B)，以实际park/ram_evicted/newcopybound原日志为资格，不能用host回归代替。
+
+
+### 2026-11-20T03:56:40.948718+00:00 — Azure6 r3首副本Ready，8B副本State连续块不足；03:53指令继续保持设置
+
+7af68d1f，driver03:52:23→03:53:07，solebuild20.499s/actualdryrun.043s0；standardjob22.707s后失败。原三Image Ready、copy.6 id4/Image1 ready（op1），此前Acceptance workspace碎片问题通过压力park原8B解决。接着8B copy id5 upload/code完成，State申请local0xd0000000=3,489,660,928B、2MiB alignment时Memory NoSpace2，free0x100549000/largest_aligned0xc6383000；该State还要KV0x48200000及metadata，尚未进入Acceptance。原8B和副本8B的Code均30modules/local_thread0x680，相同模型声明尺寸，不是副本误用了0.6B模块。
+
+新03:53 coordinator已读：先修测量前copies refusal，随后同headline-azure6-modelos原样跑一次，Flash的SLO分数照录；不改设置使其pass、不做27B速度优化。当前仍0trace request，无TTFT/TPOT/SLO/mismatch资格（ref无）。第三Graphcopy未轮到，不能据此误报Flashcopy失败。State与Code构造入口将使用各自原declared extents问同一Retained idle回收，包含warm restore，避免只在Upload/Acceptance补局部而漏其它stage。
+
+peak treeRSS34,530,324,480B/watch36,507,222,016B，RSSwatch/nohardaggregate，正常退出无timeout/kill。原copies/native-sources/placement-receipt/guest/driver/perf-done保留；本次结果立即隔离peer32行只提交自己的index行。
