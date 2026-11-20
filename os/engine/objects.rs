@@ -1875,6 +1875,15 @@ impl<E: Engine> Instance<E> {
         events.fill(None);
         self.refresh_prefix_charge()?;
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
+            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            {
+                use crate::log::{put,put_hex,ring};
+                let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_STATE state=");
+                at=put_hex(&mut line,at,self.state as u64);
+                at=put(&mut line,at,b" flight=");at=put_hex(&mut line,at,u64::from(self.flight.is_some()));
+                at=put(&mut line,at,b" live=");at=put_hex(&mut line,at,self.accounting.live);
+                at=put(&mut line,at,b"\n");ring::record(&line[..at]);
+            }
             return Err(Error::State);
         }
         self.poll_prefix_restores()?;
