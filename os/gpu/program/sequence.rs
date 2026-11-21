@@ -579,7 +579,17 @@ impl<'a> Sequence<'a> {
         if end > self.stage.len() { return Err(Error::Bounds); }
         let address = self.base.checked_add(qmd as u64).ok_or(Error::Bounds)?;
         if address & 255 != 0 || address >= 1 << 40 { return Err(Error::Invalid); }
-        for (i, word) in words[start..start + QMD_WORDS].iter().enumerate() {
+        let mut body = [0u32; QMD_WORDS];
+        body.copy_from_slice(&words[start..start + QMD_WORDS]);
+        // The captured descriptor releases with `q[9] = 3`: release0 enabled,
+        // no system-scope membar. `launch::captured` — the window path —
+        // writes 11, which is what makes the release visible to the Channel
+        // that waits on it. Without it the flight never completes: `seq=0`,
+        // `completed=0`, `flight=1` over 65,536 passes.
+        if body[9] & 1 != 0 {
+            body[9] |= 0x8;
+        }
+        for (i, word) in body.iter().enumerate() {
             self.stage[qmd + 4 * i..qmd + 4 * i + 4].copy_from_slice(&word.to_le_bytes());
         }
         self.list.used = end as u64;
