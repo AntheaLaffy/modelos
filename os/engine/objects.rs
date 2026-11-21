@@ -435,10 +435,6 @@ pub trait Engine {
     /// Read-only model preference for a new cache split; existing Snapshot
     /// validity and restore support are independent of this scheduling hint.
     fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>>{Ok(Some(maximum))}
-    /// How many prompt Requests one Step takes: `u32::MAX` for a batch
-    /// engine, one for a model whose round pays a fixed cost whatever its
-    /// width.
-    fn prompt_batch(&self)->u32{u32::MAX}
     /// The eviction order a placement policy selects. A mechanism that owns
     /// a cache reads it between Steps; one that does not ignores it.
     fn set_eviction(&mut self, _lru: bool) {}
@@ -1225,19 +1221,9 @@ impl<E: Engine> Instance<E> {
             .filter(|r| !matches!(r.state, RequestState::Quarantined | RequestState::Cancelled))
             .map(|r| u64::from(r.admission.output).saturating_add(u64::from(r.position)))
             .sum();
-        // The capacity is the Image's batch bound unless the model takes
-        // fewer Requests a Step: a round that costs the same at any width
-        // asks for one Request's rows, which is what makes `fill` take one.
-        let per_request = if waiting == 0 { 0 } else { rows.div_ceil(waiting) };
-        // `fill` turns this capacity into `capacity / per_request` Requests;
-        // the average rows a Request takes is the divisor it will use, so a
-        // model that names one Request publishes one average Request's rows.
-        let prompt_batch = u64::from(self.engine.prompt_batch());
-        let capacity = if prompt_batch >= self.image.bounds.max_batch as u64 {
-            self.image.bounds.max_batch as u64
-        } else {
-            per_request.saturating_mul(prompt_batch).max(1)
-        };
+        // The capacity is the Image's batch bound; the `batch` policy
+        // turns it into the Step's rows.
+        let capacity = self.image.bounds.max_batch as u64;
         crate::engine::policy::Queue {
             waiting: u32::try_from(waiting).unwrap_or(u32::MAX),
             rows,
@@ -1611,10 +1597,6 @@ impl<E: Engine> Instance<E> {
     }
     /// A prompt batching deadline belongs to this Instance. Idle or decode
     /// work clears only its own deadline; other Instances cannot restart it.
-    /// Whether a prompt Step rotates the cursor even when the model takes one
-    /// Request a Step. `false` holds the cursor on the prompt being served.
-    pub const ROTATE_PROMPTS_WITH_ONE_REQUEST: bool = true;
-
     pub fn gather_ready(&mut self, ready: ReadyWork, window: u64, now: u64) -> bool {
         if ready.prefill == 0 || ready.decode != 0 || window == 0 {
             self.gather_since = None;
@@ -1774,20 +1756,7 @@ impl<E: Engine> Instance<E> {
         };
         self.output.fill(u32::MAX);
         let limit = if phase == Phase::Prefill {
-            // The model may take its prompts a Request a Step, whatever the
-            // budget says: `budget` arrives after this call, and a model
-            // whose round costs the same at any width would otherwise have
-            // its prompts split a row each. `policy::fill` derives that from
-            // the queue's capacity, which the Instance publishes from the
-            // same model preference.
-            match self.engine.prompt_batch() {
-                u32::MAX => self.budget.prefill_batch,
-                batch => self
-                    .budget
-                    .prefill_batch
-                    .min((crate::engine::policy::fill(&self.queue()).0 as usize).max(1))
-                    .min(batch as usize),
-            }
+            self.budget.prefill_batch
         } else {
             self.budget.decode_batch
         };
@@ -2074,25 +2043,8 @@ impl<E: Engine> Instance<E> {
             });
             emitted += 1;
         }
-        // A model that takes one Request a prompt Step keeps it until its
-        // prompt is consumed: rotating after one row left the slot round
-        // reading a pick that had been overwritten (all-zero streams). See
-        // `ROTATE_PROMPTS_WITH_ONE_REQUEST`.
         self.last_phase = Some(phase);
-        // A model that takes one Request a prompt Step keeps it until its
-        // prompt is consumed. Measured: the build with this rule produced
-        // real token ids on a slot round (`picks=c8ecc8eec8ee02df`, streams
-        // `uniq` 33, job …1795210780999177207) where the rotation reports
-        // `picks=c8ecc8ecc8ec0000` and zeros; that is the one difference
-        // between the two builds' scheduling.
-        let busy = Self::ROTATE_PROMPTS_WITH_ONE_REQUEST
-            && self.engine.prompt_batch() == 1
-            && phase == Phase::Prefill
-            && self.requests[first]
-                .is_some_and(|r| r.position < r.prompt && !matches!(r.state, RequestState::Completing));
-        if !busy {
-            self.cursor = (first + 1) % self.request_slots;
-        }
+        self.cursor = (first + 1) % self.request_slots;
         self.accounting.steps += n as u64;
         Ok(Some(emitted))
     }

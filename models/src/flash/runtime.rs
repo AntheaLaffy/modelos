@@ -1408,13 +1408,6 @@ impl<'a> FlashSlot<'a> {
             };
             return Ok(1);
         }
-        // One Request in the Step takes a single-sequence window, even when
-        // other Requests are live: `prompt_batch()` is one, so the Step is
-        // one and the slot window would give it a row — a slot round runs
-        // one row of *every* live Request, which is not this Step's work.
-        // Round 7 of job bench-flash-sharegpt-1client-1795201191946313249
-        // chose a slot window for one Work, ran four rows, and the retire
-        // answered `frontier=0x1 at=0x4`.
         // One live Request runs single-sequence windows on state slot 0;
         // several live Requests run the slot window, each in its own state
         // slot. Taking slot 0 for one Request while others are live resets or
@@ -2076,17 +2069,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// A round takes up to the largest window's rows (see `normalize`); once
     /// several Requests share slot windows, a row a state slot.
     fn round_rows(&self) -> u32 {
-        // The Step's width, not the Instance's: `prompt_batch()` is one, so
-        // a Step carries one Request and runs a whole window. Answering
-        // `MAX_SLOTS` (4) here whenever several Requests were *live* capped
-        // every prompt round at four rows — `ROLE_ENGINE_QUANTUM rows=4 rr=4
-        // bounds=8`, job bench-flash-qwen-strata-1795207713348508363.
-        // `4ca8f338`'s receipt ran four-row rounds with five Requests live
-        // (`MAX_SLOTS`), and `prompt_batch()` is 1 for this model, so
-        // `f00c98b9`'s `&& self.prompt_batch() > 1` made this branch dead and
-        // the engine ran the widest window (8) instead: the engine advances a
-        // Request by the quantum while the model writes back one id, so the
-        // two drift and the stream re-reads one slot.
+        // Several live Requests share the slot window, a row each in its
+        // own state slot, as at `4ca8f338`.
         if self.requests.iter().flatten().count() > 1 {
             return MAX_SLOTS as u32;
         }
@@ -2101,24 +2085,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // the third round's answer refused `State`).
         if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
     }
-    /// A slot window runs one row of each Request; a single Request's
-    /// prompt round runs up to a whole window, because that is what
-    /// `normalize` gives it and the engine advances it by this quantum.
-    /// One Request a prompt Step. A round costs about the same at either
-    /// width — the Expert tier's misses dominate — so packing 4-5 Requests
-    /// into one 8-row window pays that cost once for a row each and leaves
-    /// every prompt to run its own 8-row rounds afterwards anyway. On the
-    /// 5-of-5 run (`4ca8f338`) each prompt round carried one Request and the
-    /// prompts ran one after another with first tokens at 8.6-22.7 s; today
-    /// 4-5 share a round, its fence-to-fence interval is 504.6M ticks
-    /// against 128.0M (coordinator 17:47Z), and every prompt passes 45 s.
     fn set_eviction(&mut self, lru: bool) {
         if let Some(filler) = self.filler { filler.set_eviction(lru) }
     }
-    /// The width a prompt round of this model runs: the window's rows. A
-    /// Step that carries several Requests is bounded in `normalize` instead,
-    /// by `prompt_batch`, which is one Request for this model — so a round
-    /// here is always one Request wide and may take the whole window.
+    /// The prompt rows a Request runs a round: one while several Requests
+    /// share the slot window, the window's rows when one runs alone.
     fn prompt_rows(&self) -> u32 {
         if self.requests.iter().flatten().count() > 1 {
             return 1;

@@ -162,13 +162,6 @@ pub trait Runtime<'a> {
     fn prompt_rows(&self) -> u32 {
         u32::MAX
     }
-    /// How many Requests one prompt Step may carry, when the model's round
-    /// pays a fixed cost whatever its width. A model that answers fewer than
-    /// `u32::MAX` here runs its prompts one at a time; a batch engine keeps
-    /// the default and lets the owner pack the Step.
-    fn prompt_batch(&self) -> u32 {
-        u32::MAX
-    }
     /// The eviction order a placement policy selects, for a model that owns
     /// a cache. A model with no cache ignores it.
     fn set_eviction(&mut self, _lru: bool) {}
@@ -293,9 +286,6 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn prompt_rows(&self) -> u32 {
         self.port.prompt_rows()
-    }
-    pub(crate) fn prompt_batch(&self) -> u32 {
-        self.port.prompt_batch()
     }
     pub(crate) fn set_eviction(&mut self, lru: bool) {
         self.port.set_eviction(lru)
