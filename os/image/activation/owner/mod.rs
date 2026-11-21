@@ -3,6 +3,7 @@
 //! Original stage owners stay here through binding and transfer to Retained;
 //! the engine boot adapter supplies only disk/System/GPU startup handoffs.
 use crate::{image, platform::envelope};
+pub(crate) mod copy_probe;
 mod graph;
 mod prefix;
 
@@ -95,6 +96,8 @@ pub(crate) struct Owner {
     /// The program list the graph model binds, in charged RAM that
     /// outlives the Code reading it.
     graph_programs: Option<crate::platform::objects::RamBuffer>,
+    /// The copy-engine probe, once the control plane asked for it.
+    copy_probe: Option<copy_probe::CopyProbe>,
     native_upload: Option<core::result::Result<
         image::activation::upload::Upload<'static>,
         (crate::engine::objects::Error, Option<image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
@@ -155,6 +158,7 @@ impl Owner {
             graph_cache_vram: [None; 64],
             graph_program_vram: None,
             graph_programs: None,
+            copy_probe: None,
             native_upload: None,
             native_upload_started: false,
             native_upload_done: false,
@@ -192,6 +196,7 @@ impl Owner {
         STAGES[index](self);
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
+        self.service_copy_probe();
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
             (Some(images), Some(Ok(space))) => images.poll(space, envelope::role_now_ns()),
             _ => false,

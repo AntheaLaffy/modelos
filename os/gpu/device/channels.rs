@@ -204,6 +204,24 @@ impl<'a> Channels<'a> {
         let at = best.ok_or(gpu::Error::Missing)?;
         unsafe { self.share(at) }
     }
+    /// First still-owned copy-engine context (`COPY4`, then `COPY5`). A copy
+    /// channel never enters a model binding; only copies post on it.
+    pub fn take_copy(&mut self) -> gpu::Result<Taken<'a>> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        for at in 0..self.count {
+            let copy = unsafe {
+                (&*ptr::addr_of!((*self.slots.add(at)).channel))
+                    .as_ref()
+                    .is_some_and(|c| c.engine() == Engine::Copy)
+            };
+            if copy {
+                return self.take(at as u32);
+            }
+        }
+        Err(gpu::Error::Missing)
+    }
     /// One more view of channel `at` (already taken), with its own pending
     /// table, attached to the channel's share record.
     unsafe fn share(&mut self, at: usize) -> gpu::Result<Taken<'a>> {
@@ -303,5 +321,7 @@ mod tests {
         assert_eq!(objects::free_bytes(),before,"a refused copy view allocates no new pending table");
         let ce=channels.take(2).unwrap();assert_eq!(ce.channel.engine(),Engine::Copy);
         assert_eq!(ce.rm_handle,9,"the original copy context remains available to its owner");
+        let cf=channels.take_copy().unwrap();assert_eq!((cf.id,cf.channel.engine()),(3,Engine::Copy));
+        assert!(matches!(channels.take_copy(),Err(gpu::Error::Missing)),"both copy contexts are taken");
     }}
 }

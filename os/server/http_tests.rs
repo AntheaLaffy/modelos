@@ -254,3 +254,10 @@ fn policy_routes_name_a_policy_by_the_names_the_engine_runs() {
         assert_eq!(http::route(line), http::Route::Unknown, "{}", core::str::from_utf8(line).unwrap());
     }
 }
+
+#[test]
+fn the_copy_probe_is_a_served_control_route() {
+    assert_eq!(http::route(b"POST /modelos/control/probe/copy HTTP/1.1"), http::Route::CopyProbe);
+    assert!(http::Route::CopyProbe.control_plane() && http::Route::CopyProbe.served());
+    assert_eq!(http::route(b"POST /modelos/control/probe/other HTTP/1.1"), http::Route::Control(http::ControlPath::Other));
+}

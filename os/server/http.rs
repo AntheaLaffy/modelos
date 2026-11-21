@@ -72,13 +72,18 @@ pub enum Route {
     /// `POST /modelos_gpu_path/<mode>`: auto, captured, native.
     GpuPath(u32),
     /// `POST /modelos/control/policy/<instance>/<name>`: select the policy
-    /// this Instance runs, answering the name and knobs it now holds.
+    /// this Instance runs, answering the name and the placement table it
+    /// now holds.
     Policy { instance: u64, policy: crate::engine::Policy },
     /// `POST /flush_cache`: the SGLang dialect's cache reset, which the
     /// harness posts before every measured batch. The C server ran the
     /// prefix flush and answered `{}`; the Rust port dropped the route, so a
     /// client got 404 and exited before measuring.
     FlushCache,
+    /// `POST /modelos/control/probe/copy`: post one copy on a copy-engine
+    /// channel over a mapping in the owner's Space; the answer is the
+    /// owner's `ROLE_COPY_PROBE` line (docs/design-status.md part 12).
+    CopyProbe,
     /// `GET /server_info`: the harness reads `internal_states` from it and
     /// fails when the request itself fails. The C server answered
     /// `{"internal_states":[]}`.
@@ -115,6 +120,7 @@ impl Route {
             | Route::GpuPath(_)
             | Route::Policy { .. }
             | Route::FlushCache
+            | Route::CopyProbe
             | Route::ServerInfo
             | Route::Unknown => true,
         }
@@ -294,6 +300,9 @@ pub fn route(line: &[u8]) -> Route {
         if after(line,verb).is_some(){
             return match route{0=>Route::Park(Name::First),1=>Route::Load(Name::First),_=>Route::Unload(Name::First)};
         }
+    }
+    if after(line, b"POST /modelos/control/probe/copy ").is_some() {
+        return Route::CopyProbe;
     }
     if after(line, b"POST /modelos/control/").is_some() {
         return Route::Control(ControlPath::Other);

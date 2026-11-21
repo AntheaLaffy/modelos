@@ -533,6 +533,10 @@ pub fn control_reply(
             // refusal, not a 404 on a path that exists and a receipt it cannot
             // give. `Stale` is what the registry returns for a missing id.
             c.control_reply=Some(super::stage::ControlReply{accepted:false,instance:0,state:0,live:0,error:crate::Error::Stale as u32});
+        }else if c.route==http::Route::CopyProbe {
+            // The owner's next pass posts it; its log line is the answer.
+            #[cfg(feature="kernel")]
+            crate::image::activation::owner::copy_probe::request();
         }else if c.route==http::Route::FlushCache {
             // The SGLang dialect's cache reset. A refusal is reported in the
             // reply rather than as a non-200: the harness retries a non-200
@@ -648,7 +652,7 @@ pub fn control_reply(
             // empty. An empty list is the C server's own answer and what a
             // worker with no router reports: no token-capacity guard.
             b"{\"internal_states\":[]}"
-        }else if matches!(c.route, http::Route::ProfileReset{..} | http::Route::GpuPath(_) | http::Route::FlushCache) {
+        }else if matches!(c.route, http::Route::ProfileReset{..} | http::Route::GpuPath(_) | http::Route::FlushCache | http::Route::CopyProbe) {
             // `{}` is what these verbs answer: a profile reset acknowledges,
             // a path selection acknowledges, a cache flush acknowledges. The
             // engine reads none back; the harness only requires status 200.
