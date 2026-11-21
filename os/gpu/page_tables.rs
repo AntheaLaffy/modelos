@@ -424,17 +424,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
         }
         memory.allocate(kind, Tier::Vram, bytes, alignment)
     }
-    /// Whether every 2 MiB slot of this range can take a large leaf. One retired
-    /// small directory makes map() use 4 KiB leaves for the whole object.
-    pub fn large_slots_free<const O: usize, const R: usize, H: Hardware>(
-        &mut self,
-        memory: &mut ObjectMemory<O, R>,
-        hw: &mut H,
-        va: u64,
-        bytes: u64,
-    ) -> bool {
-        self.large_slots_available(memory, hw, va, bytes).unwrap_or(false)
-    }
     fn large_slots_available<const O: usize, const R: usize, H: Hardware>(
         &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H, va: u64, bytes: u64,
     ) -> Result<bool, Error> {
@@ -697,35 +686,6 @@ pub struct Mapping {
     lease: Lease,
 }
 impl Mapping {
-    /// A mapping stand-in for host fixtures: the object identity, VA and
-    /// extent the bind path reads, with no page tables behind it. Device
-    /// code must never see one; a fence that would publish it does not exist.
-    #[cfg(test)]
-    pub fn stand_in<const O: usize, const R: usize>(
-        memory: &mut ObjectMemory<O, R>,
-        kind: Kind,
-        tier: Tier,
-        bytes: u64,
-        va: u64,
-        granule: u64,
-    ) -> Self {
-        let id = memory
-            .allocate(kind, tier, bytes, granule)
-            .expect("stand-in object inside its pool");
-        let lease = memory.pin(id).expect("stand-in lease");
-        Self {
-            id,
-            offset: 0,
-            va,
-            bytes,
-            granule,
-            root: Location {
-                tier: Tier::Ram,
-                address: 0,
-            },
-            lease,
-        }
-    }
     pub fn object(&self) -> ObjectId {
         self.id
     }

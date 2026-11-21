@@ -114,13 +114,6 @@ impl Owner {
             bytes: self.words[2],
         }
     }
-    /// Actual owner VA extent, not an authority for unrelated mappings.
-    pub fn virtual_range(&self) -> crate::resources::Range {
-        crate::resources::Range {
-            address: self.words[3],
-            bytes: self.words[4],
-        }
-    }
     /// Original placement constructor's channel handle, not the OS runlist ID.
     pub fn channel(&self) -> u32 {
         self.words[7] as u32

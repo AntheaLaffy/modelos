@@ -309,25 +309,9 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             .inherit(self.initialized.ram(), doorbell, pending)
             .map_err(|(error, _, _)| error)
     }
-    /// Next non-reused activation ID after this exact completed bootstrap.
-    pub fn next_activation_step_id(&self) -> Result<u64> {
-        if self.booted.is_none() {
-            return Err(Error::State);
-        }
-        self.step
-            .as_ref()
-            .ok_or(Error::State)?
-            .id()
-            .checked_add(1)
-            .ok_or(Error::Capacity)
-    }
     /// Exact completed bootstrap, for the SAME GSP/channel/model resource owner.
     /// Neither its presence nor domain metadata means model weights/KV ready.
     pub fn booted(&self) -> Option<&Booted<'a, Mapped<'a>>> {
         self.booted.as_ref()
-    }
-    /// Serialize later live controls through this same original GSP owner.
-    pub fn booted_mut(&mut self) -> Option<&mut Booted<'a, Mapped<'a>>> {
-        self.booted.as_mut()
     }
 }

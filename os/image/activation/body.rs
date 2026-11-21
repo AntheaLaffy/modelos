@@ -551,15 +551,6 @@ impl Body {
             NativePart::Programs => self.header_of().programs(),
         }
     }
-    /// Number of fully fenced staging pieces for this exact logical part.
-    pub fn part_count(&self, kind: NativePart) -> Result<usize> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
-        Ok((0..self.prepared)
-            .filter(|&i| unsafe { (*self.reads.add(i)).kind == Some(kind) })
-            .count())
-    }
     /// Same immutable charged source, never a fabricated contiguous CPU view.
     pub fn part_at(&self, kind: NativePart, index: usize) -> Result<LoadedPart> {
         if !self.done || self.failed.is_some() {
@@ -603,24 +594,6 @@ impl Body {
         self.next
             .checked_add((self.count - self.prepared) as u64)
             .ok_or(Error::Capacity)
-    }
-    /// Current actual part for a failure diagnostic, not a readiness receipt.
-    pub fn phase_native(&self) -> &'static str {
-        if self.waiting_ram.is_some() {
-            return "ram_admission";
-        }
-        if self.current >= self.count {
-            return "original_modules";
-        }
-        if self.current >= self.prepared {
-            return "staging";
-        }
-        match unsafe { (*self.reads.add(self.current)).kind } {
-            Some(NativePart::Weights) => "weights",
-            Some(NativePart::Rotary) => "rotary",
-            Some(NativePart::Programs) => "programs",
-            None => "banks",
-        }
     }
     /// Retire opaque payload staging only after every GPU source reader retired.
     /// # Safety
@@ -1094,10 +1067,6 @@ impl Body {
     /// The exact failed backing admission, before any new DMA was posted.
     pub(crate) fn ram_demand(&self) -> Option<core::alloc::Layout> {
         self.waiting_ram
-    }
-    /// The model this Image's factory retained, when the Image is a graph's.
-    pub fn model_option(&self) -> Option<&'static dyn crate::model::Model<'static>> {
-        self.model
     }
 
     /// The native header this body was built from.

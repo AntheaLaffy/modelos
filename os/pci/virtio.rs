@@ -214,10 +214,6 @@ impl Queue {
         core::arch::asm!("mfence", options(nostack));
         core::ptr::write_unaligned(self.avail.add(2).cast::<u16>(), self.avail_at);
     }
-    /// The available-ring cursor this queue has published to.
-    pub fn avail_index(&self) -> u16 {
-        self.avail_at
-    }
     /// The used ring's first byte, for a caller that plays the device. The
     /// owner reads completions through `used` and `completion`.
     pub fn used_ring(&self) -> *mut u8 {
@@ -263,11 +259,6 @@ impl Queue {
         let completion = self.completion(self.seen);
         self.seen = self.seen.wrapping_add(1);
         completion
-    }
-    /// The used index the device has published, for a caller that drives the
-    /// device itself in a test.
-    pub fn used_at(&self) -> u16 {
-        self.used_index()
     }
     fn used_index(&self) -> u16 {
         // Safety: the queue is live; the device writes only this halfword.

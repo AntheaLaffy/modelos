@@ -37,9 +37,6 @@ impl Window {
         if offset.checked_add(bytes).is_none_or(|end|end>self.resource.bytes){return Err(Error::Invalid);}
         self.resource.bus.checked_add(offset).ok_or(Error::Invalid)
     }
-    /// Returns the driver resource owner for explicit device reset/drain.
-    /// PTEs remain live and this does not unmap or release their storage.
-    pub fn into_resource(self)->Resource {self.resource}
 }
 impl<const T:usize> PageTables<T> {
     /// Use only on the inherited BAR1 PDB, with no peer user active. The same

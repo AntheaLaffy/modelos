@@ -794,49 +794,6 @@ pub unsafe fn mos_prefix_move_finish(op: *mut MoveOp, result: i32) -> i32 {
     (*op).result = result;
     result
 }
-/// # Safety
-/// Stable owner metadata, writable disjoint output. Policy only.
-pub unsafe fn mos_prefix_choose_tier(
-    c: *const Cache,
-    bytes: u64,
-    ram: u64,
-    out: *mut u32,
-) -> i32 {
-    if !storage(c, 1) || !storage(out, 1) || bytes == 0 {
-        return INVALID;
-    }
-    for tier in [Tier::Vram as usize, Tier::Ram as usize, Tier::Disk as usize] {
-        let Some(free) = (*c).capacity[RAM].checked_sub((*c).used[RAM]) else {
-            return SPACE;
-        };
-        if ram > free || !fits(&*c, tier, bytes) || (tier == RAM && bytes > free - ram) {
-            continue;
-        }
-        ptr::write(out, tier as u32);
-        return 0;
-    }
-    SPACE
-}
-/// # Safety
-/// Stable caller-owned cache/entries. Result borrows metadata until mutation.
-pub unsafe fn mos_prefix_victim(c: *const Cache, tier: u32) -> *mut Entry {
-    if !storage(c, 1) || tier as usize >= TIERS {
-        return ptr::null_mut();
-    }
-    let mut best: *mut Entry = ptr::null_mut();
-    let mut e = (*c).entries;
-    while !e.is_null() {
-        if (*e).phase == READY
-            && (*e).readers == 0
-            && (*e).backing.tier == tier
-            && (best.is_null() || (*e).last_used < (*best).last_used)
-        {
-            best = e
-        }
-        e = (*e).next;
-    }
-    best
-}
 
 pub mod snapshot;
 

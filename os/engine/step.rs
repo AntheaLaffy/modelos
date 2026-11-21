@@ -385,14 +385,6 @@ impl<'a> Gpu<'a> {
         gpu.pending = Some(binding.into());
         gpu
     }
-    /// Hold `binding` for the next `load_model`. Requires an idle `Gpu`.
-    pub(crate) fn stage_binding(&mut self, binding: Binding<'a>) -> Result<()> {
-        if self.native.is_some() || self.pending.is_some() || self.task.is_some() {
-            return Err(Error::State);
-        }
-        self.pending = Some(binding);
-        Ok(())
-    }
     /// Take the pending binding, if any, and check it against `image`.
     pub(crate) fn load_model(&mut self, image: &crate::Image) -> Result<()> {
         if self.task.is_some() {

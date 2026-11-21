@@ -464,11 +464,6 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     pub fn commands(&self) -> &[u32] {
         &self.storage.push_words[..self.modules.layout.push_words]
     }
-    /// Relocated full source bytes; this observation is not upload completion.
-    pub fn staged_module(&self, index: usize) -> Result<&[u8]> {
-        let m = self.modules.module(index)?;
-        Ok(&self.storage.source_bytes[m.staging_offset..m.staging_offset + m.image_bytes])
-    }
     fn check<const N: usize, const B: usize>(
         &self,
         step: &Step<'_, N, B>,

@@ -740,13 +740,6 @@ impl ModelDisk {
     }
     /// The namespace's length in bytes, as the device declared it.
     pub fn bytes(&self) -> u64 { self.queue.queues[0].bytes() }
-    /// Every negotiated queue, for an owner that drives each as a lane of
-    /// its own (one Move in flight on each). The queue records live in
-    /// `records`, which this disk keeps, so the pointers stay valid for as
-    /// long as the disk is retained; each must have one user at a time.
-    pub fn queue_pointers(&mut self) -> (*mut VirtioBlockQueue, usize) {
-        (self.queue.queues.as_mut_ptr(), self.queue.queues.len())
-    }
     /// The three retained Objects for all rings, status slots and queue records.
     pub fn held(&self) -> (&crate::platform::objects::RamBuffer,
         &crate::platform::objects::RamBuffer, &crate::platform::objects::RamBuffer) {

@@ -83,11 +83,6 @@ pub unsafe fn image_key(id:u64)->Result<u64> {
     let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
     Ok((*p).image)
 }
-/// Whether the Instance's Image publishes a KV prefix, fixed at load.
-pub unsafe fn image_publishes_prefix(id:u64)->Result<bool> {
-    let p=find(id)?;if !(*p).ready{return Err(Error::Quarantined);}
-    Ok((*p).publishes_prefix)
-}
 
 /// Whether `id` is a `copies/post` Instance. `false` for an absent id: a
 /// stale number is not a copy, and the caller's own lookup reports it.

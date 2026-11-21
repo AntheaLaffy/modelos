@@ -349,18 +349,6 @@ pub unsafe fn poll(now: u64) -> i32 {
     ensure_listener(s);
     0
 }
-/// Absolute next TCP/ARP deadline; u64::MAX means ingress is the only wake.
-/// The owner rechecks its socket/rings with interrupts masked before sleeping.
-pub unsafe fn next_poll_ns(now: u64) -> u64 {
-    if !*addr_of!(READY) {
-        return u64::MAX;
-    }
-    let s = stack();
-    s.iface
-        .poll_at(instant(now), &s.sockets)
-        .map(|at| (at.total_micros().max(0) as u64).saturating_mul(1000))
-        .unwrap_or(u64::MAX)
-}
 pub unsafe fn accept() -> i32 {
     if !*addr_of!(READY) {
         return -19;

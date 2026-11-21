@@ -182,9 +182,6 @@ impl<'a> Cubin<'a> {
         }
         Ok(s)
     }
-    pub fn section_count(self) -> usize {
-        self.count
-    }
     pub fn section(self, index: usize) -> Result<Section<'a>> {
         if index >= self.count {
             return Err(Error::Bounds);

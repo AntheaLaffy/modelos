@@ -262,21 +262,6 @@ unsafe fn create_from_image_kind(
     if copy { registry::copy_instance(identity.layout,policy,prepare) }
     else { registry::prepare(identity.layout,policy,prepare) }
 }
-/// Queue a checked architecture-data plan for the current owner-selected Work.
-/// # Safety
-/// Same frozen-input and lifetime obligations as ModelGpu::queue_round.
-pub unsafe fn prepare_model_round(
-    id: u64,
-    round: crate::model::runtime::Round<'_, 'static>,
-) -> Result<()> {
-    registry::get(id)?.queue_model_round(round)
-}
-/// The Instance's borrowed, NUL-terminated model name: retained by the
-/// logical registry entry even while its backend is unloaded. Retirement is
-/// the final boundary.
-pub unsafe fn instance_model_name(id: u64) -> Result<*const core::ffi::c_char> {
-    registry::model_name(id)
-}
 /// The same name as a `&str`, for a caller that writes it into a reply
 /// rather than handing a C pointer on. Borrowed from the registry entry's
 /// own bytes; invalid after retirement, like every other read of it.
@@ -297,64 +282,6 @@ pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
 pub unsafe fn instance_id_by_name(name: &[u8]) -> Result<u64> {
     registry::id_by_name(name)
 }
-/// The key of the Image the Instance loaded.
-pub unsafe fn instance_image_key(id: u64) -> Result<u64> {
-    registry::image_key(id)
-}
-/// A native Image carries no text component, so there is none to return.
-pub unsafe fn instance_text(id: u64) -> Result<*mut core::ffi::c_void> {
-    registry::get(id)?;
-    Ok(core::ptr::null_mut())
-}
-/// A native Image reports no profile: `None` for a registered Instance.
-pub unsafe fn instance_profile(id: u64) -> Result<Option<u64>> {
-    match registry::get(id) {
-        Ok(_) => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-/// Read-only physical inventory; never publish a half-mapped placement. A
-/// native Image reports no storage list.
-pub unsafe fn instance_storage(id: u64) -> Result<Option<u64>> {
-    match registry::get(id) {
-        Ok(s) if !matches!(s.state(), InstanceState::Ready | InstanceState::Retained) => {
-            Err(Error::State)
-        }
-        Ok(_) => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-/// How long the owner may hold a lone ready prompt so prompts that arrive
-/// together are read together (0: post at once).
-pub unsafe fn instance_gather_ns(id: u64) -> u64 {
-    match registry::get(id) {
-        Ok(s) => s.engine.gather_ns,
-        Err(_) => 0,
-    }
-}
-/// Whether the Instance's gather window has passed for `ready` at `now`.
-pub unsafe fn instance_gather_ready(id: u64, ready: &ReadyWork, now: u64) -> Result<bool> {
-    let s = registry::get(id)?;
-    let window = s.engine.gather_ns;
-    Ok(s.gather_ready(*ready, window, now))
-}
-/// The Instance's native device queue id, or -1.
-pub unsafe fn instance_channel(id: u64) -> i32 {
-    match registry::get(id) {
-        Ok(s) => <Gpu as Engine>::channel(&s.engine),
-        Err(_) => -1,
-    }
-}
-/// Routed, CPU and moved layer counts; a native Image runs every node where
-/// it was placed, so all three stay zero.
-pub unsafe fn instance_layer_routes(id: u64) -> Result<[u64; 3]> {
-    registry::get(id)?;
-    Ok([0; 3])
-}
-/// The policy's NUL-terminated name.
-pub unsafe fn instance_policy_name(id: u64) -> Result<*const core::ffi::c_char> {
-    Ok(registry::get(id)?.policy().name().as_ptr())
-}
 /// The Instance after `after`, or `None` at the end of the registry.
 pub unsafe fn instance_next(after: u64) -> Result<Option<registry::Info>> {
     registry::next(after)
@@ -370,85 +297,6 @@ pub struct Submission {
     id: u32,
     count: u32,
     budget: u32,
-}
-/// Admit one request into the Instance and return its handle.
-///
-/// # Safety
-/// `prompt` must hold `n` live tokens for this call.
-pub unsafe fn admit_for(
-    instance: u64,
-    session: u64,
-    id: u32,
-    prompt: &[u32],
-    budget: u32,
-    now: u64,
-) -> Result<Handle> {
-    let s = registry::get(instance)?;
-    if prompt.is_empty() {
-        return Err(Error::Invalid);
-    }
-    let queue = s.queue();
-    crate::engine::owner_loop::admit(s, session, id, prompt, budget, &queue, now)
-}
-/// Caller holds the Instance owner lock for this entire transaction. Existing
-/// requests keep running between transactions; a single HTTP batch is admitted
-/// before the next GPU advance, matching the reference engine's batch envelope.
-pub unsafe fn admission_capacity_for(instance: u64) -> u32 {
-    registry::get(instance)
-        .map(|s| s.admission_capacity() as u32)
-        .unwrap_or(0)
-}
-/// Admit `submissions` as one transaction into `handles`, withdrawing the
-/// earlier ones if any fails. Returns how many were admitted.
-///
-/// # Safety
-/// Each submission's `prompt` must hold `count` live tokens for this call.
-pub unsafe fn admit_batch_for(
-    instance: u64,
-    session: u64,
-    submissions: &[Submission],
-    handles: &mut [Handle],
-    now: u64,
-) -> Result<usize> {
-    let s = registry::get(instance)?;
-    if submissions.is_empty() || handles.len() < submissions.len() {
-        return Err(Error::Invalid);
-    }
-    if submissions.len() > s.admission_capacity() {
-        return Err(Error::Invalid);
-    }
-    if submissions.len() > s.available_admissions() {
-        return Err(Error::Capacity);
-    }
-    let mut admitted = 0;
-    for item in submissions {
-        if item.count == 0 || item.prompt.is_null() {
-            withdraw(s, session, &handles[..admitted])?;
-            return Err(Error::Invalid);
-        }
-        let prompt = core::slice::from_raw_parts(item.prompt, item.count as usize);
-        match s.admit(
-            Admission {
-                session,
-                sharing_scope: 1,
-                request: item.id,
-                output: item.budget,
-                first_deadline: now.saturating_add(1_000_000_000),
-                token_interval: 50_000_000,
-            },
-            prompt,
-        ) {
-            Ok(handle) => {
-                handles[admitted] = handle;
-                admitted += 1;
-            }
-            Err(e) => {
-                withdraw(s, session, &handles[..admitted])?;
-                return Err(e);
-            }
-        }
-    }
-    Ok(admitted)
 }
 /// Withdraw every handle a failed admission batch had already accepted.
 unsafe fn withdraw(s: &mut Instance<Gpu>, session: u64, accepted: &[Handle]) -> Result<()> {
@@ -469,26 +317,6 @@ pub unsafe fn advance_for(instance: u64, out: &mut [Event]) -> Result<usize> {
     let n = s.advance(events)?;
     write_events(events, n, out)
 }
-/// Publish one step without waiting: whether it was submitted.
-pub unsafe fn submit_for(instance: u64) -> Result<bool> {
-    registry::get(instance)?.submit_step()
-}
-/// Whether a posted Step has not fenced yet.
-pub unsafe fn in_flight_for(instance: u64) -> Result<bool> {
-    Ok(registry::get(instance)?.step_in_flight())
-}
-/// Observe once and write the events that completed into `out`, returning how
-/// many; zero while the Step is pending.
-pub unsafe fn poll_for(instance: u64, out: &mut [Event]) -> Result<usize> {
-    let s = registry::get(instance)?;
-    let (storage, capacity) = s.event_storage();
-    // Same Object-backed interval as `advance_for`.
-    let events = core::slice::from_raw_parts_mut(storage, capacity);
-    let Some(n) = s.poll_step(events)? else {
-        return Ok(0);
-    };
-    write_events(events, n, out)
-}
 /// Copy the first `n` finished events out of an observation, and report `n`.
 /// Every event in that window is `Some`, so a missing one means the count and
 /// the window disagree and nothing is written.
@@ -501,61 +329,9 @@ fn write_events(events: &[Option<Event>], n: usize, out: &mut [Event]) -> Result
     }
     Ok(n)
 }
-/// Set the Instance's next Step bounds.
-pub unsafe fn step_budget_for(
-    instance: u64,
-    tokens: u32,
-    prefill: u32,
-    decode: u32,
-) -> Result<()> {
-    let s = registry::get(instance)?;
-    s.configure_step_budget(StepBudget {
-        prefill_tokens: tokens,
-        prefill_batch: prefill as usize,
-        decode_batch: decode as usize,
-    })
-}
-/// The Instance's ready prompt and decode counts.
-pub unsafe fn ready_work_for(instance: u64) -> Result<ReadyWork> {
-    Ok(registry::get(instance)?.ready_work())
-}
-/// Cancel request `h` of `session` on this Instance.
-pub unsafe fn cancel_for(instance: u64, session: u64, h: Handle) -> Result<()> {
-    registry::get(instance)?.cancel(session, h)
-}
 /// Acknowledge one event of `h` at `now`.
 pub unsafe fn ack_for(instance: u64, session: u64, h: Handle, now: u64) -> Result<()> {
     registry::get(instance)?.acknowledge(session, h, now)
-}
-/// The Instance's stable accounting snapshot.
-pub unsafe fn stats_for(instance: u64) -> Result<Accounting> {
-    Ok(registry::get(instance)?.accounting())
-}
-/// Stop admitting and drain; success when already quiescing, drained or
-/// retained.
-pub unsafe fn quiesce_for(instance: u64) -> Result<()> {
-    let s = registry::get(instance)?;
-    if matches!(
-        s.state(),
-        InstanceState::Quiescing | InstanceState::Drained | InstanceState::Retained
-    ) {
-        return Ok(());
-    }
-    s.quiesce()
-}
-/// Whether the placement Step completed; false while pending.
-pub unsafe fn placement_poll_for(instance: u64) -> Result<bool> {
-    registry::get(instance)?.poll_placement()
-}
-/// Reload the validated Image of a fully retired Instance.
-pub unsafe fn reload_for(instance: u64) -> Result<()> {
-    registry::get(instance)?.reload()
-}
-/// State, queued and running; separate from the stable accounting snapshot.
-pub unsafe fn management_for(instance: u64) -> Result<[u64; 3]> {
-    let s = registry::get(instance)?;
-    let (queued, running) = s.request_counts();
-    Ok([registry::state_code(s.state()), queued, running])
 }
 /// Retire the Instance; `State` while any request is still live.
 pub unsafe fn stop_for(instance: u64) -> Result<()> {
@@ -567,21 +343,6 @@ pub unsafe fn stop_for(instance: u64) -> Result<()> {
         s.quiesce()?;
     }
     s.retire()
-}
-/// Enable the prefix layout at these sizes and addresses.
-pub unsafe fn prefix_layout_for(
-    instance: u64,
-    enabled: bool,
-    tokens: u32,
-    max_prompt: u32,
-    host: u64,
-    device: u64,
-) -> Result<()> {
-    registry::get(instance)?.configure_prefix_layout(enabled, tokens, max_prompt, host, device)
-}
-/// Flush the Instance's cached prefixes.
-pub unsafe fn prefix_flush_for(instance: u64) -> Result<()> {
-    registry::get(instance)?.flush_prefix()
 }
 /// Flush every registered Instance's cached prefixes, which is what the
 /// SGLang dialect's `POST /flush_cache` means to a single-service boot.
@@ -601,15 +362,6 @@ pub unsafe fn flush_all_prefixes() -> Result<()> {
         }
     }
     Ok(())
-}
-/// Prefix statistics and the three source counts.
-pub unsafe fn prefix_stats_for(instance: u64) -> Result<(PrefixStats, [u64; 3])> {
-    let s = registry::get(instance)?;
-    Ok((s.prefix_stats(), s.prefix_sources()))
-}
-/// Prefix statistics, or `None` for an Instance that is not registered.
-pub unsafe fn prefix_stats_of(instance: u64) -> Option<PrefixStats> {
-    registry::get(instance).ok().map(|s| s.prefix_stats())
 }
 
 /// One catalogue source as the control plane reports it: the token a copy
