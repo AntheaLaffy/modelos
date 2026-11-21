@@ -47,6 +47,64 @@ struct CacheStream {
     cursor: u32,
     landed: u32,
     ready: bool,
+    /// Whether the model wrote its first round's tables into the banks'
+    /// RAM copies (`Model::initial_content`).
+    initial: bool,
+    /// The next bank to copy up (`bank_copy`).
+    bank: usize,
+}
+
+/// The `index`-th bank the activation placed in VRAM, as one copy from its
+/// RAM staging (the class arena holding its initial content, mapped whole)
+/// to its alias: the program banks once each, then the VRAM-tier (tier 1)
+/// tensor and control banks. `None` past the last.
+unsafe fn bank_copy(body: &Placed, mappings: &[&Mapping], index: usize) -> Result<Option<(u64, u64, u64)>> {
+    let directory = body.directory();
+    let in_vram = |va: u64| mappings.iter().find(|m| m.virtual_address() == va).is_some_and(|m| {
+        crate::platform::objects::with_memory(|memory| memory.get(m.object()))
+            .is_ok_and(|object| object.location.tier == Tier::Vram)
+    });
+    let staging = |class: usize| -> Result<u64> {
+        let (object, bytes) = body.arena(class)?;
+        mappings.iter()
+            .find(|m| m.object() == object && m.object_offset() == 0 && m.bytes() >= bytes)
+            .map(|m| m.virtual_address())
+            .ok_or(Error::State)
+    };
+    let mut seen = 0usize;
+    let mut banks = [false; 64];
+    for a in 0..directory.program_aliases() {
+        let alias = directory.alias(a).map_err(|_| Error::Invalid)?;
+        let b = alias.bank as usize;
+        if *banks.get(b).ok_or(Error::Capacity)? || !in_vram(alias.va) {
+            continue;
+        }
+        banks[b] = true;
+        if seen == index {
+            let base = crate::image::program_base(&directory, alias.bank).map_err(|_| Error::Invalid)?;
+            let bytes = directory.bank(alias.bank).map_err(|_| Error::Invalid)?.bytes;
+            return Ok(Some((staging(0)?.checked_add(base).ok_or(Error::Capacity)?, alias.va, bytes)));
+        }
+        seen += 1;
+    }
+    for (class, tensors) in [(1usize, &directory.tensors), (2usize, directory.controls())] {
+        for b in 0..tensors.banks() {
+            let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
+            if bank.tier != 1 {
+                continue;
+            }
+            let va = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
+            if !in_vram(va) {
+                continue;
+            }
+            if seen == index {
+                let base = crate::image::bank_base(tensors, b).map_err(|_| Error::Invalid)?;
+                return Ok(Some((staging(class)?.checked_add(base).ok_or(Error::Capacity)?, va, bank.bytes)));
+            }
+            seen += 1;
+        }
+    }
+    Ok(None)
 }
 
 /// Retains all accepted work and every partial allocation/map on failure.
@@ -349,7 +407,7 @@ impl<'c> Upload<'c> {
             _ => return Err((Error::State, None, Some(taken))),
         };
         let mut this = Self {
-            cache: Some(CacheStream { mappings, chunk: 0, cursor: 0, landed: 0, ready: false }),
+            cache: Some(CacheStream { mappings, chunk: 0, cursor: 0, landed: 0, ready: false, initial: false, bank: 0 }),
             owner, ranges: [crate::image::FileRange { offset: 0, bytes: 0 }; 2],
             sources: ptr::null_mut(), source_count: 0, weights_count: 0, copied: 0,
             map_count: 1, metadata: None, command: None, slots: ptr::null_mut(),
@@ -418,52 +476,93 @@ impl<'c> Upload<'c> {
             return Ok(false);
         }
         let cache = self.cache.as_mut().ok_or(Error::State)?;
-        if cache.chunk == body.cache_chunks() { self.done = true; return Ok(true); }
-        if !cache.ready {
-            cache.ready = body.fill_cache_chunk(cache.chunk, &mut cache.cursor, &mut cache.landed)?;
-            if !cache.ready { return Ok(false); }
-        }
-        let chunk = cache.chunk;
-        if chunk < body.cache_vram_chunks() {
-            if self.step.is_none() { self.prepare_cache_step(body, chunk)?; }
-            let step = self.step.as_mut().ok_or(Error::State)?;
-            let device = self.device.as_mut().ok_or(Error::State)?;
-            if let Some(completion) = device.poll()? { step.complete(0, completion)?; }
-            if step.status() != Status::Complete {
-                step.post_ready(&mut [device])?;
-                if device.in_flight() != 0 { self.first_post.get_or_insert(now); }
-                return Ok(false);
+        if cache.chunk < body.cache_chunks() {
+            if !cache.ready {
+                cache.ready = body.fill_cache_chunk(cache.chunk, &mut cache.cursor, &mut cache.landed)?;
+                if !cache.ready { return Ok(false); }
             }
-            let node = step.drained_node(0)?;
-            if step.id() != self.id || !step.batch().is_empty() || node.device != 0
-                || !matches!(node.op, Op::Gpu { program, segment: 0, bindings } if program == self.id && bindings == self.id) {
-                return Err(Error::Stale);
+            let chunk = cache.chunk;
+            if chunk < body.cache_vram_chunks() {
+                if !self.copy_landed(|this| this.chunk_copy(body, chunk), now)? { return Ok(false); }
+                self.bytes_uploaded = self.bytes_uploaded.checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0).ok_or(Error::Capacity)?;
             }
-            self.bytes_uploaded = self.bytes_uploaded.checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0).ok_or(Error::Capacity)?;
-            // No source overwrite before this exact Step drained and the
-            // Device released its original prepared submission.
-            device.clear_prepared()?;
-            self.step = None;
-            self.id = self.id.checked_add(1).ok_or(Error::Capacity)?;
+            let cache = self.cache.as_mut().ok_or(Error::State)?;
+            cache.chunk += 1; cache.cursor = 0; cache.landed = 0; cache.ready = false;
+            return Ok(false);
         }
-        let cache = self.cache.as_mut().unwrap();
-        cache.chunk += 1; cache.cursor = 0; cache.landed = 0; cache.ready = false;
+        // Every chunk is in. The model writes what its first round reads
+        // into the banks' RAM copies, then each bank placed in VRAM goes up
+        // from its staging, one fenced copy at a time.
+        if !cache.initial {
+            body.cache_complete();
+            body.model().initial_content(cache.mappings)?;
+            cache.initial = true;
+        }
+        let (bank, mappings) = (cache.bank, cache.mappings);
+        let Some(copy) = bank_copy(body, mappings, bank)? else {
+            self.done = true;
+            return Ok(true);
+        };
+        if self.copy_landed(|_| Ok(copy), now)? {
+            self.bytes_uploaded = self.bytes_uploaded.checked_add(copy.2).ok_or(Error::Capacity)?;
+            self.cache.as_mut().ok_or(Error::State)?.bank += 1;
+        }
         Ok(false)
     }
-    unsafe fn prepare_cache_step(&mut self, body: &Placed, chunk: usize) -> Result<()> {
-        let maps = core::slice::from_raw_parts(self.refs, self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1);
+    /// The banks copied up so far.
+    pub(crate) fn banks_copied(&self) -> usize {
+        self.cache.as_ref().map_or(0, |cache| cache.bank)
+    }
+    /// Post and poll the one copy Step in flight, preparing it from `copy`
+    /// first; `true` once it drained and the Device released its original
+    /// prepared submission, so its source may be overwritten.
+    unsafe fn copy_landed(&mut self, copy: impl FnOnce(&Self) -> Result<(u64, u64, u64)>, now: u64) -> Result<bool> {
+        if self.step.is_none() {
+            let copy = copy(self)?;
+            self.prepare_copy_step(copy)?;
+        }
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        let device = self.device.as_mut().ok_or(Error::State)?;
+        if let Some(completion) = device.poll()? { step.complete(0, completion)?; }
+        if step.status() != Status::Complete {
+            step.post_ready(&mut [device])?;
+            if device.in_flight() != 0 { self.first_post.get_or_insert(now); }
+            return Ok(false);
+        }
+        let node = step.drained_node(0)?;
+        if step.id() != self.id || !step.batch().is_empty() || node.device != 0
+            || !matches!(node.op, Op::Gpu { program, segment: 0, bindings } if program == self.id && bindings == self.id) {
+            return Err(Error::Stale);
+        }
+        device.clear_prepared()?;
+        self.step = None;
+        self.id = self.id.checked_add(1).ok_or(Error::Capacity)?;
+        Ok(true)
+    }
+    /// The command mapping, then the residency's mappings.
+    unsafe fn maps(&self) -> Result<&'static [&'static Mapping]> {
+        Ok(core::slice::from_raw_parts(self.refs, self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1))
+    }
+    /// One cache chunk's copy: from the reused staging chunk to its VRAM
+    /// chunk at the cache's VA.
+    unsafe fn chunk_copy(&self, body: &Placed, chunk: usize) -> Result<(u64, u64, u64)> {
+        let maps = self.maps()?;
         let stage = body.cache_staging().ok_or(Error::State)?;
         let source = maps.iter().find(|m| m.object() == stage).ok_or(Error::State)?;
         let (bytes, offset) = body.cache_target_chunk(chunk).ok_or(Error::State)?;
         let va = body.model().cache().ok_or(Error::State)?.va.checked_add(offset).ok_or(Error::Capacity)?;
         let destination = maps.iter().find(|m| m.virtual_address() == va && m.bytes() >= bytes).ok_or(Error::State)?;
         if bytes > source.bytes() { return Err(Error::Invalid); }
+        Ok((source.virtual_address(), destination.virtual_address(), bytes))
+    }
+    unsafe fn prepare_copy_step(&mut self, (source, destination, bytes): (u64, u64, u64)) -> Result<()> {
+        let maps = self.maps()?;
         let command = self.command.as_ref().ok_or(Error::State)?;
         let signal_offset = command.physical().bytes - 4;
         let signal = &*command.pointer().add(signal_offset as usize).cast::<UnsafeCell<u32>>();
         ptr::write_volatile(signal.get(), 0);
         self.copies.write(DmaCopy {
-            source: source.virtual_address(), destination: destination.virtual_address(),
+            source, destination,
             release: maps[0].virtual_address() + signal_offset, value: 1,
             bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
         });

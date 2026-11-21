@@ -6,8 +6,8 @@ use super::*;
 /// tensors, then controls. The model finds each as its arena Object's
 /// mapping from offset 0 (`flash::runtime::staging`).
 const STAGING: usize = 2;
-/// The model's table of first-round VRAM copies (`cache_placed`). Expert
-/// chunks are already fenced in activation; only program banks use it.
+/// The most program banks the activation places in VRAM: `upload::bank_copy`
+/// copies each up once, marking it in a table this long.
 const fn cache_vram_limit() -> usize {
     64
 }
@@ -245,8 +245,8 @@ impl Owner {
                 // arena, mapped in place, like the RAM-tier banks (tier 0, the
                 // capture's host-mapped memory such as the Live ports). The
                 // arenas stay whole as the VRAM banks' initial content: the
-                // model copies it up in its first round and puts its session
-                // state back from it at each Request's start.
+                // activation's Upload copies it up, and the model puts its
+                // session state back from it at each Request's start.
                 let mut remaining=[(0u64,4096u64);GRAPH_PROGRAMS+3];
                 let remaining=match remaining_device_requests(body,program_list,self.restore_tokens,&mut remaining) {
                     Ok(count)=>&remaining[..count],
@@ -289,8 +289,8 @@ impl Owner {
                 // so code in RAM costs each launch its fetches across PCIe (a
                 // one-row round: 1,954 launches in 78 to 98 ms of GPU time).
                 // The arena whole is the VRAM copy's initial content, mapped
-                // as staging; the model copies each bank up with the cache's
-                // banks (`cache_placed`); expert chunks use the activation uploader.
+                // as staging; the activation's Upload copies each bank up
+                // after the cache's chunks.
                 let program_banks = body.directory().program_banks() as usize;
                 let mut program_bytes = 0u64;
                 if groups.is_ok() && program_banks != 0 && program_banks < cache_vram_limit() {
@@ -429,38 +429,8 @@ impl Owner {
             Some(Ok(residency)) => match residency.poll(space) {
                 Ok(true) => {
                     self.graph_residency_done = true;
-                    // Expert chunks will be streamed and fenced here in
-                    // activation, never queued as first-round mirror copies.
-                    let mut placed = Ok(());
-                    // Each program bank's VRAM copy and its staging, once a
-                    // bank: its aliases share the same bytes.
-                    if self.graph_program_vram.is_some() && placed.is_ok() {
-                        let directory = body.directory();
-                        let programs = directory.program_aliases();
-                        placed = residency.mapping(programs as usize).and_then(|m| {
-                            let staging = m.virtual_address();
-                            let mut seen = [false; 64];
-                            for a in 0..programs {
-                                let alias = directory.alias(a).map_err(|_| crate::Error::Invalid)?;
-                                let b = alias.bank as usize;
-                                if *seen.get(b).ok_or(crate::Error::Capacity)? {
-                                    continue;
-                                }
-                                seen[b] = true;
-                                let base = image::program_base(&directory, alias.bank).map_err(|_| crate::Error::Invalid)?;
-                                let bytes = directory.bank(alias.bank).map_err(|_| crate::Error::Invalid)?.bytes;
-                                body.model().cache_placed(alias.va, bytes, staging + base);
-                            }
-                            Ok(())
-                        });
-                    }
-                    if let Err(code) = placed {
-                        self.boot.fail(envelope::role_now_ns());
-                        puts(c"ROLE_GRAPH_RESIDENCY_ERROR code=");
-                        envelope::role_hex(code as u64);
-                        puts(c" cache_staging; owners_retained\n");
-                        return;
-                    }
+                    // The banks placed in VRAM go up in the activation's
+                    // Upload after the cache's chunks (`Upload::new_cache`).
                     puts(c"ROLE_GRAPH_RESIDENCY mapped parts=");
                     envelope::role_hex(residency.count() as u64);
                     // Every tier's Objects share one record table.

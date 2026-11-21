@@ -218,12 +218,9 @@ pub struct FlashSlot<'a> {
     walk_round: u32,
     /// The context's reader of missed Expert blobs, served once a pass.
     filler: Option<&'a super::walk::Filler>,
-    /// Whether this activation's VRAM-tier banks hold their initial content
-    /// yet (`round_copies`).
+    /// Whether a round has run since the activation: the first keeps the
+    /// captured slot tables (`round_copies`) and clears the round flags.
     uploaded: core::cell::Cell<bool>,
-    /// The cache's chunks the activation placed in VRAM, (va, bytes,
-    /// staging): uploaded with the VRAM-tier banks.
-    cache_uploads: &'a [(u64, u64, u64)],
     /// The round in flight, from `prepare_template` to `retire`.
     round: Option<Round>,
 }
@@ -375,8 +372,8 @@ pub fn staging_address(model: &super::Model<'_>, mappings: &[&Mapping], va: u64,
 
 /// A CPU pointer to `bytes` at `va`: the bank itself where it is in RAM, the
 /// RAM copy of a bank the activation placed in VRAM. Only the walk's
-/// residency table is written through a copy, before the first round
-/// uploads it.
+/// residency table is written through a copy, before the activation
+/// copies it up (`walk::mark_misses`).
 pub fn host_view(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
     ram_view(mappings, va, bytes).or_else(|_| {
         let at = staging_address(model, mappings, va, bytes).ok_or(Error::Invalid)?;
@@ -495,7 +492,6 @@ impl<'a> FlashSlot<'a> {
             program: None,
             passes: 0,
             uploaded: core::cell::Cell::new(false),
-            cache_uploads: &[],
             round: None,
             cpu: cpu.map(CpuRings::new),
             // Rounds go on from the walk's last one: its helpers stop at a
@@ -511,11 +507,6 @@ impl<'a> FlashSlot<'a> {
         *free = Some(ring);
         note(b"ROLE_GRAPH_HELPER ring=", &[(b"", index as u64), (b" round=", u64::from(self.walk_round))]);
         Ok(())
-    }
-    /// The cache's chunks the activation placed in VRAM; each is copied up
-    /// from its staging with the VRAM-tier banks.
-    pub fn cache_uploads(&mut self, chunks: &'a [(u64, u64, u64)]) {
-        self.cache_uploads = chunks;
     }
     /// A slot with no device: the state a context holds before activation
     /// binds one, and the state a caller can drive requests through without a
@@ -813,9 +804,9 @@ impl<'a> FlashSlot<'a> {
     }
     /// The copies a round starts with, into `copies`, and how many.
     ///
-    /// The first round of an activation uploads the VRAM-tier banks the
-    /// activation placed in VRAM (tier 1: the capture's device allocations,
-    /// 6.5 GiB in all) from their initial content in the staging arena. A
+    /// The activation copied the VRAM-tier banks it placed in VRAM up from
+    /// their initial content in the staging arena (tier 1: the capture's
+    /// device allocations, 6.5 GiB in all; `Upload::new_cache`). A
     /// `moved` Request's state goes from one state slot to another (a slot's
     /// ranges to another's, the Image's own slot layout). A state slot a
     /// Request starts in (`reset`) is put back to its initial content: zero,
@@ -834,22 +825,8 @@ impl<'a> FlashSlot<'a> {
             Ok(())
         };
         let model = self.model();
-        let uploading = !self.uploaded.get();
-        if uploading {
+        if !self.uploaded.get() {
             self.keep_tables()?;
-            for &(va, bytes, staging) in self.cache_uploads {
-                push(Some(staging), va, bytes)?;
-            }
-            let image = model.image();
-            for tensors in [&image.tensors, image.controls()] {
-                for b in 0..tensors.banks() {
-                    let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
-                    let alias = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
-                    if bank.tier == 1 && in_vram(model, self.mappings, alias, bank.bytes) {
-                        push(staging_address(model, self.mappings, alias, bank.bytes), alias, bank.bytes)?;
-                    }
-                }
-            }
         }
         if let Some((from, to)) = moved {
             let (a, b) = (model.slot_schema(from as u32)?, model.slot_schema(to as u32)?);
@@ -858,16 +835,14 @@ impl<'a> FlashSlot<'a> {
                 push(Some(x.selected), y.selected, x.bytes)?;
             }
         }
-        // A range in VRAM that this round uploads whole needs no copy of its
-        // own; a range in RAM is reset in place, a re-activation's among them.
+        // A range in VRAM is copied back from its staging; a range in RAM is
+        // reset in place, a re-activation's among them.
         for &k in reset {
             let slot = model.slot_schema(k as u32)?;
             for r in 0..slot.ranges() {
                 let range = slot.range(r).map_err(|_| Error::Invalid)?;
                 if in_vram(model, self.mappings, range.selected, range.bytes) {
-                    if !uploading {
-                        push(staging_address(model, self.mappings, range.selected, range.bytes), range.selected, range.bytes)?;
-                    }
+                    push(staging_address(model, self.mappings, range.selected, range.bytes), range.selected, range.bytes)?;
                 } else {
                     self.reset_in_place(range.selected, range.canonical, range.bytes)?;
                 }
@@ -1492,8 +1467,7 @@ impl<'a> FlashSlot<'a> {
             round.span = u64::from(self.model().image().graphs.get(index).map_err(|_| Error::Invalid)?.rows());
             round.rows = MAX_SLOTS;
         }
-        // The activation's upload, a move between slots, the slots Requests
-        // start in.
+        // A move between slots, and the slots Requests start in.
         let mut copies = [(0u64, 0u64, 0u64); MAX_COPIES];
         let copied = self.round_copies(moved, &reset[..resets], &mut copies).inspect_err(|e| refuse(8, *e as u64))?;
         let uploading = !self.uploaded.get();
@@ -1833,7 +1807,6 @@ impl<'a> FlashSlot<'a> {
             program: None,
             passes: 0,
             uploaded: core::cell::Cell::new(false),
-            cache_uploads: &[],
             round: None,
             cpu: None,
             walk_round: 0,
@@ -2275,38 +2248,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             });
             note(b"ROLE_GRAPH_ROUND fenced serial=", &[(b"", self.serial), (b" t=", now_ns()),
                 (b" held=", held.0), (b" reads=", held.1), (b" tier=", held.2)]);
-            // Once a round's copies have put the cache's chunks in VRAM,
-            // their RAM copies join the Expert bank's RAM tier, and no later
-            // activation copies them up again: the VRAM chunks stay with the
-            // residency across a park.
-            // The cache's VRAM chunks are resident for the Instance's life,
-            // so their RAM copies belong to the tier on both paths: the
-            // window path re-reads the same experts every round
-            // (`reads` +0x4b5f a round from 0x400 slots), and handing them
-            // over is what the 5-of-5 prefill run did (`given=0x1700`, 442
-            // reads). Gating this on `PREFILL_PROMPTS` left the window tier
-            // at its 0x400 floor.
-            if self.uploaded.get() && !self.cache_uploads.is_empty() {
-                if let Some(filler) = self.filler {
-                    if !filler.given() {
-                        // Each with its GPU address: the staging mapping the
-                        // copy read, through which the GPU can read a blob
-                        // the tier keeps there (the share over PCIe). The
-                        // program banks' staging is below a chunk's size,
-                        // so the tier takes none of it.
-                        let mut ranges = [(core::ptr::null_mut::<u8>(), 0u64, 0u64); 64];
-                        let mut n = 0usize;
-                        for &(_, bytes, staging) in self.cache_uploads.iter().take(ranges.len()) {
-                            if let Ok(at) = ram_view(self.mappings, staging, bytes) {
-                                ranges[n] = (at, bytes, staging);
-                                n += 1;
-                            }
-                        }
-                        unsafe { filler.give(&ranges[..n]) };
-                    }
-                }
-                self.cache_uploads = &[];
-            }
         }
         if out.len() != step.batch().len() {
             return Err(Error::Invalid);

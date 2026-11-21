@@ -621,18 +621,6 @@ impl Owner {
                 let body = body else { return };
                 if !body.is_native() {
                     if !self.graph_residency_done || !self.body_done { return; }
-                    if body.cache_chunks() == 0 {
-                        self.native_upload_started = true;
-                        self.native_upload_done = true;
-                        body.cache_complete();
-                        if body.cache_wanted_chunks() != 0 {
-                            if let Err(code) = body.hand_over_weights() {
-                                self.boot.fail(envelope::role_now_ns());
-                                puts(c"ROLE_GRAPH_WEIGHTS_ERROR code="); envelope::role_hex(code as u64); puts(c"; owners_retained\n");
-                            }
-                        }
-                        return;
-                    }
                     if !self.graph_residency.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok())) { return; }
                 }
                 if body.is_native() && image::activation::upload::Upload::needs_room(body).unwrap_or(false) {
@@ -680,13 +668,21 @@ impl Owner {
                             self.native_upload_done = true;
                             if !body.is_native() {
                                 body.cache_complete();
-                                if let Err(code) = body.hand_over_weights() {
-                                    self.boot.fail(envelope::role_now_ns());
-                                    puts(c"ROLE_GRAPH_WEIGHTS_ERROR code="); envelope::role_hex(code as u64); puts(c"; owners_retained\n");
-                                    return;
+                                // A body that kept its weights for the cache's
+                                // fill hands them to the model now; one with no
+                                // cache to fill handed them over when its disk
+                                // Steps drained (`report_graph_body`).
+                                if body.cache_wanted_chunks() != 0 {
+                                    if let Err(code) = body.hand_over_weights() {
+                                        self.boot.fail(envelope::role_now_ns());
+                                        puts(c"ROLE_GRAPH_WEIGHTS_ERROR code="); envelope::role_hex(code as u64); puts(c"; owners_retained\n");
+                                        return;
+                                    }
                                 }
                                 puts(c"ROLE_GRAPH_CACHE_UPLOAD fenced chunks=");
                                 envelope::role_hex(body.cache_chunks() as u64);
+                                puts(c" banks=");
+                                envelope::role_hex(upload.banks_copied() as u64);
                                 puts(c" vram_chunks="); envelope::role_hex(body.cache_vram_chunks() as u64);
                                 puts(c"; one_reused_staging_original_channel\n");
                                 return;

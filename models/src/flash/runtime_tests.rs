@@ -78,7 +78,6 @@ fn slot() -> FlashSlot<'static> {
         program: None,
         passes: 0,
         uploaded: core::cell::Cell::new(false),
-        cache_uploads: &[],
         round: None,
         cpu: None,
         walk_round: 0,

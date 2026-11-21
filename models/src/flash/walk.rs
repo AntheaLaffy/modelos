@@ -716,12 +716,33 @@ pub struct Walk {
     helpers: u32,
 }
 
+/// Mark the residency table's entries past the cache's `filled` slots as
+/// misses, in the table's RAM copy, before the activation copies the
+/// VRAM-tier banks up (`Model::initial_content`): those slots hold no
+/// Expert.
+pub fn mark_misses(model: &super::Model<'_>, mappings: &[&Mapping], filled: u32) -> Result<()> {
+    let residency = &model.live().residency;
+    let entries = u64::from(residency.layers) * u64::from(residency.experts);
+    if entries == 0 || entries * 4 > residency.bytes {
+        return Err(Error::Invalid);
+    }
+    let table = super::runtime::host_view(model, mappings, residency.va, residency.bytes)?.cast::<i32>();
+    for entry in 0..entries as usize {
+        unsafe {
+            if table.add(entry).read_volatile() >= filled as i32 {
+                table.add(entry).write_volatile(-1);
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Walk {
     /// The walk over the Live ports of `model`, each a RAM bank the
     /// activation mapped in place (`mappings`).
     /// `filled` cache slots hold their Experts (the activation read them from
     /// the weight source disk); the residency table's larger slots are
-    /// rewritten as misses, in its RAM bank, before the first round.
+    /// misses (`mark_misses`).
     pub fn bind(
         model: &super::Model<'_>,
         mappings: &[&Mapping],
@@ -763,18 +784,11 @@ impl Walk {
         }
         // No pool (no weight source disk was adopted): a miss is refused.
 
-        // The residency table is a VRAM-tier bank: the walk reads and
-        // rewrites its RAM copy, which the first round uploads.
+        // The residency table is a VRAM-tier bank: the walk reads its RAM
+        // copy, whose misses `mark_misses` wrote before the activation
+        // copied it up.
         let view = |va: u64, bytes: u64| super::runtime::host_view(model, mappings, va, bytes);
         let array = |i: usize| view(plan.arrays[i], plan.sizes[i]);
-        let table = view(residency.va, residency.bytes)?.cast::<i32>();
-        for entry in 0..(residency.layers * residency.experts) as usize {
-            unsafe {
-                if table.add(entry).read_volatile() >= filled as i32 {
-                    table.add(entry).write_volatile(-1);
-                }
-            }
-        }
         Ok(Self {
             ids: view(roles.ids.va, u64::from(cap) * 4)?.cast(),
             residency: view(residency.va, residency.bytes)?.cast(),
