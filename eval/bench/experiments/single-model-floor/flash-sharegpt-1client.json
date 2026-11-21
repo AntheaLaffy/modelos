@@ -27,5 +27,5 @@
    "path": "bench/corpora/flash-sharegpt-5.jsonl"
   }
  ],
- "inputs": "kernels/capture/image/inputs-flash-prefill.json"
+ "inputs": "kernels/capture/image/inputs-flash-prefill-g2.json"
 }
