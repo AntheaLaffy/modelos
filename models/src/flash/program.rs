@@ -115,7 +115,7 @@ fn row_inline_qmd(words: &mut [u32]) -> Result<()> {
             body.copy_from_slice(&words[q..q + 96]);
             modelos_core::gpu::launch::immutable_inputs(&mut body, true)?;
             words[q..q + 96].copy_from_slice(&body);
-            return Ok(());
+            k = q + 96;
         }
         k += 1;
     }
