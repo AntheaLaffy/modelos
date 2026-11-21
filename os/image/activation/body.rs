@@ -823,10 +823,7 @@ const TENSOR: usize = 1;
 const CONTROL: usize = 2;
 /// The one reused cache-upload staging arena.
 const BOUNCE: usize = 3;
-/// The model's in-place RAM cache is chunks of whole slots, each a 2 MiB
-/// multiple at a 2 MiB-aligned VA, because one 16 GB extent is more than
-/// the guest's RAM has contiguous (`graph-native-route-r29`: `Capacity`).
-const MAX_CACHE_CHUNKS: usize = 64;
+use crate::model::MAX_CACHE_CHUNKS;
 /// RAM the cache leaves free for the activation's later stages.
 const CACHE_RESERVE: u64 = 4 << 30;
 

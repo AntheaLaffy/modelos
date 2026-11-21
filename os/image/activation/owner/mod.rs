@@ -90,7 +90,7 @@ pub(crate) struct Owner {
     /// The VRAM that holds a graph Image's VRAM-tier banks (`vram_groups`).
     graph_vram: [Option<crate::memory::ObjectId>; 16],
     /// The cache's chunks the activation placed in VRAM, in slot order.
-    graph_cache_vram: [Option<crate::memory::ObjectId>; 64],
+    graph_cache_vram: [Option<crate::memory::ObjectId>; crate::model::MAX_CACHE_CHUNKS],
     /// The program banks' VRAM copy, the program arena's layout.
     graph_program_vram: Option<crate::memory::ObjectId>,
     /// The program list the graph model binds, in charged RAM that
@@ -155,7 +155,7 @@ impl Owner {
             graph_residency: None,
             graph_residency_done: false,
             graph_vram: [None; 16],
-            graph_cache_vram: [None; 64],
+            graph_cache_vram: [None; crate::model::MAX_CACHE_CHUNKS],
             graph_program_vram: None,
             graph_programs: None,
             copy_probe: None,
@@ -420,7 +420,7 @@ impl Owner {
             let programs=self.graph_programs.take().ok_or(crate::Error::State)?;
             let memory=super::GraphMemory {
                 banks:core::mem::replace(&mut self.graph_vram,[None;16]),
-                cache:core::mem::replace(&mut self.graph_cache_vram,[None;64]),
+                cache:core::mem::replace(&mut self.graph_cache_vram,[None;crate::model::MAX_CACHE_CHUNKS]),
                 programs:self.graph_program_vram.take(),
             };
             let upload = match self.native_upload.take() {

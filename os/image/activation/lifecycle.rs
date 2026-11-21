@@ -47,7 +47,7 @@ pub struct Completed {
 /// backings, then the shared activation owner reconstructs them on demand.
 pub(crate) struct GraphMemory {
     pub banks:[Option<crate::memory::ObjectId>;16],
-    pub cache:[Option<crate::memory::ObjectId>;64],
+    pub cache:[Option<crate::memory::ObjectId>;crate::model::MAX_CACHE_CHUNKS],
     pub programs:Option<crate::memory::ObjectId>,
 }
 struct Graph {

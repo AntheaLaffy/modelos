@@ -54,6 +54,11 @@ pub struct Cache {
     pub blob: u64,
     pub slots: u32,
 }
+/// The most chunks a model's in-place expert cache has: each a run of whole
+/// slots at a 2 MiB-aligned VA, because one 16 GB extent is more than the
+/// guest's RAM has contiguous (`graph-native-route-r29`: `Capacity`). The
+/// body, the activation and the model all size their tables by it.
+pub const MAX_CACHE_CHUNKS: usize = 64;
 /// One contiguous mapping of resident slots. Offsets are relative to
 /// `Cache::va`; slot payload addresses come from the same model's table.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

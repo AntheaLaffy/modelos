@@ -58,6 +58,10 @@ struct CacheStream {
 /// RAM staging (the class arena holding its initial content, mapped whole)
 /// to its alias: the program banks once each, then the VRAM-tier (tier 1)
 /// tensor and control banks. `None` past the last.
+/// The most program banks the activation places in VRAM: `bank_copy` marks
+/// each one it copied up in a table this long.
+pub(crate) const MAX_PROGRAM_BANKS: usize = 64;
+
 unsafe fn bank_copy(body: &Placed, mappings: &[&Mapping], index: usize) -> Result<Option<(u64, u64, u64)>> {
     let directory = body.directory();
     let in_vram = |va: u64| mappings.iter().find(|m| m.virtual_address() == va).is_some_and(|m| {
@@ -72,7 +76,7 @@ unsafe fn bank_copy(body: &Placed, mappings: &[&Mapping], index: usize) -> Resul
             .ok_or(Error::State)
     };
     let mut seen = 0usize;
-    let mut banks = [false; 64];
+    let mut banks = [false; MAX_PROGRAM_BANKS];
     for a in 0..directory.program_aliases() {
         let alias = directory.alias(a).map_err(|_| Error::Invalid)?;
         let b = alias.bank as usize;

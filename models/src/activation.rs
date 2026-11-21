@@ -316,9 +316,7 @@ pub struct FlashContext<'a> {
 }
 /// The cache slots a Flash context can name (the shipped Image names 12,317).
 pub const MAX_CACHE_SLOTS: usize = 16384;
-/// The cache chunks an activation can place in VRAM (its RAM chunks hold 256
-/// slots each; the graph body has at most 64).
-pub const MAX_CACHE_CHUNKS: usize = 64;
+pub use modelos_core::model::MAX_CACHE_CHUNKS;
 impl<'a> FlashContext<'a> {
     /// Bind the walk over the Live ports, give it a CPU ring and register the
     /// ring on AP 1, then wake it; the helpers take the other APs.

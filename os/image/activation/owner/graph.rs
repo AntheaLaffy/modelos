@@ -6,11 +6,6 @@ use super::*;
 /// tensors, then controls. The model finds each as its arena Object's
 /// mapping from offset 0 (`flash::runtime::staging`).
 const STAGING: usize = 2;
-/// The most program banks the activation places in VRAM: `upload::bank_copy`
-/// copies each up once, marking it in a table this long.
-const fn cache_vram_limit() -> usize {
-    64
-}
 
 /// Where a graph Image's VRAM-tier banks go: packed in class and bank order,
 /// each at a 2 MiB multiple, into groups of at most 1 GiB, so no single VRAM
@@ -293,7 +288,7 @@ impl Owner {
                 // after the cache's chunks.
                 let program_banks = body.directory().program_banks() as usize;
                 let mut program_bytes = 0u64;
-                if groups.is_ok() && program_banks != 0 && program_banks < cache_vram_limit() {
+                if groups.is_ok() && program_banks != 0 && program_banks < image::activation::upload::MAX_PROGRAM_BANKS {
                     if let Some(bytes) = body.arena_bytes(0) {
                         let bytes = (bytes + (2 << 20) - 1) & !((2 << 20) - 1);
                         if let Some(id) = place_vram(space, bytes, reserve, remaining) {
@@ -311,11 +306,11 @@ impl Owner {
                 envelope::role_hex(crate::platform::objects::with_memory(|memory|memory.stats(crate::memory::Tier::Vram).free_bytes));
                 puts(c" required_remaining=");envelope::role_hex(reserve);
                 puts(c" allocations_remaining=");envelope::role_hex(remaining.len()as u64);puts(c"\n");
-                let mut cache_vram = [None; 64];
+                let mut cache_vram = [None; crate::model::MAX_CACHE_CHUNKS];
                 let mut staged = 0usize;
                 let mut staged_bytes = 0u64;
                 if groups.is_ok() {
-                    for (c, cell) in cache_vram.iter_mut().enumerate().take(wanted_chunks.min(64)) {
+                    for (c, cell) in cache_vram.iter_mut().enumerate().take(wanted_chunks.min(crate::model::MAX_CACHE_CHUNKS)) {
                         let Some((filled, _)) = body.cache_target_chunk(c) else { break };
                         let bytes = (filled + (2 << 20) - 1) & !((2 << 20) - 1);
                         let Some(id) = place_vram(space, bytes, reserve, remaining) else { break };
