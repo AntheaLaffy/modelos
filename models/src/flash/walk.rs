@@ -175,6 +175,16 @@ pub struct FillState {
 
 /// The owner half: reads the requested blobs from the weight source disk into
 /// the pool, one part at a time, from the owner pass.
+#[cfg(feature = "kernel")]
+#[derive(Clone, Copy)]
+struct FillTiming {
+    start: u64,
+    assign_ns: u64,
+    selection: (u64, u64),
+    reads: u64,
+    disk: modelos_core::disk::weights::ReadTiming,
+}
+
 pub struct Filler {
     fills: Fills,
     #[cfg(feature = "kernel")]
@@ -188,6 +198,10 @@ pub struct Filler {
     need_count: Cell<u32>,
     /// The request being served (step + 1), and the next part of it.
     serving: Cell<u32>,
+    #[cfg(feature = "kernel")]
+    timing: Cell<Option<FillTiming>>,
+    #[cfg(feature = "kernel")]
+    timing_reported: Cell<bool>,
     cursor: Cell<u32>,
     /// The parts of the fill being served that have landed.
     landed: Cell<u32>,
@@ -255,6 +269,10 @@ impl Filler {
             need: UnsafeCell::new([0; MAX_MISSES]),
             need_count: Cell::new(0),
             serving: Cell::new(0),
+            #[cfg(feature = "kernel")]
+            timing: Cell::new(None),
+            #[cfg(feature = "kernel")]
+            timing_reported: Cell::new(false),
             cursor: Cell::new(0),
             landed: Cell::new(0),
             ple_base: Cell::new(0),
@@ -550,7 +568,15 @@ impl Filler {
                 self.tier.reshuffle(requested);
                 let layer = fills.layer.load(Ordering::Relaxed);
                 let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
+                let start = super::runtime::now_ns();
+                let selection = self.tier.selection_cost();
                 self.assign(layer, count)?;
+                if !self.timing_reported.get() && self.need_count.get() != 0 {
+                    self.timing.set(Some(FillTiming {
+                        start, assign_ns: super::runtime::now_ns().saturating_sub(start),
+                        selection, reads: reader.reads(), disk: reader.timing(),
+                    }));
+                }
             }
             // Every part of every needed blob, on as many lanes as are free.
             let layer = fills.layer.load(Ordering::Relaxed);
@@ -576,9 +602,29 @@ impl Filler {
             fence(Ordering::SeqCst);
             fills.filled.store(self.serving.get(), Ordering::Release);
             self.serving.set(0);
+            // Publish first. One successful nonempty fill per Instance;
+            // UART time is outside the measured interval and no disk lanes
+            // are added or serialized for this observation.
+            if let Some(before) = self.timing.take() {
+                let elapsed = super::runtime::now_ns().saturating_sub(before.start);
+                let selection = self.tier.selection_cost();
+                let disk = reader.timing();
+                self.timing_reported.set(true);
+                super::runtime::note(b"ROLE_GRAPH_FILL_TIMING layer=", &[
+                    (b"", u64::from(layer)), (b" blobs=", u64::from(self.need_count.get())),
+                    (b" parts=", reader.reads().saturating_sub(before.reads)),
+                    (b" wall_ns=", elapsed), (b" assign_ns=", before.assign_ns),
+                    (b" victim_ns=", selection.0.saturating_sub(before.selection.0)),
+                    (b" victim_calls=", selection.1.saturating_sub(before.selection.1)),
+                    (b" disk_busy_ns_sum=", disk.busy_ns_sum.saturating_sub(before.disk.busy_ns_sum)),
+                    (b" copy_ns=", disk.copy_ns.saturating_sub(before.disk.copy_ns)),
+                    (b" bytes=", disk.bytes.saturating_sub(before.disk.bytes)),
+                ]);
+            }
             Ok(())
         })();
         if result.is_err() {
+            self.timing.set(None);
             if self.serving.get() != 0 {
                 self.release(fills.count.load(Ordering::Relaxed), true);
                 self.serving.set(0);

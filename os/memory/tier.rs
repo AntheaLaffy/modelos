@@ -89,6 +89,8 @@ pub struct RamTier {
     /// is the default because a sweep longer than the pool keeps nothing
     /// either way, and a random sample beats a scan's empty set there.
     lru: Cell<bool>,
+    selection_ns: Cell<u64>,
+    selection_calls: Cell<u64>,
 }
 
 impl RamTier {
@@ -102,6 +104,8 @@ impl RamTier {
             tables: UnsafeCell::new(None),
             hand: Cell::new(0),
             lru: Cell::new(false),
+            selection_ns: Cell::new(0),
+            selection_calls: Cell::new(0),
             held: Cell::new(0),
         }
     }
@@ -117,7 +121,7 @@ impl RamTier {
             objects::retire_buffer(chunk).map_err(|_|crate::Error::State)?;
         }
         objects::retire_buffer(&mut *self.tables.get()).map_err(|_|crate::Error::State)?;
-        self.pool_slots.set(0);self.stride.set(0);self.experts.set(0);self.key_count.set(0);self.minimum_slots.set(0);self.hand.set(0);self.held.set(0);
+        self.pool_slots.set(0);self.stride.set(0);self.experts.set(0);self.key_count.set(0);self.minimum_slots.set(0);self.hand.set(0);self.held.set(0);self.selection_ns.set(0);self.selection_calls.set(0);
         Ok(())
     }
     pub fn ready(&self) -> bool {
@@ -309,7 +313,18 @@ impl RamTier {
     pub fn set_lru(&self, lru: bool) {
         self.lru.set(lru);
     }
+    /// Cumulative owner-side selection cost, excluding disk/copy work.
+    pub fn selection_cost(&self) -> (u64, u64) {
+        (self.selection_ns.get(), self.selection_calls.get())
+    }
     pub fn victim(&self, clock: &mut [u8]) -> Option<u32> {
+        let start = selection_now_ns();
+        let selected = self.choose_victim(clock);
+        self.selection_ns.set(self.selection_ns.get().saturating_add(selection_now_ns().saturating_sub(start)));
+        self.selection_calls.set(self.selection_calls.get().saturating_add(1));
+        selected
+    }
+    fn choose_victim(&self, clock: &mut [u8]) -> Option<u32> {
         let slots = self.pool_slots.get();
         if slots == 0 {
             return None;
@@ -495,4 +510,12 @@ mod retirement_tests {
         assert!(objects::with_memory(|m|m.get(borrowed_id)).is_ok());
         borrowed.retire().ok().unwrap();tier.retire().unwrap();
     }}
+}
+
+/// Host geometry checks have no guest clock.
+fn selection_now_ns() -> u64 {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    { unsafe { crate::platform::envelope::role_now_ns() } }
+    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    { 0 }
 }

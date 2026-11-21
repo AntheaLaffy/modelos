@@ -169,6 +169,14 @@ impl WeightDisk {
 /// one `Move` Step a lane at a time from the owner pass, each into its
 /// lane's bounce buffer, because a sector transfer writes bytes on both
 /// sides of its payload.
+/// Device-held intervals may overlap across lanes: `busy_ns_sum` is a
+/// sum of per-read latencies, never elapsed wall time or a partition of it.
+#[derive(Clone, Copy, Default)]
+pub struct ReadTiming {
+    pub busy_ns_sum: u64,
+    pub copy_ns: u64,
+    pub bytes: u64,
+}
 #[must_use = "Retain the disk and any Step in flight"]
 pub struct WeightReader {
     disk: WeightDisk,
@@ -176,6 +184,7 @@ pub struct WeightReader {
     slots: [Option<ReaderLane>; LANES],
     next: u64,
     reads: u64,
+    timing: ReadTiming,
     site: u8,
 }
 /// One lane's read: its bounce, the live Step's `Move` at an address the
@@ -212,6 +221,7 @@ impl WeightReader {
         self.disk.retire()
     }
     /// Reads completed, and which check last refused one.
+    pub fn timing(&self) -> ReadTiming { self.timing }
     pub fn reads(&self) -> u64 {
         self.reads
     }
@@ -282,10 +292,12 @@ impl WeightReader {
                 Error::State
             })?;
             if let Some(completion) = completion {
+                let busy = completion.busy_ns;
                 step.complete(0, completion).map_err(|_| {
                     self.site = 7;
                     Error::State
                 })?;
+                self.timing.busy_ns_sum = self.timing.busy_ns_sum.saturating_add(busy);
             }
             if step.status() != Status::Complete {
                 let (mut site, mut diagnostic) = (0u8, 0u64);
@@ -295,7 +307,11 @@ impl WeightReader {
                 })?;
                 continue;
             }
-            core::ptr::copy_nonoverlapping(slot.bounce.as_ref().ok_or(Error::State)?.pointer().add(BOUNCE_FRONT as usize), to, bytes as usize);
+            let from = slot.bounce.as_ref().ok_or(Error::State)?.pointer().add(BOUNCE_FRONT as usize);
+            let start = copy_now_ns();
+            core::ptr::copy_nonoverlapping(from, to, bytes as usize);
+            self.timing.copy_ns = self.timing.copy_ns.saturating_add(copy_now_ns().saturating_sub(start));
+            self.timing.bytes = self.timing.bytes.saturating_add(bytes);
             slot.step = None;
             slot.pending = None;
             self.reads += 1;
@@ -427,6 +443,13 @@ impl WeightReader {
                 .map_err(|_| Error::Capacity)?;
             *slot = Some(ReaderLane::new(bounce, plan));
         }
-        Ok(Self { disk, slots, next: first_step, reads: 0, site: 0 })
+        Ok(Self { disk, slots, next: first_step, reads: 0, timing: ReadTiming::default(), site: 0 })
     }
+}
+
+fn copy_now_ns() -> u64 {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    { unsafe { crate::platform::envelope::role_now_ns() } }
+    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    { 0 }
 }
