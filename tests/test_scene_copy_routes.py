@@ -180,6 +180,31 @@ class SceneCopyRoutes(unittest.TestCase):
         self.assertEqual(routes['qwen3-0.6b-copy1'], dict(url='http://10.0.2.15:8000/generate/1', model='Qwen3-0.6B'))
         self.assertEqual(routes['qwen3-8b-copy1'], dict(url='http://10.0.2.15:8000/generate/2', model='Qwen3-8B'))
 
+    def test_joint_flash_native_requests_use_enumerated_instances_not_registry_head(self):
+        # Actual number7 corpus IDs: the native name matches its registered
+        # Image; the Flash quantization label uses the scene's default Image.
+        cases = [dict(model_id='qwen3.8-flash-next-iq3_s'), dict(model_id='qwen3-0.6b')]
+        cfg = dict(scene=dict(model='Qwen3.8-Flash-Next'))
+        for native, graph in [(1, 2), (19, 7)]:
+            models = [dict(id='Qwen3.8-Flash-Next', instance=graph), dict(id='Qwen3-0.6B', instance=native)]
+            for rows in (models, list(reversed(models))):
+                routes = _model_routes('http://guest:8000', cases, cfg, rows)
+                self.assertEqual(routes['qwen3-0.6b'], dict(url=f'http://guest:8000/generate/{native}', model='Qwen3-0.6B'))
+                self.assertEqual(routes['qwen3.8-flash-next-iq3_s'], dict(url=f'http://guest:8000/generate/{graph}', model='Qwen3.8-Flash-Next'))
+        # A single-model request without a logical ID also follows its named
+        # scene Image, even when another Image is now first in the registry.
+        self.assertEqual(_model_routes('http://guest:8000', [{}], dict(scene=dict(model='Qwen3-0.6B')), models)['']['url'],
+                         'http://guest:8000/generate/19')
+
+    def test_explicit_copy_routes_keep_their_identity_with_runtime_enumeration(self):
+        cases = [dict(model_id='copy')]
+        cfg = dict(scene=dict(model='Qwen3-0.6B', model_instances=dict(copy=31)))
+        models = [dict(id='Qwen3-0.6B', instance=1)]
+        self.assertEqual(_model_routes('http://guest:8000', cases, cfg, models)['copy']['url'], 'http://guest:8000/generate/31')
+        cfg['scene']['model_names'] = dict(copy='Image not loaded')
+        cfg['scene']['model_instances'] = {}
+        with self.assertRaises(ValueError): _model_routes('http://guest:8000', cases, cfg, models)
+
     def test_a_source_copy_resolves_its_token_from_the_guest_enumeration(self):
         # `copies/post/<source>` takes the runtime's source token, which is slot+1, NOT the device the
         # scene thinks in. The scene names a device; the token must come from the guest's own

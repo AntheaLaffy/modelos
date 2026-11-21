@@ -272,15 +272,18 @@ def _source_copies(control, wanted, job, timeout=0, poll_seconds=.1):
     return rows
 
 
-def _model_routes(base, cases, cfg):
+def _model_routes(base, cases, cfg, models=()):
     """Keep logical trace identity separate from native Image and Instance.
 
     A direct URL selects each Instance. Homogeneous copies share the actual
     Image name in their HTTP body; the original logical IDs stay in Case rows.
-    Unmapped models keep the existing default route.
+    With a runtime snapshot, resolve exact model names and the scene's default
+    to their actual Instance paths. JSON body names do not select a ModelOS
+    Instance; unqualified /generate otherwise chooses the registry HEAD.
     """
     scene = cfg.get('scene') or {}
     instances = scene.get('model_instances') or {}
+    served = {row['id'].casefold(): row for row in models}
     routes = {}
     for row in cases:
         model_id = row.get('model_id','')
@@ -293,6 +296,15 @@ def _model_routes(base, cases, cfg):
         target = (scene.get('model_names') or {}).get(model_id)
         if target is None:
             target = scene.get('model', model_id) if scene.get('copies') or instance is not None or 'model_id' not in row else model_id
+        if instance is None and served:
+            selected = served.get(str(target).casefold())
+            if selected is None and model_id not in (scene.get('model_names') or {}):
+                selected = served.get(str(scene.get('model', '')).casefold())
+            if selected is None:
+                raise ValueError('Scene model %r is not a registered Image: %s' % (target, sorted(served)))
+            instance = selected['instance']
+            target = selected['id']
+            url = '%s/generate/%s' % (base, instance)
         routes[model_id] = dict(url=url, model=target)
     return routes
 
@@ -589,7 +601,7 @@ def scene(job, inputs, cfg):
             # trace starts at 166 s and spans 3592 s, so a few minutes of it is almost entirely idle -- sets
             # `replay_time_scale` and states that the arrivals are compressed, not that the trace was shortened.
             replay_time_scale=float(cfg['scene'].get('replay_time_scale') or 1),
-            model_map=_model_routes(base, cases, cfg),
+            model_map=_model_routes(base, cases, cfg, active['models']),
             allow_missing_reference=True, capture_reference=True, diagnostic=True,
             timeout_ms=cfg.get('request_timeout_ms', 120000),
             launcher_manifest=str(vm.run_dir/'launcher.json'),
@@ -611,7 +623,7 @@ def scene(job, inputs, cfg):
             if corpus is not None:
                 current['replay']=corpus
                 rows=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
-                current['model_map']={} if closed_batch else _model_routes(base, rows, cfg)
+                current['model_map']={} if closed_batch else _model_routes(base, rows, cfg, active['models'])
             path=job/(name+'-config.json');save(path,current)
             log_path=job/(name+'.log')
             with log_path.open('w') as log, client_affinity():
