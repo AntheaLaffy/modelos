@@ -906,7 +906,12 @@ impl<'image> Model<'image> {
         // evidence that its copies were the only thing moved. A slot
         // template has no such working port (its `out` reads 0 and `tok`
         // holds the staged input), so it is the one that needs relocating.
-        if relocate_base {
+        // Measured on a slot round with the shift applied (`…1795221724879426954`):
+        // `picks=0` and `bad_x=0x2a`, the same figures as with the shift off, so
+        // relocating the base is inert for the slot pick too. Off until a
+        // measurement says it helps.
+        const RELOCATE_SLOT_BASE: bool = false;
+        if relocate_base && RELOCATE_SLOT_BASE {
             sequence.set_captured_base(capture_base(self));
         }
         encode(&mut sequence)?;
