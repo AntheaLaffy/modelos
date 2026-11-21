@@ -6,8 +6,8 @@ use super::*;
 /// tensors, then controls. The model finds each as its arena Object's
 /// mapping from offset 0 (`flash::runtime::staging`).
 const STAGING: usize = 2;
-/// The model's table of VRAM copies (`cache_placed`): the cache's chunks
-/// and the program banks together.
+/// The model's table of first-round VRAM copies (`cache_placed`). Expert
+/// chunks are already fenced in activation; only program banks use it.
 const fn cache_vram_limit() -> usize {
     64
 }
@@ -93,6 +93,10 @@ impl Owner {
                     envelope::role_hex(body.bank_alias(banks.saturating_sub(1)).unwrap_or(0));
                     puts(c"; graph_upload_pending\n");
                     // The weight source disk, to the model for its own reads.
+                    if body.cache_wanted_chunks() != 0 {
+                        puts(c"ROLE_GRAPH_WEIGHTS deferred_until_cache_fence\n");
+                        return;
+                    }
                     match body.hand_over_weights() {
                         Ok(adopted) => {
                             puts(c"ROLE_GRAPH_WEIGHTS adopted=");
@@ -116,7 +120,7 @@ impl Owner {
             return;
         }
         let (Some(Ok(body)), Some(Ok(space))) =
-            (self.body.as_ref(), self.gpu_space.as_mut())
+            (self.body.as_mut(), self.gpu_space.as_mut())
         else {
             return;
         };
@@ -138,8 +142,8 @@ impl Owner {
                 // The model's in-place cache, chunk by chunk from the VA its
                 // code reads; then the two class arenas whole, as staging.
                 let cache = body.model().cache();
-                let chunks = if cache.is_some() { body.cache_chunks() } else { 0 };
-                let mut count = programs + chunks + STAGING;
+                let wanted_chunks = if cache.is_some() { body.cache_wanted_chunks() } else { 0 };
+                let mut count = programs + STAGING;
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
                         count += tensors.bank(b).map_or(0, |bank| bank.aliases as usize);
@@ -190,13 +194,9 @@ impl Owner {
                     puts(c"\n");
                     groups
                 });
-                // Then the cache's chunks, in slot order, while VRAM still
-                // holds the same reserve (design: "The Expert bank is resident
-                // across VRAM and RAM from activation"). A chunk in VRAM keeps
-                // its filled RAM chunk, mapped as staging: the model copies it
-                // up before its first round reads the cache, and again after a
-                // park. A chunk that does not fit stays in RAM, mapped in
-                // place at its VA, as before.
+                // Program/dense backing is charged first. Expert VRAM is
+                // then sized by its own free/largest extents minus reserve;
+                // one RAM staging chunk is reused after each exact CE fence.
                 // The program banks before the cache: every launch of every
                 // window fetches its code from them, and a RAM mapping is
                 // GPU-uncached (`page_tables::pte`, REGULAR_RW_ATOMIC_UNCACHED),
@@ -204,7 +204,7 @@ impl Owner {
                 // one-row round: 1,954 launches in 78 to 98 ms of GPU time).
                 // The arena whole is the VRAM copy's initial content, mapped
                 // as staging; the model copies each bank up with the cache's
-                // chunks (`cache_placed`), which share one table of 64.
+                // banks (`cache_placed`); expert chunks use the activation uploader.
                 let program_banks = body.directory().program_banks() as usize;
                 let mut program_bytes = 0u64;
                 if groups.is_ok() && program_banks != 0 && program_banks < cache_vram_limit() {
@@ -227,17 +227,12 @@ impl Owner {
                 puts(c" bytes=");
                 envelope::role_hex(program_bytes);
                 puts(c"\n");
-                let chunk_limit = if self.graph_program_vram.is_some() {
-                    cache_vram_limit() - program_banks
-                } else {
-                    cache_vram_limit()
-                };
                 let mut cache_vram = [None; 64];
                 let mut staged = 0usize;
                 let mut staged_bytes = 0u64;
                 if groups.is_ok() {
-                    for (c, cell) in cache_vram.iter_mut().enumerate().take(chunks.min(chunk_limit)) {
-                        let Some((_, filled, _)) = body.cache_chunk(c) else { break };
+                    for (c, cell) in cache_vram.iter_mut().enumerate().take(wanted_chunks.min(64)) {
+                        let Some((filled, _)) = body.cache_target_chunk(c) else { break };
                         let bytes = (filled + (2 << 20) - 1) & !((2 << 20) - 1);
                         let (free, largest) = crate::platform::objects::with_memory(|m| {
                             (m.stats(crate::memory::Tier::Vram).free_bytes,
@@ -258,7 +253,7 @@ impl Owner {
                     puts(c"ROLE_GRAPH_CACHE_VRAM chunks=");
                     envelope::role_hex(staged as u64);
                     puts(c" of=");
-                    envelope::role_hex(chunks as u64);
+                    envelope::role_hex(wanted_chunks as u64);
                     puts(c" bytes=");
                     envelope::role_hex(staged_bytes);
                     puts(c"\n");
@@ -266,26 +261,33 @@ impl Owner {
                 self.graph_cache_vram = cache_vram;
                 let program_vram = self.graph_program_vram;
                 let program_staged = usize::from(program_vram.is_some());
-                let count = count + staged + program_staged;
+                let prepared = groups.and_then(|_| body.prepare_cache(staged));
+                let chunks = body.cache_chunks();
+                let staging = usize::from(staged != 0);
+                let count = count + chunks + staging + program_staged;
                 let vram = self.graph_vram;
-                self.graph_residency = Some(groups.and_then(|_| image::activation::residency::Residency::new(count, |index| {
+                self.graph_residency = Some(prepared.and_then(|_| image::activation::residency::Residency::new(count, |index| {
                     if index + STAGING >= count {
                         let class = index + STAGING - count;
                         let (object, _) = arenas[class]?;
                         let bytes = body.arena_bytes(class + 1).ok_or(crate::Error::State)?;
                         return Ok(image::activation::residency::Part { object, offset: 0, bytes, va: 0 });
                     }
-                    // A VRAM chunk's filled RAM chunk, as its staging.
-                    if index + STAGING + staged >= count {
-                        let (object, bytes, _) =
-                            body.cache_chunk(index + STAGING + staged - count).ok_or(crate::Error::Invalid)?;
-                        return Ok(image::activation::residency::Part { object, offset: 0, bytes, va: 0 });
+                    // One reusable staging mapping for every expert VRAM
+                    // chunk. It stays owned until the activation retires.
+                    if staging != 0 && index + STAGING + staging == count {
+                        return Ok(image::activation::residency::Part {
+                            object: body.cache_staging().ok_or(crate::Error::State)?,
+                            offset: 0, bytes: body.arena_bytes(3).ok_or(crate::Error::State)?, va: 0,
+                        });
                     }
                     if let Some(declared) = cache {
-                        if index + chunks + staged + STAGING >= count {
-                            let c = index + chunks + staged + STAGING - count;
-                            let (object, bytes, at) = body.cache_chunk(c).ok_or(crate::Error::Invalid)?;
-                            let object = cache_vram.get(c).copied().flatten().unwrap_or(object);
+                        if index + chunks + staging + STAGING >= count {
+                            let c = index + chunks + staging + STAGING - count;
+                            let (object, bytes, at) = if let Some(object) = cache_vram.get(c).copied().flatten() {
+                                let (bytes, at) = body.cache_target_chunk(c).ok_or(crate::Error::Invalid)?;
+                                (object, bytes, at)
+                            } else { body.cache_chunk(c).ok_or(crate::Error::Invalid)? };
                             return Ok(image::activation::residency::Part { object, offset: 0, bytes, va: declared.va + at });
                         }
                     }
@@ -354,24 +356,9 @@ impl Owner {
             Some(Ok(residency)) => match residency.poll(space) {
                 Ok(true) => {
                     self.graph_residency_done = true;
-                    // Each VRAM chunk and its staging, to the model that
-                    // copies it up.
-                    let staged = self.graph_cache_vram.iter().take_while(|c| c.is_some()).count();
+                    // Expert chunks will be streamed and fenced here in
+                    // activation, never queued as first-round mirror copies.
                     let mut placed = Ok(());
-                    if let (Some(declared), Some(first)) =
-                        (body.model().cache(), residency.count().checked_sub(STAGING + staged))
-                    {
-                        for c in 0..staged {
-                            match (body.cache_chunk(c), residency.mapping(first + c)) {
-                                (Some((_, bytes, at)), Ok(m)) => {
-                                    body.model().cache_placed(declared.va + at, bytes, m.virtual_address())
-                                }
-                                _ => placed = Err(crate::Error::Invalid),
-                            }
-                        }
-                    } else if staged != 0 {
-                        placed = Err(crate::Error::Invalid);
-                    }
                     // Each program bank's VRAM copy and its staging, once a
                     // bank: its aliases share the same bytes.
                     if self.graph_program_vram.is_some() && placed.is_ok() {
@@ -475,16 +462,22 @@ impl Owner {
             input,
         )
         .map_err(|_| crate::Error::Invalid)?;
-        let operands = residency.mappings()?;
-        let id = body.next_step_id()?;
+        let (operands, id) = match self.native_upload.as_mut() {
+            Some(Ok(upload)) => (upload.cache_mappings()?, upload.next_step_id()?),
+            _ if body.cache_chunks() == 0 => (residency.mappings()?, body.next_step_id()?),
+            _ => return Err(crate::Error::State),
+        };
         let instance = body.instance();
         let (Some(Ok(space)), Some(Ok(channels))) = (self.gpu_space.as_mut(), self.native_channels.as_mut()) else {
             return Err(crate::Error::State);
         };
         self.graph_code_site = 3;
-        let taken = match self.restore_channel.take() {
-            Some(channel)=>channel,
-            None=>channels.take_compute().map_err(|_| crate::Error::Capacity)?,
+        let taken = match self.native_upload.as_mut() {
+            Some(Ok(upload)) => upload.take_channel()?,
+            _ => match self.restore_channel.take() {
+                Some(channel) => channel,
+                None => channels.take_compute().map_err(|_| crate::Error::Capacity)?,
+            },
         };
         self.graph_code_site = 4;
         self.native_code = Some(image::activation::code::Code::new_graph(

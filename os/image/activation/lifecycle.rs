@@ -112,8 +112,8 @@ impl Completed {
         engine.native.is_none() && acceptance.is_prepared() && !acceptance.has_binding()
     }
     /// Retain the same original owners, without copying or reconstructing
-    /// them. A native Image has an upload and no residency; a graph Image a
-    /// residency and its programs' bank, and no upload.
+    /// them. A native Image retains its tensor Upload; a graph Image retains
+    /// its residency, programs and optional deferred cache Upload.
     pub(crate) fn new(image:Activation,body:Body,upload:Option<Upload<'static>>,code:Code<'static>,
         resources:Resources<'static>,acceptance:Acceptance,
         residency:Option<(Residency,crate::platform::objects::RamBuffer,GraphMemory)>)->Self {

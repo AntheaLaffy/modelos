@@ -25,11 +25,10 @@ use core::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-/// Slots one pool chunk holds, the chunks, the chunks the adoption
-/// allocates itself (given chunks come after them), and the slots in all.
+/// Slots per chunk and total charged address-table capacity. Given chunks
+/// can join the free suffix; owned RAM uses the same capacity and reserve.
 pub const POOL_CHUNK: usize = 256;
 pub const POOL_CHUNKS: usize = 64;
-const OWN_CHUNKS: usize = 16;
 pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// RAM the tier leaves free for the other Instances' activations.
 ///
@@ -154,7 +153,7 @@ impl RamTier {
         let layout=Tables::new(keys)?;
         let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
         let want = ((free.saturating_sub(POOL_RESERVE) / stride) as usize)
-            .max(minimum).min(OWN_CHUNKS * POOL_CHUNK);
+            .max(minimum).min(MAX_POOL);
         let chunks = &mut *self.pool.get();
         let mut have = 0usize;
         for chunk in chunks.iter_mut() {
@@ -210,7 +209,7 @@ impl RamTier {
         }
         let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
         let want = ((free.saturating_sub(POOL_RESERVE) / stride) as usize)
-            .max(self.minimum_slots.get()).min(OWN_CHUNKS * POOL_CHUNK);
+            .max(self.minimum_slots.get()).min(MAX_POOL);
         let have = self.pool_slots.get() as usize;
         if want <= have {
             return 0;

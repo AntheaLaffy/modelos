@@ -78,9 +78,6 @@ pub(super) struct Read {
     zero: bool,
     /// Read through the weight source disk rather than the metadata disk.
     weight: bool,
-    /// A cache part lands in the bounce arena first (its sector transfer
-    /// writes bytes around it) and is copied to (chunk, offset) when drained.
-    place: Option<(usize, u64)>,
     /// The neighbours' bytes this read's sector rounding overwrote, kept with
     /// the read rather than with the body: two reads in flight at once each
     /// round their own ends, so the saved bytes belong to the one that
@@ -202,7 +199,6 @@ pub(super) unsafe fn one_read(
         step,
         zero: false,
         weight: false,
-        place: None,
         saved: [0; 1024],
         saved_front: 0,
         saved_back: 0,
@@ -348,7 +344,6 @@ impl Body {
             destination: 0,
             zero: false,
             weight: false,
-            place: None,
             saved: [0; 1024],
             saved_front: 0,
             saved_back: 0,
@@ -747,9 +742,11 @@ pub struct Body {
     /// The initializer part, which bounds a payload read.
     part: FileRange,
     arenas: [Arena; 4],
-    /// The model's cache slots this body fills, their blob size, and the
-    /// chunks holding them, `cache_chunk` slots each.
+    /// Deferred cache placement: VRAM prefix, RAM suffix, and one reusable
+    /// staging arena. Canonical chunks still contain `cache_chunk` slots.
     cache_slots: u32,
+    cache_wanted: u32,
+    cache_vram: usize,
     cache_blob: u64,
     cache_chunk: u32,
     cache: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
@@ -851,15 +848,12 @@ const ZERO_CHUNK: u64 = 4 << 20;
 const PROGRAM: usize = 0;
 const TENSOR: usize = 1;
 const CONTROL: usize = 2;
-/// One cache part's sector transfer, before it is copied into its slot.
+/// The one reused cache-upload staging arena.
 const BOUNCE: usize = 3;
 /// The model's in-place RAM cache is chunks of whole slots, each a 2 MiB
 /// multiple at a 2 MiB-aligned VA, because one 16 GB extent is more than
 /// the guest's RAM has contiguous (`graph-native-route-r29`: `Capacity`).
 const MAX_CACHE_CHUNKS: usize = 64;
-/// Where a part's payload lands in the bounce arena: one sector in, so its
-/// leading bytes have room.
-const BOUNCE_FRONT: u64 = 512;
 /// RAM the cache leaves free for the activation's later stages.
 const CACHE_RESERVE: u64 = 4 << 30;
 
@@ -920,6 +914,8 @@ impl Body {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
             cache_slots: 0,
+            cache_wanted: 0,
+            cache_vram: 0,
             cache_blob: 0,
             cache_chunk: 0,
             cache: [const { None }; MAX_CACHE_CHUNKS],
@@ -996,6 +992,8 @@ impl Body {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
             cache_slots: 0,
+            cache_wanted: 0,
+            cache_vram: 0,
             cache_blob: 0,
             cache_chunk: 0,
             cache: [const { None }; MAX_CACHE_CHUNKS],
@@ -1129,6 +1127,8 @@ impl Body {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
             cache_slots: 0,
+            cache_wanted: 0,
+            cache_vram: 0,
             cache_blob: 0,
             cache_chunk: 0,
             cache: [const { None }; MAX_CACHE_CHUNKS],
@@ -1253,40 +1253,19 @@ impl Body {
                 .map_err(|_| { self.site = 7; Error::Invalid })?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
         }
-        // The model's in-place RAM cache: as many of the slots it names as the
-        // RAM left after the class arenas holds, beside a reserve.
+        // Cache backing is placed AFTER dense/program VRAM allocations. Its
+        // immutable disk payload is streamed through one reused RAM chunk,
+        // so retaining one RAM mirror per VRAM chunk cannot limit residency.
         const LARGE: u64 = 2 << 20;
-        let mut wanted = 0u32;
         let Some(model) = self.model else { return Ok(()) };
         if let Some(cache) = model.cache() {
-            let planned_ram: u64 = self.arenas.iter().map(|a| (a.bytes + LARGE - 1) & !(LARGE - 1)).sum();
-            let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-            let budget = free.saturating_sub(planned_ram).saturating_sub(CACHE_RESERVE);
-            wanted = (budget / cache.blob.max(1)).min(u64::from(cache.slots)) as u32;
-            if wanted > 0 {
-                let mut most = 0u64;
-                for slot in 0..wanted {
-                    let mut parts = [crate::model::CachePart::default(); 3];
-                    let n = model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
-                    for part in &parts[..n] {
-                        if part.bytes == 0 || part.destination + part.bytes > cache.blob {
-                            self.site = 41;
-                            return Err(Error::Invalid);
-                        }
-                        most = most.max(part.bytes);
-                    }
-                }
-                // Whole slots per chunk such that a chunk is a 2 MiB multiple,
-                // so every chunk's VA stays 2 MiB aligned after the first.
-                let mut a = cache.blob;
-                let mut b = LARGE;
-                while b != 0 {
-                    (a, b) = (b, a % b);
-                }
-                self.cache_chunk = u32::try_from(LARGE / a).map_err(|_| Error::Capacity)?;
-                self.cache_blob = cache.blob;
-                self.arenas[BOUNCE].bytes = BOUNCE_FRONT + most + 1024;
-            }
+            if cache.blob == 0 { return Err(Error::Invalid); }
+            let mut a = cache.blob;
+            let mut b = LARGE;
+            while b != 0 { (a, b) = (b, a % b); }
+            self.cache_chunk = u32::try_from(LARGE / a).map_err(|_| Error::Capacity)?;
+            self.cache_blob = cache.blob;
+            self.cache_wanted = cache.slots.min(self.cache_chunk.checked_mul(MAX_CACHE_CHUNKS as u32).ok_or(Error::Capacity)?);
         }
         // Mandatory arenas precede the optional cache. Ask the original RAM
         // allocator about their actual ordered extents before opening the
@@ -1342,7 +1321,7 @@ impl Body {
         // Device queue records are small RAM allocations too. Open the
         // weight port only after the mandatory arenas, or its own metadata
         // could split the very gap the largest arena was admitted against.
-        if self.weight != 0 || wanted != 0 {
+        if self.weight != 0 || self.cache_wanted != 0 {
             let device = match self.segment {
                 ModelSource::Graph { source_device, .. } => source_device,
                 _ => return Err(Error::Invalid),
@@ -1353,39 +1332,9 @@ impl Body {
                 error
             })?);
         }
-        // The cache's chunks, while the RAM beside the reserve holds one more.
-        let mut cache_parts = 0usize;
-        if wanted != 0 {
-            let mut filled = 0u32;
-            for chunk in self.cache.iter_mut() {
-                if filled == wanted {
-                    break;
-                }
-                let slots = self.cache_chunk.min(wanted - filled);
-                let bytes = (u64::from(slots) * self.cache_blob + LARGE - 1) & !(LARGE - 1);
-                let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-                if free < bytes + CACHE_RESERVE {
-                    break;
-                }
-                match RamBuffer::allocate(2, bytes, LARGE) {
-                    Ok(buffer) => *chunk = Some(buffer),
-                    Err(_) => break,
-                }
-                filled += slots;
-            }
-            self.cache_slots = filled;
-            for slot in 0..filled {
-                let mut parts = [crate::model::CachePart::default(); 3];
-                cache_parts += model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
-            }
-            self.weight = self.weight.checked_add(cache_parts as u32).ok_or(Error::Capacity)?;
-        }
         // One `Read` per load: every one is either posted to a device or
         // written here.
-        self.count = usize::try_from(planned)
-            .ok()
-            .and_then(|n| n.checked_add(cache_parts))
-            .ok_or(Error::Capacity)?;
+        self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
         if self.count == 0 {
             self.site = 8;
             return Err(Error::Invalid);
@@ -1450,7 +1399,6 @@ impl Body {
                 step: 0,
                 zero,
                 weight,
-                place: None,
                 saved: [0; 1024],
                 saved_front: 0,
                 saved_back: 0,
@@ -1495,55 +1443,8 @@ impl Body {
             read.transfer = planned.transfer;
             count += 1;
         }
-        // Each cache part: a weight source read into the bounce arena, then
-        // copied to its slot when its Step drains.
-        for slot in 0..self.cache_slots {
-            let mut parts = [crate::model::CachePart::default(); 3];
-            let n = model.cache_parts(slot, &mut parts).map_err(|_| { self.site = 40; Error::Invalid })?;
-            for part in &parts[..n] {
-                let source = FileRange { offset: part.logical, bytes: part.bytes };
-                self.reads.add(count).write(Read {
-                    bank: LoadBank::Tensor(u32::MAX),
-                    kind: None,
-                    buffer: None,
-                    bytes: part.bytes,
-                    arena: BOUNCE,
-                    destination: BOUNCE_FRONT,
-                    source,
-                    plan: MaybeUninit::uninit(),
-                    leading: 0,
-                    logical: 0,
-                    transfer: 0,
-                    step: 0,
-                    zero: false,
-                    weight: true,
-                    place: Some((
-                        (slot / self.cache_chunk) as usize,
-                        u64::from(slot % self.cache_chunk) * self.cache_blob + part.destination,
-                    )),
-                    saved: [0; 1024],
-                    saved_front: 0,
-                    saved_back: 0,
-                });
-                let read = &mut *self.reads.add(count);
-                let capacity = self.weight_disk.as_ref().ok_or(Error::State)?.capacity;
-                let planned = Plan::of(source, capacity).map_err(|e| {
-                    self.site = 42;
-                    self.span = source.offset;
-                    self.extent_bytes = capacity;
-                    e.code()
-                })?;
-                read.leading = planned.leading;
-                read.logical = planned.logical;
-                read.transfer = planned.transfer;
-                if BOUNCE_FRONT - read.leading as u64 + read.transfer > self.arenas[BOUNCE].bytes {
-                    self.site = 43;
-                    return Err(Error::Capacity);
-                }
-                count += 1;
-            }
-        }
-        model.cache_filled(self.cache_slots);
+        // No cache slot is visible until the deferred disk/CE stream fenced.
+        model.cache_filled(0);
         self.count = count;
         self.prepared = count;
         // Zero fills are BOUNDED work in `poll`, not a loop here: the plan
@@ -1728,13 +1629,6 @@ impl Body {
             .ok_or(Error::State)?;
         read.finish(step, self.current - first, target, &mut self.site,
             &mut self.diagnostic, &mut self.span, &mut self.extent_bytes)?;
-        // A cache part goes from the bounce arena to its slot.
-        let read = &*self.reads.add(self.current);
-        if let Some((chunk, at)) = read.place {
-            let from = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?.pointer();
-            let to = self.cache[chunk].as_ref().ok_or(Error::State)?.pointer();
-            core::ptr::copy_nonoverlapping(from.add(read.destination as usize), to.add(at as usize), read.bytes as usize);
-        }
         self.read_bytes = self.read_bytes.checked_add(read.transfer).ok_or(Error::Capacity)?;
         if let Some(started) = self.read_started.take() {
             self.read_ns = self.read_ns.checked_add(now.saturating_sub(started)).ok_or(Error::Capacity)?;
@@ -1761,14 +1655,10 @@ impl Body {
         if !self.done {
             return Err(Error::State);
         }
-        if self.weight_disk.is_none() {
-            return Ok(false);
-        }
-        let lanes = self.weight_disk.as_ref().ok_or(Error::State)?.lanes;
-        let disk = self.weight_disk.take().ok_or(Error::State)?;
-        let reader = unsafe {
-            WeightReader::new(disk, self.next.checked_add(1 << 32).ok_or(Error::Capacity)?, lanes)?
-        };
+        if self.retained.is_none() && self.weight_disk.is_none() { return Ok(false); }
+        self.ensure_weight_reader()?;
+        let reader = self.retained.take().ok_or(Error::State)?;
+        if reader.busy() { self.retained = Some(reader); return Err(Error::State); }
         match self.model.ok_or(Error::State)?.adopt_weights(reader) {
             None => Ok(true),
             Some(back) => {
@@ -1777,17 +1667,88 @@ impl Body {
             }
         }
     }
-    /// How many chunks hold the filled cache.
-    pub fn cache_chunks(&self) -> usize {
-        self.cache.iter().take_while(|c| c.is_some()).count()
+    pub(crate) fn cache_wanted_chunks(&self) -> usize {
+        if self.cache_chunk == 0 { 0 } else { self.cache_wanted.div_ceil(self.cache_chunk) as usize }
     }
-    /// Chunk `index`: its Object, the bytes its filled slots span, and its
-    /// offset from the cache's first byte.
+    pub(crate) fn cache_target_chunk(&self, index: usize) -> Option<(u64, u64)> {
+        let first = u32::try_from(index).ok()?.checked_mul(self.cache_chunk)?;
+        let slots = self.cache_wanted.checked_sub(first)?.min(self.cache_chunk);
+        if slots == 0 { return None; }
+        Some((u64::from(slots).checked_mul(self.cache_blob)?, u64::from(first).checked_mul(self.cache_blob)?))
+    }
+    /// Allocate one reusable staging chunk and then the RAM-resident suffix.
+    /// The prefix's actual VRAM Objects are retained by the same Owner.
+    pub(crate) unsafe fn prepare_cache(&mut self, vram: usize) -> Result<()> {
+        if vram > self.cache_wanted_chunks() || self.cache_slots != 0 { return Err(Error::State); }
+        const LARGE: u64 = 2 << 20;
+        if vram != 0 {
+            let bytes = self.cache_target_chunk(0).ok_or(Error::State)?.0;
+            let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+            self.arenas[BOUNCE].buffer = Some(RamBuffer::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?);
+            self.arenas[BOUNCE].bytes = bytes;
+        }
+        self.cache_vram = vram;
+        self.cache_slots = (vram as u32).checked_mul(self.cache_chunk).ok_or(Error::Capacity)?.min(self.cache_wanted);
+        for c in vram..self.cache_wanted_chunks() {
+            let bytes = self.cache_target_chunk(c).ok_or(Error::State)?.0;
+            let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+            let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+            if free < bytes.saturating_add(CACHE_RESERVE) { break; }
+            let Ok(buffer) = RamBuffer::allocate(2, bytes, LARGE) else { break; };
+            self.cache[c] = Some(buffer);
+            self.cache_slots = self.cache_slots.checked_add(self.cache_chunk).ok_or(Error::Capacity)?.min(self.cache_wanted);
+        }
+        Ok(())
+    }
+    pub fn cache_chunks(&self) -> usize {
+        if self.cache_chunk == 0 { 0 } else { self.cache_slots.div_ceil(self.cache_chunk) as usize }
+    }
     pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> {
         let buffer = self.cache.get(index)?.as_ref()?;
-        let first = index as u32 * self.cache_chunk;
+        let first = u32::try_from(index).ok()?.checked_mul(self.cache_chunk)?;
         let slots = self.cache_slots.checked_sub(first)?.min(self.cache_chunk);
         Some((buffer.object(), u64::from(slots) * self.cache_blob, u64::from(first) * self.cache_blob))
+    }
+    pub(crate) fn cache_staging(&self) -> Option<ObjectId> {
+        self.arenas[BOUNCE].buffer.as_ref().map(|buffer| buffer.object())
+    }
+    pub(crate) fn cache_vram_chunks(&self) -> usize { self.cache_vram }
+    pub(crate) unsafe fn cache_complete(&self) { self.model().cache_filled(self.cache_slots); }
+    unsafe fn ensure_weight_reader(&mut self) -> Result<()> {
+        if self.retained.is_none() {
+            let lanes = self.weight_disk.as_ref().ok_or(Error::State)?.lanes;
+            let disk = self.weight_disk.take().ok_or(Error::State)?;
+            self.retained = Some(WeightReader::new(disk, self.next.checked_add(1 << 32).ok_or(Error::Capacity)?, lanes)?);
+        }
+        Ok(())
+    }
+    /// Fill a chunk using the same disk's negotiated lanes. The caller does
+    /// not reset cursor/landed, or reuse the stage, until its exact CE fence.
+    pub(crate) unsafe fn fill_cache_chunk(&mut self, chunk: usize, cursor: &mut u32, landed: &mut u32) -> Result<bool> {
+        if !self.done || chunk >= self.cache_chunks() { return Err(Error::State); }
+        self.ensure_weight_reader()?;
+        let first = (chunk as u32).checked_mul(self.cache_chunk).ok_or(Error::Capacity)?;
+        let slots = self.cache_slots.checked_sub(first).ok_or(Error::State)?.min(self.cache_chunk);
+        let target = if chunk < self.cache_vram { self.arenas[BOUNCE].buffer.as_ref() } else { self.cache[chunk].as_ref() }
+            .ok_or(Error::State)?;
+        let model = self.model.ok_or(Error::State)?;
+        let reader = self.retained.as_mut().ok_or(Error::State)?;
+        while let Some(tag) = reader.poll()? {
+            if tag >= slots * 3 { return Err(Error::Stale); }
+            *landed = landed.checked_add(1).ok_or(Error::Capacity)?;
+        }
+        while *cursor < slots * 3 && reader.free() {
+            let slot = first + *cursor / 3;
+            let mut parts = [crate::model::CachePart::default(); 3];
+            if model.cache_parts(slot, &mut parts).map_err(|_| Error::Invalid)? != 3 { return Err(Error::Invalid); }
+            let part = parts[(*cursor % 3) as usize];
+            let offset = u64::from(*cursor / 3).checked_mul(self.cache_blob).and_then(|n|n.checked_add(part.destination)).ok_or(Error::Capacity)?;
+            if part.bytes == 0 || part.destination.checked_add(part.bytes).is_none_or(|n|n > self.cache_blob)
+                || offset.checked_add(part.bytes).is_none_or(|n|n > target.physical().bytes) { return Err(Error::Invalid); }
+            if !reader.read(FileRange { offset: part.logical, bytes: part.bytes }, target.pointer().add(offset as usize), *cursor)? { break; }
+            *cursor += 1;
+        }
+        Ok(*landed == slots * 3 && *cursor == slots * 3 && !reader.busy())
     }
 
     /// The live plan's address, for the Step that borrows it.
@@ -2659,7 +2620,6 @@ mod tests {
             step: 1,
             zero: false,
             weight: false,
-            place: None,
             saved: [0; 1024],
             saved_front: 0,
             saved_back: 0,

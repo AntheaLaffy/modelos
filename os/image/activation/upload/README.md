@@ -11,3 +11,22 @@ Depends on Body, the original ObjectMemory/VA broker, original MMU and GPU
 transport. This is not module upload, KV/input initialization or Instance
 Binding. Use canonical kernel-feature checks, the existing DMA/Step subset,
 and the changed-source actual GPU boot; CPU mocks do not qualify hardware.
+
+
+Graph expert-cache activation uses `new_cache` in this same Upload owner.
+Dense and program allocations precede cache placement; actual VRAM free/largest
+extents minus the existing reserve determine its prefix. Body retains one RAM
+staging chunk and any RAM-resident suffix. The same WeightReader fills each
+chunk over the source disk's negotiated lanes. Only its exact completed disk
+Steps allow the CE submission, and only that CE Step's identity and drainage
+allow staging reuse. RAM suffix chunks need their disk fences only.
+
+Ready cache slots are published after the complete stream. The first model
+round copies program/dense banks as before, without a duplicate expert upload.
+The inherited channel continues into graph Code. Completed retains Upload's
+command/MMU ownership alongside Residency; park/unload/pressure retire it in
+the existing reverse-stage order. Partial or unknown disk/CE work remains
+owned on failure. The single staging backing remains with Body until its
+aliases and all model readers retire. Runtime RAM-tier adoption can use all
+of its existing chunk/address capacity, beside its unchanged RAM reserve;
+it no longer relies on retaining a RAM mirror for each VRAM chunk.

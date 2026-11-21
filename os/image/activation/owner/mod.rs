@@ -422,7 +422,12 @@ impl Owner {
                 cache:core::mem::replace(&mut self.graph_cache_vram,[None;64]),
                 programs:self.graph_program_vram.take(),
             };
-            (None,Some((residency,programs,memory)))
+            let upload = match self.native_upload.take() {
+                Some(Ok(upload)) => Some(upload),
+                None => None,
+                Some(failed) => { self.native_upload = Some(failed); return Err(crate::Error::State); }
+            };
+            (upload,Some((residency,programs,memory)))
         } else {
             let upload=self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
             (Some(upload),None)
@@ -613,13 +618,28 @@ impl Owner {
     unsafe fn native_upload_start(&mut self) {
         if !self.native_upload_started {
             if let (Some(Ok(body)), Some(Ok(space)), Some(Ok(channels))) = (
-                self.body.as_ref(),
+                self.body.as_mut(),
                 self.gpu_space.as_mut(),
                 self.native_channels.as_mut(),
             ) {
                 let body = body else { return };
-                if !body.is_native() { return };
-                if image::activation::upload::Upload::needs_room(body).unwrap_or(false) {
+                if !body.is_native() {
+                    if !self.graph_residency_done || !self.body_done { return; }
+                    if body.cache_chunks() == 0 {
+                        self.native_upload_started = true;
+                        self.native_upload_done = true;
+                        body.cache_complete();
+                        if body.cache_wanted_chunks() != 0 {
+                            if let Err(code) = body.hand_over_weights() {
+                                self.boot.fail(envelope::role_now_ns());
+                                puts(c"ROLE_GRAPH_WEIGHTS_ERROR code="); envelope::role_hex(code as u64); puts(c"; owners_retained\n");
+                            }
+                        }
+                        return;
+                    }
+                    if !self.graph_residency.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok())) { return; }
+                }
+                if body.is_native() && image::activation::upload::Upload::needs_room(body).unwrap_or(false) {
                     if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(body.instance());}
                     return;
                 }
@@ -627,13 +647,13 @@ impl Owner {
                 let channel=match self.restore_channel.take(){Some(channel)=>Ok(channel),None=>channels.take_compute()};
                 match channel {
                     Ok(channel) => {
-                        self.native_upload =
-                            Some(image::activation::upload::Upload::new(
-                                body,
-                                channel,
-                                space,
-                                envelope::role_now_ns(),
-                            ))
+                        self.native_upload = Some(if body.is_native() {
+                            image::activation::upload::Upload::new(body, channel, space, envelope::role_now_ns())
+                        } else {
+                            let mappings = self.graph_residency.as_ref().and_then(|r|r.as_ref().ok())
+                                .and_then(|r|r.mappings().ok()).expect("drained graph residency checked above");
+                            image::activation::upload::Upload::new_cache(body, mappings, channel, space, envelope::role_now_ns())
+                        })
                     }
                     Err(code) => {
                         self.native_upload_done = true;
@@ -651,14 +671,30 @@ impl Owner {
     unsafe fn native_upload(&mut self) {
         if !self.native_upload_done {
             if let (Some(upload), Some(Ok(body)), Some(Ok(space))) =
-                (self.native_upload.as_mut(), self.body.as_ref(), self.gpu_space.as_mut())
+                (self.native_upload.as_mut(), self.body.as_mut(), self.gpu_space.as_mut())
             {
                 let body = body else { return };
-                if !body.is_native() { return };
                 match upload {
-                    Ok(upload) => match upload.poll(body, space, envelope::role_now_ns()) {
+                    Ok(upload) => match if body.is_native() {
+                        upload.poll(body, space, envelope::role_now_ns())
+                    } else {
+                        upload.poll_cache(body, space, envelope::role_now_ns())
+                    } {
                         Ok(true) => {
                             self.native_upload_done = true;
+                            if !body.is_native() {
+                                body.cache_complete();
+                                if let Err(code) = body.hand_over_weights() {
+                                    self.boot.fail(envelope::role_now_ns());
+                                    puts(c"ROLE_GRAPH_WEIGHTS_ERROR code="); envelope::role_hex(code as u64); puts(c"; owners_retained\n");
+                                    return;
+                                }
+                                puts(c"ROLE_GRAPH_CACHE_UPLOAD fenced chunks=");
+                                envelope::role_hex(body.cache_chunks() as u64);
+                                puts(c" vram_chunks="); envelope::role_hex(body.cache_vram_chunks() as u64);
+                                puts(c"; one_reused_staging_original_channel\n");
+                                return;
+                            }
                             puts(c"ROLE_NATIVE_UPLOAD tensors_fenced queue=");
                             envelope::role_hex(upload.queue_id() as u64);
                             let parts = upload.tensor_parts().unwrap();
@@ -704,6 +740,7 @@ impl Owner {
     /// Start code once the upload fenced.
     unsafe fn native_code_start(&mut self) {
         if self.graph_residency_done && !self.native_code_started {
+            if !self.native_upload_done { return; }
             if matches!(self.graph_residency, Some(Ok(_))) {
                 self.native_code_started = true;
                 if let Err(code) = self.graph_code_start() {
