@@ -197,6 +197,11 @@ impl Owner {
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
         self.service_copy_probe();
+        // The GPU's fault ring and access counters, every pass: a fault is
+        // reported as it lands, not only by the Step deadline it stalls.
+        if let Some(Ok(space)) = self.gpu_space.as_mut() {
+            let _ = space.service_events();
+        }
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
             (Some(images), Some(Ok(space))) => images.poll(space, envelope::role_now_ns()),
             _ => false,

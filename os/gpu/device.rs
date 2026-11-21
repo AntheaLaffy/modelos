@@ -246,6 +246,7 @@ pub use restore::Restore;
 
 /// Actual private domain and original Memory/PTE resource ownership.
 pub mod space;
+pub mod events;
 
 /// Charged one-time handoff of the actual original compute/copy channel set.
 pub mod channels;

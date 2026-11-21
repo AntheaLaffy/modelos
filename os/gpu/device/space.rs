@@ -48,6 +48,8 @@ fn reserve_mapping<const A:usize,const T:usize,const O:usize,const R:usize,H:cra
 // never a model, batch, prompt or compiled-kernel count.
 struct State<'a> {
     mmu: Option<ActualMmu<'a>>,
+    /// The fault ring and access counter buffer this domain's MMU serves.
+    events: Option<super::events::Events>,
     tables: Option<PageTables<{ objects::OBJECTS }>>,
     addresses: Option<AddressReservations<{ objects::RANGES }>>,
     domain: Domain,
@@ -203,6 +205,7 @@ impl<'a> Space<'a> {
         let state = metadata.pointer().cast::<State>();
         state.write(State {
             mmu: None,
+            events: None,
             tables: None,
             addresses: None,
             domain,
@@ -243,6 +246,19 @@ impl<'a> Space<'a> {
         s.addresses = Some(addresses);
         objects::with_memory(|memory| memory.add_range(Tier::Vram, s.owner.vram()))?;
         Ok(())
+    }
+    /// Service the GPU's own notification rings for this pass, starting
+    /// them on the first call (`events::Events`).
+    /// # Safety
+    /// The serialized owner pass; nothing else holds this domain's MMU.
+    pub unsafe fn service_events(&mut self) -> memory::Result<super::events::Counts> {
+        self.live()?;
+        let s = &mut *self.state;
+        let mut port = super::events::Port(s.mmu.as_mut().ok_or(memory::Error::Uncertain)?.registers());
+        if s.events.is_none() {
+            s.events = Some(super::events::Events::start(&mut port)?);
+        }
+        Ok(s.events.as_mut().unwrap().service(&mut port))
     }
     fn live(&self) -> memory::Result<&State<'a>> {
         let s = unsafe { &*self.state };

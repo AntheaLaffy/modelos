@@ -46,11 +46,17 @@ access. `page_tables::bar` requires the actual BAR1 PDB and qualified peer route
 a Window follows full PTE readback, not guessed physical offsets. Peer I/O also
 requires GPU visibility fences before and after DMA.
 
-Runtime state movement uses Memory's Move/Commit and retained page-table
-capabilities. The unused access-counter/fault-replay placement prototypes have
-been removed; KV first-touch replay and counter-driven migration are not
-claimed by the serving runtime. Actual fault diagnostics retain the existing
-register and DMA-buffer decoder in the failure-observation tools.
+`fault_buffer` and `access` consume C369/C365 notifications through the shared
+DMA-ring mechanism, and `device::events` brings both rings up over the domain
+MMU's BAR0 port (the replayable fault ring at VF 0x3020, access counter 0's
+notify buffer at the published GB100 VF offsets 0x3108 to 0x311C) and services
+them every owner pass: faults are reported as they land, access notifications
+are counted. Access attribution returns a borrowed Mapping observation;
+`memory::access::KvUsage` keeps versioned per-Object counts.
+`page_tables::demand` batches admitted KV first-touch mappings, waits all MMU
+fences and issues one replay; it serves a fault once an Image declares a demand
+range. Counter epoch changes require old notifications drained and the actual
+clear fence.
 
 Platform channel/PCI/BAR/drain/cache handoff and Engine serving integration are
 still incomplete. CPU Object/PTE/command/Step checks do not qualify physical

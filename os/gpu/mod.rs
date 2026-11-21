@@ -11,6 +11,9 @@ pub mod runlist;
 pub mod waits;
 
 pub mod notification;
+pub mod access;
+pub mod fault;
+pub mod fault_buffer;
 
 pub mod mapping;
 

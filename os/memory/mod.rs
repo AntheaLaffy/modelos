@@ -12,6 +12,7 @@ pub use crate::resources::{table, Error, ObjectId, Range, Result, Kind, Tier, TI
 
 /// Coalescing byte allocations over retained original RAM Objects.
 pub mod heap;
+pub mod access;
 pub mod tier;
 
 /// Sorted allocations within caller-declared ranges, not a buddy or page map.

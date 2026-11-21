@@ -218,6 +218,13 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
 // The existing borrowed MMU BAR, adapted to the one physical aperture helper.
 /// Original exclusive word-slice adapter; no second register/MMU protocol.
 pub struct BarWords<'a>(&'a mut [u32]);
+impl<R: Ram, B: Registers> Mmu<'_, R, B> {
+    /// The BAR0 port this MMU owns, lent for one action to the same
+    /// domain's notification rings (`gpu::device::events`).
+    pub(crate) fn registers(&mut self) -> &mut B {
+        &mut self.bar
+    }
+}
 impl super::super::gsp::Registers for BarWords<'_> {
     fn read32(&mut self, offset: u64) -> super::super::Result<u32> {
         let i = usize::try_from(offset).map_err(|_| super::super::Error::Bounds)?;

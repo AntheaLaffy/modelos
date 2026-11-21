@@ -57,8 +57,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 | Large GPU pages | 2 MiB leaves | none in code |
 | Several copy engines | `os/gpu/dma.rs`, `os/gpu/runlist.rs` | every copy (activation Upload, prompt checkpoints, park) runs on the owner's compute channel; the owner loop computes `Pass::free_copy` each pass and nothing reads it, so no `Move` runs beside compute on a copy engine of its own (part 5). The inherited `COPY4`/`COPY5` channels have never carried a ModelOS copy (only a host test takes one), so whether they see the owner's private Space is unverified: the verification run below probes it before any `Move` moves there |
 | BAR, NVMe peer-to-peer | `page_tables/bar.rs`, `disk/peer.rs` | P2P unavailable under KVM |
-| GPU replayable faults | deleted in `f90d61d1` | absent: step 9 restores and wires |
-| GPU access counters | deleted in `f90d61d1` | absent: step 9 |
+| GPU replayable faults | `os/gpu/fault.rs`, `fault_buffer.rs`, `page_tables/demand.rs`, restored from `f90d61d1^`; the ring is brought up and drained every owner pass (`gpu/device/events.rs`) | first-touch mapping waits for an Image that declares a demand range; no boot has run the ring yet |
+| GPU access counters | `os/gpu/access.rs` (access counter 0's notify buffer at NVIDIA's published GB100 VF offsets), `os/memory/access.rs` (`KvUsage`); drained and counted every owner pass | the counts reach no policy table yet, and the buffer's aperture (the register has no aperture field) is checked by the first boot |
 
 ## 9. Kernels
 

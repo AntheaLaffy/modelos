@@ -24,6 +24,14 @@ name = "gpu_execution"
 path = "../tests/gpu_execution.rs"
 
 [[test]]
+name = "gpu_access"
+path = "../tests/gpu_access.rs"
+
+[[test]]
+name = "gpu_demand"
+path = "../tests/gpu_demand.rs"
+
+[[test]]
 name = "gpu_bar"
 path = "../tests/gpu_bar.rs"
 
