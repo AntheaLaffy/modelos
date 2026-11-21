@@ -607,6 +607,14 @@ impl Body {
     /// Upload, code, model views and every original Step using these bytes are
     /// drained and will never read them again; retain refusal ownership.
     pub(crate) unsafe fn retire_native(&mut self) -> Result<bool> {
+        // A native Step waits open for Upload's Moves. With no copy engine
+        // attached and every load finished, nothing else will join it: it
+        // seals here so a body whose Upload never ran can still retire.
+        if let Some(step) = self.step.as_mut() {
+            if !self.sealed && self.gpu.is_none() && self.current == self.count && step.seal().is_ok() {
+                self.sealed = true;
+            }
+        }
         if self
             .step
             .as_ref()
