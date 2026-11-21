@@ -500,7 +500,7 @@ impl<'a> Sequence<'a> {
     /// Publish an already-encoded push packet verbatim: the words a template
     /// recorded, which name their own sources and lengths. The recorder only
     /// bounds them against this Program's push storage.
-    pub fn packet(&mut self, words: &[u32]) -> Result<()> {
+    pub fn packet(&mut self, words: &mut [u32]) -> Result<()> {
         if self.failed {
             return Err(Error::Invalid);
         }
@@ -510,6 +510,13 @@ impl<'a> Sequence<'a> {
             // it had already published. Replaying it needs one *before* its
             // words, or nothing rings the channel's doorbell — a round posts
             // and never fences. The run is rooted here, at the first packet.
+            // The packet's root names the capture's own descriptor
+            // staging (`0x600`, `0x3a00`, `0x1f000`, … — a per-publication
+            // slide of a buffer this boot does not map), while the
+            // descriptor itself travels inline in the packet. Place that
+            // descriptor in this recorder's staging and point the root at
+            // it, which is what `encode_captured` does for a window launch.
+            let root = self.stage_packet_qmd(words, root)?;
             // Every packet names a root of its own, and its words follow
             // that root's descriptor entry in the same push buffer. Rooting
             // only the first packet left packets 1..n published with no root
@@ -535,6 +542,55 @@ impl<'a> Sequence<'a> {
             self.failed = true;
         }
         result
+    }
+    /// Place a replayed packet's inline descriptor in this recorder's staging
+    /// and return the address its root must name.
+    ///
+    /// A captured packet carries its launch descriptor inline (`0x1b0`, one
+    /// argument: the descriptor's word count) and roots at the capture's own
+    /// staging slot for it. Nothing maps those slots here, so the descriptor
+    /// is copied into `stage` at the run's free tail and the root rewritten.
+    fn stage_packet_qmd(&mut self, words: &mut [u32], root: u64) -> Result<u64> {
+        const QMD_WORDS: usize = 96;
+        let mut at = 0;
+        let mut body = None;
+        while at < words.len() {
+            let h = words[at];
+            let n = ((h >> 16) & 0x1fff) as usize;
+            if h == 0 { at += 1; continue; }
+            if h >> 29 != 1 || n == 0 || n > words.len() - at - 1 { return Err(Error::Invalid); }
+            if (h & 8191) * 4 == 0x1b0 && n == 1 {
+                let count = words[at + 1] as usize;
+                let start = at + n + 1;
+                if count >= QMD_WORDS && start + QMD_WORDS <= words.len() {
+                    body = Some(start);
+                    break;
+                }
+            }
+            at += n + 1;
+        }
+        let Some(start) = body else { return Ok(root) };
+        let used = usize::try_from(self.list.used).map_err(|_| Error::Bounds)?;
+        let qmd = align(used, 256)?;
+        let end = qmd.checked_add(QMD_WORDS * 4).ok_or(Error::Bounds)?;
+        if end > self.stage.len() { return Err(Error::Bounds); }
+        let address = self.base.checked_add(qmd as u64).ok_or(Error::Bounds)?;
+        if address & 255 != 0 || address >= 1 << 40 { return Err(Error::Invalid); }
+        for (i, word) in words[start..start + QMD_WORDS].iter().enumerate() {
+            self.stage[qmd + 4 * i..qmd + 4 * i + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        self.list.used = end as u64;
+        // The packet's root argument is a count of 256-byte units.
+        let mut k = 0;
+        while k + 3 <= words.len() {
+            let h = words[k];
+            if h >> 29 == 1 && (h & 8191) * 4 == 0x2b4 && ((h >> 16) & 0x1fff) == 1 {
+                words[k + 1] = (address >> 8) as u32;
+                break;
+            }
+            k += 1;
+        }
+        Ok(address)
     }
     /// The QMD address a packet's first launch names (`0x2b4`, method 0x2b4,
     /// one argument, a count of 256-byte units).

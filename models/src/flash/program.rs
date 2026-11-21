@@ -820,7 +820,7 @@ impl<'image> Model<'image> {
                         return Err(error);
                     }
                     packet_words += n;
-                    sequence.packet(&words[..n])
+                    sequence.packet(&mut words[..n])
                         .inspect_err(|e| crate::flash::runtime::layout_note(
                             b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"packet", *e as u64), (b" packet=", p as u64)]))?;
                 }
