@@ -12,7 +12,7 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 
 - **Design:** "Requests are tokens catching up ... Admission has two levels: capacity ... and rows." "A Step is a small descriptor: row map, table pointers, table version. Rows are data."
 - **Code:** `os/engine/objects.rs` (Instance queue, `budget`, `gather`), `os/engine/step.rs`; Flash's round building in `models/src/flash/runtime.rs` (`prepare_template`, `normalize`, `retire`).
-- **Gap:** the row and chunk plan is spread across the engine (`prompt_batch` read in `objects.rs`), the model trait (`Runtime::prompt_batch`, `prompt_rows`, `normalize`) and Flash's own rules (`lone`, slot windows); the `batch` hook does not produce it. Step 3 of the work.
+- **Gap:** the engine-side channel `prompt_batch` is gone (`644bd73c`): the `batch` policy plans the Step from the Image's bound. Flash still narrows the Step by its own rules (`prompt_rows`, `normalize`, `lone`, slot windows). Step 4 of the work.
 
 ## 3. Programs and their two producers
 
@@ -23,8 +23,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 ## 4. Join
 
 - **Design:** "`Join(group, keys, strategy, table)` ... Strategies: `resident`, `probe`, `scan`. A policy picks the strategy by selectivity and writes the split table; the mechanism only reads it."
-- **Code:** Flash's expert walk (`models/src/flash/walk.rs`): VRAM cache, RAM tier, disk fill and CPU workers; `GPU_SHARE` is a constant 0 (`walk.rs:71`).
-- **Gap:** no Join object or split table; the strategy is fixed in the walk. Step 3 (`GPU_SHARE` and the split as policy tables).
+- **Code:** Flash's expert walk (`models/src/flash/walk.rs`): VRAM cache, RAM tier, disk fill and CPU workers. The `probe` share over PCIe is `Placement::pcie_share`, which the policy writes and the walk reads each round (`fb514586`); the RAM tier's eviction order is `Placement::lru`.
+- **Gap:** the strategy per group (`resident`, `probe`, `scan`) is still the walk's own code rather than a Join the Image declares, and every policy writes share 0.
 
 ## 5. Versioned state and Commit
 
@@ -41,8 +41,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 ## 7. Policies produce tables
 
 - **Design:** "Hooks `fill`, `observe`, `plan`, `route`, `batch` run between Steps and write tables the mechanisms read ... Each Instance names its policies."
-- **Code:** `os/engine/policy.rs` (360 lines); ten knobs in `os/engine/objects.rs:152-163` read by nothing; `Policy::Strata` behaves as round robin; `prompt_batch`, `set_eviction` (lru) and `ROTATE_PROMPTS_WITH_ONE_REQUEST` are channels beside the tables.
-- **Gap:** policies decide through side channels. Step 3.
+- **Code:** `os/engine/policy.rs`. A `Policy` is an ordering (`round-robin`, `deadline`, `lru`) plus the `Placement` table it writes (`Policy::placement`); the control port reports the policy and that table, and scenes post only the policy name. Removed as side channels: `prompt_batch` and `ROTATE_PROMPTS_WITH_ONE_REQUEST` (`644bd73c`), `set_eviction` and `GPU_SHARE` (`fb514586`), the ten knobs no mechanism read and `Policy::Strata`, which ran as round robin (this commit; the 20 Flash scenes now name `round-robin`).
+- **Gap:** Flash's round shape (part 2) is the last decision made beside the tables. Step 4.
 
 ## 8. Owner, devices and the hardware mechanisms (story section 3.4: "这些都要支持")
 
@@ -68,4 +68,4 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 
 ## 10. Code size and order (quote 371: "除了 kernel 以外的推理引擎很复杂吗??? 你是不是代码太混乱, 需要整理?")
 
-`os/` 64k lines of Rust, `models/` 24k. The work, in order: (1) one activation path; (2) small duplicates (done in part: one `puts`, one guest clock, `cb458af5`); (3) policy channels into tables; (4) the owner chooses window or prefill per Step; (5) one tier with `Move` and `Commit`; (6) one disk read path; (7) diagnostics into `experiments/` or deleted; (8) dependency direction (`os/image` reaching into `os/engine`); (9) page faults and access counters; (10) `engine/training.rs` and `models/src/flash/cpu_layer.rs` wired or deleted.
+`os/` 64k lines of Rust, `models/` 24k. The work, in order: (1) one activation path; (2) small duplicates (done in part: one `puts`, one guest clock, `cb458af5`); (3) policy channels into tables (done: `644bd73c`, `fb514586`, the knob removal); (4) the owner chooses window or prefill per Step; (5) one tier with `Move` and `Commit`; (6) one disk read path; (7) diagnostics into `experiments/` or deleted; (8) dependency direction (`os/image` reaching into `os/engine`); (9) page faults and access counters; (10) `engine/training.rs` and `models/src/flash/cpu_layer.rs` wired or deleted.

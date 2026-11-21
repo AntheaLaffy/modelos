@@ -114,12 +114,7 @@ pub enum Policy {
     RoundRobin,
     /// Earliest deadline first, with the deadline refreshed per token.
     Deadline,
-    /// The graph Image's own tiering: the mechanism decides placement inside
-    /// each round (`flash::walk`'s fill and plan), so the owner's ordering is
-    /// the rotation cursor's. Named `strata` because that is the mechanism the
-    /// Image carries; the owner contributes no placement of its own.
-    Strata,
-    /// The same ordering as `strata`, with the Image's RAM tier reading the
+    /// The same ordering as `round-robin`, with the Image's RAM tier reading the
     /// round's own entries in order instead of the mechanism's random draw.
     /// The tier holds a slot's clock, so a scan that follows the walk's
     /// order evicts the coldest key rather than a random one; the two-model
@@ -132,9 +127,14 @@ impl Policy {
         match self {
             Self::RoundRobin => c"round-robin",
             Self::Deadline => c"deadline",
-            Self::Strata => c"strata",
             Self::Lru => c"lru",
         }
+    }
+    /// The placement table this policy writes for the model's mechanism
+    /// (design.md: "Policies produce tables ... the mechanism only reads
+    /// it"). The control port reports it as the run's record.
+    pub const fn placement(self) -> crate::engine::policy::Placement {
+        crate::engine::policy::Placement { lru: matches!(self, Self::Lru), pcie_share: 0 }
     }
     /// The policy a control request names, or `None` for one this build does
     /// not run. Only names that exist above are accepted: a name accepted and
@@ -144,47 +144,11 @@ impl Policy {
         match text {
             b"round-robin" | b"round_robin" => Some(Self::RoundRobin),
             b"deadline" => Some(Self::Deadline),
-            b"strata" => Some(Self::Strata),
             b"lru" => Some(Self::Lru),
             _ => None,
         }
     }
 }
-/// How many placement knobs the control port reports, in its own order.
-pub const POLICY_KNOBS: usize = 10;
-/// Whether a mechanism in this build reads the knob at `slot`, in
-/// `POLICY_KNOB_NAMES` order. A knob the running tier does not read is
-/// reported as unread rather than as a setting the run used: two runs that
-/// differ only in an unread knob are the same run, and a scene's results line
-/// must not claim otherwise (coordinator, 19:14Z).
-pub const POLICY_KNOB_READ: [bool; POLICY_KNOBS] = [
-    false, // cpu_share
-    false, // cpu_wave
-    false, // copy_channel
-    false, // interval
-    false, // interval_slots
-    false, // swap_budget
-    false, // move_limit
-    false, // tier_floor
-    false, // resident_prefix — recorded by the scene, read by no tier yet
-    false, // device_wait_mode
-];
-/// The placement knobs, in the order the control port reports them, and the
-/// name a scene sets each by. The names are the ones the C owner published
-/// (`mos_policy_knob`), so a committed scene keeps working; the order is the
-/// reply's field order.
-pub const POLICY_KNOB_NAMES: [&[u8]; POLICY_KNOBS] = [
-    b"cpu_share",
-    b"cpu_wave",
-    b"copy_channel",
-    b"interval",
-    b"interval_slots",
-    b"swap_budget",
-    b"move_limit",
-    b"tier_floor",
-    b"resident_prefix",
-    b"device_wait_mode",
-];
 /// What an Image claims to be: two 32-byte digests plus the catalogue,
 /// platform and adapter words. `Image::validate` accepts only an exact match,
 /// and `layout` is the catalogue key a loaded Image is keyed by.
@@ -704,10 +668,6 @@ pub struct Instance<E: Engine> {
     pub(crate) engine: E,
     state: InstanceState,
     policy: Policy,
-    /// The placement knobs the control port set, in `POLICY_KNOB_NAMES`
-    /// order. A knob the mechanism does not read yet still has to round-trip,
-    /// because a scene records the reply as what the run was configured with.
-    knobs: [u64; POLICY_KNOBS],
     /// What the owner has measured of this Instance's Steps. Empty means
     /// nothing is measured yet, so no route is chosen.
     pub(crate) costs: crate::engine::policy::Costs,
@@ -777,7 +737,6 @@ impl<E: Engine> Instance<E> {
         // channel yet is exactly what `Activating` records.
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Activating);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
-        core::ptr::addr_of_mut!((*storage).knobs).write([0; POLICY_KNOBS]);
         core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
         core::ptr::addr_of_mut!((*storage).generations).write(workspace.generations);
@@ -974,26 +933,7 @@ impl<E: Engine> Instance<E> {
             return Err(Error::State);
         }
         self.policy = policy;
-        self.engine.set_placement(crate::engine::policy::Placement {
-            lru: matches!(policy, Policy::Lru),
-            pcie_share: 0,
-        });
-        Ok(())
-    }
-    /// One knob's value as the reply reports it. Unset is 0, which is the
-    /// C table's "the policy's own default applies".
-    pub fn knob(&self, index: usize) -> u64 {
-        self.knobs.get(index).copied().unwrap_or(0)
-    }
-    /// Set one knob by its name. A name this build does not publish is
-    /// refused rather than stored, so a scene's typo cannot be recorded as a
-    /// setting the run used.
-    pub fn set_knob(&mut self, name: &[u8], value: u64) -> Result<()> {
-        let index = POLICY_KNOB_NAMES
-            .iter()
-            .position(|known| *known == name)
-            .ok_or(Error::Invalid)?;
-        self.knobs[index] = value;
+        self.engine.set_placement(policy.placement());
         Ok(())
     }
     /// Park a drained Instance while retaining its existing memory/channels.

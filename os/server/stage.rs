@@ -72,14 +72,14 @@ pub enum Phase {
 #[derive(Clone,Copy)]
 pub struct ControlReply{pub accepted:bool,pub instance:u64,pub state:u64,pub live:u64,pub error:u32}
 /// What a `control/policy` answer carries: the policy the Instance now runs
-/// and every knob it holds, in `POLICY_KNOB_NAMES` order. A scene writes this
+/// and the placement table it writes for the mechanism. A scene writes this
 /// straight into `policy.json`, so it is the run's own record, not a
 /// restatement of the request.
 #[derive(Clone, Copy, Debug)]
 pub struct PolicyReply {
     pub instance: u64,
     pub policy: crate::engine::Policy,
-    pub knobs: [u64; crate::engine::POLICY_KNOBS],
+    pub placement: crate::engine::policy::Placement,
     /// Whether the selector took effect, and why not when it did not.
     pub accepted: bool,
     pub error: u32,

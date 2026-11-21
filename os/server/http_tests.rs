@@ -228,40 +228,28 @@ fn prefix_spill_selects_one_named_instance_and_is_not_a_flush(){
 }
 
 #[test]
-fn policy_routes_name_a_policy_and_one_knob_by_the_names_the_c_owner_published() {
+fn policy_routes_name_a_policy_by_the_names_the_engine_runs() {
     use crate::Policy;
-    // Every committed Flash scene posts these two shapes, and a 404 here stops
-    // the run before its first request (job `bench-flash-sharegpt-1client-
-    // 1795112338316796967`): `POST …/policy/3/strata`, then one knob per
-    // `policy_knobs` field.
+    // Every committed Flash scene posts `POST …/policy/<i>/<name>`, and a 404
+    // here stops the run before its first request (job `bench-flash-sharegpt-
+    // 1client-1795112338316796967`).
     assert_eq!(
-        http::route(b"POST /modelos/control/policy/3/strata HTTP/1.1"),
-        http::Route::Policy { instance: 3, policy: Policy::Strata }
+        http::route(b"POST /modelos/control/policy/3/round-robin HTTP/1.1"),
+        http::Route::Policy { instance: 3, policy: Policy::RoundRobin }
     );
     assert_eq!(
-        http::route(b"POST /modelos/control/policy/2/knob/resident_prefix/0 HTTP/1.1"),
-        http::Route::PolicyKnob { instance: 2, knob: 8, value: 0 }
-    );
-    // The first knob is slot 0, so the order is the reply's and not the
-    // route's: a decoding error would shift every later knob.
-    assert_eq!(
-        http::route(b"POST /modelos/control/policy/2/knob/cpu_share/450 HTTP/1.1"),
-        http::Route::PolicyKnob { instance: 2, knob: 0, value: 450 }
-    );
-    // Negative values are what a scene writes for "auto".
-    assert_eq!(
-        http::route(b"POST /modelos/control/policy/2/knob/cpu_share/-1 HTTP/1.1"),
-        http::Route::PolicyKnob { instance: 2, knob: 0, value: -1 }
+        http::route(b"POST /modelos/control/policy/2/lru HTTP/1.1"),
+        http::Route::Policy { instance: 2, policy: Policy::Lru }
     );
     for line in [
         // A name this build does not run is refused rather than accepted and
         // ignored: a results line would record it as the run's policy.
         b"POST /modelos/control/policy/3/frequency HTTP/1.1".as_slice(),
-        // A knob outside the published table would be stored under nothing.
-        b"POST /modelos/control/policy/3/knob/typo/1 HTTP/1.1",
+        b"POST /modelos/control/policy/3/strata HTTP/1.1",
+        // A policy writes its placement table; there is no knob to set.
+        b"POST /modelos/control/policy/3/knob/cpu_share/450 HTTP/1.1",
         // Instance 0 is the registry's "unloaded", never a row to address.
-        b"POST /modelos/control/policy/0/strata HTTP/1.1",
-        b"POST /modelos/control/policy/3/knob/cpu_share/x HTTP/1.1",
+        b"POST /modelos/control/policy/0/round-robin HTTP/1.1",
     ] {
         assert_eq!(http::route(line), http::Route::Unknown, "{}", core::str::from_utf8(line).unwrap());
     }

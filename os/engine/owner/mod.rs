@@ -351,22 +351,9 @@ pub unsafe fn instance_layer_routes(id: u64) -> Result<[u64; 3]> {
     registry::get(id)?;
     Ok([0; 3])
 }
-/// The policy table a native Image exposes: none, because the table was the
-/// C ABI's shape and the policy is a Rust enum here.
-pub unsafe fn instance_policy(id: u64) -> Result<Option<u64>> {
-    match registry::get(id) {
-        Ok(_) => Ok(None),
-        Err(e) => Err(e),
-    }
-}
 /// The policy's NUL-terminated name.
 pub unsafe fn instance_policy_name(id: u64) -> Result<*const core::ffi::c_char> {
     Ok(registry::get(id)?.policy().name().as_ptr())
-}
-/// Policy knobs are not settable through a table: the policy is a Rust enum.
-pub unsafe fn instance_policy_knob(id: u64) -> Result<()> {
-    registry::get(id)?;
-    Ok(())
 }
 /// The Instance after `after`, or `None` at the end of the registry.
 pub unsafe fn instance_next(after: u64) -> Result<Option<registry::Info>> {

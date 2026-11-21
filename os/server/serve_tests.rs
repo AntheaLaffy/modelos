@@ -807,14 +807,11 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    c[0].route = crate::server::http::Route::Policy { instance: 3, policy: crate::engine::Policy::Strata };
-    let mut knobs = [0u64; crate::engine::POLICY_KNOBS];
-    knobs[0] = 7;
-    knobs[crate::engine::POLICY_KNOBS - 1] = 9;
+    c[0].route = crate::server::http::Route::Policy { instance: 3, policy: crate::engine::Policy::Lru };
     c[0].policy_reply = Some(crate::server::stage::PolicyReply {
         instance: 3,
-        policy: crate::engine::Policy::Strata,
-        knobs,
+        policy: crate::engine::Policy::Lru,
+        placement: crate::engine::Policy::Lru.placement(),
         accepted: true,
         error: 0,
     });
@@ -842,28 +839,9 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
     }
     assert_eq!(depth, 0, "every brace closes: {body}");
     assert!(!body.contains("}},"), "one brace continues the object: {body}");
-    assert!(body.starts_with("{\"accepted\":true,\"instance\":3,\"policy\":\"strata\",\"knobs\":{"), "{body}");
-    for name in crate::engine::POLICY_KNOB_NAMES {
-        let name = core::str::from_utf8(name).unwrap();
-        assert_eq!(body.matches(&std::format!("\"{name}\":")).count(), 1, "{name} once: {body}");
-    }
-    assert!(body.contains("\"cpu_share\":7"), "{body}");
-    assert!(body.contains(&std::format!("\"device_wait_mode\":9")), "{body}");
-    // Every knob this build records but no mechanism reads is named, so a
-    // results line does not report an unread setting as one the run used.
-    assert!(body.contains("\"unread\":["), "{body}");
-    let unread = body
-        .split_once("\"unread\":[")
-        .and_then(|(_, rest)| rest.split_once("],"))
-        .map(|(names, _)| names)
-        .expect("the unread list is a closed array");
-    for (slot, name) in crate::engine::POLICY_KNOB_NAMES.iter().enumerate() {
-        let name = core::str::from_utf8(name).unwrap();
-        assert_eq!(
-            unread.contains(&std::format!("\"{name}\"")),
-            !crate::engine::POLICY_KNOB_READ[slot],
-            "{name} is in `unread` exactly when no mechanism reads it: {body}"
-        );
-    }
-    assert!(body.ends_with("\"error\":0}"), "{body}");
+    assert_eq!(
+        body,
+        "{\"accepted\":true,\"instance\":3,\"policy\":\"lru\",\"placement\":{\"lru\":true,\"pcie_share\":0},\"error\":0}",
+        "the policy and the table its mechanism reads"
+    );
 }

@@ -2,10 +2,7 @@
  "engine": "modelos",
  "scene": {
   "model": "Qwen3.8-Flash-Next",
-  "policy": "strata",
-  "policy_knobs": {
-   "device_wait_mode": 1
-  }
+  "policy": "round-robin"
  },
  "profile": "offload",
  "corpus": "bench/corpora/flash-qwen-sharegpt-r1.jsonl",

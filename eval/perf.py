@@ -571,16 +571,8 @@ def scene(job, inputs, cfg):
         if cfg['scene'].get('policy'):
             instance = next(row['instance'] for row in active['models'] if row['id'] == target)
             selection = control('POST', '/modelos/control/policy/%d/%s' % (instance, cfg['scene']['policy']))
-            # The scene's knobs are fields of the same policy table: set them
-            # through the same control path, so a policy comparison needs no
-            # rebuild and every run records what it actually ran.
-            for name, value in (cfg['scene'].get('policy_knobs') or {}).items():
-                control('POST', '/modelos/control/policy/%d/knob/%s/%d' % (instance, name, int(value)))
-            if cfg['scene'].get('policy_knobs'):
-                # Re-state the policy after the knobs: the reply is the policy
-                # name and its fields as the Instance now holds them, and that
-                # is exactly what the results line records.
-                selection = control('POST', '/modelos/control/policy/%d/%s' % (instance, cfg['scene']['policy']))
+            # The reply is the policy and the placement table the Instance
+            # now holds, which is what the results line records.
             save(job/'policy.json', selection)
         control('POST', '/modelos_profile/reset')
         profile_start = control('GET', '/modelos/control/stats')

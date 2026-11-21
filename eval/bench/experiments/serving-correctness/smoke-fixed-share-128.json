@@ -17,10 +17,7 @@
     "activate": {
      "model": "Qwen3.8-Flash-Next"
     },
-    "policy": "strata",
-    "policy_knobs": {
-     "cpu_share": 450
-    },
+    "policy": "round-robin",
     "comment": "The 15 UTC audit's fixed-share run: the same five prompts under one share table instead of the auto rule, scored against the PREVIOUS HEAD's own output (dc3f51eb), so a token that moved points at a commit. The auto-share segment above is the same build against Strata."
    }
   ]

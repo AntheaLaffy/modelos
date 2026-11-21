@@ -5,12 +5,7 @@
   "unload_models": [
    "Qwen3-0.6B"
   ],
-  "policy": "strata",
-  "policy_knobs": {
-   "resident_prefix": 0,
-   "interval_slots": 8,
-   "swap_budget": 96
-  }
+  "policy": "round-robin"
  },
  "profile": "offload",
  "corpus": "bench/corpora/flash-sharegpt-c4.jsonl",
