@@ -42,8 +42,8 @@ impl Engine for ModelGpu<'_> {
         // submits and polls its native Step rather than spinning here.
         Err(Error::Engine)
     }
-    fn set_eviction(&mut self, lru: bool) {
-        if let Some(native) = self.native.as_mut() { native.set_eviction(lru) }
+    fn set_placement(&mut self, table: crate::engine::policy::Placement) {
+        if let Some(native) = self.native.as_mut() { native.set_placement(table) }
     }
     fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row

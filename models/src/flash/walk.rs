@@ -59,15 +59,6 @@ pub const ASSIST: u64 = 0x464c_4153;
 pub const ROUND: u64 = 0x464c_524e;
 /// Helper cores beside the walk's own: every other online AP, up to this.
 pub const MAX_HELPERS: usize = 15;
-/// The share over PCIe of the design's `probe` Join ("hits in VRAM, a share
-/// over PCIe, the rest on CPU workers"), in eighths of a step's misses: that
-/// many of the misses whose blob the RAM tier holds in GPU-visible RAM run on
-/// the GPU like hits, reading their blobs across PCIe. Off: the GPU reads a
-/// blob in place at about 19 GB/s against the CPU workers' 53 (4 of 8 made
-/// the GPU window 110 to 123 ms a round, `graph-native-route-co19`; 1 of 8 a
-/// warm first token 2.32 s against 2.09, `co22`). The share pays once a copy
-/// engine moves its blobs to VRAM first.
-pub const GPU_SHARE: usize = 0;
 /// What a weight read in flight is for, as its tag comes back from the reader.
 const TAG_PLE: u32 = 1;
 const TAG_PART: u32 = 2;
@@ -121,6 +112,8 @@ pub struct Fills {
     gpu_chunks: [AtomicU64; POOL_CHUNKS],
     /// The misses this round ran on the GPU over PCIe.
     gpu_shared: AtomicU32,
+    /// The placement table's `probe` share over PCIe, in eighths.
+    pcie_share: AtomicU32,
     /// Each pool chunk's CPU address (0: none), `POOL_CHUNK` slots of
     /// `stride` bytes.
     chunks: [AtomicU64; POOL_CHUNKS],
@@ -258,6 +251,7 @@ impl Filler {
                 chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 gpu_shared: AtomicU32::new(0),
+                pcie_share: AtomicU32::new(0),
                 filled: AtomicU32::new(0),
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
@@ -406,10 +400,15 @@ impl Filler {
     pub fn gpu_shared(&self) -> u64 {
         u64::from(self.fills.gpu_shared.load(Ordering::Relaxed))
     }
-    /// Select the tier's eviction order (the `lru` policy): taken in cursor
-    /// order over the clock instead of the mechanism's random draw.
-    pub fn set_eviction(&self, lru: bool) {
-        self.tier.set_lru(lru);
+    /// Read the Instance's placement table: the RAM tier's eviction order
+    /// and the `probe` Join's share over PCIe. The GPU reads a blob in
+    /// place at about 19 GB/s against the CPU workers' 53 (4 of 8 made the
+    /// GPU window 110 to 123 ms a round, `graph-native-route-co19`; 1 of 8 a
+    /// warm first token 2.32 s against 2.09, `co22`), so the policies'
+    /// default share is 0.
+    pub fn set_placement(&self, table: modelos_core::engine::policy::Placement) {
+        self.tier.set_lru(table.lru);
+        self.fills.pcie_share.store(u32::from(table.pcie_share.min(8)), Ordering::Relaxed);
     }
     pub fn given(&self) -> bool {
         self.given.get()
@@ -1133,14 +1132,15 @@ impl Walk {
         }
         // The share over PCIe: with misses and a GPU-visible tier, the blobs
         // are in the pool before the plan is published, and up to
-        // `GPU_SHARE` eighths of the misses whose slot the GPU maps become
+        // `pcie_share` eighths of the misses whose slot the GPU maps become
         // groups like hits, at their slot's GPU address. The rest stay the
         // CPU's, first in the board's lists. A slot is not reused before
         // the next step's fill, which the GPU's next doorbell precedes.
         let mut cpu = missed;
         let mut fill_spent = 0u64;
         let mut filled_early = false;
-        if missed != 0 && GPU_SHARE != 0 && fills.gpu_chunks.iter().any(|c| c.load(Ordering::Acquire) != 0) {
+        let share = fills.pcie_share.load(Ordering::Relaxed) as usize;
+        if missed != 0 && share != 0 && fills.gpu_chunks.iter().any(|c| c.load(Ordering::Acquire) != 0) {
             if fills.chunks[0].load(Ordering::Acquire) == 0 {
                 return Err(Error::Engine);
             }
@@ -1148,7 +1148,7 @@ impl Walk {
             self.fill(step, &misses[..missed])?;
             fill_spent = super::runtime::now_ns().saturating_sub(before);
             filled_early = true;
-            let budget = (missed * GPU_SHARE).div_ceil(8);
+            let budget = (missed * share).div_ceil(8);
             let (mut taken, mut kept) = (0usize, 0usize);
             for k in 0..missed {
                 let expert = misses[k];

@@ -435,9 +435,9 @@ pub trait Engine {
     /// Read-only model preference for a new cache split; existing Snapshot
     /// validity and restore support are independent of this scheduling hint.
     fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>>{Ok(Some(maximum))}
-    /// The eviction order a placement policy selects. A mechanism that owns
-    /// a cache reads it between Steps; one that does not ignores it.
-    fn set_eviction(&mut self, _lru: bool) {}
+    /// The placement table the Instance's policy writes; a mechanism that
+    /// owns a cache reads it between Steps, one that does not ignores it.
+    fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
     /// Actual/reserved provider host storage, included in admission accounting.
     fn prefix_host_bytes(&self)->u64{0}
     /// Total storage headroom after ordinary live Request/weight charges.
@@ -974,7 +974,10 @@ impl<E: Engine> Instance<E> {
             return Err(Error::State);
         }
         self.policy = policy;
-        self.engine.set_eviction(matches!(policy, Policy::Lru));
+        self.engine.set_placement(crate::engine::policy::Placement {
+            lru: matches!(policy, Policy::Lru),
+            pcie_share: 0,
+        });
         Ok(())
     }
     /// One knob's value as the reply reports it. Unset is 0, which is the

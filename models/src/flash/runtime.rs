@@ -2085,8 +2085,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // the third round's answer refused `State`).
         if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
     }
-    fn set_eviction(&mut self, lru: bool) {
-        if let Some(filler) = self.filler { filler.set_eviction(lru) }
+    fn set_placement(&mut self, table: modelos_core::engine::policy::Placement) {
+        if let Some(filler) = self.filler { filler.set_placement(table) }
     }
     /// The prompt rows a Request runs a round: one while several Requests
     /// share the slot window, the window's rows when one runs alone.

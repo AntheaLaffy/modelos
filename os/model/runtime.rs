@@ -162,9 +162,9 @@ pub trait Runtime<'a> {
     fn prompt_rows(&self) -> u32 {
         u32::MAX
     }
-    /// The eviction order a placement policy selects, for a model that owns
-    /// a cache. A model with no cache ignores it.
-    fn set_eviction(&mut self, _lru: bool) {}
+    /// The placement table the Instance's policy writes, for a model that
+    /// owns a cache. A model with no cache ignores it.
+    fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
     /// Preferred consumed prefix for a cache split, not a validity limit on
     /// existing Snapshots. None leaves the ordinary prompt budget intact.
     fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>> {
@@ -287,8 +287,8 @@ impl<'a> Native<'a> {
     pub(crate) fn prompt_rows(&self) -> u32 {
         self.port.prompt_rows()
     }
-    pub(crate) fn set_eviction(&mut self, lru: bool) {
-        self.port.set_eviction(lru)
+    pub(crate) fn set_placement(&mut self, table: crate::engine::policy::Placement) {
+        self.port.set_placement(table)
     }
     pub(crate) fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>> {
         self.port.preferred_prefix_tokens(position,maximum)

@@ -358,3 +358,15 @@ mod hook_tests {
 
 
 }
+
+/// The placement table a policy writes between Steps and a model's
+/// mechanism reads each round (design.md: "Policies produce tables ... the
+/// mechanism only reads it"). `lru` orders the RAM tier's eviction by its
+/// clock instead of the mechanism's random draw; `pcie_share` is the `probe`
+/// Join's share over PCIe, in eighths of a round's misses whose blob the GPU
+/// maps (0 keeps every miss on the CPU workers).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Placement {
+    pub lru: bool,
+    pub pcie_share: u8,
+}
