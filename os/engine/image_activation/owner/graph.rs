@@ -170,23 +170,9 @@ impl Owner {
                     puts(c" bank_last=");
                     envelope::role_hex(body.bank_alias(banks.saturating_sub(1)).unwrap_or(0));
                     puts(c"; graph_upload_pending\n");
-                    // The weight source disk, to the model for its own reads.
-                    if body.cache_wanted_chunks() != 0 {
-                        puts(c"ROLE_GRAPH_WEIGHTS deferred_until_cache_fence\n");
-                        return;
-                    }
-                    match body.hand_over_weights() {
-                        Ok(adopted) => {
-                            puts(c"ROLE_GRAPH_WEIGHTS adopted=");
-                            envelope::role_hex(adopted as u64);
-                            puts(c"\n");
-                        }
-                        Err(code) => {
-                            puts(c"ROLE_GRAPH_WEIGHTS_ERROR code=");
-                            envelope::role_hex(code as u64);
-                            puts(c"\n");
-                        }
-                    }
+                    // The weight source disk goes to the model for its own
+                    // reads once the activation's Step left the body: its
+                    // lanes are that Step's devices (`native_resources`).
     }
 
     /// Start the upload once the body is adopted.
@@ -470,9 +456,16 @@ impl Owner {
             input,
         )
         .map_err(|_| crate::Error::Invalid)?;
-        let (operands, id) = match self.native_upload.as_mut() {
-            Some(Ok(upload)) => (upload.cache_mappings()?, upload.next_step_id()?),
-            _ if body.cache_chunks() == 0 => (residency.mappings()?, body.next_step_id()?),
+        // The cache upload left the channel's copy engine in the body's
+        // activation Step: the module upload joins it as the next node, its
+        // key naming that Step. With no upload, Code takes its own channel.
+        let (operands, id, joined) = match self.native_upload.as_mut() {
+            Some(Ok(upload)) => {
+                let (queue, rm_handle, compute, depth) = upload.channel_facts();
+                (upload.cache_mappings()?, body.step_id().ok_or(crate::Error::State)?,
+                    Some(image::activation::code::CodeChannel::Joined { queue, rm_handle, compute, depth }))
+            }
+            _ if body.cache_chunks() == 0 => (residency.mappings()?, body.next_step_id()?, None),
             _ => return Err(crate::Error::State),
         };
         let instance = body.instance();
@@ -480,12 +473,12 @@ impl Owner {
             return Err(crate::Error::State);
         };
         self.graph_code_site = 3;
-        let taken = match self.native_upload.as_mut() {
-            Some(Ok(upload)) => upload.take_channel()?,
-            _ => match self.restore_channel.take() {
+        let channel = match joined {
+            Some(joined) => joined,
+            None => image::activation::code::CodeChannel::Own(match self.restore_channel.take() {
                 Some(channel) => channel,
                 None => channels.take_compute().map_err(|_| crate::Error::Capacity)?,
-            },
+            }),
         };
         self.graph_code_site = 4;
         self.native_code = Some(image::activation::code::Code::new_graph(
@@ -493,7 +486,7 @@ impl Owner {
             payload,
             model,
             operands,
-            taken,
+            channel,
             id,
             instance,
             space,

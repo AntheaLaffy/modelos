@@ -35,19 +35,36 @@ pub struct CachePart {
 }
 
 #[cfg(feature = "kernel")]
-pub use tier::Resident;
+pub use tier::{Resident, SlotReads};
 #[cfg(feature = "kernel")]
 mod tier {
     use super::{CacheChunk, CachePart, MAX_CACHE_CHUNKS};
     use crate::{
         Error, Result,
-        disk::weights::WeightReader,
         image::FileRange,
         memory::Tier,
         platform::objects::{self, RamBuffer},
     };
 
     const LARGE: u64 = 2 << 20;
+
+    /// What fills a chunk's slots: reads of the weight source disk that come
+    /// back by tag (the activation's, nodes of its one Step:
+    /// `disk::weights::StepReader`).
+    pub trait SlotReads {
+        /// The tag of a read whose payload is at its destination, if any.
+        /// # Safety
+        /// Owner core.
+        unsafe fn landed(&mut self) -> Result<Option<u32>>;
+        /// Whether a lane can take another read.
+        fn free(&self) -> bool;
+        /// Whether any read is in flight.
+        fn busy(&self) -> bool;
+        /// Begin reading `source` to `to`; false when no lane is free.
+        /// # Safety
+        /// `to` holds `source.bytes` and nothing reads them until landed.
+        unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool>;
+    }
 
     /// The resident Experts of one activation.
     pub struct Resident {
@@ -183,7 +200,7 @@ mod tier {
             index: usize,
             cursor: &mut u32,
             landed: &mut u32,
-            reader: &mut WeightReader,
+            reader: &mut impl SlotReads,
             parts: impl Fn(u32, &mut [CachePart; 3]) -> Result<usize>,
             offset: impl Fn(u32) -> Result<u64>,
         ) -> Result<bool> {
@@ -194,7 +211,7 @@ mod tier {
             let (first, slots) = (layout.first, layout.slots);
             let target = if index < self.vram { self.staging.as_ref() } else { self.chunks[index].as_ref() }
                 .ok_or(Error::State)?;
-            while let Some(tag) = reader.poll()? {
+            while let Some(tag) = reader.landed()? {
                 if tag >= slots * 3 {
                     return Err(Error::Stale);
                 }

@@ -4,14 +4,13 @@
 use super::retirement::Allocation;
 use super::body::{LoadedPart, Placed};
 use crate::{
-    engine::{Device, Node, Op, Status, Step},
     gpu::device::{
         channels::Taken,
         space::Space,
     },
     gpu::{
-        dma::{self, DmaCopy},
-        execution::{Flight, GpuDevice, Key, Submission},
+        dma::DmaCopy,
+        execution::{Flight, GpuDevice, Key},
         page_tables::Mapping,
     },
     image::{MappedPart, NativePart},
@@ -133,7 +132,6 @@ pub struct Upload<'c> {
     depth: usize,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
-    step: Option<Step<'static, 1, 0>>,
     mapped: usize,
     id: u64,
     queue: u32,
@@ -267,7 +265,6 @@ impl<'c> Upload<'c> {
             depth,
             taken: Some(taken),
             device: None,
-            step: None,
             mapped: 0,
             id,
             queue,
@@ -428,6 +425,17 @@ impl<'c> Upload<'c> {
             (Ok(owner), Ok(id)) if id != 0 => (owner, id),
             _ => return Err((Error::State, None, Some(taken))),
         };
+        // One Move a VRAM chunk and one a VRAM bank, the capacity fixed so
+        // a Move never moves while its node borrows it.
+        let mut banks = 0usize;
+        loop {
+            match bank_copy(body, mappings, banks) {
+                Ok(Some(_)) => banks += 1,
+                Ok(None) => break,
+                Err(e) => return Err((e, None, Some(taken))),
+            }
+        }
+        let moves = body.cache_vram_chunks() + banks;
         let mut this = Self {
             cache: Some(CacheStream { mappings, chunk: 0, cursor: 0, landed: 0, ready: false, initial: false, bank: 0 }),
             owner, ranges: [crate::image::FileRange { offset: 0, bytes: 0 }; 2],
@@ -435,11 +443,15 @@ impl<'c> Upload<'c> {
             map_count: 1, metadata: None, command: None, slots: ptr::null_mut(),
             refs: ptr::null_mut(), copies: ptr::null_mut(), flights: ptr::null_mut(), copy_count: 1,
             depth: taken.channel.depth(), queue: taken.id, rm_handle: taken.rm_handle, compute: taken.compute,
-            taken: Some(taken), device: None, step: None, mapped: 0, id,
+            taken: Some(taken), device: None, mapped: 0, id,
             failed: None, mmu_error: None, done: false, started: now, first_post: None,
             posted: false, bytes_uploaded: 0, disk_outstanding_at_posts: 0,
             moves: alloc::vec::Vec::new(), nodes: alloc::vec::Vec::new(), appended: 0, fence: None,
         };
+        if this.moves.try_reserve_exact(moves).is_err() || this.nodes.try_reserve_exact(moves).is_err() {
+            this.failed = Some(Error::Capacity);
+            return Err((Error::Capacity, Some(this), None));
+        }
         let result = this.prepare_cache(space);
         match result { Ok(()) => Ok(this), Err(e) => { this.failed = Some(e); Err((e, Some(this), None)) } }
     }
@@ -463,104 +475,9 @@ impl<'c> Upload<'c> {
         slot.reservation = Some(space.reserve_object(id, 4096).map_err(|e| { self.mmu_error = Some(e); Error::Capacity })?);
         Ok(())
     }
-    pub fn poll_cache(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
-        if body.upload_identity()? != self.owner || self.cache.is_none() { return Err(Error::Stale); }
-        if let Some(error) = self.failed { return Err(error); }
-        if self.done { return Ok(true); }
-        let result = if now.saturating_sub(self.started) > 120_000_000_000 {
-            Err(Error::Quarantined)
-        } else { unsafe { self.advance_cache(body, space, now) } };
-        if let Err(error) = result {
-            self.failed = Some(error);
-            if let Some(step) = self.step.as_mut() { if !step.is_drained() { step.quarantine(); } }
-        }
-        result
-    }
-    unsafe fn advance_cache(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
-        if self.mapped == 0 {
-            let slot = &mut *self.slots;
-            if let Some(pending) = slot.pending.take() {
-                match pending.finish(space) {
-                    Ok(mapped) => {
-                        slot.mapped = Some(mapped);
-                        self.refs.write(slot.mapped.as_ref().ok_or(Error::State)?.mapping());
-                        self.mapped = 1;
-                    }
-                    Err((memory::Error::Busy, pending)) => slot.pending = Some(pending),
-                    Err((error, pending)) => { slot.pending = Some(pending); self.mmu_error = Some(error); return Err(Error::Engine); }
-                }
-            } else {
-                let reservation = slot.reservation.take().ok_or(Error::State)?;
-                match space.map(slot.id.ok_or(Error::State)?, reservation) {
-                    Ok(pending) => slot.pending = Some(pending),
-                    Err((error, reservation)) => { slot.reservation = Some(reservation); self.mmu_error = Some(error); return Err(Error::Engine); }
-                }
-            }
-            return Ok(false);
-        }
-        let cache = self.cache.as_mut().ok_or(Error::State)?;
-        if cache.chunk < body.cache_chunks() {
-            if !cache.ready {
-                cache.ready = body.fill_cache_chunk(cache.chunk, &mut cache.cursor, &mut cache.landed)?;
-                if !cache.ready { return Ok(false); }
-            }
-            let chunk = cache.chunk;
-            if chunk < body.cache_vram_chunks() {
-                if !self.copy_landed(|this| this.chunk_copy(body, chunk), now)? { return Ok(false); }
-                self.bytes_uploaded = self.bytes_uploaded.checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0).ok_or(Error::Capacity)?;
-            }
-            let cache = self.cache.as_mut().ok_or(Error::State)?;
-            cache.chunk += 1; cache.cursor = 0; cache.landed = 0; cache.ready = false;
-            return Ok(false);
-        }
-        // Every chunk is in. The model writes what its first round reads
-        // into the banks' RAM copies, then each bank placed in VRAM goes up
-        // from its staging, one fenced copy at a time.
-        if !cache.initial {
-            body.cache_complete();
-            body.model().initial_content(cache.mappings)?;
-            cache.initial = true;
-        }
-        let (bank, mappings) = (cache.bank, cache.mappings);
-        let Some(copy) = bank_copy(body, mappings, bank)? else {
-            self.done = true;
-            return Ok(true);
-        };
-        if self.copy_landed(|_| Ok(copy), now)? {
-            self.bytes_uploaded = self.bytes_uploaded.checked_add(copy.2).ok_or(Error::Capacity)?;
-            self.cache.as_mut().ok_or(Error::State)?.bank += 1;
-        }
-        Ok(false)
-    }
     /// The banks copied up so far.
     pub(crate) fn banks_copied(&self) -> usize {
         self.cache.as_ref().map_or(0, |cache| cache.bank)
-    }
-    /// Post and poll the one copy Step in flight, preparing it from `copy`
-    /// first; `true` once it drained and the Device released its original
-    /// prepared submission, so its source may be overwritten.
-    unsafe fn copy_landed(&mut self, copy: impl FnOnce(&Self) -> Result<(u64, u64, u64)>, now: u64) -> Result<bool> {
-        if self.step.is_none() {
-            let copy = copy(self)?;
-            self.prepare_copy_step(copy)?;
-        }
-        let step = self.step.as_mut().ok_or(Error::State)?;
-        let device = self.device.as_mut().ok_or(Error::State)?;
-        if let Some(completion) = device.poll()? { step.complete(0, completion)?; }
-        if step.status() != Status::Complete {
-            step.post_ready(&mut [device])?;
-            if device.in_flight() != 0 { self.first_post.get_or_insert(now); }
-            return Ok(false);
-        }
-        let node = step.drained_node(0)?;
-        if step.id() != self.id || !step.batch().is_empty() || node.device != 0
-            || !matches!(node.op, Op::Gpu { program, segment: 0, bindings } if program == self.id && bindings == self.id) {
-            return Err(Error::Stale);
-        }
-        device.clear_prepared()?;
-        self.step = None;
-        self.id = self.id.checked_add(1).ok_or(Error::Capacity)?;
-        Ok(true)
     }
     /// The command mapping, then the residency's mappings.
     unsafe fn maps(&self) -> Result<&'static [&'static Mapping]> {
@@ -578,80 +495,10 @@ impl<'c> Upload<'c> {
         if bytes > source.bytes() { return Err(Error::Invalid); }
         Ok((source.virtual_address(), destination.virtual_address(), bytes))
     }
-    unsafe fn prepare_copy_step(&mut self, (source, destination, bytes): (u64, u64, u64)) -> Result<()> {
-        let maps = self.maps()?;
-        let command = self.command.as_ref().ok_or(Error::State)?;
-        let signal_offset = command.physical().bytes - 4;
-        let signal = &*command.pointer().add(signal_offset as usize).cast::<UnsafeCell<u32>>();
-        ptr::write_volatile(signal.get(), 0);
-        self.copies.write(DmaCopy {
-            source, destination,
-            release: maps[0].virtual_address() + signal_offset, value: 1,
-            bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
-        });
-        let out = core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), signal_offset as usize / 4);
-        let words = dma::batch(core::slice::from_raw_parts(self.copies, 1), out).map_err(|_| Error::Invalid)?;
-        self.submit_copy(maps[0].virtual_address(), words, signal, maps)
-    }
     pub(crate) fn cache_mappings(&self) -> Result<&'static [&'static Mapping]> {
         if !self.done || self.failed.is_some() { return Err(Error::State); }
         let count = self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1;
         Ok(unsafe { core::slice::from_raw_parts(self.refs, count) })
-    }
-    pub(crate) fn next_step_id(&self) -> Result<u64> {
-        if !self.done || self.failed.is_some() { return Err(Error::State); }
-        self.id.checked_add(1).ok_or(Error::Capacity)
-    }
-    /// One new map, one pending MMU fence, or one original GPU Step action per
-    /// existing owner pass. Busy retains its exact ticket; timeout is quarantine.
-    unsafe fn submit_copy(&mut self, command_va: u64, words: usize,
-        signal: &'static UnsafeCell<u32>, maps: &'static [&'static Mapping]) -> Result<()> {
-        let key = Key {
-            program: self.id,
-            segment: 0,
-            bindings: self.id,
-        };
-        let submission = Submission::copy(key, command_va, words as u32, signal, 1, maps)?;
-        if self.device.is_none() {
-            let Taken {
-                id,
-                rm_handle,
-                compute,
-                channel,
-            } = self.taken.take().ok_or(Error::State)?;
-            match GpuDevice::new(
-                channel,
-                &[],
-                core::slice::from_raw_parts_mut(self.flights, self.depth),
-            ) {
-                Ok(device) => self.device = Some(device),
-                Err((e, channel)) => {
-                    self.taken = Some(Taken {
-                        id,
-                        rm_handle,
-                        compute,
-                        channel,
-                    });
-                    return Err(e);
-                }
-            }
-        }
-        // Install before fallible setup; every refused writer stays owned.
-        self.device.as_mut().unwrap().prepare(submission)?;
-        self.step = Some(Step::new(
-            self.id,
-            &[Node {
-                device: 0,
-                op: Op::Gpu {
-                    program: self.id,
-                    segment: 0,
-                    bindings: self.id,
-                },
-                after: &[],
-            }],
-            &[],
-        )?);
-        Ok(())
     }
     /// Exact initialized VRAM payload mappings only after every piece CE Step.
     /// Code/modules/KV/inputs/Instance Binding are still separate activation work.
@@ -692,10 +539,7 @@ impl<'c> Upload<'c> {
         if !self.done {
             return Err(Error::State);
         }
-        match self.fence {
-            Some(id) => Ok(id),
-            None => Ok(self.step.as_ref().ok_or(Error::State)?.id()),
-        }
+        self.fence.ok_or(Error::State)
     }
     /// The channel's queue, handle, compute and depth, for a stage that
     /// joins the body's Step instead of taking the channel.
@@ -739,18 +583,10 @@ impl<'c> Upload<'c> {
         if self.device.is_some() || self.taken.is_some() {
             return Err(Error::State);
         }
-        if self
-            .step
-            .as_ref()
-            .is_some_and(|s| s.status() != Status::Complete)
-        {
-            return Err(Error::State);
-        }
         self.done = false;
         if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
             return Ok(false);
         }
-        self.step = None;
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
@@ -758,6 +594,149 @@ impl<'c> Upload<'c> {
 }
 
 impl Upload<'static> {
+    pub fn poll_cache(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        if body.upload_identity()? != self.owner || self.cache.is_none() { return Err(Error::Stale); }
+        if let Some(error) = self.failed { return Err(error); }
+        if self.done { return Ok(true); }
+        let result = if now.saturating_sub(self.started) > 120_000_000_000 {
+            Err(Error::Quarantined)
+        } else { unsafe { self.advance_cache(body, space, now) } };
+        if let Err(error) = result {
+            self.failed = Some(error);
+        }
+        result
+    }
+    /// A graph Image's cache and banks into VRAM as nodes of the body's
+    /// Step (design: "Activating a model is itself a Step of disk and DMA
+    /// Ops"): each chunk's reads on the weight lanes, its copy from the one
+    /// staging chunk on the channel's copy engine, then each bank's copy.
+    unsafe fn advance_cache(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        if self.mapped == 0 {
+            let slot = &mut *self.slots;
+            if let Some(pending) = slot.pending.take() {
+                match pending.finish(space) {
+                    Ok(mapped) => {
+                        slot.mapped = Some(mapped);
+                        self.refs.write(slot.mapped.as_ref().ok_or(Error::State)?.mapping());
+                        self.mapped = 1;
+                    }
+                    Err((memory::Error::Busy, pending)) => slot.pending = Some(pending),
+                    Err((error, pending)) => { slot.pending = Some(pending); self.mmu_error = Some(error); return Err(Error::Engine); }
+                }
+            } else {
+                let reservation = slot.reservation.take().ok_or(Error::State)?;
+                match space.map(slot.id.ok_or(Error::State)?, reservation) {
+                    Ok(pending) => slot.pending = Some(pending),
+                    Err((error, reservation)) => { slot.reservation = Some(reservation); self.mmu_error = Some(error); return Err(Error::Engine); }
+                }
+            }
+            return Ok(false);
+        }
+        let live = self.maps()?;
+        if !body.gpu_attached() {
+            let mover = self.mover(live, 0)?;
+            if let Err(mover) = body.attach_gpu(mover) {
+                self.device = mover.into_device().ok();
+                return Err(Error::State);
+            }
+            self.first_post.get_or_insert(now);
+        }
+        body.set_gpu_live(live)?;
+        body.step_pass()?;
+        // One chunk at a time through the one staging chunk: its reads land,
+        // then its copy into VRAM, whose fence frees the staging for the next.
+        loop {
+            let cache = self.cache.as_mut().ok_or(Error::State)?;
+            let chunk = cache.chunk;
+            if chunk >= body.cache_chunks() {
+                break;
+            }
+            if !cache.ready {
+                cache.ready = body.fill_cache_chunk(chunk, &mut cache.cursor, &mut cache.landed)?;
+                if !cache.ready {
+                    return Ok(false);
+                }
+            }
+            if chunk < body.cache_vram_chunks() {
+                if self.appended == self.copied {
+                    let movement = self.va_move(self.chunk_copy(body, chunk)?)?;
+                    self.append_move(body, movement)?;
+                    body.step_pass()?;
+                }
+                if !body.gpu_node_done(self.nodes[self.copied]) {
+                    return Ok(false);
+                }
+                self.copied += 1;
+                self.bytes_uploaded = self.bytes_uploaded
+                    .checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0).ok_or(Error::Capacity)?;
+            }
+            let cache = self.cache.as_mut().ok_or(Error::State)?;
+            cache.chunk += 1; cache.cursor = 0; cache.landed = 0; cache.ready = false;
+        }
+        // Every chunk is in. The model writes what its first round reads
+        // into the banks' RAM copies, then each bank placed in VRAM goes up
+        // from its staging, all Moves of the same Step.
+        let cache = self.cache.as_mut().ok_or(Error::State)?;
+        if !cache.initial {
+            body.cache_complete();
+            body.model().initial_content(cache.mappings)?;
+            cache.initial = true;
+        }
+        loop {
+            let (bank, mappings) = match self.cache.as_ref() {
+                Some(cache) => (cache.bank, cache.mappings),
+                None => return Err(Error::State),
+            };
+            let Some(copy) = bank_copy(body, mappings, bank)? else { break };
+            let movement = self.va_move(copy)?;
+            self.append_move(body, movement)?;
+            self.cache.as_mut().ok_or(Error::State)?.bank += 1;
+        }
+        body.step_pass()?;
+        while self.copied < self.appended && body.gpu_node_done(self.nodes[self.copied]) {
+            self.bytes_uploaded = self.bytes_uploaded
+                .checked_add(self.moves[self.copied].object().bytes).ok_or(Error::Capacity)?;
+            self.copied += 1;
+        }
+        if self.copied < self.appended {
+            return Ok(false);
+        }
+        // The copy engine stays in the body's Step: Code appends its module
+        // upload there.
+        self.fence = Some(self.id);
+        self.done = true;
+        Ok(true)
+    }
+    /// One Move of this upload, a node of the body's Step on the copy engine.
+    unsafe fn append_move(&mut self, body: &mut Placed, movement: memory::Move) -> Result<()> {
+        if self.moves.len() == self.moves.capacity() {
+            return Err(Error::Capacity);
+        }
+        self.moves.push(movement);
+        let plan: &'static memory::Move = &*self.moves.as_ptr().add(self.moves.len() - 1);
+        self.nodes.push(body.append_gpu(plan)?);
+        self.appended += 1;
+        Ok(())
+    }
+    /// A copy between two VAs this upload maps, as a Memory Move between
+    /// the objects those mappings name.
+    unsafe fn va_move(&self, (source, destination, bytes): (u64, u64, u64)) -> Result<memory::Move> {
+        let live = self.maps()?;
+        let at = |va: u64| live.iter()
+            .find(|m| va >= m.virtual_address() && (va - m.virtual_address()).checked_add(bytes).is_some_and(|end| end <= m.bytes()))
+            .map(|m| (m.object(), m.object_offset() + (va - m.virtual_address())))
+            .ok_or(Error::State);
+        let ((from, from_offset), (to, to_offset)) = (at(source)?, at(destination)?);
+        objects::with_memory(|m| {
+            let source = m.pin(from)?;
+            let target = m.pin(to)?;
+            let movement = m.copy_range(&source, &target, from_offset, to_offset, bytes);
+            let _ = m.unpin(target);
+            let _ = m.unpin(source);
+            movement
+        })
+        .map_err(|_| Error::Invalid)
+    }
     pub fn poll(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
         if body.upload_identity()? != self.owner {
             return Err(Error::Stale);
@@ -770,19 +749,11 @@ impl Upload<'static> {
         }
         if now.saturating_sub(self.started) > 120_000_000_000 {
             self.failed = Some(Error::Quarantined);
-            if let Some(s) = self.step.as_mut() {
-                s.quarantine();
-            }
             return Err(Error::Quarantined);
         }
         let result = unsafe { self.advance(body, space, now) };
         if let Err(e) = result {
             self.failed = Some(e);
-            if let Some(s) = self.step.as_mut() {
-                if !s.is_drained() {
-                    s.quarantine();
-                }
-            }
         }
         result
     }
@@ -800,7 +771,7 @@ impl Upload<'static> {
         }
         let live = self.live()?;
         if !body.gpu_attached() {
-            let mover = self.mover(live)?;
+            let mover = self.mover(live, 2)?;
             if let Err(mover) = body.attach_gpu(mover) {
                 self.device = mover.into_device().ok();
                 return Err(Error::State);
@@ -808,16 +779,8 @@ impl Upload<'static> {
         }
         body.set_gpu_live(live)?;
         while self.appended + 3 < self.mapped {
-            let index = self.appended;
-            let movement = self.piece_move(index)?;
-            if self.moves.len() == self.moves.capacity() {
-                return Err(Error::Capacity);
-            }
-            self.moves.push(movement);
-            let plan: &'static memory::Move = &*self.moves.as_ptr().add(index);
-            let node = body.append_gpu(plan)?;
-            self.nodes.push(node);
-            self.appended += 1;
+            let movement = self.piece_move(self.appended)?;
+            self.append_move(body, movement)?;
         }
         body.step_pass()?;
         if !self.posted && body.gpu_in_flight() {
@@ -913,15 +876,15 @@ impl Upload<'static> {
         }
         Ok(core::slice::from_raw_parts(self.refs, self.mapped))
     }
-    /// The channel's copy engine over this upload's command buffer, copies
-    /// and flights.
-    unsafe fn mover(&mut self, live: &'static [&'static Mapping]) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
+    /// The channel's copy engine over this upload's command buffer (mapped
+    /// at `live[push_at]`), copies and flights.
+    unsafe fn mover(&mut self, live: &'static [&'static Mapping], push_at: usize) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
         let command = self.command.as_ref().ok_or(Error::State)?;
         let signal_offset = command.physical().bytes - 4;
         let signal = &*command.pointer().add(signal_offset as usize).cast::<UnsafeCell<u32>>();
         let commands = core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), signal_offset as usize / 4);
         let copies = core::slice::from_raw_parts_mut(self.copies, self.copy_count);
-        let push = live[2].virtual_address();
+        let push = live.get(push_at).ok_or(Error::State)?.virtual_address();
         let key = Key { program: self.id, segment: 0, bindings: self.id };
         let Taken { id, rm_handle, compute, channel } = self.taken.take().ok_or(Error::State)?;
         let device = match GpuDevice::new(channel, &[], core::slice::from_raw_parts_mut(self.flights, self.depth)) {

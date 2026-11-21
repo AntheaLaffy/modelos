@@ -306,7 +306,7 @@ impl Completed {
                         crate::image::FileRange{offset:0,bytes:input.len() as u64},input).map_err(|_|Error::Invalid)?;
                     let operands=graph.residency.as_ref().ok_or(Error::State)?.mappings()?;
                     let id=self.next.max(request.ticket).checked_add(1).ok_or(Error::Capacity)?;
-                    match Code::new_graph(graph.programs,payload,body.model(),operands,taken,id,self.instance,space,now,self.image.factory()){
+                    match Code::new_graph(graph.programs,payload,body.model(),operands,crate::image::activation::code::CodeChannel::Own(taken),id,self.instance,space,now,self.image.factory()){
                         Ok(owner)=>self.code=Some(owner),Err((e,owner))=>{self.code=owner;return Err(e)}}
                 }
             }else{

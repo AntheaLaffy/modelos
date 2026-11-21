@@ -658,8 +658,16 @@ impl Body {
         if self.is_native() {
             unsafe { self.retire_native() }
         } else {
+            // A Step no GPU stage joined seals here, as a native one does.
+            if let Some(step)=self.step.as_mut() {
+                if !self.sealed&&self.gpu.is_none()&&self.current==self.count&&step.seal().is_ok() {self.sealed=true;}
+            }
             if self.step.as_ref().is_some_and(|step|step.status()!=Status::Complete) {return Err(Error::State)}
             self.step=None;
+            if let Some(fill)=self.fill.as_mut() {
+                if !fill.retire()? {return Ok(false)}
+                self.fill=None;
+            }
             if let Some(reader)=self.retained.as_mut() {
                 if !reader.retire()? {return Ok(false)}
                 self.retained=None;
@@ -690,7 +698,7 @@ impl Body {
             self.into_native_parts(next)
         } else {
             if self.step.is_some()||self.metadata.is_some()||self.model.is_some()
-                ||self.retained.is_some()||self.weight_disk.is_some()
+                ||self.retained.is_some()||self.weight_disk.is_some()||self.fill.is_some()
                 ||self.arenas.iter().any(|a|a.buffer.is_some())||!self.resident.is_empty() {
                 return Err((Error::State,self));
             }
@@ -735,6 +743,8 @@ pub struct Body {
     weight_disk: Option<SourceDisk>,
     /// The reader over it, when the model handed it back.
     retained: Option<WeightReader>,
+    /// The cache fill's reads, nodes of this Step on the weight lanes.
+    fill: Option<crate::disk::weights::StepReader>,
     reads: *mut Read,
     count: usize,
     current: usize,
@@ -814,6 +824,26 @@ pub struct Body {
     instance: u64,
 }
 
+/// The cache fill's reads through the body's Step.
+struct Fill<'r> {
+    reader: &'r mut crate::disk::weights::StepReader,
+    step: &'r mut BodyStep,
+}
+impl crate::memory::tier::resident::SlotReads for Fill<'_> {
+    unsafe fn landed(&mut self) -> Result<Option<u32>> {
+        self.reader.landed(self.step)
+    }
+    fn free(&self) -> bool {
+        self.reader.free()
+    }
+    fn busy(&self) -> bool {
+        self.reader.busy()
+    }
+    unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+        self.reader.read(self.step, source, to, tag)
+    }
+}
+
 /// The source disk and the weight reader over it, and the pad a load plans
 /// with: all four are `os`'s, re-exported where this module's users look.
 #[cfg(feature = "kernel")]
@@ -838,7 +868,9 @@ use crate::model::MAX_CACHE_CHUNKS;
 const CACHE_RESERVE: u64 = 4 << 30;
 /// The most loads one body carries, each a node of its one Step: Flash's
 /// shipped Image has 1,839.
-pub(crate) const BODY_NODES: usize = 8192;
+/// A graph Image's cache fill adds three reads a resident slot, a copy a
+/// VRAM chunk and one a VRAM bank.
+pub(crate) const BODY_NODES: usize = 16384;
 /// The body's one activation Step.
 pub(crate) type BodyStep = Step<'static, BODY_NODES, 0>;
 
@@ -907,7 +939,7 @@ impl Body {
             step: None,
             appended: 0,
             sealed: false,
-            weight_lane: 0,
+            weight_lane: 0, fill: None,
             gpu: None,
             prepared: 0,
             waiting_ram: None,
@@ -979,7 +1011,7 @@ impl Body {
             step: None,
             appended: 0,
             sealed: false,
-            weight_lane: 0,
+            weight_lane: 0, fill: None,
             gpu: None,
             prepared: 0,
             waiting_ram: None,
@@ -1104,7 +1136,7 @@ impl Body {
             step: None,
             appended: 0,
             sealed: false,
-            weight_lane: 0,
+            weight_lane: 0, fill: None,
             gpu: None,
             prepared: 0,
             waiting_ram: None,
@@ -1514,16 +1546,9 @@ impl Body {
             }
         }
         self.finish_fenced(now)?;
-        // A native Image's Upload appends its copies to this Step and seals
-        // it (`release_gpu`); a graph body seals after its last load.
-        if self.appended == self.count && !self.sealed && !self.is_native() {
-            self.step.as_mut().ok_or(Error::State)?.seal().map_err(|e| {
-                self.site = 26;
-                self.diagnostic = e as u64;
-                Error::State
-            })?;
-            self.sealed = true;
-        }
+        // The Step stays open after the last load, for either Image kind:
+        // the activation's GPU stages append their reads, copies and
+        // Programs to it (`attach_gpu`) and the last of them seals it.
         if self.step.as_ref().ok_or(Error::State)?.status() != Status::Complete {
             self.post_lanes()?;
             return Ok(false);
@@ -1644,7 +1669,16 @@ impl Body {
         let posted = match (self.weight_disk.as_mut(), self.gpu.as_mut()) {
             (None, None) => step.post_ready(&mut [image]),
             (None, Some(gpu)) => step.post_ready(&mut [image as &mut dyn Device, gpu as &mut dyn Device]),
-            (Some(_), Some(_)) => Err(Error::State),
+            (Some(weights), Some(gpu)) => match &mut weights.devices[..weights.lanes] {
+                [Some(a)] => step.post_ready(&mut [image as &mut dyn Device, a as &mut dyn Device, gpu as &mut dyn Device]),
+                [Some(a), Some(b)] => step.post_ready(&mut [image as &mut dyn Device, a as &mut dyn Device,
+                    b as &mut dyn Device, gpu as &mut dyn Device]),
+                [Some(a), Some(b), Some(c)] => step.post_ready(&mut [image as &mut dyn Device, a as &mut dyn Device,
+                    b as &mut dyn Device, c as &mut dyn Device, gpu as &mut dyn Device]),
+                [Some(a), Some(b), Some(c), Some(d)] => step.post_ready(&mut [image as &mut dyn Device, a as &mut dyn Device,
+                    b as &mut dyn Device, c as &mut dyn Device, d as &mut dyn Device, gpu as &mut dyn Device]),
+                _ => Err(Error::State),
+            },
             (Some(weights), None) => match &mut weights.devices[..weights.lanes] {
                 [Some(a)] => step.post_ready(&mut [image, a]),
                 [Some(a), Some(b)] => step.post_ready(&mut [image, a, b]),
@@ -1827,6 +1861,9 @@ impl Body {
             return Err(Error::State);
         }
         if self.retained.is_none() && self.weight_disk.is_none() { return Ok(false); }
+        // The weight lanes are devices of the activation's Step: the disk
+        // goes to the model once that Step left the body.
+        if self.step.is_some() { return Err(Error::State); }
         self.ensure_weight_reader()?;
         let reader = self.retained.take().ok_or(Error::State)?;
         if reader.busy() { self.retained = Some(reader); return Err(Error::State); }
@@ -1855,14 +1892,22 @@ impl Body {
         }
         Ok(())
     }
-    /// Fill a chunk using the same disk's negotiated lanes. The caller does
-    /// not reset cursor/landed, or reuse the stage, until its exact CE fence.
+    /// Fill a chunk from the weight disk as nodes of this Step on the weight
+    /// lanes, so the activation's reads and copies are one Step. The caller
+    /// polls and posts the Step (`step_pass`) and does not reset
+    /// cursor/landed, or reuse the stage, until the chunk's copy fenced.
     pub(crate) unsafe fn fill_cache_chunk(&mut self, chunk: usize, cursor: &mut u32, landed: &mut u32) -> Result<bool> {
-        if !self.done || chunk >= self.cache_chunks() { return Err(Error::State); }
-        self.ensure_weight_reader()?;
+        if !self.done || chunk >= self.cache_chunks() || self.sealed { return Err(Error::State); }
+        if self.fill.is_none() {
+            let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
+            self.fill = Some(crate::disk::weights::StepReader::new(disk, 1)?);
+        }
         let model = self.model.ok_or(Error::State)?;
-        let reader = self.retained.as_mut().ok_or(Error::State)?;
-        self.resident.fill(chunk, cursor, landed, reader,
+        let mut reads = Fill {
+            reader: self.fill.as_mut().ok_or(Error::State)?,
+            step: self.step.as_deref_mut().ok_or(Error::State)?,
+        };
+        self.resident.fill(chunk, cursor, landed, &mut reads,
             |slot, parts| model.cache_parts(slot, parts).map_err(|_| Error::Invalid),
             |slot| model.cache_slot_offset(slot))
     }

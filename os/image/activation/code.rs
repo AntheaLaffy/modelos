@@ -211,8 +211,9 @@ impl<'c> Code<'c> {
     /// `programs` is the list its model binds (`Model::kernel_bindings`),
     /// `payload` the admitted Image bytes those programs index, `model` the
     /// model its body bound, and `operands` its banks mapped for the GPU in
-    /// place at their alias VAs (`Residency`). `taken` is a compute channel from the same pool
-    /// a native Upload takes from; `id` continues after the body's Steps.
+    /// place at their alias VAs (`Residency`). `channel` is a compute channel from the same pool
+    /// a native Upload takes from, or the body's activation Step its upload
+    /// joins (then `id` is that Step's); `id` continues after the body's Steps.
     /// # Safety
     /// As `new`. The graph body, its arenas and their mappings are retained
     /// through every user of this Code.
@@ -222,7 +223,7 @@ impl<'c> Code<'c> {
         payload: ProgramPayload<'static>,
         model: &'static dyn Model<'static>,
         operands: &'static [&'static gpu::page_tables::Mapping],
-        taken: Taken<'c>,
+        channel: CodeChannel<'c>,
         id: u64,
         instance: u64,
         space: &mut Space<'_>,
@@ -233,10 +234,14 @@ impl<'c> Code<'c> {
         if id == 0 || id == u64::MAX {
             return Err((Error::Invalid, None));
         }
-        let depth = taken.channel.depth();
-        let queue = taken.id;
-        let rm_handle = taken.rm_handle;
-        let compute = taken.compute;
+        let (taken, depth, queue, rm_handle, compute) = match channel {
+            CodeChannel::Own(taken) => {
+                let (depth, queue, rm_handle, compute) = (taken.channel.depth(), taken.id, taken.rm_handle, taken.compute);
+                (Some(taken), depth, queue, rm_handle, compute)
+            }
+            CodeChannel::Joined { queue, rm_handle, compute, depth } => (None, depth, queue, rm_handle, compute),
+        };
+        let joined = taken.is_none();
         let mut code = Self {
             metadata: None,
             source: None,
@@ -261,7 +266,7 @@ impl<'c> Code<'c> {
             instance,
             rm_handle,
             compute,
-            taken: Some(taken),
+            taken,
             device: None,
             step: None,
             storage: None,
@@ -272,7 +277,7 @@ impl<'c> Code<'c> {
             done: false,
             parked: false,
             tensors_step: 0,
-            joined: false,
+            joined,
             node: 0,
             appended: false,
             fence: None,
@@ -815,6 +820,15 @@ impl Code<'static> {
         self.step = Some(Step::new(self.id, &[prepared.node(0, &[])], &[])?);
         Ok(())
     }
+}
+
+/// Where a graph Code's module upload runs.
+pub enum CodeChannel<'c> {
+    /// Its own Step on a channel it takes.
+    Own(Taken<'c>),
+    /// A node of the body's activation Step, whose copy engine holds the
+    /// channel: the channel's queue, handle, compute and depth.
+    Joined { queue: u32, rm_handle: u32, compute: Option<crate::gpu::bootstrap::topology::Compute>, depth: usize },
 }
 
 #[cfg(test)]

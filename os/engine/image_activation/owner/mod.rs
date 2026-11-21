@@ -678,18 +678,6 @@ impl Owner {
                         Ok(true) => {
                             self.native_upload_done = true;
                             if !body.is_native() {
-                                body.cache_complete();
-                                // A body that kept its weights for the cache's
-                                // fill hands them to the model now; one with no
-                                // cache to fill handed them over when its disk
-                                // Steps drained (`report_graph_body`).
-                                if body.cache_wanted_chunks() != 0 {
-                                    if let Err(code) = body.hand_over_weights() {
-                                        self.boot.fail(envelope::role_now_ns());
-                                        puts(c"ROLE_GRAPH_WEIGHTS_ERROR code="); envelope::role_hex(code as u64); puts(c"; owners_retained\n");
-                                        return;
-                                    }
-                                }
                                 puts(c"ROLE_GRAPH_CACHE_UPLOAD fenced chunks=");
                                 envelope::role_hex(body.cache_chunks() as u64);
                                 puts(c" banks=");
@@ -890,6 +878,27 @@ impl Owner {
                     Ok(resources) => match resources.poll(match self.body.as_mut() { Some(Ok(body)) => Some(body), _ => None }, space, envelope::role_now_ns()) {
                         Ok(true) => {
                             self.native_resources_done = true;
+                            // The activation's Step left the body with
+                            // Resources: a graph Image's weight disk goes to
+                            // the model for its own later reads.
+                            if let Some(Ok(body)) = self.body.as_mut() {
+                                if !body.is_native() {
+                                    match body.hand_over_weights() {
+                                        Ok(adopted) => {
+                                            puts(c"ROLE_GRAPH_WEIGHTS adopted=");
+                                            envelope::role_hex(adopted as u64);
+                                            puts(c"\n");
+                                        }
+                                        Err(code) => {
+                                            self.boot.fail(envelope::role_now_ns());
+                                            puts(c"ROLE_GRAPH_WEIGHTS_ERROR code=");
+                                            envelope::role_hex(code as u64);
+                                            puts(c"; owners_retained\n");
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
                             let registry = resources.registry().unwrap();
                             let windows = resources.windows().unwrap();
                             puts(c"ROLE_NATIVE_RESOURCES entries_local_fenced instance=");
