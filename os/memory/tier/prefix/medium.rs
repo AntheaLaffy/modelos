@@ -130,19 +130,6 @@ fn record_move(instance:u64,object:ObjectId,bytes:u64,readback:bool,started:Opti
 }
 #[cfg(feature="kernel")]
 impl Medium<crate::disk::virtio_blk::ModelDisk> {
-    /// Bind the explicitly selected writable cache device through the original
-    /// virtio transport. Never pass an Image disk ordinal or infer free sectors.
-    /// Namespace geometry is a logical Disk-tier address range, not a copy of
-    /// the immutable model disk. The boot retains this handle for its lifetime.
-    /// # Safety
-    /// Exclusive boot/owner core; this is the job's actual writable cache device.
-    /// Keep all PCI BAR/ring/staging owners live through every accepted user.
-    pub unsafe fn open(ordinal:u16,base:u64,max_bytes:u32)->Result<Self> {
-        if max_bytes==0{return Err(Error::Invalid)}
-        let queue=crate::disk::virtio_blk::ModelDisk::bring_up_cache(ordinal)?;
-        let namespace=Range{address:base,bytes:queue.bytes()};
-        crate::platform::objects::with_memory(|memory|Self::admit(queue,namespace,memory,max_bytes))
-    }
 }
 
 #[cfg(test)]

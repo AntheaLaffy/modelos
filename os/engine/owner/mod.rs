@@ -154,25 +154,6 @@ impl Engine for ModelGpu<'_> {
         Ok(())
     }
 }
-fn prefix_restore_receipt(
-    status: i32,
-    r: memory::prefix::snapshot::Receipt,
-) -> Result<PrefixRestore> {
-    match status {
-        2 => Ok(PrefixRestore::Miss),
-        0 if r.ticket != 0 => Ok(PrefixRestore::Pending(r.ticket)),
-        1 if r.consumed != 0 => Ok(PrefixRestore::Restored(PrefixReceipt {
-            consumed: r.consumed,
-            source: match r.tier {
-                0 => PrefixSource::Ram,
-                1 => PrefixSource::Vram,
-                2 => PrefixSource::Disk,
-                _ => return Err(Error::Engine),
-            },
-        })),
-        _ => Err(Error::Engine),
-    }
-}
 /// Instance-lifetime registry, serialized by the model owner.
 pub(crate) mod registry;
 pub(crate) mod loading;
@@ -297,25 +278,6 @@ pub struct Submission {
     id: u32,
     count: u32,
     budget: u32,
-}
-/// Withdraw every handle a failed admission batch had already accepted.
-unsafe fn withdraw(s: &mut Instance<Gpu>, session: u64, accepted: &[Handle]) -> Result<()> {
-    for handle in accepted {
-        s.withdraw_admission(session, *handle)
-            .map_err(|_| Error::Engine)?;
-    }
-    Ok(())
-}
-/// Advance the Instance's Step and write its events in order into `out`,
-/// returning how many.
-pub unsafe fn advance_for(instance: u64, out: &mut [Event]) -> Result<usize> {
-    let s = registry::get(instance)?;
-    let (storage, capacity) = s.event_storage();
-    // The Object-backed event interval is disjoint from Instance metadata and
-    // Request/Work/Task intervals and retained through this serialized call.
-    let events = core::slice::from_raw_parts_mut(storage, capacity);
-    let n = s.advance(events)?;
-    write_events(events, n, out)
 }
 /// Copy the first `n` finished events out of an observation, and report `n`.
 /// Every event in that window is `Some`, so a missing one means the count and

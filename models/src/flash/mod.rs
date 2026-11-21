@@ -186,38 +186,6 @@ impl<'a> Model<'a> {
             strings: 0,
         }
     }
-    /// The widest round this Image runs: its Window templates' widest that
-    /// fits the Live token port, and any Prefill template at its own rows
-    /// (a Prefill stages its rows itself and never reads that port).
-    ///
-    /// The Image header's `rows` is what the engine plans a Step's tokens
-    /// with (`Envelope::declared` -> `prefill_quantum`), so it must be the
-    /// round a Step can ask for. Reporting the Live port's 8 here capped
-    /// every prompt at 8 rows on an Image whose Prefill templates run 505:
-    /// a 158-token prompt took 40 Steps and never selected template 3 or 4.
-    fn round_rows(&self) -> u32 {
-        use modelos_core::image::{TEMPLATE_PREFILL, TEMPLATE_WINDOW};
-        let port = u32::try_from(self.live.roles.tok.bytes / 4).unwrap_or(0);
-        let graphs = &self.image.graphs;
-        let mut rows = 0;
-        for index in 0..graphs.count() {
-            let Ok(template) = graphs.get(index) else { continue };
-            if template.kind() == TEMPLATE_WINDOW {
-                if template.rows() <= port {
-                    rows = rows.max(template.rows());
-                }
-            } else if template.kind() == TEMPLATE_PREFILL && crate::flash::runtime::prefill_prompts() {
-                // A prefill template is a round's shape only when this build
-                // takes it for a prompt round. Counting its 505 rows while
-                // the window path serves every prompt made the header say
-                // 505 and the engine slice a 158-token prompt into rounds of
-                // four (`ROLE_ENGINE_QUANTUM rows=4`, the window's own
-                // eight-row span measured as four).
-                rows = rows.max(template.rows());
-            }
-        }
-        if rows == 0 { self.live.max_tokens } else { rows }
-    }
     /// Whether these bytes are one admitted Flash graph Image.
     ///
     /// This is the check a factory makes before it selects this model: the

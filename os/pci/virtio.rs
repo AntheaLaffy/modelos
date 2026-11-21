@@ -260,10 +260,6 @@ impl Queue {
         self.seen = self.seen.wrapping_add(1);
         completion
     }
-    fn used_index(&self) -> u16 {
-        // Safety: the queue is live; the device writes only this halfword.
-        unsafe { core::ptr::read_volatile(self.used.add(2).cast::<u16>()) }
-    }
 }
 
 /// One virtio device's register windows, after its capabilities are mapped.

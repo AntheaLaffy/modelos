@@ -133,13 +133,6 @@ impl WeightDisk {
         objects::retire_buffer(&mut self._extents).map_err(|_|Error::State)?;
         Ok(true)
     }
-    /// Lane 0, the body's own loads' device.
-    fn device(&mut self) -> &mut crate::disk::DiskDevice<WeightQueue> {
-        self.devices[0].as_mut().expect("lane 0 exists once opened")
-    }
-    fn device_ref(&self) -> &crate::disk::DiskDevice<WeightQueue> {
-        self.devices[0].as_ref().expect("lane 0 exists once opened")
-    }
     /// Post a Step's ready nodes, one node a lane in node order.
     ///
     /// A Step names lanes 0..`lanes`, so the devices handed to `post_ready`

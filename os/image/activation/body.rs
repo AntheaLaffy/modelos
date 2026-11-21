@@ -763,7 +763,6 @@ pub struct Body {
     /// table's declared capacity, as evidence beside a refusal.
     span: u64,
     extent_bytes: u64,
-    zero_cursor: usize,
     zero_at: u64,
     started: u64,
     /// The first and last time a load was seen in flight: the raw evidence
@@ -913,7 +912,6 @@ impl Body {
             done: false,
             span: 0,
             extent_bytes: 0,
-            zero_cursor: 0,
             zero_at: 0,
             started: now,
             first_move: None,
@@ -992,7 +990,6 @@ impl Body {
             done: false,
             span: 0,
             extent_bytes: 0,
-            zero_cursor: 0,
             zero_at: 0,
             started: now,
             first_move: None,
@@ -1124,7 +1121,6 @@ impl Body {
             done: false,
             span: 0,
             extent_bytes: 0,
-            zero_cursor: 0,
             zero_at: 0,
             started: now,
             first_move: None,
@@ -1729,10 +1725,6 @@ impl Body {
         Ok(*landed == slots * 3 && *cursor == slots * 3 && !reader.busy())
     }
 
-    /// The live plan's address, for the Step that borrows it.
-    fn plan_ptr(&self) -> *const Move {
-        unsafe { (*self.reads.add(self.current)).plan.as_ptr() }
-    }
     /// Build the Step that carries this pass's reads: the one at `step_base`
     /// plus every following read whose sector-rounded span does not touch the
     /// previous one's, up to `LANES` nodes.
@@ -2028,15 +2020,6 @@ impl Body {
 
 
 
-/// A bind refusal that carries the two numbers the comparison used, so a boot
-/// line names the check rather than a class.
-fn refuse(site: u64, left: u64, right: u64) -> Error {
-    use core::sync::atomic::Ordering;
-    BIND_SITE.store(site, Ordering::Relaxed);
-    BIND_LEFT.store(left, Ordering::Relaxed);
-    BIND_RIGHT.store(right, Ordering::Relaxed);
-    Error::Invalid
-}
 /// How many modules a bind has parsed in this process (fixture diagnosis).
 #[cfg(test)]
 pub static TEST_MODULES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);

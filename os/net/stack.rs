@@ -50,10 +50,6 @@ mod device {
     pub unsafe fn tx_commit(bytes: usize) -> i32 {mos_nic_tx_commit(bytes)}
     pub unsafe fn receive(out: &mut [u8]) -> i32 {mos_nic_receive(out.as_mut_ptr(), out.len())}
 }
-/// The role's serial print-and-halt, for a ring the driver no longer shares.
-fn halt() -> ! {
-    unsafe { crate::platform::envelope::mos_net_panic() }
-}
 struct Nic {
     frame: [u8; FRAME],
     // The service still listens when its fixed connection storage is full.

@@ -39,11 +39,6 @@ const LAPIC_ID: u64 = 0x20;
 const LAPIC_SPURIOUS: u64 = 0xf0;
 const LAPIC_ICR_LOW: u64 = 0x300;
 const LAPIC_ICR_HIGH: u64 = 0x310;
-/// The TSC deadline timer's registers.
-const LAPIC_LVT_TIMER: u64 = 0x320;
-const LAPIC_INITIAL_COUNT: u64 = 0x380;
-const LAPIC_DIVIDE: u64 = 0x3e0;
-const LAPIC_CURRENT_COUNT: u64 = 0x390;
 /// The direct map base; `role_va` in the C was this plus the physical address.
 const DIRECT: u64 = 0xffff_8880_0000_0000;
 
