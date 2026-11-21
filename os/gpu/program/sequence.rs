@@ -510,15 +510,22 @@ impl<'a> Sequence<'a> {
             // it had already published. Replaying it needs one *before* its
             // words, or nothing rings the channel's doorbell — a round posts
             // and never fences. The run is rooted here, at the first packet.
-            if self.packets == 0 {
-                self.list.root = root;
-                self.list.count = 1;
-                if self.run_value == 0 {
-                    self.run_value = self.value()?;
-                }
-                self.start_timing()?;
-                self.flush(true)?;
+            // Every packet names a root of its own, and its words follow
+            // that root's descriptor entry in the same push buffer. Rooting
+            // only the first packet left packets 1..n published with no root
+            // entry at all: `flush` resets the list, nothing re-added to it,
+            // so the run rang the doorbell once and the device never advanced
+            // a later publication (`roots=1`, `completed=0` over 65,536
+            // passes, `reads = written`).
+            self.list.root = root;
+            self.list.count = 1;
+            if self.run_value == 0 {
+                self.run_value = self.value()?;
             }
+            if self.packets == 0 {
+                self.start_timing()?;
+            }
+            self.flush(true)?;
             self.words(words)?;
             self.packets = self.packets.checked_add(1).ok_or(Error::Bounds)?;
             self.kernels = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
