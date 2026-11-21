@@ -22,13 +22,13 @@
 //! `POOL_RESERVE` holds, kept between rounds by (layer, Expert), so the owner
 //! reads only the ones the pool does not hold. A slot the round needs is
 //! pinned until its walk has computed; the others are taken back in clock
-//! order. Once the first round has copied the cache's VRAM chunks up, their
-//! RAM copies join the tier (`Filler::give`).
+//! order.
 //!
 //! The resident Experts use the same packed slot offsets the activation
 //! fills: a VRAM prefix through one reused RAM stage, then a RAM suffix read
-//! in place. Slot IDs stay the Image's original residency IDs. `bind` rewrites
-//! IDs past the actual filled prefix as misses; GPU group pointers use the
+//! in place. Slot IDs stay the Image's original residency IDs. `mark_misses`
+//! rewrites IDs past the actual filled prefix as misses before the activation
+//! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
 use modelos_core::{
     engine::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
@@ -107,8 +107,9 @@ pub struct Fills {
     /// next layer up to its routing), and before the first doorbell.
     spent_gpu: AtomicU64,
     spent_first: AtomicU64,
-    /// Each pool chunk's GPU address where the GPU maps it (a cache chunk's
-    /// staging copy given to the tier), else 0.
+    /// Each pool chunk's GPU address where the GPU maps it, else 0. Nothing
+    /// maps the pool for the GPU yet, so the `probe` share reads none
+    /// (docs/design-status.md part 11).
     gpu_chunks: [AtomicU64; POOL_CHUNKS],
     /// The misses this round ran on the GPU over PCIe.
     gpu_shared: AtomicU32,
@@ -188,8 +189,6 @@ pub struct Filler {
     read_base: Cell<u64>,
     /// The RAM tier: its pool, tables and eviction policy.
     tier: modelos_core::memory::tier::RamTier,
-    /// Whether the cache's VRAM chunks gave their RAM copies to the tier.
-    given: Cell<bool>,
     /// The entries of the request being served that need a read.
     need: UnsafeCell<[u8; MAX_MISSES]>,
     need_count: Cell<u32>,
@@ -267,7 +266,6 @@ impl Filler {
             #[cfg(feature = "kernel")]
             read_base: Cell::new(0),
             tier: modelos_core::memory::tier::RamTier::new(),
-            given: Cell::new(false),
             need: UnsafeCell::new([0; MAX_MISSES]),
             need_count: Cell::new(0),
             serving: Cell::new(0),
@@ -325,7 +323,6 @@ impl Filler {
             return Err(modelos_core::Error::State);
         }
         self.tier.retire()?;
-        self.given.set(false);
         self.read_base.set(0);
         self.timing.set(None);
         Ok((*self.reader.get()).take())
@@ -409,22 +406,6 @@ impl Filler {
     pub fn set_placement(&self, table: modelos_core::engine::policy::Placement) {
         self.tier.set_lru(table.lru);
         self.fills.pcie_share.store(u32::from(table.pcie_share.min(8)), Ordering::Relaxed);
-    }
-    pub fn given(&self) -> bool {
-        self.given.get()
-    }
-    /// The RAM copies of the cache's VRAM chunks, `(address, bytes)`, join
-    /// the tier as slots (`give`).
-    ///
-    /// # Safety
-    /// Boot core: the cache's chunks stay mapped for the Instance's life.
-    pub unsafe fn give(&self, ranges: &[(*mut u8, u64, u64)]) -> u32 {
-        self.given.set(true);
-        let addresses = self.addresses();
-        let added = self.tier.give(ranges, &addresses);
-        super::runtime::note(b"ROLE_GRAPH_RAM_TIER given=", &[(b"", u64::from(added)),
-            (b" slots=", u64::from(self.tier.slots())), (b" ranges=", ranges.len() as u64)]);
-        added
     }
     /// The CPU address of pool slot `slot`.
     fn slot_address(&self, slot: u32) -> Option<*mut u8> {

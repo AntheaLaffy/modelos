@@ -244,40 +244,6 @@ impl RamTier {
         }
         added as u32
     }
-    /// The cache's VRAM chunks' RAM copies, `(address, bytes, gpu)`, join
-    /// the tier: each becomes `bytes / stride` slots, never taken past what
-    /// it holds.
-    ///
-    /// # Safety
-    /// Boot core: the cache's chunks stay mapped for the Instance's life.
-    pub unsafe fn give(&self, ranges: &[(*mut u8, u64, u64)], addresses: &ChunkAddresses<'_>) -> u32 {
-        let stride = self.stride.get();
-        if stride == 0 || !self.ready() {
-            return 0;
-        }
-        let mut added = 0u32;
-        for &(at, bytes, gpu) in ranges {
-            let holds = (bytes / stride) as usize;
-            if at.is_null() || holds == 0 {
-                continue;
-            }
-            let c = self.pool_slots.get() as usize / POOL_CHUNK;
-            if c >= POOL_CHUNKS {
-                break;
-            }
-            let slots = holds.min(POOL_CHUNK);
-            addresses.cpu[c].store(at as u64, Ordering::Release);
-            addresses.gpu[c].store(gpu, Ordering::Release);
-            if let Some((_, _, clock)) = self.tier() {
-                let chunk = &mut clock[c * POOL_CHUNK..(c + 1) * POOL_CHUNK];
-                chunk[..slots].fill(0);
-                chunk[slots..].fill(3);
-            }
-            self.pool_slots.set(((c + 1) * POOL_CHUNK) as u32);
-            added += slots as u32;
-        }
-        added
-    }
     /// The CPU address of pool slot `slot`.
     pub fn slot_address(&self, slot: u32, addresses: &ChunkAddresses<'_>) -> Option<*mut u8> {
         let base = addresses.cpu.get(slot as usize / POOL_CHUNK)?.load(Ordering::Acquire);

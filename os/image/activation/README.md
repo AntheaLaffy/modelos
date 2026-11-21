@@ -15,8 +15,9 @@ not transfer or release their resource pins.
 machine for both catalogue startup and queued runtime creation. Its private
 graph stages and prefix-medium binding remain in that same owner. Engine boot
 retains disk/System/GPU startup and passes their original ports into it. The
-existing callback still runs one selected stage per pass in the original
-15-position order; completion remains the original `ActivationStep` proof.
+callback runs every stage each pass in dependency order (`f0babd42`), so a
+stage whose input the one before it just finished starts in the same pass;
+completion remains the original `ActivationStep` proof.
 
 Native activation asks for room using the upload's actual aligned weight and
 rotary extents before consuming its channel. On RAM refusal or insufficient
