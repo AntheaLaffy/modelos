@@ -67,17 +67,21 @@ fn owner()->TestInstance<Saving> {
     c.configure_prefix_layout(true,3,16,10,10).unwrap();c
 }
 #[test]
-fn snapshot_fence_holds_flight_outputs_and_request_without_repolling_compute() {
+fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_checkpoint() {
     let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
     assert!(c.submit_step().unwrap());let mut events=[None;TEST_ROWS];
+    // The answer goes out at the compute fence; the save is still copying.
+    assert_eq!(c.poll_step(&mut events),Ok(Some(1)));
+    assert_eq!(events[0].unwrap().handle,h);assert!(!events[0].unwrap().terminal);
+    assert_eq!(c.requests[h.slot as usize].unwrap().position,4);
+    c.acknowledge(1,h,0).unwrap();
     for _ in 0..3 {
         assert_eq!(c.poll_step(&mut events),Ok(None));
         assert!(events.iter().all(Option::is_none));
+        // The next Step waits for the copy, which reads this Step's state.
         assert!(c.step_in_flight());
         assert_eq!(c.submit_step(),Err(Error::State));
-        assert_eq!(c.acknowledge(1,h,0),Err(Error::State));
         assert_eq!(c.withdraw_admission(1,h),Err(Error::State));
-        assert_eq!(c.requests[h.slot as usize].unwrap().position,0);
         assert_eq!(c.engine.compute_polls,1);
         assert_eq!(c.engine.starts.len(),1);
         assert_eq!(c.engine.released,0);
@@ -85,17 +89,28 @@ fn snapshot_fence_holds_flight_outputs_and_request_without_repolling_compute() {
         assert!(c.engine.cpu.key.is_none());
     }
     c.engine.replies.push_back(Ok(PrefixPublish::Published));
-    assert_eq!(c.poll_step(&mut events),Ok(Some(1)));
-    assert_eq!(events[0].unwrap().handle,h);assert!(!c.step_in_flight());
+    assert_eq!(c.poll_step(&mut events),Ok(Some(0)));
+    assert!(!c.step_in_flight());
     assert_eq!(c.prefix_stats().publishes,1);
     assert_eq!(c.engine.cpu.key,Some((1,self::std::vec![1,2,3])));
     assert_eq!(c.engine.compute_polls,1);
 }
 #[test]
+fn a_step_whose_answer_ends_a_request_answers_after_its_checkpoint() {
+    let mut c=owner();let mut a=admission(1,1);a.output=1;let h=c.admit(a,&[1,2,3,4]).unwrap();
+    assert!(c.submit_step().unwrap());let mut events=[None;TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events),Ok(None));
+    assert_eq!(c.acknowledge(1,h,0),Err(Error::State));
+    assert_eq!(c.requests[h.slot as usize].unwrap().position,0);
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));
+    assert_eq!(c.poll_step(&mut events),Ok(Some(1)));
+    assert!(events[0].unwrap().terminal);assert!(!c.step_in_flight());
+}
+#[test]
 fn cancellation_drains_save_before_terminal_event_and_transport_release() {
     let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
     c.submit_step().unwrap();let mut events=[None;TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events),Ok(None));
+    assert_eq!(c.poll_step(&mut events),Ok(Some(1)));assert!(!events[0].unwrap().cancelled);
     c.cancel(1,h).unwrap();c.quiesce().unwrap();
     assert_eq!(c.park(),Err(Error::State));assert_eq!(c.retire(),Err(Error::State));
     assert_eq!(c.poll_step(&mut events),Ok(None));
@@ -107,19 +122,20 @@ fn cancellation_drains_save_before_terminal_event_and_transport_release() {
     assert_eq!(c.engine.released,1);assert_eq!(c.state(),InstanceState::Drained);
 }
 #[test]
-fn each_batch_publication_starts_once_and_entire_batch_waits_for_last_fence() {
+fn each_batch_publication_starts_once_and_the_flight_waits_for_the_last_fence() {
     let mut c=owner();
     c.admit(admission(1,1),&[1,2,3,4]).unwrap();
     c.admit(admission(2,1),&[5,6,7,8]).unwrap();c.submit_step().unwrap();
-    let mut events=[None;TEST_ROWS];assert_eq!(c.poll_step(&mut events),Ok(None));
+    let mut events=[None;TEST_ROWS];assert_eq!(c.poll_step(&mut events),Ok(Some(2)));
+    assert!(c.step_in_flight());
     c.engine.replies.push_back(Ok(PrefixPublish::Published));
     assert_eq!(c.poll_step(&mut events),Ok(None));
     assert_eq!(c.engine.starts.len(),2);assert_eq!(c.prefix_stats().publishes,1);
     assert_eq!(c.engine.compute_polls,1);assert!(events.iter().all(Option::is_none));
     c.engine.replies.push_back(Ok(PrefixPublish::Skipped));
-    assert_eq!(c.poll_step(&mut events),Ok(Some(2)));
+    assert_eq!(c.poll_step(&mut events),Ok(Some(0)));
     assert_eq!(c.engine.starts.len(),2);assert_eq!(c.prefix_stats().publishes,1);
-    assert_eq!(c.accounting().steps,2);
+    assert_eq!(c.accounting().steps,2);assert!(!c.step_in_flight());
 }
 #[test]
 fn changed_or_zero_ticket_and_uncertain_copies_quarantine_without_freeing() {
@@ -131,7 +147,7 @@ fn changed_or_zero_ticket_and_uncertain_copies_quarantine_without_freeing() {
     }
     for reply in [Ok(PrefixPublish::Pending(8)),Err(Error::Stale)] {
         let mut c=owner();let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
-        c.submit_step().unwrap();assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Ok(None));
+        c.submit_step().unwrap();assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Ok(Some(1)));
         c.engine.replies.push_back(reply);
         assert_eq!(c.poll_step(&mut[None;TEST_ROWS]),Err(Error::Quarantined));
         assert_eq!(c.request_state(1,h),Ok(RequestState::Quarantined));

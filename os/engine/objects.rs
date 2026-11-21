@@ -570,6 +570,9 @@ struct Flight {
     prefill_quantum: u32,
     publish_cursor: usize,
     publish_ticket: Option<u64>,
+    /// Whether the Step's events went out at its compute fence, before
+    /// its prompt checkpoints landed.
+    answered: bool,
 }
 /// Owner-selected limits for the NEXT round; changing them cannot mutate a
 /// posted Step or its progress. Image bounds limit capacity, not serving policy.
@@ -1784,6 +1787,7 @@ impl<E: Engine> Instance<E> {
             prefill_quantum: quantum,
             publish_cursor: 0,
             publish_ticket: None,
+            answered: false,
         });
         match self
             .engine
@@ -1811,8 +1815,14 @@ impl<E: Engine> Instance<E> {
         while flight.publish_cursor < flight.count {
             let w = self.batch[flight.publish_cursor];
             let r = self.requests[w.handle.slot as usize].unwrap();
-            let position = r.position.saturating_add(flight.prefill_quantum).min(r.prompt);
-            let eligible = r.state != RequestState::Cancelling
+            // Once the Step has answered, the Request's position is already
+            // past this Step's rows.
+            let position = if flight.answered {
+                r.position
+            } else {
+                r.position.saturating_add(flight.prefill_quantum).min(r.prompt)
+            };
+            let eligible = !matches!(r.state, RequestState::Cancelling | RequestState::Cancelled)
                 && flight.phase == Phase::Prefill && w.position < w.count
                 && r.cacheable
                 && match self.prefix.as_ref(){
@@ -1924,9 +1934,24 @@ impl<E: Engine> Instance<E> {
         {
             return Err(self.quarantine_batch(n));
         }
+        // The Step answers at its compute fence. The prompt checkpoints it
+        // publishes (design.md: "prompt checkpoints ... use `Commit`") copy
+        // state that only this Instance's next Step writes, so the flight,
+        // not the answer, waits for them: 27B's first tokens at B16 waited
+        // for 16 serial checkpoints (`bench-qwen38-27b-nvfp4-modelos-fixed-r1`,
+        // 2,790 to 2,851 ms). A Step with a row being cancelled, or a row
+        // its answer ends, answers after them: acknowledging such a row
+        // releases the buffers a copy reads.
+        let answered_now = !flight.answered && self.answers_before_publishing(&flight);
+        let mut emitted = 0;
+        if answered_now {
+            emitted = self.answer(&flight, events, false);
+            flight.answered = true;
+            self.flight = Some(flight);
+        }
         match self.poll_prefix_publications(){
             Ok(true)=>{}
-            Ok(false)=>return Ok(None),
+            Ok(false)=>return Ok((answered_now && emitted != 0).then_some(emitted)),
             Err(error)=>{
                 #[cfg(all(feature="kernel",target_os="none",not(test)))]
                 {
@@ -1940,8 +1965,35 @@ impl<E: Engine> Instance<E> {
         }
         // All request buffers remain owned until compute AND snapshot fences.
         self.flight = None;
-        let phase = flight.phase;
-        let first = flight.first;
+        // A Step that answered early still owes its rows cancelled since.
+        emitted += self.answer(&flight, &mut events[emitted..], flight.answered);
+        self.last_phase = Some(flight.phase);
+        self.cursor = (flight.first + 1) % self.request_slots;
+        self.accounting.steps += n as u64;
+        Ok(Some(emitted))
+    }
+    /// Whether every row of `flight` may be answered before its prompt
+    /// checkpoints land: no row is being cancelled and no row's answer
+    /// ends its Request.
+    fn answers_before_publishing(&self, flight: &Flight) -> bool {
+        self.batch[..flight.count].iter().all(|w| {
+            let Some(r) = self.requests[w.handle.slot as usize].as_ref() else { return false };
+            if r.state == RequestState::Cancelling {
+                return false;
+            }
+            let prefill = flight.phase == Phase::Prefill && w.position < w.count;
+            let position = if prefill {
+                r.position.saturating_add(flight.prefill_quantum).min(r.prompt)
+            } else {
+                r.position + 1
+            };
+            position < r.prompt || r.sequence + 1 != r.admission.output
+        })
+    }
+    /// Advance each row of `flight` past its Step and write its events;
+    /// `cancelled_only` answers just the rows being cancelled.
+    fn answer(&mut self, flight: &Flight, events: &mut [Option<Event>], cancelled_only: bool) -> usize {
+        let (n, phase) = (flight.count, flight.phase);
         let mut emitted = 0;
         for (j, w) in self.batch[..n].iter().enumerate() {
             let r = self.requests[w.handle.slot as usize].as_mut().unwrap();
@@ -1957,6 +2009,9 @@ impl<E: Engine> Instance<E> {
                     cancelled: true,
                 });
                 emitted += 1;
+                continue;
+            }
+            if cancelled_only {
                 continue;
             }
             // A decode row riding in a mixed Prefill Step advances one token.
@@ -1986,10 +2041,7 @@ impl<E: Engine> Instance<E> {
             });
             emitted += 1;
         }
-        self.last_phase = Some(phase);
-        self.cursor = (first + 1) % self.request_slots;
-        self.accounting.steps += n as u64;
-        Ok(Some(emitted))
+        emitted
     }
     /// Compatibility for the threaded transport: wait until this step is fenced.
     pub fn advance(&mut self, events: &mut [Option<Event>]) -> Result<usize> {
