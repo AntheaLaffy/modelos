@@ -2348,15 +2348,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let mut round = self.round.take().ok_or(Error::State)?;
             let vocab = self.model().image().description().vocab;
             if !round.held && round.slots {
-                // A slot window leaves each slot's pick in the `tok` port,
-                // one word a row, by slot index; a single-sequence window
-                // leaves it in `out`. The runtime read `out` on both paths,
-                // so a slot round answered 0 and every stream was zeros
-                // (jobs …1795220708441453879 for the slot round's `tok`
-                // 0x1498, …1795220063596898885 for the window's `out` 0x34e).
-                let slots = self.model().live().roles.tok;
-                let cells = self.port(slots.va, u64::from(slots.bytes).min(MAX_SLOTS as u64 * 4))?
-                    .cast::<i32>();
+                // A slot round reads its picks from `out`, as a window round
+                // does. `tok` holds the staged *inputs* (`stage_slots`
+                // writes one token a row), so reading it there answers the
+                // prompt's own token: measured, the streams stayed zeros with
+                // `tok` and with `out` alike (jobs …1795221084276412329,
+                // …1795220708441453879).
+                let cells = self.port(self.output_address, MAX_SLOTS as u64 * 4)?.cast::<i32>();
                 let mut picks = 0u64;
                 for (k, bank) in round.banks.iter().enumerate() {
                     let pick = unsafe { cells.add(k).read_volatile() };
