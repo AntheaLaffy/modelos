@@ -128,3 +128,12 @@ Set it to the `path` declared by the selected Image's parts manifest before
 running `disk::extents::tests::the_shipped_weight_table_posts_only_sector_aligned_sources`.
 Without that configured artifact it remains an optional fixture; no
 Workspace-specific artifact path is compiled into the disk transport.
+
+Read-only source ports retain one canonical device and its original rings.
+A whole-source port owns the untagged completion group exclusively. A lane
+port lends exactly one negotiated physical queue: independent queues may run
+concurrently, while two ports on the same queue cannot consume each other's
+completions. Whole-source traffic waits until every lane drained, and lanes
+wait while a whole-source command is accepted. An uncertain completion keeps
+all accepted destinations owned and quarantines the shared source. No FIFO
+ordering across physical queues, reopen/reset, or write authority is inferred.

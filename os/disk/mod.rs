@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Bidirectional disk/RAM model-object moves through one polled transport.
 //! ObjectMemory owns both locations; transport geometry is not a Step Op.
-//! The transport is an exclusive polled queue; no filesystem or page cache.
+//! Completion ownership follows each admitted polled queue; no filesystem or page cache.
 use crate::{
     memory::{Location,Tier},
     step::{Completion, Device, Op, Posted, Ticket},
@@ -89,6 +89,22 @@ pub trait BlockQueue {
     /// A Move still completes once, after every accepted command has fenced.
     fn max_in_flight(&self) -> usize { 1 }
 
+    /// Independent physical read queues with separate completion streams.
+    /// An untagged whole-namespace completion must never be assigned to a
+    /// different port. Single-queue transports keep the original defaults.
+    fn read_lanes(&self) -> usize { 1 }
+    fn read_lane_capacity(&self, lane: usize) -> usize {
+        if lane == 0 { self.max_in_flight() } else { 0 }
+    }
+    fn post_read_lane(&mut self, lane: usize, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+        if lane != 0 { return Err(Error::Invalid); }
+        self.post_to(source, destination, bytes)
+    }
+    fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
+        if lane != 0 { return Err(Error::Invalid); }
+        self.poll()
+    }
+
     /// Which check in this queue quarantined it, 0 while it is healthy. A
     /// device above the queue can only report that the queue refused; the
     /// queue is where the reason is known.
@@ -142,6 +158,10 @@ pub trait BlockQueue {
 // transport. Forward every capability, including geometry and peer admission.
 impl<Q:BlockQueue+?Sized> BlockQueue for alloc::boxed::Box<Q> {
     fn max_in_flight(&self)->usize{(**self).max_in_flight()}
+    fn read_lanes(&self)->usize{(**self).read_lanes()}
+    fn read_lane_capacity(&self,lane:usize)->usize{(**self).read_lane_capacity(lane)}
+    fn post_read_lane(&mut self,lane:usize,s:u64,d:Location,n:u32)->Result<Posted>{(**self).post_read_lane(lane,s,d,n)}
+    fn poll_read_lane(&mut self,lane:usize)->Result<Option<Result<()>>>{(**self).poll_read_lane(lane)}
     fn site(&self)->u8{(**self).site()}
     fn validate(&self,s:u64,n:u64)->Result<()>{(**self).validate(s,n)}
     fn max_bytes(&self,s:u64,d:u64,n:u32)->u32{(**self).max_bytes(s,d,n)}

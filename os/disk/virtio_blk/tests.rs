@@ -381,3 +381,58 @@ fn readonly_or_uncertain_multiqueue_accepts_no_cache_write_or_flush(){
     assert_eq!(writer.post_write(0x20000,512,512),Err(Error::Quarantined));assert_eq!(writer.post_flush(),Err(Error::Quarantined));
     assert!(writer.queues[0].live[0].is_some());
 }
+
+#[test]
+fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
+    let (mut a,mut b)=(Wire::new(),Wire::new());
+    let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
+    let root=crate::disk::Reader::new(Queues::new(&mut queues).unwrap());
+    let mut whole=root.fork().unwrap();
+    let mut first=root.fork_lane(0).unwrap();
+    let mut second=root.fork_lane(1).unwrap();
+    let mut same=first.fork().unwrap();
+    assert!(matches!(root.fork_lane(2),Err(Error::Invalid)));
+    assert!(matches!(first.fork_lane(1),Err(Error::Invalid)),"lane authority cannot widen");
+    assert_eq!(first.max_in_flight(),2);
+    assert_eq!(whole.max_in_flight(),4);
+    assert_eq!(first.post(0,0x10000,512),Ok(Posted::Accepted));
+    // This was Busy with four whole-source forks, serializing the device.
+    assert_eq!(second.post(512,0x20000,512),Ok(Posted::Accepted));
+    assert_eq!(same.post(1024,0x30000,512),Ok(Posted::Busy));
+    assert_eq!(whole.post(1024,0x40000,512),Ok(Posted::Busy));
+    assert_eq!(whole.poll(),Ok(None));
+    unsafe {root.facts(|q|{complete(&q.queues[1].queue,0,STATUS_OK,b.staging());Ok(())}).unwrap();}
+    assert_eq!(first.poll(),Ok(None));
+    assert_eq!(same.poll(),Ok(None));
+    assert_eq!(second.poll(),Ok(Some(Ok(()))));
+    assert_eq!(second.post(1024,0x20000,512),Ok(Posted::Accepted));
+    unsafe {root.facts(|q|{complete(&q.queues[1].queue,0,1,b.staging());Ok(())}).unwrap();}
+    assert_eq!(second.poll(),Ok(Some(Err(Error::Engine))),"a fenced status is not source quarantine");
+    assert_eq!(whole.post(1024,0x40000,512),Ok(Posted::Busy));
+    unsafe {root.facts(|q|{complete(&q.queues[0].queue,0,STATUS_OK,a.staging());Ok(())}).unwrap();}
+    assert_eq!(first.poll(),Ok(Some(Ok(()))));
+    assert_eq!(whole.post(1024,0x40000,512),Ok(Posted::Accepted));
+    assert_eq!(second.post(0,0x20000,512),Ok(Posted::Busy),"whole-source DMA excludes every lane");
+    unsafe {root.facts(|q|{complete(&q.queues[0].queue,0,STATUS_OK,a.staging());Ok(())}).unwrap();}
+    assert_eq!(whole.poll(),Ok(Some(Ok(()))));
+    assert_eq!(second.post_write(0,0,512),Err(Error::Invalid));
+    assert_eq!(second.post_flush(),Err(Error::Invalid));
+}
+
+#[test]
+fn uncertain_lane_keeps_every_original_source_destination_owned() {
+    let (mut a,mut b)=(Wire::new(),Wire::new());
+    let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
+    let root=crate::disk::Reader::new(Queues::new(&mut queues).unwrap());
+    let mut first=root.fork_lane(0).unwrap();let mut second=root.fork_lane(1).unwrap();
+    assert_eq!(first.post(0,0x10000,512),Ok(Posted::Accepted));
+    assert_eq!(second.post(512,0x20000,512),Ok(Posted::Accepted));
+    unsafe {root.facts(|q|{complete(&q.queues[1].queue,3,STATUS_OK,b.staging());Ok(())}).unwrap();}
+    assert_eq!(second.poll(),Err(Error::Quarantined));
+    assert!(matches!(root.fork_lane(0),Err(Error::Quarantined)));
+    assert_eq!(first.post(1024,0x30000,512),Err(Error::Quarantined));
+    assert_eq!(first.poll(),Err(Error::Quarantined));
+    root.facts(|q|{
+        assert!(q.queues[0].live[0].is_some());assert!(q.queues[1].live[0].is_some());Ok(())
+    }).unwrap();
+}

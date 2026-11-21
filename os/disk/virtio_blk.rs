@@ -404,6 +404,21 @@ impl<'a> Queues<'a> {
 impl BlockQueue for Queues<'_> {
     fn site(&self) -> u8 { self.queues.iter().map(BlockQueue::site).find(|s| *s != 0).unwrap_or(0) }
     fn max_in_flight(&self) -> usize { self.queues.iter().map(BlockQueue::max_in_flight).sum() }
+    fn read_lanes(&self)->usize { self.queues.len() }
+    fn read_lane_capacity(&self,lane:usize)->usize {
+        self.queues.get(lane).map_or(0,BlockQueue::max_in_flight)
+    }
+    fn post_read_lane(&mut self,lane:usize,source:u64,destination:Location,bytes:u32)->Result<Posted>{
+        if self.queues.iter().any(VirtioBlockQueue::uncertain){return Err(Error::Quarantined)}
+        self.queues.get_mut(lane).ok_or(Error::Invalid)?.post_to(source,destination,bytes)
+    }
+    fn poll_read_lane(&mut self,lane:usize)->Result<Option<Result<()>>>{
+        if self.queues.iter().any(VirtioBlockQueue::uncertain){return Err(Error::Quarantined)}
+        let queue=self.queues.get_mut(lane).ok_or(Error::Invalid)?;
+        let result=queue.poll()?;
+        if queue.uncertain(){return Err(Error::Quarantined)}
+        Ok(result)
+    }
     fn validate(&self, source:u64, bytes:u64) -> Result<()> {
         for q in self.queues.iter() { q.validate(source,bytes)?; } Ok(())
     }
@@ -765,6 +780,10 @@ impl BlockQueue for ModelDisk {
     fn post_flush(&mut self)->Result<Posted>{self.queue.post_flush()}
     fn site(&self) -> u8 { self.queue.site() }
     fn max_in_flight(&self) -> usize { self.queue.max_in_flight() }
+    fn read_lanes(&self)->usize{self.queue.read_lanes()}
+    fn read_lane_capacity(&self,lane:usize)->usize{self.queue.read_lane_capacity(lane)}
+    fn post_read_lane(&mut self,lane:usize,s:u64,d:Location,n:u32)->Result<Posted>{self.queue.post_read_lane(lane,s,d,n)}
+    fn poll_read_lane(&mut self,lane:usize)->Result<Option<Result<()>>>{self.queue.poll_read_lane(lane)}
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         self.queue.validate(source, bytes)
     }

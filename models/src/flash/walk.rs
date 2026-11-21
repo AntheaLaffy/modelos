@@ -635,7 +635,6 @@ impl Filler {
                     (b" parts=", reader.reads().saturating_sub(before.reads)),
                     (b" wall_ns=", elapsed), (b" assign_ns=", before.assign_ns),
                     (b" victim_ns=", selection.0.saturating_sub(before.selection.0)),
-                    (b" victim_calls=", selection.1.saturating_sub(before.selection.1)),
                     (b" disk_busy_ns_sum=", disk.busy_ns_sum.saturating_sub(before.disk.busy_ns_sum)),
                     (b" copy_ns=", disk.copy_ns.saturating_sub(before.disk.copy_ns)),
                     (b" bytes=", disk.bytes.saturating_sub(before.disk.bytes)),

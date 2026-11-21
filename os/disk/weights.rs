@@ -93,8 +93,8 @@ impl WeightDisk {
             core::slice::from_raw_parts(table.pointer().cast(), count as usize);
         let lanes = port.queues.min(LANES);
         let mut devices = [const { None }; LANES];
-        for cell in devices.iter_mut().take(lanes) {
-            let queue = match crate::disk::ExtentQueue::try_new(port.reader.fork()?, extents, capacity) {
+        for (lane,cell) in devices.iter_mut().enumerate().take(lanes) {
+            let queue = match crate::disk::ExtentQueue::try_new(port.reader.fork_lane(lane)?, extents, capacity) {
                 Ok(queue) => queue,
                 Err(_) => {
                     // The device's rings are live: keep them, never drop.

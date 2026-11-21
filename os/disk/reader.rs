@@ -1,28 +1,29 @@
 // SPDX-License-Identifier: MIT
-//! Read-only ports over one admitted queue. An Image can lend its source to a
-//! later activation without reopening the controller or duplicating rings.
-//! ExtentQueue and DiskDevice still own logical translation and Move progress.
-use alloc::rc::Rc;
+//! Read-only ports over one admitted source. Whole-source ports retain the
+//! original exclusive completion stream; a lane port lends exactly one
+//! negotiated physical queue, with its own accepted-command owner. No ring
+//! reset or inferred completion ordering is introduced.
+use alloc::{rc::Rc, vec::Vec};
 use core::cell::RefCell;
 use super::BlockQueue;
-use crate::{memory::Location, step::Posted, Error, Result};
+use crate::{memory::{Location,Tier}, step::Posted, Error, Result};
 
+#[derive(Clone, Copy)]
+struct Lane { owner: u64, accepted: usize }
 struct Shared<Q> {
     queue: Q,
     next: u64,
     owner: u64,
     accepted: usize,
+    lanes: Vec<Lane>,
     quarantined: bool,
 }
 
-/// A source port retains the original queue through every accepted command.
-/// No port may be discarded while its caller retains an unfenced Move.
-/// Rc deliberately makes this single-owner, non-Send and non-Sync.
+/// Retain the original queue and every accepted read through its exact fence.
+/// Rc keeps this single-owner, non-Send and non-Sync.
 #[must_use = "Retain the source port through its accepted reads and recovery"]
-pub struct Reader<Q> { shared: Rc<RefCell<Shared<Q>>>, id: u64 }
+pub struct Reader<Q> { shared: Rc<RefCell<Shared<Q>>>, id: u64, lane: Option<usize> }
 
-/// Canonical physical read-only sources. A repeated Image/copy gets a port
-/// of the admitted queue, never another controller reset or ring allocation.
 pub(crate) struct Sources<Q> { roots: alloc::vec::Vec<(u16, Reader<Q>)> }
 impl<Q: BlockQueue> Sources<Q> {
     pub const fn new() -> Self { Self { roots: alloc::vec::Vec::new() } }
@@ -38,49 +39,71 @@ impl<Q: BlockQueue> Sources<Q> {
         Ok(&self.roots[index].1)
     }
 }
-
 impl<Q: BlockQueue> Reader<Q> {
-    // Serialized source owner only; used for this queue's admitted immutable
-    // capacity/domain, not for bypassing the port's post/poll arbitration.
     pub(crate) fn facts<T>(&self, read: impl FnOnce(&mut Q) -> Result<T>) -> Result<T> {
         read(&mut self.shared.borrow_mut().queue)
     }
     pub fn new(queue: Q) -> Self {
+        let lanes=alloc::vec![Lane{owner:0,accepted:0};queue.read_lanes()];
         Self { shared: Rc::new(RefCell::new(Shared {
-            queue, next: 2, owner: 0, accepted: 0, quarantined: false,
-        })), id: 1 }
+            queue, next: 2, owner: 0, accepted: 0, lanes, quarantined: false,
+        })), id: 1, lane: None }
     }
-    /// Lend access to this exact queue, never a new device or writable source.
-    pub fn fork(&self) -> Result<Self> {
+    /// Lend the same completion domain; a lane grant cannot widen itself.
+    pub fn fork(&self) -> Result<Self> { self.fork_port(self.lane) }
+    pub fn fork_lane(&self, lane: usize) -> Result<Self> {
+        if self.lane.is_some_and(|held|held!=lane) { return Err(Error::Invalid); }
+        self.fork_port(Some(lane))
+    }
+    fn fork_port(&self,lane:Option<usize>)->Result<Self> {
         let mut shared=self.shared.borrow_mut();
         if shared.quarantined { return Err(Error::Quarantined); }
+        if lane.is_some_and(|lane|lane>=shared.lanes.len()||shared.queue.read_lane_capacity(lane)==0) {
+            return Err(Error::Invalid);
+        }
         let id=shared.next;
         shared.next=id.checked_add(1).ok_or(Error::Capacity)?;
-        Ok(Self { shared:self.shared.clone(), id })
+        Ok(Self { shared:self.shared.clone(), id, lane })
     }
-    fn post_read(&mut self, post:impl FnOnce(&mut Q)->Result<Posted>) -> Result<Posted> {
+    fn post_read(&mut self, source:u64,destination:Location,bytes:u32)->Result<Posted> {
         let mut shared=self.shared.borrow_mut();
         if shared.quarantined { return Err(Error::Quarantined); }
-        if shared.owner!=0 && shared.owner!=self.id { return Ok(Posted::Busy); }
-        // Establish ownership before calling the actual queue: an outer
-        // error may leave acceptance uncertain, so it cannot release the port.
-        shared.owner=self.id;
-        match post(&mut shared.queue) {
+        if let Some(lane)=self.lane {
+            if shared.owner!=0 || (shared.lanes[lane].owner!=0 && shared.lanes[lane].owner!=self.id) {
+                return Ok(Posted::Busy);
+            }
+            shared.lanes[lane].owner=self.id;
+        } else {
+            if shared.lanes.iter().any(|lane|lane.owner!=0) || (shared.owner!=0&&shared.owner!=self.id) {
+                return Ok(Posted::Busy);
+            }
+            shared.owner=self.id;
+        }
+        let result=match self.lane {
+            Some(lane)=>shared.queue.post_read_lane(lane,source,destination,bytes),
+            None=>shared.queue.post_to(source,destination,bytes),
+        };
+        match result {
             Ok(Posted::Accepted)=>{
-                shared.accepted=shared.accepted.checked_add(1).ok_or(Error::Capacity)?;
+                let accepted=match self.lane {Some(lane)=>&mut shared.lanes[lane].accepted,None=>&mut shared.accepted};
+                *accepted=accepted.checked_add(1).ok_or(Error::Capacity)?;
                 Ok(Posted::Accepted)
-            },
+            }
             Ok(Posted::Busy)=>{
-                if shared.accepted==0 { shared.owner=0; }
+                if let Some(lane)=self.lane {
+                    if shared.lanes[lane].accepted==0 {shared.lanes[lane].owner=0;}
+                } else if shared.accepted==0 {shared.owner=0;}
                 Ok(Posted::Busy)
-            },
-            Err(error)=>{shared.quarantined=true;Err(error)},
+            }
+            Err(error)=>{shared.quarantined=true;Err(error)}
         }
     }
 }
-
 impl<Q: BlockQueue> BlockQueue for Reader<Q> {
-    fn max_in_flight(&self)->usize { self.shared.borrow().queue.max_in_flight() }
+    fn max_in_flight(&self)->usize {
+        let shared=self.shared.borrow();
+        self.lane.map_or_else(||shared.queue.max_in_flight(),|lane|shared.queue.read_lane_capacity(lane))
+    }
     fn site(&self)->u8 {
         let shared=self.shared.borrow();
         if shared.quarantined { 1 } else { shared.queue.site() }
@@ -91,19 +114,31 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
         self.shared.borrow().queue.validate_memory(l,n,w)
     }
     fn max_bytes_to(&self,s:u64,d:Location,n:u32)->u32 { self.shared.borrow().queue.max_bytes_to(s,d,n) }
-    fn post(&mut self,s:u64,d:u64,n:u32)->Result<Posted> { self.post_read(|q|q.post(s,d,n)) }
-    fn post_to(&mut self,s:u64,d:Location,n:u32)->Result<Posted> { self.post_read(|q|q.post_to(s,d,n)) }
-    // BlockQueue's default write/flush methods reject. A read port cannot
-    // accidentally inherit write authority from a wider underlying queue.
+    fn post(&mut self,s:u64,d:u64,n:u32)->Result<Posted> { self.post_read(s,Location{tier:Tier::Ram,address:d},n) }
+    fn post_to(&mut self,s:u64,d:Location,n:u32)->Result<Posted> { self.post_read(s,d,n) }
+    // Read-only ports inherit no write or flush authority.
     fn poll(&mut self)->Result<Option<Result<()>>> {
         let mut shared=self.shared.borrow_mut();
-        if shared.owner!=self.id || shared.accepted==0 { return Ok(None); }
-        match shared.queue.poll() {
+        let (owner,accepted)=match self.lane {
+            Some(lane)=>(shared.lanes[lane].owner,shared.lanes[lane].accepted),
+            None=>(shared.owner,shared.accepted),
+        };
+        if owner!=self.id||accepted==0 {return Ok(None);}
+        let result=match self.lane {
+            Some(lane)=>shared.queue.poll_read_lane(lane),
+            None=>shared.queue.poll(),
+        };
+        match result {
             Ok(Some(result))=>{
-                shared.accepted-=1;
-                if shared.accepted==0 && !shared.quarantined { shared.owner=0; }
+                if let Some(lane)=self.lane {
+                    shared.lanes[lane].accepted-=1;
+                    if shared.lanes[lane].accepted==0&&!shared.quarantined {shared.lanes[lane].owner=0;}
+                } else {
+                    shared.accepted-=1;
+                    if shared.accepted==0&&!shared.quarantined {shared.owner=0;}
+                }
                 Ok(Some(result))
-            },
+            }
             Ok(None)=>Ok(None),
             Err(error)=>{shared.quarantined=true;Err(error)},
         }
