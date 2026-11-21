@@ -706,7 +706,7 @@ pub struct LoadedBank {
 /// One retained graph body activation.
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
 pub struct Body {
-    disk: super::Source,
+    disk: SourceDisk,
     source: &'static crate::memory::Lease,
     segment: ModelSource,
     metadata: Option<RamBuffer>,
@@ -725,7 +725,7 @@ pub struct Body {
     cache_active: usize,
     cache: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
     /// The weight source device, brought up only when the plan names one.
-    weight_disk: Option<WeightDisk>,
+    weight_disk: Option<SourceDisk>,
     /// The reader over it, when the model handed it back.
     retained: Option<WeightReader>,
     reads: *mut Read,
@@ -800,14 +800,12 @@ pub struct Body {
     instance: u64,
 }
 
-/// The weight source disk and the reader over it, and the pad a load plans
+/// The source disk and the weight reader over it, and the pad a load plans
 /// with: all four are `os`'s, re-exported where this module's users look.
 #[cfg(feature = "kernel")]
 pub use crate::disk::weights::{
-    FRONT, LANES, Plan, PlanError, READER_BOUNCE, ReaderLane, WeightDisk, WeightReader,
+    FRONT, LANES, Plan, PlanError, READER_BOUNCE, ReaderLane, SourceDisk, WeightReader,
 };
-#[cfg(feature = "kernel")]
-use crate::disk::weights::post_or_refuse;
 /// The same constant the model uses to name its modules, re-exported so a
 /// reader of this module finds it where the bind uses it.
 pub use crate::image::MODULE_BASE;
@@ -1298,7 +1296,7 @@ impl Body {
                 ModelSource::Graph { source_device, .. } => source_device,
                 _ => return Err(Error::Invalid),
             };
-            self.weight_disk = Some(WeightDisk::open(device, catalogue).map_err(|error| {
+            self.weight_disk = Some(SourceDisk::open(device, catalogue).map_err(|error| {
                 self.site = 52;
                 self.diagnostic = error as u64;
                 error
@@ -1528,69 +1526,50 @@ impl Body {
         // Every lane the Step names is polled, because each node was posted
         // to its own lane; a completion carries the node's ticket, so
         // `complete` files it under the read that owns that node.
-        if weight {
-            let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
-            for lane in 0..step_len {
-                let completion = disk.devices[lane].as_mut().ok_or(Error::State)?.poll().map_err(|e| {
-                    self.site = 24;
-                    // A poll error names only "quarantined"; the device's own
-                    // marker says which of its checks quarantined it.
-                    self.diagnostic = e as u64
-                        | (disk.devices[lane].as_ref().map_or(0, |d| d.site() as u64)) << 8
-                        | (disk.devices[lane].as_ref().map_or(0, |d| d.cause() as u64)) << 16
-                        | (disk.devices[lane].as_ref().map_or(0, |d| d.queue_site() as u64)) << 24;
-                    // The span and the disk it was refused against, so "the
-                    // transport took no bytes" names the address that failed.
-                    self.span = head.source.offset | (head.transfer & 0xffff_ffff) << 32;
-                    self.extent_bytes = disk.capacity;
+        let disk = if weight { self.weight_disk.as_mut().ok_or(Error::State)? } else { &mut self.disk };
+        let capacity = disk.capacity;
+        let mut answered = false;
+        for lane in 0..step_len {
+            let device = disk.lane(lane)?;
+            let completion = device.poll().map_err(|e| {
+                self.site = if weight { 24 } else { 23 };
+                // A poll error names only "quarantined"; the device's own
+                // marker says which of its checks quarantined it.
+                self.diagnostic = e as u64
+                    | (device.site() as u64) << 8
+                    | (device.cause() as u64) << 16
+                    | (device.queue_site() as u64) << 24;
+                // The span and the disk it was refused against, so "the
+                // transport took no bytes" names the address that failed.
+                self.span = head.source.offset | (head.transfer & 0xffff_ffff) << 32;
+                self.extent_bytes = capacity;
+                Error::State
+            })?;
+            if let Some(completion) = completion {
+                answered = true;
+                let step = self.step.as_mut().ok_or(Error::State)?;
+                step.complete(lane, completion).map_err(|e| {
+                    self.site = 25;
+                    self.diagnostic = e as u64;
                     Error::State
                 })?;
-                if let Some(completion) = completion {
-                    let step = self.step.as_mut().ok_or(Error::State)?;
-                    step.complete(lane, completion).map_err(|e| {
-                        self.site = 25;
-                        self.diagnostic = e as u64;
-                        Error::State
-                    })?;
-                }
             }
-        } else {
-            let completion = self.disk.poll().map_err(|e| {
-            self.site = 23;
-            self.diagnostic = e as u64
-                | (self.disk.site() as u64) << 8
-                | (self.disk.cause() as u64) << 16
-                | (self.disk.queue_site() as u64) << 24;
-            Error::State
-            })?;
-            if completion.is_some() || self.disk.in_flight() {
-                self.first_dma.get_or_insert(now);
-                self.read_started.get_or_insert(now);
-                if !self.reading_reported && head.kind.is_some() {
-                    crate::log::write_str(c"ROLE_NATIVE_BODY reading instance=".as_ptr().cast());
-                    crate::log::role_hex(self.instance);
-                    crate::log::write_str(c" disk_step=".as_ptr().cast());
-                    crate::log::role_hex(head.step);
-                    crate::log::write_str(c"; original_transport_accepted\n".as_ptr().cast());
-                    self.reading_reported = true;
-                }
-            }
-            if let Some(completion) = completion {
-                let step = self.step.as_mut().ok_or(Error::State)?;
-                step.complete(0, completion).map_err(|e| {
-                    self.site = 25; self.diagnostic = e as u64; Error::State
-                })?;
+        }
+        if answered || disk.in_flight() {
+            self.first_dma.get_or_insert(now);
+            self.read_started.get_or_insert(now);
+            if !self.reading_reported && head.kind.is_some() {
+                crate::log::write_str(c"ROLE_NATIVE_BODY reading instance=".as_ptr().cast());
+                crate::log::role_hex(self.instance);
+                crate::log::write_str(c" disk_step=".as_ptr().cast());
+                crate::log::role_hex(head.step);
+                crate::log::write_str(c"; original_transport_accepted\n".as_ptr().cast());
+                self.reading_reported = true;
             }
         }
         let step = self.step.as_mut().ok_or(Error::State)?;
         if step.status() != Status::Complete {
-            if weight {
-                let disk = self.weight_disk.as_mut().ok_or(Error::State)?;
-                disk.post_lanes(step, &mut self.site, &mut self.diagnostic)?;
-            } else {
-                post_or_refuse(step, &mut [&mut self.disk],
-                    &mut self.site, &mut self.diagnostic)?;
-            }
+            disk.post_lanes(step, &mut self.site, &mut self.diagnostic)?;
             return Ok(false);
         }
         // One read drains per pass, in the Step's own node order: `current`
@@ -1736,12 +1715,13 @@ impl Body {
     fn new_step(&mut self, step_id: u64) -> Result<Step<'static, LANES, 0>> {
         let mut nodes: [Option<Node<'static>>; LANES] = [None; LANES];
         let weight = unsafe { (*self.reads.add(self.step_base)).weight };
-        // A Step names one node a lane, and the weight disk may have opened
-        // fewer than LANES queues, so the lanes are what it actually has.
+        // A Step names one node a lane, and a disk has the lanes it opened:
+        // a weight disk one a negotiated queue, an Image's own disk one over
+        // all of them.
         let lanes = if weight {
             self.weight_disk.as_ref().map_or(1, |d| d.lanes)
         } else {
-            1
+            self.disk.lanes
         };
         // Which of the following reads may share this Step with the one at
         // `step_base`: `group_len` owns that rule and is tested directly.

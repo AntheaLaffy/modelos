@@ -3,8 +3,7 @@
 //! the existing DiskDevice/Move/Step. Header-derived directory storage and all
 //! source/target pins remain owned through failure; metadata is not model Ready.
 use crate::{
-    disk::virtio_blk::ModelDisk,
-    disk::{DiskDevice, ExtentQueue, Reader},
+    disk::{virtio_blk::ModelDisk, weights::SourceDisk, Reader},
     engine::{Device, Node, Op, Status, Step},
     image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
     memory::{Kind, Lease, Move, ObjectId, Range, Tier},
@@ -18,7 +17,6 @@ use core::{
     mem::{align_of, size_of},
     ptr,
 };
-type Source = DiskDevice<ExtentQueue<'static, Reader<ModelDisk>>>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Header,
@@ -28,8 +26,7 @@ enum Phase {
 }
 use body::{one_read, staged, Read};
 struct State {
-    disk: Option<Source>,
-    unbound: Option<Reader<ModelDisk>>,
+    disk: Option<SourceDisk>,
     /// Source access stays available after the original port went to Body.
     /// A later activation forks a port, never reopens this physical device.
     reader: Option<Reader<ModelDisk>>,
@@ -75,7 +72,7 @@ pub struct Activation {
 /// to the actual weights/program activation. These pins and views remain in
 /// the original retained Image frame, without automatic retirement on drop.
 pub struct Parts {
-    pub disk: Source,
+    pub disk: SourceDisk,
     pub source: &'static Lease,
     /// The Image's own layout: a native header names three extents, a graph
     /// directory names banks that alias. One bag carries either, so the body
@@ -170,7 +167,6 @@ impl Activation {
         let state = base.cast::<State>();
         state.write(State {
             disk: None,
-            unbound: None,
             reader: None,
             source_id: None,
             source_pin: None,
@@ -228,11 +224,9 @@ impl Activation {
             state.source_id=Some(id);
             state.source_pin=Some(objects::with_memory(|m|m.pin(id)).map_err(|_|Error::State)?);
             state.reader=Some(parent.reader.as_ref().ok_or(Error::State)?.fork()?);
-            let reader=state.reader.as_ref().unwrap().fork()?;
             owner.extent.write(*self.extent);
             let extents=core::slice::from_raw_parts(owner.extent,1);
-            let queue=ExtentQueue::new(reader,extents,(*owner.extent).bytes)?;
-            state.disk=Some(DiskDevice::new(queue,u32::MAX)?);
+            state.disk=Some(SourceDisk::whole(state.reader.as_ref().unwrap(),extents,(*owner.extent).bytes)?);
             state.header=parent.header;
             state.directory=parent.directory;
             state.graph=parent.graph;
@@ -275,8 +269,7 @@ impl Activation {
         let port = ModelDisk::source(index)?;
         let capacity = port.bytes;
         let logical = port.logical;
-        (*self.state).unbound = Some(port.reader);
-        (*self.state).reader = Some((*self.state).unbound.as_ref().unwrap().fork()?);
+        (*self.state).reader = Some(port.reader);
         let part_base = part_sector.checked_mul(512).ok_or(Error::Invalid)?;
         if part_base.checked_add(bytes).filter(|end| *end <= capacity).is_none() {
             return Err(Error::Invalid);
@@ -291,18 +284,11 @@ impl Activation {
         // Immutable extent and current Move live OUTSIDE State, so advancing
         // State never creates a mutable alias over a borrowed Step/extent.
         let extents: &'static [SourceExtent] = core::slice::from_raw_parts(self.extent, 1);
-        let disk = (*self.state).unbound.take().unwrap();
-        let queue = match ExtentQueue::try_new(disk, extents, capacity) {
-            Ok(queue) => queue,
-            Err((error, disk)) => {
-                (*self.state).unbound = Some(disk);
-                return Err(error);
-            }
-        };
-        // Nonzero u32::MAX satisfies this constructor's sole precondition.
-        // No I/O was posted and no returned source may disappear on admission.
-        (*self.state).disk =
-            Some(DiskDevice::new(queue, u32::MAX).expect("nonzero transfer bound"));
+        // The one source disk type, over this identity extent: the header
+        // and directory read on its lane 0, and the body that takes it reads
+        // through the same lanes a weight disk has.
+        let reader = (*self.state).reader.as_ref().ok_or(Error::State)?;
+        (*self.state).disk = Some(SourceDisk::whole(reader, extents, capacity)?);
         // A native Image's header is one page at the part's start and names
         // its directory. A graph Image is a `MOSFLS01` container whose
         // directory is located from the END of the part, so the whole part is
@@ -392,7 +378,7 @@ impl Activation {
     unsafe fn advance(&mut self) -> Result<bool> {
         let state = &mut *self.state;
         let step = self.step.as_mut().ok_or(Error::State)?;
-        let disk = state.disk.as_mut().ok_or(Error::State)?;
+        let disk = state.disk.as_mut().ok_or(Error::State)?.lane(0)?;
         if let Some(completion) = disk.poll()? {
             step.complete(0, completion)?;
         }
@@ -503,7 +489,7 @@ impl Activation {
     }
     pub fn refusal(&self) -> (u8, u8, u8) {
         match unsafe { (*self.state).disk.as_ref() } {
-            Some(disk) => (disk.site(), disk.cause(), disk.queue_site()),
+            Some(disk) => disk.refusal(),
             None => (0, 0, 0),
         }
     }

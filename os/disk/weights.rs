@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! The weight source disk and the reader over it: the Image's own extents,
-//! one negotiated queue a lane, and a read in flight on each.
+//! A model source disk and the reader over it. Every read of a model source
+//! (an Image's header and directory, a native body, a graph's metadata and
+//! its weights, Flash's missed Experts) is an `Op::Move` Step posted through
+//! a `SourceDisk`'s lanes.
 //!
 //! Moved here from `os/image/activation/body.rs` with G5 (docs/todo.md:46):
 //! the reader and the disk are `os`'s, not the body's. One `Move` Step a
@@ -23,17 +25,18 @@ pub const FRONT: u64 = 512;
 /// Where a reader lane's bounce holds its payload: the same one sector.
 const BOUNCE_FRONT: u64 = FRONT;
 
-/// The weight source disk and the catalogue's extents over it. The extents
-/// are the Image's own record of where each logical object lives, so nothing
-/// here guesses a physical offset.
-pub struct WeightDisk {
+/// A model source disk: a device a lane, each over the same extents. A
+/// weight disk's extents are the catalogue's own record of where each
+/// logical object lives; an Image's own disk maps its whole domain to the
+/// device at zero. Nothing here guesses a physical offset.
+pub struct SourceDisk {
     /// Extent table, borrowed by the queues for the disk's whole life.
     _extents: Option<RamBuffer>,
-    /// The device, its rings and queue records, for every lane's life.
-    /// One device a negotiated queue, each over the same extents: lane 0
-    /// serves the body's own loads, and the reader keeps one Move in flight
-    /// on each lane.
-    pub(crate) devices: [Option<crate::disk::DiskDevice<WeightQueue>>; LANES],
+    /// The devices, their rings and queue records, for every lane's life:
+    /// a weight disk has one a negotiated queue, so a Step's reads run one
+    /// a lane at once; an Image's own disk has one over every queue, so its
+    /// one read spreads its commands across all of them.
+    pub(crate) devices: [Option<crate::disk::DiskDevice<SourceQueue>>; LANES],
     pub(crate) lanes: usize,
     /// That object's current pin, borrowed by every plan it sources.
     pub(crate) _pin: Option<crate::memory::Lease>,
@@ -43,8 +46,68 @@ pub struct WeightDisk {
 /// Maximum concurrent logical weight lanes; the canonical reader arbitrates
 /// their access to the one physical source and preserves completion ownership.
 pub const LANES: usize = 4;
-pub type WeightQueue = crate::disk::ExtentQueue<'static, crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>>;
-impl WeightDisk {
+pub type SourceQueue = crate::disk::ExtentQueue<'static, crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>>;
+// `post_lanes` names each lane count up to four.
+const _: () = assert!(LANES <= 4);
+impl SourceDisk {
+    /// A device a port, each over the same `extents`, up to `LANES`.
+    ///
+    /// # Safety
+    /// `extents` stay live for the disk's life.
+    unsafe fn over(
+        ports: impl Iterator<Item = Result<crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>>>,
+        extents: &'static [crate::resources::SourceExtent],
+        capacity: u64,
+    ) -> Result<Self> {
+        let mut devices = [const { None }; LANES];
+        let mut lanes = 0;
+        for (cell, port) in devices.iter_mut().zip(ports) {
+            let queue = crate::disk::ExtentQueue::try_new(port?, extents, capacity)
+                .map_err(|(error, _)| error)?;
+            *cell = Some(crate::disk::DiskDevice::new(queue, u32::MAX)?);
+            lanes += 1;
+        }
+        if lanes == 0 {
+            return Err(Error::Engine);
+        }
+        Ok(Self { _extents: None, devices, lanes, _pin: None, capacity })
+    }
+    /// An Image's own disk, `extents` mapping its whole domain: one device
+    /// on a port over every negotiated queue, so the one read a native body
+    /// posts at a time (it admits its pieces one by one) spreads its
+    /// commands across all of them.
+    ///
+    /// # Safety
+    /// `extents` stay live for the disk's life; `reader` is the Image's.
+    pub(crate) unsafe fn whole(
+        reader: &crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>,
+        extents: &'static [crate::resources::SourceExtent],
+        capacity: u64,
+    ) -> Result<Self> {
+        Self::over(core::iter::once(reader.fork()), extents, capacity)
+    }
+    /// Lane `lane`'s device.
+    pub(crate) fn lane(&mut self, lane: usize) -> Result<&mut crate::disk::DiskDevice<SourceQueue>> {
+        self.devices.get_mut(lane).and_then(Option::as_mut).ok_or(Error::State)
+    }
+    /// Whether any lane holds an accepted read.
+    pub(crate) fn in_flight(&self) -> bool {
+        self.devices.iter().flatten().any(|device| device.in_flight())
+    }
+    /// `(remaining, in flight)` over every lane's active transfer.
+    pub(crate) fn progress(&self) -> (u64, usize) {
+        self.devices.iter().flatten().fold((0, 0), |(bytes, flight), device| {
+            let (remaining, held) = device.progress();
+            (bytes.saturating_add(remaining), flight + held)
+        })
+    }
+    /// The first lane a check quarantined, else lane 0, as `(device site,
+    /// its class, the queue's site)`.
+    pub(crate) fn refusal(&self) -> (u8, u8, u8) {
+        self.devices.iter().flatten().find(|device| device.site() != 0)
+            .or(self.devices[0].as_ref())
+            .map_or((0, 0, 0), |device| (device.site(), device.cause(), device.queue_site()))
+    }
     /// Bring up the device the Image names and project the catalogue's
     /// extents through each of its queues, a lane each.
     ///
@@ -90,34 +153,11 @@ impl WeightDisk {
         let extents: &'static [crate::resources::SourceExtent] =
             core::slice::from_raw_parts(table.pointer().cast(), count as usize);
         let lanes = port.queues.min(LANES);
-        let mut devices = [const { None }; LANES];
-        for (lane,cell) in devices.iter_mut().enumerate().take(lanes) {
-            let queue = match crate::disk::ExtentQueue::try_new(port.reader.fork_lane(lane)?, extents, capacity) {
-                Ok(queue) => queue,
-                Err(_) => {
-                    // The device's rings are live: keep them, never drop.
-                    return Err(Error::Engine);
-                }
-            };
-            match crate::disk::DiskDevice::new(queue, u32::MAX) {
-                Ok(device) => *cell = Some(device),
-                Err(_) => {
-                    return Err(Error::Engine);
-                }
-            }
-        }
-        if lanes == 0 {
-            return Err(Error::Engine);
-        }
+        let mut disk = Self::over((0..lanes).map(|lane| port.reader.fork_lane(lane)), extents, capacity)?;
         let object = port.object;
-        let pin = objects::with_memory(|m| m.pin(object)).map_err(|_| Error::State)?;
-        Ok(Self {
-            _extents: Some(table),
-            devices,
-            lanes,
-            _pin: Some(pin),
-            capacity,
-        })
+        disk._pin = Some(objects::with_memory(|m| m.pin(object)).map_err(|_| Error::State)?);
+        disk._extents = Some(table);
+        Ok(disk)
     }
     pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
         if self.devices.iter().flatten().any(|device| !device.idle()) { return Err(Error::State); }
@@ -140,17 +180,18 @@ impl WeightDisk {
         site: &mut u8,
         diagnostic: &mut u64,
     ) -> Result<()> {
-        let mut devices = self.devices.iter_mut();
-        let mut lanes: [&mut (dyn Device + '_); LANES] = core::array::from_fn(|_| {
-            // A Step names lanes 0..`self.lanes`, and every one below
-            // `self.lanes` was opened, so each `expect` here holds.
-            let device: &mut crate::disk::DiskDevice<WeightQueue> = devices
-                .next()
-                .and_then(|cell| cell.as_mut())
-                .expect("a named lane is open");
-            device as &mut (dyn Device + '_)
-        });
-        post_or_refuse(step, &mut lanes[..self.lanes], site, diagnostic)
+        // Exactly the open lanes, with no stand-in for a closed one (the
+        // array this replaced panicked on a disk with fewer than `LANES`):
+        // a Step naming a lane past them is refused by `post_ready`.
+        match &mut self.devices[..self.lanes] {
+            [Some(a)] => post_or_refuse(step, &mut [a], site, diagnostic),
+            [Some(a), Some(b)] => post_or_refuse(step, &mut [a, b], site, diagnostic),
+            [Some(a), Some(b), Some(c)] => post_or_refuse(step, &mut [a, b, c], site, diagnostic),
+            [Some(a), Some(b), Some(c), Some(d)] => {
+                post_or_refuse(step, &mut [a, b, c, d], site, diagnostic)
+            }
+            _ => Err(Error::State),
+        }
     }
 }
 
@@ -169,7 +210,7 @@ pub struct ReadTiming {
 }
 #[must_use = "Retain the disk and any Step in flight"]
 pub struct WeightReader {
-    disk: WeightDisk,
+    disk: SourceDisk,
     /// One a lane of the disk: a read in flight on each.
     slots: [Option<ReaderLane>; LANES],
     next: u64,
@@ -425,7 +466,7 @@ impl WeightReader {
     ///
     /// # Safety
     /// Boot core; each lane's buffers stay live for the reader's life.
-    pub unsafe fn new(disk: WeightDisk, first_step: u64, lanes: usize) -> core::result::Result<Self, Error> {
+    pub unsafe fn new(disk: SourceDisk, first_step: u64, lanes: usize) -> core::result::Result<Self, Error> {
         let mut slots = [const { None }; LANES];
         for slot in slots.iter_mut().take(lanes) {
             let bounce = RamBuffer::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
