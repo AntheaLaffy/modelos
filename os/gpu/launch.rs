@@ -309,7 +309,7 @@ pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
 /// Reuse immutable Program/CB uploads after their first root refresh. Data
 /// invalidation and final SYS releases remain intact; RAM producers keep
 /// system-scope CWD ordering.
-pub(crate) fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) -> Result<()> {
+pub fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) -> Result<()> {
     if (qmd[14] >> 20) & 15 != 5 || (qmd[19] >> 16) & 3 != 1 || qmd[9] & 1 == 0 {
         return Err(Error::Invalid);
     }

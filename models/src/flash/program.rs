@@ -98,6 +98,30 @@ fn copy_sources(words: &mut [u32], delta: u64) -> usize {
     shifted
 }
 
+/// Apply `launch::immutable_inputs` to the QMD a publication copies inline.
+///
+/// The packet carries the descriptor as `0x318 n=98` followed by a 64-bit
+/// address and the 96-word QMD body; its `q[9]` is the capture's `0x3`
+/// (release0, no SYS membar) and `q[19]` keeps a QMD-scope dependency.
+/// Nothing else in the replay touches it, so a prefill round's release was
+/// never ordered against the writes it releases.
+fn row_inline_qmd(words: &mut [u32]) -> Result<()> {
+    let n = words.len();
+    let mut k = 0;
+    while k + 3 + 96 <= n {
+        if (words[k] & 8191) * 4 == 0x318 && ((words[k] >> 16) & 0x1fff) == 98 {
+            let q = k + 3;
+            let mut body = [0u32; 96];
+            body.copy_from_slice(&words[q..q + 96]);
+            modelos_core::gpu::launch::immutable_inputs(&mut body, true)?;
+            words[q..q + 96].copy_from_slice(&body);
+            return Ok(());
+        }
+        k += 1;
+    }
+    Ok(())
+}
+
 /// Rewrite a replayed packet's trailing work-completion wait to read `at`.
 ///
 /// The words are `0x200426c0` (method `0x1b00`, four of them) and
@@ -749,6 +773,16 @@ impl<'image> Model<'image> {
                     // one value satisfies all of them: the run's own copy
                     // count, which is what the programs's copies reach.
                     row_wait(&mut words[..n], rows.wait_at, reached)?;
+                    // The packet's inline QMD is replayed verbatim, so it
+                    // keeps the capture's own `q[9]` (0x3, no SYS membar) and
+                    // its QMD-scope dependency word. `launch::captured` runs
+                    // `immutable_inputs` on a staged QMD for exactly this;
+                    // the packet path did not, and the prefill round's
+                    // release was never ordered against its writes
+                    // (`rel=0x13f00000001`, `completed=0`).
+                    if let Err(error) = row_inline_qmd(&mut words[..n]) {
+                        return Err(error);
+                    }
                     packet_words += n;
                     sequence.packet(&words[..n])?;
                 }
