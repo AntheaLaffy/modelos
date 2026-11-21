@@ -5,8 +5,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 ## 1. Image, Instance and activation
 
 - **Design:** "An **Image** is what a model starts from ... An **Instance** is a running model." "Activating a model is itself a Step of disk and DMA Ops."
-- **Code:** `os/image/activation/owner/mod.rs` runs eleven function-pointer stages (`native_image`, `body_step`, `graph_residency`, `native_upload*`, `native_code*`, `native_resources*`, `native_acceptance*`); `owner/graph.rs` (539 lines) is a second path for Graph Images; `body.rs` (2,661 lines) and `lifecycle.rs` branch on `is_native()` in 20 places; the result reaches the Engine through `os/engine/image_activation.rs`.
-- **Gap:** two activation paths; the stages are owner code, not one Step of disk and DMA Ops. Step 1 of the work: one path whose parts the Image declares (weights, programs, groups, cache), so a Graph Image runs the same Body, Upload, Code, Resources and Acceptance as a native one.
+- **Code:** `os/image/activation/owner/mod.rs` runs the stages Body, Upload, Code, Resources and Acceptance for both Image kinds: a Graph Image shares the Body Steps, `Code::new_graph`, Resources, Acceptance and the expert cache's `Upload::new_cache`. It adds one stage, `graph_residency` (`owner/graph.rs`), which places its groups in VRAM through one budget function, `place_vram` (`db2f0bbb`), and maps every part at its alias. Flash then copies its VRAM-tier banks up in its own first round (`round_copies` in `models/src/flash/runtime.rs`), because its walk rewrites the residency table's RAM copy at bind (`Walk::bind`). `lifecycle.rs` branches on `is_native()` in 8 places for park, restore and pressure.
+- **Gap:** (a) the bank copies belong to activation's Upload, with the walk's table rewrite moved before it as a model hook; this moves a runtime ordering, so it is checked by the one boot at the end. (b) Park and restore differ by Image kind (part 5).
 
 ## 2. Requests, Steps and admission
 
@@ -35,8 +35,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 ## 6. Memory: groups, tiers, Move, one VRAM budget
 
 - **Design:** "Object groups are declared by the Image as data ... Tiers are VRAM, pinned RAM and disk ... `Move` is a batched Op ... One VRAM budget arbitrates between groups."
-- **Code:** `os/memory/tier.rs` and `tier/` (prefix tier, with measurement counters written into it), the expert cache loading in `os/image/activation/upload.rs` and `body.rs`, prefix medium rotation split between `os/engine/image_activation/prefix.rs` and `os/image/activation/owner/prefix.rs`, two disk read paths (`os/disk/weights.rs` lanes and `os/disk/reader.rs`).
-- **Gap:** three places hold tier logic, two disk read paths. Steps 5 and 6.
+- **Code:** `os/memory/tier.rs` and `tier/` (the RAM tier Flash's walk uses, and the prefix tier, with measurement counters written into it), the expert cache loading in `os/image/activation/upload.rs` and `body.rs`, prefix medium rotation split between `os/engine/image_activation/prefix.rs` and `os/image/activation/owner/prefix.rs`. Disk reads take one path: `os/disk/reader.rs` ports, `extents.rs`, then `weights.rs` lanes, each read an `Op::Move` Step on a `DiskDevice`; the prefix tier's `ObjectMove` posts on the same `DiskDevice`. (Corrected 11-21: this file said "two disk read paths"; reading the code shows one path with two clients.)
+- **Gap:** tier logic in three places (the tiers, the activation's expert cache, the prefix rotation split in two). Step 5.
 
 ## 7. Policies produce tables
 
@@ -52,7 +52,7 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 | UMWAIT/MWAIT | `os/platform/wait.rs` | none |
 | Direct GPFIFO doorbell | `os/gpu/channel.rs` | none |
 | Physical memory owned by the OS | bank mapping | none |
-| Polled NVMe queues | `os/disk/weights.rs`, `os/disk/reader.rs` | two paths (part 6) |
+| Polled NVMe queues | `os/disk/` (one path, part 6) | none |
 | Runlist priority, preemption | `os/gpu/runlist.rs` | priority read, preemption unused |
 | Large GPU pages | 2 MiB leaves | none in code |
 | Several copy engines | `os/gpu/dma.rs` | used by Moves, no policy choice |
@@ -68,4 +68,4 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 
 ## 10. Code size and order (quote 371: "除了 kernel 以外的推理引擎很复杂吗??? 你是不是代码太混乱, 需要整理?")
 
-`os/` 64k lines of Rust, `models/` 24k. The work, in order: (1) one activation path; (2) small duplicates (done in part: one `puts`, one guest clock, `cb458af5`); (3) policy channels into tables (done: `644bd73c`, `fb514586`, the knob removal); (4) the owner chooses window or prefill per Step; (5) one tier with `Move` and `Commit`; (6) one disk read path; (7) diagnostics into `experiments/` or deleted; (8) dependency direction (`os/image` reaching into `os/engine`); (9) page faults and access counters; (10) `engine/training.rs` and `models/src/flash/cpu_layer.rs` wired or deleted.
+`os/` 64.8k lines of Rust, `models/` 25.5k (11-21 evening). The work, in order: (1) one activation path; (2) small duplicates (done in part: one `puts`, one guest clock, `cb458af5`); (3) policy channels into tables (done: `644bd73c`, `fb514586`, the knob removal); (4) the owner chooses window or prefill per Step; (5) one tier with `Move` and `Commit`; (6) one disk read path (verified already one, no work); (7) diagnostics into `experiments/` or deleted; (8) dependency direction (`os/image` reaching into `os/engine`); (9) page faults and access counters; (10) `engine/training.rs` and `models/src/flash/cpu_layer.rs` wired or deleted. Read on 11-21: `training.rs` is the design's training Job mechanism (adapters, Adam moments, Step-lived gradients), tested by `tests/core/training_job.rs` and not wired into the owner, since no training workload runs; `cpu_layer.rs` is a second CPU-expert path beside the walk's direct `engine::cpu` calls, used only by the CPU-kernel check `tests/flash_cpu_layer.py`. The pieces that move a runtime ordering (part 1 (a), step 4's prefill choice, which needs the prefill round to fence) are done last, before the one boot that checks the whole.
