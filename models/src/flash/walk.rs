@@ -180,6 +180,8 @@ struct FillTiming {
     start: u64,
     assign_ns: u64,
     selection: (u64, u64),
+    evictions: u64,
+    replacing: bool,
     reads: u64,
     disk: modelos_core::disk::weights::ReadTiming,
 }
@@ -188,6 +190,9 @@ pub struct Filler {
     fills: Fills,
     #[cfg(feature = "kernel")]
     reader: UnsafeCell<Option<WeightReader>>,
+    /// The reused reader's immutable activation preload is outside service.
+    #[cfg(feature = "kernel")]
+    read_base: Cell<u64>,
     /// The RAM tier: its pool, tables and eviction policy.
     tier: modelos_core::memory::tier::RamTier,
     /// Whether the cache's VRAM chunks gave their RAM copies to the tier.
@@ -201,6 +206,8 @@ pub struct Filler {
     timing: Cell<Option<FillTiming>>,
     #[cfg(feature = "kernel")]
     timing_reported: Cell<bool>,
+    #[cfg(feature = "kernel")]
+    replacement_timing_reported: Cell<bool>,
     cursor: Cell<u32>,
     /// The parts of the fill being served that have landed.
     landed: Cell<u32>,
@@ -263,6 +270,8 @@ impl Filler {
             },
             #[cfg(feature = "kernel")]
             reader: UnsafeCell::new(None),
+            #[cfg(feature = "kernel")]
+            read_base: Cell::new(0),
             tier: modelos_core::memory::tier::RamTier::new(),
             given: Cell::new(false),
             need: UnsafeCell::new([0; MAX_MISSES]),
@@ -272,6 +281,8 @@ impl Filler {
             timing: Cell::new(None),
             #[cfg(feature = "kernel")]
             timing_reported: Cell::new(false),
+            #[cfg(feature = "kernel")]
+            replacement_timing_reported: Cell::new(false),
             cursor: Cell::new(0),
             landed: Cell::new(0),
             ple_base: Cell::new(0),
@@ -321,6 +332,8 @@ impl Filler {
         }
         self.tier.retire()?;
         self.given.set(false);
+        self.read_base.set(0);
+        self.timing.set(None);
         Ok((*self.reader.get()).take())
     }
     #[cfg(feature = "kernel")]
@@ -342,6 +355,9 @@ impl Filler {
         if self.tier.adopt(sizing, &addresses).is_none() {
             return Err(reader);
         }
+        self.read_base.set(reader.reads());
+        self.timing_reported.set(false);
+        self.replacement_timing_reported.set(false);
         *self.reader.get() = Some(reader);
         super::runtime::note(b"ROLE_GRAPH_RAM_TIER slots=", &[(b"", u64::from(self.tier.slots())),
             (b" stride=", self.tier.stride()),
@@ -448,7 +464,7 @@ impl Filler {
     pub fn state(&self) -> FillState {
         let f = &self.fills;
         #[cfg(feature = "kernel")]
-        let (reads, site) = unsafe { (*self.reader.get()).as_ref().map_or((0, 0), |r| (r.reads(), u32::from(r.site()))) };
+        let (reads, site) = unsafe { (*self.reader.get()).as_ref().map_or((0, 0), |r| (r.reads().saturating_sub(self.read_base.get()), u32::from(r.site()))) };
         #[cfg(not(feature = "kernel"))]
         let (reads, site) = (0, 0);
         FillState {
@@ -569,11 +585,14 @@ impl Filler {
                 let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
                 let start = super::runtime::now_ns();
                 let selection = self.tier.selection_cost();
+                let evictions = self.tier.evictions();
                 self.assign(layer, count)?;
-                if !self.timing_reported.get() && self.need_count.get() != 0 {
+                let replacing = self.tier.evictions() > evictions;
+                let report = if replacing { !self.replacement_timing_reported.get() } else { !self.timing_reported.get() };
+                if report && self.need_count.get() != 0 {
                     self.timing.set(Some(FillTiming {
                         start, assign_ns: super::runtime::now_ns().saturating_sub(start),
-                        selection, reads: reader.reads(), disk: reader.timing(),
+                        selection, evictions, replacing, reads: reader.reads(), disk: reader.timing(),
                     }));
                 }
             }
@@ -601,16 +620,18 @@ impl Filler {
             fence(Ordering::SeqCst);
             fills.filled.store(self.serving.get(), Ordering::Release);
             self.serving.set(0);
-            // Publish first. One successful nonempty fill per Instance;
+            // Publish first. One cold fill and one actual replacement fill;
             // UART time is outside the measured interval and no disk lanes
             // are added or serialized for this observation.
             if let Some(before) = self.timing.take() {
                 let elapsed = super::runtime::now_ns().saturating_sub(before.start);
                 let selection = self.tier.selection_cost();
                 let disk = reader.timing();
-                self.timing_reported.set(true);
+                if before.replacing { self.replacement_timing_reported.set(true); }
+                else { self.timing_reported.set(true); }
                 super::runtime::note(b"ROLE_GRAPH_FILL_TIMING layer=", &[
-                    (b"", u64::from(layer)), (b" blobs=", u64::from(self.need_count.get())),
+                    (b"", u64::from(layer)), (b" replacing=", u64::from(before.replacing)),
+                    (b" evictions=", self.tier.evictions().saturating_sub(before.evictions)), (b" blobs=", u64::from(self.need_count.get())),
                     (b" parts=", reader.reads().saturating_sub(before.reads)),
                     (b" wall_ns=", elapsed), (b" assign_ns=", before.assign_ns),
                     (b" victim_ns=", selection.0.saturating_sub(before.selection.0)),
