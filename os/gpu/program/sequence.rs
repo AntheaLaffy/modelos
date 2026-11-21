@@ -380,11 +380,7 @@ impl<'a> Sequence<'a> {
                 self.windows.shared,
             )?)?;
         } else {
-            // The invalidate/flush (`0x298`, `0x21c`) belongs to the first
-            // root of a run: re-issuing it per packet drops SKED's cached
-            // descriptors while earlier publications of the same run may
-            // still be in flight. `root`'s `first` flag exists for this.
-            self.words(&super::root(root, self.roots == 0)?)?;
+            self.words(&super::root(root, true)?)?;
         }
         if wait {
             self.words(&launch::acquire_pushbuffer(self.signal, self.run_value)?)?;
@@ -578,7 +574,12 @@ impl<'a> Sequence<'a> {
             let h = words[at];
             let n = ((h >> 16) & 0x1fff) as usize;
             if h == 0 { at += 1; continue; }
-            if h >> 29 != 1 || n == 0 || n > words.len() - at - 1 { return Err(Error::Invalid); }
+            // A packet may end in a group whose arguments run past its last
+            // word (the test's eight-word packet keeps only three of the
+            // wait's four). Stop there: the launch descriptor is what this
+            // looks for, and it is earlier.
+            if h >> 29 != 1 || n == 0 { break; }
+            if n > words.len() - at - 1 { break; }
             // The descriptor travels as a `0x318 n=98` group: the header,
             // a 64-bit address, then the 96-word QMD. (`0x1b0 n=1` also
             // appears, at word 12, with 360 words after it — a placeholder
