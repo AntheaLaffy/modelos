@@ -5,11 +5,7 @@ use crate::{image, platform::envelope};
 
 const STAGES: [unsafe fn(&mut Owner); 3] = [Owner::disk, Owner::payloads, Owner::gpu_restore];
 
-/// Print one NUL-terminated static to the serial line.
-fn puts(text: &core::ffi::CStr) {
-    // Safety: `text` is a static, terminated string; the envelope reads it.
-    unsafe { envelope::write_str(text.as_ptr().cast()) }
-}
+use crate::log::puts;
 
 
 /// Progress includes serving work after startup has settled.

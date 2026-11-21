@@ -6,11 +6,7 @@ use crate::{image, platform::envelope};
 mod graph;
 mod prefix;
 
-/// Print one NUL-terminated static to the serial line.
-fn puts(text: &core::ffi::CStr) {
-    // Safety: `text` is a static, terminated string; the envelope reads it.
-    unsafe { envelope::write_str(text.as_ptr().cast()) }
-}
+use crate::log::puts;
 
 
 const STAGES: [unsafe fn(&mut Owner); 11] = [

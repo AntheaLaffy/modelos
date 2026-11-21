@@ -390,18 +390,7 @@ fn in_vram(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64)
     ram_view(mappings, va, bytes).is_err() && staging_address(model, mappings, va, bytes).is_some()
 }
 
-/// The guest clock in nanoseconds, for a round's prepared and fenced lines
-/// (0 on the host).
-pub(super) fn now_ns() -> u64 {
-    #[cfg(all(feature = "kernel", target_os = "none"))]
-    {
-        unsafe { modelos_core::platform::envelope::role_now_ns() }
-    }
-    #[cfg(not(all(feature = "kernel", target_os = "none")))]
-    {
-        0
-    }
-}
+pub(super) use modelos_core::platform::envelope::now_ns;
 
 /// One line to the serial log at once. A round's preparation, its refusal
 /// and its fence are rare events, not per-token output.

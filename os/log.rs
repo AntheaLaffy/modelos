@@ -197,6 +197,12 @@ pub unsafe fn role_puts(text: *const core::ffi::c_char) {
     write_str(text.cast());
 }
 
+/// Print one NUL-terminated static to the serial line.
+pub fn puts(text: &core::ffi::CStr) {
+    // Safety: `text` is a static, terminated string.
+    unsafe { write_str(text.as_ptr().cast()) }
+}
+
 /// `role_hex`: sixteen lowercase digits, no prefix.
 ///
 /// # Safety

@@ -51,6 +51,20 @@ pub fn tsc() -> u64 {
     unsafe { core::arch::x86_64::_rdtsc() }
 }
 
+/// The clock in nanoseconds since boot, for the figures a log line carries;
+/// zero off the guest, where no boot calibrated the TSC.
+pub fn now_ns() -> u64 {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    {
+        // Safety: the boot calibrated the TSC before any caller runs.
+        unsafe { role_now_ns() }
+    }
+    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    {
+        0
+    }
+}
+
 /// The clock, in nanoseconds since boot, from the calibrated TSC.
 ///
 /// `role_now_ns` in the C computed `t/hz*1e9 + (t%hz)*1e9/hz`, which is the

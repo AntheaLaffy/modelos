@@ -90,10 +90,7 @@ mod kernel_entry {
     const FRAME_VECTOR: usize = 0;
     const FRAME_RIP: usize = 2;
 
-    fn puts(text: &core::ffi::CStr) {
-        // Safety: `text` is a static, terminated string; the envelope reads it.
-        unsafe { envelope::write_str(text.as_ptr().cast()) }
-    }
+    use crate::log::puts;
 
     /// The owner loop's entry. `physical_boot_params` arrives in `%rdi` from
     /// `head.S`; the direct map makes it readable at `DIRECT + physical`.

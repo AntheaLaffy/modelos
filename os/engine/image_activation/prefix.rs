@@ -3,7 +3,7 @@
 //! Image supplies its actual queue owner; Memory keeps every disk Object.
 use crate::{disk::virtio_blk::ModelDisk,memory::tier::Medium};
 use crate::platform::envelope::role_hex;
-fn puts(text:&core::ffi::CStr){unsafe{crate::log::write_str(text.as_ptr().cast())}}
+use crate::log::puts;
 
 pub(in crate::engine) struct PrefixCache {
     medium:Option<Medium<ModelDisk>>,bytes:u64,

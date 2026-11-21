@@ -17,10 +17,7 @@ pub(crate) use medium::Medium;
 #[cfg(feature="kernel")]
 use crate::{gpu::device::space::Space,image::activation::retirement::{Allocation,Retirement}};
 
-fn clock()->u64{
-    #[cfg(all(feature="kernel",target_os="none"))]{unsafe{crate::platform::envelope::role_now_ns()}}
-    #[cfg(not(all(feature="kernel",target_os="none")))]{0}
-}
+use crate::platform::envelope::now_ns as clock;
 struct Scope{cache:Box<index::Cache>}
 struct Frame{
     scope:usize,key:Vec<u32>,entry:index::Entry,nodes:[index::Node;2],registered:bool,
