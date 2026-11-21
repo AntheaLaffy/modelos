@@ -71,15 +71,7 @@ impl<'c> Resources<'c>{
     unsafe fn map_slot(&mut self,index:usize,space:&mut Space<'_>)->Result<bool>{
         let slot=&mut*self.slots.add(index);
         if slot.mapped.is_some(){return Ok(true)}
-        if let Some(pending)=slot.pending.take(){
-            return match pending.finish(space){Ok(mapped)=>{slot.mapped=Some(mapped);Ok(true)},
-                Err((memory::Error::Busy,pending))=>{slot.pending=Some(pending);Ok(false)},
-                Err((error,pending))=>{slot.pending=Some(pending);self.mmu_error=Some(error);Err(Error::Engine)}}
-        }
-        let reservation=slot.reservation.take().ok_or(Error::State)?;
-        match space.map(slot.id.ok_or(Error::State)?,reservation){Ok(pending)=>slot.pending=Some(pending),
-            Err((error,reservation))=>{slot.reservation=Some(reservation);self.mmu_error=Some(error);return Err(Error::Engine)}}
-        Ok(false)
+        slot.map_step(space).map_err(|(error,_)|{self.mmu_error=Some(error);Error::Engine})
     }
     /// Native park only, after Engine detach and Model::retire. The same
     /// channel stays in Image/Resources through actual save and map drainage.

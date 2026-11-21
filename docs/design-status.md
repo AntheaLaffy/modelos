@@ -29,8 +29,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 ## 5. Versioned state and Commit
 
 - **Design:** "A Step writes shadow state and `Commit(n_keep)` is an Op ... Verify windows, draft KV, recurrent state, prompt checkpoints and parking all use it."
-- **Code:** `os/memory/state/commit.rs` is used by `state/mod.rs` and `state/kv.rs`; parking runs its own phases in `os/image/activation/resources/retained.rs` (275 lines); Flash's verify windows commit through captured commit ports.
-- **Gap:** parking and prompt checkpoints bypass `Commit`. Step 5.
+- **Code:** `os/memory/state/commit.rs` (versioned `Commit`, `Version::checkpoint`) is used by `state/mod.rs` and `state/kv.rs`; Flash's verify windows commit through captured commit ports; a prompt checkpoint (`os/memory/prefix/snapshot.rs`) saves a `Version::checkpoint` of a frozen producer; parking (`os/image/activation/resources/retained.rs`) moves a drained Instance's state with the shared `CopyPlan`, one batched copy Step each way. (Corrected 11-21 evening: this file said parking and checkpoints bypass `Commit`; reading the code shows both use the versioned state and the shared copy plan.)
+- **Gap:** a prompt checkpoint copies live state straight to RAM on the model's compute channel and holds the producer frozen until the copy lands, so it holds the next Step (27B B16: about 131 ms, part 11). The design's form is `Commit` into a VRAM shadow, then the shadows' `Move` to RAM on a copy engine of its own; the prefix store also takes one transfer at a time (`Store::pending`).
 
 ## 6. Memory: groups, tiers, Move, one VRAM budget
 
