@@ -359,7 +359,7 @@ impl Body {
             if !self.done || self.step.is_some(){return Err(Error::State)}
             let mut count=0;let mut bytes=0;
             for buffer in self.arenas.iter().filter_map(|arena|arena.buffer.as_ref())
-                .chain(self.cache.iter().filter_map(Option::as_ref)).chain(self.metadata.iter()) {
+                .chain(self.resident.buffers()).chain(self.metadata.iter()) {
                 count+=1;bytes+=buffer.physical().bytes;
             }
             return Ok((count,bytes));
@@ -663,9 +663,7 @@ impl Body {
             for arena in &mut self.arenas {
                 if arena.buffer.is_some() {super::retirement::buffer(&mut arena.buffer)?;return Ok(false)}
             }
-            for chunk in &mut self.cache {
-                if chunk.is_some() {super::retirement::buffer(chunk)?;return Ok(false)}
-            }
+            if self.resident.retire_next()? {return Ok(false)}
             super::retirement::buffer(&mut self.metadata)?;
             self.reads=ptr::null_mut();self.count=0;self.current=0;self.prepared=0;
             Ok(true)
@@ -678,7 +676,7 @@ impl Body {
         } else {
             if self.step.is_some()||self.metadata.is_some()||self.model.is_some()
                 ||self.retained.is_some()||self.weight_disk.is_some()
-                ||self.arenas.iter().any(|a|a.buffer.is_some())||self.cache.iter().any(Option::is_some) {
+                ||self.arenas.iter().any(|a|a.buffer.is_some())||!self.resident.is_empty() {
                 return Err((Error::State,self));
             }
             let Some(directory)=self.directory else{return Err((Error::State,self))};
@@ -714,16 +712,10 @@ pub struct Body {
     disk_object: ObjectId,
     /// The initializer part, which bounds a payload read.
     part: FileRange,
-    arenas: [Arena; 4],
-    /// Deferred cache placement: VRAM prefix, RAM suffix, and one reusable
-    /// staging arena. Immutable model geometry supplies per-slot addresses.
-    cache_slots: u32,
-    cache_wanted: u32,
-    cache_vram: usize,
-    cache_layout: [crate::model::CacheChunk; MAX_CACHE_CHUNKS],
-    cache_layout_count: usize,
-    cache_active: usize,
-    cache: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
+    arenas: [Arena; 3],
+    /// The resident Experts (`memory::tier::resident`): the model's in-place
+    /// cache, a VRAM prefix and a RAM suffix.
+    resident: crate::memory::tier::resident::Resident,
     /// The weight source device, brought up only when the plan names one.
     weight_disk: Option<SourceDisk>,
     /// The reader over it, when the model handed it back.
@@ -819,19 +811,17 @@ const ZERO_CHUNK: u64 = 4 << 20;
 const PROGRAM: usize = 0;
 const TENSOR: usize = 1;
 const CONTROL: usize = 2;
-/// The one reused cache-upload staging arena.
-const BOUNCE: usize = 3;
 use crate::model::MAX_CACHE_CHUNKS;
 /// RAM the cache leaves free for the activation's later stages.
 const CACHE_RESERVE: u64 = 4 << 30;
 
-fn graph_ram_requests(arenas: [u64; 4], reads: usize) -> Result<[(u64, u64); 5]> {
+fn graph_ram_requests(arenas: [u64; 3], reads: usize) -> Result<[(u64, u64); 4]> {
     const LARGE: u64 = 2 << 20;
-    let mut requests = [(0, LARGE); 5];
+    let mut requests = [(0, LARGE); 4];
     for (request, bytes) in requests.iter_mut().zip(arenas) {
         request.0 = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
     }
-    requests[4] = (reads.checked_mul(size_of::<Read>()).and_then(|bytes| u64::try_from(bytes).ok())
+    requests[3] = (reads.checked_mul(size_of::<Read>()).and_then(|bytes| u64::try_from(bytes).ok())
         .filter(|bytes| *bytes > 0 && *bytes <= isize::MAX as u64).ok_or(Error::Capacity)?,
         align_of::<Read>() as u64);
     Ok(requests)
@@ -840,8 +830,8 @@ fn graph_ram_requests(arenas: [u64; 4], reads: usize) -> Result<[(u64, u64); 5]>
 // Class identity is independent of allocation order. Admit the largest
 // mandatory arena first, so a small program/control arena cannot consume the
 // only gap that can hold the tensor arena while smaller gaps remain unused.
-fn graph_arena_order(requests: &[(u64, u64); 5]) -> [usize; 4] {
-    let mut order = [0, 1, 2, 3];
+fn graph_arena_order(requests: &[(u64, u64); 4]) -> [usize; 3] {
+    let mut order = [0, 1, 2];
     order.sort_unstable_by(|a, b| requests[*b].0.cmp(&requests[*a].0).then(a.cmp(b)));
     order
 }
@@ -879,15 +869,8 @@ impl Body {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
-            cache_slots: 0,
-            cache_wanted: 0,
-            cache_vram: 0,
-            cache_layout: [crate::model::CacheChunk::EMPTY; MAX_CACHE_CHUNKS],
-            cache_layout_count: 0,
-            cache_active: 0,
-            cache: [const { None }; MAX_CACHE_CHUNKS],
+            resident: crate::memory::tier::resident::Resident::new(),
             weight_disk: None,
             retained: None,
             reads: ptr::null_mut(),
@@ -957,15 +940,8 @@ impl Body {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
-            cache_slots: 0,
-            cache_wanted: 0,
-            cache_vram: 0,
-            cache_layout: [crate::model::CacheChunk::EMPTY; MAX_CACHE_CHUNKS],
-            cache_layout_count: 0,
-            cache_active: 0,
-            cache: [const { None }; MAX_CACHE_CHUNKS],
+            resident: crate::memory::tier::resident::Resident::new(),
             weight_disk: None,
             retained: None,
             reads: ptr::null_mut(),
@@ -1088,15 +1064,8 @@ impl Body {
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
                 Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
             ],
-            cache_slots: 0,
-            cache_wanted: 0,
-            cache_vram: 0,
-            cache_layout: [crate::model::CacheChunk::EMPTY; MAX_CACHE_CHUNKS],
-            cache_layout_count: 0,
-            cache_active: 0,
-            cache: [const { None }; MAX_CACHE_CHUNKS],
+            resident: crate::memory::tier::resident::Resident::new(),
             weight_disk: None,
             retained: None,
             reads: ptr::null_mut(),
@@ -1223,18 +1192,9 @@ impl Body {
         const LARGE: u64 = 2 << 20;
         let Some(model) = self.model else { return Ok(()) };
         if let Some(cache) = model.cache() {
-            let mut end = 0u64;
             for c in 0..MAX_CACHE_CHUNKS {
                 let Some(chunk) = model.cache_chunk(c)? else { break; };
-                if chunk.first != self.cache_wanted || chunk.slots == 0 || chunk.bytes == 0
-                    || chunk.offset < end || chunk.offset % LARGE != 0
-                    || chunk.first.checked_add(chunk.slots).is_none_or(|n| n > cache.slots) {
-                    return Err(Error::Invalid);
-                }
-                end = chunk.offset.checked_add(chunk.bytes).ok_or(Error::Capacity)?;
-                self.cache_layout[c] = chunk;
-                self.cache_layout_count += 1;
-                self.cache_wanted += chunk.slots;
+                self.resident.admit(chunk, cache.slots)?;
             }
         }
         // Mandatory arenas precede the optional cache. Ask the original RAM
@@ -1244,7 +1204,7 @@ impl Body {
         let requests = graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), planned as usize)?;
         let order = graph_arena_order(&requests);
         let room = objects::with_memory(|m| m.needs_room_for(Tier::Ram,
-            order.into_iter().chain(core::iter::once(4)).map(|index| Ok(requests[index]))))
+            order.into_iter().chain(core::iter::once(3)).map(|index| Ok(requests[index]))))
             .map_err(|error| {
                 self.site = 51;
                 self.diagnostic = error as u64;
@@ -1291,7 +1251,7 @@ impl Body {
         // Device queue records are small RAM allocations too. Open the
         // weight port only after the mandatory arenas, or its own metadata
         // could split the very gap the largest arena was admitted against.
-        if self.weight != 0 || self.cache_wanted != 0 {
+        if self.weight != 0 || self.resident.wanted_chunks() != 0 {
             let device = match self.segment {
                 ModelSource::Graph { source_device, .. } => source_device,
                 _ => return Err(Error::Invalid),
@@ -1618,48 +1578,15 @@ impl Body {
             }
         }
     }
-    pub(crate) fn cache_wanted_chunks(&self) -> usize { self.cache_layout_count }
-    pub(crate) fn cache_target_chunk(&self, index: usize) -> Option<(u64, u64)> {
-        let chunk = self.cache_layout.get(index).filter(|_|index < self.cache_layout_count)?;
-        Some((chunk.bytes, chunk.offset))
-    }
-    /// Allocate one reusable staging chunk and then the RAM-resident suffix.
-    /// The prefix's actual VRAM Objects are retained by the same Owner.
-    pub(crate) unsafe fn prepare_cache(&mut self, vram: usize) -> Result<()> {
-        if vram > self.cache_wanted_chunks() || self.cache_active != 0 { return Err(Error::State); }
-        const LARGE: u64 = 2 << 20;
-        if vram != 0 {
-            let bytes = self.cache_layout[..vram].iter().map(|chunk|chunk.bytes).max().ok_or(Error::State)?;
-            let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
-            self.arenas[BOUNCE].buffer = Some(RamBuffer::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?);
-            self.arenas[BOUNCE].bytes = bytes;
-        }
-        self.cache_vram = vram;
-        self.cache_active = vram;
-        self.cache_slots = self.cache_layout[..vram].iter().map(|chunk|chunk.slots).sum();
-        for c in vram..self.cache_wanted_chunks() {
-            let bytes = self.cache_layout[c].bytes;
-            let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
-            let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-            if free < bytes.saturating_add(CACHE_RESERVE) { break; }
-            let Ok(buffer) = RamBuffer::allocate(2, bytes, LARGE) else { break; };
-            self.cache[c] = Some(buffer);
-            self.cache_slots += self.cache_layout[c].slots;
-            self.cache_active += 1;
-        }
-        Ok(())
-    }
-    pub fn cache_chunks(&self) -> usize { self.cache_active }
-    pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> {
-        let buffer = self.cache.get(index)?.as_ref()?;
-        let chunk = self.cache_layout.get(index).filter(|_|index < self.cache_active)?;
-        Some((buffer.object(), chunk.bytes, chunk.offset))
-    }
-    pub(crate) fn cache_staging(&self) -> Option<ObjectId> {
-        self.arenas[BOUNCE].buffer.as_ref().map(|buffer| buffer.object())
-    }
-    pub(crate) fn cache_vram_chunks(&self) -> usize { self.cache_vram }
-    pub(crate) unsafe fn cache_complete(&self) { self.model().cache_filled(self.cache_slots); }
+    pub(crate) fn cache_wanted_chunks(&self) -> usize { self.resident.wanted_chunks() }
+    pub(crate) fn cache_target_chunk(&self, index: usize) -> Option<(u64, u64)> { self.resident.target(index) }
+    /// Place the resident tier's VRAM prefix and RAM suffix.
+    pub(crate) unsafe fn prepare_cache(&mut self, vram: usize) -> Result<()> { self.resident.prepare(vram, CACHE_RESERVE) }
+    pub fn cache_chunks(&self) -> usize { self.resident.active() }
+    pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> { self.resident.chunk(index) }
+    pub(crate) fn cache_staging(&self) -> Option<ObjectId> { self.resident.staging() }
+    pub(crate) fn cache_vram_chunks(&self) -> usize { self.resident.vram() }
+    pub(crate) unsafe fn cache_complete(&self) { self.model().cache_filled(self.resident.slots()); }
     unsafe fn ensure_weight_reader(&mut self) -> Result<()> {
         if self.retained.is_none() {
             let lanes = self.weight_disk.as_ref().ok_or(Error::State)?.lanes;
@@ -1673,32 +1600,11 @@ impl Body {
     pub(crate) unsafe fn fill_cache_chunk(&mut self, chunk: usize, cursor: &mut u32, landed: &mut u32) -> Result<bool> {
         if !self.done || chunk >= self.cache_chunks() { return Err(Error::State); }
         self.ensure_weight_reader()?;
-        let layout = self.cache_layout[chunk];
-        let (first, slots) = (layout.first, layout.slots);
-        let target = if chunk < self.cache_vram { self.arenas[BOUNCE].buffer.as_ref() } else { self.cache[chunk].as_ref() }
-            .ok_or(Error::State)?;
         let model = self.model.ok_or(Error::State)?;
         let reader = self.retained.as_mut().ok_or(Error::State)?;
-        while let Some(tag) = reader.poll()? {
-            if tag >= slots * 3 { return Err(Error::Stale); }
-            *landed = landed.checked_add(1).ok_or(Error::Capacity)?;
-        }
-        while *cursor < slots * 3 && reader.free() {
-            let slot = first + *cursor / 3;
-            let mut parts = [crate::model::CachePart::default(); 3];
-            if model.cache_parts(slot, &mut parts).map_err(|_| Error::Invalid)? != 3 { return Err(Error::Invalid); }
-            let part = parts[(*cursor % 3) as usize];
-            let base = model.cache_slot_offset(slot)?.checked_sub(layout.offset).ok_or(Error::Invalid)?;
-            let end = if slot + 1 < first + slots {
-                model.cache_slot_offset(slot + 1)?.checked_sub(layout.offset).ok_or(Error::Invalid)?
-            } else { layout.bytes };
-            let offset = base.checked_add(part.destination).ok_or(Error::Capacity)?;
-            if part.bytes == 0 || end > layout.bytes || base >= end
-                || offset.checked_add(part.bytes).is_none_or(|n|n > end || n > target.physical().bytes) { return Err(Error::Invalid); }
-            if !reader.read(FileRange { offset: part.logical, bytes: part.bytes }, target.pointer().add(offset as usize), *cursor)? { break; }
-            *cursor += 1;
-        }
-        Ok(*landed == slots * 3 && *cursor == slots * 3 && !reader.busy())
+        self.resident.fill(chunk, cursor, landed, reader,
+            |slot, parts| model.cache_parts(slot, parts).map_err(|_| Error::Invalid),
+            |slot| model.cache_slot_offset(slot))
     }
 
     /// Build the Step that carries this pass's reads: the one at `step_base`
@@ -2180,12 +2086,11 @@ mod tests {
         // Another idle Instance holds its immutable body. A graph copy's
         // three arena extents cannot fit until that backing retires.
         let victim = memory.allocate(Kind::Program, Tier::Ram, 8 * G, L).unwrap();
-        let arenas = [104_857_601, 4 * G + 17, 31_457_281, 0];
+        let arenas = [104_857_601, 4 * G + 17, 31_457_281];
         let plan = super::graph_ram_requests(arenas, 2106).unwrap();
         assert_eq!(plan[0], (106_954_752, L));
         assert_eq!(plan[1], (4 * G + L, L));
         assert_eq!(plan[2], (31_457_280 + L, L));
-        assert_eq!(plan[3], (0, L));
         let before = memory.stats(Tier::Ram);
         for _ in 0..3 {
             assert!(memory.needs_room_for(Tier::Ram, plan.into_iter().map(Ok)).unwrap());
@@ -2200,7 +2105,7 @@ mod tests {
         }
         for object in objects { memory.free(object).unwrap(); }
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 12 * G);
-        assert_eq!(super::graph_ram_requests([u64::MAX, 0, 0, 0], 1), Err(crate::Error::Capacity));
+        assert_eq!(super::graph_ram_requests([u64::MAX, 0, 0], 1), Err(crate::Error::Capacity));
     }
 
     #[test]
@@ -2211,7 +2116,7 @@ mod tests {
         let mut memory = ObjectMemory::<32, 64>::new(74);
         memory.add_range(Tier::Ram, Range { address: L, bytes: 8 * G + G / 2 }).unwrap();
         memory.add_range(Tier::Ram, Range { address: 16 * G, bytes: G / 2 }).unwrap();
-        let requests = super::graph_ram_requests([104 << 20, 8 * G + G / 2, 32 << 20, 0], 2106).unwrap();
+        let requests = super::graph_ram_requests([104 << 20, 8 * G + G / 2, 32 << 20], 2106).unwrap();
         // The old program-first order consumes the only tensor-sized gap,
         // although another gap can hold all of the smaller class arenas.
         assert!(memory.needs_room_for(Tier::Ram, requests.into_iter().map(Ok)).unwrap());
@@ -2219,13 +2124,13 @@ mod tests {
         assert_eq!(memory.allocate(Kind::Program,Tier::Ram,requests[1].0,L),Err(Error::NoSpace));
         memory.free(program).unwrap();
         let order = super::graph_arena_order(&requests);
-        assert_eq!(order,[1,0,2,3]);
+        assert_eq!(order,[1,0,2]);
         let before=memory.stats(Tier::Ram);
         assert!(!memory.needs_room_for(Tier::Ram,
-            order.into_iter().chain(core::iter::once(4)).map(|index|Ok(requests[index]))).unwrap());
+            order.into_iter().chain(core::iter::once(3)).map(|index|Ok(requests[index]))).unwrap());
         assert_eq!(memory.stats(Tier::Ram),before);
         let mut held=alloc::vec::Vec::new();
-        for index in order.into_iter().chain(core::iter::once(4)) {
+        for index in order.into_iter().chain(core::iter::once(3)) {
             let (bytes,align)=requests[index];
             if bytes!=0 {held.push(memory.allocate(Kind::Program,Tier::Ram,bytes,align).unwrap());}
         }

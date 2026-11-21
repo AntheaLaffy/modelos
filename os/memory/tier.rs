@@ -12,6 +12,7 @@
 //! addresses, because its kernels read them; this tier owns the chunks'
 //! RAM, the tables, and which slot a key is in.
 mod prefix;
+pub mod resident;
 mod migration;
 pub(crate) use prefix::{Store,Medium};
 pub use migration::Migration;

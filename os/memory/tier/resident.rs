@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: MIT
+//! The Experts an Image keeps resident from activation on: its in-place
+//! cache, chunks of whole slots at 2 MiB-aligned offsets in the model's own
+//! layout (`Model::cache_chunk`). The first `vram` chunks live in VRAM and
+//! fill through one reused RAM staging chunk; the rest are RAM chunks the GPU
+//! reads in place. It is the same tier service as the Expert pool and the
+//! prefix frames: the activation holds one, fills it from the weight disk and
+//! uploads its VRAM chunks; this module owns the layout, the chunks' RAM and
+//! which slot lands where.
+
+/// The most chunks a model's in-place expert cache has: each a run of whole
+/// slots at a 2 MiB-aligned VA, because one 16 GB extent is more than the
+/// guest's RAM has contiguous (`graph-native-route-r29`: `Capacity`). The
+/// tier, the activation and the model all size their tables by it.
+pub const MAX_CACHE_CHUNKS: usize = 64;
+/// One contiguous mapping of resident slots. Offsets are relative to the
+/// cache's VA; slot payload addresses come from the same model's table.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CacheChunk {
+    pub first: u32,
+    pub slots: u32,
+    pub offset: u64,
+    pub bytes: u64,
+}
+impl CacheChunk {
+    pub const EMPTY: Self = Self { first: 0, slots: 0, offset: 0, bytes: 0 };
+}
+/// One part of a cache blob: `bytes` at `logical` on the weight source disk,
+/// placed `destination` bytes into the blob.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CachePart {
+    pub logical: u64,
+    pub bytes: u64,
+    pub destination: u64,
+}
+
+#[cfg(feature = "kernel")]
+pub use tier::Resident;
+#[cfg(feature = "kernel")]
+mod tier {
+    use super::{CacheChunk, CachePart, MAX_CACHE_CHUNKS};
+    use crate::{
+        Error, Result,
+        disk::weights::WeightReader,
+        image::FileRange,
+        memory::Tier,
+        platform::objects::{self, RamBuffer},
+    };
+
+    const LARGE: u64 = 2 << 20;
+
+    /// The resident Experts of one activation.
+    pub struct Resident {
+        layout: [CacheChunk; MAX_CACHE_CHUNKS],
+        wanted: usize,
+        wanted_slots: u32,
+        vram: usize,
+        active: usize,
+        slots: u32,
+        chunks: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
+        staging: Option<RamBuffer>,
+    }
+    impl Resident {
+        pub const fn new() -> Self {
+            Self {
+                layout: [CacheChunk::EMPTY; MAX_CACHE_CHUNKS],
+                wanted: 0,
+                wanted_slots: 0,
+                vram: 0,
+                active: 0,
+                slots: 0,
+                chunks: [const { None }; MAX_CACHE_CHUNKS],
+                staging: None,
+            }
+        }
+        /// Admit the model's next chunk: consecutive slots after the last one,
+        /// a 2 MiB-aligned offset past its end, within the cache's `total` slots.
+        pub fn admit(&mut self, chunk: CacheChunk, total: u32) -> Result<()> {
+            let end = self.wanted.checked_sub(1).map_or(0, |last| self.layout[last].offset + self.layout[last].bytes);
+            if self.wanted == MAX_CACHE_CHUNKS || chunk.first != self.wanted_slots || chunk.slots == 0
+                || chunk.bytes == 0 || chunk.offset < end || chunk.offset % LARGE != 0
+                || chunk.first.checked_add(chunk.slots).is_none_or(|n| n > total)
+                || chunk.offset.checked_add(chunk.bytes).is_none()
+            {
+                return Err(Error::Invalid);
+            }
+            self.layout[self.wanted] = chunk;
+            self.wanted += 1;
+            self.wanted_slots += chunk.slots;
+            Ok(())
+        }
+        /// The chunks the model's layout names.
+        pub fn wanted_chunks(&self) -> usize {
+            self.wanted
+        }
+        /// Chunk `index`'s `(bytes, offset)` in the layout.
+        pub fn target(&self, index: usize) -> Option<(u64, u64)> {
+            let chunk = self.layout.get(index).filter(|_| index < self.wanted)?;
+            Some((chunk.bytes, chunk.offset))
+        }
+        /// Place the first `vram` chunks in VRAM through one reusable staging
+        /// chunk, then as many of the rest in RAM as leave `reserve` free.
+        ///
+        /// # Safety
+        /// The serialized activation owner.
+        pub unsafe fn prepare(&mut self, vram: usize, reserve: u64) -> Result<()> {
+            if vram > self.wanted || self.active != 0 {
+                return Err(Error::State);
+            }
+            if vram != 0 {
+                let bytes = self.layout[..vram].iter().map(|chunk| chunk.bytes).max().ok_or(Error::Invalid)?;
+                let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+                self.staging = Some(RamBuffer::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?);
+            }
+            self.vram = vram;
+            self.active = vram;
+            self.slots = self.layout[..vram].iter().map(|chunk| chunk.slots).sum();
+            for c in vram..self.wanted {
+                let bytes = self.layout[c].bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+                let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+                if free < bytes.saturating_add(reserve) {
+                    break;
+                }
+                let Ok(buffer) = RamBuffer::allocate(2, bytes, LARGE) else { break };
+                self.chunks[c] = Some(buffer);
+                self.slots += self.layout[c].slots;
+                self.active += 1;
+            }
+            Ok(())
+        }
+        /// The chunks placed: the VRAM ones and the RAM ones that fit.
+        pub fn active(&self) -> usize {
+            self.active
+        }
+        /// The chunks placed in VRAM.
+        pub fn vram(&self) -> usize {
+            self.vram
+        }
+        /// The slots the placed chunks hold.
+        pub fn slots(&self) -> u32 {
+            self.slots
+        }
+        /// RAM chunk `index`: its object, bytes and offset.
+        pub fn chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64, u64)> {
+            let buffer = self.chunks.get(index)?.as_ref()?;
+            let chunk = self.layout.get(index).filter(|_| index < self.active)?;
+            Some((buffer.object(), chunk.bytes, chunk.offset))
+        }
+        /// The staging chunk VRAM chunks fill through.
+        pub fn staging(&self) -> Option<crate::memory::ObjectId> {
+            self.staging.as_ref().map(RamBuffer::object)
+        }
+        /// Every RAM buffer this tier holds.
+        pub fn buffers(&self) -> impl Iterator<Item = &RamBuffer> {
+            self.chunks.iter().flatten().chain(self.staging.iter())
+        }
+        /// True when it holds no RAM.
+        pub fn is_empty(&self) -> bool {
+            self.buffers().next().is_none()
+        }
+        /// Retire one RAM buffer; false when none was left.
+        ///
+        /// # Safety
+        /// No reader, Move or GPU alias still borrows the buffers.
+        pub unsafe fn retire_next(&mut self) -> Result<bool> {
+            for chunk in self.chunks.iter_mut().chain(core::iter::once(&mut self.staging)) {
+                if chunk.is_some() {
+                    objects::retire_buffer(chunk).map_err(|_| Error::State)?;
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        /// Fill chunk `index` from the weight disk on the reader's lanes, three
+        /// parts a slot (`parts`), each at its slot's offset (`offset`). True once
+        /// every part landed. The caller keeps `cursor` and `landed` across calls
+        /// and reuses the staging chunk only after its upload's fence.
+        ///
+        /// # Safety
+        /// The serialized activation owner; nothing reads the chunk until true.
+        pub unsafe fn fill(
+            &self,
+            index: usize,
+            cursor: &mut u32,
+            landed: &mut u32,
+            reader: &mut WeightReader,
+            parts: impl Fn(u32, &mut [CachePart; 3]) -> Result<usize>,
+            offset: impl Fn(u32) -> Result<u64>,
+        ) -> Result<bool> {
+            if index >= self.active {
+                return Err(Error::State);
+            }
+            let layout = self.layout[index];
+            let (first, slots) = (layout.first, layout.slots);
+            let target = if index < self.vram { self.staging.as_ref() } else { self.chunks[index].as_ref() }
+                .ok_or(Error::State)?;
+            while let Some(tag) = reader.poll()? {
+                if tag >= slots * 3 {
+                    return Err(Error::Stale);
+                }
+                *landed = landed.checked_add(1).ok_or(Error::Capacity)?;
+            }
+            while *cursor < slots * 3 && reader.free() {
+                let slot = first + *cursor / 3;
+                let mut blob = [CachePart::default(); 3];
+                if parts(slot, &mut blob)? != 3 {
+                    return Err(Error::Invalid);
+                }
+                let part = blob[(*cursor % 3) as usize];
+                let base = offset(slot)?.checked_sub(layout.offset).ok_or(Error::Invalid)?;
+                let end = if slot + 1 < first + slots {
+                    offset(slot + 1)?.checked_sub(layout.offset).ok_or(Error::Invalid)?
+                } else {
+                    layout.bytes
+                };
+                let at = base.checked_add(part.destination).ok_or(Error::Capacity)?;
+                if part.bytes == 0 || end > layout.bytes || base >= end
+                    || at.checked_add(part.bytes).is_none_or(|n| n > end || n > target.physical().bytes)
+                {
+                    return Err(Error::Invalid);
+                }
+                let posted = reader
+                    .read(FileRange { offset: part.logical, bytes: part.bytes }, target.pointer().add(at as usize), *cursor)
+                    ?;
+                if !posted {
+                    break;
+                }
+                *cursor += 1;
+            }
+            Ok(*landed == slots * 3 && *cursor == slots * 3 && !reader.busy())
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::Error;
+        #[test]
+        fn chunks_are_admitted_in_slot_order_at_aligned_offsets_past_the_last() {
+            let mut tier = Resident::new();
+            tier.admit(CacheChunk { first: 0, slots: 4, offset: 0, bytes: 3 << 20 }, 10).unwrap();
+            // The next chunk starts at the next slot, past the last chunk's end.
+            assert_eq!(tier.admit(CacheChunk { first: 3, slots: 2, offset: 4 << 20, bytes: 1 << 20 }, 10), Err(Error::Invalid));
+            assert_eq!(tier.admit(CacheChunk { first: 4, slots: 2, offset: 2 << 20, bytes: 1 << 20 }, 10), Err(Error::Invalid));
+            assert_eq!(tier.admit(CacheChunk { first: 4, slots: 2, offset: 5 << 19, bytes: 1 << 20 }, 10), Err(Error::Invalid));
+            assert_eq!(tier.admit(CacheChunk { first: 4, slots: 7, offset: 4 << 20, bytes: 1 << 20 }, 10), Err(Error::Invalid));
+            tier.admit(CacheChunk { first: 4, slots: 6, offset: 4 << 20, bytes: 1 << 20 }, 10).unwrap();
+            assert_eq!((tier.wanted_chunks(), tier.target(1)), (2, Some((1 << 20, 4 << 20))));
+            assert_eq!(tier.target(2), None);
+            assert!(tier.is_empty());
+        }
+    }
+}

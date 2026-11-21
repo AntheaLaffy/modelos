@@ -54,23 +54,7 @@ pub struct Cache {
     pub blob: u64,
     pub slots: u32,
 }
-/// The most chunks a model's in-place expert cache has: each a run of whole
-/// slots at a 2 MiB-aligned VA, because one 16 GB extent is more than the
-/// guest's RAM has contiguous (`graph-native-route-r29`: `Capacity`). The
-/// body, the activation and the model all size their tables by it.
-pub const MAX_CACHE_CHUNKS: usize = 64;
-/// One contiguous mapping of resident slots. Offsets are relative to
-/// `Cache::va`; slot payload addresses come from the same model's table.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CacheChunk {
-    pub first: u32,
-    pub slots: u32,
-    pub offset: u64,
-    pub bytes: u64,
-}
-impl CacheChunk {
-    pub const EMPTY: Self = Self { first: 0, slots: 0, offset: 0, bytes: 0 };
-}
+pub use crate::memory::tier::resident::{CacheChunk, CachePart, MAX_CACHE_CHUNKS};
 impl Cache {
     /// Original fixed-stride placement, retained as the port's default.
     pub fn chunk(self, index: usize) -> Result<Option<CacheChunk>> {
@@ -88,14 +72,6 @@ impl Cache {
             bytes: slots.checked_mul(self.blob).ok_or(Error::Capacity)?,
         }))
     }
-}
-/// One part of a cache blob: `bytes` at `logical` on the weight source disk,
-/// placed `destination` bytes into the blob.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CachePart {
-    pub logical: u64,
-    pub bytes: u64,
-    pub destination: u64,
 }
 /// A refusal retains the same actual Channel or already constructed Binding.
 /// Neither variant grants completion, retirement or permission to free backing.
