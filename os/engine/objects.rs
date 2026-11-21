@@ -1611,6 +1611,10 @@ impl<E: Engine> Instance<E> {
     }
     /// A prompt batching deadline belongs to this Instance. Idle or decode
     /// work clears only its own deadline; other Instances cannot restart it.
+    /// Whether a prompt Step rotates the cursor even when the model takes one
+    /// Request a Step. `false` holds the cursor on the prompt being served.
+    pub const ROTATE_PROMPTS_WITH_ONE_REQUEST: bool = false;
+
     pub fn gather_ready(&mut self, ready: ReadyWork, window: u64, now: u64) -> bool {
         if ready.prefill == 0 || ready.decode != 0 || window == 0 {
             self.gather_since = None;
@@ -2070,6 +2074,10 @@ impl<E: Engine> Instance<E> {
             });
             emitted += 1;
         }
+        // A model that takes one Request a prompt Step keeps it until its
+        // prompt is consumed: rotating after one row left the slot round
+        // reading a pick that had been overwritten (all-zero streams). See
+        // `ROTATE_PROMPTS_WITH_ONE_REQUEST`.
         self.last_phase = Some(phase);
         // A model that takes one Request a prompt Step keeps it until its
         // prompt is consumed. Measured: the build with this rule produced
@@ -2077,7 +2085,8 @@ impl<E: Engine> Instance<E> {
         // `uniq` 33, job …1795210780999177207) where the rotation reports
         // `picks=c8ecc8ecc8ec0000` and zeros; that is the one difference
         // between the two builds' scheduling.
-        let busy = self.engine.prompt_batch() == 1
+        let busy = Self::ROTATE_PROMPTS_WITH_ONE_REQUEST
+            && self.engine.prompt_batch() == 1
             && phase == Phase::Prefill
             && self.requests[first]
                 .is_some_and(|r| r.position < r.prompt && !matches!(r.state, RequestState::Completing));
