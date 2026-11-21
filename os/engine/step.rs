@@ -326,6 +326,9 @@ pub struct Gpu<'a> {
     pub(crate) native: Option<Native<'a>>,
     pub(crate) prefix:crate::memory::tier::Store,
     placement:Option<Placement>,
+    /// The table the Instance's policy wrote last; the owner reads its
+    /// `prefill` bit when it picks each Step's prompt round.
+    pub(crate) table: crate::engine::policy::Placement,
     pending: Option<Binding<'a>>,
     /// The channel `unload` detached from this model, held for the rebuild a
     /// later `load` performs over the same retained Image stages. A park hands
@@ -360,6 +363,7 @@ impl<'a> Gpu<'a> {
             native: None,
             prefix:crate::memory::tier::Store::new(),
             placement:None,
+            table: crate::engine::policy::Placement { lru: false, pcie_share: 0, prefill: false },
             pending: None,
             released: None,
             publishes_prefix: true,

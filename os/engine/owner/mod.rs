@@ -43,23 +43,32 @@ impl Engine for ModelGpu<'_> {
         Err(Error::Engine)
     }
     fn set_placement(&mut self, table: crate::engine::policy::Placement) {
+        self.table = table;
         if let Some(native) = self.native.as_mut() { native.set_placement(table) }
     }
     fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
         // per Request; divide the remaining rows among the prompt Requests.
-        // The runtime's own bound on a round's prompt rows comes first: a
-        // round advances a Request by the quantum, so it must be what the
-        // round consumes.
-        let rows = self.bounds.map(|b| b.prefill_quantum).unwrap_or(0)
-            .min(self.native.as_ref().map_or(u32::MAX, |n| n.round_rows()));
+        // The round's own bound comes first: a round advances a Request by
+        // the quantum, so it must be what the round consumes. Which round,
+        // the model's window or its prefill, the owner picks here for this
+        // Step from the policy's table (`policy::prompt_round`).
         let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
         let decodes = work.len() as u32 - prompts;
+        let left = work.iter().filter(|w| w.position < w.count)
+            .map(|w| w.count - w.position).max().unwrap_or(0);
+        let (window, each, prefill) = self.native.as_ref()
+            .map_or((u32::MAX, u32::MAX, 0), |n| (n.round_rows(), n.prompt_rows(), n.prefill_rows()));
+        let (round, each) = match crate::engine::policy::prompt_round(self.table, window, prefill, prompts, decodes, left) {
+            crate::engine::policy::PromptRound::Window => (window, each),
+            crate::engine::policy::PromptRound::Prefill => (prefill, prefill),
+        };
+        let rows = self.bounds.map(|b| b.prefill_quantum).unwrap_or(0).min(round);
         let available = rows.checked_sub(decodes).ok_or(Error::Invalid)?;
         let quantum = if prompts == 0 { available } else { available / prompts };
         // A model may take fewer of each Request's prompt tokens a round
         // than the rows divide to (one a Request in a slot window).
-        let quantum = quantum.min(self.native.as_ref().map_or(u32::MAX, |n| n.prompt_rows()));
+        let quantum = quantum.min(each);
         #[cfg(all(feature="kernel",target_os="none",not(test)))]
         {
             use crate::log::{put,put_hex};
@@ -70,7 +79,7 @@ impl Engine for ModelGpu<'_> {
             at=put(&mut line,at,b" q=");at=put_hex(&mut line,at,u64::from(quantum));
             at=put(&mut line,at,b" req=");at=put_hex(&mut line,at,u64::from(requested));
             at=put(&mut line,at,b" bounds=");at=put_hex(&mut line,at,u64::from(self.bounds.map(|b| b.prefill_quantum).unwrap_or(0)));
-            at=put(&mut line,at,b" rr=");at=put_hex(&mut line,at,u64::from(self.native.as_ref().map_or(u32::MAX, |n| n.round_rows())));
+            at=put(&mut line,at,b" rr=");at=put_hex(&mut line,at,u64::from(round));
             at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
         }
         if requested == 0 || quantum == 0 { return Err(Error::Invalid); }

@@ -351,6 +351,22 @@ mod hook_tests {
     }
 
     #[test]
+    fn a_long_lone_prompt_takes_the_prefill_when_the_table_allows_it() {
+        let on = Placement { prefill: true, ..Placement::default() };
+        assert_eq!(prompt_round(on, 8, 505, 1, 0, 158), PromptRound::Prefill);
+        assert_eq!(prompt_round(Placement::default(), 8, 505, 1, 0, 158), PromptRound::Window);
+    }
+
+    #[test]
+    fn a_short_shared_or_mixed_step_stays_on_the_window() {
+        let on = Placement { prefill: true, ..Placement::default() };
+        assert_eq!(prompt_round(on, 8, 505, 1, 0, 8), PromptRound::Window, "fits the window");
+        assert_eq!(prompt_round(on, 8, 505, 2, 0, 158), PromptRound::Window, "two prompts");
+        assert_eq!(prompt_round(on, 8, 505, 1, 1, 158), PromptRound::Window, "a decode row");
+        assert_eq!(prompt_round(on, 8, 0, 1, 0, 158), PromptRound::Window, "no prefill template");
+    }
+
+    #[test]
     fn an_empty_queue_plans_nothing() {
         let plan = plan(&queue(0, 0, 8), &Request::default(), 512, 512);
         assert_eq!(plan, Plan::default());
@@ -364,9 +380,36 @@ mod hook_tests {
 /// mechanism only reads it"). `lru` orders the RAM tier's eviction by its
 /// clock instead of the mechanism's random draw; `pcie_share` is the `probe`
 /// Join's share over PCIe, in eighths of a round's misses whose blob the GPU
-/// maps (0 keeps every miss on the CPU workers).
+/// maps (0 keeps every miss on the CPU workers); `prefill` lets the owner
+/// run a Step's prompt rows as the model's prefill template instead of its
+/// window (`prompt_round`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     pub lru: bool,
     pub pcie_share: u8,
+    pub prefill: bool,
+}
+
+/// The round a Step's prompt rows run as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptRound {
+    /// The model's window template, at its own rows.
+    Window,
+    /// The model's prefill template, one Request's rows at its height.
+    Prefill,
+}
+
+/// Which round the owner runs a Step's prompt rows as, picked for each
+/// Step (design.md: the owner picks window or prefill per Step at run
+/// time; both paths stay): the prefill when the table allows it, the model
+/// has one wider than its window, and the Step is one prompt Request alone
+/// with more left than that window holds; the window otherwise. A prefill
+/// runs one Request's own rows, so a Step with decode rows or several
+/// prompts stays on the window.
+pub fn prompt_round(table: Placement, window: u32, prefill: u32, prompts: u32, decodes: u32, left: u32) -> PromptRound {
+    if table.prefill && prefill > window && prompts == 1 && decodes == 0 && left > window {
+        PromptRound::Prefill
+    } else {
+        PromptRound::Window
+    }
 }

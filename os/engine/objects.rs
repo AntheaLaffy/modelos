@@ -133,8 +133,21 @@ impl Policy {
     /// The placement table this policy writes for the model's mechanism
     /// (design.md: "Policies produce tables ... the mechanism only reads
     /// it"). The control port reports it as the run's record.
+    ///
+    /// Every policy keeps a Step's prompt rows on the window (`prefill`
+    /// false) while the prefill round's own fence is open work (G2 in
+    /// `docs/todo.md`); the owner reads the bit for each Step.
     pub const fn placement(self) -> crate::engine::policy::Placement {
-        crate::engine::policy::Placement { lru: matches!(self, Self::Lru), pcie_share: 0 }
+        crate::engine::policy::Placement { lru: matches!(self, Self::Lru), pcie_share: 0, prefill: false }
+    }
+    /// Whether any policy this build runs lets the owner pick a model's
+    /// prefill template for a Step. A model sizes that template's arena
+    /// only then: `set_policy` may switch an Instance to such a policy
+    /// between Steps, and the arena must already be there.
+    pub const fn any_prefill() -> bool {
+        Self::RoundRobin.placement().prefill
+            || Self::Deadline.placement().prefill
+            || Self::Lru.placement().prefill
     }
     /// The policy a control request names, or `None` for one this build does
     /// not run. Only names that exist above are accepted: a name accepted and

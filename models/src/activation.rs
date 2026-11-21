@@ -583,7 +583,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             // so sizing the push stream by the QMD count overstates it 24×
             // and crosses the recorder's 2²¹-word bound.
             //
-            // Only a template this build actually runs sizes the arena. The
+            // Only a template this build can run sizes the arena: a prefill
+            // once a policy lets the owner pick it for a Step
+            // (`Policy::any_prefill`). The
             // prefill's own figures are large — 6,804 packets are 8.4 MB of
             // push and 163,296 QMDs are 601 MB of descriptors — and sizing
             // for them took the VRAM the RAM tier's slots live in: 0x400
@@ -591,7 +593,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             // named a tier slot past them (`tier=0x1b00`, `PASS_ERROR
             // code=5`). A window round's arena is what a window round needs.
             let runs = template.kind() != modelos_core::image::TEMPLATE_PREFILL
-                || flash::runtime::prefill_prompts();
+                || modelos_core::engine::Policy::any_prefill();
             if !runs {
                 continue;
             }

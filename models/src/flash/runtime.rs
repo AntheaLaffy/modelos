@@ -76,15 +76,6 @@ pub(crate) const MAX_PREFILL: usize = 512;
 /// the round storage's, and the template is what sets the real width.
 pub(crate) const PREFILL_ROWS: u32 = MAX_PREFILL as u32;
 
-/// Whether a prompt round takes the prefill template (`largest_window`'s
-/// width) instead of the widest window. Both paths stay (quote 137); this
-/// names which one the engine takes, and it is the prefill's own fence that
-/// decides it: the window path serves, the prefill path is G2.
-pub(crate) const PREFILL_PROMPTS: bool = false;
-
-/// What `PREFILL_PROMPTS` states, for the activation's layout.
-pub const fn prefill_prompts() -> bool { PREFILL_PROMPTS }
-
 /// The words a run of packets spends before its first packet and after its
 /// last: the context setup (7), the root and its acquire (16 + 6), and the
 /// Program's own release (8).
@@ -595,8 +586,8 @@ impl<'a> FlashSlot<'a> {
     /// The widest *window* the Image runs: the round width that keeps every
     /// prompt on the window templates, whose rounds fence today. A prefill
     /// round replays publications and does not fence yet (`cont.md` 07:00Z),
-    /// so a prompt round is a window round unless `PREFILL_PROMPTS` asks for
-    /// the prefill: counting the prefill's 505 rows as a round's width made
+    /// so a prompt round is a window round unless the owner picks the
+    /// prefill for its Step (`policy::prompt_round`): counting the prefill's 505 rows as a round's width made
     /// every prompt round 157 rows wide and sent it to the prefill
     /// (`ROLE_GRAPH_ROUND prepared template=3 rows=0x9d`), where the same
     /// prompts had served 5 of 5 in eight-row window rounds.
@@ -2056,7 +2047,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // than the round's own rows leaves the engine's position ahead of
         // the model's frontier (serial 2: position 0x9d, frontier 0x10, and
         // the third round's answer refused `State`).
-        if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
+        self.widest_window().unwrap_or(1)
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::Placement) {
         if let Some(filler) = self.filler { filler.set_placement(table) }
@@ -2067,7 +2058,17 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.requests.iter().flatten().count() > 1 {
             return 1;
         }
-        if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
+        self.widest_window().unwrap_or(1)
+    }
+    /// The prefill template's rows, which the owner may pick for a Step
+    /// of one Request: offered once this build sizes its arena
+    /// (`Policy::any_prefill`), and never while several Requests share
+    /// the slot window, whose rounds are a row a Request.
+    fn prefill_rows(&self) -> u32 {
+        if !modelos_core::engine::Policy::any_prefill() || self.requests.iter().flatten().count() > 1 {
+            return 0;
+        }
+        self.largest_window().unwrap_or(0)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         if quantum == 0 {
@@ -2080,7 +2081,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // port), and the 1-row template advances its state inside its own
         // graph. A decode round is one token, as Qwen's `round_rows`: the
         // engine hands the prompt's length as the Work's count every round.
-        let window = if PREFILL_PROMPTS { self.largest_window()? } else { self.widest_window()? };
+        // The owner's quantum names the round it picked for this Step; the
+        // bound is the widest round it could have picked.
+        let window = if self.prefill_rows() > 0 { self.largest_window()? } else { self.widest_window()? };
         let rows = |work: &Work| -> Result<u32> {
             if work.count == 0 || work.position >= limit {
                 return Err(Error::Invalid);
