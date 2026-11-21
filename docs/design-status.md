@@ -97,3 +97,13 @@ Quote 370 holds every boot until the design matches; these are the facts no host
 3. **27B:** B1 and B16 at 128/128, for `19ae4fd5` (a Step answers at its compute fence) and the checkpoint split of part 11.
 4. **Probes the design steps need:** one copy on `COPY4` over a mapping in the owner's Space (does the copy engine see it); the Flash fill's copy and lane depth separately (part 11 (d)); G2's prefill round fence, which step 4 (the prefill per Step's shape) waits on.
 
+## 13. The 27B MTP round, planned against the code (quote 376: 27B B1 at 14.56 ms a token against vLLM's 7.44)
+
+Design: "A Step writes shadow state and `Commit(n_keep)` is an Op ... Verify windows, draft KV ... use it." Already in the tree (Codex, `eb92243a`, `2fde7985`, `f84633bf`, `18dc8dfb`): the MTP weights bound from the Image, the state layout's MTP columns, history and hidden rows (`qwen3_5/state.rs`), the checkpoint format with MTP fields, and the GDN verification command builder `MtpVerification` (`qwen3_5/gdn.rs`). The round, in four parts:
+
+1. **Draft recipe** (`qwen3_5/compile.rs` `compile_draft`, `mtp.rs` `Draft`, from Codex's saved diff): the MTP block and the shared head over a target hidden row, k proposals into the state's `Proposal` rows.
+2. **Verify wave** (`qwen3_5/forward.rs`, `metadata.rs`): a decode wave of 1 + k rows a Request, whose GDN layers run `MtpVerification` and whose attention takes k + 1 queries a Request through the existing query tables, sampling every row.
+3. **Accept and Commit** (`qwen3/execution/mod.rs` retire): after the fence the runtime compares each row's sample with the proposal before it, keeps the matching prefix plus one, publishes it with `Commit(n_keep)` (the GDN canonical column and the KV Version), and answers the engine's next Steps for that Request from the kept tokens without GPU work, as Flash's held rounds do.
+4. **Round choice** (`qwen3_5/rounds.rs` `prepare`): a Request with proposals takes a verify wave, one without takes a decode wave, and every verify is followed by a draft.
+
+Each part is host-tested where its logic is CPU logic (the acceptance, the round choice); whether drafts are accepted, and the time a token, are facts of the verification run (part 12).

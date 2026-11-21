@@ -11,9 +11,9 @@ pub enum Buffer {
     GateUp,Activation,QuantFp4,ScaleFp4,Fp8Workspace,GateWorkspace,
     AttentionPartial,AttentionLse,Logits,LogitsFloat,SamplePartial,Semaphores,Tokens,Zeros,
     PromptQ,PromptK,PromptV,PromptQNorm,PromptKNorm,PromptG,PromptBeta,PromptCumulative,
-    PromptA,PromptW,PromptU,PromptVNew,PromptH,HeadHidden,Observation,
+    PromptA,PromptW,PromptU,PromptVNew,PromptH,HeadHidden,Observation,MtpConcat,MtpWorkspace,
 }
-const COUNT:usize=Buffer::Observation as usize+1;
+const COUNT:usize=Buffer::MtpWorkspace as usize+1;
 /// Original available matrix shapes. Padded rows own no Request/state slot;
 /// metadata supplies the source kernels' negative GDN index and KV sink0.
 pub fn padded_rows(live:u32)->Result<u32> {match live {1=>Ok(1),2..=16=>Ok(16),_=>Err(Error::Bounds)}}
@@ -104,6 +104,14 @@ impl Layout {
             ]{take(b,mul(r,columns)?,width)?;}
             take(Buffer::PromptH,mul(mul(mul(chunks as u64,vh)?,vd)?,kd)?,2)?;
             take(Buffer::HeadHidden,mul(sampled,h)?,2)?;
+        }
+        if let Some(mtp)=schema.mtp()? {
+            take(Buffer::MtpConcat,mul(sampled,2*h)?,2)?;
+            let mut bytes=1;
+            for weight in super::mtp::Weight::ALL {
+                bytes=bytes.max(mtp.projection(weight,sample_rows)?.workspace_bytes(sample_rows)?);
+            }
+            take(Buffer::MtpWorkspace,bytes,1)?;
         }
         result.bytes=align(result.bytes)?;Ok(result)
     }

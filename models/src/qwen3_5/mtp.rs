@@ -69,6 +69,13 @@ impl<'a> Descriptor<'a>{
     pub fn gdn(&self,schema:&Schema<'_>)->Result<(u32,super::gdn::Mtp)>{let[kh,vh,kd,vd,_]=schema.linear_geometry()?;if kd!=128||vd!=128{return Err(Error::Unsupported);}Ok((self.field(9)?,super::gdn::Mtp{key_heads:kh,value_heads:vh,state_columns:self.columns()?,bias:super::gdn::MtpBias::from_word(self.field(10)?)?,norm_bfloat16:self.field(11)?!=0,scale_bits:self.field(12)?,epsilon_bits:self.field(13)?}))}
 }
 impl Projection{
+    /// Conservative split-K extent for the original1/16-row draft entries.
+    /// The original factory may use fewer than the requested split count.
+    pub fn workspace_bytes(&self,rows:u32)->Result<u64>{
+        if rows==0 || rows>16 || self.phase!=u32::from(rows>1){return Err(Error::Unsupported);}
+        if self.mode!=2{return Ok(0);}
+        (rows as u64).checked_mul(self.columns as u64).and_then(|n|n.checked_mul(self.splits as u64)).and_then(|n|n.checked_mul(2)).ok_or(Error::Bounds)
+    }
     /// Original source-derived direct, parallel split-K or serial split-K
     /// path. Workspace and semaphores are charged/retained by the same owner.
     pub fn emit(&self,rows:u32,b:gate::Buffers<'_>,workspace:MappedRange<'_>,semaphores:MappedRange<'_>,zeros:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()>{
@@ -107,5 +114,61 @@ impl Model<'_>{
         let Some(descriptor)=self.schema().mtp()?else{return Ok(None);};let get=|n:&[u8]|self.tensor(n);
         Ok(Some(Weights{descriptor,fc:get(Weight::Fc.name())?,qkv:get(Weight::Qkv.name())?,output:get(Weight::Output.name())?,gate_up:get(Weight::GateUp.name())?,down:get(Weight::Down.name())?,
             embedding_norm:get(b"mtp.pre_fc_norm_embedding.weight")?,hidden_norm:get(b"mtp.pre_fc_norm_hidden.weight")?,input_norm:get(b"mtp.layers.0.input_layernorm.weight")?,output_norm:get(b"mtp.layers.0.post_attention_layernorm.weight")?,norm:get(b"mtp.norm.weight")?,query_norm:get(b"mtp.layers.0.self_attn.q_norm.weight")?,key_norm:get(b"mtp.layers.0.self_attn.k_norm.weight")?,rotary:get(b"mtp.layers.0.self_attn.rotary_emb.cos_sin_cache")?,key_scale:get(b"mtp.layers.0.self_attn.attn._k_scale")?,value_scale:get(b"mtp.layers.0.self_attn.attn._v_scale")?}))
+    }
+}
+
+/// One draft head over the same borrowed native operands. IDs are int32;
+/// `hidden` is dense BF16 true-target hidden for the first draft, or the
+/// preceding draft hidden for a following approximation. The caller stages
+/// one-dimensional positions and MTP-specific KV plan/store indices, including
+/// valid sink rows for padding, from its retained reservations. No token is
+/// accepted and no canonical target GDN/KV/Version is changed by this recipe.
+pub struct Draft<'m,'a>{pub wave:super::forward::Wave<'m,'a>,pub ids:MappedRange<'a>,pub hidden:MappedRange<'a>}
+impl Draft<'_,'_>{
+    fn projection(&self,w:&Weights<'_>,weight:Weight,input:MappedRange<'_>,output:MappedRange<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+        use super::workspace::Buffer as B;
+        let matrix=match weight{Weight::Fc=>w.fc.range(),Weight::Qkv=>w.qkv.range(),Weight::Output=>w.output.range(),Weight::GateUp=>w.gate_up.range(),Weight::Down=>w.down.range()};
+        w.descriptor.projection(weight,self.wave.scratch.rows())?.emit(self.wave.scratch.rows(),gate::Buffers{input,weight:matrix,output},
+            self.wave.scratch.get(B::MtpWorkspace)?,self.wave.scratch.get(B::Semaphores)?,self.wave.scratch.get(B::Zeros)?,sink)
+    }
+    /// Original MTP block and shared lm_head. Result tokens are proposals;
+    /// only later target verification can authorize an accepted prefix.
+    pub fn build(&self,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+        use super::{workspace::Buffer as B,tensor,norm,transform};
+        let wave=&self.wave;let m=wave.model;let f=m.facts();let s=&wave.scratch;let rows=s.rows();
+        s.validate(m)?;
+        if s.layout().is_prompt()||!wave.state_layout.has_mtp()||!wave.initialize_slots.is_empty()
+            ||wave.inputs.summary.rows==0||wave.inputs.summary.rows>rows||wave.device.compute_units==0{return Err(Error::Invalid);}
+        let w=m.mtp()?.ok_or(Error::Missing)?;let table=m.compiled()?;
+        let concat=s.get(B::MtpConcat)?;
+        if modelos_core::gpu::program::overlap(self.hidden,concat)||modelos_core::gpu::program::overlap(self.ids,concat){return Err(Error::Invalid);}
+        let (program,input)=w.descriptor.input(m.schema())?;
+        let mut call=input.build(rows,tensor::MtpInputBuffers{ids:self.ids,embedding:m.embedding()?.range(),embedding_norm:w.embedding_norm.range(),
+            hidden:self.hidden,hidden_norm:w.hidden_norm.range(),concat})?;
+        call.op=Op::MtpInput;emit(program,&call,sink)?;
+        self.projection(&w,Weight::Fc,concat,s.get(B::Residual)?,sink)?;
+        let(program,n)=table.norm(norm::Kind::Rms)?;
+        emit(program,&n.build(rows,norm::Kind::Rms,[s.get(B::Residual)?,w.input_norm.range(),s.get(B::Hidden)?])?,sink)?;
+        self.projection(&w,Weight::Qkv,s.get(B::Hidden)?,s.get(B::Packed)?,sink)?;
+        let q=f.query_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;let k=f.kv_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
+        let stride=2*q+2*k;let packed=s.get(B::Packed)?;
+        let view=|offset:u64,bytes:u64|->Result<MappedRange<'_>>{if offset>packed.bytes()||bytes>packed.bytes()-offset{return Err(Error::Bounds);}
+            MappedRange::new(packed.mapping(),packed.address()-packed.mapping().virtual_address()+offset,bytes)};
+        let tail=((rows as u64-1)*stride as u64+k as u64)*2;
+        let key=view(4*q as u64,tail)?;let value=view((2*q+k) as u64*2,tail)?;
+        let(program,rope,cache_rows)=w.descriptor.rotary(m.schema())?;
+        let mut call=rope.build_rope(rows,cache_rows,transform::RopeBuffers{query_gate:packed,key,query_output:s.get(B::Query)?,key_output:s.get(B::Key)?,gate:s.get(B::Gate)?,
+            query_weight:w.query_norm.range(),key_weight:w.key_norm.range(),cos_sin:w.rotary.range(),positions:wave.inputs.positions})?;
+        call.op=Op::MtpRope;emit(program,&call,sink)?;
+        let(key_cache,value_cache)=wave.state_layout.mtp_kv(m.schema(),wave.state)?;
+        wave.attend(rows,value,stride,[w.key_scale.range(),w.value_scale.range()],[key_cache,value_cache],None,sink)?;
+        self.projection(&w,Weight::Output,s.get(B::Normalized)?,s.get(B::Hidden)?,sink)?;
+        let(program,n)=table.norm(norm::Kind::Residual)?;
+        emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,w.output_norm.range()])?,sink)?;
+        self.projection(&w,Weight::GateUp,s.get(B::Hidden)?,s.get(B::GateUp)?,sink)?;
+        emit(table.unique(Op::SiluMul)?.program,&tensor::silu(rows,f.intermediate,s.get(B::GateUp)?,s.get(B::Activation)?)?,sink)?;
+        self.projection(&w,Weight::Down,s.get(B::Activation)?,s.get(B::Hidden)?,sink)?;
+        emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,w.norm.range()])?,sink)?;
+        wave.sample_hidden(s,sink)
     }
 }

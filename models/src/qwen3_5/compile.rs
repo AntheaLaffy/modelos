@@ -5,10 +5,11 @@ use modelos_core::{gpu::{program::{Storage,Sequence,StagingLayout,overlap},execu
 use crate::qwen3::program::{Compiled,Idle,InputUpload,Product,Source,retained_range};
 use super::{Model,forward::Wave,prompt,commands::Command,workspace::Buffer};
 #[derive(Clone,Copy)]
-enum Recipe<'w,'m,'a>{Decode(&'w Wave<'m,'a>),Prompt(&'w prompt::Wave<'m,'a>)}
+enum Recipe<'w,'m,'a>{Decode(&'w Wave<'m,'a>),Prompt(&'w prompt::Wave<'m,'a>),Draft(&'w super::mtp::Draft<'m,'a>)}
 impl<'w,'m,'a> Recipe<'w,'m,'a>{
-    fn wave(self)->&'w Wave<'m,'a>{match self{Self::Decode(w)=>w,Self::Prompt(p)=>&p.wave}}
-    fn prompt(self)->Option<&'w prompt::Wave<'m,'a>>{match self{Self::Decode(_)=>None,Self::Prompt(p)=>Some(p)}}
+    fn wave(self)->&'w Wave<'m,'a>{match self{Self::Decode(w)=>w,Self::Prompt(p)=>&p.wave,Self::Draft(d)=>&d.wave}}
+    fn prompt(self)->Option<&'w prompt::Wave<'m,'a>>{match self{Self::Decode(_)|Self::Draft(_)=>None,Self::Prompt(p)=>Some(p)}}
+    fn draft(self)->Option<&'w super::mtp::Draft<'m,'a>>{match self{Self::Draft(d)=>Some(d),_=>None}}
 }
 impl Model<'_> {
     pub fn validate_registry(&self,registry:Registry<'_>)->Result<()> {
@@ -57,6 +58,13 @@ impl<'image> Model<'image> {
     pub fn compile_wave<'a>(&'a self,wave:&Wave<'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool)->Result<Compiled<'a,'image>> {
         self.compile_mode(Recipe::Decode(wave),registry,storage,key,batch,operands,sample,None)
     }
+    /// Compile proposals into the same retained Program/Step. The caller
+    /// retains phase-specific MTP metadata and treats these tokens as drafts;
+    /// this compilation neither accepts nor publishes a target Version.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_draft<'a>(&'a self,draft:&super::mtp::Draft<'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping])->Result<Compiled<'a,'image>> {
+        self.compile_mode(Recipe::Draft(draft),registry,storage,key,batch,operands,true,None)
+    }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare_wave<'a>(&'a self,wave:&Wave<'_,'a>,registry:Registry<'a>,idle:Idle<'a,'image>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>> {
         self.compile_mode(Recipe::Decode(wave),registry,idle.into_storage(),key,batch,operands,sample,upload)
@@ -74,7 +82,7 @@ impl<'image> Model<'image> {
     }
     #[allow(clippy::too_many_arguments)]
     fn compile_mode<'a>(&'a self,recipe:Recipe<'_,'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>> {
-        let wave=recipe.wave();let prompt=recipe.prompt();
+        let wave=recipe.wave();let prompt=recipe.prompt();let draft=recipe.draft();
         if let Some(p)=prompt {
             if p.plan.shape().sequences as usize!=batch.len(){return Err(Error::Invalid);}
             for (i,w)in batch.iter().enumerate(){let row=p.plan.request(i as u32)?;
@@ -85,8 +93,9 @@ impl<'image> Model<'image> {
             || batch.iter().any(|w|w.count==0 || w.handle.generation==0 || w.request==0 || w.position.checked_add(w.count).is_none_or(|end|end>self.facts().sequence))
             || wave.initialize_slots.len()!=batch.iter().filter(|w|w.position==0).count()
             || batch.iter().filter(|w|w.position==0).any(|w|!wave.initialize_slots.contains(&w.handle.slot)) {return Err(Error::Invalid);}
+        if draft.is_some() && (batch.iter().any(|w|w.position==0)||!wave.initialize_slots.is_empty()){return Err(Error::Invalid);}
         self.validate_registry(registry)?;storage.validate()?;
-        for required in self.mappings().chain([wave.state.mapping(),wave.scratch.range().mapping(),wave.scratch.get(Buffer::Zeros)?.mapping(),wave.scratch.get(Buffer::Tokens)?.mapping(),wave.inputs.ids.mapping(),wave.inputs.positions.mapping(),wave.inputs.gdn_indices.mapping(),wave.inputs.store_indices.mapping(),wave.inputs.expert_mask.mapping(),wave.inputs.tables.query_indptr.mapping(),wave.inputs.tables.kv_indptr.mapping(),wave.inputs.tables.indices.mapping(),wave.inputs.tables.last_page.mapping(),wave.inputs.tables.requests.mapping(),wave.inputs.tables.query_tiles.mapping(),wave.inputs.tables.kv_tiles.mapping(),wave.inputs.tables.merge_indptr.mapping(),wave.inputs.tables.output_indptr.mapping(),wave.inputs.tables.valid.mapping(),wave.inputs.tables.chunk_size.mapping(),wave.inputs.tables.total_rows.mapping()]).chain(prompt.into_iter().flat_map(|p|[p.tables.indices.mapping(),p.tables.has_initial.mapping(),p.tables.indptr.mapping(),p.tables.chunk_indices.mapping(),p.tables.chunk_offsets.mapping()])) {
+        for required in self.mappings().chain([wave.state.mapping(),wave.scratch.range().mapping(),wave.scratch.get(Buffer::Zeros)?.mapping(),wave.scratch.get(Buffer::Tokens)?.mapping(),wave.inputs.ids.mapping(),wave.inputs.positions.mapping(),wave.inputs.gdn_indices.mapping(),wave.inputs.store_indices.mapping(),wave.inputs.expert_mask.mapping(),wave.inputs.tables.query_indptr.mapping(),wave.inputs.tables.kv_indptr.mapping(),wave.inputs.tables.indices.mapping(),wave.inputs.tables.last_page.mapping(),wave.inputs.tables.requests.mapping(),wave.inputs.tables.query_tiles.mapping(),wave.inputs.tables.kv_tiles.mapping(),wave.inputs.tables.merge_indptr.mapping(),wave.inputs.tables.output_indptr.mapping(),wave.inputs.tables.valid.mapping(),wave.inputs.tables.chunk_size.mapping(),wave.inputs.tables.total_rows.mapping()]).chain(prompt.into_iter().flat_map(|p|[p.tables.indices.mapping(),p.tables.has_initial.mapping(),p.tables.indptr.mapping(),p.tables.chunk_indices.mapping(),p.tables.chunk_offsets.mapping()])).chain(draft.into_iter().flat_map(|d|[d.ids.mapping(),d.hidden.mapping()])) {
             if !operands.iter().any(|m|core::ptr::eq(*m,required)) {return Err(Error::Missing);}
         }
         if let Some(data)=&upload {data.validate(&storage,operands)?;}
@@ -103,7 +112,7 @@ impl<'image> Model<'image> {
             }
             command.record(self.directory(),registry,&mut sequence)
         };
-        if let Some(p)=prompt{if sample{p.build(&mut sink)?;}else{p.build_hidden(&mut sink)?;}}
+        if let Some(d)=draft{d.build(&mut sink)?;}else if let Some(p)=prompt{if sample{p.build(&mut sink)?;}else{p.build_hidden(&mut sink)?;}}
         else if sample {wave.build(&mut sink)?;}else {wave.build_hidden(&mut sink)?;}
         let done=sequence.finish()?;
         let product=if sample {Product::Tokens(wave.scratch.get(Buffer::Tokens)?.address())}else {Product::Hidden(wave.scratch.get(Buffer::Hidden)?.address())};

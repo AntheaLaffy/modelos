@@ -42,15 +42,25 @@ impl Wave<'_,'_> {
             transform::QkBuffers{query_gate:packed_view,key,query_output:s.get(B::Query)?,key_output:s.get(B::Key)?,gate:s.get(B::Gate)?,query_weight:w.query_norm.range(),key_weight:w.key_norm.range(),cos_sin:w.rotary.range(),positions:self.inputs.positions,axis_map:w.axis_map.range()})?,sink)?;
         #[cfg(modelos_observe_stages)]
         if layer==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+2,B::Query,summary.rows-1,sink)?;}
+        let (key_cache,value_cache)=self.state_layout.kv(m.schema(),layer,self.state)?;
+        self.attend(requests,value,packed,[w.key_scale.range(),w.value_scale.range()],[key_cache,value_cache],Some(layer),sink)?;
+        layers::fp8(m,s,&w.output,s.get(B::Normalized)?,s.get(B::Hidden)?,sink)
+    }
+    /// Shared original FP8-KV attention tail. MTP lends its own cache pair;
+    /// this function has no state-row, publication or scheduling authority.
+    pub(super) fn attend(&self,requests:u32,value:MappedRange<'_>,value_stride:u32,scales:[MappedRange<'_>;2],cache:[MappedRange<'_>;2],observed_layer:Option<u32>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+        let m=self.model;let f=m.facts();let s=&self.scratch;let h=f.head_dim;
+        let q=f.query_heads.checked_mul(h).ok_or(Error::Bounds)?;let k=f.kv_heads.checked_mul(h).ok_or(Error::Bounds)?;
+        let table=m.compiled()?;let t=self.inputs.tables;let summary=self.inputs.summary;
         let rows=summary.rows;
         let division=table.unique(Op::KvDivide)?.program;let conversion=table.unique(Op::KvFloat8)?;let c=conversion.constants();
         for (input,stride,scale,divided,fp8) in [
-            (s.get(B::Key)?,k,w.key_scale.range(),B::KeyDiv,B::KeyFp8),(value,packed,w.value_scale.range(),B::ValueDiv,B::ValueFp8),
+            (s.get(B::Key)?,k,scales[0],B::KeyDiv,B::KeyFp8),(value,value_stride,scales[1],B::ValueDiv,B::ValueFp8),
         ] {
             emit(division,&pointwise::Divide{columns:k,input_stride:stride,output_stride:k}.build(rows,input,scale,s.get(divided)?)?,sink)?;
             emit(conversion.program,&pointwise::Float8{threads:c[1],items_per_thread:c[2]}.build(rows.checked_mul(k).ok_or(Error::Bounds)?,s.get(divided)?,s.get(fp8)?)?,sink)?;
         }
-        let (key_cache,value_cache)=self.state_layout.kv(m.schema(),layer,self.state)?;let store=table.unique(Op::KvStore)?;let c=store.constants();let (_,block,_)=store.launch_witness();
+        let [key_cache,value_cache]=cache;let store=table.unique(Op::KvStore)?;let c=store.constants();let (_,block,_)=store.launch_witness();
         if c[3]!=1 || c[4]!=8 {return Err(Error::Unsupported);}
         emit(store.program,&kv_store::Store{key_bytes:c[0],value_bytes:c[1],threads:c[2],block_warps:block[1],index:kv_store::Index::I64}.build(rows,self.state_layout.kv_tokens() as u64+1,0,
             kv_store::Strides{key:k as u64,value:k as u64,key_cache:k as u64,value_cache:k as u64,indices:1},
@@ -71,13 +81,23 @@ impl Wave<'_,'_> {
                 attention::MergeBuffers{partial:s.get(B::AttentionPartial)?,lse:s.get(B::AttentionLse)?,indptr:t.merge_indptr,output:s.get(B::Attention)?,output_lse:None,total_rows:Some(t.total_rows)})?,sink)?;
         }
         #[cfg(modelos_observe_stages)]
-        if layer==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+3,B::Attention,rows-1,sink)?;}
+        if observed_layer==Some(3){super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+3,B::Attention,rows-1,sink)?;}
         let (program,gate)=table.sigmoid_gate()?;
         emit(program,&gate.build(rows,q,q,s.get(B::Attention)?,s.get(B::Gate)?,s.get(B::Normalized)?)?,sink)?;
         #[cfg(modelos_observe_stages)]
-        if layer==3{super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+4,B::Normalized,rows-1,sink)?;}
+        if observed_layer==Some(3){super::observation::copy(s,m.schema(),super::observation::Geometry::of(m.schema())?.attention_start()+4,B::Normalized,rows-1,sink)?;}
         if rows<s.rows(){super::prompt::clear(s.get(B::Normalized)?.address()+rows as u64*q as u64*2,(s.rows()-rows) as u64*q as u64*2,s.get(B::Zeros)?,sink)?;}
-        layers::fp8(m,s,&w.output,s.get(B::Normalized)?,s.get(B::Hidden)?,sink)
+        Ok(())
+    }
+    pub(super) fn sample_hidden(&self,s:&Scratch<'_>,sink:&mut impl FnMut(Command<'_>)->Result<()>)->Result<()> {
+        let m=self.model;let f=m.facts();let table=m.compiled()?;let rows=s.rows();
+        layers::fp4(m,s,&m.head()?,s.get(B::Hidden)?,s.get(B::Logits)?,sink)?;
+        let spec=table.unique(Op::LogitsFloat32)?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
+        if c[1..3]!=[1,0] {return Err(Error::Unsupported);}
+        emit(spec.program,&pointwise::Logits{columns:f.vocab,tile:c[0],threads:block[0],shared}.build(rows,f.vocab,f.vocab,s.get(B::Logits)?,s.get(B::LogitsFloat)?)?,sink)?;
+        let sample=sampling::build(rows,f.vocab,self.device,s.get(B::LogitsFloat)?,s.get(B::SamplePartial)?,s.get(B::Semaphores)?,s.get(B::Tokens)?,s.get(B::Zeros)?)?;
+        if let Some((source,destination,bytes))=sample.reset {sink(Command::Copy{source,destination,bytes})?;}
+        emit(table.unique(Op::ArgMax)?.program,&sample.call,sink)
     }
     /// One token per live row. Inputs/tables must be CPU-staged from the exact
     /// retained Request reservation; GDN row indices are exclusive row leases.
@@ -163,13 +183,7 @@ impl Wave<'_,'_> {
         emit(program,&n.build(rows,norm::Kind::Residual,[s.get(B::Hidden)?,s.get(B::Residual)?,m.final_norm()?.range()])?,&mut *sink)?;
         if !sample {return Ok(());}
         let head=if let Some((plan,_))=prompt {super::prompt::gather_head(m,s,plan,&mut *sink)?;Some(s.sample()?)}else{None};
-        let s=head.as_ref().unwrap_or(s);let rows=s.rows();
-        layers::fp4(m,s,&m.head()?,s.get(B::Hidden)?,s.get(B::Logits)?,&mut *sink)?;
-        let spec=table.unique(Op::LogitsFloat32)?;let c=spec.constants();let (_,block,shared)=spec.launch_witness();
-        if c[1..3]!=[1,0] {return Err(Error::Unsupported);}
-        emit(spec.program,&pointwise::Logits{columns:f.vocab,tile:c[0],threads:block[0],shared}.build(rows,f.vocab,f.vocab,s.get(B::Logits)?,s.get(B::LogitsFloat)?)?,&mut *sink)?;
-        let sample=sampling::build(rows,f.vocab,self.device,s.get(B::LogitsFloat)?,s.get(B::SamplePartial)?,s.get(B::Semaphores)?,s.get(B::Tokens)?,s.get(B::Zeros)?)?;
-        if let Some((source,destination,bytes))=sample.reset {sink(Command::Copy{source,destination,bytes})?;}
-        emit(table.unique(Op::ArgMax)?.program,&sample.call,&mut *sink)
+        let s=head.as_ref().unwrap_or(s);
+        self.sample_hidden(s,sink)
     }
 }
