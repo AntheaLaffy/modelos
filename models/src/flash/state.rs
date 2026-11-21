@@ -431,32 +431,6 @@ pub unsafe fn running_plan(
     ptr::write(bytes, size);
     Ok(())
 }
-/// # Safety
-/// Same ownership contract as running_plan. page_table is the
-/// actual resident owner-held map, not a presumed identity mapping.
-pub unsafe fn q8_plan(
-    descriptor: *const Q8,
-    tokens: u64,
-    regions: *mut Region,
-    capacity: u32,
-    count: *mut u32,
-    bytes: *mut u64,
-) -> Result<()> {
-    storage(descriptor, 1)?;
-    let q = ptr::read(descriptor);
-    let m = positional_meta(&q, tokens)?;
-    for (out, len) in outputs(regions, capacity, count, bytes, m.count)? {
-        if input_overlap(out, len, descriptor, 1) || positional_input(&q, tokens, out, len) {
-            return Err(Error::Invalid);
-        }
-    }
-    if !regions.is_null() {
-        emit_positional(&q, m, regions, 0);
-    }
-    ptr::write(count, m.count);
-    ptr::write(bytes, m.bytes);
-    Ok(())
-}
 unsafe fn positional_span(q: &Q8, tokens: u64, part: usize) -> (u64, u64) {
     let page = q.page_size as u64 * q.kv_heads as u64 * q.head_dim as u64;
     match part {
@@ -749,22 +723,14 @@ unsafe fn positional_record(raw: *const u8, h: &Schema, i: u32) -> Result<Q8> {
     Ok(q)
 }
 /// Borrowed immutable Image operands, not a live-map/checkpoint receipt.
-pub struct QsaSchema<'a> {
+pub struct QsaSchema {
     pub running: Qsa,
     pub pool: Q8,
     pub context: u64,
     pub index_width: u32,
     pub index_block: u32,
-    initial: &'a [i32],
 }
-impl QsaSchema<'_> {
-    /// Initializer bytes only. A serving or snapshot operation must use its
-    /// selected bank's actual GPU page table (and readback at the proper fence).
-    pub fn initial_page_map(&self) -> &[i32] {
-        self.initial
-    }
-}
-pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema<'_>> {
+pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
     let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
     if layer >= shape.qsa_layers {
         return Err(Error::Invalid);
@@ -780,9 +746,6 @@ pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema<'_>> {
         context: h.context,
         index_width: shape.index_width,
         index_block: shape.index_block,
-        initial: unsafe {
-            core::slice::from_raw_parts(pool.page_table, pool.logical_pages as usize)
-        },
     })
 }
 /// Canonical PLE history from the SAME immutable schema decoder. Metadata
@@ -791,28 +754,6 @@ pub fn ple_history(raw:&[u8])->Result<(u64,u64)> {
     let (_,shape)=unsafe{schema(raw.as_ptr(),raw.len() as u64)}?;
     if shape.ple==0 || shape.ple_bytes==0 {return Err(Error::Invalid);}
     Ok((shape.ple,shape.ple_bytes))
-}
-/// One running layer's state extent and the total of all of them at
-/// `tokens` positions, from the SAME immutable schema decoder that plans
-/// them. The pair is `(layer_bytes, total_bytes)`. Metadata only.
-pub fn running_extents(raw: &[u8], tokens: u64) -> Result<(u64, u64)> {
-    let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    if tokens == 0 {
-        return Err(Error::Invalid);
-    }
-    let (_, bytes) = unsafe { running_meta(&shape, tokens) }?;
-    Ok((shape.gdn_layer_bytes, bytes))
-}
-/// Total bytes of every running state region at `tokens` positions, from the
-/// SAME immutable schema decoder that plans them. Metadata only: a selected
-/// bank must still bind actual owners.
-pub fn running_bytes(raw: &[u8], tokens: u64) -> Result<u64> {
-    let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    if tokens == 0 {
-        return Err(Error::Invalid);
-    }
-    let (_, bytes) = unsafe { running_meta(&shape, tokens) }?;
-    Ok(bytes)
 }
 /// Exact canonical GDN layer extent from the SAME immutable schema decoder.
 /// This returns metadata only; a selected bank must still bind actual owners.
@@ -825,37 +766,6 @@ pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
         add(shape.gdn, mul(u64::from(layer), shape.gdn_layer_bytes)?)?,
         shape.gdn_layer_bytes,
     ))
-}
-/// # Safety
-/// Readable immutable Image storage; output is exclusive and disjoint.
-pub unsafe fn schema_info(
-    raw: *const u8,
-    bytes: u64,
-    out: *mut SchemaInfo,
-) -> Result<()> {
-    let (h, _) = schema(raw, bytes)?;
-    storage(out, 1)?;
-    if out.is_null()
-        || overlap(
-            raw as usize as u64,
-            bytes,
-            out as usize as u64,
-            size_of::<SchemaInfo>() as u64,
-        )
-    {
-        return Err(Error::Invalid);
-    }
-    ptr::write(
-        out,
-        SchemaInfo {
-            context: h.context,
-            bytes: h.bytes,
-            qsa_count: h.qsa_count,
-            positional_count: h.positional_count,
-            reserved: 0,
-        },
-    );
-    Ok(())
 }
 /// # Safety
 /// Raw Image bytes and scratch remain live through every use of the returned
@@ -1015,93 +925,6 @@ pub struct LiveMap {
     pub count: u32,
     pub reserved: u32,
 }
-/// Plan a provider version with explicit current maps. This owns no fence:
-/// the bank writer and current CPU views remain leased through the copy Op.
-/// Scratch is private staging; count/bytes/regions publish only on success.
-/// # Safety
-/// Readable schema/live maps, exclusive disjoint scratch and outputs. A map
-/// view must describe the same admitted pool, after its real mapping fence.
-pub unsafe fn schema_plan(
-    raw: *const u8,
-    bytes: u64,
-    scratch: *mut Q8,
-    capacity: u32,
-    maps: *const LiveMap,
-    map_count: u32,
-    tokens: u64,
-    regions: *mut Region,
-    region_capacity: u32,
-    count: *mut u32,
-    payload: *mut u64,
-) -> Result<()> {
-    let (h, _) = schema(raw, bytes)?;
-    if tokens > h.context
-        || (tokens == 0 && map_count != 0)
-        || (tokens != 0 && (h.positional_count == 0 || map_count != h.positional_count))
-    {
-        return Err(Error::Invalid);
-    }
-    storage(scratch, capacity as u64)?;
-    storage(maps, map_count as u64)?;
-    let private = mul(capacity as u64, size_of::<Q8>() as u64)?;
-    let views = mul(map_count as u64, size_of::<LiveMap>() as u64)?;
-    if overlap(
-        scratch as usize as u64,
-        private,
-        maps as usize as u64,
-        views,
-    ) {
-        return Err(Error::Invalid);
-    }
-    let outs = outputs(regions, region_capacity, count, payload, region_capacity)?;
-    for &(out, len) in &outs {
-        if overlap(out, len, raw as usize as u64, bytes)
-            || overlap(out, len, scratch as usize as u64, private)
-            || overlap(out, len, maps as usize as u64, views)
-        {
-            return Err(Error::Invalid);
-        }
-    }
-    // Preflight every input before schema_bind writes its private scratch.
-    for i in 0..map_count {
-        let m = ptr::read(maps.add(i as usize));
-        if m.reserved != 0 {
-            return Err(Error::Invalid);
-        }
-        storage(m.pages, m.count as u64)?;
-        let n = mul(m.count as u64, 4)?;
-        if overlap(m.pages as usize as u64, n, raw as usize as u64, bytes)
-            || overlap(m.pages as usize as u64, n, scratch as usize as u64, private)
-        {
-            return Err(Error::Invalid);
-        }
-        for &(out, len) in &outs {
-            if overlap(out, len, m.pages as usize as u64, n) {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    let mut bound = core::mem::MaybeUninit::<Layout>::uninit();
-    let rc = schema_bind(raw, bytes, scratch, capacity, bound.as_mut_ptr());
-    rc?;
-    let mut l = bound.assume_init();
-    if tokens == 0 {
-        l.positional = ptr::null();
-        l.positional_count = 0;
-    } else {
-        for i in 0..map_count {
-            let m = ptr::read(maps.add(i as usize));
-            let q = &mut *scratch.add(i as usize);
-            if m.count != q.logical_pages {
-                return Err(Error::Invalid);
-            }
-            q.page_table = m.pages;
-        }
-    }
-    let rc = state_plan(&l, tokens, regions, region_capacity, count, payload);
-    rc?;
-    Ok(())
-}
 
 /// Source page tables for one admitted layout. Reading these regions through
 /// the existing CE save Op produces independent CPU LiveMap backing. This is
@@ -1236,60 +1059,6 @@ pub unsafe fn maps_bind(
     Ok(())
 }
 
-/// Initialized version only: a model's table bytes have no producer between
-/// Image initialization and this readback. Check the actual copy against the
-/// immutable initial CPU maps before exposing views. Later versions use
-/// maps_bind and their current mapping/Commit lineage instead.
-/// # Safety
-/// Same live/disjoint storage contract as maps_bind. Expected initial maps
-/// are immutable and distinct from readback RAM and every output.
-pub unsafe fn initial_maps_bind(
-    descriptor: *const Layout,
-    ram: *const u8,
-    ram_bytes: u64,
-    scratch: *mut Q8,
-    capacity: u32,
-    out: *mut Layout,
-) -> Result<()> {
-    storage(descriptor, 1)?;
-    let l = ptr::read(descriptor);
-    let mut count = 0;
-    let mut bytes = 0;
-    let rc = map_plan(descriptor, ptr::null_mut(), 0, &mut count, &mut bytes);
-    rc?;
-    storage(ram, ram_bytes)?;
-    storage(out, 1)?;
-    storage(scratch, count as u64)?;
-    if capacity < count {
-        return Err(Error::Capacity);
-    }
-    if bytes > ram_bytes || (bytes != 0 && ram as usize % 4 != 0) {
-        return Err(Error::Invalid);
-    }
-    let mut offset = 0;
-    for i in 0..count {
-        let q = ptr::read(l.positional.add(i as usize));
-        storage(q.page_table, q.logical_pages as u64)?;
-        let n = q.logical_pages as u64 * 4;
-        let expected = q.page_table as usize as u64;
-        if overlap(expected, n, ram as usize as u64, ram_bytes)
-            || input_overlap(expected, n, out, 1)
-            || input_overlap(expected, n, scratch, count as u64)
-        {
-            return Err(Error::Invalid);
-        }
-        let copied = ram.add(offset as usize).cast::<i32>();
-        for j in 0..q.logical_pages as usize {
-            if ptr::read(q.page_table.add(j)) != ptr::read(copied.add(j)) {
-                return Err(Error::Engine);
-            }
-        }
-        offset += n;
-    }
-    let rc = maps_bind(descriptor, ram, ram_bytes, scratch, capacity, out);
-    rc?;
-    Ok(())
-}
 
 /// Size the model-declared metadata and payload without allocating or copying.
 /// The returned workspace is opaque to Memory; only Flash decodes these bytes.

@@ -1241,8 +1241,6 @@ impl<E: Engine> Instance<E> {
     /// The most events one `poll_step` can return: the batch width, doubled for a
     /// mixed-step engine, capped by the slot count.
     pub fn event_capacity(&self)->usize {self.request_slots.min(self.image.bounds.max_batch.saturating_mul(if self.engine.mixed_steps(){2}else{1}))}
-    /// Only the serialized C owner calls this while no other event view exists.
-    pub(crate) fn event_storage(&mut self)->(*mut Option<Event>,usize) {(self.events.as_mut_ptr(),self.events.len())}
     /// A copy of the lifetime counters, including the bytes charged now.
     pub fn accounting(&self) -> Accounting {
         self.accounting

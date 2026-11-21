@@ -279,18 +279,6 @@ pub struct Submission {
     count: u32,
     budget: u32,
 }
-/// Copy the first `n` finished events out of an observation, and report `n`.
-/// Every event in that window is `Some`, so a missing one means the count and
-/// the window disagree and nothing is written.
-fn write_events(events: &[Option<Event>], n: usize, out: &mut [Event]) -> Result<usize> {
-    if n > out.len() || events[..n].iter().any(Option::is_none) {
-        return Err(Error::Invalid);
-    }
-    for (at, event) in events[..n].iter().enumerate() {
-        out[at] = event.expect("checked above");
-    }
-    Ok(n)
-}
 /// Acknowledge one event of `h` at `now`.
 pub unsafe fn ack_for(instance: u64, session: u64, h: Handle, now: u64) -> Result<()> {
     registry::get(instance)?.acknowledge(session, h, now)
