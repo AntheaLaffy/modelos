@@ -839,7 +839,7 @@ impl Owner {
         // A parked native Code kept its modules in VRAM: it resumes over the
         // new pieces, joined to the same Step (`Code::resume_native`).
         if self.body_done && self.native_upload_done && !self.native_code_started
-            && self.native_code.as_ref().is_some_and(|code| code.as_ref().is_ok_and(|code| code.parked_native())) {
+            && self.native_code.as_ref().is_some_and(|code| code.as_ref().is_ok_and(|code| code.parked())) {
             let (Some(Ok(body)), Some(Ok(tensors))) = (self.body.as_mut(), self.native_upload.as_mut()) else { return };
             let Some(Ok(mut code)) = self.native_code.take() else { return };
             self.native_code_started = true;

@@ -468,6 +468,15 @@ impl Owner {
             _ if body.cache_chunks() == 0 => (residency.mappings()?, body.next_step_id()?, None),
             _ => return Err(crate::Error::State),
         };
+        // A parked Code kept its modules: it resumes over the same model and
+        // mappings, joined to the body's Step.
+        if self.native_code.as_ref().is_some_and(|code| code.as_ref().is_ok_and(|code| code.parked())) {
+            let Some(Ok(mut code)) = self.native_code.take() else { return Err(crate::Error::State) };
+            return match code.resume_graph(body, operands) {
+                Ok(()) => { self.native_code = Some(Ok(code)); Ok(()) }
+                Err(error) => { self.native_code = Some(Err((error, Some(code)))); Err(error) }
+            };
+        }
         let instance = body.instance();
         let (Some(Ok(space)), Some(Ok(channels))) = (self.gpu_space.as_mut(), self.native_channels.as_mut()) else {
             return Err(crate::Error::State);

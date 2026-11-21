@@ -80,7 +80,7 @@ impl Completed {
         self.failed.is_none() && !self.evicting_ram && !self.pressure && !self.retiring
             && self.operation.is_none() && self.returned.is_none()
             && self.acceptance.is_none() && self.upload.is_none()
-            && self.code.as_ref().is_none_or(|code|code.parked_native())
+            && self.code.as_ref().is_none_or(|code|code.parked())
             && self.resources.as_ref().is_none_or(|resources|resources.parked_state())
             && (self.channel.is_some()||self.released_meta.is_some())
     }
@@ -127,7 +127,7 @@ impl Completed {
     fn park_needs_ram(&self)->bool{
         if self.failed.is_some() || self.pressure || self.growing || self.acceptance.is_some()
             || !self.operation.is_some_and(|request|!request.resident)
-            || !self.body.as_ref().is_some_and(|body|body.is_native()){return false}
+            || self.body.is_none(){return false}
         self.resources.as_ref().is_some_and(Resources::park_needs_ram)
     }
     /// The original owner progresses this Image's placement once per pass.
@@ -230,11 +230,11 @@ impl Completed {
             self.log(c"ROLE_IMAGE park_begin",space);
         }
         if self.operation!=Some(request){return Err(Error::Stale)}
-        if !self.retire_stages(space,!self.pressure&&self.body.as_ref().is_some_and(|b|b.is_native()))?{return Ok(true)}
+        if !self.retire_stages(space,!self.pressure)?{return Ok(true)}
         // These immutable backings are already charged and pinned in
         // RAM. Parking releases GPU state, never spends the retained RAM
         // again, and sheds it only after actual allocation pressure.
-        if let Some(body)=self.body.as_ref(){ if body.is_native(){body.retained_ram()?;} }
+        if let Some(body)=self.body.as_ref(){body.retained_ram()?;}
         instance.complete_model_park(request.ticket,self.last.as_ref().ok_or(Error::State)?.completed_step()?)?;
         self.operation=None;
         self.evicting_ram=self.pressure;
@@ -279,11 +279,11 @@ impl Completed {
         Ok(true)
     }
     /// Retire the four stage owners over the Image, newest first, each
-    /// reporting `true` only after every selected retirement fenced. Native
-    /// park retains immutable module mappings and their original upload proof;
-    /// unload, pressure/body eviction and graph park retire code as well. Private model
-    /// views always end before tensors are unmapped.
-    unsafe fn retire_stages(&mut self, space:&mut crate::gpu::device::space::Space<'_>,keep_native_code:bool) -> Result<bool> {
+    /// reporting `true` only after every selected retirement fenced. A park
+    /// of either Image kind keeps the uploaded modules and moves the state to
+    /// RAM; unload and pressure/body eviction retire code and state as well.
+    /// Private model views always end before tensors are unmapped.
+    unsafe fn retire_stages(&mut self, space:&mut crate::gpu::device::space::Space<'_>,keep_code:bool) -> Result<bool> {
         if let Some(owner)=self.acceptance.as_mut(){
             match owner.retire(space,&mut self.next,&mut self.last){
                 Ok(false)=>return Ok(false),Ok(true)=>{},
@@ -291,7 +291,7 @@ impl Completed {
             }
             self.acceptance=None;
         }
-        if keep_native_code && !self.growing {
+        if keep_code && !self.growing {
             if !self.resources.as_mut().ok_or(Error::State)?.park_state(space,&mut self.channel,&mut self.next,&mut self.last,crate::platform::envelope::role_now_ns())?{return Ok(false)}
         }else if let Some(owner)=self.resources.as_mut(){
             match owner.retire(space,&mut self.next,&mut self.last){
@@ -300,8 +300,8 @@ impl Completed {
             }
             self.resources=None;
         }
-        if keep_native_code {
-            self.code.as_mut().ok_or(Error::State)?.park_native()?;
+        if keep_code {
+            self.code.as_mut().ok_or(Error::State)?.park()?;
         }else if let Some(owner)=self.code.as_mut(){
             match owner.retire(space,&mut self.next,&mut self.last){
                 Ok(false)=>return Ok(false),Ok(true)=>{},
@@ -476,7 +476,7 @@ impl Retained {
             let Ok(instance)=crate::engine::owner::registry::get(owner.instance)else{continue};
             if !instance.engine.prefix.is_idle(){continue}
             if instance.state()==crate::InstanceState::Retained&&owner.upload.is_none()
-                &&owner.code.as_ref().is_none_or(|code|code.parked_native())
+                &&owner.code.as_ref().is_none_or(|code|code.parked())
                 &&owner.resources.as_ref().is_none_or(|resources|resources.parked_state())&&owner.acceptance.is_none(){
                 owner.pressure=true;owner.evicting_ram=true;return true;
             }

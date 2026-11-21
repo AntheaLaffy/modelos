@@ -64,7 +64,7 @@ impl<'c> Resources<'c>{
         if slot.mapped.is_some(){return Ok(true)}
         slot.map_step(space).map_err(|(error,_)|{self.mmu_error=Some(error);Error::Engine})
     }
-    /// Native park only, after Engine detach and Model::retire. The same
+    /// Park, after Engine detach and Model::retire. The same
     /// channel stays in Image/Resources through actual save and map drainage.
     pub(crate) unsafe fn park_state(&mut self,space:&mut Space<'_>,channel:&mut Option<Taken<'c>>,
         next:&mut u64,last:&mut Option<super::super::retirement::Retirement>,now:u64)->Result<bool>{

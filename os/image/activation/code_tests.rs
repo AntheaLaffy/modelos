@@ -66,11 +66,11 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         rm_handle:5,compute:None,taken:None,device:None,step:Some(Step::new(7,&node,&[]).unwrap()),
         storage:None,failed:None,mmu_error:None,module_error:None,started:0,done:true,parked:false,tensors_step:0,joined:false,node:0,appended:false,fence:Some(7)};
     let slots=code.slots;let free=memory.stats(Tier::Vram).free_bytes;
-    assert_eq!(code.park_native(),Err(Error::State),"an unfinished original upload cannot be reused");
+    assert_eq!(code.park(),Err(Error::State),"an unfinished original upload cannot be reused");
     let step=code.step.as_mut().unwrap();step.post_ready(&mut[&mut Fence]).unwrap();
     step.complete(0,Completion{ticket:Ticket{step:7,op:0},result:Ok(()),busy_ns:0}).unwrap();
-    code.park_native().unwrap();code.park_native().unwrap();
-    assert!(code.parked_native());assert!(code.model().is_err());assert!(code.tensors().is_empty());
+    code.park().unwrap();code.park().unwrap();
+    assert!(code.parked());assert!(code.model().is_err());assert!(code.tensors().is_empty());
     assert_eq!(code.completed_step().unwrap(),7,"keep the real original proof, not a new empty fence");
     assert_eq!(code.slots,slots);assert_eq!((*code.slots).id,Some(object));
     assert_eq!(memory.get(object).unwrap().location.tier,Tier::Vram);
@@ -82,6 +82,6 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
     assert_eq!(code.next_step_id(),Ok(78));
     assert_eq!(code.completed_step().unwrap(),7);
     code.failed=Some(Error::Quarantined);
-    assert_eq!(code.park_native(),Err(Error::State));
+    assert_eq!(code.park(),Err(Error::State));
     memory.free(object).unwrap();
 }}

@@ -446,16 +446,17 @@ impl<'c> Code<'c> {
             core::slice::from_raw_parts_mut(base.add(model),layout.size()))?);
         self.operands=core::slice::from_raw_parts(refs,2);self.parts=Some(parts);Ok(())
     }
-    /// Keep immutable uploaded modules at their original VA while parking only
-    /// a native Instance. Caller has drained/retired Acceptance and Resources,
-    /// and called Model::retire before releasing any tensor mapping.
-    pub(crate) fn park_native(&mut self)->Result<()> {
-        if self.native.is_none() || !self.done || self.failed.is_some()
+    /// Keep immutable uploaded modules at their original VA while parking an
+    /// Instance of either Image kind. Caller has drained/retired Acceptance
+    /// and Resources, and called Model::retire before releasing any tensor
+    /// mapping.
+    pub(crate) fn park(&mut self)->Result<()> {
+        if !self.done || self.failed.is_some()
             || self.device.is_some() || self.taken.is_some()
             || self.completed_step().is_err(){return Err(Error::State)}
         self.model=None;self.operands=&[];self.parts=None;self.parked=true;Ok(())
     }
-    pub(crate) fn parked_native(&self)->bool{self.parked}
+    pub(crate) fn parked(&self)->bool{self.parked}
     /// Actual charged module objects kept in VRAM; shared module slots are
     /// empty and counted once. Staging/control RAM is not included here.
     pub(crate) unsafe fn resident_modules(&self)->Result<(usize,u64)>{
@@ -614,6 +615,17 @@ impl Code<'static> {
             self.taken=Some(tensors.take_channel()?);
         }
         self.tensors_step=after;self.parked=false;Ok(())
+    }
+    /// A parked graph Code over its Image's model and the residency's
+    /// mappings again; the retained modules need no upload, so Code stays
+    /// joined to the body's Step, where Resources' copy follows.
+    /// # Safety
+    /// As `resume_native`: the same Image owner, no old reader left.
+    pub(crate) unsafe fn resume_graph(&mut self,body:&Placed,operands:&'static [&'static gpu::page_tables::Mapping])->Result<()> {
+        if !self.parked || self.native.is_some() || self.instance!=body.instance() || !body.gpu_attached()
+            || self.device.is_some() || self.taken.is_some(){return Err(Error::State)}
+        self.model=Some(body.model());self.operands=operands;
+        self.joined=true;self.parked=false;Ok(())
     }
     /// One original map/fence or GPU Step action on the existing owner pass.
     /// A timer only quarantines; it cannot complete or retire code/DMA ownership.
