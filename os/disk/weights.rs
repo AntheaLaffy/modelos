@@ -170,29 +170,6 @@ impl SourceDisk {
         objects::retire_buffer(&mut self._extents).map_err(|_|Error::State)?;
         Ok(true)
     }
-    /// Post a Step's ready nodes, one node a lane in node order.
-    ///
-    /// A Step names lanes 0..`lanes`, so the devices handed to `post_ready`
-    /// are exactly those, in the same order the nodes use.
-    pub(crate) fn post_lanes(
-        &mut self,
-        step: &mut Step<'_, LANES>,
-        site: &mut u8,
-        diagnostic: &mut u64,
-    ) -> Result<()> {
-        // Exactly the open lanes, with no stand-in for a closed one (the
-        // array this replaced panicked on a disk with fewer than `LANES`):
-        // a Step naming a lane past them is refused by `post_ready`.
-        match &mut self.devices[..self.lanes] {
-            [Some(a)] => post_or_refuse(step, &mut [a], site, diagnostic),
-            [Some(a), Some(b)] => post_or_refuse(step, &mut [a, b], site, diagnostic),
-            [Some(a), Some(b), Some(c)] => post_or_refuse(step, &mut [a, b, c], site, diagnostic),
-            [Some(a), Some(b), Some(c), Some(d)] => {
-                post_or_refuse(step, &mut [a, b, c, d], site, diagnostic)
-            }
-            _ => Err(Error::State),
-        }
-    }
 }
 
 /// The weight source disk after the body's own loads. A model that reads its
