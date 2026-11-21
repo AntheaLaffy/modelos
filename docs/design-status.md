@@ -5,8 +5,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 ## 1. Image, Instance and activation
 
 - **Design:** "An **Image** is what a model starts from ... An **Instance** is a running model." "Activating a model is itself a Step of disk and DMA Ops."
-- **Code:** `os/image/activation/owner/mod.rs` runs the stages Body, Upload, Code, Resources and Acceptance for both Image kinds: a Graph Image shares the Body Steps, `Code::new_graph`, Resources, Acceptance and the expert cache's `Upload::new_cache`. It adds one stage, `graph_residency` (`owner/graph.rs`), which places its groups in VRAM through one budget function, `place_vram` (`db2f0bbb`), and maps every part at its alias. Flash then copies its VRAM-tier banks up in its own first round (`round_copies` in `models/src/flash/runtime.rs`), because its walk rewrites the residency table's RAM copy at bind (`Walk::bind`). `lifecycle.rs` branches on `is_native()` in 8 places for park, restore and pressure.
-- **Gap:** (a) the bank copies belong to activation's Upload, with the walk's table rewrite moved before it as a model hook; this moves a runtime ordering, so it is checked by the one boot at the end. (b) Park and restore differ by Image kind (part 5).
+- **Code:** `os/image/activation/owner/mod.rs` runs the stages Body, Upload, Code, Resources and Acceptance for both Image kinds: a Graph Image shares the Body Steps, `Code::new_graph`, Resources, Acceptance and the expert cache's `Upload::new_cache`. It adds one stage, `graph_residency` (`owner/graph.rs`), which places its groups in VRAM through one budget function, `place_vram` (`db2f0bbb`), and maps every part at its alias. `lifecycle.rs` branches on `is_native()` in 8 places for park, restore and pressure.
+- **Gap:** (a) done in `8525e15a`: the activation's Upload copies every bank it placed in VRAM after the cache's chunks, and the model writes its first round's tables before that through the hook `initial_content` (Flash: `walk::mark_misses`); the moved ordering is checked by the one run at the end. (b) Park and restore differ by Image kind (part 5).
 
 ## 2. Requests, Steps and admission
 
@@ -76,14 +76,14 @@ The design's rule is "Budget first" (design.md, quote 182): each scene's budget 
 
 | Scene | Ceiling (floor per unit) | Best baseline | ModelOS, last record |
 |---|---|---|---|
-| 27B NVFP4 decode, B1 | 21 GB of weights a step: 12.3 ms | SGLang 12.74 ms; vLLM with MTP 122.3 tok/s | 14.38 ms |
-| 27B NVFP4 decode, B16 | the same 21 GB a step for 16 rows: about 1,280 tok/s before KV reads | | 611 tok/s; 2.66 s before the first token, cause open |
+| 27B NVFP4 decode, B1 | 21 GB of weights a step: 12.3 ms a token, less with MTP drafts accepted | SGLang 12.74 ms; vLLM with MTP 7.44 ms a token (122.3 tok/s) | 14.56 ms a token (66.8 tok/s) |
+| 27B NVFP4, B16 | the same 21 GB a step for 16 rows: about 1,280 tok/s before KV reads; a 16 x 128-token prefill is about 0.11 PFLOP | SGLang: first token 152.2 ms, 16.38 ms a token | first token 577.8 ms, 21.84 ms a token, 611 tok/s |
 | Flash decode, one client | per window, 2.45 ms of dense reads plus at most 0.57 ms of Expert reads a row when every routed Expert is in VRAM (design.md); a miss of about 2 MB costs 38 us on the CPU workers (53 GB/s), 105 us read by the GPU over PCIe (19 GB/s), 215 us from the disk | Strata: 13.2 ms a 6-token window, prompt 184 to 209 ms | frozen until the design matches |
 | Activation, 0.6B from RAM | about 19 ms of PCIe | | 0.593 s |
 | Activation, 8B from disk | about 1.1 s at the rated 14.5 GB/s, 1.8 s at the measured 9.3 | | 3.4 s, of which the disk read is 1.86 s |
 
 What in the design reaches each ceiling, and what keeps the code off it by construction:
 
-- **27B:** the captured production kernels, batched Steps and vLLM's MTP kernels are in place. Off the ceiling: about 2 ms a step at B1 above the weight read, and the 2.66 s before the first token at B16.
+- **27B:** the captured production kernels, batched Steps and vLLM's MTP kernels are in place. The B16 first token waited for 16 prompt checkpoints of about 156 MB copied one after another (`bench-qwen38-27b-nvfp4-modelos-fixed-r1`); since `19ae4fd5` a Step answers at its compute fence and only its flight waits for them. Off the ceiling: (a) the checkpoints are still one copy per Request in turn, not one batched `Move` (part 5), and they hold the next Step; (b) the MTP draft step, which leaves B1 at 14.56 ms a token against vLLM's 7.44; (c) about 2 ms a step above the weight read.
 - **Flash:** in place: the resident Expert bank under one VRAM budget (`place_vram`), the captured windows with the MTP draft, several Requests sharing the slot window, and since 1a the activation's own DMA copies of the VRAM-tier banks. Off the ceiling: (a) prompts run in window rounds of 8 rows because the 512-row prefill Program does not fence yet (step 4); (b) the `probe` Join has nothing to read: the RAM tier's chunks are GPU-mapped only through `Filler::give`, and since the cache's chunks stream through one reused staging buffer the tier is given none (`ROLE_GRAPH_RAM_TIER given=0` in every run since `bench-flash-cache-standard-r2`), so `Placement::pcie_share` reads no chunk; (c) device-decided hits (G4) need the window recaptured with the device plan.
 - **Activation:** the disk read runs at 96% of the host's bandwidth; the rest of the 3.4 s and the 0.6B's 0.593 s are the stages after it, which run one after another (Upload, Code, Resources, Acceptance).
