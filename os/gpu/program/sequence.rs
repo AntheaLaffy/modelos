@@ -570,6 +570,9 @@ impl<'a> Sequence<'a> {
                     body = Some(q);
                 }
             }
+            // `0x1b0` ends the group list: its argument is a word count and
+            // the packet's remaining words are payload, not headers.
+            if (h & 8191) * 4 == 0x1b0 && n == 1 { break; }
             at += n + 1;
         }
         let Some(start) = body else { return Ok(root) };
