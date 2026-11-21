@@ -612,6 +612,22 @@ impl<'a> Sequence<'a> {
         // boot does not hold — so the launch waits on a QMD that will never
         // fire. Measured: `seq=0`, `completed=0`, `flight=1`.
         body[10] &= 0x7f << 23;
+        // The launch's constant bank is named at `q[42]`/`q[43]` as the
+        // capture's base; this Image places the same bytes at its own base,
+        // a fixed shift. `launch::captured_at` applies it (`out[42]` /
+        // `out[43]`, bits 1344-1375 and 1376-1394) and the replay did not,
+        // so every launch read its constants from an unmapped cell.
+        if self.captured_base != 0 {
+            let lo = u64::from(body[42]) & 0xffff_ffff;
+            let hi = u64::from(body[43]) & 0x3ffff;
+            let base = (lo << 6) | (hi << 38);
+            if base != 0 {
+                let shifted = base.checked_add(self.captured_base).ok_or(Error::Bounds)?;
+                if shifted >= 1 << 57 { return Err(Error::Invalid); }
+                body[42] = (shifted >> 6) as u32;
+                body[43] = (body[43] & !0x3ffff) | ((shifted >> 38) & 0x3ffff) as u32;
+            }
+        }
         for (i, word) in body.iter().enumerate() {
             self.stage[qmd + 4 * i..qmd + 4 * i + 4].copy_from_slice(&word.to_le_bytes());
         }
