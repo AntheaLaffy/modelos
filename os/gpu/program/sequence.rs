@@ -592,6 +592,14 @@ impl<'a> Sequence<'a> {
         if body[9] & 1 != 0 {
             body[9] |= 0x8;
         }
+        // `launch::captured` keeps only `q[10] & (0x7f << 23)` at word 10,
+        // clearing the dependent-QMD bits (16 and 24) a capture set to chain
+        // its own publications. Every replayed publication carries them
+        // (`q[10] = 0x09090000` on all of the first 2,000 packets of the
+        // 505-row template), naming a predecessor at a capture address this
+        // boot does not hold — so the launch waits on a QMD that will never
+        // fire. Measured: `seq=0`, `completed=0`, `flight=1`.
+        body[10] &= 0x7f << 23;
         for (i, word) in body.iter().enumerate() {
             self.stage[qmd + 4 * i..qmd + 4 * i + 4].copy_from_slice(&word.to_le_bytes());
         }
