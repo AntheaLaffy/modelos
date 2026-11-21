@@ -397,12 +397,12 @@ impl<'a> Sequence<'a> {
             used: self.list.used,
             ..Run::default()
         };
-        // `run_value` is the value this run's acquire waits for, and the
-        // caller re-reads it per run. A packet run keeps one value for its
-        // whole stream: resetting it per packet made each of the 4,711
-        // publications acquire the signal at a new, higher value, so packet
-        // n waited for a release that only the stream's last packet could
-        // satisfy — `seq=0`, `flight=1` forever.
+        // `run_value` is the value a root's acquire waits for; the caller
+        // re-reads it when a new run starts. Within a packet stream the
+        // first packet reads it and the rest reuse it, so every packet's
+        // acquire names a value a previous packet's release has already
+        // written — the acquire/release pair the window path forms
+        // (`encode_kernel` takes `run_value` for both).
         if self.packets == 0 {
             self.run_value = 0;
         }
@@ -544,7 +544,14 @@ impl<'a> Sequence<'a> {
             if self.packets == 0 {
                 self.start_timing()?;
             }
-            self.flush(true)?;
+            // The first packet's run waits on the Program's own signal; a
+            // later one must not, or it waits for the value `finish` writes
+            // after the whole stream (`semaphore(self.signal, final_value)`),
+            // which no packet's release reaches: a deadlock that leaves
+            // `flight=1`, `seq=0` for 65,536 passes. A packet's own `0x2c0`
+            // join orders it against the publication before it, as the
+            // capture's driver had it.
+            self.flush(self.packets == 0)?;
             self.words(words)?;
             self.packets = self.packets.checked_add(1).ok_or(Error::Bounds)?;
             self.kernels = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
