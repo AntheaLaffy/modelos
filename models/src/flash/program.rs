@@ -751,7 +751,9 @@ impl<'image> Model<'image> {
                         *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
                     }
                     let row = (p % rows.count.max(1)) as u64;
-                    row_source(&mut words[..n], rows.at + 4 * row)?;
+                    row_source(&mut words[..n], rows.at + 4 * row)
+                        .inspect_err(|e| crate::flash::runtime::layout_note(
+                            b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"row", *e as u64), (b" packet=", p as u64)]))?;
                     // The publication's own copies from the capture's
                     // constant region move to the base this Image maps.
                     // Measured: with this shift on, a slot round's pick is 0
@@ -772,7 +774,9 @@ impl<'image> Model<'image> {
                     // Every row of the run is staged before it posts, so
                     // one value satisfies all of them: the run's own copy
                     // count, which is what the programs's copies reach.
-                    row_wait(&mut words[..n], rows.wait_at, reached)?;
+                    row_wait(&mut words[..n], rows.wait_at, reached)
+                        .inspect_err(|e| crate::flash::runtime::layout_note(
+                            b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"wait", *e as u64), (b" packet=", p as u64)]))?;
                     // The packet's inline QMD is replayed verbatim, so it
                     // keeps the capture's own `q[9]` (0x3, no SYS membar) and
                     // its QMD-scope dependency word. `launch::captured` runs
@@ -781,10 +785,14 @@ impl<'image> Model<'image> {
                     // release was never ordered against its writes
                     // (`rel=0x13f00000001`, `completed=0`).
                     if let Err(error) = row_inline_qmd(&mut words[..n]) {
+                        crate::flash::runtime::layout_note(b"ROLE_GRAPH_PACKET_REFUSE step=",
+                            &[(b"qmd", error as u64), (b" packet=", p as u64)]);
                         return Err(error);
                     }
                     packet_words += n;
-                    sequence.packet(&words[..n])?;
+                    sequence.packet(&words[..n])
+                        .inspect_err(|e| crate::flash::runtime::layout_note(
+                            b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"packet", *e as u64), (b" packet=", p as u64)]))?;
                 }
                 crate::flash::runtime::layout_note(b"ROLE_GRAPH_PACKETS words=",
                     &[(b"", packet_words as u64)]);
