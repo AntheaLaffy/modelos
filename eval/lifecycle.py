@@ -75,10 +75,14 @@ class Backend:
             argv += [str(v) for v in self.model.get('extra_argv', [])]
             if self.model['engine']=='vllm':
                 if not self.model.get('together'):argv+=['--enable-sleep-mode']
-                # AF_UNIX addresses cannot inherit long job/cache roots.
+        env.update({k:self.expand(v) for k,v in self.model.get('env',{}).items()})
+        if self.model['engine']=='vllm':
+            # Honor each deployment's short IPC namespace before ZMQ binds.
+            if env.get('VLLM_RPC_BASE_PATH'):
+                Path(env['VLLM_RPC_BASE_PATH']).mkdir(parents=True,exist_ok=True)
+            else:
                 self.ipc=tempfile.TemporaryDirectory(prefix='vllm-',dir='/run')
                 env['VLLM_RPC_BASE_PATH']=self.ipc.name
-        env.update({k:self.expand(v) for k,v in self.model.get('env',{}).items()})
         if self.model['engine']=='strata' and self.model.get('drop_page_cache'):
             # The guest's page cache may hold earlier runs' model files, which
             # is host state, not a property of this deployment. Release it

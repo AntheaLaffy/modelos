@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import json
+import socket
 from pathlib import Path
 import tempfile
 import threading
@@ -10,7 +11,7 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 
-from eval.lifecycle import ReplayPool,replay_server,recorded_together
+from eval.lifecycle import ReplayPool,replay_server,recorded_together,Backend as LifecycleBackend
 
 
 class Backend:
@@ -98,6 +99,23 @@ class LifecycleReplay(unittest.TestCase):
                     self.assertEqual(received,[('/v1/completions',b'{"stream":true}','Bearer test-only')])
                 finally:finish.set();server.shutdown();server.server_close();worker.join()
         finally:finish.set();upstream.shutdown();upstream.server_close();upstream_thread.join()
+
+    def test_deployment_ipc_namespace_exists_before_real_unix_bind(self):
+        with tempfile.TemporaryDirectory() as root:
+            root=Path(root);started=[]
+            def launch(argv,env,**kwargs):
+                path=Path(env['VLLM_RPC_BASE_PATH'])
+                with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as sock:sock.bind(str(path/'request'))
+                started.append((path,env['VLLM_PORT'],env['XDG_CACHE_HOME']))
+                return type('Child',(),dict(poll=lambda self:None))()
+            with patch('eval.lifecycle.subprocess.Popen',side_effect=launch),patch('eval.lifecycle.request',return_value={}):
+                for i in range(2):
+                    model=dict(engine='vllm',port=8000+i,argv=['unchanged-server'],env=dict(VLLM_RPC_BASE_PATH=str(root/f'ipc{i}'),VLLM_PORT=str(9000+i),XDG_CACHE_HOME=str(root/'shared-cache')))
+                    backend=LifecycleBackend(model,root/f'backend{i}',root);backend.start()
+                    self.assertIsNone(backend.ipc)
+            self.assertNotEqual(started[0][0],started[1][0])
+            self.assertEqual([row[1]for row in started],['9000','9001'])
+            self.assertEqual(started[0][2],started[1][2])
 
     def test_recorded_client_keeps_arrivals_and_resident_routes(self):
         for together in (False,True):
