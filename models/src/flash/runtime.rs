@@ -1426,7 +1426,13 @@ impl<'a> FlashSlot<'a> {
         // Round 7 of job bench-flash-sharegpt-1client-1795201191946313249
         // chose a slot window for one Work, ran four rows, and the retire
         // answered `frontier=0x1 at=0x4`.
-        let lone = batch.len() == 1;
+        // One live Request runs single-sequence windows on state slot 0;
+        // several live Requests run the slot window, each in its own state
+        // slot. Taking slot 0 for one Request while others are live resets or
+        // moves their state (the repeated streams since `8523b214`); this is
+        // the rule of `4ca8f338`, the build whose streams read as text.
+        let live = self.requests.iter().flatten().count();
+        let lone = live == 1 && batch.len() == 1;
         let context = self.model().image().description().context;
         let max_drafts = self.model().live().draft.max_drafts as usize;
         let mut moved = None;
@@ -2117,9 +2123,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// prompts ran one after another with first tokens at 8.6-22.7 s; today
     /// 4-5 share a round, its fence-to-fence interval is 504.6M ticks
     /// against 128.0M (coordinator 17:47Z), and every prompt passes 45 s.
-    fn prompt_batch(&self) -> u32 {
-        1
-    }
     fn set_eviction(&mut self, lru: bool) {
         if let Some(filler) = self.filler { filler.set_eviction(lru) }
     }
@@ -2128,6 +2131,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// by `prompt_batch`, which is one Request for this model — so a round
     /// here is always one Request wide and may take the whole window.
     fn prompt_rows(&self) -> u32 {
+        if self.requests.iter().flatten().count() > 1 {
+            return 1;
+        }
         if PREFILL_PROMPTS { self.largest_window() } else { self.widest_window() }.unwrap_or(1)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
@@ -2513,7 +2519,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 // 4/2/5 — worse, not better (jobs `…1795244982402507691` vs
                 // `…1795244497913631680`). So `0432ad41` was not the text
                 // defect and this stays as it was.
-                let at = request.frontier;
+                let at = if (work.position as usize) < request.count {
+                    work.position + work.count
+                } else {
+                    work.position + 1
+                };
                 if self.serial < 4 || (self.serial % 512 == 0) {
                     note(b"ROLE_GRAPH_DECODE serial=", &[(b"", self.serial),
                         (b" frontier=", u64::from(request.frontier)),
