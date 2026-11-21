@@ -824,6 +824,23 @@ impl<'image> Model<'image> {
                         .inspect_err(|e| crate::flash::runtime::layout_note(
                             b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"packet", *e as u64), (b" packet=", p as u64)]))?;
                 }
+                {
+                    // The packet's own words at publish time: the first
+                    // eight and its last six, which is where a root, a
+                    // join, an acquire, a release and the trailing wait
+                    // live. One line a run, so it costs nothing at scale.
+                    let n = packet_words.min(words.len());
+                    let head = &words[..8.min(n)];
+                    let tail = &words[n.saturating_sub(6)..n];
+                    crate::flash::runtime::layout_note(b"ROLE_GRAPH_PACKET_HEAD w=", &[
+                        (b"h0=", u64::from(head[0])), (b"h1=", u64::from(head[1])),
+                        (b"h2=", u64::from(head[2])), (b"h5=", u64::from(head[5])),
+                        (b"t0=", u64::from(tail[0])), (b"t1=", u64::from(tail[1])),
+                        (b"t2=", u64::from(tail[2])), (b"t3=", u64::from(tail[3])),
+                        (b"t4=", u64::from(tail[4])), (b"t5=", u64::from(tail[5])),
+                        (
+                        b" n=", n as u64)]);
+                }
                 crate::flash::runtime::layout_note(b"ROLE_GRAPH_PACKETS words=",
                     &[(b"", packet_words as u64)]);
             }
