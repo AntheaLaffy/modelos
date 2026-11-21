@@ -55,7 +55,7 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 | Polled NVMe queues | `os/disk/` (one path, part 6) | none |
 | Runlist priority, preemption | `os/gpu/runlist.rs` | priority read, preemption unused |
 | Large GPU pages | 2 MiB leaves | none in code |
-| Several copy engines | `os/gpu/dma.rs` | used by Moves, no policy choice |
+| Several copy engines | `os/gpu/dma.rs`, `os/gpu/runlist.rs` | every copy (activation Upload, prompt checkpoints, park) runs on the owner's compute channel; the owner loop computes `Pass::free_copy` each pass and nothing reads it, so no `Move` runs beside compute on a copy engine of its own (part 5) |
 | BAR, NVMe peer-to-peer | `page_tables/bar.rs`, `disk/peer.rs` | P2P unavailable under KVM |
 | GPU replayable faults | deleted in `f90d61d1` | absent: step 9 restores and wires |
 | GPU access counters | deleted in `f90d61d1` | absent: step 9 |
