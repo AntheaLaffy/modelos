@@ -2348,6 +2348,18 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let mut round = self.round.take().ok_or(Error::State)?;
             let vocab = self.model().image().description().vocab;
             if !round.held && round.slots {
+                {
+                    let roles = self.model().live().roles;
+                    for (i, r) in roles.iter().enumerate() {
+                        if r.bytes < 8 { continue }
+                        if let Ok(p) = self.port(r.va, 32.min(r.bytes as usize) as u64) {
+                            let w = p.cast::<u32>();
+                            let v: [u64; 4] = core::array::from_fn(|k| u64::from(unsafe { *w.add(k) }));
+                            note(b"ROLE_GRAPH_SLOT_ROLE role=", &[(b"", i as u64), (b" w0=", v[0]),
+                                (b" w1=", v[1]), (b" w2=", v[2]), (b" w3=", v[3])]);
+                        }
+                    }
+                }
                 let cells = self.port(self.output_address, MAX_SLOTS as u64 * 4)?.cast::<i32>();
                 let mut picks = 0u64;
                 for (k, bank) in round.banks.iter().enumerate() {
