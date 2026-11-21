@@ -2508,6 +2508,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 // `…1795244497913631680`). So `0432ad41` was not the text
                 // defect and this stays as it was.
                 let at = request.frontier;
+                if self.serial < 4 || (self.serial % 512 == 0) {
+                    note(b"ROLE_GRAPH_DECODE serial=", &[(b"", self.serial),
+                        (b" frontier=", u64::from(request.frontier)),
+                        (b" at=", u64::from(at)),
+                        (b" position=", u64::from(work.position)),
+                        (b" count=", u64::from(work.count)),
+                        (b" prompt_at=", u64::from(request.prompt.get(at as usize).copied().unwrap_or(0))),
+                        (b" prompt_at_m1=", u64::from(request.prompt.get((at as usize).wrapping_sub(1)).copied().unwrap_or(0)))]);
+                }
                 if request.frontier < at || at as usize >= MAX_PROMPT {
                     note(b"ROLE_GRAPH_ANSWER serial=", &[(b"", self.serial), (b" frontier=", u64::from(request.frontier)),
                         (b" at=", u64::from(at)), (b" position=", u64::from(work.position)),
