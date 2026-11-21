@@ -560,12 +560,15 @@ impl<'a> Sequence<'a> {
             if h == 0 { at += 1; continue; }
             if h >> 29 != 1 || n == 0 || n > words.len() - at - 1 { return Err(Error::Invalid); }
             if (h & 8191) * 4 == 0x1b0 && n == 1 {
+                // `0x1b0` ends the group list: its argument is a word count
+                // and the packet's remaining words are the payload, not
+                // groups. Parsing past it reads payload words as headers.
                 let count = words[at + 1] as usize;
                 let start = at + n + 1;
                 if count >= QMD_WORDS && start + QMD_WORDS <= words.len() {
                     body = Some(start);
-                    break;
                 }
+                break;
             }
             at += n + 1;
         }
