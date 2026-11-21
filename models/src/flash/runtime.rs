@@ -1174,18 +1174,6 @@ impl<'a> FlashSlot<'a> {
     /// The verdict itself: the picks, what the window keeps and emits, the
     /// commit port, and the draft head's ports.
     fn judge(&self, round: &mut Round) -> Result<()> {
-        {
-            let roles = self.model().live().roles;
-            for (i, r) in roles.iter().enumerate() {
-                if r.bytes < 8 { continue }
-                if let Ok(p) = self.port(r.va, 32.min(r.bytes as usize) as u64) {
-                    let w = p.cast::<u32>();
-                    let v: [u64; 4] = core::array::from_fn(|k| u64::from(unsafe { *w.add(k) }));
-                    note(b"ROLE_GRAPH_ROLE_WORDS role=", &[(b"", i as u64), (b" w0=", v[0]),
-                        (b" w1=", v[1]), (b" w2=", v[2]), (b" w3=", v[3])]);
-                }
-            }
-        }
         let cells = self.port(self.output_address, round.rows as u64 * 4)?.cast::<i32>();
         let mut picks = [0u32; MAX_PREFILL];
         for (t, pick) in picks.iter_mut().enumerate().take(round.rows) {
@@ -1317,8 +1305,6 @@ impl<'a> FlashSlot<'a> {
         }
         let _ = self.prepared.take();
         let first = batch[0];
-        note(b"ROLE_GRAPH_PREPARE first=", &[(b"", u64::from(first.position)), (b" count=", u64::from(first.count)),
-            (b" serial=", serial)]);
         let refuse = |site: u64, code: u64| {
             note(b"ROLE_GRAPH_ROUND prepare_error site=", &[(b"", site), (b" code=", code),
                 (b" position=", u64::from(first.position)), (b" works=", batch.len() as u64)]);
@@ -1599,9 +1585,6 @@ impl<'a> FlashSlot<'a> {
         if round.prompt {
             let template = model.image().graphs.get(index).map_err(|_| Error::Invalid)?;
             let per_run = packet_run(&template, PACKET_BUDGET).map_err(|_| Error::Capacity)?;
-            note(b"ROLE_GRAPH_RUN from_template_pushes=", &[(b"", template.pushes() as u64),
-                (b" per_run=", u64::from(per_run)),
-                (b" rows=", rows.map_or(0, |r| u64::from(r.count)))]);
             let from = match self.requests[round.request].as_mut() {
                 Some(request) => {
                     if request.packet_cursor >= template.pushes() || rows.is_none() {
@@ -1639,10 +1622,6 @@ impl<'a> FlashSlot<'a> {
                 if value != 0 {
                     unsafe { *self.port(rows.wait_at, 4)?.cast::<u32>() = value };
                     core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-                    let read = unsafe { *(self.port(rows.wait_at, 4)?.cast::<u32>()) };
-                    note(b"ROLE_GRAPH_WAIT_AT at=", &[(b"", rows.wait_at),
-                        (b" written=", u64::from(value)), (b" reads=", u64::from(read)),
-                        (b" copies=", copied as u64)]);
                 }
             }
         }
@@ -2119,8 +2098,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         for work in batch.iter_mut() {
             work.count = rows(work)?;
         }
-        note(b"ROLE_GRAPH_NORMALIZE quantum=", &[(b"", u64::from(quantum)), (b" window=", u64::from(window)),
-            (b" rows=", u64::from(batch.first().map(|w| w.count).unwrap_or(0)))]);
         Ok(())
     }
     /// Flash's Expert walks run on worker cores after their layer's device
@@ -2289,8 +2266,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         request.draft_count = 0;
                     }
                 }
-                let active = round.banks.iter().fold(0u64, |m, b| (m << 1) | u64::from(b.is_some()));
-                note(b"ROLE_GRAPH_SLOTS serial=", &[(b"", self.serial), (b" picks=", picks), (b" active=", active)]);
             } else if !round.held {
                 if !round.decided {
                     if round.meet {
