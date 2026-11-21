@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! CPU half of a Flash MoE layer, after the original router's fence.
 //!
+//! The walk's CPU share runs each missed Expert through `gathered`: its
+//! routed tokens in consecutive rows, one kernel call for all of them.
+//! `Layer` is the same half as one Op a routed pair, for a Step's own Op
+//! nodes and the CPU-kernel check (`tests/flash_cpu_layer.rs`).
+//!
 //! Original IDs and weights retain token/rank order. Placement chooses which
 //! pairs run on CPU; the owner registers exclusive per-Expert output/scratch
 //! with ProductionKernels and retains all original Object leases through exact
@@ -245,6 +250,91 @@ impl<'a> Layer<'a> {
             argument: binding.argument,
         }))
     }
+}
+
+/// The step the walk computes: its routing, the token inputs it reads and
+/// the `ymiss` rows it writes, as the Live ports hold them.
+#[cfg(all(feature = "kernel", target_os = "none"))]
+pub(crate) struct Window {
+    pub ids: *const i32,
+    pub top_k: usize,
+    pub pairs: usize,
+    pub tokens: usize,
+    pub width: usize,
+    pub x: *const f32,
+    pub ymiss: *mut f32,
+}
+
+/// One Expert for every pair of `window` that routes to it, into each
+/// pair's `ymiss` row, unweighted. The pairs' token inputs are gathered
+/// into consecutive rows so the production kernels read the blob once for
+/// all of them, as Strata's CPU worker gathers its routed tokens (one
+/// token a call read the 2.66 MB blob once a token).
+///
+/// # Safety
+/// `window.ids` holds `pairs` entries, `x` `tokens` rows of `width` and
+/// `ymiss` `pairs` rows of `width`; nothing else writes this Expert's
+/// `ymiss` rows while it runs.
+#[cfg(all(feature = "kernel", target_os = "none"))]
+pub(crate) unsafe fn gathered(
+    format: modelos_core::engine::cpu::Format,
+    blob: &[u8],
+    expert: i32,
+    window: &Window,
+    scratch: &mut super::walk::Scratch,
+) -> Result<()> {
+    use modelos_core::engine::{cpu::{Expert, ProductionKernels}, CpuKernels};
+    use super::walk::MAX_ROWS;
+    if window.width > 4096 || window.top_k == 0 {
+        return Err(Error::Invalid);
+    }
+    let id = |i: usize| unsafe { window.ids.add(i).read_volatile() };
+    // The pairs this Expert serves, in pair order. A token routes to an
+    // Expert at most once, so there are at most `MAX_ROWS` of them.
+    let mut rows = [0usize; MAX_ROWS];
+    let mut k = 0usize;
+    for i in (0..window.pairs).filter(|&i| id(i) == expert) {
+        *rows.get_mut(k).ok_or(Error::Capacity)? = i;
+        k += 1;
+    }
+    if k == 0 {
+        return Ok(());
+    }
+    for (r, &i) in rows[..k].iter().enumerate() {
+        let token = i / window.top_k;
+        if token >= window.tokens {
+            return Err(Error::Invalid);
+        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                window.x.add(token * window.width),
+                scratch.input.as_mut_ptr().add(r * window.width),
+                window.width,
+            );
+        }
+    }
+    let job = Expert::new(
+        format,
+        blob,
+        &scratch.input[..k * window.width],
+        &mut scratch.output,
+        &mut scratch.activation,
+        &mut scratch.quantized,
+        &mut scratch.hidden,
+    )?
+    .with_routed_tokens(k)?;
+    let mut jobs = [job];
+    ProductionKernels::new(&mut jobs).run(Kernel::Expert as u64, 0, Rows { first: 0, count: k as u32 })?;
+    for (r, &i) in rows[..k].iter().enumerate() {
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                jobs[0].output().as_ptr().add(r * window.width),
+                window.ymiss.add(i * window.width),
+                window.width,
+            );
+        }
+    }
+    Ok(())
 }
 
 impl super::Model<'_> {

@@ -651,11 +651,11 @@ struct LayerFormat {
 #[repr(C, align(64))]
 pub struct Scratch {
     /// The routed tokens' MoE inputs, gathered into consecutive rows.
-    input: [f32; MAX_ROWS * 4096],
-    activation: [u8; MAX_ROWS * 4096],
-    quantized: [u8; MAX_ROWS * 8192],
-    hidden: [f32; MAX_ROWS * 1024],
-    output: [f32; MAX_ROWS * 4096],
+    pub(super) input: [f32; MAX_ROWS * 4096],
+    pub(super) activation: [u8; MAX_ROWS * 4096],
+    pub(super) quantized: [u8; MAX_ROWS * 8192],
+    pub(super) hidden: [f32; MAX_ROWS * 1024],
+    pub(super) output: [f32; MAX_ROWS * 4096],
 }
 
 #[derive(Clone)]
@@ -909,18 +909,17 @@ impl Walk {
         Ok(())
     }
 
-    /// Expert `expert` (pool slot `slot`) for every pair that routes to it:
-    /// each pair's token through the production kernels, into its `ymiss` row.
+    /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
+    /// through the layer's CPU half (`cpu_layer::gathered`).
     #[cfg(all(feature = "kernel", target_os = "none"))]
     fn compute(&self, step: u32, slot: usize, expert: i32, tokens: usize, pairs: usize) -> Result<()> {
-        use modelos_core::engine::cpu::{Expert, Format, Kernel, ProductionKernels};
+        use modelos_core::engine::cpu::Format;
         let f = self.formats[step as usize];
         let format = Format { input: self.width, hidden: self.inner, gate_up: f.gate_up, down: f.down };
         let layout = format.layout()?;
         if layout.blob_bytes as u64 != f.bytes {
             return Err(Error::Invalid);
         }
-        let scratch = unsafe { &mut *self.scratch };
         let blob = unsafe {
             let fills = &*self.fills;
             let chunk = fills.chunks.get(slot / POOL_CHUNK).ok_or(Error::Invalid)?.load(Ordering::Acquire) as *const u8;
@@ -929,60 +928,16 @@ impl Walk {
             }
             core::slice::from_raw_parts(chunk.add((slot % POOL_CHUNK) * self.stride as usize), layout.blob_bytes)
         };
-        if self.width > 4096 {
-            return Err(Error::Invalid);
-        }
-        let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
-        // The pairs this Expert serves, in pair order. A token routes to an
-        // Expert at most once, so there are at most `MAX_ROWS` of them.
-        let mut rows = [0usize; MAX_ROWS];
-        let mut k = 0usize;
-        for i in (0..pairs).filter(|&i| id(i) == expert) {
-            *rows.get_mut(k).ok_or(Error::Capacity)? = i;
-            k += 1;
-        }
-        if k == 0 {
-            return Ok(());
-        }
-        // Their tokens' inputs, gathered into consecutive rows, so the
-        // production kernels read the blob once for all of them, as
-        // Strata's CPU worker gathers its routed tokens. One token a call
-        // read the 2.66 MB blob once a token.
-        for (r, &i) in rows[..k].iter().enumerate() {
-            let token = i / self.top_k as usize;
-            if token >= tokens {
-                return Err(Error::Invalid);
-            }
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    self.x.add(token * self.width),
-                    scratch.input.as_mut_ptr().add(r * self.width),
-                    self.width,
-                );
-            }
-        }
-        let job = Expert::new(
-            format,
-            blob,
-            &scratch.input[..k * self.width],
-            &mut scratch.output,
-            &mut scratch.activation,
-            &mut scratch.quantized,
-            &mut scratch.hidden,
-        )?
-        .with_routed_tokens(k)?;
-        let mut jobs = [job];
-        ProductionKernels::new(&mut jobs).run(Kernel::Expert as u64, 0, Rows { first: 0, count: k as u32 })?;
-        for (r, &i) in rows[..k].iter().enumerate() {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    jobs[0].output().as_ptr().add(r * self.width),
-                    self.ymiss.add(i * self.width),
-                    self.width,
-                );
-            }
-        }
-        Ok(())
+        let window = super::cpu_layer::Window {
+            ids: self.ids,
+            top_k: self.top_k as usize,
+            pairs,
+            tokens,
+            width: self.width,
+            x: self.x,
+            ymiss: self.ymiss,
+        };
+        unsafe { super::cpu_layer::gathered(format, blob, expert, &window, &mut *self.scratch) }
     }
     /// The production CPU kernels link into the kernel image only.
     #[cfg(not(all(feature = "kernel", target_os = "none")))]

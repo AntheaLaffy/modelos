@@ -670,7 +670,14 @@ pub struct Live {
     pub runlists: crate::gpu::runlist::Runlists,
     post_cursor: u64,
     activation: Option<alloc::boxed::Box<dyn FnMut(u64) -> bool>>,
+    /// The training Job this pass drives beside the registry's serving
+    /// Instances (`engine::training::Training`), under the id `TRAINING`.
+    training: Option<alloc::boxed::Box<dyn Instance>>,
 }
+
+/// The id the owner's pass gives its training Job: above every registry
+/// id, so it never names a serving Instance.
+pub const TRAINING: u64 = u64::MAX;
 
 impl Live {
     /// Bootstrap storage; the serving owner grows it from Image demand.
@@ -681,7 +688,28 @@ impl Live {
             runlists: crate::gpu::runlist::Runlists::provisioned(),
             activation: None,
             post_cursor: 0,
+            training: None,
         }
+    }
+    /// Admit a training Job into the same pass as serving: its Rounds
+    /// post, fence and acknowledge like any Instance's Steps (training.rs:
+    /// "Kernel Ops use the same Step/Device interface as serving"). One
+    /// at a time; a second is handed back.
+    pub fn install_training(&mut self, job: alloc::boxed::Box<dyn Instance>)
+        -> core::result::Result<(), alloc::boxed::Box<dyn Instance>>
+    {
+        if self.training.is_some() {
+            return Err(job);
+        }
+        self.training = Some(job);
+        Ok(())
+    }
+    /// Hand the training Job back once it has no Step in flight.
+    pub fn take_training(&mut self) -> Option<alloc::boxed::Box<dyn Instance>> {
+        if self.training.as_ref().is_some_and(|job| job.in_flight()) {
+            return None;
+        }
+        self.training.take()
     }
     /// Transfer the startup/runtime owner's bounded turn into this same pass.
     /// The callback retains its owners and runs only under `pass_once`'s
@@ -745,14 +773,28 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         count += 1;
         after = info.id;
     }
+    if let Some(job) = live.training.as_ref() {
+        if count < MAX_INSTANCES {
+            candidates[count] = Candidate {
+                id: TRAINING,
+                state: 1,
+                channel: -1,
+                in_flight: u32::from(job.in_flight()),
+            };
+            count += 1;
+        }
+    }
     if count == 0 {
         live.events.fill(None);
         return Ok(Pass { activation, ..Pass::default() });
     }
     let mut result = pass(
         &mut candidates[..count],
-        &mut (),
-        |_, id| {
+        &mut live.training,
+        |training, id| {
+            if id == TRAINING {
+                return training.as_deref_mut().map(|job| job as &mut (dyn Instance + '_));
+            }
             crate::engine::owner::registry::get(id)
                 .ok()
                 .map(|instance| instance as &mut dyn Instance)
