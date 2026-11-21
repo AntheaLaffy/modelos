@@ -2,6 +2,7 @@
 from pathlib import Path
 from unittest.mock import patch
 import json
+import lzma
 import subprocess
 import tempfile
 import textwrap
@@ -9,6 +10,37 @@ import unittest
 
 
 class ExternalModelGuest(unittest.TestCase):
+    def test_declared_external_bundle_is_exported_and_mounted_read_only(self):
+        from eval import stock
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);workspace=root/'ws';job=workspace/'job';job.mkdir(parents=True)
+            initial=workspace/'init';initial.mkdir();(initial/'init').write_text('echo PERF_DRIVER_READY\n')
+            modules=root/'modules';modules.mkdir()
+            for name in ('failover','net_failover','virtio_net'):(modules/(name+'.ko.xz')).write_bytes(lzma.compress(b'module'))
+            stockroot=workspace/'stock';stockroot.mkdir()
+            bundle=root/'external assets';bundle.mkdir();server=bundle/'server.py';server.write_text('production')
+            models=root/'models';models.mkdir();(models/'weights').write_text('weights')
+            with patch.object(stock,'INIT',initial),patch.object(stock,'MODULES',modules),patch.object(stock.subprocess,'run'),patch('eval.guest.local_timing_copy',side_effect=lambda path:Path(path)),patch.dict(stock.paths,dict(workspace=workspace,stock_root=stockroot,local_timing=root/'timing',models=models)):
+                stock.prepare(job,external_roots=[bundle,server,models])
+                mirror=json.loads((job/'local-read-inputs.json').read_text());payload=stock.payload(job)
+            self.assertEqual(mirror['exports'],[dict(source=str(bundle),tag='read0')])
+            self.assertEqual(mirror['workspace'],str(workspace))
+            init=(job/'init-root/init').read_text()
+            self.assertIn('cache=loose,ro read0 ',init)
+            self.assertIn("'/sysroot"+str(bundle)+"'",init)
+            self.assertIn('local,path='+str(bundle)+',mount_tag=read0,security_model=none,readonly=on',payload)
+            self.assertEqual(server.read_text(),'production')
+
+    def test_lifecycle_preparation_includes_its_declared_model_bundles(self):
+        from eval import perf
+        class Prepared(Exception):pass
+        with tempfile.TemporaryDirectory() as directory:
+            job=Path(directory)
+            cfg=dict(engine='vllm',lifecycle=dict(models=[dict(path='/local-nvme/assets/original-worker')]),artifacts=[])
+            with patch.object(perf,'verify'),patch('eval.stock.prepare',side_effect=Prepared) as prepare:
+                with self.assertRaises(Prepared):perf.execute(job,dict(perf=cfg))
+            self.assertIn('/local-nvme/assets/original-worker',prepare.call_args.kwargs['external_roots'])
+
     def test_actual_nonperf_submission_block_freezes_model_disks(self):
         from eval.artifacts import freeze_perf, snapshot_file
         source=Path('eval/job.py').read_text()

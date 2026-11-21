@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from tools.paths import paths
 import shutil
+import shlex
 import subprocess
 
 
@@ -23,7 +24,7 @@ def initial_script(text):
         if "perflocal" not in line and not line.startswith("mkdir -p /sysroot/workspaces/")) + "\n"
 
 
-def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roots=()):
+def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roots=(), external_roots=()):
     root = job / "init-root"
     shutil.copytree(INIT, root, symlinks=True, copy_function=os.link)
     for name in ["failover", "net_failover", "virtio_net"]:
@@ -65,11 +66,27 @@ def prepare(job, *, disk_mount=None, switch_root=False, data_mounts=(), read_roo
                # Model checkpoints live on the local NVMe (quote 325), read-only and once.
                "mkdir -p /sysroot"+str(paths["models"]),
                "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro models /sysroot"+str(paths["models"])+" || poweroff -f"]
+    # Declared bundles outside the workspace/models shares (for example an
+    # upstream server under /local-nvme/assets) need their own read-only mount.
+    shared=[paths['workspace'],paths['models'],paths['local_timing'],paths['stock_root']]
+    external=[]
+    for entry in map(Path,[*read_roots,*external_roots]):
+        entry=entry.resolve()
+        if any(entry.is_relative_to(Path(base).resolve()) for base in shared):continue
+        external.append(entry if entry.is_dir() else entry.parent)
+    external=list(dict.fromkeys(external))
+    external=[p for p in external if not any(p!=other and p.is_relative_to(other) for other in external)]
+    exports=[dict(source=str(p),tag='read'+str(i)) for i,p in enumerate(external)]
+    for export in exports:
+        target=export['source'];(root_copy/target.lstrip('/')).mkdir(parents=True,exist_ok=True)
+        destination=shlex.quote('/sysroot'+target)
+        commands+=["mkdir -p "+destination,
+                   "mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro "+export['tag']+" "+destination+" || poweroff -f"]
     script=script.replace("echo PERF_DRIVER_READY","\n".join(commands)+"\necho PERF_DRIVER_READY")
     # The mount point is an empty directory in the local namespace; the
     # actual writable job files are exported independently below it.
     (workspace/job.relative_to(paths["workspace"])).mkdir(parents=True,exist_ok=True)
-    (job/"local-read-inputs.json").write_text(json.dumps(dict(roots=copies,workspace=str(workspace)),indent=2)+"\n")
+    (job/"local-read-inputs.json").write_text(json.dumps(dict(roots=copies,workspace=str(workspace),exports=exports),indent=2)+"\n")
     mounts=([("vda",disk_mount)] if disk_mount else [])+[(disk["device"],disk["mount"]) for disk in data_mounts]
     if mounts:
         modules=("virtio_blk","mbcache","jbd2","crc16","crc32c_generic","ext4")
@@ -149,4 +166,6 @@ def payload(job, *, kernel_args=()):
         f"local,path={paths['local_timing']},mount_tag=localtiming,security_model=none,readonly=on",
         "-virtfs",
         f"local,path={paths['models']},mount_tag=models,security_model=none,readonly=on",
+        *[item for export in mirror.get('exports',[]) for item in ('-virtfs',
+            f"local,path={export['source']},mount_tag={export['tag']},security_model=none,readonly=on")],
     ]

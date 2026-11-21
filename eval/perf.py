@@ -73,7 +73,7 @@ def execute(job, inputs):
             # just large model/runtime roots. Preserve the same guest paths.
             read_roots=[*read_roots,*(item["path"] for item in config.get("artifacts",[]))]
         prepare(job,disk_mount=mount,data_mounts=data_mounts,
-            read_roots=read_roots,
+            read_roots=read_roots,external_roots=[model['path'] for model in mode.get('models',[])],
             switch_root=any(model.get("checkpoint") for model in mode.get("models",[])))
         save(job / "perf-prepared.json", dict(payload=payload(job,kernel_args=config.get("kernel_args",())),
             local_read_inputs=json.loads((job/"local-read-inputs.json").read_text())["roots"]))
