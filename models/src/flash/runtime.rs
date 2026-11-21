@@ -2502,20 +2502,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 // job bench-flash-qwen-strata-1795208865723952374 round
                 // 0x117), and the Work's own count is the engine's request,
                 // not what the round consumed.
-                // `4ca8f338`'s receipt (4 of 5 streams, 41-96 distinct ids)
-                // answered a prompt row at `position + count` and a decode row
-                // at `position + 1`. `0432ad41` moved both to
-                // `request.frontier`, which a decode round has already advanced
-                // past the token it wrote (`frontier = position + emitted_count`,
-                // above), so the answer read the next, unfilled slot: the
-                // stream's first one or two tokens were right and then one id
-                // repeated for all 128 (job `…1795244497913631680`:
-                // `[1919, 369, 369, 369, …]` against `[1919, 369, 264, 4047, …]`).
-                let at = if (work.position as usize) < request.count {
-                    work.position + work.count
-                } else {
-                    work.position + 1
-                };
+                // Measured 2026-11-21T07:10Z: the receipt's `position + 1`
+                // here gives uniq 6/1/0 where `request.frontier` gives
+                // 4/2/5 — worse, not better (jobs `…1795244982402507691` vs
+                // `…1795244497913631680`). So `0432ad41` was not the text
+                // defect and this stays as it was.
+                let at = request.frontier;
                 if request.frontier < at || at as usize >= MAX_PROMPT {
                     note(b"ROLE_GRAPH_ANSWER serial=", &[(b"", self.serial), (b" frontier=", u64::from(request.frontier)),
                         (b" at=", u64::from(at)), (b" position=", u64::from(work.position)),
