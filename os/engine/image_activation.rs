@@ -54,9 +54,9 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
         }
         CreationState::Vacant => (),
     }
-    // Cold placement precedes new copies, using the actual registered
-    // Instance request. Image only returns its original retained owners.
-    let cold=images.cold_instances().find_map(|id|{
+    // A wake precedes new copies, using the actual registered Instance
+    // request. Image only returns its original retained owners.
+    let cold=images.parked_instances().find_map(|id|{
         let request=super::owner::registry::get(id).ok()?.placement_request()?;
         request.resident.then_some((id,request))
     });

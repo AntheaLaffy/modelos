@@ -183,10 +183,6 @@ impl<'c> Upload<'c> {
         memory.needs_room_for(Tier::Vram,bytes.map(|n|Ok((n,2<<20))))
             .map_err(|_|Error::Capacity)
     }
-    pub(crate) fn retained_demand(header:crate::image::NativeHeader)->Result<bool>{
-        let bytes=Self::aligned_device_bytes(header.weights().bytes,header.rotary().bytes)?;
-        unsafe{objects::with_memory(|m|Self::target_demand(m,bytes))}
-    }
     /// Pressure may have returned every Body buffer to the Image. Its same
     /// admitted header still names the exact two target allocations, before
     /// rebuilding Body or consuming the retained placement channel.
@@ -418,8 +414,11 @@ impl<'c> Upload<'c> {
     }
     /// Deferred graph payload uses the same inherited channel, command
     /// builder, GpuDevice and Upload retirement owner as immutable tensors.
+    /// A `resident` cache and banks stayed in VRAM through a park: nothing
+    /// is copied, and the upload only brings the channel's copy engine into
+    /// the body's new Step for the stages after it.
     pub unsafe fn new_cache(body: &Placed, mappings: &'static [&'static Mapping],
-        taken: Taken<'c>, space: &mut Space<'_>, now: u64)
+        taken: Taken<'c>, space: &mut Space<'_>, now: u64, resident: bool)
         -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
         let (owner, id) = match (body.upload_identity(), body.next_step_id()) {
             (Ok(owner), Ok(id)) if id != 0 => (owner, id),
@@ -435,9 +434,13 @@ impl<'c> Upload<'c> {
                 Err(e) => return Err((e, None, Some(taken))),
             }
         }
-        let moves = body.cache_vram_chunks() + banks;
+        let moves = if resident { 0 } else { body.cache_vram_chunks() + banks };
         let mut this = Self {
-            cache: Some(CacheStream { mappings, chunk: 0, cursor: 0, landed: 0, ready: false, initial: false, bank: 0 }),
+            cache: Some(if resident {
+                CacheStream { mappings, chunk: body.cache_chunks(), cursor: 0, landed: 0, ready: false, initial: true, bank: banks }
+            } else {
+                CacheStream { mappings, chunk: 0, cursor: 0, landed: 0, ready: false, initial: false, bank: 0 }
+            }),
             owner, ranges: [crate::image::FileRange { offset: 0, bytes: 0 }; 2],
             sources: ptr::null_mut(), source_count: 0, weights_count: 0, copied: 0,
             map_count: 1, metadata: None, command: None, slots: ptr::null_mut(),

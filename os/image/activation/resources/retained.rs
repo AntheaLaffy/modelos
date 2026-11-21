@@ -58,7 +58,6 @@ impl<'c> Resources<'c>{
     pub(crate) fn park_needs_ram(&self)->bool{
         self.state_phase==Phase::Active && self.backup.is_none()
     }
-    pub(crate) fn restored_state(&self)->bool{self.state_restored}
     pub(crate) fn retained_state_bytes(&self)->u64{self.backup.as_ref().map_or(0,|r|r.physical().bytes)}
     unsafe fn map_slot(&mut self,index:usize,space:&mut Space<'_>)->Result<bool>{
         let slot=&mut*self.slots.add(index);
@@ -129,35 +128,42 @@ impl<'c> Resources<'c>{
             let slot=&mut*self.slots.add(span.slot);slot.id=Some(id);
             slot.reservation=Some(space.reserve_object(id,if span.slot==8{4096}else{ZERO_BYTES}).map_err(|_|Error::Capacity)?);
         }
-        self.id=code.next_step_id()?;self.taken=Some(code.take_channel()?);
+        self.id=code.next_step_id()?;
+        // A joined Code left the channel's copy engine in the body's Step:
+        // the restore's Moves follow the pieces there.
+        self.joined=code.joined();self.appended=false;self.activation=None;
+        if !self.joined{self.taken=Some(code.take_channel()?);}
         self.step=None;self.state_cursor=0;self.state_phase=Phase::RestoreMap;self.started=now;Ok(())
     }
-    pub(super) unsafe fn advance_restore(&mut self,space:&mut Space<'_>)->Result<bool>{
+    pub(super) unsafe fn advance_restore(&mut self,mut body:Option<&mut crate::image::activation::body::Placed>,
+        space:&mut Space<'_>)->Result<bool>{
         if self.state_phase==Phase::RestoreMap{
             let plan=self.state_layout()?;
             if self.state_cursor<plan.count{
                 if self.map_slot(plan.spans[self.state_cursor].slot,space)?{self.state_cursor+=1;}
                 return Ok(false)
             }
-            self.prepare_state_copy(Direction::Restore)?;self.state_phase=Phase::RestoreCopy;
+            if self.joined{self.append_state_moves(body.as_deref_mut().ok_or(Error::State)?)?;}
+            else{self.prepare_state_copy(Direction::Restore)?;}
+            self.state_phase=Phase::RestoreCopy;
         }
         if self.state_phase!=Phase::RestoreCopy{return Err(Error::State)}
-        if !self.poll_state_copy()?{return Ok(false)}
+        if self.joined{
+            if !self.take_state_step(body.ok_or(Error::State)?)?{return Ok(false)}
+        }else if !self.poll_state_copy()?{return Ok(false)}
         self.attach_model_views()?;
         self.state_restored=true;self.state_phase=Phase::Active;self.done=true;Ok(true)
     }
     /// Park and restore as Memory Moves: one a state span, between the state
     /// object and its place in the RAM backup (`ObjectMemory::copy_range`),
     /// in one Step on the channel's copy engine (`gpu::device::mover`).
-    unsafe fn prepare_state_copy(&mut self,direction:Direction)->Result<()>{
+    /// The state spans' Moves, one a span between the state object and its
+    /// place in the RAM backup, and the mappings they resolve through.
+    unsafe fn state_moves(&mut self,direction:Direction)->Result<&'static[&'static Mapping]>{
         self.fill_refs()?;
-        let maps=core::slice::from_raw_parts(self.refs,self.own()+MAPS);
         let backup=self.mapping(MAPS)?;
         self.refs.add(self.own()+MAPS).write(backup);
         let retained=core::slice::from_raw_parts(self.refs,self.own()+MAPS+1);
-        let command=self.command.as_ref().ok_or(Error::State)?;
-        let offset=command.physical().bytes-4;
-        let signal=&*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();
         let plan=self.state_layout()?;
         let backup_id=self.backup.as_ref().ok_or(Error::State)?.object();
         for(index,span)in plan.spans[..plan.count].iter().enumerate(){
@@ -175,6 +181,15 @@ impl<'c> Resources<'c>{
             }).map_err(|_|Error::Invalid)?;
             self.moves[index]=Some(movement);
         }
+        Ok(retained)
+    }
+    unsafe fn prepare_state_copy(&mut self,direction:Direction)->Result<()>{
+        let retained=self.state_moves(direction)?;
+        let maps=&retained[..self.own()+MAPS];
+        let command=self.command.as_ref().ok_or(Error::State)?;
+        let offset=command.physical().bytes-4;
+        let signal=&*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();
+        let plan=self.state_layout()?;
         let key=Key{program:self.model.facts().key,segment:0,bindings:self.id};
         let Taken{id,rm_handle,compute,channel}=self.taken.take().ok_or(Error::State)?;
         let device=match GpuDevice::new(channel,&[],core::slice::from_raw_parts_mut(self.flights,self.depth)){
@@ -209,6 +224,36 @@ impl<'c> Resources<'c>{
             Ok(device)=>self.device=Some(device),
             Err(mover)=>{self.mover=Some(mover);return Err(Error::State)}
         }
+        self.record_state_copy();Ok(true)
+    }
+    /// The restore's Moves as nodes of the body's activation Step, after
+    /// the pieces its Upload copied there, on the same copy engine; the
+    /// Step seals with them.
+    unsafe fn append_state_moves(&mut self,body:&mut crate::image::activation::body::Placed)->Result<()>{
+        if self.appended{return Ok(())}
+        let retained=self.state_moves(Direction::Restore)?;
+        body.set_gpu_extra(retained)?;
+        let moves=ptr::addr_of!(self.moves);
+        for index in 0..self.state_layout()?.count{
+            let plan:&'static crate::memory::Move=(*moves)[index].as_ref().ok_or(Error::State)?;
+            self.state_nodes[index]=body.append_gpu(plan)?;
+        }
+        body.seal_gpu()?;
+        self.state_copy_started=crate::platform::envelope::role_now_ns();
+        self.appended=true;Ok(())
+    }
+    /// Once the Step fenced every node: the channel's device and the Step
+    /// itself, the restore's proof (`completed_step`).
+    unsafe fn take_state_step(&mut self,body:&mut crate::image::activation::body::Placed)->Result<bool>{
+        body.step_pass()?;
+        let Some((device,step))=body.take_gpu_step()? else{return Ok(false)};
+        let moves=ptr::addr_of!(self.moves);
+        for index in 0..self.state_layout()?.count{
+            let node=step.completed_node(self.state_nodes[index])?;
+            let plan:*const crate::memory::Move=(*moves)[index].as_ref().ok_or(Error::State)?;
+            if !matches!(node.op,Op::Move{plan:p}if ptr::eq(p,plan)){return Err(Error::Stale)}
+        }
+        self.device=Some(device);self.activation=Some(step);
         self.record_state_copy();Ok(true)
     }
     fn record_state_copy(&self){

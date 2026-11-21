@@ -17,6 +17,9 @@ use core::{cell::UnsafeCell, ptr};
 pub struct Mover<'a, 'c> {
     device: GpuDevice<'a, 'c>,
     live: &'a [&'a Mapping],
+    /// A later stage's mappings its Moves resolve through as well
+    /// (Resources' restore spans), beside the creator's own.
+    extra: &'a [&'a Mapping],
     commands: &'a mut [u32],
     push: u64,
     signal: &'a UnsafeCell<u32>,
@@ -54,13 +57,18 @@ impl<'a, 'c> Mover<'a, 'c> {
         if chunk == 0 || chunk > u64::from(u32::MAX) || release & 3 != 0 || copies.is_empty() || commands.len() < 17 {
             return Err((Error::Invalid, device));
         }
-        Ok(Self { device, live, commands, push, signal, release, copies, key, chunk, posted: false, gpu: None, gpu_installed: false })
+        Ok(Self { device, live, extra: &[], commands, push, signal, release, copies, key, chunk, posted: false, gpu: None, gpu_installed: false })
     }
     /// Name the mappings later Moves resolve through: a stage maps its
     /// sources as their loads fence, so the set grows (the same storage,
     /// a longer prefix).
     pub fn set_live(&mut self, live: &'a [&'a Mapping]) {
         self.live = live;
+    }
+    /// Name a later stage's mappings, which its Moves resolve through
+    /// beside the creator's.
+    pub fn set_extra(&mut self, extra: &'a [&'a Mapping]) {
+        self.extra = extra;
     }
     /// Hold a stage's prepared Program for its `Op::Gpu` node.
     pub fn prepare_gpu(&mut self, submission: Submission<'a>) -> Result<()> {
@@ -81,7 +89,7 @@ impl<'a, 'c> Mover<'a, 'c> {
     /// The VA of `location..+bytes` through the first mapping whose object
     /// holds all of it.
     fn address(&self, location: Location, bytes: u64) -> Result<u64> {
-        for map in self.live {
+        for map in self.live.iter().chain(self.extra.iter()) {
             // Serialized owner: the object table is read between its own posts.
             let Ok(object) = (unsafe { objects::with_memory(|m| m.get(map.object())) }) else { continue };
             if object.location.tier != location.tier {

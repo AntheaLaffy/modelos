@@ -604,12 +604,13 @@ impl Code<'static> {
         let after=tensors.completed_step()?;
         let parts=tensors.tensor_parts()?;
         self.bind_native_parts(parts)?;
-        // A wake's piece copies ran in the body's Step: the retained modules
-        // need no upload, so the Step seals with them and the device returns.
+        // A wake's piece copies run in the body's Step and the retained
+        // modules need no upload: Code stays joined to that Step, where
+        // Resources' copy follows the pieces.
         if body.gpu_attached() {
-            self.device=Some(body.release_gpu()?.ok_or(Error::State)?);
-            self.joined=false;
+            self.joined=true;
         } else {
+            self.joined=false;
             self.taken=Some(tensors.take_channel()?);
         }
         self.tensors_step=after;self.parked=false;Ok(())

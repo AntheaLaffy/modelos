@@ -193,6 +193,8 @@ pub struct Resources<'c> {
     /// That node, and whether it was appended.
     node: u16,
     appended: bool,
+    /// A joined restore's Moves' nodes in that Step.
+    state_nodes: [u16; 3],
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
     entry_error: Option<gpu::Error>,
@@ -338,6 +340,7 @@ impl<'c> Resources<'c> {
             joined,
             node: 0,
             appended: false,
+            state_nodes: [0; 3],
             failed: None,
             mmu_error: None,
             entry_error: None,
@@ -640,7 +643,7 @@ impl<'c> Resources<'c> {
             }
             return Err(Error::Quarantined);
         }
-        let r = unsafe {if matches!(self.state_phase,StatePhase::RestoreMap|StatePhase::RestoreCopy){self.advance_restore(space)}else{self.advance(body, space)}};
+        let r = unsafe {if matches!(self.state_phase,StatePhase::RestoreMap|StatePhase::RestoreCopy){self.advance_restore(body, space)}else{self.advance(body, space)}};
         if let Err(e) = r {
             self.failed = Some(e);
             if let Some(s) = self.step.as_mut() {

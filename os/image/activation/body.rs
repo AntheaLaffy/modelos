@@ -1726,6 +1726,11 @@ impl Body {
         self.gpu.as_mut().ok_or(Error::State)?.set_live(live);
         Ok(())
     }
+    /// A later stage's mappings its Moves resolve through.
+    pub(crate) fn set_gpu_extra(&mut self, extra: &'static [&'static crate::gpu::page_tables::Mapping]) -> Result<()> {
+        self.gpu.as_mut().ok_or(Error::State)?.set_extra(extra);
+        Ok(())
+    }
     /// One of Upload's Moves, a node of this Step on the copy engine.
     pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
         if self.gpu.is_none() || self.sealed {
