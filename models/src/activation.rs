@@ -608,11 +608,21 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 let run = flash::program::packet_run(&template, flash::runtime::packet_budget())
                     .map_err(|_| Error::Capacity)?;
                 replay = replay.max(flash::program::replay_words(&template, (0, run)).map_err(|_| Error::Capacity)?);
+                // One descriptor a launch, and a prefill publication launches
+                // eight of its twenty-four QMDs (all of them for a window).
+                // A run replays `run` publications and nothing wider, so the
+                // staging holds what one run launches: the template's whole
+                // 163,296 QMDs are 631 MB of descriptors, and charging them
+                // beside the native model left the Flash Instance's own
+                // acceptance with no room (`prepare_error code=2`, Capacity).
+                kernels = kernels
+                    .checked_add((run as usize).checked_mul(8).ok_or(Error::Capacity)?)
+                    .ok_or(Error::Capacity)?;
+            } else {
+                // A window launches every QMD, so its staging follows the
+                // template's own count.
+                kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
             }
-            // One descriptor a launch, and a prefill publication launches
-            // eight of its twenty-four QMDs (all of them for a window), so
-            // the descriptor staging still follows the QMD count in both.
-            kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
         }
         let bank = registry
             .entries
