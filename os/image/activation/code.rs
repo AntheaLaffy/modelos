@@ -140,7 +140,6 @@ impl<'c> Code<'c> {
         let id = tensors
             .completed_step()
             .map_err(|e| (e, None))?
-            .id()
             .checked_add(1)
             .filter(|n| *n < u64::MAX)
             .ok_or((Error::Capacity, None))?;
@@ -442,7 +441,7 @@ impl<'c> Code<'c> {
         if !self.parked || self.instance!=body.instance() || self.queue!=tensors.queue_id()
             || self.native.ok_or(Error::State)?.metadata().key!=body.native_directory()?.metadata().key
             || self.device.is_some() || self.taken.is_some(){return Err(Error::State)}
-        let after=tensors.completed_step()?.id();
+        let after=tensors.completed_step()?;
         let parts=tensors.tensor_parts()?;
         self.bind_native_parts(parts)?;
         self.taken=Some(tensors.take_channel()?);

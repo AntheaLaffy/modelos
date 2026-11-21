@@ -133,7 +133,7 @@ impl Completed {
         let loaded=match self.body.as_ref(){
             Some(body) if body.is_native()=>body.instance()==self.instance
                 &&self.image.directory()?.metadata().key==body.native_directory()?.metadata().key
-                &&self.upload.as_ref().ok_or(Error::State)?.completed_step()?.status()==Status::Complete,
+                &&self.upload.as_ref().ok_or(Error::State)?.completed_step().is_ok(),
             Some(body)=>body.instance()==self.instance
                 &&self.graph.as_ref().is_some_and(|g| g.residency.as_ref().is_some_and(|r|r.count()!=0)),
             None=>false,

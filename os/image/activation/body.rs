@@ -742,6 +742,10 @@ pub struct Body {
     sealed: bool,
     /// The weight lane the next weight load goes to.
     weight_lane: usize,
+    /// The channel's copy engine while Upload's Moves are nodes of this
+    /// Step (device `1 + weight lanes`): a native Image's loads and its
+    /// copies into VRAM are one Step of disk and DMA Ops.
+    gpu: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
     /// Reads whose backing is allocated and whose `Move` is written. A
     /// graph body prepares every one in `prepare`; a native body prepares
     /// them one ahead so a 1.5 GiB payload never holds RAM all at once.
@@ -894,6 +898,7 @@ impl Body {
             appended: 0,
             sealed: false,
             weight_lane: 0,
+            gpu: None,
             prepared: 0,
             waiting_ram: None,
             failed: None,
@@ -965,6 +970,7 @@ impl Body {
             appended: 0,
             sealed: false,
             weight_lane: 0,
+            gpu: None,
             prepared: 0,
             waiting_ram: None,
             failed: None,
@@ -1089,6 +1095,7 @@ impl Body {
             appended: 0,
             sealed: false,
             weight_lane: 0,
+            gpu: None,
             prepared: 0,
             waiting_ram: None,
             failed: Some(Error::State),
@@ -1497,7 +1504,9 @@ impl Body {
             }
         }
         self.finish_fenced(now)?;
-        if self.appended == self.count && !self.sealed {
+        // A native Image's Upload appends its copies to this Step and seals
+        // it (`release_gpu`); a graph body seals after its last load.
+        if self.appended == self.count && !self.sealed && !self.is_native() {
             self.step.as_mut().ok_or(Error::State)?.seal().map_err(|e| {
                 self.site = 26;
                 self.diagnostic = e as u64;
@@ -1573,6 +1582,21 @@ impl Body {
     unsafe fn poll_lanes(&mut self) -> Result<bool> {
         let mut answered = false;
         let lanes = self.weight_disk.as_ref().map_or(0, |d| d.lanes);
+        if let Some(gpu) = self.gpu.as_mut() {
+            if let Some(completion) = gpu.poll().map_err(|e| {
+                self.site = 29;
+                self.diagnostic = e as u64;
+                Error::State
+            })? {
+                answered = true;
+                let step = self.step.as_mut().ok_or(Error::State)?;
+                step.complete(1 + lanes, completion).map_err(|e| {
+                    self.site = 25;
+                    self.diagnostic = e as u64;
+                    Error::State
+                })?;
+            }
+        }
         for device in 0..=lanes {
             let disk = if device == 0 { &mut self.disk } else { self.weight_disk.as_mut().ok_or(Error::State)? };
             let capacity = disk.capacity;
@@ -1607,9 +1631,11 @@ impl Body {
     unsafe fn post_lanes(&mut self) -> Result<()> {
         let step = self.step.as_mut().ok_or(Error::State)?;
         let image = self.disk.lane(0)?;
-        let posted = match self.weight_disk.as_mut() {
-            None => step.post_ready(&mut [image]),
-            Some(weights) => match &mut weights.devices[..weights.lanes] {
+        let posted = match (self.weight_disk.as_mut(), self.gpu.as_mut()) {
+            (None, None) => step.post_ready(&mut [image]),
+            (None, Some(gpu)) => step.post_ready(&mut [image as &mut dyn Device, gpu as &mut dyn Device]),
+            (Some(_), Some(_)) => Err(Error::State),
+            (Some(weights), None) => match &mut weights.devices[..weights.lanes] {
                 [Some(a)] => step.post_ready(&mut [image, a]),
                 [Some(a), Some(b)] => step.post_ready(&mut [image, a, b]),
                 [Some(a), Some(b), Some(c)] => step.post_ready(&mut [image, a, b, c]),
@@ -1625,6 +1651,86 @@ impl Body {
             return Err(Error::State);
         }
         Ok(())
+    }
+    /// The channel's copy engine joins this Step for Upload's Moves. A body
+    /// whose Step already retired opens a fresh one: a wake copies from the
+    /// RAM the loads left and reads nothing.
+    pub(crate) fn attach_gpu(&mut self, gpu: crate::gpu::device::mover::Mover<'static, 'static>)
+        -> core::result::Result<(), crate::gpu::device::mover::Mover<'static, 'static>> {
+        if self.gpu.is_some() {
+            return Err(gpu);
+        }
+        if self.step.is_none() {
+            let id = self.next;
+            let Ok(step) = Step::open_boxed(id, &[]) else { return Err(gpu) };
+            let Some(next) = self.next.checked_add(1) else { return Err(gpu) };
+            self.next = next;
+            self.step = Some(step);
+            self.sealed = false;
+        }
+        self.gpu = Some(gpu);
+        Ok(())
+    }
+    pub(crate) fn gpu_attached(&self) -> bool {
+        self.gpu.is_some()
+    }
+    pub(crate) fn gpu_in_flight(&self) -> bool {
+        self.gpu.as_ref().is_some_and(|gpu| gpu.in_flight())
+    }
+    /// The mappings Upload's Moves resolve through.
+    pub(crate) fn set_gpu_live(&mut self, live: &'static [&'static crate::gpu::page_tables::Mapping]) -> Result<()> {
+        self.gpu.as_mut().ok_or(Error::State)?.set_live(live);
+        Ok(())
+    }
+    /// One of Upload's Moves, a node of this Step on the copy engine.
+    pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
+        if self.gpu.is_none() || self.sealed {
+            return Err(Error::State);
+        }
+        let device = 1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes);
+        self.step.as_mut().ok_or(Error::State)?.append(Node { device, op: Op::Move { plan }, after: &[] })
+    }
+    /// Advance this Step one pass for a stage that appended to it: poll
+    /// every device, file completions, post what is ready. A load's own
+    /// finish stays in the body's pass (`finish_fenced`).
+    pub(crate) unsafe fn step_pass(&mut self) -> Result<()> {
+        if self.step.is_none() {
+            return Err(Error::State);
+        }
+        self.poll_lanes()?;
+        self.post_lanes()
+    }
+    /// Whether node `node` of this Step fenced.
+    pub(crate) fn gpu_node_done(&self, node: u16) -> bool {
+        self.step.as_ref().is_some_and(|step| step.completed_node(node).is_ok())
+    }
+    /// Seal this Step after Upload's last Move and, once every node fenced
+    /// and every load finished, retire it and hand the channel's device
+    /// back. `None` while that is still pending.
+    pub(crate) unsafe fn release_gpu(&mut self) -> Result<Option<crate::gpu::execution::GpuDevice<'static, 'static>>> {
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        if !self.sealed {
+            step.seal().map_err(|e| {
+                self.site = 26;
+                self.diagnostic = e as u64;
+                Error::State
+            })?;
+            self.sealed = true;
+        }
+        if step.status() != Status::Complete || self.current != self.count {
+            return Ok(None);
+        }
+        let gpu = self.gpu.take().ok_or(Error::State)?;
+        match gpu.into_device() {
+            Ok(device) => {
+                self.step = None;
+                Ok(Some(device))
+            }
+            Err(gpu) => {
+                self.gpu = Some(gpu);
+                Ok(None)
+            }
+        }
     }
     /// Finish every load whose node fenced: restore the bytes its rounding
     /// overwrote around it and count it landed. `current`, the prefix of

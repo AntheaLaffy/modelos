@@ -147,6 +147,17 @@ pub struct Upload<'c> {
     posted: bool,
     bytes_uploaded: u64,
     disk_outstanding_at_posts: usize,
+    /// A native upload's piece copies, one Memory Move a piece (its RAM
+    /// backing into its VRAM target), nodes of the body's Step. The
+    /// capacity is the piece count, so a Move never moves while its node
+    /// borrows it.
+    moves: alloc::vec::Vec<memory::Move>,
+    /// Each Move's node in the body's Step.
+    nodes: alloc::vec::Vec<u16>,
+    /// Pieces appended to the body's Step.
+    appended: usize,
+    /// The fence the next stage continues after, once every Move fenced.
+    fence: Option<u64>,
 }
 impl<'c> Upload<'c> {
     /// The two actual VRAM allocations this upload will request. The owner
@@ -270,7 +281,14 @@ impl<'c> Upload<'c> {
             posted: false,
             bytes_uploaded: 0,
             disk_outstanding_at_posts: 0,
+            moves: alloc::vec::Vec::new(),
+            nodes: alloc::vec::Vec::new(),
+            appended: 0,
+            fence: None,
         };
+        if this.moves.try_reserve_exact(source_count).is_err() || this.nodes.try_reserve_exact(source_count).is_err() {
+            return Err((Error::Capacity, Some(this), None));
+        }
         match this.prepare(body, space) {
             Ok(()) => Ok(this),
             Err(e) => {
@@ -420,6 +438,7 @@ impl<'c> Upload<'c> {
             taken: Some(taken), device: None, step: None, mapped: 0, id,
             failed: None, mmu_error: None, done: false, started: now, first_post: None,
             posted: false, bytes_uploaded: 0, disk_outstanding_at_posts: 0,
+            moves: alloc::vec::Vec::new(), nodes: alloc::vec::Vec::new(), appended: 0, fence: None,
         };
         let result = this.prepare_cache(space);
         match result { Ok(()) => Ok(this), Err(e) => { this.failed = Some(e); Err((e, Some(this), None)) } }
@@ -585,192 +604,6 @@ impl<'c> Upload<'c> {
     }
     /// One new map, one pending MMU fence, or one original GPU Step action per
     /// existing owner pass. Busy retains its exact ticket; timeout is quarantine.
-    pub fn poll(&mut self, body: &Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
-        if body.upload_identity()? != self.owner {
-            return Err(Error::Stale);
-        }
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
-        if self.done {
-            return Ok(true);
-        }
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            self.failed = Some(Error::Quarantined);
-            if let Some(s) = self.step.as_mut() {
-                s.quarantine();
-            }
-            return Err(Error::Quarantined);
-        }
-        let result = unsafe { self.advance(body, space, now) };
-        if let Err(e) = result {
-            self.failed = Some(e);
-            if let Some(s) = self.step.as_mut() {
-                if !s.is_drained() {
-                    s.quarantine();
-                }
-            }
-        }
-        result
-    }
-    unsafe fn advance(&mut self, body: &Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
-        // Targets and command map first; each subsequent source is mapped only
-        // after its own disk fence, independently of later Body reads.
-        if self.mapped < 3 + self.copied + 1 {
-            if self.mapped >= 3 && (*self.slots.add(self.mapped)).id.is_none() {
-                let index = self.mapped - 3;
-                let (kind, piece) = if index < self.weights_count {
-                    (NativePart::Weights, index)
-                } else {
-                    (NativePart::Rotary, index - self.weights_count)
-                };
-                let Some(part) = body.fenced_part(kind, piece)? else {
-                    return Ok(false);
-                };
-                let slot = &mut *self.slots.add(self.mapped);
-                slot.id = Some(part.object());
-                self.sources.add(index).write(part);
-                let p = &*self.sources.add(index);
-                slot.reservation = Some(space.reserve_object(p.owner.object(), 2 << 20).map_err(
-                    |e| {
-                        self.mmu_error = Some(e);
-                        Error::Capacity
-                    },
-                )?);
-            }
-            let slot = &mut *self.slots.add(self.mapped);
-            if let Some(pending) = slot.pending.take() {
-                match pending.finish(space) {
-                    Ok(m) => {
-                        slot.mapped = Some(m);
-                        self.mapped += 1;
-                    }
-                    Err((memory::Error::Busy, p)) => slot.pending = Some(p),
-                    Err((e, p)) => {
-                        slot.pending = Some(p);
-                        self.mmu_error = Some(e);
-                        return Err(Error::Engine);
-                    }
-                }
-            } else {
-                let r = slot.reservation.take().ok_or(Error::State)?;
-                match space.map(slot.id.ok_or(Error::State)?, r) {
-                    Ok(p) => slot.pending = Some(p),
-                    Err((e, r)) => {
-                        slot.reservation = Some(r);
-                        self.mmu_error = Some(e);
-                        return Err(Error::Engine);
-                    }
-                }
-            }
-            return Ok(false);
-        }
-        if self.step.is_none() {
-            self.prepare_step()?;
-        }
-        let step = self.step.as_mut().unwrap();
-        let device = self.device.as_mut().ok_or(Error::State)?;
-        if let Some(c) = device.poll()? {
-            step.complete(0, c)?;
-        }
-        if step.status() != Status::Complete {
-            step.post_ready(&mut [device])?;
-            if !self.posted && device.in_flight() != 0 {
-                self.posted = true;
-                self.first_post.get_or_insert(now);
-                self.disk_outstanding_at_posts += usize::from(body.disk_in_flight());
-            }
-            return Ok(false);
-        }
-        let n = step.drained_node(0)?;
-        if step.id() != self.id
-            || !step.batch().is_empty()
-            || n.device != 0
-            || !matches!(n.op,Op::Gpu{program,segment:0,bindings}if program==self.id&&bindings==self.id)
-        {
-            return Err(Error::Stale);
-        }
-        self.bytes_uploaded = self
-            .bytes_uploaded
-            .checked_add((*self.sources.add(self.copied)).source.bytes)
-            .ok_or(Error::Capacity)?;
-        self.copied += 1;
-        if self.copied == self.source_count {
-            self.done = true;
-            crate::log::write_str(c"ROLE_NATIVE_UPLOAD dma_complete instance=".as_ptr().cast());
-            crate::log::role_hex(body.instance());
-            crate::log::write_str(c" bytes=".as_ptr().cast());
-            crate::log::role_hex(self.bytes_uploaded);
-            crate::log::write_str(c" first_post_ns=".as_ptr().cast());
-            crate::log::role_hex(self.first_post.ok_or(Error::State)?);
-            crate::log::write_str(c" last_fenced_ns=".as_ptr().cast());
-            crate::log::role_hex(now);
-            crate::log::write_str(c" elapsed_ns=".as_ptr().cast());
-            crate::log::role_hex(now.saturating_sub(self.first_post.unwrap()));
-            crate::log::write_str(c" disk_outstanding_at_posts=".as_ptr().cast());
-            crate::log::role_hex(self.disk_outstanding_at_posts as u64);
-            crate::log::write_str(c"; original_channel_and_source_fences\n".as_ptr().cast());
-            return Ok(true);
-        }
-        // Only the exact drained Step and cleared Device permit command,
-        // signal and flight reuse. The channel never changes owners here.
-        device.clear_prepared()?;
-        self.step = None;
-        self.posted = false;
-        self.id = self.id.checked_add(1).ok_or(Error::Capacity)?;
-        Ok(false)
-    }
-    unsafe fn prepare_step(&mut self) -> Result<()> {
-        for i in 0..self.mapped {
-            let mapping: &'static Mapping = (*self.slots.add(i))
-                .mapped
-                .as_ref()
-                .ok_or(Error::State)?
-                .mapping();
-            self.refs.add(i).write(mapping);
-        }
-        let maps = core::slice::from_raw_parts(self.refs, self.mapped);
-        let command = self.command.as_ref().unwrap();
-        let signal_offset = command.physical().bytes - 4;
-        let signal = &*command
-            .pointer()
-            .add(signal_offset as usize)
-            .cast::<UnsafeCell<u32>>();
-        ptr::write_volatile(signal.get(), 0);
-        let release = maps[2].virtual_address() + signal_offset;
-        let mut at = 0;
-        for i in self.copied..self.copied + 1 {
-            let mut offset = 0;
-            let part = &*self.sources.add(i);
-            let target = usize::from(i >= self.weights_count);
-            let base = crate::image::loading::StagingRanges::destination(
-                self.ranges[target],
-                part.source,
-            )?;
-            while offset < part.source.bytes {
-                let bytes = (part.source.bytes - offset).min(u32::MAX as u64) as u32;
-                self.copies.add(at).write(DmaCopy {
-                    source: maps[3 + i].virtual_address() + part.offset() + offset,
-                    destination: maps[target].virtual_address() + base + offset,
-                    release,
-                    value: 1,
-                    bytes,
-                });
-                offset += bytes as u64;
-                at += 1;
-            }
-        }
-        if at == 0 || at > self.copy_count {
-            return Err(Error::State);
-        }
-        let out = core::slice::from_raw_parts_mut(
-            command.pointer().cast::<u32>(),
-            signal_offset as usize / 4,
-        );
-        let words = dma::batch(core::slice::from_raw_parts(self.copies, at), out)
-            .map_err(|_| Error::Invalid)?;
-        self.submit_copy(maps[2].virtual_address(), words, signal, maps)
-    }
     unsafe fn submit_copy(&mut self, command_va: u64, words: usize,
         signal: &'static UnsafeCell<u32>, maps: &'static [&'static Mapping]) -> Result<()> {
         let key = Key {
@@ -853,11 +686,16 @@ impl<'c> Upload<'c> {
     }
     /// The final original completed Step, after every prior piece drained,
     /// for composing the remaining activation.
-    pub fn completed_step(&self) -> Result<&Step<'static, 1, 0>> {
+    /// The fence the next stage continues after: a native upload's own id
+    /// once its Moves fenced in the body's Step, a cache upload's last Step.
+    pub fn completed_step(&self) -> Result<u64> {
         if !self.done {
             return Err(Error::State);
         }
-        self.step.as_ref().ok_or(Error::State)
+        match self.fence {
+            Some(id) => Ok(id),
+            None => Ok(self.step.as_ref().ok_or(Error::State)?.id()),
+        }
     }
     /// Return the same inherited Channel only after all actual accepted work.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
@@ -911,6 +749,208 @@ impl<'c> Upload<'c> {
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
+    }
+}
+
+impl Upload<'static> {
+    pub fn poll(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        if body.upload_identity()? != self.owner {
+            return Err(Error::Stale);
+        }
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if self.done {
+            return Ok(true);
+        }
+        if now.saturating_sub(self.started) > 120_000_000_000 {
+            self.failed = Some(Error::Quarantined);
+            if let Some(s) = self.step.as_mut() {
+                s.quarantine();
+            }
+            return Err(Error::Quarantined);
+        }
+        let result = unsafe { self.advance(body, space, now) };
+        if let Err(e) = result {
+            self.failed = Some(e);
+            if let Some(s) = self.step.as_mut() {
+                if !s.is_drained() {
+                    s.quarantine();
+                }
+            }
+        }
+        result
+    }
+    /// Each mapped piece is one Memory Move from its RAM backing into its
+    /// VRAM target, a node of the body's Step: the Image's loads and these
+    /// copies are one Step of disk and DMA Ops, the copies on the channel's
+    /// copy engine (`gpu::device::mover`). Targets and command map first;
+    /// each source maps once its own load fenced.
+    unsafe fn advance(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        if self.mapped < 3 + self.source_count {
+            self.map_next(body, space)?;
+        }
+        if self.mapped < 3 {
+            return Ok(false);
+        }
+        let live = self.live()?;
+        if !body.gpu_attached() {
+            let mover = self.mover(live)?;
+            if let Err(mover) = body.attach_gpu(mover) {
+                self.device = mover.into_device().ok();
+                return Err(Error::State);
+            }
+        }
+        body.set_gpu_live(live)?;
+        while self.appended + 3 < self.mapped {
+            let index = self.appended;
+            let movement = self.piece_move(index)?;
+            if self.moves.len() == self.moves.capacity() {
+                return Err(Error::Capacity);
+            }
+            self.moves.push(movement);
+            let plan: &'static memory::Move = &*self.moves.as_ptr().add(index);
+            let node = body.append_gpu(plan)?;
+            self.nodes.push(node);
+            self.appended += 1;
+        }
+        body.step_pass()?;
+        if !self.posted && body.gpu_in_flight() {
+            self.posted = true;
+            self.first_post.get_or_insert(now);
+            self.disk_outstanding_at_posts += usize::from(body.disk_in_flight());
+        }
+        while self.copied < self.appended && body.gpu_node_done(self.nodes[self.copied]) {
+            self.bytes_uploaded = self
+                .bytes_uploaded
+                .checked_add((*self.sources.add(self.copied)).source.bytes)
+                .ok_or(Error::Capacity)?;
+            self.copied += 1;
+        }
+        if self.copied < self.source_count {
+            return Ok(false);
+        }
+        let Some(device) = body.release_gpu()? else { return Ok(false) };
+        self.device = Some(device);
+        self.fence = Some(self.id);
+        self.done = true;
+        crate::log::write_str(c"ROLE_NATIVE_UPLOAD dma_complete instance=".as_ptr().cast());
+        crate::log::role_hex(body.instance());
+        crate::log::write_str(c" bytes=".as_ptr().cast());
+        crate::log::role_hex(self.bytes_uploaded);
+        crate::log::write_str(c" first_post_ns=".as_ptr().cast());
+        crate::log::role_hex(self.first_post.unwrap_or(now));
+        crate::log::write_str(c" last_fenced_ns=".as_ptr().cast());
+        crate::log::role_hex(now);
+        crate::log::write_str(c" elapsed_ns=".as_ptr().cast());
+        crate::log::role_hex(now.saturating_sub(self.first_post.unwrap_or(now)));
+        crate::log::write_str(c" disk_outstanding_at_posts=".as_ptr().cast());
+        crate::log::role_hex(self.disk_outstanding_at_posts as u64);
+        crate::log::write_str(c"; one_step_with_the_loads\n".as_ptr().cast());
+        Ok(true)
+    }
+    /// One mapping action a pass: the targets and command first, then each
+    /// source once its own load fenced.
+    unsafe fn map_next(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<bool> {
+        if self.mapped >= 3 && (*self.slots.add(self.mapped)).id.is_none() {
+            let index = self.mapped - 3;
+            let (kind, piece) = if index < self.weights_count {
+                (NativePart::Weights, index)
+            } else {
+                (NativePart::Rotary, index - self.weights_count)
+            };
+            let Some(part) = body.fenced_part(kind, piece)? else {
+                return Ok(false);
+            };
+            let slot = &mut *self.slots.add(self.mapped);
+            slot.id = Some(part.object());
+            self.sources.add(index).write(part);
+            let p = &*self.sources.add(index);
+            slot.reservation = Some(space.reserve_object(p.owner.object(), 2 << 20).map_err(
+                |e| {
+                    self.mmu_error = Some(e);
+                    Error::Capacity
+                },
+            )?);
+        }
+        let slot = &mut *self.slots.add(self.mapped);
+        if let Some(pending) = slot.pending.take() {
+            match pending.finish(space) {
+                Ok(m) => {
+                    slot.mapped = Some(m);
+                    self.mapped += 1;
+                }
+                Err((memory::Error::Busy, p)) => slot.pending = Some(p),
+                Err((e, p)) => {
+                    slot.pending = Some(p);
+                    self.mmu_error = Some(e);
+                    return Err(Error::Engine);
+                }
+            }
+        } else {
+            let r = slot.reservation.take().ok_or(Error::State)?;
+            match space.map(slot.id.ok_or(Error::State)?, r) {
+                Ok(p) => slot.pending = Some(p),
+                Err((e, r)) => {
+                    slot.reservation = Some(r);
+                    self.mmu_error = Some(e);
+                    return Err(Error::Engine);
+                }
+            }
+        }
+        Ok(true)
+    }
+    /// Every mapping so far, in slot order: targets, command, sources.
+    unsafe fn live(&self) -> Result<&'static [&'static Mapping]> {
+        for i in 0..self.mapped {
+            let mapping: &'static Mapping = (*self.slots.add(i)).mapped.as_ref().ok_or(Error::State)?.mapping();
+            self.refs.add(i).write(mapping);
+        }
+        Ok(core::slice::from_raw_parts(self.refs, self.mapped))
+    }
+    /// The channel's copy engine over this upload's command buffer, copies
+    /// and flights.
+    unsafe fn mover(&mut self, live: &'static [&'static Mapping]) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
+        let command = self.command.as_ref().ok_or(Error::State)?;
+        let signal_offset = command.physical().bytes - 4;
+        let signal = &*command.pointer().add(signal_offset as usize).cast::<UnsafeCell<u32>>();
+        let commands = core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), signal_offset as usize / 4);
+        let copies = core::slice::from_raw_parts_mut(self.copies, self.copy_count);
+        let push = live[2].virtual_address();
+        let key = Key { program: self.id, segment: 0, bindings: self.id };
+        let Taken { id, rm_handle, compute, channel } = self.taken.take().ok_or(Error::State)?;
+        let device = match GpuDevice::new(channel, &[], core::slice::from_raw_parts_mut(self.flights, self.depth)) {
+            Ok(device) => device,
+            Err((e, channel)) => {
+                self.taken = Some(Taken { id, rm_handle, compute, channel });
+                return Err(e);
+            }
+        };
+        match crate::gpu::device::mover::Mover::new(device, live, commands, push, signal, push + signal_offset, copies, key, u32::MAX as u64) {
+            Ok(mover) => Ok(mover),
+            Err((e, device)) => {
+                self.device = Some(device);
+                Err(e)
+            }
+        }
+    }
+    /// Piece `index` as a Memory Move: from its RAM backing at the piece's
+    /// own offset into its VRAM target at the staged destination.
+    unsafe fn piece_move(&self, index: usize) -> Result<memory::Move> {
+        let part = &*self.sources.add(index);
+        let target = usize::from(index >= self.weights_count);
+        let base = crate::image::loading::StagingRanges::destination(self.ranges[target], part.source)?;
+        let from = (*self.slots.add(3 + index)).id.ok_or(Error::State)?;
+        let to = (*self.slots.add(target)).id.ok_or(Error::State)?;
+        objects::with_memory(|m| {
+            let source = m.pin(from)?;
+            let destination = m.pin(to)?;
+            let movement = m.copy_range(&source, &destination, part.offset(), base, part.source.bytes);
+            let _ = m.unpin(destination);
+            let _ = m.unpin(source);
+            movement
+        })
+        .map_err(|_| Error::Invalid)
     }
 }
 

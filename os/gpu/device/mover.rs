@@ -51,6 +51,16 @@ impl<'a, 'c> Mover<'a, 'c> {
         }
         Ok(Self { device, live, commands, push, signal, release, copies, key, chunk, posted: false })
     }
+    /// Name the mappings later Moves resolve through: a stage maps its
+    /// sources as their loads fence, so the set grows (the same storage,
+    /// a longer prefix).
+    pub fn set_live(&mut self, live: &'a [&'a Mapping]) {
+        self.live = live;
+    }
+    /// Whether a Move is in flight.
+    pub fn in_flight(&self) -> bool {
+        self.posted
+    }
     /// The channel's device back, once no Move is in flight.
     pub fn into_device(self) -> core::result::Result<GpuDevice<'a, 'c>, Self> {
         if self.posted { Err(self) } else { Ok(self.device) }
