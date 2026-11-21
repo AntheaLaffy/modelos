@@ -50,7 +50,7 @@ const ROW_BYTES: u32 = 4;
 /// A prefill publication carries exactly one 4-byte copy, and its source is
 /// the capture's host ring slot. Everything else in the packet is the
 /// template's own, so this is the whole of what a row needs.
-fn row_source(words: &mut [u32], source: u64) -> Result<()> {
+fn row_source(words: &mut [u32], source: u64, signal: u64) -> Result<()> {
     let at = (0..words.len().saturating_sub(4))
         .find(|&i| {
             words[i] == COPY_SOURCE
@@ -60,6 +60,24 @@ fn row_source(words: &mut [u32], source: u64) -> Result<()> {
         .ok_or(gpu::Error::Missing)?;
     words[at + 1] = (source >> 32) as u32;
     words[at + 2] = source as u32;
+    // The packet also *acquires* the capture's host ring slot
+    // (`0x188 n=2`, the address cycling through eight slots by publication
+    // index: 0x6a58…0x6a5f). That slot is not mapped by this Image, so the
+    // packet's own launches wait on a word nothing raises and the round never
+    // completes (`completed=0`, `flight=1`, with every packet rooted). The
+    // acquire is rewritten to the round's own completion word, which the
+    // runtime raises before the submission.
+    if signal != 0 {
+        let mut k = 0;
+        while k + 3 <= words.len() {
+            let h = words[k];
+            if h >> 29 == 1 && (h & 8191) * 4 == 0x188 && ((h >> 16) & 0x1fff) == 2 {
+                words[k + 1] = (signal >> 32) as u32;
+                words[k + 2] = signal as u32;
+            }
+            k += 1;
+        }
+    }
     Ok(())
 }
 
@@ -763,7 +781,7 @@ impl<'image> Model<'image> {
                         *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
                     }
                     let row = (p % rows.count.max(1)) as u64;
-                    row_source(&mut words[..n], rows.at + 4 * row)
+                    row_source(&mut words[..n], rows.at + 4 * row, rows.wait_at)
                         .inspect_err(|e| crate::flash::runtime::layout_note(
                             b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"row", *e as u64), (b" packet=", p as u64)]))?;
                     // The publication's own copies from the capture's
@@ -1044,7 +1062,7 @@ mod tests {
             ring[slot] = true;
             // Rewriting must touch those two words and nothing else.
             let before = words;
-            row_source(&mut words[..n], 0x7fb3_0000_1000).expect("the row's copy is found");
+            row_source(&mut words[..n], 0x7fb3_0000_1000, 0).expect("the row's copy is found");
             let mut changed = 0;
             for (i, (a, b)) in before.iter().zip(words.iter()).enumerate() {
                 if a != b {
