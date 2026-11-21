@@ -86,7 +86,11 @@ pub fn pass<S>(
                 }
             };
             pass.polled+=emitted;pass.events+=emitted;
-            if was_in_flight && !instance.in_flight() {
+            // A Step is observed on the poll that answers it, which is its
+            // compute fence: one that answers before its prompt checkpoints
+            // land keeps its flight for them, and its later poll answers
+            // nothing (`Instance::poll_step`).
+            if was_in_flight && (emitted!=0 || !instance.in_flight()) {
                 let since=posted_at[index];
                 if since!=0 && emitted!=0 {
                     // `elapsed_ns` is post-to-fence, which the owner times.
