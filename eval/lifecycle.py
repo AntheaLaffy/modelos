@@ -1,7 +1,8 @@
 """Mixed-engine lifecycle baselines through the shared guest and HTTP client."""
 import json
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import signal
+import socket
 import shutil
 import os
 from pathlib import Path
@@ -9,9 +10,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 import urllib.request
 import urllib.error
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -76,6 +78,7 @@ class Backend:
                 # AF_UNIX addresses cannot inherit long job/cache roots.
                 self.ipc=tempfile.TemporaryDirectory(prefix='vllm-',dir='/run')
                 env['VLLM_RPC_BASE_PATH']=self.ipc.name
+        env.update({k:self.expand(v) for k,v in self.model.get('env',{}).items()})
         if self.model['engine']=='strata' and self.model.get('drop_page_cache'):
             # The guest's page cache may hold earlier runs' model files, which
             # is host state, not a property of this deployment. Release it
@@ -266,13 +269,141 @@ def together_servers(job,mode,root):
         for backend in backends:backend.stop()
 
 
+def gpu_free_bytes():
+    import pynvml
+    pynvml.nvmlInit()
+    try:return pynvml.nvmlDeviceGetMemoryInfo(pynvml.nvmlDeviceGetHandleByIndex(0)).free
+    finally:pynvml.nvmlShutdown()
+
+
+class ReplayPool:
+    """Pin each streamed response; lend capacity measured at actual park fences."""
+    def __init__(self,backends,level,journal,free=gpu_free_bytes):
+        self.entries={b.model['model_id']:dict(backend=b,awake=False,users=0,demand=0,last=0) for b in backends}
+        self.level=level;self.journal=journal;self.free=free;self.changed=threading.Condition();self.failure=None
+
+    def note(self,operation,key,began,**fields):
+        with self.journal.open('a') as stream:
+            stream.write(json.dumps(dict(operation=operation,model_id=key,start_ns=began,end_ns=time.monotonic_ns(),**fields))+'\n')
+
+    def park(self,key,entry):
+        began=time.monotonic_ns();before=self.free()
+        entry['backend'].park(self.level)
+        after=self.free();entry['awake']=False
+        entry['demand']=max(entry['demand'],after-before)
+        self.note('park',key,began,free_before=before,free_after=after,demand_bytes=entry['demand'])
+
+    def prepare(self):
+        # Match resident setup: readiness before arrivals, then retain each
+        # backend in the mechanism's real parked state. Failure stays a refusal.
+        for key,entry in self.entries.items():
+            began=time.monotonic_ns();before=self.free();entry['backend'].start();entry['awake']=True
+            entry['demand']=max(0,before-self.free())
+            self.note('start',key,began,demand_bytes=entry['demand'])
+            self.park(key,entry)
+
+    @contextmanager
+    def lease(self,key,deadline):
+        entry=self.entries[key]
+        with self.changed:
+            began=time.monotonic_ns()
+            while True:
+                if self.failure is not None:raise RuntimeError('Lifecycle transition failed') from self.failure
+                if entry['awake']:break
+                remaining=deadline-time.monotonic()
+                if remaining<=0:raise TimeoutError('Lifecycle admission deadline: '+key)
+                if self.free()>=entry['demand'] or not any(e['awake'] for e in self.entries.values()):
+                    before=time.monotonic_ns()
+                    try:
+                        entry['backend'].activate(self.level);entry['awake']=True
+                        self.note('activate',key,before,queued_ns=before-began,free_after=self.free())
+                    except Exception as error:
+                        self.failure=error;self.note('activate_error',key,before,error=repr(error));raise
+                    finally:self.changed.notify_all()
+                    break
+                idle=[(e['last'],k,e)for k,e in self.entries.items()if e['awake'] and not e['users']]
+                if idle:
+                    _,victim,other=min(idle,key=lambda item:item[0])
+                    try:self.park(victim,other)
+                    except Exception as error:
+                        self.failure=error;self.changed.notify_all();raise
+                else:self.changed.wait(remaining)
+            if time.monotonic()>=deadline:raise TimeoutError('Lifecycle activation deadline: '+key)
+            entry['users']+=1
+        try:yield entry['backend']
+        finally:
+            with self.changed:
+                entry['users']-=1;entry['last']=time.monotonic_ns();self.changed.notify_all()
+
+
+def replay_server(pool,mode,timeout):
+    """Forward original SSE bytes immediately; queue/activation stay in TTFT."""
+    from urllib.parse import unquote
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            sent=False
+            try:
+                body=self.rfile.read(int(self.headers.get('Content-Length',0)))
+                if self.path in ('/resources','/counters'):
+                    result=([e['backend'].resources()for e in pool.entries.values()] if self.path=='/resources' else block_reads())
+                    payload=json.dumps(result).encode();self.send_response(200)
+                    self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload);return
+                _,prefix,key,path=self.path.split('/',3)
+                if prefix!='model':raise ValueError('Unknown lifecycle replay route')
+                deadline=time.monotonic()+timeout
+                with pool.lease(unquote(key),deadline) as backend:
+                    headers={k:v for k,v in self.headers.items() if k.lower() not in ('host','connection','content-length','transfer-encoding')}
+                    headers.update(backend.model.get('headers',{}))
+                    message=urllib.request.Request(backend.base+'/'+path,data=body,headers=headers,method='POST')
+                    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    try:response=opener.open(message,timeout=max(.001,deadline-time.monotonic()))
+                    except urllib.error.HTTPError as error:response=error
+                    with response:
+                        self.send_response(response.status)
+                        for name in ('Content-Type','Content-Length'):
+                            value=response.headers.get(name)
+                            if value is not None:self.send_header(name,value)
+                        self.end_headers();sent=True
+                        while chunk:=response.read1(64<<10):self.wfile.write(chunk)
+            except (BrokenPipeError,ConnectionResetError):pass
+            except Exception as error:
+                if not sent:
+                    payload=json.dumps(dict(error=repr(error))).encode();self.send_response(503)
+                    self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
+            finally:self.close_connection=True
+        def log_message(self,*args):pass
+    class Server(ThreadingHTTPServer):request_queue_size=socket.SOMAXCONN
+    return Server(('0.0.0.0',mode.get('control_port',8002)),Handler)
+
+
+def replay_servers(job,mode,root,timeout):
+    from eval.result import save
+    backends=[(CheckpointBackend if m.get('checkpoint') else Backend)(m,root/('model-'+str(i)),job) for i,m in enumerate(mode['models'])]
+    pool=ReplayPool(backends,mode.get('level',1),root/'transitions.jsonl')
+    server=replay_server(pool,mode,timeout);server.timeout=.2
+    try:
+        pool.prepare()
+        save(root/'ready.json',dict(reference_ready=True,parked=list(pool.entries)))
+        while True:
+            server.handle_request()
+            for backend in backends:
+                if backend.child is not None and backend.child.poll() is not None:raise RuntimeError('Replay backend exited: '+str(backend.root))
+    finally:
+        server.server_close()
+        for backend in backends:backend.stop()
+
+
 def recorded_together(job,cfg,activation):
     """Use the same recorded-arrival client and per-model SLO as ModelOS."""
-    from urllib.parse import urlsplit
+    from urllib.parse import urlsplit,quote
     from eval.result import save
     mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
     routes={m['model_id']:dict(url=f"http://{host}:{m['port']}/v1/"+('chat/completions' if m.get('api')=='chat' else 'completions'),
         model=m['served_model'],engine=m['engine'],protocol='openai-chat' if m.get('api')=='chat' else 'openai')for m in mode['models']}
+    if not mode.get('together'):
+        for key,route in routes.items():
+            api=route['url'].split('/v1/',1)[1]
+            route['url']=f"http://{host}:{mode.get('control_port',8002)}/model/{quote(key,safe='')}/v1/{api}"
     first=next(iter(routes.values()))
     config=dict(engine='mixed',protocol='openai',model=first['model'],url=first['url'],
         replay=mode['corpus'],replay_time_scale=mode.get('replay_time_scale',1),model_map=routes,
@@ -288,7 +419,7 @@ def recorded_together(job,cfg,activation):
     measured=json.loads((job/'requests.json').read_text())
     result=dict(pass_=measured['complete']==measured['requests'],diagnostic=True,measurements=measured,
         resources=control(controller,'/resources'),block_reads_before=before,block_reads_after=control(controller,'/counters'),
-        deployment_models=mode['models'],boundary='Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes. Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion.')
+        deployment_models=mode['models'],boundary='Same recorded-arrival HTTP/SSE client, deadline, due-time TTFT/TPOT and per-model SLO as ModelOS; private resident processes or pinned lifecycle streams (queue, wake/restore and full response included). Chat counts from actual usage; coalesced/ID-unavailable streams explicitly retained. Setup refusal is not replay completion.')
     save(job/'lifecycle/together.json',result)
     return result
 
@@ -353,6 +484,9 @@ def servers(job):
     mode=(inputs.get('perf') or inputs['lifecycle'])['lifecycle']
     root=job/'lifecycle';root.mkdir(exist_ok=True)
     if mode.get('together'):return together_servers(job,mode,root)
+    if mode.get('recorded_replay'):
+        cfg=inputs.get('perf') or inputs['lifecycle']
+        return replay_servers(job,mode,root,cfg.get('request_timeout_ms',120000)/1000)
     active=Backend(mode['models'][0],root/'active',job)
     target_type=CheckpointBackend if mode['models'][1].get('checkpoint') else Backend
     target=target_type(mode['models'][1],root/'target',job)
@@ -436,6 +570,7 @@ def run(job,cfg,activation):
     from eval.result import save
     from urllib.parse import urlsplit
     if cfg['lifecycle'].get('together'):return together(job,cfg,activation)
+    if cfg['lifecycle'].get('recorded_replay'):return recorded_together(job,cfg,activation)
     mode=cfg['lifecycle'];active,target=mode['models'];samples=mode.get('samples',5)
     backend='sglang' if target['engine'].startswith('sglang') else 'vllm'
     host=urlsplit(activation['base']).hostname
