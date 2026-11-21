@@ -30,3 +30,12 @@ owned on failure. The single staging backing remains with Body until its
 aliases and all model readers retire. Runtime RAM-tier adoption can use all
 of its existing chunk/address capacity, beside its unchanged RAM reserve;
 it no longer relies on retaining a RAM mirror for each VRAM chunk.
+
+
+The model's typed `CacheChunk`/`cache_slot_offset` geometry describes packed
+resident payloads. Flash prepares immutable tables from the original Expert
+formats, rounding individual blobs to 4K and chunk boundaries to 2MiB. Body's
+three original disk parts and Walk's GPU group pointers share those offsets;
+Image slot IDs and internal blob ABIs stay intact. The default model port
+keeps fixed-stride layout. Runtime miss-tier slots still use their original
+maximum stride; that separate pool has not been compacted by this change.

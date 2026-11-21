@@ -240,6 +240,43 @@ impl super::Model<'_> {
         }
         Ok(named)
     }
+    /// Pack the Image's named slots by their own immutable format bytes.
+    /// Chunk size follows the old large-page geometry; slot IDs, source keys
+    /// and each blob's internal three-part ABI stay unchanged.
+    pub fn pack_cache(&self, entries: &[u32], offsets: &mut [u64],
+        chunks: &mut [modelos_core::model::CacheChunk]) -> Result<usize> {
+        if entries.is_empty() { return Ok(0); }
+        if offsets.len() < entries.len() || chunks.is_empty() { return Err(Error::Capacity); }
+        let cache = modelos_core::model::Cache {
+            va: self.live().plan.cache_base, blob: self.live().plan.cache_blob, slots: entries.len() as u32,
+        };
+        let limit = cache.chunk(0)?.ok_or(Error::Invalid)?.bytes;
+        let experts = self.experts().experts();
+        if experts == 0 { return Err(Error::Invalid); }
+        let (mut c, mut base, mut used) = (0usize, 0u64, 0u64);
+        chunks[0] = modelos_core::model::CacheChunk::EMPTY;
+        for (slot, &entry) in entries.iter().enumerate() {
+            let format = self.experts().format(entry / experts)?;
+            let bytes = format.bytes.checked_add(4095).ok_or(Error::Capacity)? & !4095;
+            if bytes == 0 || bytes > limit { return Err(Error::Invalid); }
+            if used.checked_add(bytes).ok_or(Error::Capacity)? > limit {
+                chunks[c].bytes = used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
+                base = base.checked_add(chunks[c].bytes).ok_or(Error::Capacity)?;
+                c += 1;
+                *chunks.get_mut(c).ok_or(Error::Capacity)? = modelos_core::model::CacheChunk::EMPTY;
+                used = 0;
+            }
+            if chunks[c].slots == 0 {
+                chunks[c].first = u32::try_from(slot).map_err(|_| Error::Capacity)?;
+                chunks[c].offset = base;
+            }
+            offsets[slot] = base.checked_add(used).ok_or(Error::Capacity)?;
+            chunks[c].slots += 1;
+            used += bytes;
+        }
+        chunks[c].bytes = used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
+        Ok(c + 1)
+    }
     /// Frozen Image keys resolve through the ONE source catalogue. Retain this
     /// Model and the selected read-only source binding through transfer fences.
     /// The recipe does not fetch, map, allocate or make an ExpertBlob ready.

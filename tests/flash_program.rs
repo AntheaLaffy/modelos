@@ -2008,3 +2008,56 @@ fn a_prefill_template_compiles_through_the_same_recorder() {
     let _ = (Registry { entries: &[], functions: &[] }, ProgramPayload::new);
     let _ = Entry::after_module_upload;
 }
+
+#[test]
+fn resident_cache_packs_original_blob_formats_with_unchanged_slot_and_part_identity() {
+    let input = current();
+    let model = flash::Model::parse(&input).unwrap();
+    let mut entries = vec![u32::MAX; modelos_models::activation::MAX_CACHE_SLOTS];
+    let named = model.cache_slots(&mut entries).unwrap() as usize;
+    let mut offsets = vec![u64::MAX; entries.len()];
+    let mut chunks = [modelos_core::model::CacheChunk::EMPTY; modelos_models::activation::MAX_CACHE_CHUNKS];
+    let count = model.pack_cache(&entries[..named], &mut offsets, &mut chunks).unwrap();
+    let (mut next_slot, mut next_byte, mut payload, mut slot_padding, mut chunk_padding) = (0usize, 0u64, 0u64, 0u64, 0u64);
+    let experts = model.experts().experts();
+    let mut formats = std::collections::BTreeSet::new();
+    for chunk in &chunks[..count] {
+        assert_eq!(chunk.first as usize, next_slot);
+        assert_eq!(chunk.offset, next_byte);
+        assert_eq!(chunk.offset % (2 << 20), 0);
+        assert_eq!(chunk.bytes % (2 << 20), 0);
+        assert!(chunk.slots > 0);
+        let mut end = chunk.offset;
+        for slot in chunk.first as usize..(chunk.first + chunk.slots) as usize {
+            assert_eq!(offsets[slot], end);
+            assert_eq!(offsets[slot] % 4096, 0);
+            let entry = entries[slot];
+            let format = model.experts().format(entry / experts).unwrap();
+            let parts = model.expert_parts(entry / experts, entry % experts).unwrap();
+            formats.insert(format.bytes);
+            let bytes = (format.bytes + 4095) & !4095;
+            for part in parts {
+                // Disk payload destination and GPU's slot base use exactly
+                // the same packed address; original part offsets are intact.
+                assert!(part.bytes > 0 && part.destination + part.bytes <= format.bytes);
+                let destination = offsets[slot] - chunk.offset + part.destination;
+                assert_eq!(chunk.offset + destination, offsets[slot] + part.destination);
+                assert!(destination + part.bytes <= chunk.bytes);
+                payload += part.bytes;
+            }
+            assert_eq!(parts.iter().map(|part|part.bytes).sum::<u64>(), format.bytes);
+            slot_padding += bytes - format.bytes;
+            end += bytes;
+        }
+        assert!(end <= chunk.offset + chunk.bytes);
+        chunk_padding += chunk.offset + chunk.bytes - end;
+        next_slot += chunk.slots as usize;
+        next_byte += chunk.bytes;
+    }
+    let fixed = named as u64 * model.live().plan.cache_blob;
+    assert_eq!(next_slot, named);
+    assert_eq!(payload + slot_padding + chunk_padding, next_byte);
+    assert!(formats.len() > 1 && next_byte < fixed);
+    assert!(offsets[named..].iter().all(|offset| *offset == u64::MAX));
+    eprintln!("packed_cache slots={named} chunks={count} payload={payload} slot_padding={slot_padding} chunk_padding={chunk_padding} bytes={next_byte} old_fixed_bytes={fixed} saved={}", fixed-next_byte);
+}

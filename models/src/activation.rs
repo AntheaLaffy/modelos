@@ -305,6 +305,9 @@ pub struct FlashContext<'a> {
     /// how many it names, and how many the activation filled.
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
     cache_named: core::cell::Cell<u32>,
+    cache_offsets: UnsafeCell<[u64; MAX_CACHE_SLOTS]>,
+    cache_chunks: UnsafeCell<[modelos_core::model::CacheChunk; MAX_CACHE_CHUNKS]>,
+    cache_chunks_count: core::cell::Cell<usize>,
     cache_filled: core::cell::Cell<u32>,
     /// The cache's chunks the activation placed in VRAM, (va, bytes,
     /// staging), and how many: uploaded with the VRAM-tier banks.
@@ -338,6 +341,7 @@ impl<'a> FlashContext<'a> {
             &self.model,
             mappings,
             self.cache_filled.get(),
+            &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
             &self.filler,
             (*self.scratch.get()).as_mut_ptr(),
         )?);
@@ -393,7 +397,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// local 0x7eff41000000, shared 0x7f0000000000), and its kernels form
     /// generic addresses from them.
     /// The resident Expert cache the residency table names: its slots at
-    /// `plan.cache_base`, `plan.cache_blob` bytes apart.
+    /// `plan.cache_base`, packed by each slot's own Expert format.
     fn cache(&self) -> Option<modelos_core::model::Cache> {
         let plan = &self.model.live().plan;
         (self.cache_named.get() != 0).then(|| modelos_core::model::Cache {
@@ -401,6 +405,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             blob: plan.cache_blob,
             slots: self.cache_named.get(),
         })
+    }
+    fn cache_chunk(&self, index: usize) -> Result<Option<modelos_core::model::CacheChunk>> {
+        Ok((index < self.cache_chunks_count.get()).then(|| unsafe { (*self.cache_chunks.get())[index] }))
+    }
+    fn cache_slot_offset(&self, slot: u32) -> Result<u64> {
+        if slot >= self.cache_named.get() { return Err(Error::Invalid); }
+        Ok(unsafe { (*self.cache_offsets.get())[slot as usize] })
     }
     fn cache_parts(&self, slot: u32, out: &mut [modelos_core::model::CachePart; 3]) -> Result<usize> {
         if slot >= self.cache_named.get() {
@@ -920,6 +931,9 @@ impl modelos_core::model::Factory for Models {
             helper_devices: UnsafeCell::new([const { None }; flash::walk::MAX_HELPERS]),
             cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
             cache_named: core::cell::Cell::new(0),
+            cache_offsets: UnsafeCell::new([0; MAX_CACHE_SLOTS]),
+            cache_chunks: UnsafeCell::new([modelos_core::model::CacheChunk::EMPTY; MAX_CACHE_CHUNKS]),
+            cache_chunks_count: core::cell::Cell::new(0),
             cache_filled: core::cell::Cell::new(0),
             cache_vram: UnsafeCell::new([(0, 0, 0); MAX_CACHE_CHUNKS]),
             cache_vram_count: core::cell::Cell::new(0),
@@ -928,7 +942,13 @@ impl modelos_core::model::Factory for Models {
         });
         core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);
         let named = (*context).model.cache_slots(&mut *(*context).cache_index.get())?;
-        (*context).cache_named.set(named.min(MAX_CACHE_SLOTS as u32));
+        let named = named.min(MAX_CACHE_SLOTS as u32);
+        (*context).cache_named.set(named);
+        let chunks = (*context).model.pack_cache(
+            &(&*(*context).cache_index.get())[..named as usize],
+            &mut *(*context).cache_offsets.get(), &mut *(*context).cache_chunks.get(),
+        )?;
+        (*context).cache_chunks_count.set(chunks);
         Ok(&*context)
     }
     unsafe fn bind_native<'a>(

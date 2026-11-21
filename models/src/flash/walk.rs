@@ -25,12 +25,11 @@
 //! order. Once the first round has copied the cache's VRAM chunks up, their
 //! RAM copies join the tier (`Filler::give`).
 //!
-//! The resident Experts are the cache slots the activation filled from the
-//! weight source disk (`Model::cache`) at `plan.cache_base`: in VRAM as far as
-//! VRAM goes after the banks (copied up from their RAM chunks in the first
-//! round), the rest a RAM cache the GPU reads in place. The Image's residency table names 12,317 slots (the
-//! capturing 5090's 30.5 GiB); `bind` rewrites those past what was filled as
-//! misses, and with none filled every Expert is a miss.
+//! The resident Experts use the same packed slot offsets the activation
+//! fills: a VRAM prefix through one reused RAM stage, then a RAM suffix read
+//! in place. Slot IDs stay the Image's original residency IDs. `bind` rewrites
+//! IDs past the actual filled prefix as misses; GPU group pointers use the
+//! immutable offset table, not the largest blob's stride.
 use modelos_core::{
     engine::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
     Error, Result,
@@ -680,9 +679,9 @@ pub struct Walk {
     layers: u32,
     cap: u32,
     cache_base: u64,
-    cache_blob: u64,
-    /// Whether the resident Expert cache exists.
-    cache: bool,
+    cache_offsets: *const u64,
+    /// IDs at or beyond the actually loaded prefix are misses.
+    cache_slots: u32,
     /// The hidden width (`x` and `ymiss` rows) and the Experts' inner width.
     width: usize,
     inner: usize,
@@ -708,9 +707,11 @@ impl Walk {
         model: &super::Model<'_>,
         mappings: &[&Mapping],
         filled: u32,
+        cache_offsets: &[u64],
         filler: &Filler,
         scratch: *mut Scratch,
     ) -> Result<Self> {
+        if filled as usize > cache_offsets.len() { return Err(Error::Invalid); }
         let live = model.live();
         let roles = &live.roles;
         let plan = &live.plan;
@@ -775,8 +776,8 @@ impl Walk {
             layers: residency.layers,
             cap,
             cache_base: plan.cache_base,
-            cache_blob: plan.cache_blob,
-            cache: filled != 0,
+            cache_offsets: cache_offsets.as_ptr(),
+            cache_slots: filled,
             width,
             inner,
             formats,
@@ -1087,13 +1088,13 @@ impl Walk {
             }
             let at = step as usize * self.experts as usize + expert as usize;
             let slot = unsafe { self.residency.add(at).read_volatile() };
-            if slot < 0 || !self.cache {
+            if slot < 0 || slot as u32 >= self.cache_slots {
                 misses[missed] = expert as u32;
                 missed += 1;
                 continue;
             }
             unsafe {
-                self.ptr.add(groups).write_volatile(self.cache_base + slot as u64 * self.cache_blob);
+                self.ptr.add(groups).write_volatile(self.cache_base + self.cache_offsets.add(slot as usize).read());
                 self.start.add(groups).write_volatile(entries as i32);
                 for i in first..n {
                     if id(i) == expert {

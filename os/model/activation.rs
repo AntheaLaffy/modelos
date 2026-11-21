@@ -54,6 +54,36 @@ pub struct Cache {
     pub blob: u64,
     pub slots: u32,
 }
+/// One contiguous mapping of resident slots. Offsets are relative to
+/// `Cache::va`; slot payload addresses come from the same model's table.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CacheChunk {
+    pub first: u32,
+    pub slots: u32,
+    pub offset: u64,
+    pub bytes: u64,
+}
+impl CacheChunk {
+    pub const EMPTY: Self = Self { first: 0, slots: 0, offset: 0, bytes: 0 };
+}
+impl Cache {
+    /// Original fixed-stride placement, retained as the port's default.
+    pub fn chunk(self, index: usize) -> Result<Option<CacheChunk>> {
+        if self.blob == 0 { return Err(Error::Invalid); }
+        let (mut a, mut b) = (self.blob, 2 << 20);
+        while b != 0 { (a, b) = (b, a % b); }
+        let per = (2 << 20) / a;
+        let first = u64::try_from(index).ok().and_then(|i|i.checked_mul(per)).ok_or(Error::Capacity)?;
+        if first >= u64::from(self.slots) { return Ok(None); }
+        let slots = (u64::from(self.slots) - first).min(per);
+        Ok(Some(CacheChunk {
+            first: u32::try_from(first).map_err(|_| Error::Capacity)?,
+            slots: u32::try_from(slots).map_err(|_| Error::Capacity)?,
+            offset: first.checked_mul(self.blob).ok_or(Error::Capacity)?,
+            bytes: slots.checked_mul(self.blob).ok_or(Error::Capacity)?,
+        }))
+    }
+}
 /// One part of a cache blob: `bytes` at `logical` on the weight source disk,
 /// placed `destination` bytes into the blob.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -201,6 +231,16 @@ pub trait Model<'a> {
     /// The RAM cache this model's code reads in place, if any.
     fn cache(&self) -> Option<Cache> {
         None
+    }
+    /// Mapping geometry and slot addresses describe the SAME resident
+    /// cache. Defaults retain the original largest-blob stride.
+    fn cache_chunk(&self, index: usize) -> Result<Option<CacheChunk>> {
+        self.cache().map(|cache|cache.chunk(index)).unwrap_or(Ok(None))
+    }
+    fn cache_slot_offset(&self, slot: u32) -> Result<u64> {
+        let cache = self.cache().ok_or(Error::Invalid)?;
+        if slot >= cache.slots { return Err(Error::Invalid); }
+        u64::from(slot).checked_mul(cache.blob).ok_or(Error::Capacity)
     }
     /// Slot `slot`'s parts on the weight source disk; returns how many of
     /// `out` it wrote.

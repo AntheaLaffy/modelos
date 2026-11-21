@@ -185,6 +185,41 @@ fn the_flash_context_reports_the_images_own_facts_body() {
     assert_ne!(at, usize::MAX, "the layout's alignment is reachable");
     let bytes = unsafe { core::slice::from_raw_parts_mut(base.add(at), layout.size()) };
     let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
+    // The actual charged factory context exposes the SAME compact geometry
+    // that Body's disk writes and Walk's GPU pointers consume.
+    let original = flash::Model::parse(&input).unwrap();
+    let cache = model.cache().unwrap();
+    let mut index = vec![u32::MAX; cache.slots as usize];
+    assert_eq!(original.cache_slots(&mut index).unwrap(), cache.slots);
+    let mut offsets = vec![0; cache.slots as usize];
+    let mut chunks = [modelos_core::model::CacheChunk::EMPTY; 64];
+    let count = original.pack_cache(&index, &mut offsets, &mut chunks).unwrap();
+    for (c, chunk) in chunks[..count].iter().enumerate() {
+        assert_eq!(model.cache_chunk(c).unwrap(), Some(*chunk));
+        for slot in chunk.first..chunk.first + chunk.slots {
+            assert_eq!(model.cache_slot_offset(slot).unwrap(), offsets[slot as usize]);
+            let mut parts = [modelos_core::model::CachePart::default(); 3];
+            assert_eq!(model.cache_parts(slot, &mut parts).unwrap(), 3);
+            for part in parts {
+                assert!(offsets[slot as usize] >= chunk.offset);
+                assert!(offsets[slot as usize] - chunk.offset + part.destination + part.bytes <= chunk.bytes);
+            }
+        }
+    }
+    assert_eq!(model.cache_chunk(count).unwrap(), None);
+    assert!(model.cache_slot_offset(cache.slots).is_err());
+    // Default cache placement remains the original fixed-stride layout.
+    let mut default_slots = 0;
+    let mut c = 0;
+    while let Some(chunk) = cache.chunk(c).unwrap() {
+        assert_eq!(chunk.first, default_slots);
+        assert_eq!(chunk.offset, u64::from(default_slots) * cache.blob);
+        assert_eq!(chunk.bytes, u64::from(chunk.slots) * cache.blob);
+        default_slots += chunk.slots;
+        c += 1;
+    }
+    assert_eq!(default_slots, cache.slots);
+    eprintln!("factory compact_cache chunks={count} slots={} context_bytes={}", cache.slots, layout.size());
     let facts = model.facts();
     let description = directory.description();
     // The Image's own numbers, not a caller's.
