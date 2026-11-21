@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! One copy on an inherited copy-engine channel (`COPY4`, then `COPY5`) over
-//! a mapping in the owner's Space, posted once when the control plane asks
-//! (`POST /modelos/control/probe/copy`). It answers whether those channels
+//! a mapping in the owner's Space, posted once the GPU is attached (and on
+//! `POST /modelos/control/probe/copy`). It answers whether those channels
 //! see the owner's private Space before any `Move` runs there
-//! (docs/design-status.md parts 8 and 12). The probe keeps what it took: the
-//! channel, the buffer and its mapping stay with the owner.
+//! (docs/design-status.md parts 8 and 12): a copy that fences with the
+//! source's bytes lends its channel to the prompt checkpoints' shadows
+//! (`memory::tier::CopyEngine`); any other answer keeps them copying to
+//! RAM directly. The buffer and its mapping stay with the owner.
 use super::Owner;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
@@ -42,6 +44,8 @@ pub(super) struct CopyProbe {
     buffer: RamBuffer,
     slot: Allocation,
     taken: Option<Taken<'static>>,
+    /// The channel's queue, handle and compute, to hand it on whole.
+    meta: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>),
     device: Option<GpuDevice<'static, 'static>>,
     step: Option<Step<'static, 1, 0>>,
     started: u64,
@@ -137,7 +141,26 @@ impl Owner {
                 probe.done = true;
                 puts(if same { c"ROLE_COPY_PROBE fenced same=1 elapsed_ns=" } else { c"ROLE_COPY_PROBE fenced same=0 elapsed_ns=" });
                 envelope::role_hex(now.saturating_sub(probe.started));
-                puts(c"\n");
+                // The copy context sees the owner's Space: it moves the
+                // prompt checkpoints' shadows to RAM from now on.
+                let mut lent = false;
+                if same && matches!(self.prefix_copy, crate::memory::tier::CopyEngine::Absent) {
+                    if let Some(mut device) = probe.device.take() {
+                        if device.clear_prepared().is_ok() {
+                            match device.into_channel() {
+                                Ok(channel) => {
+                                    let (id, rm_handle, compute) = probe.meta;
+                                    self.prefix_copy = crate::memory::tier::CopyEngine::Free(Taken { id, rm_handle, compute, channel });
+                                    lent = true;
+                                }
+                                Err(device) => probe.device = Some(device),
+                            }
+                        } else {
+                            probe.device = Some(device);
+                        }
+                    }
+                }
+                puts(if lent { c" lent_to_prefix=1\n" } else { c" lent_to_prefix=0\n" });
             }
             Err(code) => {
                 probe.done = true;
@@ -154,6 +177,7 @@ impl Owner {
             return Err(crate::Error::State);
         };
         let taken = channels.take_copy().map_err(|_| crate::Error::Capacity)?;
+        let meta = (taken.id, taken.rm_handle, taken.compute);
         let buffer = RamBuffer::allocate(4, BYTES, PAGE).map_err(|_| crate::Error::Capacity)?;
         let cpu = buffer.pointer();
         for i in 0..PAGE as usize {
@@ -163,6 +187,6 @@ impl Owner {
         let mut slot = Allocation::new();
         slot.id = Some(buffer.object());
         slot.reservation = Some(space.reserve_object(buffer.object(), PAGE).map_err(|_| crate::Error::Capacity)?);
-        Ok(CopyProbe { buffer, slot, taken: Some(taken), device: None, step: None, started: envelope::role_now_ns(), done: false })
+        Ok(CopyProbe { buffer, slot, taken: Some(taken), meta, device: None, step: None, started: envelope::role_now_ns(), done: false })
     }
 }

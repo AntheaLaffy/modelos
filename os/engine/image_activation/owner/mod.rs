@@ -288,10 +288,9 @@ impl Owner {
             match self.native_channels.as_mut().unwrap() {
                 Ok(channels) => {
                     // One copy context moves prompt checkpoints' shadows to
-                    // RAM beside compute (`memory::tier::prefix`).
-                    if let Ok(taken) = channels.take_copy() {
-                        self.prefix_copy = crate::memory::tier::CopyEngine::Free(taken);
-                    }
+                    // RAM beside compute (`memory::tier::prefix`), once the
+                    // probe has seen it copy inside the owner's Space.
+                    copy_probe::request();
                     puts(c"ROLE_NATIVE_RESOURCES channels_ready count=");
                     envelope::role_hex(channels.len() as u64);
                     // The same selected reader opened
