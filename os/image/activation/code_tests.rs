@@ -20,6 +20,10 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges(){
     let cubin=gpu::Cubin::parse(&bytes).unwrap();let module=large(cubin.image_bytes().unwrap()as u64).unwrap();
     let payload=ProgramPayload::new(crate::image::FileRange{offset:program.offset,bytes:program.bytes},&bytes).unwrap();
     let programs=[program,program];
+    let mut requests=[(0,0);4];
+    let (count,_)=Code::device_requests(crate::image::Programs::Bound{list:&programs,key:9},payload,&mut requests).unwrap();
+    assert_eq!(count,1,"two entries of one module own one actual code allocation");
+    assert_eq!(requests[0],(module,2<<20));
     let mut memory=memory::ObjectMemory::<16,16>::new(97);
     memory.add_range(Tier::Vram,memory::Range{address:2<<20,bytes:2*module}).unwrap();
     let blocker=memory.allocate(Kind::Tensor,Tier::Vram,4096,4096).unwrap();

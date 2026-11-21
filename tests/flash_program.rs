@@ -2018,12 +2018,12 @@ fn resident_cache_packs_original_blob_formats_with_unchanged_slot_and_part_ident
     let mut offsets = vec![u64::MAX; entries.len()];
     let mut chunks = [modelos_core::model::CacheChunk::EMPTY; modelos_models::activation::MAX_CACHE_CHUNKS];
     let count = model.pack_cache(&entries[..named], &mut offsets, &mut chunks).unwrap();
-    let (mut next_slot, mut next_byte, mut payload, mut slot_padding, mut chunk_padding) = (0usize, 0u64, 0u64, 0u64, 0u64);
+    let (mut next_slot, mut next_byte, mut mapped, mut payload, mut slot_padding, mut chunk_padding) = (0usize, 0u64, 0u64, 0u64, 0u64, 0u64);
     let experts = model.experts().experts();
     let mut formats = std::collections::BTreeSet::new();
     for chunk in &chunks[..count] {
         assert_eq!(chunk.first as usize, next_slot);
-        assert_eq!(chunk.offset, next_byte);
+        assert!(chunk.offset >= next_byte);
         assert_eq!(chunk.offset % (2 << 20), 0);
         assert_eq!(chunk.bytes % (2 << 20), 0);
         assert!(chunk.slots > 0);
@@ -2052,12 +2052,65 @@ fn resident_cache_packs_original_blob_formats_with_unchanged_slot_and_part_ident
         assert!(end <= chunk.offset + chunk.bytes);
         chunk_padding += chunk.offset + chunk.bytes - end;
         next_slot += chunk.slots as usize;
-        next_byte += chunk.bytes;
+        next_byte = chunk.offset + chunk.bytes;
+        mapped += chunk.bytes;
     }
     let fixed = named as u64 * model.live().plan.cache_blob;
     assert_eq!(next_slot, named);
-    assert_eq!(payload + slot_padding + chunk_padding, next_byte);
-    assert!(formats.len() > 1 && next_byte < fixed);
+    assert_eq!(payload + slot_padding + chunk_padding, mapped);
+    assert!(formats.len() > 1 && mapped < fixed);
     assert!(offsets[named..].iter().all(|offset| *offset == u64::MAX));
-    eprintln!("packed_cache slots={named} chunks={count} payload={payload} slot_padding={slot_padding} chunk_padding={chunk_padding} bytes={next_byte} old_fixed_bytes={fixed} saved={}", fixed-next_byte);
+    eprintln!("packed_cache slots={named} chunks={count} payload={payload} slot_padding={slot_padding} chunk_padding={chunk_padding} bytes={mapped} va_span={next_byte} old_fixed_bytes={fixed} saved={}", fixed-mapped);
+}
+
+#[test]
+fn packed_cache_addresses_do_not_overlap_original_bank_aliases() {
+    let input = current();
+    let model = flash::Model::parse(&input).unwrap();
+    let image = model.image();
+    let mut entries = vec![u32::MAX; 16384];
+    let named = model.cache_slots(&mut entries).unwrap() as usize;
+    let mut offsets = vec![0; named];
+    let mut chunks = [modelos_core::model::CacheChunk::EMPTY; 64];
+    let count = model.pack_cache(&entries[..named], &mut offsets, &mut chunks).unwrap();
+    let mut aliases = Vec::new();
+    for a in 0..image.program_aliases() {
+        let alias = image.alias(a).unwrap();
+        aliases.push(("program", alias.bank, alias.va, image.bank(alias.bank).unwrap().bytes));
+    }
+    for (class, tensors) in [("tensor", &image.tensors), ("control", image.controls())] {
+        for b in 0..tensors.banks() {
+            let bank = tensors.bank(b).unwrap();
+            for a in 0..bank.aliases {
+                let alias = tensors.alias(bank.alias + a).unwrap();
+                aliases.push((class, b, alias.va, bank.bytes));
+            }
+        }
+    }
+    let base = model.live().plan.cache_base;
+    let mut conflicts = Vec::new();
+    for (c, chunk) in chunks[..count].iter().enumerate() {
+        let va = base + chunk.offset;
+        for &(class, bank, at, bytes) in &aliases {
+            if va < at + bytes && at < va + chunk.bytes {
+                conflicts.push((c,class,bank,va,chunk.bytes,at,bytes));
+            }
+        }
+    }
+    eprintln!("packed_cache_address base={base:#x} chunks={count} aliases={} conflicts={conflicts:x?}", aliases.len());
+    assert!(conflicts.is_empty());
+    // Use the same real VA broker as Residency, including the model's
+    // logical driver windows. This failed before the chunk relocation.
+    let mut addresses = memory::AddressReservations::<1024>::new(memory::Range { address: 0, bytes: 1 << 49 }).unwrap();
+    for &(_, _, va, bytes) in &aliases {
+        let align = if va % (2 << 20) == 0 && bytes % (2 << 20) == 0 { 2 << 20 } else { 4096 };
+        addresses.reserve_at(memory::Range { address: va, bytes }, align).unwrap();
+    }
+    let context = image.graphs.context().unwrap();
+    let end = (context.local_window + (1 << 32)).min(context.shared_window);
+    addresses.reserve_at(memory::Range { address: context.local_window, bytes: end - context.local_window }, 4096).unwrap();
+    addresses.reserve_at(memory::Range { address: context.shared_window, bytes: 1 << 32 }, 4096).unwrap();
+    for chunk in &chunks[..count] {
+        addresses.reserve_at(memory::Range { address: base + chunk.offset, bytes: chunk.bytes }, 2 << 20).unwrap();
+    }
 }

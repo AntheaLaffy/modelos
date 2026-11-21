@@ -39,3 +39,12 @@ three original disk parts and Walk's GPU group pointers share those offsets;
 Image slot IDs and internal blob ABIs stay intact. The default model port
 keeps fixed-stride layout. Runtime miss-tier slots still use their original
 maximum stride; that separate pool has not been compacted by this change.
+
+Packed chunk VAs also skip every original program/tensor/control alias and
+both original driver windows. Physical byte compaction does not grant a
+contiguous virtual aperture at the capture's cache base. Optional dense,
+program and cache placement previews the actual remaining unique-Cubin code,
+KV, local-storage and metadata allocations against the same physical range
+ledger, in their construction order, preserving the existing 256MiB margin.
+Already admitted native backing is included in current free VRAM. The same
+charged graph Program table serves demand preview and Code construction.

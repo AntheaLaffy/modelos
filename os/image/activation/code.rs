@@ -100,6 +100,22 @@ impl<'c> Code<'c> {
         });
         memory.needs_room_for(Tier::Vram,requests).map_err(|_|Error::Capacity)
     }
+    /// Exact future allocations, not captured source-bank sizes. The same
+    /// owner(module) identity and Cubin image extent drive prepare below.
+    pub(crate) fn device_requests(programs:crate::image::Programs<'_>,payload:ProgramPayload<'_>,
+        out:&mut[(u64,u64)])->Result<(usize,u32)>{
+        let layout=Layout::for_image(&programs,payload).map_err(|_|Error::Invalid)?;
+        let mut count=0;
+        for i in 0..layout.modules {
+            if crate::image::modules::upload::owner(&programs,i).map_err(|_|Error::Invalid)?!=i{continue}
+            let source=programs.program(i as u32).map_err(|_|Error::Invalid)?;
+            let cubin=gpu::Cubin::parse(payload.module(source).map_err(|_|Error::Invalid)?).map_err(|_|Error::Invalid)?;
+            let bytes=large(cubin.image_bytes().map_err(|_|Error::Invalid)?as u64)?;
+            *out.get_mut(count).ok_or(Error::Capacity)?=(bytes,2<<20);
+            count+=1;
+        }
+        Ok((count,layout.local_bytes))
+    }
     pub(crate) fn needs_room(body:&Placed)->Result<bool>{
         let programs=crate::image::Programs::Native(body.native_directory()?);let payload=body.program_payload()?;
         unsafe{objects::with_memory(|memory|Self::needs_room_in(programs,payload,memory))}

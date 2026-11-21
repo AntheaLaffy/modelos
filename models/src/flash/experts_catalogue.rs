@@ -275,6 +275,50 @@ impl super::Model<'_> {
             used += bytes;
         }
         chunks[c].bytes = used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
+        // The captured cache base does not grant one contiguous free VA
+        // span: unrelated original banks can lie farther along it. Relocate
+        // whole chunks past every original alias/window, retaining their
+        // packed physical size and the same slot/source identities.
+        let image = self.image();
+        let mut next = cache.va;
+        for chunk in &mut chunks[..=c] {
+            loop {
+                let end = next.checked_add(chunk.bytes).ok_or(Error::Capacity)?;
+                let mut after = next;
+                let mut avoid = |va: u64, bytes: u64| -> Result<()> {
+                    let last = va.checked_add(bytes).ok_or(Error::Capacity)?;
+                    if next < last && va < end { after = after.max(last); }
+                    Ok(())
+                };
+                for a in 0..image.program_aliases() {
+                    let alias = image.alias(a).map_err(|_| Error::Invalid)?;
+                    avoid(alias.va, image.bank(alias.bank).map_err(|_| Error::Invalid)?.bytes)?;
+                }
+                for tensors in [&image.tensors, image.controls()] {
+                    for b in 0..tensors.banks() {
+                        let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
+                        for a in 0..bank.aliases {
+                            let alias = tensors.alias(bank.alias + a).map_err(|_| Error::Invalid)?;
+                            avoid(alias.va, bank.bytes)?;
+                        }
+                    }
+                }
+                let context = image.graphs.context().map_err(|_| Error::Invalid)?;
+                let local_end = context.local_window.checked_add(1 << 32).ok_or(Error::Capacity)?
+                    .min(if context.shared_window > context.local_window { context.shared_window } else { u64::MAX });
+                avoid(context.local_window, local_end - context.local_window)?;
+                avoid(context.shared_window, 1 << 32)?;
+                if after == next { break; }
+                next = after.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
+            }
+            let offset = next.checked_sub(cache.va).ok_or(Error::Invalid)?;
+            let delta = offset.checked_sub(chunk.offset).ok_or(Error::Invalid)?;
+            for slot in chunk.first..chunk.first + chunk.slots {
+                offsets[slot as usize] = offsets[slot as usize].checked_add(delta).ok_or(Error::Capacity)?;
+            }
+            chunk.offset = offset;
+            next = next.checked_add(chunk.bytes).ok_or(Error::Capacity)?;
+        }
         Ok(c + 1)
     }
     /// Frozen Image keys resolve through the ONE source catalogue. Retain this

@@ -45,7 +45,58 @@ fn vram_groups(
 }
 
 
+/// The existing graph Code list bound is shared with the demand preview.
+const GRAPH_PROGRAMS: usize = 512;
+/// Actual Code/State/metadata/local allocations still to come. Dense/program
+/// backing and already admitted native Images are charged in Memory already.
+unsafe fn remaining_device_requests(body:&image::activation::body::Body,
+    list:&[image::Program<'_>],tokens:u32,out:&mut[(u64,u64)])->crate::Result<usize>{
+    let model=body.model();
+    let input=body.input();
+    let payload=image::ProgramPayload::new(image::FileRange{offset:0,bytes:input.len()as u64},input).map_err(|_|crate::Error::Invalid)?;
+    let programs=image::Programs::Bound{list,key:model.facts().key};
+    let (code,local)=image::activation::code::Code::device_requests(programs,payload,out)?;
+    let resources=image::activation::resources::Resources::device_requests(model,local,tokens)?;
+    let end=code.checked_add(resources.len()).ok_or(crate::Error::Capacity)?;
+    out.get_mut(code..end).ok_or(crate::Error::Capacity)?.copy_from_slice(&resources);
+    Ok(end)
+}
+
 impl Owner {
+    /// Prepare the existing charged Code table before optional cache sizing.
+    /// Demand preview and actual Code construction borrow this SAME list;
+    /// no second source table or large owner-stack array is introduced.
+    unsafe fn prepare_graph_programs(&mut self)->crate::Result<()> {
+        if self.graph_programs.is_some() {
+            return if self.graph_code_bindings!=0 {Ok(())}else{Err(crate::Error::State)};
+        }
+        let body=self.body.as_ref().and_then(|body|body.as_ref().ok()).ok_or(crate::Error::State)?;
+        let bindings_bytes=GRAPH_PROGRAMS*core::mem::size_of::<image::KernelBinding<'static>>();
+        let programs_bytes=GRAPH_PROGRAMS*core::mem::size_of::<image::Program<'static>>();
+        self.graph_code_site=1;
+        self.graph_programs=Some(crate::platform::objects::RamBuffer::allocate(4,(bindings_bytes+programs_bytes)as u64,16)
+            .map_err(|_|crate::Error::Capacity)?);
+        self.graph_code_site=2;
+        let base=self.graph_programs.as_ref().unwrap().pointer();
+        let target=base.cast::<image::KernelBinding<'static>>();
+        for i in 0..GRAPH_PROGRAMS {
+            target.add(i).write(image::KernelBinding{bank:0,offset:0,bytes:0,function_only:false,symbol:b""});
+        }
+        let bindings=core::slice::from_raw_parts_mut(target,GRAPH_PROGRAMS);
+        let count=body.model().kernel_bindings(bindings)?;
+        let programs=base.add(bindings_bytes).cast::<image::Program<'static>>();
+        for (i,binding) in bindings[..count].iter().enumerate(){programs.add(i).write(binding.program());}
+        self.graph_code_bindings=count;
+        Ok(())
+    }
+    /// The charged table's backing stays pinned through Completed retirement.
+    unsafe fn graph_program_list(&self)->crate::Result<&'static[image::Program<'static>]> {
+        if self.graph_code_bindings==0{return Err(crate::Error::State)}
+        let frame=self.graph_programs.as_ref().ok_or(crate::Error::State)?;
+        let at=GRAPH_PROGRAMS*core::mem::size_of::<image::KernelBinding<'static>>();
+        Ok(core::slice::from_raw_parts(frame.pointer().add(at).cast(),self.graph_code_bindings))
+    }
+
     /// Format-specific result data after the common Body Step drained.
     pub(super) unsafe fn report_graph_body(body: &mut image::activation::body::Body) {
                     puts(c"ROLE_GRAPH_BODY disk_steps_complete loads=");
@@ -119,6 +170,11 @@ impl Owner {
         if self.graph_residency_done || !self.body_done || !self.graph_body {
             return;
         }
+        if let Err(code)=self.prepare_graph_programs() {
+            self.graph_residency=Some(Err(code));self.graph_residency_done=true;self.boot.fail(envelope::role_now_ns());
+            puts(c"ROLE_GRAPH_RESIDENCY_ERROR programs_code=");envelope::role_hex(code as u64);puts(c"; owners_retained\n");return;
+        }
+        let program_list=self.graph_program_list().expect("prepared graph table");
         let (Some(Ok(body)), Some(Ok(space))) =
             (self.body.as_mut(), self.gpu_space.as_mut())
         else {
@@ -159,10 +215,22 @@ impl Owner {
                 // arenas stay whole as the VRAM banks' initial content: the
                 // model copies it up in its first round and puts its session
                 // state back from it at each Request's start.
-                let per_thread = (body.model().local_bytes_per_thread().max(16) + 15) & !15;
-                let reserve = crate::gpu::launch::LocalStorage::requirements(per_thread, 512)
-                    .map_or(0, |(_, bytes)| bytes)
-                    + (256 << 20);
+                let mut remaining=[(0u64,4096u64);GRAPH_PROGRAMS+3];
+                let remaining=match remaining_device_requests(body,program_list,self.restore_tokens,&mut remaining) {
+                    Ok(count)=>&remaining[..count],
+                    Err(code)=>{
+                        self.graph_residency=Some(Err(code));self.graph_residency_done=true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_GRAPH_RESIDENCY_ERROR demand_code=");envelope::role_hex(code as u64);puts(c"; owners_retained\n");
+                        return;
+                    }
+                };
+                let reserve=match remaining.iter().try_fold(256u64<<20,|sum,(bytes,_)|sum.checked_add(*bytes)) {
+                    Some(bytes)=>bytes,None=>{self.graph_residency=Some(Err(crate::Error::Capacity));self.graph_residency_done=true;return;}
+                };
+                let fits=|bytes:u64|crate::platform::objects::with_memory(|memory|
+                    memory.needs_room_for(crate::memory::Tier::Vram,
+                        core::iter::once(Ok((bytes,2<<20))).chain(remaining.iter().copied().map(Ok))))==Ok(false);
                 let groups = vram_groups(&classes, |_, _, _, _| {}).map(|(sizes, groups)| {
                     let mut placed = 0usize;
                     let mut bytes_placed = 0u64;
@@ -171,7 +239,7 @@ impl Owner {
                             (m.stats(crate::memory::Tier::Vram).free_bytes,
                              m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
                         });
-                        if largest < bytes || free < bytes + reserve {
+                        if largest < bytes || free < bytes + reserve || !fits(bytes) {
                             break;
                         }
                         match space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
@@ -214,7 +282,7 @@ impl Owner {
                             (m.stats(crate::memory::Tier::Vram).free_bytes,
                              m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
                         });
-                        if largest >= bytes && free >= bytes + reserve {
+                        if largest >= bytes && free >= bytes + reserve && fits(bytes) {
                             if let Ok(id) = space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
                                 self.graph_program_vram = Some(id);
                                 program_bytes = bytes;
@@ -227,6 +295,10 @@ impl Owner {
                 puts(c" bytes=");
                 envelope::role_hex(program_bytes);
                 puts(c"\n");
+                puts(c"ROLE_GRAPH_CACHE_BUDGET free_before_cache=");
+                envelope::role_hex(crate::platform::objects::with_memory(|memory|memory.stats(crate::memory::Tier::Vram).free_bytes));
+                puts(c" required_remaining=");envelope::role_hex(reserve);
+                puts(c" allocations_remaining=");envelope::role_hex(remaining.len()as u64);puts(c"\n");
                 let mut cache_vram = [None; 64];
                 let mut staged = 0usize;
                 let mut staged_bytes = 0u64;
@@ -238,7 +310,7 @@ impl Owner {
                             (m.stats(crate::memory::Tier::Vram).free_bytes,
                              m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
                         });
-                        if largest < bytes || free < bytes + reserve {
+                        if largest < bytes || free < bytes + reserve || !fits(bytes) {
                             break;
                         }
                         match space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
@@ -425,37 +497,7 @@ impl Owner {
             return Err(crate::Error::State);
         }
         let model = body.model();
-        // The model's bindings, then the same list as Program records.
-        let capacity = 512usize;
-        let bindings_bytes = capacity * core::mem::size_of::<image::KernelBinding<'static>>();
-        let programs_bytes = capacity * core::mem::size_of::<image::Program<'static>>();
-        self.graph_code_site = 1;
-        let storage = crate::platform::objects::RamBuffer::allocate(
-            4,
-            (bindings_bytes + programs_bytes) as u64,
-            16,
-        )
-        .map_err(|_| crate::Error::Capacity)?;
-        self.graph_code_site = 2;
-        let base = storage.pointer();
-        let bindings = core::slice::from_raw_parts_mut(
-            base.cast::<image::KernelBinding<'static>>(),
-            capacity,
-        );
-        for b in bindings.iter_mut() {
-            core::ptr::write(b, image::KernelBinding { bank: 0, offset: 0, bytes: 0, function_only: false, symbol: b"" });
-        }
-        let count = model.kernel_bindings(bindings)?;
-        self.graph_code_bindings = count;
-        let programs = core::slice::from_raw_parts_mut(
-            base.add(bindings_bytes).cast::<image::Program<'static>>(),
-            count,
-        );
-        for (i, b) in bindings[..count].iter().enumerate() {
-            core::ptr::write(&mut programs[i], b.program());
-        }
-        let programs: &'static [image::Program<'static>] = programs;
-        self.graph_programs = Some(storage);
+        let programs=self.graph_program_list()?;
         let input = body.input();
         let payload = image::ProgramPayload::new(
             image::FileRange { offset: 0, bytes: input.len() as u64 },

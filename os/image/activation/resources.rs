@@ -204,6 +204,14 @@ impl<'c> Resources<'c> {
         let kv=state.kv_bytes.checked_add(ZERO_BYTES-1).map(|bytes|bytes&!(ZERO_BYTES-1)).ok_or(Error::Capacity)?;
         Ok([(if reserved{0}else{kv},ZERO_BYTES),(local_bytes,ZERO_BYTES),(page(state.metadata_bytes)?,4096)])
     }
+    /// Read-only cold-activation demand before optional resident placement.
+    /// Construction below uses these same state/local alignment rules.
+    pub(crate) fn device_requests(model:&dyn crate::model::Model<'_>,compiled_local:u32,tokens:u32)->Result<[(u64,u64);3]>{
+        let thread=compiled_local.max(16).max(model.local_bytes_per_thread());
+        let (_,local)=LocalStorage::requirements(thread,512).map_err(|_|Error::Invalid)?;
+        let state=if tokens!=0{model.state_layout_for_tokens(tokens)?}else{model.state_layout()?};
+        Self::device_bytes(state,local,false)
+    }
     pub(crate) fn needs_room(code:&Code<'c>,tokens:u32,reserved:&Option<ReservedState>)->Result<bool>{
         let (state,_,local)=Self::device_layout(code,tokens,reserved)?;
         let requests=Self::device_bytes(state,local,reserved.is_some())?;
