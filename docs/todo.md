@@ -11,7 +11,7 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - dry-run every job before you submit it.
 
 ## Quote 376: the key scenes against their hardware ceilings (16:27 UTC 11-21)
-"要确保几个要顶着硬件上限来做." The ceilings, the baselines and what keeps each key scene off its ceiling are part 11 of `docs/design-status.md`. The coordinator's order after the design steps already listed: (1) step 4, the prefill Program per Step's shape, which needs its round to fence; (2) the RAM tier's chunks GPU-mapped again so the `probe` Join reads them; (3) the activation's stages after the disk read overlapped; (4) the 27B's per-step overhead and its time to the first token at B16. Each is checked in the one verification run that follows the design work (quote 370).
+"要确保几个要顶着硬件上限来做." The ceilings, the baselines and what keeps each key scene off its ceiling are part 11 of `docs/design-status.md`. The coordinator's order after the design steps already listed: (1) step 4, the prefill Program per Step's shape, which needs its round to fence; (2) the RAM tier's chunks GPU-mapped again so the `probe` Join reads them; (3) the activation's stages after the disk read overlapped (first part, `f0babd42`: every stage each pass, one call a map); (4) the 27B's per-step overhead and its time to the first token at B16 (first part, `19ae4fd5`: a Step answers at its compute fence); (5) the 27B's prompt checkpoints as one batched Move. Each is checked in the one verification run that follows the design work (quote 370).
 
 ## Dispatch after quote 336 (10:35 UTC on 11-17)
 The operator: "你让 codex / omp 也看看在里面能不能干啥. 给他们持续性几天的大任务, 免得你用完了停下来了. 让 omp 统筹 codex 或者自己做. 恢复omp集群定时任务".
