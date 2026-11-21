@@ -562,7 +562,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         if graphs.count() == 0 {
             return Err(Error::Invalid);
         }
-        let (mut kernels, mut round, mut replay) = (0usize, 0usize, 0usize);
+        let (mut kernels, mut round, mut replay, mut packets) = (0usize, 0usize, 0usize, 0usize);
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
             let qmds = template.qmds() as usize;
@@ -608,6 +608,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 let run = flash::program::packet_run(&template, flash::runtime::packet_budget())
                     .map_err(|_| Error::Capacity)?;
                 replay = replay.max(flash::program::replay_words(&template, (0, run)).map_err(|_| Error::Capacity)?);
+                packets = packets.max(run as usize);
                 // One descriptor a launch, and a prefill publication launches
                 // eight of its twenty-four QMDs (all of them for a window).
                 // A run replays `run` publications and nothing wider, so the
@@ -641,9 +642,15 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             push_words: staging
                 .push_words
                 .max(
+                    // Each replayed packet is rooted and flushed on its own
+                    // (`Sequence::packet`), so the run spends one frame a
+                    // packet, not one a run: rooting only the first packet
+                    // left the rest unpublished, and reserving one frame
+                    // overflowed the arena at packet 4,968
+                    // (`PACKET_REFUSE step=packet code=2`).
                     replay
                         .checked_add(push_tail_words(flash::runtime::MAX_COPIES))
-                        .and_then(|n| n.checked_add(flash::runtime::packet_frame()))
+                        .and_then(|n| n.checked_add(flash::runtime::packet_frame().checked_mul(packets)?))
                         .ok_or(Error::Capacity)?,
                 )
                 .min((1 << 21) - 1),
