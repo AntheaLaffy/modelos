@@ -78,7 +78,7 @@ impl<'image> Model<'image> {
         if let Some(p)=prompt {
             if p.plan.shape().sequences as usize!=batch.len(){return Err(Error::Invalid);}
             for (i,w)in batch.iter().enumerate(){let row=p.plan.request(i as u32)?;
-                if row.slot!=w.handle.slot||row.tokens!=w.count||row.has_initial!=(w.position!=0){return Err(Error::Invalid);}
+                if row.slot!=wave.state_layout.canonical_slot(w.handle.slot)?||row.tokens!=w.count||row.has_initial!=(w.position!=0){return Err(Error::Invalid);}
             }
         }else if super::workspace::padded_rows(u32::try_from(batch.len()).map_err(|_|Error::Bounds)?)?!=wave.scratch.rows()||batch.iter().any(|w|w.count!=1){return Err(Error::Invalid);}
         if !core::ptr::eq(self,wave.model) || key.program!=self.facts().key

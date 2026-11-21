@@ -80,3 +80,35 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
     let mut calls=0;assert!(layout.initialize_rows(&schema,&[0,0],state,zeros,|_|{calls+=1;Ok(())}).is_err());assert_eq!(calls,0);
     assert!(layout.initialize_rows(&schema,&[19],state,zeros,|_|{calls+=1;Ok(())}).is_err());assert_eq!(calls,0);
 }
+
+#[test]
+#[ignore="set MODELOS_HYBRID_PREVIEW to MTP; real MMU geometry, emulated fences"]
+fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_rows(){
+    use modelos_models::qwen3_5::{state::MtpField,image::Layer,commands::Command};
+    let(p,d,s)=input();let h=NativeHeader::parse(&p,u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();let schema=Schema::parse(&s,h.bind(&d).unwrap()).unwrap();
+    let small=Layout::for_tokens(&schema,64).unwrap();let grown=Layout::for_tokens(&schema,128).unwrap();
+    assert!(small.has_mtp());assert_eq!((small.state_slots(),small.recurrent_slots(),small.mtp_columns()),(19,51,3));
+    let mut indices=std::collections::BTreeSet::new();for lease in 0..16{for c in 0..3{let slot=small.recurrent_slot(lease,c).unwrap();assert!(slot>0);assert!(indices.insert(slot));}}
+    assert_eq!(indices.len(),48);assert_eq!(small.recurrent_slot(15,2).unwrap(),50);assert!(small.canonical_slot(16).is_err());
+    assert_eq!(small.gdn_prefix_bytes(),grown.gdn_prefix_bytes());let mut owner=support::Owner::new();let map=owner.map(0x400000000,grown.bytes());let range=MappedRange::new(&map,0,grown.bytes()).unwrap();
+    let mut spans=Vec::new();let mut canonical=Vec::new();
+    for layer in 0..64{match schema.layer(layer).unwrap(){
+        Layer::GatedDelta=>{let(c,r)=small.gdn(&schema,layer,range).unwrap();let histories=small.convolution_histories(&schema,layer,range).unwrap();
+            assert_eq!((c.bytes(),r.bytes(),histories.bytes()),(19*61440,51*3145728,19*3*61440));
+            let(c2,r2)=grown.gdn(&schema,layer,range).unwrap();assert_eq!((c.address(),r.address()),(c2.address(),r2.address()));
+            for v in [c,r,histories]{spans.push((v.address(),v.address()+v.bytes()));}
+            for slot in [1,16]{canonical.push((c.address()+slot*61440,c.address()+(slot+1)*61440));canonical.push((r.address()+slot*3145728,r.address()+(slot+1)*3145728));}
+        },Layer::Attention=>{let(k,v)=small.kv(&schema,layer,range).unwrap();for r in [k,v]{spans.push((r.address(),r.address()+r.bytes()));}},
+    }}
+    let(k,v)=small.mtp_kv(&schema,range).unwrap();for r in [k,v]{spans.push((r.address(),r.address()+r.bytes()));}
+    for slot in 0..16{for column in 0..3{for field in [MtpField::TargetHidden,MtpField::DraftHidden,MtpField::Proposal]{
+        let r=small.mtp_row(&schema,range,slot,column,field).unwrap();let g=grown.mtp_row(&schema,range,slot,column,field).unwrap();assert_eq!(r.address(),g.address());spans.push((r.address(),r.address()+r.bytes()));
+    }}}
+    spans.sort();for pair in spans.windows(2){assert!(pair[0].1<=pair[1].0,"every charged mutable operand is disjoint");}
+    let zero_map=owner.map(0x4000000000,4096);let zeros=MappedRange::new(&zero_map,0,4096).unwrap();let mut known=vec![(zeros.address(),zeros.address()+4096)];let mut bytes=0;
+    small.initialize_rows(&schema,&[0,15],range,zeros,|c|{let Command::Copy{source,destination,bytes:n}=c else{panic!("existing copy protocol only")};
+        assert!(canonical.iter().any(|&(a,b)|a<=destination&&destination+n as u64<=b));assert!(known.iter().any(|&(a,b)|a<=source&&source+n as u64<=b));
+        known.push((destination,destination+n as u64));known.sort();let mut union:Vec<(u64,u64)>=Vec::new();for(a,b)in known.drain(..){if let Some(last)=union.last_mut(){if a<=last.1{last.1=last.1.max(b);continue;}}union.push((a,b));}known=union;bytes+=n as u64;Ok(())}).unwrap();
+    assert_eq!(bytes,2*48*(61440+3145728));
+    println!("MTP State recurrent_slots=51 positive_leases=16 distinct_temporal_cells=48 fixed_prefix_bytes={} canonical_zero_bytes={bytes}; MMU/commands only, no GPU",small.gdn_prefix_bytes());
+}

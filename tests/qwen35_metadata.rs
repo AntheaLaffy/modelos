@@ -28,7 +28,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     assert_eq!(bound.initial_slots,(0..16).collect::<Vec<_>>());
     let word=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*4;u32::from_le_bytes(out[at..at+4].try_into().unwrap())};
     let wide=|range:MappedRange<'_>,i:usize|{let at=(range.address()-dest.address()) as usize+i*8;u64::from_le_bytes(out[at..at+8].try_into().unwrap())};
-    for i in 0..16 {assert_eq!(wide(bound.inputs.ids,i),101+i as u64);assert_eq!(word(bound.inputs.gdn_indices,i),i as u32);assert_eq!(wide(bound.inputs.store_indices,i),slots[i][0] as u64);assert_eq!(word(bound.inputs.tables.indices,i),slots[i][0]);}
+    for i in 0..16 {assert_eq!(wide(bound.inputs.ids,i),101+i as u64);assert_eq!(word(bound.inputs.gdn_indices,i),i as u32+u32::from(state.has_mtp()));assert_eq!(wide(bound.inputs.store_indices,i),slots[i][0] as u64);assert_eq!(word(bound.inputs.tables.indices,i),slots[i][0]);}
     assert_eq!(word(bound.inputs.expert_mask,0),128);let zero=(bound.zeros.address()-dest.address()) as usize;assert!(out[zero..zero+4096].iter().all(|b|*b==0));
     drop(bound);
     // Explicit EMULATED first-two-token data fences, canonical Memory Commit.
@@ -78,7 +78,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         for axis in 0..3 {assert_eq!(wide(bound.inputs.positions,axis*128+i),0);}
     }
     let prompt=bound.prompt.as_ref().unwrap();assert_eq!(prompt.plan.shape().sequences,2);
-    for i in 0..2{assert_eq!(word(prompt.tables.indices,i),work[i].handle.slot);assert_eq!(word(bound.inputs.tables.indices,i),slots[i][0]);}
+    for i in 0..2{assert_eq!(word(prompt.tables.indices,i),work[i].handle.slot+u32::from(geometry.has_mtp()));assert_eq!(word(bound.inputs.tables.indices,i),slots[i][0]);}
     assert_eq!(word(bound.inputs.expert_mask,0),128);assert_eq!(assignments.len(),2);
     for r in &reservations {assert_eq!(r.version().position,0);assert!(r.writer().is_none());}
     drop(bound);
@@ -93,7 +93,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     for i in 0..16{
         assert_eq!(wide(bound.inputs.ids,i),if i<2{777+i as u64}else{0});
         assert_eq!(wide(bound.inputs.store_indices,i),if i<2{slots[i][1]as u64}else{0});
-        assert_eq!(word(bound.inputs.gdn_indices,i),if i<2{work[i].handle.slot}else{u32::MAX});
+        assert_eq!(word(bound.inputs.gdn_indices,i),if i<2{work[i].handle.slot+u32::from(geometry.has_mtp())}else{u32::MAX});
     }
     assert_eq!(assignments.len(),2);assert!(pool.reserve(&mut owner.memory,Handle{slot:7,generation:1},99,1,1).is_err());
     println!("live_requests=2 prefill_physical128/decode_physical16 real_KV_capacity4/full, no dummy pins/Versions; EMULATED data fences");
@@ -127,7 +127,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         let word=|r:MappedRange<'_>,i:usize|{let at=(r.address()-dest.address()) as usize+i*4;u32::from_le_bytes(out[at..at+4].try_into().unwrap())};
         let mut row=0;let mut chunks=0;let mut page=0;
         for(i,w)in work.iter().enumerate(){
-            assert_eq!(word(prompt.tables.indices,i),w.handle.slot);let at=(prompt.tables.has_initial.address()-dest.address()) as usize+i;assert_eq!(out[at],u8::from(w.position!=0));
+            assert_eq!(word(prompt.tables.indices,i),w.handle.slot+u32::from(schema.mtp().unwrap().is_some()));let at=(prompt.tables.has_initial.address()-dest.address()) as usize+i;assert_eq!(out[at],u8::from(w.position!=0));
             assert_eq!(word(prompt.tables.indptr,i),row);assert_eq!(word(bound.inputs.tables.query_indptr,i),row);assert_eq!(wide(prompt.tables.chunk_offsets,i),chunks as u64);
             for j in 0..w.count.div_ceil(64){assert_eq!(word(prompt.tables.chunk_indices,chunks*2),i as u32);assert_eq!(word(prompt.tables.chunk_indices,chunks*2+1),j);chunks+=1;}
             for p in w.position..w.position+w.count{

@@ -14,7 +14,7 @@ const FIELDS:usize=Field::ChunkOffsets as usize+1;
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 struct Span {offset:u64,bytes:u64}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct Layout {bytes:u64,base:u64,spans:[Span;FIELDS],rows:u32,prompt_rows:u32,gdn_chunk:u32,state_slots:u32,tokens:u32,context:u32,vocab:u32,heads:u32,kv_heads:u32,splits:u32,state_bytes:u64,attention_tiles:[u32;2]}
+pub struct Layout {bytes:u64,base:u64,spans:[Span;FIELDS],rows:u32,prompt_rows:u32,gdn_chunk:u32,state_slots:u32,slot_bias:u32,tokens:u32,context:u32,vocab:u32,heads:u32,kv_heads:u32,splits:u32,state_bytes:u64,attention_tiles:[u32;2]}
 impl Layout {
     pub fn for_model(schema:&Schema<'_>,tokens:u32)->Result<Self> {
         let f=schema.facts();let state=state::Layout::for_tokens(schema,tokens)?;let prefill=schema.compiled()?.prefill(schema)?.1;
@@ -24,7 +24,7 @@ impl Layout {
         let prompt_blocks=(f.rows as u64).checked_mul((f.query_heads/f.kv_heads) as u64).ok_or(Error::Bounds)?.div_ceil(u64::from(attention_tiles[1])).checked_add(f.batch as u64-1).ok_or(Error::Bounds)?;
         let blocks=decode_blocks.max(prompt_blocks);let chunks=f.rows.div_ceil(prefill.chunk).checked_add(f.batch-1).ok_or(Error::Bounds)?;
         if ![128,2048].contains(&f.rows)||tokens>=i32::MAX as u32 || blocks>i32::MAX as u64 {return Err(Error::Bounds);}
-        let mut result=Self{bytes:0,base:0,spans:[Span::default();FIELDS],rows:f.batch,prompt_rows:f.rows,gdn_chunk:prefill.chunk,state_slots:prefill.state_slots,tokens,context:f.sequence,vocab:f.vocab,heads:f.query_heads,kv_heads:f.kv_heads,splits:f.attention_maximum,state_bytes:state.bytes(),attention_tiles};
+        let mut result=Self{bytes:0,base:0,spans:[Span::default();FIELDS],rows:f.batch,prompt_rows:f.rows,gdn_chunk:prefill.chunk,state_slots:prefill.state_slots,slot_bias:u32::from(state.has_mtp()),tokens,context:f.sequence,vocab:f.vocab,heads:f.query_heads,kv_heads:f.kv_heads,splits:f.attention_maximum,state_bytes:state.bytes(),attention_tiles};
         for (field,count,width) in [
             (Field::Ids,f.rows as u64,8),(Field::Store,f.rows as u64,8),
             (Field::Positions,f.rows as u64*3,8),(Field::Gdn,f.batch as u64,4),(Field::Initial,f.batch as u64,4),(Field::Expert,1,4),
@@ -81,7 +81,7 @@ impl Round<'_> {
             let chunks=match self.chunk {Some(c)=>end.div_ceil(c),None=>1};if chunks>l.splits {return Err(Error::Bounds);}
             indices=indices.checked_add(end as u64).ok_or(Error::Bounds)?;
             seqs[i].write(plan::Sequence{queries:w.count,pages,last_page:1});
-            requests[i]=prompt_tables::Request{slot:w.handle.slot,tokens:w.count,has_initial:w.position!=0};
+            requests[i]=prompt_tables::Request{slot:w.handle.slot+l.slot_bias,tokens:w.count,has_initial:w.position!=0};
         }
         if indices>l.tokens as u64 {return Err(Error::Bounds);}
         // Immutable reserved page0 is initialized by the same owner. StoreKV
@@ -118,7 +118,7 @@ impl Round<'_> {
                 for axis in 0..3{let at=span(Field::Positions).offset as usize+(axis*rows+row)*8;out[at..at+8].copy_from_slice(&position.to_le_bytes());}
                 row+=1;
             }
-            put(out,span(Field::Gdn),i,w.handle.slot);
+            put(out,span(Field::Gdn),i,w.handle.slot+l.slot_bias);
             if w.position==0{put(out,span(Field::Initial),initial_count as usize,w.handle.slot);initial_count+=1;}
         }
         if let Some(p)=gdn{unsafe{p.write(prompt_tables::Tables{

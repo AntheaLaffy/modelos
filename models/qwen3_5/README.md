@@ -20,3 +20,10 @@ The preview writes only metadata receipts and original module paths, never a
 second Image or an update to the current Image. Native head/state/output
 integration remains in progress; these bindings and host relocation checks
 are not native MTP inference or performance evidence.
+
+MTP State geometry reserves positive canonical GDN slots, two candidate
+recurrent banks, compact convolution histories, draft KV and hidden/proposal
+rows in the same owner-charged pool. Its Snapshot codec saves canonical
+recurrence/convolution, MTP KV through the penultimate prefix token and true
+target last hidden; the next-token-dependent MTP tail is rebuilt on restore.
+The ordinary schema's layout and Snapshot codec remain unchanged.
