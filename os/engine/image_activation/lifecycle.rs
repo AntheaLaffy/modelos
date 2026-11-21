@@ -141,7 +141,7 @@ impl Completed {
         if self.instance==0||!loaded||code.instance()!=self.instance||resources.instance()!=self.instance
             ||acceptance.instance()!=self.instance||!acceptance.is_prepared()
             ||!core::ptr::eq(resources.model(),code.model()?)
-            ||code.completed_step()?.status()!=Status::Complete||resources.completed_step()?.status()!=Status::Complete{return Err(Error::State)}
+            ||code.completed_step().is_err()||resources.completed_step()?.status()!=Status::Complete{return Err(Error::State)}
         Ok(())
     }
     /// A later stage can become ready in THIS pass. Derive its pending
@@ -343,7 +343,7 @@ impl Completed {
                 if reused{self.log(c"ROLE_IMAGE code_reused",space);}
             }
             let code=self.code.as_mut().unwrap();
-            if !code.poll(space,now)?{return Ok(true)}
+            if !code.poll(self.body.as_mut(),space,now)?{return Ok(true)}
             activation_stage(&mut self.timing,TimedStage::State,self.instance,request.ticket);
             if self.resources.as_ref().is_some_and(|resources|resources.parked_state()){
                 if self.resources.as_ref().unwrap().restore_needs_room()?{return Ok(true)}

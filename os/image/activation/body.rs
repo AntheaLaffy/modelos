@@ -1708,6 +1708,38 @@ impl Body {
         self.poll_lanes()?;
         self.post_lanes()
     }
+    /// The copy engine's device index in this Step.
+    pub(crate) fn gpu_device(&self) -> usize {
+        1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes)
+    }
+    /// This Step's id, which a joined stage's Program key names.
+    pub(crate) fn step_id(&self) -> Option<u64> {
+        self.step.as_ref().map(|step| step.id())
+    }
+    /// Hold a stage's prepared Program for its node on the copy engine.
+    pub(crate) fn prepare_gpu(&mut self, submission: crate::gpu::execution::Submission<'static>) -> Result<()> {
+        self.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission)
+    }
+    /// A stage's Program as a node of this Step on the copy engine.
+    pub(crate) fn append_gpu_op(&mut self, node: Node<'static>) -> Result<u16> {
+        if self.gpu.is_none() || self.sealed || node.device != self.gpu_device() {
+            return Err(Error::State);
+        }
+        self.step.as_mut().ok_or(Error::State)?.append(node)
+    }
+    /// Close this Step to further nodes: the joined stage's last node is in.
+    pub(crate) fn seal_gpu(&mut self) -> Result<()> {
+        if !self.sealed {
+            self.step.as_mut().ok_or(Error::State)?.seal()?;
+            self.sealed = true;
+        }
+        Ok(())
+    }
+    /// The sealed Step once every node fenced, for a stage that checks its
+    /// own node against the whole Step (`Prepared::finish`).
+    pub(crate) fn sealed_step(&self) -> Option<&Step<'static, BODY_NODES, 0>> {
+        self.step.as_deref().filter(|step| self.sealed && step.status() == Status::Complete)
+    }
     /// Whether node `node` of this Step fenced.
     pub(crate) fn gpu_node_done(&self, node: u16) -> bool {
         self.step.as_ref().is_some_and(|step| step.completed_node(node).is_ok())

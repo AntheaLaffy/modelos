@@ -86,6 +86,14 @@ pub struct Code<'c> {
     done: bool,
     parked: bool,
     tensors_step: u64,
+    /// A native Code whose module upload is the last node of the body's
+    /// Step (the loads and the piece copies before it).
+    joined: bool,
+    /// That node, and whether it was appended.
+    node: u16,
+    appended: bool,
+    /// The fence the next stage continues after.
+    fence: Option<u64>,
 }
 impl<'c> Code<'c> {
     fn needs_room_in<const O:usize,const R:usize>(programs:crate::image::Programs<'_>,payload:ProgramPayload<'_>,
@@ -137,17 +145,20 @@ impl<'c> Code<'c> {
         let payload = body.program_payload().map_err(|e| (e, None))?;
         let layout = Layout::for_image(&crate::image::Programs::Native(directory), payload)
             .map_err(|_| (Error::Invalid, None))?;
-        let id = tensors
-            .completed_step()
-            .map_err(|e| (e, None))?
-            .checked_add(1)
-            .filter(|n| *n < u64::MAX)
-            .ok_or((Error::Capacity, None))?;
-        let taken = tensors.take_channel().map_err(|e| (e, None))?;
-        let depth = taken.channel.depth();
-        let queue = taken.id;
-        let rm_handle = taken.rm_handle;
-        let compute = taken.compute;
+        // A native Upload left the channel's copy engine in the body's Step:
+        // the module upload joins it as its last node (the key names that
+        // Step) and Code takes the device back after it.
+        let joined = body.gpu_attached();
+        let after = tensors.completed_step().map_err(|e| (e, None))?;
+        let (id, taken, depth, queue, rm_handle, compute) = if joined {
+            let (queue, rm_handle, compute, depth) = tensors.channel_facts();
+            (body.step_id().ok_or((Error::State, None))?, None, depth, queue, rm_handle, compute)
+        } else {
+            let id = after.checked_add(1).filter(|n| *n < u64::MAX).ok_or((Error::Capacity, None))?;
+            let taken = tensors.take_channel().map_err(|e| (e, None))?;
+            let (depth, queue, rm_handle, compute) = (taken.channel.depth(), taken.id, taken.rm_handle, taken.compute);
+            (id, Some(taken), depth, queue, rm_handle, compute)
+        };
         let mut code = Self {
             metadata: None,
             source: None,
@@ -172,7 +183,7 @@ impl<'c> Code<'c> {
             instance: body.instance(),
             rm_handle,
             compute,
-            taken: Some(taken),
+            taken,
             device: None,
             step: None,
             storage: None,
@@ -182,7 +193,11 @@ impl<'c> Code<'c> {
             started: now,
             done: false,
             parked: false,
-            tensors_step: 0,
+            tensors_step: after,
+            joined,
+            node: 0,
+            appended: false,
+            fence: None,
         };
         match code.prepare(space) {
             Ok(()) => Ok(code),
@@ -257,6 +272,10 @@ impl<'c> Code<'c> {
             done: false,
             parked: false,
             tensors_step: 0,
+            joined: false,
+            node: 0,
+            appended: false,
+            fence: None,
         };
         match code.prepare(space) {
             Ok(()) => Ok(code),
@@ -428,25 +447,10 @@ impl<'c> Code<'c> {
     pub(crate) fn park_native(&mut self)->Result<()> {
         if self.native.is_none() || !self.done || self.failed.is_some()
             || self.device.is_some() || self.taken.is_some()
-            || self.completed_step()?.status()!=Status::Complete{return Err(Error::State)}
+            || self.completed_step().is_err(){return Err(Error::State)}
         self.model=None;self.operands=&[];self.parts=None;self.parked=true;Ok(())
     }
     pub(crate) fn parked_native(&self)->bool{self.parked}
-    /// Reuse the same Uploaded/module/relocation owners after a NEW tensor
-    /// upload. No parsing, relocation, map or module DMA is repeated here.
-    /// # Safety
-    /// Original Code maps/source/metadata stayed retained; no old Model,
-    /// Resources or Acceptance reader remains. Body is the same Image owner.
-    pub(crate) unsafe fn resume_native(&mut self,body:&Placed,tensors:&mut Upload<'c>)->Result<()> {
-        if !self.parked || self.instance!=body.instance() || self.queue!=tensors.queue_id()
-            || self.native.ok_or(Error::State)?.metadata().key!=body.native_directory()?.metadata().key
-            || self.device.is_some() || self.taken.is_some(){return Err(Error::State)}
-        let after=tensors.completed_step()?;
-        let parts=tensors.tensor_parts()?;
-        self.bind_native_parts(parts)?;
-        self.taken=Some(tensors.take_channel()?);
-        self.tensors_step=after;self.parked=false;Ok(())
-    }
     /// Actual charged module objects kept in VRAM; shared module slots are
     /// empty and counted once. Staging/control RAM is not included here.
     pub(crate) unsafe fn resident_modules(&self)->Result<(usize,u64)>{
@@ -464,179 +468,8 @@ impl<'c> Code<'c> {
     /// New state initialization follows both the retained modules' original
     /// upload and the current tensor upload. Reuse creates no synthetic fence.
     pub(crate) fn next_step_id(&self)->Result<u64>{
-        self.completed_step()?.id().max(self.tensors_step).checked_add(1)
+        self.completed_step()?.max(self.tensors_step).checked_add(1)
             .filter(|n|*n<u64::MAX).ok_or(Error::Capacity)
-    }
-    /// One original map/fence or GPU Step action on the existing owner pass.
-    /// A timer only quarantines; it cannot complete or retire code/DMA ownership.
-    pub fn poll(&mut self, space: &mut Space<'_>, now: u64) -> Result<bool> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
-        if self.done {
-            return Ok(true);
-        }
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            self.failed = Some(Error::Quarantined);
-            if let Some(step) = self.step.as_mut() {
-                step.quarantine();
-            }
-            return Err(Error::Quarantined);
-        }
-        let result = unsafe { self.advance(space) };
-        if let Err(e) = result {
-            self.failed = Some(e);
-            if let Some(s) = self.step.as_mut() {
-                if !s.is_drained() {
-                    s.quarantine();
-                }
-            }
-        }
-        result
-    }
-    unsafe fn advance(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        let count = self.layout.modules + 2;
-        while self.mapped < count {
-            let slot = &mut *self.slots.add(self.mapped);
-            // A shared module's slot holds nothing: it maps through its first
-            // program's slot, which is already fenced.
-            if slot.id.is_none() && slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
-                self.mapped += 1;
-                continue;
-            }
-            match slot.map_step(space) {
-                Ok(true) => self.mapped += 1,
-                Ok(false) => return Ok(false),
-                Err((e, _)) => {
-                    self.mmu_error = Some(e);
-                    return Err(Error::Engine);
-                }
-            }
-        }
-        if self.step.is_none() {
-            self.prepare_step()?;
-        }
-        let device = self.device.as_mut().ok_or(Error::State)?;
-        let step = self.step.as_mut().unwrap();
-        if let Some(c) = device.poll()? {
-            step.complete(0, c)?;
-        }
-        if step.status() != Status::Complete {
-            step.post_ready(&mut [device])?;
-            return Ok(false);
-        }
-        // Remove the actual submission borrow before moving Prepared or reclaiming
-        // its CPU storage. Only this exact whole Step can produce Uploaded.
-        device.clear_prepared()?;
-        let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
-        match prepared.finish(step, 0, 0) {
-            Ok((uploaded, storage)) => {
-                self.uploaded.write(Some(uploaded));
-                self.storage = Some(storage);
-                self.done = true;
-                Ok(true)
-            }
-            Err((e, p)) => {
-                self.prepared.write(Some(p));
-                Err(e)
-            }
-        }
-    }
-    unsafe fn prepare_step(&mut self) -> Result<()> {
-        let count = self.layout.modules + 2;
-        let programs = self.programs;
-        for i in 0..count {
-            let first = if i < self.layout.modules {
-                crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?
-            } else {
-                i
-            };
-            let m: &'static gpu::page_tables::Mapping = (*self.slots.add(first))
-                .mapped
-                .as_ref()
-                .ok_or(Error::State)?
-                .mapping();
-            self.refs.add(i).write(m);
-        }
-        let maps: &'static [&'static gpu::page_tables::Mapping] =
-            core::slice::from_raw_parts(self.refs, count);
-        let code = core::slice::from_raw_parts(self.refs, self.layout.modules);
-        let modules = Modules::new(self.programs, self.payload, code).map_err(|e| {
-            self.module_error = Some(e);
-            Error::Invalid
-        })?;
-        let source = self.source.as_ref().unwrap();
-        let command = self.command.as_ref().unwrap();
-        let signal_offset = command.physical().bytes - 4;
-        let signal = &*command
-            .pointer()
-            .add(signal_offset as usize)
-            .cast::<UnsafeCell<u32>>();
-        ptr::write_volatile(signal.get(), 0);
-        let storage = UploadStorage {
-            source: MappedRange::new(
-                maps[self.layout.modules],
-                0,
-                self.layout.staging_bytes as u64,
-            )
-            .map_err(|_| Error::Invalid)?,
-            source_bytes: core::slice::from_raw_parts_mut(
-                source.pointer(),
-                self.layout.staging_bytes,
-            ),
-            push: MappedRange::new(
-                maps[self.layout.modules + 1],
-                0,
-                self.layout.push_words as u64 * 4,
-            )
-            .map_err(|_| Error::Invalid)?,
-            push_words: core::slice::from_raw_parts_mut(
-                command.pointer().cast::<u32>(),
-                self.layout.push_words,
-            ),
-            signal: MappedRange::new(maps[self.layout.modules + 1], signal_offset, 4)
-                .map_err(|_| Error::Invalid)?,
-            signal_cpu: signal,
-            value: 1,
-        };
-        let key = Key {
-            program: self.programs.key(),
-            segment: 0,
-            bindings: self.id,
-        };
-        let prepared = modules.prepare(storage, maps, key).map_err(|e| {
-            self.module_error = Some(e);
-            Error::Invalid
-        })?;
-        self.prepared.write(Some(prepared));
-        let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
-        let submission = prepared.submission()?;
-        let Taken {
-            id,
-            rm_handle,
-            compute,
-            channel,
-        } = self.taken.take().ok_or(Error::State)?;
-        let device = match GpuDevice::new(
-            channel,
-            &[],
-            core::slice::from_raw_parts_mut(self.flights, self.depth),
-        ) {
-            Ok(d) => d,
-            Err((e, channel)) => {
-                self.taken = Some(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                });
-                return Err(e);
-            }
-        };
-        self.device = Some(device);
-        self.device.as_mut().unwrap().prepare(submission)?;
-        self.step = Some(Step::new(self.id, &[prepared.node(0, &[])], &[])?);
-        Ok(())
     }
     pub(crate) fn channel_metadata(&self)->(u32,u32,Option<crate::gpu::bootstrap::topology::Compute>){(self.queue,self.rm_handle,self.compute)}
     /// The program list this Code was built over, for a rebuild after park.
@@ -666,11 +499,14 @@ impl<'c> Code<'c> {
         self.layout
     }
     /// Original exact upload Step, required to compose final activation binding.
-    pub fn completed_step(&self) -> Result<&Step<'static, 1, 0>> {
-        if !self.done {
+    /// The fence the next stage continues after: the module upload's Step,
+    /// or a joined native Code's own id once the body's Step drained.
+    pub fn completed_step(&self) -> Result<u64> {
+        // A Code with a Step of its own counts only once that Step fenced.
+        if !self.done || self.step.as_ref().is_some_and(|step| step.status() != Status::Complete) {
             return Err(Error::State);
         }
-        self.step.as_ref().ok_or(Error::State)
+        self.fence.ok_or(Error::State)
     }
     /// Source of a retained map or module-admission refusal.
     pub fn errors(&self) -> (Option<memory::Error>, Option<gpu::Error>) {
@@ -739,6 +575,233 @@ impl<'c> Code<'c> {
 
 }
 
+
+impl Code<'static> {
+    /// Reuse the same Uploaded/module/relocation owners after a NEW tensor
+    /// upload. No parsing, relocation, map or module DMA is repeated here.
+    /// # Safety
+    /// Original Code maps/source/metadata stayed retained; no old Model,
+    /// Resources or Acceptance reader remains. Body is the same Image owner.
+    pub(crate) unsafe fn resume_native(&mut self,body:&mut Placed,tensors:&mut Upload<'static>)->Result<()> {
+        if !self.parked || self.instance!=body.instance() || self.queue!=tensors.queue_id()
+            || self.native.ok_or(Error::State)?.metadata().key!=body.native_directory()?.metadata().key
+            || self.device.is_some() || self.taken.is_some(){return Err(Error::State)}
+        let after=tensors.completed_step()?;
+        let parts=tensors.tensor_parts()?;
+        self.bind_native_parts(parts)?;
+        // A wake's piece copies ran in the body's Step: the retained modules
+        // need no upload, so the Step seals with them and the device returns.
+        if body.gpu_attached() {
+            self.device=Some(body.release_gpu()?.ok_or(Error::State)?);
+        } else {
+            self.taken=Some(tensors.take_channel()?);
+        }
+        self.tensors_step=after;self.parked=false;Ok(())
+    }
+    /// One original map/fence or GPU Step action on the existing owner pass.
+    /// A timer only quarantines; it cannot complete or retire code/DMA ownership.
+    pub fn poll(&mut self, body: Option<&mut Placed>, space: &mut Space<'_>, now: u64) -> Result<bool> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        if self.done {
+            return Ok(true);
+        }
+        if now.saturating_sub(self.started) > 120_000_000_000 {
+            self.failed = Some(Error::Quarantined);
+            if let Some(step) = self.step.as_mut() {
+                step.quarantine();
+            }
+            return Err(Error::Quarantined);
+        }
+        let result = unsafe { self.advance(body, space) };
+        if let Err(e) = result {
+            self.failed = Some(e);
+            if let Some(s) = self.step.as_mut() {
+                if !s.is_drained() {
+                    s.quarantine();
+                }
+            }
+        }
+        result
+    }
+    unsafe fn advance(&mut self, mut body: Option<&mut Placed>, space: &mut Space<'_>) -> Result<bool> {
+        let count = self.layout.modules + 2;
+        while self.mapped < count {
+            let slot = &mut *self.slots.add(self.mapped);
+            // A shared module's slot holds nothing: it maps through its first
+            // program's slot, which is already fenced.
+            if slot.id.is_none() && slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
+                self.mapped += 1;
+                continue;
+            }
+            match slot.map_step(space) {
+                Ok(true) => self.mapped += 1,
+                Ok(false) => return Ok(false),
+                Err((e, _)) => {
+                    self.mmu_error = Some(e);
+                    return Err(Error::Engine);
+                }
+            }
+        }
+        if self.joined {
+            let body = body.as_deref_mut().ok_or(Error::State)?;
+            if !self.appended {
+                self.prepare_step(Some(&mut *body))?;
+            }
+            body.step_pass()?;
+            let Some(step) = body.sealed_step() else { return Ok(false) };
+            let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
+            match prepared.finish(step, self.node, body.gpu_device()) {
+                Ok((uploaded, storage)) => {
+                    self.uploaded.write(Some(uploaded));
+                    self.storage = Some(storage);
+                }
+                Err((e, p)) => {
+                    self.prepared.write(Some(p));
+                    return Err(e);
+                }
+            }
+            self.device = Some(body.release_gpu()?.ok_or(Error::State)?);
+            self.fence = Some(self.id);
+            self.done = true;
+            return Ok(true);
+        }
+        if self.step.is_none() {
+            self.prepare_step(None)?;
+        }
+        let device = self.device.as_mut().ok_or(Error::State)?;
+        let step = self.step.as_mut().unwrap();
+        if let Some(c) = device.poll()? {
+            step.complete(0, c)?;
+        }
+        if step.status() != Status::Complete {
+            step.post_ready(&mut [device])?;
+            return Ok(false);
+        }
+        // Remove the actual submission borrow before moving Prepared or reclaiming
+        // its CPU storage. Only this exact whole Step can produce Uploaded.
+        device.clear_prepared()?;
+        let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
+        match prepared.finish(step, 0, 0) {
+            Ok((uploaded, storage)) => {
+                self.uploaded.write(Some(uploaded));
+                self.storage = Some(storage);
+                self.fence = Some(step.id());
+                self.done = true;
+                Ok(true)
+            }
+            Err((e, p)) => {
+                self.prepared.write(Some(p));
+                Err(e)
+            }
+        }
+    }
+    unsafe fn prepare_step(&mut self, body: Option<&mut Placed>) -> Result<()> {
+        let count = self.layout.modules + 2;
+        let programs = self.programs;
+        for i in 0..count {
+            let first = if i < self.layout.modules {
+                crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?
+            } else {
+                i
+            };
+            let m: &'static gpu::page_tables::Mapping = (*self.slots.add(first))
+                .mapped
+                .as_ref()
+                .ok_or(Error::State)?
+                .mapping();
+            self.refs.add(i).write(m);
+        }
+        let maps: &'static [&'static gpu::page_tables::Mapping] =
+            core::slice::from_raw_parts(self.refs, count);
+        let code = core::slice::from_raw_parts(self.refs, self.layout.modules);
+        let modules = Modules::new(self.programs, self.payload, code).map_err(|e| {
+            self.module_error = Some(e);
+            Error::Invalid
+        })?;
+        let source = self.source.as_ref().unwrap();
+        let command = self.command.as_ref().unwrap();
+        let signal_offset = command.physical().bytes - 4;
+        let signal = &*command
+            .pointer()
+            .add(signal_offset as usize)
+            .cast::<UnsafeCell<u32>>();
+        ptr::write_volatile(signal.get(), 0);
+        let storage = UploadStorage {
+            source: MappedRange::new(
+                maps[self.layout.modules],
+                0,
+                self.layout.staging_bytes as u64,
+            )
+            .map_err(|_| Error::Invalid)?,
+            source_bytes: core::slice::from_raw_parts_mut(
+                source.pointer(),
+                self.layout.staging_bytes,
+            ),
+            push: MappedRange::new(
+                maps[self.layout.modules + 1],
+                0,
+                self.layout.push_words as u64 * 4,
+            )
+            .map_err(|_| Error::Invalid)?,
+            push_words: core::slice::from_raw_parts_mut(
+                command.pointer().cast::<u32>(),
+                self.layout.push_words,
+            ),
+            signal: MappedRange::new(maps[self.layout.modules + 1], signal_offset, 4)
+                .map_err(|_| Error::Invalid)?,
+            signal_cpu: signal,
+            value: 1,
+        };
+        let key = Key {
+            program: self.programs.key(),
+            segment: 0,
+            bindings: self.id,
+        };
+        let prepared = modules.prepare(storage, maps, key).map_err(|e| {
+            self.module_error = Some(e);
+            Error::Invalid
+        })?;
+        self.prepared.write(Some(prepared));
+        let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
+        let submission = prepared.submission()?;
+        if self.joined {
+            let body = body.ok_or(Error::State)?;
+            body.prepare_gpu(submission)?;
+            self.node = body.append_gpu_op(prepared.node(body.gpu_device(), &[]))?;
+            body.seal_gpu()?;
+            self.appended = true;
+            return Ok(());
+        }
+        let Taken {
+            id,
+            rm_handle,
+            compute,
+            channel,
+        } = self.taken.take().ok_or(Error::State)?;
+        let device = match GpuDevice::new(
+            channel,
+            &[],
+            core::slice::from_raw_parts_mut(self.flights, self.depth),
+        ) {
+            Ok(d) => d,
+            Err((e, channel)) => {
+                self.taken = Some(Taken {
+                    id,
+                    rm_handle,
+                    compute,
+                    channel,
+                });
+                return Err(e);
+            }
+        };
+        self.device = Some(device);
+        self.device.as_mut().unwrap().prepare(submission)?;
+        self.step = Some(Step::new(self.id, &[prepared.node(0, &[])], &[])?);
+        Ok(())
+    }
+}
 
 #[cfg(test)]
 #[path="code_tests.rs"]

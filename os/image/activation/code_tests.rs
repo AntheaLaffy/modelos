@@ -64,14 +64,14 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         payload:ProgramPayload::new(crate::image::FileRange{offset:0,bytes:1},&[0]).unwrap(),
         parts:None,operands:&[],layout:core::mem::zeroed(),mapped:1,depth:0,id:7,queue:3,instance:11,
         rm_handle:5,compute:None,taken:None,device:None,step:Some(Step::new(7,&node,&[]).unwrap()),
-        storage:None,failed:None,mmu_error:None,module_error:None,started:0,done:true,parked:false,tensors_step:0};
+        storage:None,failed:None,mmu_error:None,module_error:None,started:0,done:true,parked:false,tensors_step:0,joined:false,node:0,appended:false,fence:Some(7)};
     let slots=code.slots;let free=memory.stats(Tier::Vram).free_bytes;
     assert_eq!(code.park_native(),Err(Error::State),"an unfinished original upload cannot be reused");
     let step=code.step.as_mut().unwrap();step.post_ready(&mut[&mut Fence]).unwrap();
     step.complete(0,Completion{ticket:Ticket{step:7,op:0},result:Ok(()),busy_ns:0}).unwrap();
     code.park_native().unwrap();code.park_native().unwrap();
     assert!(code.parked_native());assert!(code.model().is_err());assert!(code.tensors().is_empty());
-    assert_eq!(code.completed_step().unwrap().id(),7,"keep the real original proof, not a new empty fence");
+    assert_eq!(code.completed_step().unwrap(),7,"keep the real original proof, not a new empty fence");
     assert_eq!(code.slots,slots);assert_eq!((*code.slots).id,Some(object));
     assert_eq!(memory.get(object).unwrap().location.tier,Tier::Vram);
     assert_eq!(memory.stats(Tier::Vram).free_bytes,free,"park does not retire/reallocate the module");
@@ -80,7 +80,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
     // fence remains 7, but new Resources must follow THIS upload, not reuse 8.
     code.tensors_step=77;
     assert_eq!(code.next_step_id(),Ok(78));
-    assert_eq!(code.completed_step().unwrap().id(),7);
+    assert_eq!(code.completed_step().unwrap(),7);
     code.failed=Some(Error::Quarantined);
     assert_eq!(code.park_native(),Err(Error::State));
     memory.free(object).unwrap();

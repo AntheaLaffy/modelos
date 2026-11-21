@@ -802,8 +802,9 @@ impl Owner {
     unsafe fn native_code(&mut self) {
         if !self.native_code_done {
             if let (Some(code), Some(Ok(space))) = (self.native_code.as_mut(), self.gpu_space.as_mut()) {
+                let body = match self.body.as_mut() { Some(Ok(body)) => Some(body), _ => None };
                 match code {
-                    Ok(code) => match code.poll(space, envelope::role_now_ns()) {
+                    Ok(code) => match code.poll(body, space, envelope::role_now_ns()) {
                         Ok(true) => {
                             self.native_code_done = true;
                             let layout = code.layout();

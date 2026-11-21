@@ -697,6 +697,11 @@ impl<'c> Upload<'c> {
             None => Ok(self.step.as_ref().ok_or(Error::State)?.id()),
         }
     }
+    /// The channel's queue, handle, compute and depth, for a stage that
+    /// joins the body's Step instead of taking the channel.
+    pub(crate) fn channel_facts(&self) -> (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize) {
+        (self.queue, self.rm_handle, self.compute, self.depth)
+    }
     /// Return the same inherited Channel only after all actual accepted work.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
         if !self.done || self.failed.is_some() {
@@ -830,8 +835,8 @@ impl Upload<'static> {
         if self.copied < self.source_count {
             return Ok(false);
         }
-        let Some(device) = body.release_gpu()? else { return Ok(false) };
-        self.device = Some(device);
+        // The channel's copy engine stays in the body's Step: Code appends
+        // its module upload there and takes the device back after it.
         self.fence = Some(self.id);
         self.done = true;
         crate::log::write_str(c"ROLE_NATIVE_UPLOAD dma_complete instance=".as_ptr().cast());

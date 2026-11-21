@@ -25,6 +25,11 @@ pub struct Mover<'a, 'c> {
     key: Key,
     chunk: u64,
     posted: bool,
+    /// A stage's own prepared Program (Code's module upload), installed on
+    /// the channel's device when its `Op::Gpu` node posts.
+    gpu: Option<Submission<'a>>,
+    /// That Program is installed and waits only for the channel.
+    gpu_installed: bool,
 }
 impl<'a, 'c> Mover<'a, 'c> {
     /// A mover over `device`, refused (and the device handed back) when its
@@ -49,13 +54,21 @@ impl<'a, 'c> Mover<'a, 'c> {
         if chunk == 0 || chunk > u64::from(u32::MAX) || release & 3 != 0 || copies.is_empty() || commands.len() < 17 {
             return Err((Error::Invalid, device));
         }
-        Ok(Self { device, live, commands, push, signal, release, copies, key, chunk, posted: false })
+        Ok(Self { device, live, commands, push, signal, release, copies, key, chunk, posted: false, gpu: None, gpu_installed: false })
     }
     /// Name the mappings later Moves resolve through: a stage maps its
     /// sources as their loads fence, so the set grows (the same storage,
     /// a longer prefix).
     pub fn set_live(&mut self, live: &'a [&'a Mapping]) {
         self.live = live;
+    }
+    /// Hold a stage's prepared Program for its `Op::Gpu` node.
+    pub fn prepare_gpu(&mut self, submission: Submission<'a>) -> Result<()> {
+        if self.gpu.is_some() || self.gpu_installed {
+            return Err(Error::State);
+        }
+        self.gpu = Some(submission);
+        Ok(())
     }
     /// Whether a Move is in flight.
     pub fn in_flight(&self) -> bool {
@@ -85,10 +98,28 @@ impl<'a, 'c> Mover<'a, 'c> {
 }
 impl Device for Mover<'_, '_> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _batch: &[Work]) -> Result<Posted> {
-        let Op::Move { plan } = *op else { return Err(Error::Invalid) };
         if self.posted {
             return Ok(Posted::Busy);
         }
+        let plan = match *op {
+            Op::Move { plan } => plan,
+            Op::Gpu { .. } => {
+                // A stage's own Program on the same channel: installed
+                // once, then posted like any Program Op.
+                if !self.gpu_installed {
+                    let submission = self.gpu.take().ok_or(Error::State)?;
+                    self.device.prepare(submission)?;
+                    self.gpu_installed = true;
+                }
+                let posted = self.device.post(ticket, op, &[])?;
+                if posted == Posted::Accepted {
+                    self.posted = true;
+                    self.gpu_installed = false;
+                }
+                return Ok(posted);
+            }
+            _ => return Err(Error::Invalid),
+        };
         let object = plan.object();
         let source = self.address(object.location, object.bytes)?;
         let destination = self.address(plan.destination(), object.bytes)?;
