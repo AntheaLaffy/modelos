@@ -380,7 +380,11 @@ impl<'a> Sequence<'a> {
                 self.windows.shared,
             )?)?;
         } else {
-            self.words(&super::root(root, true)?)?;
+            // The invalidate/flush (`0x298`, `0x21c`) belongs to the first
+            // root of a run: re-issuing it per packet drops SKED's cached
+            // descriptors while earlier publications of the same run may
+            // still be in flight. `root`'s `first` flag exists for this.
+            self.words(&super::root(root, self.roots == 0)?)?;
         }
         if wait {
             self.words(&launch::acquire_pushbuffer(self.signal, self.run_value)?)?;
