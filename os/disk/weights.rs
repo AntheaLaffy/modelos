@@ -35,8 +35,6 @@ pub struct WeightDisk {
     /// on each lane.
     pub(crate) devices: [Option<crate::disk::DiskDevice<WeightQueue>>; LANES],
     pub(crate) lanes: usize,
-    /// The disk as one logical object, which a `Move` needs as its source.
-    object: ObjectId,
     /// That object's current pin, borrowed by every plan it sources.
     pub(crate) _pin: Option<crate::memory::Lease>,
     pub(crate) capacity: u64,
@@ -117,7 +115,6 @@ impl WeightDisk {
             _extents: Some(table),
             devices,
             lanes,
-            object,
             _pin: Some(pin),
             capacity,
         })

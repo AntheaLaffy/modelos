@@ -184,7 +184,8 @@ fn a_queue_too_short_for_its_requests_is_refused() {
     // Two chains are in flight and the queue is full.
     assert_eq!(queue.post(0x400, 0x60, 512), Ok(Posted::Busy));
     assert_eq!(queue.active(), 2);
-    assert_eq!(size_of::<InFlight>(), 32);
+    // A held head is a marker: the queue keeps no copy of its request.
+    assert_eq!(size_of::<InFlight>(), 0);
 }
 #[test]
 fn the_driver_accepts_version_one_and_nothing_else() {

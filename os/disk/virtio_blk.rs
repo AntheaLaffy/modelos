@@ -56,13 +56,9 @@ pub struct Staging {
     pub bus: u64,
 }
 
+/// A head the device holds until its completion is reaped.
 #[derive(Clone, Copy)]
-struct InFlight {
-    source: u64,
-    destination: Location,
-    bytes: u32,
-    device_writes: bool,
-}
+struct InFlight;
 
 /// One virtio-blk disk: its transport queue, its request staging, and the
 /// requests the device holds.
@@ -302,12 +298,7 @@ impl BlockQueue for VirtioBlockQueue {
                 true,
             )?;
         }
-        self.live[head as usize] = Some(InFlight {
-            source,
-            destination,
-            bytes,
-            device_writes: true,
-        });
+        self.live[head as usize] = Some(InFlight);
         Ok(Posted::Accepted)
     }
     fn max_write_bytes(&self, source:u64, destination:u64, bytes:u32)->u32 {
@@ -328,7 +319,7 @@ impl BlockQueue for VirtioBlockQueue {
             ||source.address.checked_add(bytes as u64).is_none(){return Err(Error::Invalid)}
         let Some((head,slot))=self.free_chain()else{return Ok(Posted::Busy)};
         unsafe{self.post_chain(head,slot,TYPE_OUT,destination,source.address,bytes,false)?;}
-        self.live[head as usize]=Some(InFlight{source:destination,destination:source,bytes,device_writes:false});
+        self.live[head as usize]=Some(InFlight);
         Ok(Posted::Accepted)
     }
     fn post_flush(&mut self)->Result<Posted> {
@@ -337,7 +328,7 @@ impl BlockQueue for VirtioBlockQueue {
         if self.active()!=0{return Ok(Posted::Busy)}
         let Some((head,slot))=self.free_chain()else{return Ok(Posted::Busy)};
         unsafe{self.post_chain(head,slot,TYPE_FLUSH,0,0,0,false)?;}
-        self.live[head as usize]=Some(InFlight{source:0,destination:Location{tier:Tier::Ram,address:0},bytes:0,device_writes:false});
+        self.live[head as usize]=Some(InFlight);
         Ok(Posted::Accepted)
     }
     /// One completion, if the device published one. `Ok(None)` means the

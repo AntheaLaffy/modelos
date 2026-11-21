@@ -337,7 +337,6 @@ pub struct Gpu<'a> {
     /// bank per slot and restores none, so its Steps are not serialized for one.
     pub(crate) publishes_prefix: bool,
     pub(crate) mixed: bool,
-    pub(crate) gather_ns: u64,
     /// Nanoseconds the devices reported they were busy with the last Step
     /// that fenced: the sum of every node's own report, whichever device ran
     /// it. 0 means none reported any; the owner reads it into
@@ -365,7 +364,6 @@ impl<'a> Gpu<'a> {
             released: None,
             publishes_prefix: true,
             mixed: false,
-            gather_ns: 0,
             device_busy_ns: 0,
             bounds: None,
             identity: None,
