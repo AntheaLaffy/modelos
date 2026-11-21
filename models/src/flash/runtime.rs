@@ -2086,7 +2086,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // `MAX_SLOTS` (4) here whenever several Requests were *live* capped
         // every prompt round at four rows — `ROLE_ENGINE_QUANTUM rows=4 rr=4
         // bounds=8`, job bench-flash-qwen-strata-1795207713348508363.
-        if self.requests.iter().flatten().count() > 1 && self.prompt_batch() > 1 {
+        // `4ca8f338`'s receipt ran four-row rounds with five Requests live
+        // (`MAX_SLOTS`), and `prompt_batch()` is 1 for this model, so
+        // `f00c98b9`'s `&& self.prompt_batch() > 1` made this branch dead and
+        // the engine ran the widest window (8) instead: the engine advances a
+        // Request by the quantum while the model writes back one id, so the
+        // two drift and the stream re-reads one slot.
+        if self.requests.iter().flatten().count() > 1 {
             return MAX_SLOTS as u32;
         }
         // The Image's header bounds a round (`ROLE_ENGINE_QUANTUM rows=4`
