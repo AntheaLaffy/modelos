@@ -6,14 +6,20 @@
   }
  },
  "catalog": "models/catalog/qwen3-0.6b.toml",
- "native_models": [],
+ "native_models": [
+  {
+   "directory": "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1",
+   "disk_device": "vda",
+   "tokenizer": "/local-nvme/models/qwen3-0.6b/hf/tokenizer.json"
+  }
+ ],
  "text_reference": "/workspaces/modelos/references/text-reference.json",
  "graph_models": [
   {
-   "parts_manifest": "/local-nvme/model-disks/flash-parts.json",
+   "parts_manifest": "/workspaces/core/g2probe/parts-prefill/flash-parts.json",
    "catalog": "models/catalog/flash.toml",
    "weights_disk": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
-   "parts_disk": "/local-nvme/model-disks/flash-parts.raw"
+   "parts_disk": "/workspaces/core/g2probe/parts-prefill/flash-parts.raw"
   }
  ],
  "boot_arenas": [
