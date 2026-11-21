@@ -111,10 +111,17 @@ fn row_inline_qmd(words: &mut [u32]) -> Result<()> {
     while k + 3 + 96 <= n {
         if (words[k] & 8191) * 4 == 0x318 && ((words[k] >> 16) & 0x1fff) == 98 {
             let q = k + 3;
-            let mut body = [0u32; 96];
-            body.copy_from_slice(&words[q..q + 96]);
-            modelos_core::gpu::launch::immutable_inputs(&mut body, true)?;
-            words[q..q + 96].copy_from_slice(&body);
+            // `0x318 n=98` is also how a packet names a non-QMD 96-word
+            // object: packet 2,308 carries one whose `q[14]` type is 0 and
+            // whose `q[9]` names no release, and `immutable_inputs` refuses
+            // it. Only a group that is a QMD is fixed up.
+            let is_qmd = (words[q + 14] >> 20) & 15 == 5 && words[q + 9] & 1 != 0;
+            if is_qmd {
+                let mut body = [0u32; 96];
+                body.copy_from_slice(&words[q..q + 96]);
+                modelos_core::gpu::launch::immutable_inputs(&mut body, true)?;
+                words[q..q + 96].copy_from_slice(&body);
+            }
             k = q + 96;
         }
         k += 1;
