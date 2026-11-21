@@ -107,3 +107,5 @@ Design: "A Step writes shadow state and `Commit(n_keep)` is an Op ... Verify win
 4. **Round choice** (`qwen3_5/rounds.rs` `prepare`): a Request with proposals takes a verify wave, one without takes a decode wave, and every verify is followed by a draft.
 
 Each part is host-tested where its logic is CPU logic (the acceptance, the round choice); whether drafts are accepted, and the time a token, are facts of the verification run (part 12).
+
+Status (11-21, 19 UTC): part 1 is in (`dec0de7b`). Part 2 is where the work is: the verify metadata stages, a Request, k + 1 positions and KV store rows, the attention planner's query and KV tables for k + 1 queries, and for GDN the `state_indices` (requests x columns), `cu_seqlens`, accepted counts and the SG convolution histories `MtpVerification` takes (`qwen3_5/metadata.rs` writes only the one-row decode and the prompt forms today). Each kernel's argument convention has to match the captured one, which only a run shows, so parts 2 to 4 are written against the verification run rather than ahead of it.
