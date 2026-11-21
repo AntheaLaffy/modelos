@@ -730,7 +730,15 @@ impl<'image> Model<'image> {
                     row_source(&mut words[..n], rows.at + 4 * row)?;
                     // The publication's own copies from the capture's
                     // constant region move to the base this Image maps.
-                    copy_sources(&mut words[..n], capture_delta);
+                    // Measured: with this shift on, a slot round's pick is 0
+                    // where the build before it (`2484d7bd`, "Pack decode
+                    // rows") produced real token ids (`picks=c8ecc8eec8ee02df`,
+                    // streams `uniq` 33). Off until a measurement says
+                    // otherwise; the function stays for that experiment.
+                    const SHIFT_COPY_SOURCES: bool = false;
+                    if SHIFT_COPY_SOURCES {
+                        copy_sources(&mut words[..n], capture_delta);
+                    }
                     // The packet's last four words wait on the driver's own
                     // work-completion count for its publication. In the
                     // capture that word is a host address the Image does not
