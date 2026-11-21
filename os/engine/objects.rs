@@ -134,11 +134,13 @@ impl Policy {
     /// (design.md: "Policies produce tables ... the mechanism only reads
     /// it"). The control port reports it as the run's record.
     ///
-    /// Every policy keeps a Step's prompt rows on the window (`prefill`
-    /// false) while the prefill round's own fence is open work (G2 in
-    /// `docs/todo.md`); the owner reads the bit for each Step.
+    /// Every policy lets the owner run a Step's prompt rows on the prefill
+    /// round when the Step's shape calls for it (`policy::prompt_round`:
+    /// one prompt, no decodes, longer than the window); the owner reads the
+    /// bit for each Step (quote 377: "走 prefill 还是 window，由 owner 每个
+    /// Step 选").
     pub const fn placement(self) -> crate::engine::policy::Placement {
-        crate::engine::policy::Placement { lru: matches!(self, Self::Lru), pcie_share: 0, prefill: false }
+        crate::engine::policy::Placement { lru: matches!(self, Self::Lru), pcie_share: 0, prefill: true }
     }
     /// Whether any policy this build runs lets the owner pick a model's
     /// prefill template for a Step. A model sizes that template's arena
