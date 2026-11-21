@@ -3,6 +3,7 @@
 //! the SAME address broker, MMU, Channel, CAB5 and whole initialization Step.
 use crate::memory::state::transfer::MappedRange;
 use super::retirement::Allocation;
+use super::body::Placed;
 use super::code::Code;
 use crate::{
     engine::{
@@ -184,6 +185,14 @@ pub struct Resources<'c> {
     /// Those Moves, one a state span, borrowed by the Step until it drains.
     moves: [Option<crate::memory::Move>; 3],
     step: Option<Step<'static, 3, 0>>,
+    /// The activation Step a joined native Resources took from the body
+    /// once it fenced: the Instance's binding names it.
+    activation: Option<alloc::boxed::Box<super::body::BodyStep>>,
+    /// Whether the initial copy is a node of the body's activation Step.
+    joined: bool,
+    /// That node, and whether it was appended.
+    node: u16,
+    appended: bool,
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
     entry_error: Option<gpu::Error>,
@@ -268,11 +277,17 @@ impl<'c> Resources<'c> {
         let copy_capacity=copy_count.checked_add(usize::try_from(native_bytes.div_ceil(ZERO_BYTES)).map_err(|_|(Error::Capacity,None))?).ok_or((Error::Capacity,None))?;
         let tensors = code.tensors();
         let instance = code.instance();
-        let taken = code.take_channel().map_err(|e| (e, None))?;
-        let depth = taken.channel.depth();
-        let queue = taken.id;
-        let rm_handle = taken.rm_handle;
-        let compute = taken.compute;
+        // A joined native Code left the channel's copy engine in the body's
+        // activation Step: the initial copy follows Code's node there.
+        let joined = code.joined();
+        let (taken, depth, queue, rm_handle, compute) = if joined {
+            let (queue, rm_handle, compute, depth) = code.channel_facts();
+            (None, depth, queue, rm_handle, compute)
+        } else {
+            let taken = code.take_channel().map_err(|e| (e, None))?;
+            let (depth, queue, rm_handle, compute) = (taken.channel.depth(), taken.id, taken.rm_handle, taken.compute);
+            (Some(taken), depth, queue, rm_handle, compute)
+        };
         let mut this = Self {
             metadata: None,
             templates: None,
@@ -314,11 +329,15 @@ impl<'c> Resources<'c> {
             rm_handle,
             compute,
             mapped: 0,
-            taken: Some(taken),
+            taken,
             device: None,
             mover: None,
             moves: [const { None }; 3],
             step: None,
+            activation: None,
+            joined,
+            node: 0,
+            appended: false,
             failed: None,
             mmu_error: None,
             entry_error: None,
@@ -607,7 +626,7 @@ impl<'c> Resources<'c> {
         }
     }
     /// One map/fence or original initialization Step action per owner pass.
-    pub fn poll(&mut self, space: &mut Space<'_>, now: u64) -> Result<bool> {
+    pub fn poll(&mut self, body: Option<&mut Placed>, space: &mut Space<'_>, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -621,7 +640,7 @@ impl<'c> Resources<'c> {
             }
             return Err(Error::Quarantined);
         }
-        let r = unsafe {if matches!(self.state_phase,StatePhase::RestoreMap|StatePhase::RestoreCopy){self.advance_restore(space)}else{self.advance(space)}};
+        let r = unsafe {if matches!(self.state_phase,StatePhase::RestoreMap|StatePhase::RestoreCopy){self.advance_restore(space)}else{self.advance(body, space)}};
         if let Err(e) = r {
             self.failed = Some(e);
             if let Some(s) = self.step.as_mut() {
@@ -632,7 +651,7 @@ impl<'c> Resources<'c> {
         }
         r
     }
-    unsafe fn advance(&mut self, space: &mut Space<'_>) -> Result<bool> {
+    unsafe fn advance(&mut self, body: Option<&mut Placed>, space: &mut Space<'_>) -> Result<bool> {
         while self.mapped < MAPS {
             if self.absent(self.mapped) {
                 self.mapped += 1;
@@ -650,8 +669,25 @@ impl<'c> Resources<'c> {
                 }
             }
         }
+        if self.joined {
+            let body = body.ok_or(Error::State)?;
+            if !self.appended {
+                self.prepare_step(Some(&mut *body))?;
+            }
+            body.step_pass()?;
+            let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
+            let node = step.completed_node(self.node)?;
+            if !matches!(node.op,Op::Gpu{program,segment:0,bindings}if program==self.model.facts().key&&bindings==self.id) {
+                return Err(Error::Stale);
+            }
+            self.device = Some(device);
+            self.activation = Some(step);
+            self.attach_model_views()?;
+            self.done = true;
+            return Ok(true);
+        }
         if self.step.is_none() {
-            self.prepare_step()?;
+            self.prepare_step(None)?;
         }
         let step = self.step.as_mut().unwrap();
         let device = self.device.as_mut().ok_or(Error::State)?;
@@ -733,7 +769,7 @@ impl<'c> Resources<'c> {
         }
         Ok(())
     }
-    unsafe fn prepare_step(&mut self) -> Result<()> {
+    unsafe fn prepare_step(&mut self, body: Option<&mut Placed>) -> Result<()> {
         self.fill_refs()?;
         let own=self.own();
         let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(self.refs, own + MAPS);
@@ -824,9 +860,9 @@ impl<'c> Resources<'c> {
             self.entry_error = Some(e);
             Error::Invalid
         })?;
-        self.submit_copy(maps,words as u32,signal)
+        self.submit_copy(maps,words as u32,signal,body)
     }
-    unsafe fn submit_copy(&mut self,maps:&'static[&'static Mapping],words:u32,signal:&'static UnsafeCell<u32>)->Result<()> {
+    unsafe fn submit_copy(&mut self,maps:&'static[&'static Mapping],words:u32,signal:&'static UnsafeCell<u32>,body:Option<&mut Placed>)->Result<()> {
         let own=self.own();
         let key = Key {
             program: self.model.facts().key,
@@ -841,6 +877,19 @@ impl<'c> Resources<'c> {
             1,
             maps,
         )?;
+        if self.joined {
+            let body = body.ok_or(Error::State)?;
+            body.prepare_gpu(submission)?;
+            let device = body.gpu_device();
+            self.node = body.append_gpu_op(Node {
+                device,
+                op: Op::Gpu { program: key.program, segment: 0, bindings: key.bindings },
+                after: &[],
+            })?;
+            body.seal_gpu()?;
+            self.appended = true;
+            return Ok(());
+        }
         let Taken {
             id,
             rm_handle,
@@ -946,12 +995,23 @@ impl<'c> Resources<'c> {
     pub fn instance(&self) -> u64 {
         self.instance
     }
-    /// Real full initialization Step, not a reconstructed or empty Ready flag.
-    pub fn completed_step(&self) -> Result<&Step<'static, 3, 0>> {
+    /// The activation's proof, which the Instance's binding names: this
+    /// owner's own initialization or restore Step, or the activation Step a
+    /// joined native Resources took from the body once it fenced. Never a
+    /// reconstructed or empty Ready flag.
+    pub fn completed_step(&self) -> Result<&dyn crate::ActivationStep> {
         if !self.done {
             return Err(Error::State);
         }
-        self.step.as_ref().ok_or(Error::State)
+        if let Some(step) = self.step.as_ref() {
+            return Ok(step);
+        }
+        Ok(&**self.activation.as_ref().ok_or(Error::State)?)
+    }
+    /// The id the next Step continues after: past this owner's own id and
+    /// its proof's.
+    pub fn completed_id(&self) -> Result<u64> {
+        Ok(crate::ActivationStep::activation_id(self.completed_step()?).max(self.id))
     }
     /// Charged local byte footprint for serial accounting; not readiness.
     pub fn local_bytes(&self) -> u64 {
@@ -1005,7 +1065,7 @@ impl<'c> Resources<'c> {
         if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
         self.done=false;
         if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}
-        self.step=None;
+        self.step=None;self.activation=None;
         self.source.write(None);self.pool.write(None);
         for window in &mut self.windows {
             if let Some(r)=window.take(){if let Err((_e,r))=space.release(r){*window=Some(r);return Err(Error::Engine)}}

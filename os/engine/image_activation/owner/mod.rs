@@ -413,7 +413,7 @@ impl Owner {
             return Err(crate::Error::State);
         }
         let first_step=self.native_resources.as_ref().and_then(|r|r.as_ref().ok())
-            .ok_or(crate::Error::State)?.completed_step()?.id().checked_add(1).ok_or(crate::Error::Capacity)?;
+            .ok_or(crate::Error::State)?.completed_id()?.checked_add(1).ok_or(crate::Error::Capacity)?;
         let image=self.native_image.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
         let code=self.native_code.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
         let resources=self.native_resources.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
@@ -887,7 +887,7 @@ impl Owner {
                 (self.native_resources.as_mut(), self.gpu_space.as_mut())
             {
                 match resources {
-                    Ok(resources) => match resources.poll(space, envelope::role_now_ns()) {
+                    Ok(resources) => match resources.poll(match self.body.as_mut() { Some(Ok(body)) => Some(body), _ => None }, space, envelope::role_now_ns()) {
                         Ok(true) => {
                             self.native_resources_done = true;
                             let registry = resources.registry().unwrap();

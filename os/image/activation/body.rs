@@ -838,7 +838,9 @@ use crate::model::MAX_CACHE_CHUNKS;
 const CACHE_RESERVE: u64 = 4 << 30;
 /// The most loads one body carries, each a node of its one Step: Flash's
 /// shipped Image has 1,839.
-const BODY_NODES: usize = 8192;
+pub(crate) const BODY_NODES: usize = 8192;
+/// The body's one activation Step.
+pub(crate) type BodyStep = Step<'static, BODY_NODES, 0>;
 
 fn graph_ram_requests(arenas: [u64; 3], reads: usize) -> Result<[(u64, u64); 4]> {
     const LARGE: u64 = 2 << 20;
@@ -1735,10 +1737,27 @@ impl Body {
         }
         Ok(())
     }
-    /// The sealed Step once every node fenced, for a stage that checks its
-    /// own node against the whole Step (`Prepared::finish`).
-    pub(crate) fn sealed_step(&self) -> Option<&Step<'static, BODY_NODES, 0>> {
-        self.step.as_deref().filter(|step| self.sealed && step.status() == Status::Complete)
+    /// This Step, for a stage that checks its own node in it.
+    pub(crate) fn activation_step(&self) -> Option<&BodyStep> {
+        self.step.as_deref()
+    }
+    /// Once the sealed Step fenced every node and every load finished, the
+    /// channel's device and the Step itself: the Step is the activation's
+    /// proof, which the Instance's binding names (`Resources::completed_step`).
+    pub(crate) unsafe fn take_gpu_step(&mut self)
+        -> Result<Option<(crate::gpu::execution::GpuDevice<'static, 'static>, alloc::boxed::Box<BodyStep>)>> {
+        let step = self.step.as_ref().ok_or(Error::State)?;
+        if !self.sealed || step.status() != Status::Complete || self.current != self.count {
+            return Ok(None);
+        }
+        let gpu = self.gpu.take().ok_or(Error::State)?;
+        match gpu.into_device() {
+            Ok(device) => Ok(self.step.take().map(|step| (device, step))),
+            Err(gpu) => {
+                self.gpu = Some(gpu);
+                Ok(None)
+            }
+        }
     }
     /// Whether node `node` of this Step fenced.
     pub(crate) fn gpu_node_done(&self, node: u16) -> bool {

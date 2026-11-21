@@ -491,6 +491,23 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
             _ => Err(crate::Error::Stale),
         }
     }
+    /// `check` for one fenced node, while the rest of the Step may run.
+    fn check_node<const N: usize, const B: usize>(
+        &self,
+        step: &Step<'_, N, B>,
+        index: u16,
+        device: usize,
+    ) -> crate::Result<()> {
+        if step.id() != self.key.bindings || !step.batch().is_empty() {
+            return Err(crate::Error::State);
+        }
+        let node = step.completed_node(index)?;
+        match node.op {
+            Op::Gpu { program, segment, bindings }
+                if node.device == device && Key { program, segment, bindings } == self.key => Ok(()),
+            _ => Err(crate::Error::Stale),
+        }
+    }
     /// Reclaim private upload storage after THIS whole Step has drained,
     /// including cancellation/failure. Returns the original plan for retry;
     /// unlike finish, it creates no kernel/function readiness capability.
@@ -505,9 +522,11 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         }
         Ok((self.modules, self.storage))
     }
-    /// Admit kernel/function constructors only after THIS exact GPU Op and the
-    /// WHOLE empty-batch activation Step succeeded. Any error returns the same
-    /// owner; cancelled/failed/pending Steps never publish a Registry. Storage
+    /// Admit kernel/function constructors only after THIS exact GPU Op fenced
+    /// in an empty-batch activation Step that has not failed: the Step may go
+    /// on with later stages' nodes, which cannot change what this Op wrote.
+    /// Any error returns the same owner; cancelled/failed/pending Ops never
+    /// publish a Registry. Storage
     /// returns only at that fence, so it can be reused by the next original
     /// Program. Module/code/source leases stay with Uploaded.
     pub fn finish<const N: usize, const B: usize>(
@@ -516,10 +535,12 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         index: u16,
         device: usize,
     ) -> core::result::Result<(Uploaded<'a, 'image>, UploadStorage<'s>), (crate::Error, Self)> {
-        let valid = if step.status() != Status::Complete {
+        let failed = step.failure().is_some()
+            || matches!(step.status(), Status::Cancelled | Status::Failed(_) | Status::Quarantined);
+        let valid = if failed {
             Err(crate::Error::State)
         } else {
-            self.check(step, index, device)
+            self.check_node(step, index, device)
         };
         if let Err(e) = valid {
             return Err((e, self));

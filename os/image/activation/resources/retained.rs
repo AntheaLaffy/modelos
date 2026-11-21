@@ -203,13 +203,12 @@ impl<'c> Resources<'c>{
             if self.state_copy_started==0{self.state_copy_started=crate::platform::envelope::role_now_ns();}
             step.post_ready(&mut[mover])?;return Ok(false)
         }
-        // The channel's device returns to where the activation keeps it, and
-        // the drained Moves are released.
+        // The channel's device returns to where the activation keeps it; the
+        // drained Step stays as the restore's proof (`completed_step`).
         match self.mover.take().ok_or(Error::State)?.into_device(){
             Ok(device)=>self.device=Some(device),
             Err(mover)=>{self.mover=Some(mover);return Err(Error::State)}
         }
-        self.step=None;self.moves=[const{None};3];
         self.record_state_copy();Ok(true)
     }
     fn record_state_copy(&self){

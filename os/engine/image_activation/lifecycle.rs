@@ -141,7 +141,7 @@ impl Completed {
         if self.instance==0||!loaded||code.instance()!=self.instance||resources.instance()!=self.instance
             ||acceptance.instance()!=self.instance||!acceptance.is_prepared()
             ||!core::ptr::eq(resources.model(),code.model()?)
-            ||code.completed_step().is_err()||resources.completed_step()?.status()!=Status::Complete{return Err(Error::State)}
+            ||code.completed_step().is_err()||resources.completed_step().is_err(){return Err(Error::State)}
         Ok(())
     }
     /// A later stage can become ready in THIS pass. Derive its pending
@@ -354,7 +354,7 @@ impl Completed {
                 match Resources::new_for_tokens(code,space,now,self.state_tokens,&mut self.growth){Ok(owner)=>self.resources=Some(owner),Err((e,owner))=>{self.resources=owner;return Err(e)}}
             }
             let resources=self.resources.as_mut().unwrap();
-            if !resources.poll(space,now)?{return Ok(true)}
+            if !resources.poll(self.body.as_mut(),space,now)?{return Ok(true)}
             let restored=resources.restored_state()&&self.acceptance.is_none();
             if self.acceptance.is_none(){
                 activation_stage(&mut self.timing,TimedStage::Acceptance,self.instance,request.ticket);

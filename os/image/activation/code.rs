@@ -471,6 +471,16 @@ impl<'c> Code<'c> {
         self.completed_step()?.max(self.tensors_step).checked_add(1)
             .filter(|n|*n<u64::MAX).ok_or(Error::Capacity)
     }
+    /// Whether this Code's upload is a node of the body's activation Step,
+    /// whose copy engine still holds the channel.
+    pub(crate) fn joined(&self) -> bool {
+        self.joined && self.device.is_none() && self.taken.is_none()
+    }
+    /// The channel's queue, handle, compute and depth, for a stage joining
+    /// the activation Step instead of taking the channel.
+    pub(crate) fn channel_facts(&self) -> (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize) {
+        (self.queue, self.rm_handle, self.compute, self.depth)
+    }
     pub(crate) fn channel_metadata(&self)->(u32,u32,Option<crate::gpu::bootstrap::topology::Compute>){(self.queue,self.rm_handle,self.compute)}
     /// The program list this Code was built over, for a rebuild after park.
     pub(crate) fn programs(&self)->crate::image::Programs<'static>{self.programs}
@@ -593,6 +603,7 @@ impl Code<'static> {
         // need no upload, so the Step seals with them and the device returns.
         if body.gpu_attached() {
             self.device=Some(body.release_gpu()?.ok_or(Error::State)?);
+            self.joined=false;
         } else {
             self.taken=Some(tensors.take_channel()?);
         }
@@ -650,7 +661,10 @@ impl Code<'static> {
                 self.prepare_step(Some(&mut *body))?;
             }
             body.step_pass()?;
-            let Some(step) = body.sealed_step() else { return Ok(false) };
+            if !body.gpu_node_done(self.node) {
+                return Ok(false);
+            }
+            let step = body.activation_step().ok_or(Error::State)?;
             let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
             match prepared.finish(step, self.node, body.gpu_device()) {
                 Ok((uploaded, storage)) => {
@@ -662,7 +676,8 @@ impl Code<'static> {
                     return Err(e);
                 }
             }
-            self.device = Some(body.release_gpu()?.ok_or(Error::State)?);
+            // The copy engine stays in the body's Step: Resources' initial
+            // copy follows this node there.
             self.fence = Some(self.id);
             self.done = true;
             return Ok(true);
@@ -770,7 +785,6 @@ impl Code<'static> {
             let body = body.ok_or(Error::State)?;
             body.prepare_gpu(submission)?;
             self.node = body.append_gpu_op(prepared.node(body.gpu_device(), &[]))?;
-            body.seal_gpu()?;
             self.appended = true;
             return Ok(());
         }
