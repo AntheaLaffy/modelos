@@ -10,6 +10,9 @@ The coordinator acts as the lanes' advisor. It sets each lane's goal and ordered
   - run the full measurement once at the end;
   - dry-run every job before you submit it.
 
+## Quote 377: all ten steps, done by the coordinator (17:49 UTC 11-21)
+The goal: one activation path as a Step; the small duplicates (clock, puts, `MAX_CACHE_CHUNKS`); every policy channel a table; the owner choosing prefill or window per Step; park through `Move` and `Commit` with the tiers in one place; one disk read path; diagnostics in their place; dependency direction; page faults and access counters restored and wired; `training.rs` and `cpu_layer.rs` wired. Done so far: the clock and `puts` (`cb458af5`), every policy channel (`644bd73c`, `fb514586`, `3691ca30`). Order of the rest, small to large: `MAX_CACHE_CHUNKS`; the disk read paths; prefill or window per Step; `training.rs` and `cpu_layer.rs`; faults and access counters; diagnostics; dependency direction; park and the tiers; the activation path. Host tests at each commit; boots stay held (quote 370) and the verification run of `docs/design-status.md` part 12 checks the whole.
+
 ## Quote 376: the key scenes against their hardware ceilings (16:27 UTC 11-21)
 "要确保几个要顶着硬件上限来做." The ceilings, the baselines and what keeps each key scene off its ceiling are part 11 of `docs/design-status.md`. The coordinator's order after the design steps already listed: (1) step 4, the prefill Program per Step's shape, which needs its round to fence; (2) the RAM tier's chunks GPU-mapped again so the `probe` Join reads them; (3) the activation's stages after the disk read overlapped (first part, `f0babd42`: every stage each pass, one call a map); (4) the 27B's per-step overhead and its time to the first token at B16 (first part, `19ae4fd5`: a Step answers at its compute fence); (5) the 27B's prompt checkpoints as one batched Move. Each is checked in the one verification run that follows the design work (quote 370).
 
