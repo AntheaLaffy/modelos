@@ -497,39 +497,22 @@ impl<'c> Code<'c> {
     }
     unsafe fn advance(&mut self, space: &mut Space<'_>) -> Result<bool> {
         let count = self.layout.modules + 2;
-        if self.mapped < count {
+        while self.mapped < count {
             let slot = &mut *self.slots.add(self.mapped);
             // A shared module's slot holds nothing: it maps through its first
-            // program's slot, which an earlier pass already fenced.
+            // program's slot, which is already fenced.
             if slot.id.is_none() && slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
                 self.mapped += 1;
-                return Ok(false);
+                continue;
             }
-            if let Some(p) = slot.pending.take() {
-                match p.finish(space) {
-                    Ok(m) => {
-                        slot.mapped = Some(m);
-                        self.mapped += 1;
-                    }
-                    Err((memory::Error::Busy, p)) => slot.pending = Some(p),
-                    Err((e, p)) => {
-                        slot.pending = Some(p);
-                        self.mmu_error = Some(e);
-                        return Err(Error::Engine);
-                    }
-                }
-            } else {
-                let r = slot.reservation.take().ok_or(Error::State)?;
-                match space.map(slot.id.ok_or(Error::State)?, r) {
-                    Ok(p) => slot.pending = Some(p),
-                    Err((e, r)) => {
-                        slot.reservation = Some(r);
-                        self.mmu_error = Some(e);
-                        return Err(Error::Engine);
-                    }
+            match slot.map_step(space) {
+                Ok(true) => self.mapped += 1,
+                Ok(false) => return Ok(false),
+                Err((e, _)) => {
+                    self.mmu_error = Some(e);
+                    return Err(Error::Engine);
                 }
             }
-            return Ok(false);
         }
         if self.step.is_none() {
             self.prepare_step()?;

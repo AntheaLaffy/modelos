@@ -57,6 +57,28 @@ pub(crate) struct Allocation{
 }
 impl Allocation{
     pub fn new()->Self{Self{id:None,reservation:None,pending:None,mapped:None,retiring:None}}
+    /// Post this slot's map, or finish the one it posted. `Ok(true)` once
+    /// the mapping is fenced: the MMU's one invalidate has then completed,
+    /// so the caller posts the next slot's map in the same call. An error
+    /// is the MMU's, `true` when it came from the finish, with the slot's
+    /// capabilities back in place.
+    /// # Safety
+    /// As for `Space::map`: nothing uses the slot's VA until it is fenced.
+    pub unsafe fn map_step(&mut self,space:&mut Space<'_>)->core::result::Result<bool,(crate::memory::Error,bool)>{
+        if let Some(pending)=self.pending.take(){
+            return match pending.finish(space){
+                Ok(mapped)=>{self.mapped=Some(mapped);Ok(true)}
+                Err((crate::memory::Error::Busy,pending))=>{self.pending=Some(pending);Ok(false)}
+                Err((error,pending))=>{self.pending=Some(pending);Err((error,true))}
+            };
+        }
+        let id=self.id.ok_or((crate::memory::Error::Invalid,false))?;
+        let reservation=self.reservation.take().ok_or((crate::memory::Error::Invalid,false))?;
+        match space.map(id,reservation){
+            Ok(pending)=>{self.pending=Some(pending);Ok(false)}
+            Err((error,reservation))=>{self.reservation=Some(reservation);Err((error,false))}
+        }
+    }
     /// Includes a retirement whose Mapping already moved into the real MMU Step.
     pub fn has_ownership(&self)->bool{
         self.id.is_some()||self.reservation.is_some()||self.pending.is_some()

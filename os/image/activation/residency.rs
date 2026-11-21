@@ -96,55 +96,60 @@ impl Residency {
         }
         Ok(this)
     }
-    /// Reserve and map the next part at its VA, or progress its MMU fence;
-    /// one of these per owner pass. True once every part is mapped.
+    /// Reserve and map the next part at its VA, or progress its MMU fence.
+    /// A part whose map fenced lets the next part's map post in the same
+    /// call: the MMU takes one invalidate at a time. True once every part is
+    /// mapped.
     pub fn poll(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        if self.mapped == self.count {
-            return Ok(true);
-        }
-        let part = unsafe { *self.parts.add(self.mapped) };
-        let slot = unsafe { &mut *self.slots.add(self.mapped) };
-        if let Some(p) = slot.pending.take() {
-            match p.finish(space) {
-                Ok(m) => {
-                    slot.mapped = Some(m);
-                    // The slot is in this owner's charged frame, which the
-                    // activation retains for the mappings' whole life.
-                    let mapping = slot.mapped.as_ref().ok_or(Error::State)?.mapping();
-                    unsafe { self.refs.add(self.mapped).write(&*(mapping as *const Mapping)) };
-                    self.mapped += 1;
+        while self.mapped < self.count {
+            let part = unsafe { *self.parts.add(self.mapped) };
+            let slot = unsafe { &mut *self.slots.add(self.mapped) };
+            if let Some(p) = slot.pending.take() {
+                match p.finish(space) {
+                    Ok(m) => {
+                        slot.mapped = Some(m);
+                        // The slot is in this owner's charged frame, which the
+                        // activation retains for the mappings' whole life.
+                        let mapping = slot.mapped.as_ref().ok_or(Error::State)?.mapping();
+                        unsafe { self.refs.add(self.mapped).write(&*(mapping as *const Mapping)) };
+                        self.mapped += 1;
+                        continue;
+                    }
+                    Err((memory::Error::Busy, p)) => {
+                        slot.pending = Some(p);
+                        return Ok(false);
+                    }
+                    Err((e, p)) => {
+                        slot.pending = Some(p);
+                        return Err(self.fail(e));
+                    }
                 }
-                Err((memory::Error::Busy, p)) => slot.pending = Some(p),
-                Err((e, p)) => {
-                    slot.pending = Some(p);
+            }
+            // The part appears at the VA the Image declares, not one the broker
+            // picks: its launches address it there. A staging part has none.
+            let align = if part.va & ((2 << 20) - 1) == 0 && part.bytes & ((2 << 20) - 1) == 0 { 2 << 20 } else { 4096 };
+            let reserved = if part.va == 0 {
+                space.reserve_object(part.object, align)
+            } else {
+                space.reserve_at(memory::Range { address: part.va, bytes: part.bytes }, align)
+            };
+            let reservation = match reserved {
+                Ok(r) => r,
+                Err(e) => return Err(self.fail(e)),
+            };
+            match unsafe { space.map_part(part.object, part.offset, reservation) } {
+                Ok(p) => slot.pending = Some(p),
+                Err((e, r)) => {
+                    slot.reservation = Some(r);
                     return Err(self.fail(e));
                 }
             }
-            return Ok(self.mapped == self.count);
+            return Ok(false);
         }
-        // The part appears at the VA the Image declares, not one the broker
-        // picks: its launches address it there. A staging part has none.
-        let align = if part.va & ((2 << 20) - 1) == 0 && part.bytes & ((2 << 20) - 1) == 0 { 2 << 20 } else { 4096 };
-        let reserved = if part.va == 0 {
-            space.reserve_object(part.object, align)
-        } else {
-            space.reserve_at(memory::Range { address: part.va, bytes: part.bytes }, align)
-        };
-        let reservation = match reserved {
-            Ok(r) => r,
-            Err(e) => return Err(self.fail(e)),
-        };
-        match unsafe { space.map_part(part.object, part.offset, reservation) } {
-            Ok(p) => slot.pending = Some(p),
-            Err((e, r)) => {
-                slot.reservation = Some(r);
-                return Err(self.fail(e));
-            }
-        }
-        Ok(false)
+        Ok(true)
     }
     fn fail(&mut self, e: memory::Error) -> Error {
         self.mmu_error = Some(e);

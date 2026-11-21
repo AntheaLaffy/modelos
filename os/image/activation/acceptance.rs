@@ -275,35 +275,16 @@ impl Acceptance {
         if resources.instance() != self.instance {
             return Err(Error::Stale);
         }
-        if self.mapped < MAPS {
+        while self.mapped < MAPS {
             let slot = &mut *self.slots.add(self.mapped);
-            if let Some(p) = slot.pending.take() {
-                match p.finish(space) {
-                    Ok(m) => {
-                        slot.mapped = Some(m);
-                        self.mapped += 1;
-                    }
-                    Err((crate::memory::Error::Busy, p)) => {
-                        slot.pending = Some(p);
-                    }
-                    Err((e, p)) => {
-                        slot.pending = Some(p);
-                        self.mmu_error = Some(e);
-                        return Err(Error::Engine);
-                    }
-                }
-            } else {
-                let r = slot.reservation.take().ok_or(Error::State)?;
-                match space.map(slot.id.ok_or(Error::State)?, r) {
-                    Ok(p) => slot.pending = Some(p),
-                    Err((e, r)) => {
-                        slot.reservation = Some(r);
-                        self.mmu_error = Some(e);
-                        return Err(Error::Engine);
-                    }
+            match slot.map_step(space) {
+                Ok(true) => self.mapped += 1,
+                Ok(false) => return Ok(false),
+                Err((e, _)) => {
+                    self.mmu_error = Some(e);
+                    return Err(Error::Engine);
                 }
             }
-            return Ok(false);
         }
         for (i, m) in self.upstream.iter().enumerate() {
             self.refs.add(i).write(*m);

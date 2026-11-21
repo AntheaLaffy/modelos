@@ -19,7 +19,6 @@ fn positions(flags: &[bool]) -> u32 {
 }
 
 pub struct Owner {
-    stage_cursor: usize,
     system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
     disk_startup: Option<core::result::Result<crate::disk::nvme_device::Startup, crate::disk::Refusal>>,
     disk_done: bool,
@@ -42,28 +41,33 @@ impl Owner {
     pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>, models: &'static dyn crate::model::activation::Factory) -> Self {
         let images = image::activation::owner::Owner::new(system_ptr, models);
         Self {
-            stage_cursor: 0, system_ptr,
+            system_ptr,
             disk_startup: Some(crate::disk::nvme_device::Disk::begin(envelope::role_now_ns())),
             disk_done: false, initialization: None, payloads_done: false,
             restore: None, restore_done: false,
             images, prefix: super::image_activation::PrefixCache::new(),
         }
     }
-    /// One stage per pass, preserving the original startup/Image interleaving.
+    /// Every stage each pass, in dependency order. A stage with nothing to
+    /// do returns at once, and one whose input the stage before it just
+    /// finished starts in the same pass. One stage a pass made each
+    /// mapping action of an activation wait a whole rotation of 14 passes:
+    /// 0.6B's Code spent 343.7 ms mapping 32 slots and its Resources
+    /// 209 ms, against 38 ms for its 1.2 GB upload
+    /// (`bench-activation-modelos-qwen-head-r1`).
     pub unsafe fn poll(&mut self) -> bool {
         let before = self.progress();
         let requested = super::image_activation::service_creation(&mut self.images);
-        let at = self.stage_cursor;
-        self.stage_cursor = (at + 1) % (STAGES.len() + image::activation::owner::Owner::STAGE_COUNT);
-        if at < STAGES.len() {
-            STAGES[at](self);
-        } else {
-            let settled = match self.restore.as_ref() {
-                Some(Ok(owner)) => owner.booted().is_some(),
-                Some(Err((_, owner))) => owner.gpu_absent(),
-                None => false,
-            };
-            self.images.poll_stage(at - STAGES.len(), settled);
+        for stage in STAGES {
+            stage(self);
+        }
+        let settled = match self.restore.as_ref() {
+            Some(Ok(owner)) => owner.booted().is_some(),
+            Some(Err((_, owner))) => owner.gpu_absent(),
+            None => false,
+        };
+        for index in 0..image::activation::owner::Owner::STAGE_COUNT {
+            self.images.poll_stage(index, settled);
         }
         let publication = super::image_activation::consume(&mut self.images);
         self.prefix.poll(self.images.prefix_medium());

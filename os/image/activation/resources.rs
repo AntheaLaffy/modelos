@@ -627,41 +627,22 @@ impl<'c> Resources<'c> {
         r
     }
     unsafe fn advance(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        if self.mapped < MAPS {
+        while self.mapped < MAPS {
             if self.absent(self.mapped) {
                 self.mapped += 1;
-                return Ok(false);
+                continue;
             }
             let slot = &mut *self.slots.add(self.mapped);
-            if let Some(p) = slot.pending.take() {
-                match p.finish(space) {
-                    Ok(m) => {
-                        slot.mapped = Some(m);
-                        self.mapped += 1;
-                    }
-                    Err((memory::Error::Busy, p)) => slot.pending = Some(p),
-                    Err((e, p)) => {
-                        slot.pending = Some(p);
-                        self.mmu_error = Some(e);
-                        let bytes=slot.id.and_then(|id|objects::with_memory(|m|m.get(id)).ok()).map_or(0,|o|o.bytes);
-                        super::retirement::refusal(c"state_map_finish",e,slot.id,bytes);
-                        return Err(Error::Engine);
-                    }
-                }
-            } else {
-                let r = slot.reservation.take().ok_or(Error::State)?;
-                match space.map(slot.id.ok_or(Error::State)?, r) {
-                    Ok(p) => slot.pending = Some(p),
-                    Err((e, r)) => {
-                        slot.reservation = Some(r);
-                        self.mmu_error = Some(e);
-                        let bytes=slot.id.and_then(|id|objects::with_memory(|m|m.get(id)).ok()).map_or(0,|o|o.bytes);
-                        super::retirement::refusal(c"state_map",e,slot.id,bytes);
-                        return Err(Error::Engine);
-                    }
+            match slot.map_step(space) {
+                Ok(true) => self.mapped += 1,
+                Ok(false) => return Ok(false),
+                Err((e, finish)) => {
+                    self.mmu_error = Some(e);
+                    let bytes=slot.id.and_then(|id|objects::with_memory(|m|m.get(id)).ok()).map_or(0,|o|o.bytes);
+                    super::retirement::refusal(if finish { c"state_map_finish" } else { c"state_map" },e,slot.id,bytes);
+                    return Err(Error::Engine);
                 }
             }
-            return Ok(false);
         }
         if self.step.is_none() {
             self.prepare_step()?;
