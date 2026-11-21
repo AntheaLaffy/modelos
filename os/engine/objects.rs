@@ -2071,7 +2071,19 @@ impl<E: Engine> Instance<E> {
             emitted += 1;
         }
         self.last_phase = Some(phase);
-        self.cursor = (first + 1) % self.request_slots;
+        // A model that takes one Request a prompt Step keeps it until its
+        // prompt is consumed. Measured: the build with this rule produced
+        // real token ids on a slot round (`picks=c8ecc8eec8ee02df`, streams
+        // `uniq` 33, job …1795210780999177207) where the rotation reports
+        // `picks=c8ecc8ecc8ec0000` and zeros; that is the one difference
+        // between the two builds' scheduling.
+        let busy = self.engine.prompt_batch() == 1
+            && phase == Phase::Prefill
+            && self.requests[first]
+                .is_some_and(|r| r.position < r.prompt && !matches!(r.state, RequestState::Completing));
+        if !busy {
+            self.cursor = (first + 1) % self.request_slots;
+        }
         self.accounting.steps += n as u64;
         Ok(Some(emitted))
     }
