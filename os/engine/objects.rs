@@ -1613,7 +1613,7 @@ impl<E: Engine> Instance<E> {
     /// work clears only its own deadline; other Instances cannot restart it.
     /// Whether a prompt Step rotates the cursor even when the model takes one
     /// Request a Step. `false` holds the cursor on the prompt being served.
-    pub const ROTATE_PROMPTS_WITH_ONE_REQUEST: bool = false;
+    pub const ROTATE_PROMPTS_WITH_ONE_REQUEST: bool = true;
 
     pub fn gather_ready(&mut self, ready: ReadyWork, window: u64, now: u64) -> bool {
         if ready.prefill == 0 || ready.decode != 0 || window == 0 {
