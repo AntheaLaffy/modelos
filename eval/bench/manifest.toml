@@ -102,38 +102,6 @@ tolerance = "first token and tpot within 15%"
 backs = "docs/osdi/single-model-floor.md (Flash row); docs/osdi/plan.md line 58"
 baseline = "Strata 0.1.45.3 on the same corpus: strata-sharegpt-1client"
 
-[experiment.flash-sharegpt-c1-cpu-share-off]
-claim = "Diagnostic: Flash prompt path"
-kind = "perf"
-case = "flash-sharegpt-c1-cpu-share-off"
-runtime = "~8 min"
-tolerance = "first token within the 15% run-to-run spread"
-backs = "experiments/flash-path/README.md (the CPU share)"
-
-[experiment.flash-sharegpt-c1-cpu-share-auto]
-claim = "Diagnostic: Flash prompt path"
-kind = "perf"
-case = "flash-sharegpt-c1-cpu-share-auto"
-runtime = "~8 min"
-tolerance = "first token within the 15% run-to-run spread"
-backs = "experiments/flash-path/README.md (the CPU share)"
-
-[experiment.flash-sharegpt-c1-cpu-share-fixed450]
-claim = "Diagnostic: Flash prompt path"
-kind = "perf"
-case = "flash-sharegpt-c1-cpu-share-fixed450"
-runtime = "~8 min"
-tolerance = "first token within the 15% run-to-run spread"
-backs = "experiments/flash-path/README.md (the CPU share)"
-
-[experiment.flash-sharegpt-c4-cpu-share-auto]
-claim = "Diagnostic: Flash prompt path"
-kind = "perf"
-case = "flash-sharegpt-c4-cpu-share-auto"
-runtime = "~10 min"
-tolerance = "total tok/s within the 10% run-to-run spread"
-backs = "experiments/flash-path/README.md (the CPU share)"
-
 [experiment.flash-prefill-1client]
 claim = "Diagnostic: the prefill template as function"
 kind = "perf"
@@ -307,78 +275,6 @@ runtime = "~25 min"
 tolerance = "fraction within the SLO per trace within 3 points"
 backs = "docs/osdi/single-model-floor.md (the 192 req/s row's vLLM side, 1.0/1.0/0.708)"
 baseline = "none: this is the baseline"
-
-[experiment.flash-prefix-c1-off]
-claim = "Diagnostic: Flash prefill controls"
-kind = "perf"
-case = "bench-flash-prefix-c1-off"
-runtime = "~3 min plus GPU queue"
-tolerance = "all requests complete; timing diagnostic until paired repeat"
-backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
-baseline = "flash-prefix-c1-off, same Image and policy knobs except resident_prefix"
-
-[experiment.flash-prefix-c1-on]
-claim = "Diagnostic: Flash prefill controls"
-kind = "perf"
-case = "bench-flash-prefix-c1-on"
-runtime = "~3 min plus GPU queue"
-tolerance = "all requests complete; timing diagnostic until paired repeat"
-backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
-baseline = "flash-prefix-c1-off, same Image and policy knobs except resident_prefix"
-
-[experiment.flash-prefix-c4-off]
-claim = "Diagnostic: Flash prefill controls"
-kind = "perf"
-case = "bench-flash-prefix-c4-off"
-runtime = "~3 min plus GPU queue"
-tolerance = "all requests complete; timing diagnostic until paired repeat"
-backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
-baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
-
-[experiment.flash-prefix-c4-on]
-claim = "Diagnostic: Flash prefill controls"
-kind = "perf"
-case = "bench-flash-prefix-c4-on"
-runtime = "~3 min plus GPU queue"
-tolerance = "all requests complete; timing diagnostic until paired repeat"
-backs = "resident-prefix and exact-once placement qualification; no independent quality oracle"
-baseline = "flash-prefix-c4-off, same Image and policy knobs except resident_prefix"
-
-[experiment.flash-place-c4-i2-s48]
-claim = "Diagnostic: Flash placement controls"
-kind = "perf"
-case = "bench-flash-place-c4-i2-s48"
-runtime = "~1 min plus GPU queue"
-tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
-backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
-baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
-
-[experiment.flash-place-c4-i4-s96]
-claim = "Diagnostic: Flash placement controls"
-kind = "perf"
-case = "bench-flash-place-c4-i4-s96"
-runtime = "~1 min plus GPU queue"
-tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
-backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
-baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
-
-[experiment.flash-place-c4-i4-s48]
-claim = "Diagnostic: Flash placement controls"
-kind = "perf"
-case = "bench-flash-place-c4-i4-s48"
-runtime = "~1 min plus GPU queue"
-tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
-backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
-baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
-
-[experiment.flash-place-c4-i8-s96]
-claim = "Diagnostic: Flash placement controls"
-kind = "perf"
-case = "bench-flash-place-c4-i8-s96"
-runtime = "~1 min plus GPU queue"
-tolerance = "4/4 requests complete; timing and counters diagnostic until bracketed comparison"
-backs = "multi-row Expert placement: copy cost versus CPU misses; prefix disabled"
-baseline = "flash-prefix-c4-off, same Image, default interval2/swap96"
 
 [experiment.qwen-multi-image-smoke]
 claim = "Diagnostic: serving correctness"
