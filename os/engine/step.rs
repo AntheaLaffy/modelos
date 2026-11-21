@@ -486,10 +486,11 @@ impl<'a> Gpu<'a> {
     /// One owner serializes all Image/model/Store users and retains every
     /// mapping and frame until its exact accepted copy/unmap users drain.
     #[cfg(feature="kernel")]
-    pub(crate) unsafe fn service_prefix(&mut self,space:&mut crate::gpu::device::space::Space<'_>,live:&'static[&'static crate::gpu::page_tables::Mapping],owner:crate::memory::ObjectId,retired:bool)->Result<bool>{
+    pub(crate) unsafe fn service_prefix(&mut self,space:&mut crate::gpu::device::space::Space<'_>,live:&'static[&'static crate::gpu::page_tables::Mapping],owner:crate::memory::ObjectId,retired:bool,
+        copy:&mut crate::memory::tier::CopyEngine)->Result<bool>{
         if let Some(identity)=self.identity{if !retired{self.prefix.enable(owner,self.image_key,identity)?;}}
         if self.task.is_some(){return Ok(false)}
-        self.prefix.poll(space,self.native.as_mut(),live,&mut self.serial,retired)
+        self.prefix.poll(space,self.native.as_mut(),live,&mut self.serial,retired,copy)
     }
     /// Query the bound model's state codec while no execution Step owns it.
     /// The returned layout grants no snapshot, transfer fence or cache hit.

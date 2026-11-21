@@ -134,14 +134,14 @@ impl Completed {
     /// # Safety
     /// Serialized with the registry/model owner and the same GPU Space. All
     /// returned/refused backing stays in this charged table through recovery.
-    unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>)->Result<bool>{
+    unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,copy:&mut crate::memory::tier::CopyEngine)->Result<bool>{
         if self.failed.is_some(){return Ok(false)}
         let instance=crate::engine::owner::registry::get(self.instance)?;
         // Same Image Space, same resource mappings, and the original model
         // Device service one prefix transfer between other owner Steps.
         let maps=match self.resources.as_ref(){Some(r)=>r.mappings().unwrap_or(&[]),None=>&[]};
         let prefix_progress=match instance.engine.service_prefix(space,maps,
-            crate::engine::owner::registry::object(self.instance)?,self.pressure||instance.state()==crate::InstanceState::Retired){
+            crate::engine::owner::registry::object(self.instance)?,self.pressure||instance.state()==crate::InstanceState::Retired,copy){
             Ok(progress)=>progress,
             Err(error)=>{self.log(c"ROLE_IMAGE prefix_service_failed",space);return Err(error)}
         };
@@ -432,13 +432,13 @@ impl Retained {
     /// The same owner pass services park and retirement for retained Images.
     /// # Safety
     /// Original single owner, registry and GPU Space are serialized here.
-    pub unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>)->bool{
+    pub unsafe fn poll(&mut self,space:&mut crate::gpu::device::space::Space<'_>,copy:&mut crate::memory::tier::CopyEngine)->bool{
         let mut moved=false;
         for i in 0..self.slots.len(){
             let exclude=(*self.slots.as_ptr().add(i)).instance;
             let waiting_save={
                 let owner=&mut*self.slots.as_mut_ptr().add(i);
-                match owner.poll(space){Ok(progress)=>moved|=progress,Err(error)=>{
+                match owner.poll(space,copy){Ok(progress)=>moved|=progress,Err(error)=>{
                     owner.failed=Some(error);
                     if let Ok(instance)=crate::engine::owner::registry::get(owner.instance){instance.fail_model_placement(error);}
                     owner.log(c"ROLE_IMAGE placement_failed",space);

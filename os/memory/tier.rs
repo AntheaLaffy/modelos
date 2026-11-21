@@ -15,6 +15,8 @@ mod prefix;
 pub mod resident;
 mod migration;
 pub(crate) use prefix::{Store,Medium};
+#[cfg(feature="kernel")]
+pub(crate) use prefix::CopyEngine;
 pub use migration::Migration;
 
 use crate::{

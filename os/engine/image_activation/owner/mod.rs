@@ -127,6 +127,8 @@ pub(crate) struct Owner {
     timing: crate::image::activation::timing::Timing,
     /// A woken graph Image's cache and banks stayed in VRAM through its park.
     resident_graph: bool,
+    /// The copy engine every Instance's prompt checkpoints move to RAM on.
+    prefix_copy: crate::memory::tier::CopyEngine,
 }
 
 /// These are sequential owner wall intervals, including scheduling gaps and
@@ -203,6 +205,7 @@ impl Owner {
             native_acceptance_done: false,
             timing: Default::default(),
             resident_graph: false,
+            prefix_copy: crate::memory::tier::CopyEngine::Absent,
         }
     }
 
@@ -236,7 +239,7 @@ impl Owner {
             let _ = space.service_events();
         }
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
-            (Some(images), Some(Ok(space))) => images.poll(space),
+            (Some(images), Some(Ok(space))) => images.poll(space, &mut self.prefix_copy),
             _ => false,
         };
         placed
@@ -282,8 +285,13 @@ impl Owner {
             envelope::role_hex(ram.free_bytes);
             puts(c"\n");
             self.native_channels = Some(gpu.take_channels());
-            match self.native_channels.as_ref().unwrap() {
+            match self.native_channels.as_mut().unwrap() {
                 Ok(channels) => {
+                    // One copy context moves prompt checkpoints' shadows to
+                    // RAM beside compute (`memory::tier::prefix`).
+                    if let Ok(taken) = channels.take_copy() {
+                        self.prefix_copy = crate::memory::tier::CopyEngine::Free(taken);
+                    }
                     puts(c"ROLE_NATIVE_RESOURCES channels_ready count=");
                     envelope::role_hex(channels.len() as u64);
                     // The same selected reader opened
