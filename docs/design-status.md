@@ -69,3 +69,21 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 ## 10. Code size and order (quote 371: "除了 kernel 以外的推理引擎很复杂吗??? 你是不是代码太混乱, 需要整理?")
 
 `os/` 64.8k lines of Rust, `models/` 25.5k (11-21 evening). The work, in order: (1) one activation path; (2) small duplicates (done in part: one `puts`, one guest clock, `cb458af5`); (3) policy channels into tables (done: `644bd73c`, `fb514586`, the knob removal); (4) the owner chooses window or prefill per Step; (5) one tier with `Move` and `Commit`; (6) one disk read path (verified already one, no work); (7) diagnostics into `experiments/` or deleted; (8) dependency direction (`os/image` reaching into `os/engine`); (9) page faults and access counters; (10) `engine/training.rs` and `models/src/flash/cpu_layer.rs` wired or deleted. Read on 11-21: `training.rs` is the design's training Job mechanism (adapters, Adam moments, Step-lived gradients), tested by `tests/core/training_job.rs` and not wired into the owner, since no training workload runs; `cpu_layer.rs` is a second CPU-expert path beside the walk's direct `engine::cpu` calls, used only by the CPU-kernel check `tests/flash_cpu_layer.py`. The pieces that move a runtime ordering (part 1 (a), step 4's prefill choice, which needs the prefill round to fence) are done last, before the one boot that checks the whole.
+
+## 11. Key scenes against their hardware ceilings (quote 376: "要确保几个要顶着硬件上限来做")
+
+The design's rule is "Budget first" (design.md, quote 182): each scene's budget comes from its strongest baseline and its hardware floor. The machine: RTX 5090, read peak 1,704.9 GB/s measured; PCIe Gen5 x16, about 63 GB/s a direction; DDR5-6000 dual channel, 96 GB/s; Crucial T710, rated 14.5 GB/s, 9.3 GB/s measured on the host, 8.9 GB/s in the guest (`docs/todo.md`). Every figure below is a recorded one; nothing is measured again until parts 1 to 8 show no gap (quote 370).
+
+| Scene | Ceiling (floor per unit) | Best baseline | ModelOS, last record |
+|---|---|---|---|
+| 27B NVFP4 decode, B1 | 21 GB of weights a step: 12.3 ms | SGLang 12.74 ms; vLLM with MTP 122.3 tok/s | 14.38 ms |
+| 27B NVFP4 decode, B16 | the same 21 GB a step for 16 rows: about 1,280 tok/s before KV reads | | 611 tok/s; 2.66 s before the first token, cause open |
+| Flash decode, one client | per window, 2.45 ms of dense reads plus at most 0.57 ms of Expert reads a row when every routed Expert is in VRAM (design.md); a miss of about 2 MB costs 38 us on the CPU workers (53 GB/s), 105 us read by the GPU over PCIe (19 GB/s), 215 us from the disk | Strata: 13.2 ms a 6-token window, prompt 184 to 209 ms | frozen until the design matches |
+| Activation, 0.6B from RAM | about 19 ms of PCIe | | 0.593 s |
+| Activation, 8B from disk | about 1.1 s at the rated 14.5 GB/s, 1.8 s at the measured 9.3 | | 3.4 s, of which the disk read is 1.86 s |
+
+What in the design reaches each ceiling, and what keeps the code off it by construction:
+
+- **27B:** the captured production kernels, batched Steps and vLLM's MTP kernels are in place. Off the ceiling: about 2 ms a step at B1 above the weight read, and the 2.66 s before the first token at B16.
+- **Flash:** in place: the resident Expert bank under one VRAM budget (`place_vram`), the captured windows with the MTP draft, several Requests sharing the slot window, and since 1a the activation's own DMA copies of the VRAM-tier banks. Off the ceiling: (a) prompts run in window rounds of 8 rows because the 512-row prefill Program does not fence yet (step 4); (b) the `probe` Join has nothing to read: the RAM tier's chunks are GPU-mapped only through `Filler::give`, and since the cache's chunks stream through one reused staging buffer the tier is given none (`ROLE_GRAPH_RAM_TIER given=0` in every run since `bench-flash-cache-standard-r2`), so `Placement::pcie_share` reads no chunk; (c) device-decided hits (G4) need the window recaptured with the device plan.
+- **Activation:** the disk read runs at 96% of the host's bandwidth; the rest of the 3.4 s and the 0.6B's 0.593 s are the stages after it, which run one after another (Upload, Code, Resources, Acceptance).
