@@ -397,7 +397,15 @@ impl<'a> Sequence<'a> {
             used: self.list.used,
             ..Run::default()
         };
-        self.run_value = 0;
+        // `run_value` is the value this run's acquire waits for, and the
+        // caller re-reads it per run. A packet run keeps one value for its
+        // whole stream: resetting it per packet made each of the 4,711
+        // publications acquire the signal at a new, higher value, so packet
+        // n waited for a release that only the stream's last packet could
+        // satisfy — `seq=0`, `flight=1` forever.
+        if self.packets == 0 {
+            self.run_value = 0;
+        }
         Ok(())
     }
     /// Append one original entry to the current dependent QMD run. Changing
