@@ -604,7 +604,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
         encode: impl FnOnce(&mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
             encode(&mut |call| self.record_call(registry, sequence, call))
         })
     }
@@ -669,6 +669,7 @@ impl<'image> Model<'image> {
         rows: Option<Rows>,
         packets: Option<(u32, u32)>,
         capture_delta: u64,
+        relocate_base: bool,
     ) -> Result<Program<'a, 'image>> {
         let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
@@ -677,6 +678,9 @@ impl<'image> Model<'image> {
         // A window round names its launches as QMDs and stages its own rows,
         // even when it is a prompt round and carries `rows`.
         let publishing = template.kind() == modelos_core::image::TEMPLATE_PREFILL;
+        // A slot template needs its captured base relocated; a window
+        // template already publishes into the Live port.
+        let slot_window = template.kind() == modelos_core::image::TEMPLATE_WINDOW_SLOTS;
         // The progress cell is the descriptor staging's last 64 bytes, which
         // a recording that reaches them is refused for.
         let storage = storage;
@@ -688,7 +692,7 @@ impl<'image> Model<'image> {
         let cell = unsafe { storage.descriptor_bytes.as_mut_ptr().add(cell_at) }.cast::<core::cell::UnsafeCell<u32>>();
         let cell_va = storage.descriptors.address() + cell_at as u64;
         let mut ordinal = 0u32;
-        let mut program = self.record_sequence(registry, storage, key, batch, operands, |sequence| {
+        let mut program = self.record_sequence(registry, storage, key, batch, operands, relocate_base, |sequence| {
             for &(source, destination, bytes) in copies {
                 sequence.copy(source, destination, u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?)?;
             }
@@ -841,6 +845,7 @@ impl<'image> Model<'image> {
         key: Key,
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
+        relocate_base: bool,
         encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
         self.validate_work(batch)?;
@@ -894,7 +899,16 @@ impl<'image> Model<'image> {
         // …1795217493564292853, against 374 rounds unshifted). So the QMD's
         // bank base is not the lever; the capture-era references inside the
         // block contents are, and the base stays as captured.
-        let _ = capture_base(self);
+        // The shift applies to a **slot** template only. The 8-row window
+        // already publishes its pick into `out` (`w0=0x34e` measured at a
+        // window round) and shifting it moved the first non-finite value
+        // from Expert 0x11 to 0x29 while leaving the pick unchanged —
+        // evidence that its copies were the only thing moved. A slot
+        // template has no such working port (its `out` reads 0 and `tok`
+        // holds the staged input), so it is the one that needs relocating.
+        if relocate_base {
+            sequence.set_captured_base(capture_base(self));
+        }
         encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {

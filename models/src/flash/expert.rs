@@ -192,7 +192,7 @@ impl<'image> Model<'image> {
         let protected = [
             private[0], private[1], private[2], control[0], control[1], control[2],
         ];
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
             sequence.copy_publish(
                 input.address(),
                 mirror.address(),
@@ -615,7 +615,7 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
             for i in 0..count {
                 let from = sources[i].unwrap().address();
                 let to = rings[i].unwrap().address();

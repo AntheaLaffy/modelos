@@ -816,6 +816,7 @@ fn actual() {
                 None,
                 None,
                 0,
+                false,
             )
             .unwrap();
         // One recording kernel per QMD that has a nonzero grid; the template's
@@ -861,6 +862,7 @@ fn actual() {
                 None,
                 None,
                 0,
+                false,
             )
             .unwrap();
         let kernels = program.recording().kernels;
@@ -893,6 +895,7 @@ fn actual() {
                 None,
                 None,
                 0,
+                false,
             )
             .unwrap();
         // Every QMD with a nonzero grid is one launched kernel: 1,948 QMDs

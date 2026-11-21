@@ -1699,6 +1699,7 @@ impl<'a> FlashSlot<'a> {
             &copies[..copied], split.map(|s| (s, &forward, &verdict)), round.head.map(|(_, i)| i), rows,
             if round.prompt { Some(round.packets) } else { None },
             run_delta,
+            round.slots,
         ) {
             Ok(program) => program,
             Err(error) => {
