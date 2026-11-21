@@ -146,7 +146,7 @@ impl Activation {
             }
         }
     }
-    unsafe fn frame(
+    pub(crate) unsafe fn frame(
         first_step:u64, now:u64, factory:&'static dyn crate::model::activation::Factory,
     ) -> core::result::Result<Self,(Error,Option<Self>)> {
         if first_step==0 || first_step.checked_add(2).is_none() { return Err((Error::Invalid,None)); }
@@ -624,13 +624,16 @@ pub mod resources;
 /// Fenced coherent command storage and same-Instance native binding.
 pub mod acceptance;
 
-/// Retained stage owners, park/wake and exact fenced binding publication.
-mod lifecycle;
-/// Shared startup/runtime Image stage ownership, driven by the one owner pass.
-pub(crate) mod owner;
 pub(crate) mod registration;
-pub use lifecycle::{Completed, Retained};
-pub(crate) use lifecycle::GraphMemory;
 
 pub(crate) mod retirement;
 pub(crate) mod timing;
+#[cfg(test)]
+impl Activation {
+    /// A framed activation that has read its Image and names Instance
+    /// `instance`, for the engine owner's park and wake tests.
+    pub(crate) unsafe fn done_fixture(&self, instance: u64) {
+        (*self.state).instance = Some(instance);
+        (*self.state).phase = Phase::Done;
+    }
+}

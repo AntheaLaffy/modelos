@@ -141,7 +141,7 @@ pub(super) unsafe fn allocations(
 }
 /// # Safety
 /// Every original CPU/device/mapping user has actually drained or retired.
-pub(super) unsafe fn buffer(slot: &mut Option<RamBuffer>) -> Result<()> {
+pub(crate) unsafe fn buffer(slot: &mut Option<RamBuffer>) -> Result<()> {
     objects::retire_buffer(slot).map_err(|error| {
         refusal(c"retire_ram",error,slot.as_ref().map(RamBuffer::object),
             slot.as_ref().map_or(0,|owner|owner.physical().bytes));

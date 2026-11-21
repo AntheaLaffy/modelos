@@ -69,7 +69,7 @@ impl Graph {
                 space.free(object).map_err(|_|Error::Engine)?;*slot=None;return Ok(false);
             }
         }
-        super::retirement::buffer(&mut self._programs)?;
+        crate::image::activation::retirement::buffer(&mut self._programs)?;
         Ok(true)
     }
 }
@@ -372,13 +372,13 @@ impl Completed {
             Ok(true)
         }
     }
-    fn prepared_binding(&mut self) -> Option<crate::Result<super::registration::PreparedBinding<'_>>> {
+    fn prepared_binding(&mut self) -> Option<crate::Result<crate::image::activation::registration::PreparedBinding<'_>>> {
         let request=self.operation.filter(|request|request.resident)?;
         if self.failed.is_some() {return None}
         let acceptance=self.acceptance.as_mut()?;
         if !acceptance.is_prepared() || !acceptance.has_binding() {return None}
         let resources=match self.resources.as_ref() {Some(resources)=>resources,None=>return Some(Err(Error::State))};
-        Some(super::registration::PreparedBinding::new(acceptance,resources,Some(request.ticket)))
+        Some(crate::image::activation::registration::PreparedBinding::new(acceptance,resources,Some(request.ticket)))
     }
     unsafe fn binding_completed(&mut self,result:Result<()>,space:&crate::gpu::device::space::Space<'_>) -> Result<()> {
         let result=result.and_then(|()| {
@@ -623,7 +623,7 @@ impl Retained {
             }
         }moved
     }
-    pub(crate) fn prepared_binding(&mut self) -> Option<(u64,Result<super::registration::PreparedBinding<'_>>)> {
+    pub(crate) fn prepared_binding(&mut self) -> Option<(u64,Result<crate::image::activation::registration::PreparedBinding<'_>>)> {
         for owner in &mut self.slots {
             let instance=owner.instance;
             if let Some(result)=owner.prepared_binding() {return Some((instance,result))}

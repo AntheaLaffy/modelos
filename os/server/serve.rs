@@ -536,7 +536,7 @@ pub fn control_reply(
         }else if c.route==http::Route::CopyProbe {
             // The owner's next pass posts it; its log line is the answer.
             #[cfg(feature="kernel")]
-            crate::image::activation::owner::copy_probe::request();
+            crate::engine::image_activation::owner::copy_probe::request();
         }else if c.route==http::Route::FlushCache {
             // The SGLang dialect's cache reset. A refusal is reported in the
             // reply rather than as a non-200: the harness retries a non-200

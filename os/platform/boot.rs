@@ -126,70 +126,8 @@ pub trait ImageSource {
     fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()>;
 }
 
-/// The `image_metadata` stage over a disk: read the header page, then the
-/// directory it names, then create the Instance.
-///
-/// The header page is the first 4 KiB of the disk, and the directory is
-/// wherever the header says it is; both are read into caller storage, which
-/// is why this takes the two buffers. The Image's own words are then the
-/// only input: no context, no measurement.
-///
-/// # Safety
-/// `page` is at least 4096 bytes and both buffers stay live through the
-/// call; `create_image` keeps nothing past it.
-pub unsafe fn create_image_from<S: ImageSource>(
-    source: &mut S,
-    page: &mut [u8; PAGE_BYTES],
-    directory: &mut [u8],
-) -> crate::Result<(u64, [u8; 256])> {
-    let disk_bytes = source.capacity();
-    source.read(0, page)?;
-    // The header names the directory's offset and length; those are the only
-    // words needed to read it.
-    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
-    let range = header.directory();
-    if range.bytes as usize > directory.len() {
-        return Err(crate::Error::Capacity);
-    }
-    source.read(range.offset, &mut directory[..range.bytes as usize])?;
-    create_image(page, &directory[..range.bytes as usize], disk_bytes, crate::Policy::Deadline)
-}
-
 /// One Image header page.
 pub const PAGE_BYTES: usize = 4096;
-
-/// The `image_metadata` stage: what one Image says about itself, and the
-/// Instance the boot creates from it.
-///
-/// The boot reads three things from the disk - the header page, the
-/// directory it names, and the disk's own length - and those are every word
-/// an Instance needs. No context is created and nothing is measured: the
-/// envelope, the name and the format are the Image's own declarations.
-///
-/// # Safety
-/// `page` and `directory` are the live, mapped bytes the disk read filled,
-/// and they stay readable through the call.
-pub unsafe fn create_image(
-    page: &[u8],
-    directory: &[u8],
-    disk_bytes: u64,
-    policy: crate::Policy,
-) -> crate::Result<(u64, [u8; 256])> {
-    let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
-    let bound = header.bind(directory).map_err(crate::Error::from)?;
-    let envelope = bound.envelope().map_err(crate::Error::from)?;
-    let name = bound.name().map_err(crate::Error::from)?;
-    // The server's text binding is initialized in one place, by the
-    // server root port the startup owner calls, which
-    // runs for the Image a boot actually selects. A second copy here would
-    // rebind the same component over the first, and only for the Images this
-    // function happens to parse.
-    let id = crate::engine::owner::create_from_image(crate::engine::owner::Header::Native(&envelope), name, disk_bytes, policy)
-        .map_err(|_| crate::Error::Invalid)?;
-    let mut recorded = [0u8; 256];
-    recorded[..name.len()].copy_from_slice(name);
-    Ok((id, recorded))
-}
 
 /// Why a stage could not be entered. The stage a boot stopped in is `Boot::stopped`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

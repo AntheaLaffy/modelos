@@ -37,7 +37,7 @@ pub(crate) struct PreparedBinding<'a> {
     pub reactivation: Option<u64>,
 }
 impl<'a> PreparedBinding<'a> {
-    pub(super) fn new(acceptance: &'a mut super::acceptance::Acceptance,
+    pub(crate) fn new(acceptance: &'a mut super::acceptance::Acceptance,
         resources: &'a super::resources::Resources<'static>, reactivation: Option<u64>)
         -> crate::Result<Self> {
         if acceptance.instance()!=resources.instance() {return Err(crate::Error::Stale)}

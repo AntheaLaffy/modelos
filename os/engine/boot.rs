@@ -32,14 +32,14 @@ pub struct Owner {
         (crate::engine::objects::Error, crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>),
     >>,
     restore_done: bool,
-    images: image::activation::owner::Owner,
+    images: crate::engine::image_activation::owner::Owner,
     prefix: super::image_activation::PrefixCache,
 }
 
 impl Owner {
     /// One startup adapter around the Image's same activation owner.
     pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>, models: &'static dyn crate::model::activation::Factory) -> Self {
-        let images = image::activation::owner::Owner::new(system_ptr, models);
+        let images = crate::engine::image_activation::owner::Owner::new(system_ptr, models);
         Self {
             system_ptr,
             disk_startup: Some(crate::disk::nvme_device::Disk::begin(envelope::role_now_ns())),
@@ -66,7 +66,7 @@ impl Owner {
             Some(Err((_, owner))) => owner.gpu_absent(),
             None => false,
         };
-        for index in 0..image::activation::owner::Owner::STAGE_COUNT {
+        for index in 0..crate::engine::image_activation::owner::Owner::STAGE_COUNT {
             self.images.poll_stage(index, settled);
         }
         let publication = super::image_activation::consume(&mut self.images);
@@ -311,7 +311,7 @@ mod progress_tests {
         // One bit per stage and one stage per bit: a stage added to the
         // list without a flag (or the reverse) would make the driver's
         // "nothing moved" answer lie.
-        assert_eq!(STAGES.len() + crate::image::activation::owner::Owner::STAGE_COUNT, flags.len());
+        assert_eq!(STAGES.len() + crate::engine::image_activation::owner::Owner::STAGE_COUNT, flags.len());
     }
 
     #[test]

@@ -48,17 +48,17 @@ pub(crate) struct Owner {
     >>,
     native_sources: image::loading::NativeSources,
     current_source: Option<u64>,
-    source_publication: Option<super::registration::Source>,
+    source_publication: Option<crate::image::activation::registration::Source>,
     runtime_operation: Option<u64>,
     restoring: Option<crate::step::PlacementRequest>,
     restore_failed: bool,
     restore_channel: Option<crate::gpu::device::channels::Taken<'static>>,
     restore_tokens:u32,
-    restore_growth:Option<super::resources::ReservedState>,
+    restore_growth:Option<crate::image::activation::resources::ReservedState>,
     next_activation_step: u64,
-    retained_activations: Option<crate::image::activation::Retained>,
+    retained_activations: Option<crate::engine::image_activation::Retained>,
     cache_probed:bool,
-    refused_activation: Option<crate::image::activation::Completed>,
+    refused_activation: Option<crate::engine::image_activation::Completed>,
     native_catalogue_done: bool,
     native_image: Option<core::result::Result<
         image::activation::Activation,
@@ -286,12 +286,12 @@ impl Owner {
     /// Accept Engine's actual Instance/ticket, preserving cold-wake priority
     /// and every original Image/channel/grown-capacity owner.
     pub(crate) fn wake(&mut self,instance:u64,request:crate::step::PlacementRequest)->crate::Result<()> {
-        if !matches!(self.creation_state(),super::registration::CreationState::Vacant){return Err(crate::Error::State)}
+        if !matches!(self.creation_state(),crate::image::activation::registration::CreationState::Vacant){return Err(crate::Error::State)}
         let wake=self.retained_activations.as_mut().ok_or(crate::Error::State)?.take_cold_wake(instance,request)?;
         self.resume_cold(wake);Ok(())
     }
-    pub(crate) fn creation_state(&self) -> super::registration::CreationState {
-        use super::registration::CreationState;
+    pub(crate) fn creation_state(&self) -> crate::image::activation::registration::CreationState {
+        use crate::image::activation::registration::CreationState;
         if !self.native_catalogue_done { CreationState::Catalogue }
         else if self.runtime_operation.is_some() || self.native_image.is_some() {
             CreationState::Occupied(self.runtime_operation)
@@ -300,7 +300,7 @@ impl Owner {
     /// Accept exactly one Engine-selected operation, using this retained
     /// Image source. Partial failure retains its original stage owner.
     pub(crate) unsafe fn create(&mut self, source: u64, operation: u64) -> crate::Result<()> {
-        if !matches!(self.creation_state(), super::registration::CreationState::Vacant) {
+        if !matches!(self.creation_state(), crate::image::activation::registration::CreationState::Vacant) {
             return Err(crate::Error::State);
         }
         let retained = self.retained_activations.as_ref().ok_or(crate::Error::State)?;
@@ -310,7 +310,7 @@ impl Owner {
         self.restore_failed=false; self.native_image=Some(image); self.reset_image_stages();
         Ok(())
     }
-    pub(crate) fn source_publication(&mut self) -> Option<super::registration::Source> {
+    pub(crate) fn source_publication(&mut self) -> Option<crate::image::activation::registration::Source> {
         self.source_publication.take()
     }
     /// The same owner already retained every fenced stage. Engine verifies
@@ -340,7 +340,7 @@ impl Owner {
     }
 
     /// Return a stage refusal once; no control table is written by Image.
-    pub(crate) fn creation_failure(&mut self) -> Option<super::registration::Failure> {
+    pub(crate) fn creation_failure(&mut self) -> Option<crate::image::activation::registration::Failure> {
         if self.restore_failed || (self.runtime_operation.is_none() && self.restoring.is_none()) { return None; }
         let error=self.native_image.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e)
             .or_else(||self.body.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
@@ -350,7 +350,7 @@ impl Owner {
             .or_else(||self.native_acceptance.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
             .or_else(||self.boot.stopped().map(|_|crate::Error::State));
         let error=error?; self.restore_failed=true;
-        Some(super::registration::Failure { operation:self.runtime_operation,
+        Some(crate::image::activation::registration::Failure { operation:self.runtime_operation,
             instance:self.native_image.as_ref().and_then(|r|r.as_ref().ok()).and_then(|i|i.instance()), error })
     }
 
@@ -380,7 +380,7 @@ impl Owner {
                     image::ModelSource::Native { image } => (image.device, image.bytes),
                     image::ModelSource::Graph { initializer, .. } => (initializer.device, initializer.bytes),
                 };
-                self.source_publication=Some(super::registration::Source {
+                self.source_publication=Some(crate::image::activation::registration::Source {
                     slot:u64::from(index), device:u64::from(device), bytes });
                 self.native_image=Some(image::activation::Activation::open(source,first_step,envelope::role_now_ns(),self.models));
             },
@@ -438,7 +438,7 @@ impl Owner {
             let upload=self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
             (Some(upload),None)
         };
-        let held=crate::image::activation::Completed::new(image,body,upload,code,resources,acceptance,residency)
+        let held=crate::engine::image_activation::Completed::new(image,body,upload,code,resources,acceptance,residency)
             .from_source(self.current_source.ok_or(crate::Error::State)?);
         match self.retained_activations.as_mut().ok_or(crate::Error::State)?.push(held){
             Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
@@ -512,12 +512,12 @@ impl Owner {
     /// Return original parsed Image facts; Engine owns publication, text and
     /// Instance registration. No body may consume the reader before its reply.
     pub(crate) unsafe fn registration(&mut self)
-        -> Option<crate::Result<super::registration::Registration>>
+        -> Option<crate::Result<crate::image::activation::registration::Registration>>
     {
         if !self.native_image_done || self.body.is_some() || self.boot.stopped().is_some() { return None; }
         let image = self.native_image.as_mut()?.as_mut().ok()?;
         Some((|| {
-            use super::registration::{Description, Registration};
+            use crate::image::activation::registration::{Description, Registration};
             let (description, name, weights, tokenizer) = if let Some(directory) = image.graph() {
                 let facts = directory.description();
                 let tokenizer = directory.part(crate::image::Part::Tokenizer)
@@ -1010,13 +1010,13 @@ impl Owner {
         puts(c"; owners_retained\n");
     }
     pub(crate) fn prepared_binding(&mut self)
-        -> Option<(u64,crate::Result<super::registration::PreparedBinding<'_>>)> {
+        -> Option<(u64,crate::Result<crate::image::activation::registration::PreparedBinding<'_>>)> {
         if !self.native_acceptance_done {
             if let Some(Ok(acceptance))=self.native_acceptance.as_mut() {
                 if acceptance.is_prepared() && acceptance.has_binding() {
                     let instance=acceptance.instance();
                     let result=match self.native_resources.as_ref() {
-                        Some(Ok(resources))=>super::registration::PreparedBinding::new(acceptance,resources,self.restoring.map(|r|r.ticket)),
+                        Some(Ok(resources))=>crate::image::activation::registration::PreparedBinding::new(acceptance,resources,self.restoring.map(|r|r.ticket)),
                         _=>Err(crate::Error::State),
                     };
                     return Some((instance,result))
@@ -1080,7 +1080,7 @@ mod cold_tests {
     use super::*;
     use crate::{engine::objects::{Engine,Image,ActivationStep,ActivationState},
         gpu::{channel::{Channel,Aliases,Pending,Table},device::channels::Taken},
-        image::activation::lifecycle::ColdWake};
+        engine::image_activation::lifecycle::ColdWake};
     use std::{boxed::Box,vec};
     struct Factory;
     impl crate::model::activation::Factory for Factory {
@@ -1119,7 +1119,7 @@ mod cold_tests {
         assert_eq!(instance.state(),crate::InstanceState::Restoring);
         let image=match crate::image::activation::Activation::frame(1000+source,0,&FACTORY){
             Ok(image)=>image,Err(_)=>panic!("real charged Image frame")};
-        (*image.state).instance=Some(id);(*image.state).phase=crate::image::activation::Phase::Done;
+        image.done_fixture(id);
         assert!(image.graph().is_none(),"native cold wake was formerly excluded");
         let fifo=Box::leak(Box::new([0u64;8]));
         let userd=Box::leak(Box::new([0u32;0x90/4]));
@@ -1145,7 +1145,7 @@ mod cold_tests {
         let tickets=[first.request,second.request];
         let mut owner=Owner::new(core::ptr::null_mut(),&FACTORY);
         owner.native_catalogue_done=true;
-        owner.retained_activations=Some(crate::image::activation::Retained::evicted_fixture(vec![first,second]));
+        owner.retained_activations=Some(crate::engine::image_activation::Retained::evicted_fixture(vec![first,second]));
         let nonresident=crate::step::PlacementRequest{ticket:tickets[0].ticket,resident:false};
         assert_eq!(owner.wake(ids[0],nonresident),Err(crate::Error::State));
         assert_eq!(owner.wake(u64::MAX,tickets[0]),Err(crate::Error::Stale));

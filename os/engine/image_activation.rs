@@ -2,6 +2,16 @@
 //! Engine consumes Image outcomes; registry and text publication stay here.
 use crate::{Error, Result, Policy};
 mod prefix;
+/// The Image stages' one owner, driven by the owner pass: it opens and
+/// activates Images through `image::activation` and registers their
+/// Instances, so it is the engine's, and `os/image` never names the
+/// registry.
+pub(crate) mod owner;
+/// Retained stage owners, park/wake and exact fenced binding publication:
+/// the Instance placement lifecycle over an Image's stages.
+mod lifecycle;
+pub use lifecycle::{Completed, Retained};
+pub(crate) use lifecycle::GraphMemory;
 pub(super) use prefix::PrefixCache;
 use crate::image::activation::registration::{Description, Registration};
 
@@ -31,7 +41,7 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
 
 /// Engine alone selects/starts queued creation. Image only accepts that one
 /// source/operation input; a failed owner continues holding accepted device work.
-pub(crate) unsafe fn service_creation(images: &mut crate::image::activation::owner::Owner) -> bool {
+pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     use crate::image::activation::registration::CreationState;
     use super::owner::loading;
     match images.creation_state() {
@@ -66,7 +76,7 @@ pub(crate) unsafe fn service_creation(images: &mut crate::image::activation::own
 }
 /// Consume Image results in the same original engine turn, before another
 /// Request can observe their control state. No extra queue or owner is created.
-pub(crate) unsafe fn consume(images: &mut crate::image::activation::owner::Owner) -> bool {
+pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
     let mut changed=false;
     if let Some(source)=images.source_publication() {
         super::owner::publish_source(source.slot,source.device,source.bytes); changed=true;

@@ -274,6 +274,71 @@ mod image_stage {
         }
     }
 
+    // The image_metadata stage as the engine runs it, which the platform
+    // boot no longer carries: parse the header page, bind its directory
+    // and register the Instance through the engine's owner.
+    /// The `image_metadata` stage over a disk: read the header page, then the
+    /// directory it names, then create the Instance.
+    ///
+    /// The header page is the first 4 KiB of the disk, and the directory is
+    /// wherever the header says it is; both are read into caller storage, which
+    /// is why this takes the two buffers. The Image's own words are then the
+    /// only input: no context, no measurement.
+    ///
+    /// # Safety
+    /// `page` is at least 4096 bytes and both buffers stay live through the
+    /// call; `create_image` keeps nothing past it.
+    unsafe fn create_image_from<S: super::super::ImageSource>(
+        source: &mut S,
+        page: &mut [u8; super::super::PAGE_BYTES],
+        directory: &mut [u8],
+    ) -> crate::Result<(u64, [u8; 256])> {
+        let disk_bytes = source.capacity();
+        source.read(0, page)?;
+        // The header names the directory's offset and length; those are the only
+        // words needed to read it.
+        let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
+        let range = header.directory();
+        if range.bytes as usize > directory.len() {
+            return Err(crate::Error::Capacity);
+        }
+        source.read(range.offset, &mut directory[..range.bytes as usize])?;
+        create_image(page, &directory[..range.bytes as usize], disk_bytes, crate::Policy::Deadline)
+    }
+
+    /// The `image_metadata` stage: what one Image says about itself, and the
+    /// Instance the boot creates from it.
+    ///
+    /// The boot reads three things from the disk - the header page, the
+    /// directory it names, and the disk's own length - and those are every word
+    /// an Instance needs. No context is created and nothing is measured: the
+    /// envelope, the name and the format are the Image's own declarations.
+    ///
+    /// # Safety
+    /// `page` and `directory` are the live, mapped bytes the disk read filled,
+    /// and they stay readable through the call.
+    unsafe fn create_image(
+        page: &[u8],
+        directory: &[u8],
+        disk_bytes: u64,
+        policy: crate::Policy,
+    ) -> crate::Result<(u64, [u8; 256])> {
+        let header = crate::image::NativeHeader::parse(page, disk_bytes).map_err(crate::Error::from)?;
+        let bound = header.bind(directory).map_err(crate::Error::from)?;
+        let envelope = bound.envelope().map_err(crate::Error::from)?;
+        let name = bound.name().map_err(crate::Error::from)?;
+        // The server's text binding is initialized in one place, by the
+        // server root port the startup owner calls, which
+        // runs for the Image a boot actually selects. A second copy here would
+        // rebind the same component over the first, and only for the Images this
+        // function happens to parse.
+        let id = crate::engine::owner::create_from_image(crate::engine::owner::Header::Native(&envelope), name, disk_bytes, policy)
+            .map_err(|_| crate::Error::Invalid)?;
+        let mut recorded = [0u8; 256];
+        recorded[..name.len()].copy_from_slice(name);
+        Ok((id, recorded))
+    }
+
     #[test]
     fn the_stage_reads_the_page_then_the_directory_it_names() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -283,7 +348,7 @@ mod image_stage {
         let mut header = [0u8; super::super::PAGE_BYTES];
         let mut body = vec![0u8; 8192];
         unsafe {
-            let (id, name) = super::super::create_image_from(&mut source, &mut header, &mut body)
+            let (id, name) = create_image_from(&mut source, &mut header, &mut body)
                 .expect("a disk holding one Image is enough");
             assert_eq!(&name[..5], b"model");
             assert_eq!(source.reads, vec![(0, 4096), (16384, 8192)]);
@@ -301,7 +366,7 @@ mod image_stage {
         provision_ram();
         let (page, directory, disk) = image_page();
         unsafe {
-            let (id, name) = super::super::create_image(page, directory, disk, crate::Policy::Deadline)
+            let (id, name) = create_image(page, directory, disk, crate::Policy::Deadline)
                 .expect("a page and its directory are all the boot has");
             // Registered and named by the Image rather than by the caller -
             // and not yet ready: this stage parses and binds, while readiness
