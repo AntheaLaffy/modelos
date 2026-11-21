@@ -559,16 +559,16 @@ impl<'a> Sequence<'a> {
             let n = ((h >> 16) & 0x1fff) as usize;
             if h == 0 { at += 1; continue; }
             if h >> 29 != 1 || n == 0 || n > words.len() - at - 1 { return Err(Error::Invalid); }
-            if (h & 8191) * 4 == 0x1b0 && n == 1 {
-                // `0x1b0` ends the group list: its argument is a word count
-                // and the packet's remaining words are the payload, not
-                // groups. Parsing past it reads payload words as headers.
-                let count = words[at + 1] as usize;
-                let start = at + n + 1;
-                if count >= QMD_WORDS && start + QMD_WORDS <= words.len() {
-                    body = Some(start);
+            // The descriptor travels as a `0x318 n=98` group: the header,
+            // a 64-bit address, then the 96-word QMD. (`0x1b0 n=1` also
+            // appears, at word 12, with 360 words after it — a placeholder
+            // region whose QMD fields are all zero, so it is not the
+            // descriptor.)
+            if (h & 8191) * 4 == 0x318 && n == 98 && at + 3 + QMD_WORDS <= words.len() {
+                let q = at + 3;
+                if (words[q + 14] >> 20) & 15 == 5 && words[q + 9] & 1 != 0 {
+                    body = Some(q);
                 }
-                break;
             }
             at += n + 1;
         }
