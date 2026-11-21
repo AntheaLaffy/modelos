@@ -62,6 +62,38 @@ unsafe fn remaining_device_requests(body:&image::activation::body::Body,
     Ok(end)
 }
 
+/// One VRAM budget for every group a graph Image places (design.md: "One
+/// VRAM budget arbitrates between groups"): the tensor groups, the program
+/// banks and the expert cache's chunks each ask it in turn. A group of
+/// `bytes` goes to VRAM only while VRAM's largest free 2 MiB extent holds
+/// it, its free bytes still cover `reserve` (what this Instance asks for
+/// next: its Code and its Resources' local memory), and the memory's own
+/// check agrees for the `remaining` allocations after it. `None` leaves
+/// the group in RAM, mapped in place.
+/// Callers hold the owner, which alone touches the memory table.
+unsafe fn place_vram(
+    space: &mut crate::gpu::device::space::Space<'static>,
+    bytes: u64,
+    reserve: u64,
+    remaining: &[(u64, u64)],
+) -> Option<crate::memory::ObjectId> {
+    let (free, largest) = crate::platform::objects::with_memory(|m| {
+        (m.stats(crate::memory::Tier::Vram).free_bytes,
+         m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
+    });
+    if largest < bytes || free < bytes.saturating_add(reserve) {
+        return None;
+    }
+    let fits = crate::platform::objects::with_memory(|memory| {
+        memory.needs_room_for(crate::memory::Tier::Vram,
+            core::iter::once(Ok((bytes, 2 << 20))).chain(remaining.iter().copied().map(Ok)))
+    }) == Ok(false);
+    if !fits {
+        return None;
+    }
+    space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20).ok()
+}
+
 impl Owner {
     /// Prepare the existing charged Code table before optional cache sizing.
     /// Demand preview and actual Code construction borrow this SAME list;
@@ -228,28 +260,14 @@ impl Owner {
                 let reserve=match remaining.iter().try_fold(256u64<<20,|sum,(bytes,_)|sum.checked_add(*bytes)) {
                     Some(bytes)=>bytes,None=>{self.graph_residency=Some(Err(crate::Error::Capacity));self.graph_residency_done=true;return;}
                 };
-                let fits=|bytes:u64|crate::platform::objects::with_memory(|memory|
-                    memory.needs_room_for(crate::memory::Tier::Vram,
-                        core::iter::once(Ok((bytes,2<<20))).chain(remaining.iter().copied().map(Ok))))==Ok(false);
                 let groups = vram_groups(&classes, |_, _, _, _| {}).map(|(sizes, groups)| {
                     let mut placed = 0usize;
                     let mut bytes_placed = 0u64;
                     for (g, &bytes) in sizes.iter().enumerate().take(groups) {
-                        let (free, largest) = crate::platform::objects::with_memory(|m| {
-                            (m.stats(crate::memory::Tier::Vram).free_bytes,
-                             m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
-                        });
-                        if largest < bytes || free < bytes + reserve || !fits(bytes) {
-                            break;
-                        }
-                        match space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
-                            Ok(id) => {
-                                self.graph_vram[g] = Some(id);
-                                placed += 1;
-                                bytes_placed += bytes;
-                            }
-                            Err(_) => break,
-                        }
+                        let Some(id) = place_vram(space, bytes, reserve, remaining) else { break };
+                        self.graph_vram[g] = Some(id);
+                        placed += 1;
+                        bytes_placed += bytes;
                     }
                     puts(c"ROLE_GRAPH_VRAM groups=");
                     envelope::role_hex(placed as u64);
@@ -278,15 +296,9 @@ impl Owner {
                 if groups.is_ok() && program_banks != 0 && program_banks < cache_vram_limit() {
                     if let Some(bytes) = body.arena_bytes(0) {
                         let bytes = (bytes + (2 << 20) - 1) & !((2 << 20) - 1);
-                        let (free, largest) = crate::platform::objects::with_memory(|m| {
-                            (m.stats(crate::memory::Tier::Vram).free_bytes,
-                             m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
-                        });
-                        if largest >= bytes && free >= bytes + reserve && fits(bytes) {
-                            if let Ok(id) = space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
-                                self.graph_program_vram = Some(id);
-                                program_bytes = bytes;
-                            }
+                        if let Some(id) = place_vram(space, bytes, reserve, remaining) {
+                            self.graph_program_vram = Some(id);
+                            program_bytes = bytes;
                         }
                     }
                 }
@@ -306,21 +318,10 @@ impl Owner {
                     for (c, cell) in cache_vram.iter_mut().enumerate().take(wanted_chunks.min(64)) {
                         let Some((filled, _)) = body.cache_target_chunk(c) else { break };
                         let bytes = (filled + (2 << 20) - 1) & !((2 << 20) - 1);
-                        let (free, largest) = crate::platform::objects::with_memory(|m| {
-                            (m.stats(crate::memory::Tier::Vram).free_bytes,
-                             m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20).unwrap_or(0))
-                        });
-                        if largest < bytes || free < bytes + reserve || !fits(bytes) {
-                            break;
-                        }
-                        match space.allocate(crate::memory::Kind::Tensor, crate::memory::Tier::Vram, bytes, 2 << 20) {
-                            Ok(id) => {
-                                *cell = Some(id);
-                                staged += 1;
-                                staged_bytes += bytes;
-                            }
-                            Err(_) => break,
-                        }
+                        let Some(id) = place_vram(space, bytes, reserve, remaining) else { break };
+                        *cell = Some(id);
+                        staged += 1;
+                        staged_bytes += bytes;
                     }
                     puts(c"ROLE_GRAPH_CACHE_VRAM chunks=");
                     envelope::role_hex(staged as u64);
