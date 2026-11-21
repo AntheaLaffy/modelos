@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Engine consumes Image outcomes; registry and text publication stay here.
 use crate::{Error, Result, Policy};
-mod prefix;
 /// The Image stages' one owner, driven by the owner pass: it opens and
 /// activates Images through `image::activation` and registers their
 /// Instances, so it is the engine's, and `os/image` never names the
@@ -12,7 +11,7 @@ pub(crate) mod owner;
 mod lifecycle;
 pub use lifecycle::{Completed, Retained};
 pub(crate) use lifecycle::GraphMemory;
-pub(super) use prefix::PrefixCache;
+pub(super) use owner::PrefixCache;
 use crate::image::activation::registration::{Description, Registration};
 
 /// # Safety

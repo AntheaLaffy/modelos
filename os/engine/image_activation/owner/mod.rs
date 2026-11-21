@@ -6,6 +6,7 @@ use crate::{image, platform::envelope};
 pub(crate) mod copy_probe;
 mod graph;
 mod prefix;
+pub(in crate::engine) use prefix::PrefixCache;
 
 use crate::log::puts;
 

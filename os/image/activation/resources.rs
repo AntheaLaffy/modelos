@@ -179,7 +179,11 @@ pub struct Resources<'c> {
     mapped: usize,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
-    step: Option<Step<'static, 1, 0>>,
+    /// The channel's device while a park or restore runs its Moves.
+    mover: Option<crate::gpu::device::mover::Mover<'static, 'c>>,
+    /// Those Moves, one a state span, borrowed by the Step until it drains.
+    moves: [Option<crate::memory::Move>; 3],
+    step: Option<Step<'static, 3, 0>>,
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
     entry_error: Option<gpu::Error>,
@@ -312,6 +316,8 @@ impl<'c> Resources<'c> {
             mapped: 0,
             taken: Some(taken),
             device: None,
+            mover: None,
+            moves: [const { None }; 3],
             step: None,
             failed: None,
             mmu_error: None,
@@ -941,7 +947,7 @@ impl<'c> Resources<'c> {
         self.instance
     }
     /// Real full initialization Step, not a reconstructed or empty Ready flag.
-    pub fn completed_step(&self) -> Result<&Step<'static, 1, 0>> {
+    pub fn completed_step(&self) -> Result<&Step<'static, 3, 0>> {
         if !self.done {
             return Err(Error::State);
         }

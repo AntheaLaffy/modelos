@@ -2,7 +2,7 @@
 //! Image-owned retained state over original allocations, CE and whole Steps.
 //! No independent tier, allocator, model runtime or completion authority.
 use super::*;
-use crate::memory::state::{Region,transfer::{CopyPlan,Direction,MappedRange}};
+use crate::memory::state::transfer::Direction;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) enum Phase {Active,SaveMap,SaveCopy,Detach,Parked,RestoreMap,RestoreCopy}
@@ -42,14 +42,6 @@ impl Layout {
             Err(memory::Error::NoSpace|memory::Error::Capacity)=>Ok(false),
             Err(_)=>Err(Error::Engine),
         }
-    }
-    /// Resource slots describe geometry only; Memory's CopyPlan validates
-    /// actual Mappings and owns the single descriptor-generation path.
-    fn regions(&self,gpu:[u64;3])->[Region;3]{
-        core::array::from_fn(|i| {
-            let span=self.spans[i];Region{address:gpu[i],bytes:span.bytes,offset:span.offset,
-                mirror:0,role:span.slot as u32,layer:0}
-        })
     }
 
 }
@@ -154,6 +146,9 @@ impl<'c> Resources<'c>{
         self.attach_model_views()?;
         self.state_restored=true;self.state_phase=Phase::Active;self.done=true;Ok(true)
     }
+    /// Park and restore as Memory Moves: one a state span, between the state
+    /// object and its place in the RAM backup (`ObjectMemory::copy_range`),
+    /// in one Step on the channel's copy engine (`gpu::device::mover`).
     unsafe fn prepare_state_copy(&mut self,direction:Direction)->Result<()>{
         self.fill_refs()?;
         let maps=core::slice::from_raw_parts(self.refs,self.own()+MAPS);
@@ -162,34 +157,59 @@ impl<'c> Resources<'c>{
         let retained=core::slice::from_raw_parts(self.refs,self.own()+MAPS+1);
         let command=self.command.as_ref().ok_or(Error::State)?;
         let offset=command.physical().bytes-4;
-        let signal=&*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();ptr::write_volatile(signal.get(),0);
-        let plan=self.state_layout()?;let mut addresses=[0;3];
+        let signal=&*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();
+        let plan=self.state_layout()?;
+        let backup_id=self.backup.as_ref().ok_or(Error::State)?.object();
         for(index,span)in plan.spans[..plan.count].iter().enumerate(){
             let mapping=self.mapping(span.slot)?;
             if mapping.bytes()<span.bytes{return Err(Error::State)}
-            addresses[index]=mapping.virtual_address();
+            let state=(*self.slots.add(span.slot)).id.ok_or(Error::State)?;
+            let(from,to,at,into)=match direction{
+                Direction::Save=>(state,backup_id,0,span.offset),
+                Direction::Restore=>(backup_id,state,span.offset,0),
+            };
+            let movement=objects::with_memory(|m|{
+                let source=m.pin(from)?;let target=m.pin(to)?;
+                let movement=m.copy_range(&source,&target,at,into,span.bytes);
+                let _=m.unpin(target);let _=m.unpin(source);movement
+            }).map_err(|_|Error::Invalid)?;
+            self.moves[index]=Some(movement);
         }
-        let regions=plan.regions(addresses);
-        let transfer=CopyPlan::new_chunked(&regions[..plan.count],maps,
-            MappedRange::new(backup,0,plan.bytes).map_err(|_|Error::Invalid)?,direction,ZERO_BYTES)
-            .map_err(|_|Error::Invalid)?;
-        self.copy_count=transfer.descriptors(
-            core::slice::from_raw_parts_mut(self.copies,self.copy_capacity),
-            MappedRange::new(maps[self.own()+3],offset,4).map_err(|_|Error::Invalid)?,1)
-            .map_err(|_|Error::Invalid)?;
-        let words=dma::batch(core::slice::from_raw_parts(self.copies,self.copy_count),
-            core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(),offset as usize/4)).map_err(|_|Error::Invalid)?;
+        let key=Key{program:self.model.facts().key,segment:0,bindings:self.id};
+        let Taken{id,rm_handle,compute,channel}=self.taken.take().ok_or(Error::State)?;
+        let device=match GpuDevice::new(channel,&[],core::slice::from_raw_parts_mut(self.flights,self.depth)){
+            Ok(device)=>device,
+            Err((error,channel))=>{self.taken=Some(Taken{id,rm_handle,compute,channel});return Err(error)}
+        };
+        let commands=core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(),offset as usize/4);
+        let copies=core::slice::from_raw_parts_mut(self.copies,self.copy_capacity);
+        let push=maps[self.own()+3].virtual_address();
+        let mover=match crate::gpu::device::mover::Mover::new(device,retained,commands,push,signal,push+offset,copies,key,ZERO_BYTES){
+            Ok(mover)=>mover,
+            Err((error,device))=>{self.device=Some(device);return Err(error)}
+        };
+        self.mover=Some(mover);
+        let moves=ptr::addr_of!(self.moves);
+        let nodes:[Node<'static>;3]=core::array::from_fn(|i|Node{device:0,
+            op:Op::Move{plan:(*moves)[i].as_ref().unwrap_or(&crate::memory::Move::EMPTY)},after:&[]});
+        self.step=Some(Step::new(self.id,&nodes[..plan.count],&[])?);
         self.state_copy_started=0;
-        self.submit_copy(retained,words as u32,signal)
+        Ok(())
     }
     unsafe fn poll_state_copy(&mut self)->Result<bool>{
-        let device=self.device.as_mut().ok_or(Error::State)?;let step=self.step.as_mut().ok_or(Error::State)?;
-        if let Some(completion)=device.poll()?{step.complete(0,completion)?;}
+        let mover=self.mover.as_mut().ok_or(Error::State)?;let step=self.step.as_mut().ok_or(Error::State)?;
+        if let Some(completion)=mover.poll()?{step.complete(0,completion)?;}
         if step.status()!=Status::Complete{
             if self.state_copy_started==0{self.state_copy_started=crate::platform::envelope::role_now_ns();}
-            step.post_ready(&mut[device])?;return Ok(false)
+            step.post_ready(&mut[mover])?;return Ok(false)
         }
-        device.clear_prepared()?;
+        // The channel's device returns to where the activation keeps it, and
+        // the drained Moves are released.
+        match self.mover.take().ok_or(Error::State)?.into_device(){
+            Ok(device)=>self.device=Some(device),
+            Err(mover)=>{self.mover=Some(mover);return Err(Error::State)}
+        }
+        self.step=None;self.moves=[const{None};3];
         self.record_state_copy();Ok(true)
     }
     fn record_state_copy(&self){
@@ -254,14 +274,16 @@ mod tests {
         assert_eq!(objects::free_bytes(),32<<20);
     }}
     #[test]
-    fn retained_state_geometry_is_opaque_regions_for_the_shared_copy_plan(){
+    fn retained_state_spans_are_the_moves_one_a_state_object_into_the_backup(){
         assert!(matches!(Layout::new(0,4096,0),Err(Error::Invalid)));
         assert!(matches!(Layout::new(u64::MAX,4096,0),Err(Error::Capacity)));
         let plan=Layout::new(ZERO_BYTES+4096,ZERO_BYTES,0).unwrap();
         assert_eq!((plan.count,plan.copies),(2,3));
-        let regions=plan.regions([0x100000,0x800000,0]);
-        assert_eq!((regions[0].offset,regions[0].bytes,regions[0].role),(0,ZERO_BYTES+4096,1));
-        assert_eq!((regions[1].offset,regions[1].bytes,regions[1].role),(ZERO_BYTES+4096,ZERO_BYTES,4));
-        assert_eq!(regions[2].bytes,0);assert_eq!(plan.bytes,2*ZERO_BYTES+4096);
+        // Each span is one Move: its state object from 0, into the backup at
+        // the span's offset; the spans tile the backup with no gap.
+        let spans=&plan.spans[..plan.count];
+        assert_eq!((spans[0].slot,spans[0].offset,spans[0].bytes),(1,0,ZERO_BYTES+4096));
+        assert_eq!((spans[1].slot,spans[1].offset,spans[1].bytes),(4,ZERO_BYTES+4096,ZERO_BYTES));
+        assert_eq!(plan.bytes,2*ZERO_BYTES+4096);
     }
 }
