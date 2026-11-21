@@ -1128,17 +1128,19 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                 build = build_record(build_dir)
                 from kernels.capture.image.disk import retain_images
                 image_guard = retain_images(Path(build["disk"]).parent)
-                # One kernel build, one copy of it: link the build's image in
-                # rather than writing a second one per job. The build directory
-                # names the build and commit in `build-done.json`, and the job's
-                # `inputs.json` keeps that record, so the job still says which
-                # kernel ran without holding its own bytes.
+                # A job's own copy of the kernel it ran. A hard link is not
+                # enough: the build writes its `bzImage` in place, so the
+                # inode a job linked to changes under it and every old job
+                # reads whatever the newest build left there (278 jobs on one
+                # inode by 11-21, `4ca8f338`'s kernel gone). A reflink keeps
+                # the bytes without a second allocation where the filesystem
+                # has it; a plain copy otherwise.
                 kernel = job / "bzImage"
                 kernel.unlink(missing_ok=True)
                 try:
-                    os.link(build["kernel"], kernel)
-                except OSError:
-                    kernel.symlink_to(build["kernel"])
+                    subprocess.run(["cp", "--reflink=auto", build["kernel"], kernel], check=True)
+                except (OSError, subprocess.CalledProcessError):
+                    shutil.copyfile(build["kernel"], kernel)
                 for name, key in [("loadgen", "loadgen")]:
                     source = Path(build.get(key, build_dir / "client" / name))
                     shutil.copyfile(source, job / name)

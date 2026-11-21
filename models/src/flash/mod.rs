@@ -174,7 +174,7 @@ impl<'a> Model<'a> {
             // One Request a single-sequence round, one a state slot in a slot
             // window (`Live::slots`).
             batch: self.live.slots.count.max(1),
-            rows: self.round_rows(),
+            rows: self.live.max_tokens,
             kv_slots: self.live.slots.count,
             attention_backend: g.attention_interval,
             attention_maximum: g.idx_top_k,

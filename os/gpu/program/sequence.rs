@@ -392,6 +392,7 @@ impl<'a> Sequence<'a> {
         if self.roots == 0 {
             self.first_root = root;
         }
+
         self.roots = self.roots.checked_add(1).ok_or(Error::Bounds)?;
         self.list = Run {
             used: self.list.used,
@@ -923,7 +924,7 @@ mod encoding_tests {
         ]);
         let mut stage=Stage([0;8192]);let mut push=[0u32;128];let op=op();let base=0x500000000;
         let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
-        sequence.packet(&packet).unwrap();
+        sequence.packet(&mut packet).unwrap();
         let done=sequence.finish().unwrap();
         assert_eq!((done.packets,done.roots,done.kernels),(1,1,1));
         // The root names the packet's own first launch, then the Program's
