@@ -32,7 +32,13 @@ pub const POOL_CHUNKS: usize = 64;
 const OWN_CHUNKS: usize = 16;
 pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// RAM the tier leaves free for the other Instances' activations.
-pub const POOL_RESERVE: u64 = 2 << 30;
+///
+/// 1 GiB, not 2: on a Flash-only measurement the guest's free RAM is
+/// 2.148 GB, so a 2 GiB reserve left `(free - reserve) / stride` = **0
+/// slots** and every tier was at its `minimum` (0x100-0x400) whatever the
+/// RAM would allow. At 1 GiB the same measurement yields 403 slots besides
+/// the minimum, and the fill each round pays for comes from that.
+pub const POOL_RESERVE: u64 = 1 << 30;
 
 /// What a model's tier is sized from: its largest Expert blob, sector
 /// rounded, and the (layer, Expert) grid its keys are named in.
