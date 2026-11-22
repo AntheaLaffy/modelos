@@ -332,7 +332,7 @@ impl Owner {
                     if staging != 0 && index + STAGING + staging == count {
                         return Ok(image::activation::residency::Part {
                             object: body.cache_staging().ok_or(crate::Error::State)?,
-                            offset: 0, bytes: body.arena_bytes(3).ok_or(crate::Error::State)?, va: 0,
+                            offset: 0, bytes: body.cache_staging_bytes().ok_or(crate::Error::State)?, va: 0,
                         });
                     }
                     if let Some(declared) = cache {

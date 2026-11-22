@@ -1887,6 +1887,7 @@ impl Body {
     pub fn cache_chunks(&self) -> usize { self.resident.active() }
     pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> { self.resident.chunk(index) }
     pub(crate) fn cache_staging(&self) -> Option<ObjectId> { self.resident.staging() }
+    pub(crate) fn cache_staging_bytes(&self) -> Option<u64> { self.resident.staging_bytes() }
     pub(crate) fn cache_vram_chunks(&self) -> usize { self.resident.vram() }
     pub(crate) unsafe fn cache_complete(&self) { self.model().cache_filled(self.resident.slots()); }
     unsafe fn ensure_weight_reader(&mut self) -> Result<()> {

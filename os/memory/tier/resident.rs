@@ -167,6 +167,10 @@ mod tier {
         pub fn staging(&self) -> Option<crate::memory::ObjectId> {
             self.staging.as_ref().map(RamBuffer::object)
         }
+        /// That staging chunk's extent.
+        pub fn staging_bytes(&self) -> Option<u64> {
+            self.staging.as_ref().map(|b| b.physical().bytes)
+        }
         /// Every RAM buffer this tier holds.
         pub fn buffers(&self) -> impl Iterator<Item = &RamBuffer> {
             self.chunks.iter().flatten().chain(self.staging.iter())
