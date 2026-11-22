@@ -133,7 +133,7 @@ note = "Eight SWE-smith agent sessions (MIT), one closed-loop client (a turn 2 s
 
 [experiment.strata-agent-swesmith-1client]
 claim = "Single-model floor on real agent traffic (quote 383)"
-kind = "perf"
+kind = "gpu"
 case = "strata-agent-swesmith-1client"
 runtime = "~40 min"
 tolerance = "first token and tpot within 15%"
