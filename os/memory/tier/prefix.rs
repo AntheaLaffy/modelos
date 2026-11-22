@@ -640,7 +640,19 @@ impl Store{
                 op.step=Some(Step::new(op.ticket,&[Node{device:0,op:Op::Move{plan},after:&[]}],&[])?);
                 f.refs.clear();f.refs.push(map);f.refs.push(shadow);
                 let live:&'static[&'static Mapping]=slice::from_raw_parts(f.refs.as_ptr(),f.refs.len());
-                if self.flights.is_none(){self.flights=Some(RamBuffer::allocate(4,4096,64).map_err(|_|Error::Capacity)?);}
+                // The flight records the copy channel's depth needs (its FIFO
+                // is far deeper than a page of them); a refused allocation
+                // waits for a later pass.
+                let depth=match copy{CopyEngine::Free(taken)=>taken.channel.depth(),_=>return Ok(false)};
+                let need=(depth*size_of::<Flight>())as u64;
+                if self.flights.as_ref().is_some_and(|b|b.physical().bytes<need){
+                    if let Some(buffer)=self.flights.take(){
+                        if let Err((_,buffer))=buffer.retire(){self.flights=Some(buffer);return Err(Error::Engine)}
+                    }
+                }
+                if self.flights.is_none(){
+                    match RamBuffer::allocate(4,(need.max(1)+4095)&!4095,4096){Ok(buffer)=>self.flights=Some(buffer),Err(_)=>return Ok(false)}
+                }
                 let cpu=f.buffer.as_ref().ok_or(Error::State)?.pointer();
                 let signal:&'static UnsafeCell<u32>=&*cpu.add(f.frame.release as usize).cast();
                 let commands=slice::from_raw_parts_mut(cpu.add(f.frame.commands as usize).cast::<u32>(),f.frame.command_capacity as usize);
@@ -649,8 +661,7 @@ impl Store{
                 // Everything fallible above is done: lend the copy engine.
                 let CopyEngine::Free(taken)=core::mem::replace(copy,CopyEngine::Lent) else {return Err(Error::State)};
                 let Taken{id,rm_handle,compute,channel}=taken;
-                let depth=channel.depth();
-                if depth*size_of::<Flight>()>4096{*copy=CopyEngine::Free(Taken{id,rm_handle,compute,channel});return Err(Error::Capacity)}
+                if channel.depth()!=depth{*copy=CopyEngine::Free(Taken{id,rm_handle,compute,channel});return Err(Error::State)}
                 let flights=slice::from_raw_parts_mut(self.flights.as_ref().ok_or(Error::State)?.pointer().cast::<Flight>(),depth);
                 flights.fill(Flight::FREE);
                 let device=match GpuDevice::new(channel,&[],flights){
