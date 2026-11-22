@@ -63,6 +63,11 @@ pub(crate) struct Cpu {
     prompts: self::std::collections::BTreeMap<u32, self::std::vec::Vec<u32>>,
     key: Option<(u64, self::std::vec::Vec<u32>)>,
     cache_tokens: u32,
+    /// The last placement table the Instance's policy wrote, and how many
+    /// times one was handed over: a policy that writes the same table twice
+    /// is two calls only if the second changes it.
+    table: crate::engine::policy::Placement,
+    tables: u32,
 }
 impl Engine for Cpu {
     fn prefix_host_bytes(&self) -> u64 {
@@ -100,6 +105,10 @@ impl Engine for Cpu {
     }
     fn poll_placement(&mut self, _: u64) -> Result<bool> {
         Ok(!self.placement_pending)
+    }
+    fn set_placement(&mut self, table: crate::engine::policy::Placement) {
+        self.table = table;
+        self.tables += 1;
     }
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()> {
         self.copies[op as usize] += 1;
@@ -1733,4 +1742,52 @@ fn state_view_observations_publish_at_the_same_between_step_hook() {
     assert_eq!(instance.state_usage(), Some(next));
     instance.observe(&observation);
     assert_eq!(instance.state_usage(), Some(next));
+}
+
+#[test]
+fn an_attached_policy_writes_the_table_the_mechanism_reads() {
+    let mut instance = instance(Policy::Deadline, 4);
+    assert!(instance.attached_policy().is_none(), "an Image's own build");
+    let object = Box::new(
+        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
+            .expect("the built sample loads"),
+    );
+    instance.attach_policy(object).unwrap();
+    assert!(instance.attached_policy().is_some());
+    // The attachment's own round: the sample's table reaches the mechanism
+    // now, not at some later Step.
+    let written = crate::engine::policy::Placement {
+        lru: true,
+        pcie_num: Some(3),
+        pcie_auto: None,
+        prefill: false,
+        tail_skip: 0,
+    };
+    assert_eq!(instance.policy_table(), written);
+    assert_eq!(instance.engine.table, written);
+    assert_eq!(instance.engine.tables, 1);
+    // A second between-Steps round writes the same table, so the mechanism
+    // keeps its one copy: an attached object replaces the compiled-in rounds
+    // and does not rewrite an unchanged table every Step.
+    let observation = crate::engine::policy::Observation {
+        tokens: 1,
+        elapsed_ns: 10,
+        busy_ns: 5,
+    };
+    instance.observe(&observation);
+    assert_eq!(instance.engine.tables, 1);
+    assert_eq!(instance.policy_table(), written);
+}
+
+#[test]
+fn a_policy_object_that_is_not_one_is_refused_and_leaves_the_instance_alone() {
+    let mut instance = instance(Policy::Lru, 4);
+    let before = instance.policy_table();
+    assert_eq!(
+        crate::engine::policy::loaded::Policy::new(b"not an object").err(),
+        Some(Error::Invalid)
+    );
+    assert!(instance.attached_policy().is_none());
+    assert_eq!(instance.policy_table(), before);
+    assert_eq!(instance.engine.tables, 0);
 }

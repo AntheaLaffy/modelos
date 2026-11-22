@@ -389,3 +389,66 @@ fn an_instance_created_from_an_image_alone_awaits_its_activation() {
         );
     }
 }
+
+#[test]
+fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
+    // The route's whole path but the HTTP framing: bytes of a built object
+    // in, the named Instance's own table out. The Instance is registered but
+    // not Ready, which is a state the attachment does not depend on; what it
+    // refuses is a Flight, and there is none.
+    let header = crate::image::Envelope {
+        key: 19,
+        bytes: 1 << 20,
+        layers: 8,
+        hidden: 512,
+        kv_heads: 2,
+        vocab: 1000,
+        family: 1,
+        programs: 12,
+        sequence: 32,
+        output: 16,
+        batch: 2,
+        rows: 4,
+    };
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let id = crate::engine::owner::create_from_image(
+            crate::engine::owner::Header::Native(&header),
+            b"typed-with-policy",
+            1 << 18,
+            Policy::Lru,
+        )
+        .expect("the Image alone must be enough");
+        let attached = crate::engine::attach_policy(id, crate::engine::policy::loaded::sample())
+            .expect("the built sample attaches");
+        assert_eq!(attached.instance, id);
+        assert_eq!(attached.version, crate::engine::policy::abi::VERSION);
+        assert!(attached.bytes >= crate::engine::policy::loaded::sample().len() as u64);
+        // The sample's table, on the Instance the route named, at the
+        // attachment and not at a later Step.
+        assert_eq!(attached.placement.lru, true);
+        assert_eq!(attached.placement.pcie_num, Some(3));
+        let instance = get(id).unwrap();
+        assert_eq!(instance.policy_table(), attached.placement);
+        assert!(instance.attached_policy().is_some());
+        // An unregistered Instance and a body that is no object are both
+        // refusals, and neither touches a live Instance's table.
+        assert_eq!(
+            crate::engine::attach_policy(id + 100, crate::engine::policy::loaded::sample()).err(),
+            Some(Error::Stale)
+        );
+        assert_eq!(
+            crate::engine::attach_policy(id, b"not an object").err(),
+            Some(Error::Invalid)
+        );
+        assert_eq!(get(id).unwrap().policy_table(), attached.placement);
+        get(id).unwrap().quiesce().unwrap();
+        get(id).unwrap().retire().unwrap();
+        destroy(id).unwrap();
+        assert!(
+            next(0).unwrap().is_none(),
+            "the typed Instance left nothing behind"
+        );
+    }
+}

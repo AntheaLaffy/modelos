@@ -1,0 +1,19 @@
+[package]
+name = "modelos-policy-sample"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+modelos-policy-abi = { path = "../policy-abi" }
+
+# The shape a run-time policy is built in (docs/todo.md 4a): a
+# `panic = "abort"` release object, linked with `-nostartfiles` so its
+# `.dynamic` section names no C startup symbols a policy would have to import.
+[profile.release]
+opt-level = 2
+panic = "abort"

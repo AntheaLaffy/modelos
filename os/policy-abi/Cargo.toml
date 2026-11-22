@@ -1,0 +1,16 @@
+[package]
+name = "modelos-policy-abi"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
+
+# The one interface a run-time policy is built against and the OS loads it
+# through. `no_std` and allocation-free: a policy is `#[repr(C)]` tables and
+# one `extern "C"` entry, so this crate has nothing to build on either side.
+
+[profile.release]
+opt-level = 2
+panic = "abort"

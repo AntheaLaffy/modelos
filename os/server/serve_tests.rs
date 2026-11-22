@@ -295,6 +295,7 @@ fn a_body_after_its_head_decodes_and_admits() {
 
 #[test]
 fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
+    let mut input = [0u8; 1];
     struct Short {
         bytes: std::vec::Vec<u8>,
         again: bool,
@@ -332,10 +333,10 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
         again: true,
     };
     let mut out = [0u8; 256];
-    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     assert_eq!(c[0].tx_sent, 0);
     for _ in 0..100 {
-        control_reply(&mut t, &mut c, &mut out).unwrap();
+        control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         if c[0].phase == Phase::Head {
             break;
         }
@@ -349,12 +350,13 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     assert!(c[0].served);
     assert_eq!(c[0].phase, Phase::Head);
     let old = t.bytes.len();
-    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     assert_eq!(t.bytes.len(), old);
 }
 
 #[test]
 fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
+    let mut input = [0u8; 1];
     let _serial = crate::platform::objects::SERIAL
         .lock()
         .unwrap_or_else(|e| e.into_inner());
@@ -393,13 +395,13 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
         again: true,
     };
     let mut out = [0u8; 512];
-    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     let op = c[0].activation_reply.unwrap().unwrap();
     unsafe {
         crate::engine::owner::loading::begin(op.operation).unwrap();
     }
     for _ in 0..200 {
-        control_reply(&mut t, &mut c, &mut out).unwrap();
+        control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         if c[0].phase == Phase::Head {
             break;
         }
@@ -417,7 +419,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     c[0].phase = Phase::Body;
     c[0].route = crate::server::http::Route::LoadOperation(op.operation);
     let mut query = wired(b"");
-    control_reply(&mut query, &mut c, &mut out).unwrap();
+    control_reply(&mut query, &mut c, &mut input, &mut out).unwrap();
     assert!(std::string::String::from_utf8_lossy(&query.written).contains("\"state\":\"loading\""));
     // The load route reaches the same queue even though no Instance holds
     // this published Image. It creates an ordinary Instance, not a copy.
@@ -427,7 +429,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     c[0].name[..name.len()].copy_from_slice(name);
     c[0].named = name.len();
     let mut load = wired(b"");
-    control_reply(&mut load, &mut c, &mut out).unwrap();
+    control_reply(&mut load, &mut c, &mut input, &mut out).unwrap();
     let loaded = crate::engine::load_operation(op.operation + 1).unwrap();
     assert_eq!(loaded.source, 71);
     assert!(!loaded.copy);
@@ -442,6 +444,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
 }
 #[test]
 fn an_unhandled_control_path_answers_404_and_no_receipt() {
+    let mut input = [0u8; 1];
     // Every control path a scene writes, handled or not, must produce an
     // answer: a silent owner is a client waiting out its timeout, and a 200
     // is a client that believes a verb it asked for happened.
@@ -455,13 +458,14 @@ fn an_unhandled_control_path_answers_404_and_no_receipt() {
         c[0].route = route;
         let mut t = wired(b"");
         let mut out = [0u8; 256];
-        control_reply(&mut t, &mut c, &mut out).unwrap();
+        control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         assert_eq!(c[0].phase, Phase::Head, "the answer completed: {route:?}");
         assert_eq!(t.written, b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n", "{route:?}");
     }
 }
 #[test]
 fn the_native_images_route_lists_what_the_boot_published() {
+    let mut input = [0u8; 1];
     // Two rows, in the boot's own order. `source` is `slot + 1` because that
     // is the token `POST /modelos/control/copies/post/<source>` names, and a
     // scene that reads this list must be able to use a row without a second
@@ -478,7 +482,7 @@ fn the_native_images_route_lists_what_the_boot_published() {
     let mut t = wired(b"");
     let mut out = [0u8; 512];
     for _ in 0..100 {
-        control_reply(&mut t, &mut c, &mut out).unwrap();
+        control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         if c[0].phase == Phase::Head {
             break;
         }
@@ -496,18 +500,19 @@ fn the_native_images_route_lists_what_the_boot_published() {
 
 #[test]
 fn stats_reply_does_not_admit_generate_or_claim_model_readiness() {
+    let mut input = [0u8; 1];
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
     c[0].route = crate::server::http::Route::Generate(0);
     let mut t = wired(b"");
     let mut out = [0u8; 256];
-    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     assert!(t.written.is_empty());
     assert_eq!(c[0].phase, Phase::Body);
     c[0].route = crate::server::http::Route::Stats;
     assert_eq!(
-        control_reply(&mut t, &mut c, &mut [0u8; 2]),
+        control_reply(&mut t, &mut c, &mut input, &mut [0u8; 2]),
         Err(Error::Capacity)
     );
     assert!(t.written.is_empty());
@@ -981,7 +986,7 @@ fn completed_http_eof_reuses_one_slot_beyond_the_service_capacity() {
         );
         assert_eq!(connections[0].session, session as u64);
         read(&mut t, &mut connections, &mut input, session as u64).unwrap();
-        assert!(control_reply(&mut t, &mut connections, &mut output).unwrap() > 0);
+        assert!(control_reply(&mut t, &mut connections, &mut input, &mut output).unwrap() > 0);
         assert_eq!(connections[0].phase, Phase::Head);
         read(&mut t, &mut connections, &mut input, session as u64).unwrap();
         assert!(connections[0].read_eof);
@@ -1410,7 +1415,120 @@ fn decoder_ids_from_grown_credit_reach_the_original_instance() {
     assert_eq!(instance.accounting().released, 4);
 }
 #[test]
+fn a_policy_object_body_waits_for_its_whole_object_then_attaches() {
+    // The one control route with a body. A client's object is buffered in
+    // the connection's own input span, so the loader must see every declared
+    // byte: a head-only pass answers nothing and keeps the slot, and the
+    // pass that has the last byte attaches.
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::PolicyObject { instance: 3 };
+    c[0].length = 48;
+    c[0].body = 4;
+    c[0].have = 52;
+    let mut input = [0u8; 4096];
+    input[48..52].copy_from_slice(b"junk");
+    let mut out = [0u8; 512];
+    let mut t = wired(b"");
+    control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
+    // Answered, not left waiting: the reply's own bytes, then the slot back
+    // at `Head` for the next request.
+    let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
+    assert!(
+        text.contains(&self::std::format!("\"error\":{}", Error::Invalid as u32)),
+        "four bytes named no object, so nothing was loaded: {text}"
+    );
+    assert_eq!(c[0].phase, Phase::Head);
+    // Every byte present is the same answer as a short object: the route
+    // attaches nothing and says why.
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::PolicyObject { instance: 3 };
+    c[0].length = 48;
+    c[0].body = 4;
+    c[0].have = 51;
+    let mut t = wired(b"");
+    control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
+    assert!(
+        c[0].attach_reply.is_none(),
+        "a declared byte is still missing"
+    );
+    assert_eq!(c[0].tx_sent, 0);
+}
+
+#[test]
+fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
+    // The row a scene records, parsed field by field like the policy reply's
+    // (two boots died on a malformed status body).
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::PolicyObject { instance: 3 };
+    c[0].attach_reply = Some(Ok(crate::server::stage::AttachedPolicy {
+        instance: 3,
+        bytes: 8192,
+        version: 1,
+        placement: crate::engine::policy::Placement {
+            lru: true,
+            pcie_num: Some(3),
+            pcie_auto: None,
+            prefill: false,
+            tail_skip: 0,
+        },
+    }));
+    let mut input = [0u8; 1];
+    let mut t = wired(b"");
+    let mut out = [0u8; 1024];
+    for _ in 0..100 {
+        control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
+        if c[0].phase == Phase::Head {
+            break;
+        }
+    }
+    let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("a head and a body");
+    assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+    let mut depth = 0i32;
+    for b in body.bytes() {
+        match b {
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            _ => {}
+        }
+        assert!(depth >= 0, "no closing brace precedes its opener: {body}");
+    }
+    assert_eq!(depth, 0, "every brace closes: {body}");
+    assert_eq!(
+        body,
+        "{\"accepted\":true,\"instance\":3,\"bytes\":8192,\"version\":1,\"placement\":{\"lru\":true,\"pcie_num\":3},\"error\":0}",
+        "the object and the table its mechanism reads"
+    );
+    // A refusal still answers, and carries the error code a scene reads.
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::PolicyObject { instance: 3 };
+    c[0].attach_reply = Some(Err(Error::Invalid));
+    let mut t = wired(b"");
+    for _ in 0..100 {
+        control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
+        if c[0].phase == Phase::Head {
+            break;
+        }
+    }
+    let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
+    let (_, body) = text.split_once("\r\n\r\n").expect("a head and a body");
+    assert_eq!(
+        body,
+        self::std::format!("{{\"accepted\":false,\"error\":{}}}", Error::Invalid as u32)
+    );
+}
+
+#[test]
 fn a_policy_reply_parses_as_the_json_the_client_reads() {
+    let mut input = [0u8; 1];
     // The reply's bytes, not its fields: a scene parses this with
     // `json.loads` and a boot dies on the first malformed byte (two boots did,
     // `…1795114468180305384` and `…1795115005277445206`). So the writer's own
@@ -1432,7 +1550,7 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
     let mut t = wired(b"");
     let mut out = [0u8; 1024];
     for _ in 0..100 {
-        control_reply(&mut t, &mut c, &mut out).unwrap();
+        control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         if c[0].phase == Phase::Head {
             break;
         }

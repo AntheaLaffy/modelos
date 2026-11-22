@@ -76,6 +76,13 @@ pub enum Route {
     /// `POST /modelos/control/policy/<instance>/<name>`: select the policy
     /// this Instance runs, answering the name and the placement table it
     /// now holds.
+    /// `POST /modelos/control/policy-object/<instance>`: the request's body
+    /// is one policy shared object, which the owner maps, relocates and
+    /// attaches to the named Instance between Steps. The only control route
+    /// that reads a body.
+    PolicyObject {
+        instance: u64,
+    },
     Policy {
         instance: u64,
         policy: crate::engine::Policy,
@@ -124,6 +131,7 @@ impl Route {
             | Route::ProfileReset { .. }
             | Route::GpuPath(_)
             | Route::Policy { .. }
+            | Route::PolicyObject { .. }
             | Route::FlushCache
             | Route::CopyProbe
             | Route::ServerInfo
@@ -287,6 +295,11 @@ fn post_route(path: &str) -> Route {
     // run before its first request. The name is resolved by the engine, which
     // is the only place that knows which names it runs; a knob path names no
     // policy, because a policy writes its own table.
+    if let Some(rest) = path.strip_prefix("/modelos/control/policy-object/") {
+        return ordinal(rest.as_bytes())
+            .filter(|id| *id != 0)
+            .map_or(Route::Unknown, |instance| Route::PolicyObject { instance });
+    }
     if let Some(rest) = path.strip_prefix("/modelos/control/policy/") {
         let Some((instance, name)) = rest.split_once('/') else {
             return Route::Unknown;

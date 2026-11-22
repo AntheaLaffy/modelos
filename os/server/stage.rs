@@ -90,6 +90,16 @@ pub struct ControlReply {
 /// and the placement table it writes for the mechanism. A scene writes this
 /// straight into `policy.json`, so it is the run's own record, not a
 /// restatement of the request.
+/// What a `policy-object` answer carries: the Instance the object was
+/// attached to, its size and ABI version, and the placement table the
+/// mechanism reads after the attachment's first round.
+#[derive(Clone, Copy, Debug)]
+pub struct AttachedPolicy {
+    pub instance: u64,
+    pub bytes: u64,
+    pub version: u32,
+    pub placement: crate::engine::policy::Placement,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct PolicyReply {
     pub instance: u64,
@@ -161,6 +171,10 @@ pub struct Connection {
     /// and the table a scene records, which `ControlReply` does not, and it is
     /// a copy so a later pass cannot change a body already on the wire.
     pub policy_reply: Option<PolicyReply>,
+    /// The answer to a policy object's attachment (`policy-object`): the
+    /// Instance, the object's bytes and ABI version, and the table its
+    /// mechanism reads afterwards. Frozen for the same reason.
+    pub attach_reply: Option<crate::Result<AttachedPolicy>>,
     /// Terminal publication awaiting transport flush and the separate Request release.
     pub retiring: Option<crate::Event>,
     pub retiring_more: [Option<crate::Event>; crate::server::body::MAX_REQUESTS - 1],
@@ -203,6 +217,7 @@ impl Connection {
         held: 0,
         control_reply: None,
         policy_reply: None,
+        attach_reply: None,
         activation_reply: None,
         retiring: None,
         retiring_more: [None; crate::server::body::MAX_REQUESTS - 1],
@@ -663,7 +678,7 @@ pub fn serve(
     moved += crate::server::serve::cancel_gone(&mut net, connections, |instance, session| unsafe {
         crate::engine::cancel_session_for(instance, session)
     });
-    moved += crate::server::serve::control_reply(&mut net, connections, output).unwrap_or(0);
+    moved += crate::server::serve::control_reply(&mut net, connections, input, output).unwrap_or(0);
     moved += admit_ready(connections, input, requests, words, handles, now);
     moved += crate::server::serve::retire_connections(
         connections,

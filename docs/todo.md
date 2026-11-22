@@ -438,6 +438,28 @@ agree (quotes 395, 396).
 - Done when: a policy loaded through the control port changes a running
   Instance's tables, with no rebuild, and a host test loads one built in the
   test.
+- Progress (2026-11-22): the interface crate `os/policy-abi`
+  (`modelos-policy-abi`, `#![no_std]`, no dependencies) holds the
+  `#[repr(C)]` tables (`Counters`, `Shape`, `Placement`, `Swap`,
+  `DraftOutcome`, `Swaps`, `Drafts`, `Context`), the one entry
+  `mos_policy`, the version symbol `mos_policy_version`, and the
+  `keep` policy. The loader is `engine::policy::loaded`: `elf_loader` 0.9.3
+  with this OS's own `Mmap` (segment space from the allocator; the guest's
+  direct map is executable, a host test's heap gets `mprotect`), a
+  bounds-checked object reader (the crate's `ElfBinary` panics on a short
+  object), an empty import resolver, and a refusal of a non-ELF body, a short
+  object, or an ABI version other than 1. `Instance::attach_policy` takes a
+  loaded object between Steps (refused while a Flight holds the tables) and
+  replaces the compiled-in placement, adaptive-tier and draft rounds with the
+  object's own hook; `Route::PolicyObject { instance }`
+  (`POST /modelos/control/policy-object/<i>`) carries the `.so` as its body,
+  waits for every declared byte, and answers
+  `{"accepted":…,"instance":…,"bytes":…,"version":…,"placement":…,"error":…}`.
+  The policy build shape is proven: `#![no_std]`, `panic = "abort"`,
+  `-C link-arg=-nostartfiles` (otherwise `__gmon_start__`, `_ITM_*` and
+  `__cxa_finalize` remain undefined and relocation fails). `os/policy-sample`
+  is that shape; the host test builds it with `cargo` in the test and loads
+  it. Exit code zero and zero warnings in the freestanding check.
 
 ### 4b. Libraries for what is not ours (quotes 400, 403). Lane `flash`.
 

@@ -589,12 +589,27 @@ mod tests;
 pub fn control_reply(
     t: &mut impl Transport,
     connections: &mut [Connection],
+    input: &mut [u8],
     out: &mut [u8],
 ) -> Result<usize> {
     let mut moved = 0;
+    // The input table's stride is fixed before the loop borrows the
+    // connections, because one route (`policy-object`) reads a body.
+    let slots = connections.len();
     for (index, c) in connections.iter_mut().enumerate() {
-        if !c.used || c.phase != Phase::Body || c.body != 0 {
+        if !c.used || c.phase != Phase::Body {
             continue;
+        }
+        if c.body != 0 {
+            // One control route carries a body: `policy-object`, whose body
+            // is the object itself. It answers once every declared byte is
+            // buffered, so the loader sees the whole object and a client that
+            // stalls keeps its slot instead of being answered a short body.
+            if !matches!(c.route, http::Route::PolicyObject { .. })
+                || c.have < c.length.saturating_add(c.body)
+            {
+                continue;
+            }
         }
         let control = match c.route {
             http::Route::Control(path) => Some(path),
@@ -671,7 +686,11 @@ pub fn control_reply(
             };
         }
         let counters = http::Route::Stats == c.route;
-        if c.control_reply.is_none() && c.activation_reply.is_none() && c.policy_reply.is_none() {
+        if c.control_reply.is_none()
+            && c.activation_reply.is_none()
+            && c.policy_reply.is_none()
+            && c.attach_reply.is_none()
+        {
             if let Some(id) = spill.flatten() {
                 // This selects work once; its data/flush completion comes from the
                 // original prefix owner on later passes, not from HTTP acceptance.
@@ -796,6 +815,25 @@ pub fn control_reply(
                         error: error as u32,
                     },
                 });
+            } else if let http::Route::PolicyObject { instance } = c.route {
+                // A policy object the control port loaded, in this request's
+                // own body: map, relocate and attach it to the Instance
+                // between Steps, so it runs from the next Step on. The body
+                // is the object itself, which is why this route carries one
+                // and no other control route does.
+                let bytes = crate::server::stage::input_range(input.len(), slots, index).and_then(
+                    |range| {
+                        let own = input.get(range)?;
+                        let end = c.length.checked_add(c.body)?;
+                        (end <= c.have.min(own.len()))
+                            .then(|| own.get(c.length..end))
+                            .flatten()
+                    },
+                );
+                c.attach_reply = Some(match bytes {
+                    Some(bytes) => unsafe { crate::engine::attach_policy(instance, bytes) },
+                    None => Err(Error::Invalid),
+                });
             } else if let http::Route::Policy { instance, policy } = c.route {
                 // Between Steps only, which is where the control plane answers.
                 // The reply is the Instance's own table after the change, so a
@@ -874,6 +912,28 @@ pub fn control_reply(
         let mut json = [0u8; 64 + crate::engine::SOURCE_ROWS * 128];
         let body: &[u8] = if !c.route.served() {
             b""
+        } else if let Some(reply) = c.attach_reply {
+            // The row a scene records: whether the object was attached, and
+            // the table the Instance's mechanism reads afterwards.
+            let mut writer = Json {
+                bytes: &mut json,
+                used: 0,
+            };
+            match reply {
+                Ok(row) => write!(
+                    &mut writer,
+                    "{{\"accepted\":true,\"instance\":{},\"bytes\":{},\"version\":{},\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":0}}",
+                    row.instance,
+                    row.bytes,
+                    row.version,
+                    row.placement.lru,
+                    row.placement.pcie_num.map_or(-1, i32::from)
+                ),
+                Err(error) => write!(&mut writer, "{{\"accepted\":false,\"error\":{}}}", error as u32),
+            }
+            .map_err(|_| Error::Capacity)?;
+            let used = writer.used;
+            &json[..used]
         } else if let Some(reply) = c.policy_reply {
             // The Instance's own table after the change: the name it runs and
             // the placement table its mechanism reads. A scene records this.

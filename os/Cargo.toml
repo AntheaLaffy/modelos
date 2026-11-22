@@ -10,8 +10,11 @@ path = "lib.rs"
 # drives; `httparse` parses request heads for `server::http`; `object` reads
 # the ELF headers, sections, symbols and relocations of `gpu::cubin`'s
 # modules; `atoi` and `itoa` read and write decimal text and `hex`
-# hexadecimal; `time` turns the CMOS calendar fields into an epoch. Each is
-# `no_std` with no allocation on these paths.
+# hexadecimal; `time` turns the CMOS calendar fields into an epoch;
+# `elf_loader` maps, relocates and looks up the run-time policy objects of
+# `engine::policy::loaded` (its own `Mmap` is ours, and nothing in it wants
+# `std` or a file system). Each is `no_std` with no allocation on these
+# paths.
 smoltcp = { version = "=0.12.0", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-tcp", "socket-tcp-reno"] }
 httparse = { version = "=1.10.1", default-features = false }
 object = { version = "=0.37.3", default-features = false, features = ["read_core", "elf", "unaligned"] }
@@ -19,6 +22,8 @@ itoa = { version = "=1.0.15", default-features = false }
 hex = { version = "=0.4.3", default-features = false }
 time = { version = "=0.3.44", default-features = false }
 atoi = { version = "=2.0.0", default-features = false }
+elf_loader = { version = "=0.9.3", default-features = false }
+modelos-policy-abi = { path = "policy-abi" }
 [features]
 role-block = []
 kernel = []

@@ -22,7 +22,12 @@
 
 pub mod adapt;
 pub mod draft;
+pub mod loaded;
 pub mod pcie;
+
+/// The interface a run-time policy is built against and this build loads it
+/// through (`loaded`): the tables, the hooks and the one entry.
+pub use modelos_policy_abi as abi;
 
 /// One tier's measured cost. `latency_ns` is indexed by
 /// `mos_select_variant`, one slot per variant, so a reader never has to learn
@@ -660,6 +665,13 @@ impl PlacementState {
     /// The table the mechanism reads now.
     pub fn table(&self) -> Placement {
         self.table
+    }
+    /// Take a table a run-time policy wrote (`loaded::Policy::place`): the
+    /// mechanism reads it from the next Step on. The counters this state
+    /// keeps stay as they were, so `PcieAuto`'s own rounds continue from
+    /// where they were rather than restarting.
+    pub fn set_table(&mut self, table: Placement) {
+        self.table = table;
     }
     /// After a Step fenced: what the mechanism counted, the link's measured
     /// rate (bytes a second, 0 while unmeasured) and its swap table. Returns

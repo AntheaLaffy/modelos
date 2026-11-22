@@ -347,6 +347,32 @@ fn policy_routes_name_a_policy_by_the_names_the_engine_runs() {
 }
 
 #[test]
+fn the_policy_object_route_names_the_instance_its_body_attaches_to() {
+    // The one control route whose body is a thing rather than a request: the
+    // `.so` itself, POSTed to an Instance by number. A name form would need
+    // the head's name bytes and the body's length at one boundary, so only
+    // the registry's own ordinal is accepted.
+    assert_eq!(
+        http::route(b"POST /modelos/control/policy-object/3 HTTP/1.1"),
+        http::Route::PolicyObject { instance: 3 }
+    );
+    assert!(http::Route::PolicyObject { instance: 3 }.control_plane());
+    assert!(http::Route::PolicyObject { instance: 3 }.served());
+    for line in [
+        b"POST /modelos/control/policy-object/0 HTTP/1.1".as_slice(),
+        b"POST /modelos/control/policy-object/x HTTP/1.1",
+        b"POST /modelos/control/policy-object/3/lru HTTP/1.1",
+    ] {
+        assert_eq!(
+            http::route(line),
+            http::Route::Unknown,
+            "{}",
+            core::str::from_utf8(line).unwrap()
+        );
+    }
+}
+
+#[test]
 fn the_copy_probe_is_a_served_control_route() {
     assert_eq!(
         http::route(b"POST /modelos/control/probe/copy HTTP/1.1"),

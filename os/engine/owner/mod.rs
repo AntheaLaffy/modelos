@@ -520,3 +520,31 @@ pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
 #[cfg(test)]
 #[path = "budget_tests.rs"]
 mod budget_tests;
+
+/// Load, relocate and attach a policy shared object to a registered
+/// Instance (`server::http::Route::PolicyObject`), between Steps.
+///
+/// The object is what the control port's body carried: built against
+/// `policy::abi`, exporting `mos_policy_version` and `mos_policy`. The
+/// Instance refuses while a Flight holds its tables, and a refusal retains
+/// nothing.
+///
+/// # Safety
+/// The owner core runs this between two engine passes, so the registry entry
+/// is live and no Flight is being posted for it on another core.
+pub unsafe fn attach_policy(
+    instance: u64,
+    bytes: &[u8],
+) -> crate::Result<crate::server::stage::AttachedPolicy> {
+    let object = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(bytes)?);
+    let size = object.bytes() as u64;
+    let version = object.version();
+    let live = registry::get(instance)?;
+    live.attach_policy(object)?;
+    Ok(crate::server::stage::AttachedPolicy {
+        instance,
+        bytes: size,
+        version,
+        placement: live.policy_table(),
+    })
+}

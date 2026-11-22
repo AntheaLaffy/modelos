@@ -383,7 +383,13 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         net.now = now;
         crate::server::serve::read(&mut net, &mut connections, &mut input, now).unwrap();
         assert!(
-            crate::server::serve::control_reply(&mut net, &mut connections, &mut output).unwrap()
+            crate::server::serve::control_reply(
+                &mut net,
+                &mut connections,
+                &mut input,
+                &mut output
+            )
+            .unwrap()
                 > 0
         );
         for _ in 0..30 {
