@@ -3151,9 +3151,9 @@ fn actual() {
                         println!("composed Flash output HC slot{slot} rows{m}: identical global mixer, no injection, separate HEAD segment; CPU only");
                     }
                     // Draft prompt: the recorded production kernels over
-                    // caller-bound Rin_ and prepared next-token records. This
-                    // CPU fixture supplies a synthetic Rin_ binding; resolving
-                    // its real captured binding belongs to the runtime.
+                    // declared Rin_ and prepared next-token records. Current
+                    // v5 Images supply the original protocol16 view; legacy
+                    // v4 fixtures use an explicit emulated view.
                     if slot == 0 {
                         use flash::vocabulary::{MtpPrompt, MTP_INPUT, MTP_RECORDS};
                         struct DraftPlaces<'a> {
@@ -3220,10 +3220,12 @@ fn actual() {
                         let record_words = m as usize * (d.heads as usize + 5);
                         let records_map =
                             owner.map_in(Tier::Ram, 0xec00000000, record_words as u64 * 4);
-                        let input_map = owner.map(
-                            0xed00000000,
-                            u64::from(d.max_rows) * u64::from(g.n) * u64::from(g.hc) * 4,
-                        );
+                        let input = model.draft_input().unwrap().unwrap_or(flash::Role {
+                            va: 0xed00000000,
+                            bytes: u64::from(d.max_rows) * u64::from(g.n) * u64::from(g.hc) * 4,
+                        });
+                        let input_base = input.va & !4095;
+                        let input_map = owner.map(input_base, input.va - input_base + input.bytes);
                         let port_start = d.ports[..3].iter().map(|p| p.va).min().unwrap() & !4095;
                         let port_end = d.ports[..3].iter().map(|p| p.va + p.bytes).max().unwrap();
                         let ports = owner.map_in(Tier::Ram, port_start, port_end - port_start);
@@ -3261,7 +3263,8 @@ fn actual() {
                         // Upload and payload values are emulated, as elsewhere
                         // in this fixture. Actual kernel execution is not run.
                         let places = DraftPlaces {
-                            input: MappedRange::new(&input_map, 0, input_map.bytes()).unwrap(),
+                            input: MappedRange::new(&input_map, input.va - input_base, input.bytes)
+                                .unwrap(),
                             records: MappedRange::new(&records_map, 0, record_words as u64 * 4)
                                 .unwrap(),
                         };
@@ -3451,7 +3454,7 @@ fn actual() {
                         retained.extend(code.iter());
                         retained.extend([&frame_mtp, &local_map]);
                         drain_program(&t, &retained, &signal);
-                        println!("composed Flash MTP prompt rows{m}: original captured kernels, raw residual + metadata copies, one Step; Rin binding/upload and GPU values emulated");
+                        println!("composed Flash MTP prompt rows{m}: original captured kernels, raw residual + metadata copies, one Step; declared Rin retained; upload and GPU values emulated");
                         drop(t);
                         drop(retained);
                         drop(operands);

@@ -251,7 +251,8 @@ agree (quotes 395, 396).
     Rin_. Other-bank captured MTP bindings and the sampled final prompt cell
     remain captured. Warm streamed sources use the actual
     RAM-tier mappings frozen into the Step, as described below. The current parts
-    disk remains v4, so no served composed request or GPU result is claimed.
+    disk is now v5 (offline packaging below); no served composed request or
+    GPU result is claimed.
     Host tests cover real input-Op/Step drainage, unposted/accepted cancellation,
     foreign-Step refusal and a failed continuation with no frontier publication.
     Groups recorded without combine match original arguments/copies on both
@@ -284,16 +285,27 @@ agree (quotes 395, 396).
     and bindings passed before the concurrent HTTP edit). All mandatory final
     checks ran but are currently blocked by unresolved `itoa` in flash-owned
     `os/server/http.rs` and `os/lib.rs`; rerun after its manifest update. Full
-    composed execution remains unmeasured and the actual disk remains v4.
+    composed execution remains unmeasured.
+  - The sole Flash parts disk now declares the original MTP Rin_ (v5 Live
+    role), read directly from field16 of all six retained draft protocols.
+    Existing `live.encode`, `flash_descriptor.encode` and `flash_parts.prepare`
+    replaced the same initializer/disk under existing build locks. The original
+    weight pack and 636527344-byte payload prefix stay unchanged. Re-encoding
+    the old v4 directory produced 0 differing bytes over 6253840 bytes.
+    Receipt: `results/flash-composer/v5-parts.json`. The MTP host fixture now
+    retains the declared view, including its actual page offset; legacy v4
+    fixtures still supply an explicit emulated view. Python parts checks pass
+    (3 tests). All required Rust checks were rerun after publication and remain
+    blocked by the same concurrent `itoa` dependency edit above; the updated
+    fixture is not yet verified. Packaging used no GPU.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
   1. Finish Flash's runtime coverage beyond the supported v5 slot-0 prefix:
-     package the original v5 Rin_ role and check the final prompt cell's decode
-     boundary through actual owner continuation. Check the complete continuation on
-     host-owned devices; retain actual cancellation/source fences. Remove the
+     check the complete continuation and final prompt cell's decode boundary
+     on host-owned devices; retain actual cancellation/source fences. Remove the
      remaining unused `compile_*` entry points or call them from the vocabulary.
      Other-bank MTP needs its captured state bindings projected as well. The prompt pass has no LM head or sampler (no
      `output.weight` in the globals), and keeps raw multi-stream residuals.

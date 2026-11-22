@@ -1,0 +1,29 @@
+{
+  "source_recipe": "/workspaces/core/mtp-build/capture/reconstructed-final/graph-0/rebuild.json",
+  "source_programs": "/workspaces/core/source-programs-r3/programs/image.json",
+  "source_family": "/workspaces/core/mtp-family/family2/graphs/image.json",
+  "protocol_field": 16,
+  "protocol_inputs": [
+    139630173489408,
+    139630173489408,
+    139630173489408,
+    139630173489408,
+    139630173489408,
+    139630173489408
+  ],
+  "live_version": 5,
+  "role": {
+    "va": 139630173489408,
+    "bytes": 327680
+  },
+  "unchanged_prefix_bytes": 636527344,
+  "legacy_suffix_comparison": {
+    "bytes": 6253840,
+    "mismatches": 0
+  },
+  "initializer": "/workspaces/core/mtp-build/capture/reconstructed-final/graph-0/strata-model-initialization.bin",
+  "parts_disk": "/local-nvme/model-disks/flash-parts.raw",
+  "parts_bytes": 697307648,
+  "parts_manifest": "/local-nvme/model-disks/flash-parts.json",
+  "boundary": "Existing offline encoders and parts publisher; original weight pack and payload prefix unchanged; no GPU execution or served request"
+}
