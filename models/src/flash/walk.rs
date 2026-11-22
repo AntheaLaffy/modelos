@@ -924,14 +924,6 @@ impl Filler {
             .tail_skip
             .store(u32::from(table.tail_skip), Ordering::Relaxed);
     }
-    /// The placement table's prompt share (the adaptive share is for lone
-    /// decode windows). Used when choosing a supported Program producer.
-    pub fn prompt_pcie_setting(&self) -> u32 {
-        match self.fills.pcie_num.load(Ordering::Relaxed) {
-            PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed).min(256),
-            share => share.min(256),
-        }
-    }
     /// The current round's table-written PCIe share, with its Image default.
     pub fn prompt_pcie(&self) -> u32 {
         match self.fills.round_pcie.load(Ordering::Relaxed) {
@@ -941,9 +933,16 @@ impl Filler {
     }
     /// A warm tier source already has an MMU-fenced GPU alias. This is only
     /// eligibility: the subsequent source Op pins/claims the actual slot.
-    pub fn prompt_gpu_source(&self, layer: u32, expert: u32) -> bool {
+    pub fn prompt_gpu_source(&self, layer: u32, expert: u32, mappings: &[&Mapping]) -> bool {
         self.tier.slot_of(layer, expert).is_some_and(|slot| {
-            self.fills.gpu_chunks[slot as usize / POOL_CHUNK].load(Ordering::Acquire) != 0
+            let base = self.fills.gpu_chunks[slot as usize / POOL_CHUNK].load(Ordering::Acquire);
+            base != 0
+                && super::program::locate(
+                    mappings,
+                    base + (slot as u64 % POOL_CHUNK as u64) * self.tier.stride(),
+                    self.tier.stride(),
+                )
+                .is_ok()
         })
     }
     /// Execute the accepted source Op on its provisioned CPU worker.

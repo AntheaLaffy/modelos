@@ -30,6 +30,7 @@ enum Phase {
 }
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
+    operands: &'a [&'a Mapping],
     request: usize,
     bank: usize,
     rows: u32,
@@ -136,12 +137,8 @@ impl<'a> FlashSlot<'a> {
         };
         // One original sixteen-Expert group must fit while held. Smaller
         // tiers retain the supported captured path rather than lose a source.
-        // Late pool aliases currently publish addresses, not retained
-        // Mapping references into this Program operand list. Keep nonzero
-        // PCIe shares captured until that binding is supplied. MTP's captured
-        // K/V bindings below likewise still name bank 0.
+        // MTP's captured K/V bindings below still name bank 0.
         if filler.state().slots < GROUP as u32
-            || filler.prompt_pcie_setting() != 0
             || !filler.ready()
             || self.model().draft_input()?.is_none()
         {
@@ -193,6 +190,12 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Invalid);
         }
         let c = self.composition.as_ref().ok_or(Error::State)?;
+        let operands = unsafe {
+            c.retain_mappings(
+                self.mappings,
+                self.pool_mappings.map_or(&[], |maps| maps.get()),
+            )
+        }?;
         let inputs = unsafe {
             c.prompt_inputs(
                 self.model(),
@@ -210,6 +213,7 @@ impl<'a> FlashSlot<'a> {
         tokens[..work.count as usize].copy_from_slice(&r.prompt[work.position as usize..end]);
         self.native = Some(PromptRound {
             batch,
+            operands,
             request,
             bank,
             rows: work.count,
@@ -288,7 +292,7 @@ impl<'a> FlashSlot<'a> {
             storage,
             key,
             round.batch,
-            self.mappings,
+            round.operands,
         );
         let compiled = match compiled {
             Ok(p) => p,
@@ -304,7 +308,7 @@ impl<'a> FlashSlot<'a> {
                 self.program
                     .as_ref()
                     .unwrap()
-                    .owner_submission(self.mappings)
+                    .owner_submission(round.operands)
             }
             .map_err(|_| Error::Invalid)?;
             self.device
@@ -338,7 +342,7 @@ impl<'a> FlashSlot<'a> {
             filler.prompt_pcie(),
             (model.live().plan.staging_cap as usize).min(64),
             |e| cache.slot(round.layer, e).map(|slot| slot.is_some()),
-            |e| filler.prompt_gpu_source(round.layer, e),
+            |e| filler.prompt_gpu_source(round.layer, e, round.operands),
         )?;
         round.summary = tables.build(ids, g.top_k, &round.on_cpu[..g.experts as usize])?;
         round.group = 0;
@@ -440,7 +444,7 @@ impl<'a> FlashSlot<'a> {
                         .iter()
                         .position(|&e| e == expert)
                         .ok_or(Error::State)?;
-                    unsafe { filler.prompt_blob(model, fill, index, self.mappings) }?.weights
+                    unsafe { filler.prompt_blob(model, fill, index, round.operands) }?.weights
                 }
             };
             blobs[i].write(blob);

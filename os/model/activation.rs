@@ -302,6 +302,16 @@ pub trait Model<'a> {
     fn set_ram_tier_gpu(&self, index: usize, va: u64) {
         let _ = (index, va);
     }
+    /// Exact fenced RAM-tier mappings, published with their aliases; empty
+    /// before retirement. A compiler may snapshot these references for a Step.
+    /// # Safety
+    /// Same model/Space assignment as ram_tier_chunk. Retain the mappings,
+    /// their reference slice and backing through every accepted reader. Clear
+    /// only after all Steps drain, before unmapping or freeing the pool.
+    #[cfg(feature = "kernel")]
+    unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]) {
+        let _ = mappings;
+    }
     /// Return the model's original idle weight reader before pressure retires
     /// its RAM frame. All Requests, CPU workers and device users have drained.
     #[cfg(feature = "kernel")]

@@ -293,6 +293,7 @@ pub struct FlashContext<'a> {
     composition_frame: UnsafeCell<Option<flash::runtime::CompositionFrame<'a>>>,
     state_banks:
         UnsafeCell<[Option<modelos_core::image::BankBinding<'a>>; flash::runtime::MAX_REQUESTS]>,
+    pool_mappings: core::cell::Cell<&'a [&'a Mapping]>,
     /// The OS's sampled-output cells, bound before the runtime is handed
     /// over, exactly as the native context binds its readback.
     output: UnsafeCell<Option<qwen::Readback<'a>>>,
@@ -495,6 +496,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     #[cfg(feature = "kernel")]
     fn set_ram_tier_gpu(&self, index: usize, va: u64) {
         self.filler.set_gpu_chunk(index, va)
+    }
+    #[cfg(feature = "kernel")]
+    unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]) {
+        self.pool_mappings.set(mappings);
     }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
         let context = self.model.image().graphs.context().ok()?;
@@ -859,6 +864,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             *self.helper_queues[h].get() = modelos_core::engine::CpuQueue::new();
         }
         *self.composition_frame.get() = None;
+        self.pool_mappings.set(&[]);
         *self.output.get() = None;
     }
     /// The graph device is the one the activation already took: same channel,
@@ -995,6 +1001,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             Some(&self.filler),
         ));
         if let Some(bound) = slot.as_mut() {
+            bound.bind_pool_mappings(&self.pool_mappings);
             bound.bind_state_banks(core::array::from_fn(|i| banks[i].as_ref()));
             bound.bind_composition(composition);
             bound.bind_resident_sources(resident);
@@ -1063,6 +1070,7 @@ impl modelos_core::model::Factory for Models {
             composition_layout: core::cell::Cell::new(None),
             composition_frame: UnsafeCell::new(None),
             state_banks: UnsafeCell::new([const { None }; flash::runtime::MAX_REQUESTS]),
+            pool_mappings: core::cell::Cell::new(&[]),
             output: UnsafeCell::new(None),
             slot: UnsafeCell::new(None),
             queue: UnsafeCell::new(modelos_core::engine::CpuQueue::new()),

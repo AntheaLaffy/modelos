@@ -45,6 +45,7 @@ pub enum HostBuffer {
     Offsets,
     Order,
     PleRows,
+    OperandMappings,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -54,7 +55,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 8],
-    host: [Span; 15],
+    host: [Span; 16],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -130,7 +131,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 15];
+        let mut host = [Span::default(); 16];
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([
@@ -149,6 +150,17 @@ impl CompositionLayout {
             (u64::from(g.experts) + 1) * 4,
             u64::from(g.experts) * 4,
             row * super::super::ple::HEADS as u64 * 4,
+            // Declared aliases, the existing cache-chunk bound and the five
+            // execution views, plus all RAM-tier aliases. No extra mappings.
+            bytes(&[
+                (model.image().program_aliases() as usize
+                    + model.image().tensors.maps() as usize
+                    + model.image().controls().maps() as usize
+                    + modelos_core::model::MAX_CACHE_CHUNKS
+                    + 5
+                    + modelos_core::memory::tier::POOL_CHUNKS) as u64,
+                core::mem::size_of::<&Mapping>() as u64,
+            ])?,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -307,6 +319,40 @@ impl<'a> Composition<'a> {
         self.graph.layout(rows, &mut offsets)?;
         let offset = *offsets.get(index as usize).ok_or(Error::Invalid)?;
         subrange(self.arena, offset, self.graph.buffer_bytes(index, rows)?)
+    }
+    /// Copy the actual retained mapping references into this charged frame.
+    /// The returned snapshot is independent of its temporary input arrays and
+    /// of later pool-map publications. Pointer-identical entries appear once.
+    /// # Safety
+    /// Exclusive owner after all users of the preceding snapshot drained.
+    /// Each mapping is fenced in the same Space and its owner retains it and
+    /// its backing through this snapshot's Step, including recovery/cancel.
+    pub unsafe fn retain_mappings<'maps>(
+        &self,
+        base: &[&'maps Mapping],
+        pool: &[&'maps Mapping],
+    ) -> Result<&'maps [&'maps Mapping]>
+    where
+        'a: 'maps,
+    {
+        let span = self.host(HostBuffer::OperandMappings)?;
+        let capacity = span.bytes() as usize / core::mem::size_of::<&Mapping>();
+        let pointer = self
+            .host_pointer(HostBuffer::OperandMappings)
+            .cast::<&'maps Mapping>();
+        let mut count = 0;
+        for &mapping in base.iter().chain(pool) {
+            let prefix = core::slice::from_raw_parts(pointer, count);
+            if prefix.iter().any(|&old| core::ptr::eq(old, mapping)) {
+                continue;
+            }
+            if count == capacity {
+                return Err(Error::Capacity);
+            }
+            pointer.add(count).write(mapping);
+            count += 1;
+        }
+        Ok(core::slice::from_raw_parts(pointer, count))
     }
     /// Stage QSA positions, MTP next-token records and original PLE row ids
     /// in this activation's charged coherent frame. The sequence includes

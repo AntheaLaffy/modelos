@@ -455,12 +455,13 @@ impl Completed {
         };
         match pool.poll(space) {
             Ok(true) => {
-                for index in 0..pool.count() {
-                    let Ok(mapping) = pool.mapping(index) else {
-                        continue;
-                    };
+                let Ok(mappings) = pool.mappings() else {
+                    return;
+                };
+                for (index, mapping) in mappings.iter().enumerate() {
                     body.publish_ram_tier(index, mapping.virtual_address());
                 }
+                body.publish_ram_tier_mappings(mappings);
                 memory.pool_published = true;
                 memory.pool_settled = true;
                 crate::log::puts(c"ROLE_GRAPH_RAM_TIER_MAP chunks=");
@@ -486,6 +487,7 @@ impl Completed {
             return;
         }
         if let (Some(pool), Some(body)) = (graph.memory.pool.as_ref(), self.body.as_ref()) {
+            unsafe { body.publish_ram_tier_mappings(&[]) };
             for index in 0..pool.count() {
                 body.publish_ram_tier(index, 0);
             }

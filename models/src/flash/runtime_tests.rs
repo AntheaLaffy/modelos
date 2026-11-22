@@ -56,7 +56,7 @@ fn work(handle: u32, request: u32) -> Work {
     }
 }
 
-fn slot() -> FlashSlot<'static> {
+fn slot<'a>() -> FlashSlot<'a> {
     // No Image and no device: request retention and the round's publication
     // are the parts that touch neither.
     FlashSlot {
@@ -82,6 +82,7 @@ fn slot() -> FlashSlot<'static> {
         registry: None,
         storage: None,
         mappings: &[],
+        pool_mappings: None,
         program: None,
         passes: 0,
         uploaded: core::cell::Cell::new(false),

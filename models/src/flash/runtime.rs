@@ -241,6 +241,7 @@ pub struct FlashSlot<'a> {
     registry: Option<Registry<'a>>,
     storage: Option<Storage<'a>>,
     mappings: &'a [&'a Mapping],
+    pool_mappings: Option<&'a core::cell::Cell<&'a [&'a Mapping]>>,
     /// The round's compiled Program, held until its Step drains.
     program: Option<Compiled<'a, 'a>>,
     /// Owner passes that found this round's Program still running; at a few
@@ -596,6 +597,7 @@ impl<'a> FlashSlot<'a> {
             registry: Some(registry),
             storage: Some(storage),
             mappings,
+            pool_mappings: None,
             program: None,
             passes: 0,
             uploaded: core::cell::Cell::new(false),
@@ -636,6 +638,14 @@ impl<'a> FlashSlot<'a> {
     }
     pub fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()
+    }
+    /// # Safety
+    /// The activation owner publishes only actual fenced mappings in this
+    /// Instance's Space, retaining them through each snapshot's Step. It clears
+    /// after readers drain and before retirement. This cell belongs to the
+    /// stable context, so publication never aliases a mutable Runtime borrow.
+    pub unsafe fn bind_pool_mappings(&mut self, mappings: &'a core::cell::Cell<&'a [&'a Mapping]>) {
+        self.pool_mappings = Some(mappings);
     }
     /// A helper's ring, beside the walk's.
     pub fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
@@ -2353,6 +2363,7 @@ impl<'a> FlashSlot<'a> {
             registry: None,
             storage: None,
             mappings: &[],
+            pool_mappings: None,
             program: None,
             passes: 0,
             uploaded: core::cell::Cell::new(false),

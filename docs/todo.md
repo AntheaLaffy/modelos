@@ -247,12 +247,10 @@ agree (quotes 395, 396).
     source Ops and GROUPS; original CPU Expert Ops; EXPERTS combine; then MTP.
     Only real successful prefix fences recycle Program staging or source slots.
     The initial supported selection follows the batch hook's Prefill choice,
-    resumes a committed slot-0 bank, has a known next token, requires v5 Rin_
-    and placement share 0. Initial resets, other-bank captured MTP bindings,
-    the sampled final prompt cell and nonzero PCIe placement remain captured.
-    Later RAM-tier aliases currently publish addresses without adding their
-    Mapping references to the retained composer operands; binding those is
-    still required before selecting streamed misses here. The current parts
+    resumes a committed slot-0 bank, has a known next token and requires v5
+    Rin_. Initial resets, other-bank captured MTP bindings and the sampled
+    final prompt cell remain captured. Warm streamed sources use the actual
+    RAM-tier mappings frozen into the Step, as described below. The current parts
     disk remains v4, so no served composed request or GPU result is claimed.
     Host tests cover real input-Op/Step drainage, unposted/accepted cancellation,
     foreign-Step refusal and a failed continuation with no frontier publication.
@@ -260,14 +258,24 @@ agree (quotes 395, 396).
     slots/all six shapes. The CPU input-copy segment checks exact copy/acquire
     words and posts/drains; copy-only sequences now finish at the final SYS
     release, with the empty-recording refusal retained.
+  - The lifecycle now publishes the RAM-tier Residency's actual fenced
+    mapping slice with its aliases and clears it after readers drain, before
+    unmapping. The model context holds a shared publication cell; the callback
+    never borrows the owner's Runtime mutably. Each composed Step copies base
+    and current pool references into a charged operand snapshot, with duplicate
+    pointers stored once. Late publications affect later Steps. Source lookup,
+    graph recording and submission all retain that same snapshot, enabling
+    table-selected warm streams without a new mapping/upload/I/O path or a
+    recording-time allocation. Host checks cover exact reference retention,
+    late publication while a Runtime port is borrowed, snapshot reuse after
+    real drainage, and input-copy Programs posted/drained on those snapshots.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
   1. Finish Flash's runtime coverage beyond the supported v5 resumed prefix:
-     bind late RAM-tier Mapping references for streamed sources, compose the
-     initial state reset, handle the final prompt cell at the decode boundary,
+     compose the initial state reset, handle the final prompt cell at the decode boundary,
      and package the original v5 Rin_ role. Check the complete continuation on
      host-owned devices; retain actual cancellation/source fences. Remove the
      remaining unused `compile_*` entry points or call them from the vocabulary.

@@ -538,6 +538,7 @@ fn composition_binding(
         H::Offsets,
         H::Order,
         H::PleRows,
+        H::OperandMappings,
     ] {
         let span = layout.host(id);
         let range = composition.host(id).unwrap();
@@ -680,70 +681,102 @@ fn composition_binding(
     {
         // The CPU mirror is its own graph segment and needs no arithmetic
         // launch. Its final GPU completion must follow the real CE acquire.
-        let bank =
-            modelos_core::image::BankBinding::new(modelos_core::memory::Bank::identity(), &[])
+        let pool_a = owner.map_in(Tier::Ram, 0xf500000000, 8192);
+        let pool_b = owner.map_in(Tier::Ram, 0xf600000000, 8192);
+        {
+            let initial = [&pool_a, &pool_a];
+            let next = [&pool_b];
+            let published = std::cell::Cell::new(&initial[..]);
+            let bank =
+                modelos_core::image::BankBinding::new(modelos_core::memory::Bank::identity(), &[])
+                    .unwrap();
+            for rows in [1, 64, 65, 127, 128, 512] {
+                let work = [Work {
+                    handle: Handle {
+                        slot: 0,
+                        generation: 1,
+                    },
+                    request: 1,
+                    position: 7,
+                    token: 7,
+                    count: rows,
+                }];
+                // Input slices are recording scratch; only their actual Mapping
+                // references remain in the charged snapshot through drainage.
+                published.set(&initial);
+                let retained =
+                    unsafe { composition.retain_mappings(&operands, published.get()) }.unwrap();
+                assert_eq!(
+                    retained
+                        .iter()
+                        .filter(|&&m| std::ptr::eq(m, &pool_a))
+                        .count(),
+                    1
+                );
+                let program = model
+                    .compile_graph(
+                        &graph,
+                        0..1,
+                        1 << flash::arch::segment::INPUT,
+                        rows,
+                        arena.virtual_address(),
+                        &composition,
+                        &[],
+                        &[],
+                        &bank,
+                        None,
+                        registry,
+                        staging(
+                            &command_frame,
+                            &mut command_bytes,
+                            &mut push,
+                            &signal,
+                            local,
+                        ),
+                        key,
+                        &work,
+                        retained,
+                    )
+                    .unwrap();
+                assert_eq!(program.recording().kernels, 0);
+                assert_eq!(program.recording().copies, 1);
+                let words = program.push_words();
+                let at = words.len() - 8 - 23;
+                let release = (u64::from(words[at + 12]) << 32) | u64::from(words[at + 13]);
+                let value = words[at + 14];
+                let expected = gpu::dma::DmaCopy {
+                    source: composition
+                        .buffer(flash::arch::buffer::MIXED, rows)
+                        .unwrap()
+                        .address(),
+                    destination: composition.host(H::Input).unwrap().address(),
+                    bytes: rows * g.n * 4,
+                    release,
+                    value,
+                }
+                .build()
                 .unwrap();
-        for rows in [1, 64, 65, 127, 128, 512] {
-            let work = [Work {
-                handle: Handle {
-                    slot: 0,
-                    generation: 1,
-                },
-                request: 1,
-                position: 7,
-                token: 7,
-                count: rows,
-            }];
-            let program = model
-                .compile_graph(
-                    &graph,
-                    0..1,
-                    1 << flash::arch::segment::INPUT,
-                    rows,
-                    arena.virtual_address(),
-                    &composition,
-                    &[],
-                    &[],
-                    &bank,
-                    None,
-                    registry,
-                    staging(
-                        &command_frame,
-                        &mut command_bytes,
-                        &mut push,
-                        &signal,
-                        local,
-                    ),
-                    key,
-                    &work,
-                    &operands,
-                )
-                .unwrap();
-            assert_eq!(program.recording().kernels, 0);
-            assert_eq!(program.recording().copies, 1);
-            let words = program.push_words();
-            let at = words.len() - 8 - 23;
-            let release = (u64::from(words[at + 12]) << 32) | u64::from(words[at + 13]);
-            let value = words[at + 14];
-            let expected = gpu::dma::DmaCopy {
-                source: composition
-                    .buffer(flash::arch::buffer::MIXED, rows)
-                    .unwrap()
-                    .address(),
-                destination: composition.host(H::Input).unwrap().address(),
-                bytes: rows * g.n * 4,
-                release,
-                value,
+                assert_eq!(&words[at..at + 17], &expected);
+                assert_eq!(
+                    &words[at + 17..at + 23],
+                    &gpu::launch::acquire_pushbuffer(release, value).unwrap()
+                );
+                published.set(&next);
+                assert!(retained.iter().any(|&m| std::ptr::eq(m, &pool_a)));
+                assert!(
+                    !retained.iter().any(|&m| std::ptr::eq(m, &pool_b)),
+                    "late publication does not change this Step's snapshot"
+                );
+                drain_program(&program, retained, &signal);
+                drop(program);
+                let refreshed =
+                    unsafe { composition.retain_mappings(&operands, published.get()) }.unwrap();
+                assert!(!refreshed.iter().any(|&m| std::ptr::eq(m, &pool_a)));
+                assert!(refreshed.iter().any(|&m| std::ptr::eq(m, &pool_b)));
             }
-            .build()
-            .unwrap();
-            assert_eq!(&words[at..at + 17], &expected);
-            assert_eq!(
-                &words[at + 17..at + 23],
-                &gpu::launch::acquire_pushbuffer(release, value).unwrap()
-            );
-            drain_program(&program, &operands, &signal);
         }
+        owner.retire(pool_a);
+        owner.retire(pool_b);
     }
     {
         use flash::expert::{Gather, Group};

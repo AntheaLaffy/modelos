@@ -88,10 +88,19 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 count: 2,
             }];
             let filler = crate::flash::walk::Filler::new();
+            // Emulated pool assignment: only mapping publication is tested;
+            // neither pool's payload is consumed or claimed initialized.
+            let pool_a = owner.map_in(Tier::Ram, 0xf700000000, 8192);
+            let pool_b = owner.map_in(Tier::Ram, 0xf710000000, 8192);
+            let first = [&pool_a];
+            let next = [&pool_b];
+            let published = core::cell::Cell::new(&first[..]);
             for mode in 0..3 {
+                published.set(&first);
                 let requested = filler.state().requested;
                 let mut slot = FlashSlot::device_less(73, &model);
                 slot.filler = Some(&filler);
+                unsafe { slot.bind_pool_mappings(&published) };
                 slot.bind_composition(composition.take().unwrap());
                 let mut banks = [None; MAX_REQUESTS];
                 banks[0] = Some(&bank);
@@ -116,6 +125,32 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 assert_eq!(slot.prepare_prompt(&batch, 91, &mut nodes), Ok(1));
                 assert!(slot.round_open());
                 assert!(!slot.is_idle());
+                assert!(slot
+                    .native
+                    .as_ref()
+                    .unwrap()
+                    .operands
+                    .iter()
+                    .any(|&m| core::ptr::eq(m, &pool_a)));
+                // Model-side publication writes the shared cell, without
+                // borrowing Slot while the owner holds its Runtime port.
+                let runtime: &mut dyn Runtime = &mut slot;
+                published.set(&next);
+                assert!(!runtime.is_idle());
+                assert!(slot
+                    .native
+                    .as_ref()
+                    .unwrap()
+                    .operands
+                    .iter()
+                    .any(|&m| core::ptr::eq(m, &pool_a)));
+                assert!(!slot
+                    .native
+                    .as_ref()
+                    .unwrap()
+                    .operands
+                    .iter()
+                    .any(|&m| core::ptr::eq(m, &pool_b)));
                 assert_eq!(filler.state().requested, requested, "staging starts no I/O");
                 let mut step = Step::<2>::open(91, &batch).unwrap();
                 step.append(nodes[0]).unwrap();
@@ -164,6 +199,7 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 assert_eq!(output, [0xdeadbeef]);
                 assert!(slot.is_idle());
                 assert!(!slot.round_open());
+                published.set(&[]);
                 // The same input mailbox can be used after actual drainage.
                 let c = slot.composition.as_ref().unwrap();
                 let inputs = unsafe { c.prompt_inputs(&model, &[7, 8, 9, 10], 1, 1) }.unwrap();
@@ -177,6 +213,8 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
             drop(composition);
             drop(bank);
             drop(retained);
+            owner.retire(pool_a);
+            owner.retire(pool_b);
             for mapping in maps {
                 owner.retire(mapping);
             }

@@ -2215,6 +2215,17 @@ impl Body {
         }?;
         Ok(Some(residency))
     }
+    /// # Safety
+    /// Fenced pool Residency and its reference slice stay retained through
+    /// model readers; an empty publication follows their actual drainage.
+    pub(crate) unsafe fn publish_ram_tier_mappings(
+        &self,
+        mappings: &'static [&'static crate::gpu::page_tables::Mapping],
+    ) {
+        if let Some(model) = self.model {
+            model.set_ram_tier_mappings(mappings);
+        }
+    }
     /// Give the model chunk `index`'s GPU address (0: about to unmap).
     pub(crate) fn publish_ram_tier(&self, index: usize, va: u64) {
         if let Some(model) = self.model {
