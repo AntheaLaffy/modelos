@@ -16,8 +16,8 @@ use crate::{ActivationState, ActivationStep, Phase};
 use crate::{Error, Handle, Result, Work};
 use core::mem::MaybeUninit;
 
-/// The largest node count one round may publish: every stage the planner can
-/// place, since a graph round's Ops follow its stages one for one.
+/// Node descriptor storage for a round. An open round can reuse fully
+/// fenced prefixes; its cumulative ticket indices remain distinct.
 pub const ROUND_NODES: usize = 514;
 
 /// One graph node: the device that runs `op` plus the earlier node indices in
@@ -43,6 +43,8 @@ enum State {
 pub struct Step<'a, const N: usize, const B: usize = 0> {
     id: u64,
     nodes: [Option<Node<'a>>; N],
+    /// Global ticket index of slot zero, after a successful prefix retires.
+    first: usize,
     count: usize,
     sealed: bool,
     batch: &'a [Work],
@@ -65,6 +67,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         Ok(Self {
             id,
             nodes: [None; N],
+            first: 0,
             count: 0,
             sealed: false,
             batch,
@@ -118,6 +121,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
                 });
             }
             core::ptr::addr_of_mut!((*p).id).write(id);
+            core::ptr::addr_of_mut!((*p).first).write(0);
             core::ptr::addr_of_mut!((*p).count).write(0);
             core::ptr::addr_of_mut!((*p).sealed).write(false);
             core::ptr::addr_of_mut!((*p).batch).write(batch);
@@ -165,20 +169,26 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     /// An exact admitted node after the WHOLE Step drained. A cancelled or
     /// failed node may never have executed; success is checked by the consumer.
     /// Inspection never replaces actual Device completion or visibility proof.
+    /// A descriptor reclaimed by an open-round continuation returns Stale.
     pub(crate) fn drained_node(&self, index: u16) -> Result<Node<'a>> {
         if !self.is_drained() {
             return Err(Error::State);
         }
-        if index as usize >= self.count {
+        let i = (index as usize)
+            .checked_sub(self.first)
+            .ok_or(Error::Stale)?;
+        if i >= self.count {
             return Err(Error::Stale);
         }
-        self.nodes[index as usize].ok_or(Error::Stale)
+        self.nodes[i].ok_or(Error::Stale)
     }
     /// One node once its own Op fenced, while the rest of the Step may still
     /// run: the owner finishes what that Op wrote before the Step drains.
-    /// A node pending or in flight is refused.
+    /// A node pending or in flight is refused. Reclaimed descriptors are Stale.
     pub(crate) fn completed_node(&self, index: u16) -> Result<Node<'a>> {
-        let i = index as usize;
+        let i = (index as usize)
+            .checked_sub(self.first)
+            .ok_or(Error::Stale)?;
         if i >= self.count || self.states[i] != State::Complete {
             return Err(Error::State);
         }
@@ -192,10 +202,14 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if self.sealed || self.cancelled || self.failure.is_some() || self.quarantined {
             return Err(Error::State);
         }
-        if self.count == N || self.count > u16::MAX as usize {
+        if self.count == N || self.first + self.count > u16::MAX as usize {
             return Err(Error::Capacity);
         }
-        if node.after.iter().any(|p| *p as usize >= self.count) {
+        if node
+            .after
+            .iter()
+            .any(|p| *p as usize >= self.first + self.count)
+        {
             return Err(Error::Invalid);
         }
         if let Op::Cpu {
@@ -216,7 +230,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         let at = self.count;
         self.nodes[at] = Some(node);
         self.count += 1;
-        Ok(at as u16)
+        Ok((self.first + at) as u16)
     }
     /// Close the graph to further `append`, after which the Step can finish
     /// once every posted Op completes. Fails if cancelled, failed or
@@ -248,9 +262,19 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             after: &[],
         }; N];
         let result = (|| {
-            let stage = next(self.id, self.count, &mut nodes)?;
-            if stage.nodes > N - self.count {
+            let stage = next(self.id, self.first + self.count, &mut nodes)?;
+            if stage.nodes > N {
                 return Err(Error::Capacity);
+            }
+            if stage.nodes > N - self.count {
+                // This entire prefix succeeded and has no accepted reader.
+                // Retire only descriptors; ticket indices never repeat, and
+                // a predecessor in this prefix is already satisfied.
+                self.nodes[..self.count].fill(None);
+                self.states[..self.count].fill(State::Pending);
+                self.first += self.count;
+                self.count = 0;
+                self.done = 0;
             }
             for node in &nodes[..stage.nodes] {
                 self.append(*node)?;
@@ -338,16 +362,16 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         let mut posted = 0;
         for (i, node) in self.nodes[..self.count].iter().flatten().enumerate() {
             if self.states[i] != State::Pending
-                || node
-                    .after
-                    .iter()
-                    .any(|p| self.states[*p as usize] != State::Complete)
+                || node.after.iter().any(|p| {
+                    (*p as usize) >= self.first
+                        && self.states[*p as usize - self.first] != State::Complete
+                })
             {
                 continue;
             }
             let ticket = Ticket {
                 step: self.id,
-                op: i as u16,
+                op: (self.first + i) as u16,
             };
             match devices[node.device].post(ticket, &node.op, self.batch()) {
                 Ok(Posted::Busy) => {}
@@ -372,7 +396,9 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     /// The owner routes the completion from this device's ring. Completions
     /// for other Steps and duplicate/stale tickets never advance the DAG.
     pub fn complete(&mut self, device: usize, completion: Completion) -> Result<()> {
-        let i = completion.ticket.op as usize;
+        let i = (completion.ticket.op as usize)
+            .checked_sub(self.first)
+            .ok_or(Error::Stale)?;
         if completion.ticket.step != self.id
             || i >= self.count
             || self.nodes[i].unwrap().device != device

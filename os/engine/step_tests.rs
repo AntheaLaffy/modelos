@@ -625,6 +625,7 @@ mod continuation {
         fail_route: Cell<bool>,
         fail_continue: Cell<bool>,
         oversized: Cell<bool>,
+        rounds: Cell<usize>,
         posts: Cell<usize>,
         advances: Cell<usize>,
         retired: Cell<usize>,
@@ -639,6 +640,13 @@ mod continuation {
         fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
             if self.ticket.is_some() {
                 return Ok(Posted::Busy);
+            }
+            if self.counts.rounds.get() != 0 {
+                assert_eq!(
+                    ticket.op as usize,
+                    self.counts.posts.get(),
+                    "descriptor reuse keeps cumulative tickets"
+                );
             }
             self.counts.posts.set(self.counts.posts.get() + 1);
             self.ticket = Some(ticket);
@@ -739,7 +747,11 @@ mod continuation {
             nodes: &mut [Node<'static>],
         ) -> Result<RoundStage> {
             assert_eq!(serial, self.serial, "one round keeps its Step identity");
-            assert_eq!(completed, 1, "the route node fenced before continuation");
+            if self.cpu.counts.rounds.get() == 0 {
+                assert_eq!(completed, 1, "the route node fenced before continuation");
+            } else {
+                assert!(completed > 0 && completed < self.cpu.counts.rounds.get());
+            }
             assert!(self.cpu.ticket.is_none());
             assert_eq!(self.device.in_flight(), 0);
             let c = self.cpu.counts;
@@ -752,8 +764,12 @@ mod continuation {
             }
             nodes[0] = node(&[0]);
             Ok(RoundStage {
-                nodes: if c.oversized.get() { ROUND_NODES } else { 1 },
-                sealed: true,
+                nodes: if c.oversized.get() {
+                    ROUND_NODES + 1
+                } else {
+                    1
+                },
+                sealed: c.rounds.get() == 0 || completed + 1 == c.rounds.get(),
             })
         }
         fn retire(&mut self, step: &dyn DrainedStep, _: &mut [u32], publish: bool) -> Result<()> {
@@ -915,6 +931,25 @@ mod continuation {
         assert!(gpu.task.is_none());
     }
     #[test]
+    fn owner_runs_more_nodes_than_its_descriptor_capacity_in_one_step() {
+        let (mut gpu, c) = fixture(true);
+        c.rounds.set(1600);
+        c.ready.set(true);
+        gpu.post_gpu(Phase::Prefill, &[work()]).unwrap();
+        for completed in 1..=1600 {
+            assert_eq!(gpu.poll_gpu(&mut [0]), Ok(completed == 1600));
+            if completed != 1600 {
+                assert_eq!(c.retired.get(), 0);
+                assert_eq!(gpu.task.as_ref().unwrap().id(), 1);
+            }
+        }
+        assert_eq!(c.posts.get(), 1600);
+        assert_eq!(c.advances.get(), 1599);
+        assert_eq!(c.retired.get(), 1);
+        assert_eq!(c.status.get(), Some(Status::Complete));
+        assert!(c.published.get());
+    }
+    #[test]
     fn owner_does_not_continue_a_cancelled_or_failed_prefix() {
         for cancelled in [true, false] {
             let (mut gpu, c) = fixture(true);
@@ -974,5 +1009,145 @@ mod continuation {
         assert_eq!(c.advances.get(), 0);
         assert_eq!(c.retired.get(), 1);
         assert!(c.published.get());
+    }
+}
+
+#[test]
+fn open_round_reuses_fenced_descriptor_storage_with_distinct_tickets() {
+    let predecessors: &'static [[u16; 1]] = alloc::boxed::Box::leak(
+        (0usize..1600)
+            .map(|i| [i.saturating_sub(1) as u16])
+            .collect::<alloc::vec::Vec<_>>()
+            .into_boxed_slice(),
+    );
+    let node = |i: usize| Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: i as u32,
+            bindings: 1,
+        },
+        after: if i == 0 { &[] } else { &predecessors[i] },
+    };
+    let mut task = Step::<2>::open(751, &[]).unwrap();
+    task.append(node(0)).unwrap();
+    let mut queue = Queue::default();
+    let mut first_completion = None;
+    for i in 0..1600 {
+        if i != 0 {
+            task.continue_round(|id, completed, next| {
+                assert_eq!((id, completed), (751, i));
+                next[0] = node(i);
+                Ok(crate::model::RoundStage {
+                    nodes: 1,
+                    sealed: i == 1599,
+                })
+            })
+            .unwrap();
+        }
+        assert_eq!(task.post_ready(&mut [&mut queue]), Ok(1));
+        let ticket = queue.ticket.unwrap();
+        assert_eq!((ticket.step, ticket.op), (751, i as u16));
+        let mut called = false;
+        task.continue_round(|_, _, _| {
+            called = true;
+            Ok(crate::model::RoundStage::COMPLETE)
+        })
+        .unwrap();
+        assert!(!called, "an accepted reader excludes descriptor reuse");
+        if i >= 2 {
+            assert_eq!(
+                task.complete(0, first_completion.unwrap()),
+                Err(Error::Stale)
+            );
+            assert_eq!(task.completed_node(0).err(), Some(Error::Stale));
+            assert_eq!(task.flight, 1);
+        }
+        let completion = queue.poll().unwrap().unwrap();
+        if i == 0 {
+            first_completion = Some(completion);
+        }
+        task.complete(0, completion).unwrap();
+    }
+    assert_eq!(task.status(), Status::Complete);
+    assert_eq!(task.first + task.done, 1600);
+    assert_eq!(task.drained_node(0).err(), Some(Error::Stale));
+    assert!(matches!(
+        task.drained_node(1599).unwrap().op,
+        Op::Gpu { segment: 1599, .. }
+    ));
+}
+
+#[test]
+fn cancelled_failed_and_quarantined_reused_prefixes_keep_their_readers() {
+    let node = Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: 1,
+        },
+        after: &[],
+    };
+    for mode in 0..3 {
+        let mut task = Step::<1>::open(752, &[]).unwrap();
+        let mut queue = Queue::default();
+        task.append(node).unwrap();
+        for index in 0..4 {
+            if index != 0 {
+                task.continue_round(|_, completed, next| {
+                    assert_eq!(completed, index);
+                    next[0] = node;
+                    Ok(crate::model::RoundStage {
+                        nodes: 1,
+                        sealed: false,
+                    })
+                })
+                .unwrap();
+            }
+            task.post_ready(&mut [&mut queue]).unwrap();
+            if index != 3 {
+                task.complete(0, queue.poll().unwrap().unwrap()).unwrap();
+            }
+        }
+        assert_eq!(task.first, 3);
+        if mode == 0 {
+            task.cancel();
+            assert_eq!(task.status(), Status::Draining);
+        }
+        if mode == 2 {
+            task.quarantine();
+            assert_eq!(task.status(), Status::Quarantined);
+        }
+        let mut called = false;
+        task.continue_round(|_, _, _| {
+            called = true;
+            Ok(crate::model::RoundStage::COMPLETE)
+        })
+        .unwrap();
+        assert!(!called);
+        assert!(!task.is_drained());
+        let mut completion = queue.poll().unwrap().unwrap();
+        assert_eq!(completion.ticket.op, 3);
+        if mode == 1 {
+            completion.result = Err(Error::Engine);
+        }
+        task.complete(0, completion).unwrap();
+        task.continue_round(|_, _, _| {
+            called = true;
+            Ok(crate::model::RoundStage::COMPLETE)
+        })
+        .unwrap();
+        assert!(!called);
+        assert_eq!(task.first, 3);
+        assert_eq!(
+            task.status(),
+            match mode {
+                0 => Status::Cancelled,
+                1 => Status::Failed(Error::Engine),
+                _ => Status::Quarantined,
+            }
+        );
+        assert_eq!(task.is_drained(), mode != 2);
     }
 }

@@ -232,7 +232,8 @@ pub trait Runtime<'a> {
     /// readers left in flight. The runtime may rebuild its drained Program,
     /// append nodes or seal the round; it never posts or polls a device here.
     /// `completed` is the next global node index, so dependencies name nodes
-    /// in this same Step. Mappings and producer flags remain retained until
+    /// in this same Step. Fully fenced descriptor prefixes may be reclaimed;
+    /// their ticket indices remain distinct. Mappings and producer flags remain retained until
     /// the whole Step drains, also when this method fails.
     fn continue_round(
         &mut self,

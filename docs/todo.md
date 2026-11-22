@@ -189,6 +189,12 @@ agree (quotes 395, 396).
     individual builders, exact CAB5 copies/acquires for the missed member,
     graph composition and temporary-plan drainage on all six shapes/both
     slots, and a physical alias that would overwrite the retained cache hit.
+  - Open Steps now reuse a fully successful, fenced descriptor prefix when
+    more work would exhaust the node storage. Ticket indices remain cumulative
+    within the same Step, so old completions cannot complete a reused slot;
+    dependencies on the retired prefix remain satisfied. Host tests run 1,600
+    nodes through both a two-slot Step and the actual owner, and exercise
+    stale tickets plus cancellation, failure and quarantine after reuse.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
