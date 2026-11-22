@@ -83,6 +83,7 @@ fn slot() -> FlashSlot<'static> {
         passes: 0,
         uploaded: core::cell::Cell::new(false),
         round: None,
+        draft_policy: crate::flash::spec::DraftPolicy::new(crate::flash::spec::MAX_T),
         cpu: None,
         walk_round: 0,
         filler: None,

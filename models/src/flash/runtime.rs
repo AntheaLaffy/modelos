@@ -146,6 +146,12 @@ struct Round {
     /// publishes a token.
     packets: (u32, u32),
     final_run: bool,
+    /// A decode window whose drafts are the prompt lookup's, its match
+    /// length, and when the round was built: the draft policy learns from
+    /// each window's accepted drafts and its time (`flash::spec`).
+    lookup: bool,
+    lookup_match: usize,
+    started: u64,
 }
 
 /// State slots a slot window runs (the Image's `Live::slots`).
@@ -218,6 +224,8 @@ pub struct FlashSlot<'a> {
     uploaded: core::cell::Cell<bool>,
     /// The round in flight, from `prepare_template` to `retire`.
     round: Option<Round>,
+    /// Strata's draft policy for this Instance's decode windows.
+    draft_policy: super::spec::DraftPolicy,
 }
 
 /// A Flash slot's CPU device: the walk's ring (0) and one ring a helper. A
@@ -522,6 +530,7 @@ impl<'a> FlashSlot<'a> {
             passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
+            draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
             cpu: cpu.map(CpuRings::new),
             // Rounds go on from the walk's last one: its helpers stop at a
             // round's last step by that count, which a park does not reset.
@@ -1614,6 +1623,9 @@ impl<'a> FlashSlot<'a> {
             banks: [None; MAX_SLOTS],
             packets: (0, 0),
             final_run: true,
+            lookup: false,
+            lookup_match: 0,
+            started: now_ns(),
         };
         // Every token this round answers is known already: it runs nothing.
         let mut answered = true;
@@ -1711,6 +1723,27 @@ impl<'a> FlashSlot<'a> {
             } else {
                 round.tokens[0] = request.prompt[start as usize];
                 round.rows = 1;
+            }
+            // Prompt lookup (Strata's serve default, `--suffix-draft 3`):
+            // where the text repeats an earlier stretch of the Request's
+            // history and the MTP's own first guess agrees, the window may
+            // carry what followed it there instead, when the draft policy
+            // expects more tokens a millisecond from it. A window with no
+            // MTP drafts is Strata's window without `--mtp`: the lookup
+            // needs no agreement there.
+            if !round.prompt && u64::from(start) + 2 * MAX_WINDOW as u64 <= context {
+                let mut proposal = [0u32; MAX_WINDOW];
+                let history = &request.prompt[..=start as usize];
+                let (k, matched) = super::spec::propose(history, MAX_WINDOW - 1, &mut proposal);
+                if k > 0 && (round.rows == 1 || proposal[0] == round.tokens[1]) {
+                    let pick = self.draft_policy.choose(round.rows, k, matched);
+                    if pick.lookup {
+                        round.tokens[1..pick.t].copy_from_slice(&proposal[..pick.t - 1]);
+                        round.rows = pick.t;
+                        round.lookup = true;
+                        round.lookup_match = matched;
+                    }
+                }
             }
             index = self
                 .template_for(round.rows as u32)
@@ -2191,6 +2224,7 @@ impl<'a> FlashSlot<'a> {
             passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
+            draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
             cpu: None,
             walk_round: 0,
             filler: None,
@@ -2847,6 +2881,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         }
                     }
                     request.frontier = round.position + round.emitted_count as u32;
+                    if !round.slots && round.emitted_count > 0 {
+                        let ms = now_ns().saturating_sub(round.started) as f64 / 1e6;
+                        self.draft_policy.observe(
+                            round.lookup,
+                            round.rows,
+                            round.emitted_count - 1,
+                            round.lookup_match,
+                            ms,
+                        );
+                    }
                 }
                 request.drafts = drafts;
                 request.draft_count = draft_count;
