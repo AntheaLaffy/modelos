@@ -54,6 +54,12 @@ impl Engine for ModelGpu<'_> {
     fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
         self.native.as_ref().and_then(|native| native.join_policy())
     }
+    fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
+        self.native
+            .as_ref()
+            .ok_or(Error::State)?
+            .join_source(layer, key)
+    }
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.native
             .as_ref()

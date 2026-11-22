@@ -172,6 +172,16 @@ impl<'a> Table<'a> {
     }
 }
 
+/// Current source facts for a policy's key dictionary, independent of routing.
+/// These booleans grant no source lease: a consumer still claims/checks the
+/// actual cache or RAM-tier assignment and its Mapping after the real fences.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Eligibility {
+    pub resident: bool,
+    /// A warm RAM-tier blob has a currently retained GPU alias.
+    pub probe: bool,
+}
+
 /// All Image-declared layer dictionaries, in the Instance's charged coherent
 /// frame. Policies borrow this port between Steps; no model callback or route
 /// keys are needed to publish their output. The owner retains its backing.

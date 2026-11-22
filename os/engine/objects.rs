@@ -479,6 +479,9 @@ pub trait Engine {
     fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
         None
     }
+    fn join_source(&self, _layer: u32, _key: u32) -> Result<crate::model::join::Eligibility> {
+        Err(Error::Invalid)
+    }
     /// What the model's placement mechanism counted, read by the placement
     /// policy between Steps (`policy::PlacementState::observe`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
@@ -1177,6 +1180,10 @@ impl<E: Engine> Instance<E> {
     /// publish during a Flight; its unsafe writer requires all readers drained.
     pub fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
         self.engine.join_policy()
+    }
+    /// Read source availability for policy publication; this acquires no source.
+    pub fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
+        self.engine.join_source(layer, key)
     }
     /// Set the policy a control request names. Legal between Steps only: the
     /// ordering it changes is read as each Step selects its batch.

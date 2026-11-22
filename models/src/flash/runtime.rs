@@ -2736,6 +2736,23 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {
         self.composition.as_ref()?.join_bank().ok()
     }
+    fn join_source(&self, layer: u32, key: u32) -> Result<modelos_core::model::join::Eligibility> {
+        let model = self.model();
+        if layer >= model.experts().layers() || key >= model.experts().experts() {
+            return Err(Error::Invalid);
+        }
+        let resident = match self.resident.as_ref() {
+            Some(cache) => cache.slot(layer, key)?.is_some(),
+            None => false,
+        };
+        let probe = self.filler.is_some_and(|filler| {
+            filler.prompt_gpu_source(layer, key, self.mappings)
+                || self
+                    .pool_mappings
+                    .is_some_and(|maps| filler.prompt_gpu_source(layer, key, maps.get()))
+        });
+        Ok(modelos_core::model::join::Eligibility { resident, probe })
+    }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
         let filler = self.filler?;
         let (pool_ns, pool_jobs) = filler.pool_counters();

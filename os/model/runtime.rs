@@ -195,6 +195,11 @@ pub trait Runtime<'a> {
     fn join_policy(&self) -> Option<super::join::Bank<'_>> {
         None
     }
+    /// Current per-key source facts for a between-Step policy, without
+    /// acquiring/pinning a source or reading the current routed keys.
+    fn join_source(&self, _layer: u32, _key: u32) -> Result<super::join::Eligibility> {
+        Err(Error::Invalid)
+    }
     /// What the model's placement mechanism counted, read by the placement
     /// policy between Steps (`policy::PlacementState::observe`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
@@ -308,6 +313,9 @@ impl<'a> Binding<'a> {
     pub fn join_policy(&self) -> Option<super::join::Bank<'_>> {
         self.port.join_policy()
     }
+    pub fn join_source(&self, layer: u32, key: u32) -> Result<super::join::Eligibility> {
+        self.port.join_source(layer, key)
+    }
     pub(crate) fn activation_id(&self) -> u64 {
         self.port.activation_id()
     }
@@ -384,6 +392,9 @@ impl<'a> Native<'a> {
     /// Publication still requires the Bank's exclusive between-Step contract.
     pub(crate) fn join_policy(&self) -> Option<super::join::Bank<'_>> {
         self.port.join_policy()
+    }
+    pub(crate) fn join_source(&self, layer: u32, key: u32) -> Result<super::join::Eligibility> {
+        self.port.join_source(layer, key)
     }
     pub(crate) fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.port.placement_counters()

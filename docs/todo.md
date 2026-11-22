@@ -596,6 +596,16 @@ agree (quotes 395, 396).
   Runtime port. Dynamic loader attachment remains item 4a's work; default
   compatibility producers are still present until their policy adapter publishes.
 
+- The same Runtime/Binding/Instance ports now expose per-key source eligibility
+  for a policy's dictionary: current resident assignment and a warm RAM-tier
+  copy with a retained GPU alias. Reading these facts acquires no source,
+  starts no fill and reads no routing keys. Prepared controller dictionaries
+  are now produced from these generic facts before the Step. Host coverage
+  checks cold/resident/warm sources and unchanged fill/pin counters. Accepted
+  consumers still claim the actual sources and verify their mappings; a fact
+  does not grant a source lease. The policy-loader hook receives both concrete
+  ports through the cross-lane handoff.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

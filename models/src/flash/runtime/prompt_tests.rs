@@ -598,18 +598,48 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
     slot.filler = Some(&filler);
     slot.bind_composition(composition);
     slot.bind_resident_sources(resident);
+    let before = filler.state();
+    assert_eq!(
+        Runtime::join_source(&slot, 0, 0).unwrap(),
+        modelos_core::model::join::Eligibility {
+            resident: true,
+            probe: false
+        }
+    );
+    assert_eq!(
+        Runtime::join_source(&slot, g.layers - 1, g.experts - 1).unwrap(),
+        modelos_core::model::join::Eligibility::default()
+    );
+    assert_eq!(
+        Runtime::join_source(&slot, g.layers, 0),
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        Runtime::join_source(&slot, 0, g.experts),
+        Err(Error::Invalid)
+    );
+    assert_eq!(filler.state().requested, before.requested);
+    assert_eq!(filler.state().held, before.held);
+
     if prepublished {
         unsafe {
             Runtime::join_policy(&slot)
                 .unwrap()
-                .publish(188, |_, targets| {
+                .publish(188, |layer, targets| {
                     use modelos_core::model::join::{Strategy, Target};
                     if scan_join {
                         targets.fill(Target::Probe as u32);
                         return Ok(Strategy::Scan);
                     }
                     targets.fill(Target::Cpu as u32);
-                    targets[..members as usize].fill(Target::Resident as u32);
+                    for (e, target) in targets.iter_mut().enumerate() {
+                        let source = Runtime::join_source(&slot, layer, e as u32)?;
+                        *target = if source.resident {
+                            Target::Resident
+                        } else {
+                            Target::Cpu
+                        } as u32;
+                    }
                     Ok(if resident_join {
                         Strategy::Resident
                     } else {
@@ -874,6 +904,16 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
             assert_eq!(output, [9]);
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + 2);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(selected));
+        }
+        if scan_join && mode == 0 {
+            let before = filler.state();
+            let warm = Runtime::join_source(&slot, 0, 0).unwrap();
+            assert!(
+                warm.resident && warm.probe,
+                "same Expert has owned cache and warm mapped RAM sources"
+            );
+            assert_eq!(filler.state().requested, before.requested);
+            assert_eq!(filler.state().held, before.held);
         }
         if prepublished {
             use modelos_core::model::join::{Strategy, Target};
