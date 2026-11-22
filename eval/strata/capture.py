@@ -1,45 +1,56 @@
 """Larger Flash context capture on the existing official GPU queue/launcher."""
-import fcntl,json,shlex,shutil,time
+import fcntl,json,shlex,time
 from pathlib import Path
 from eval.artifacts import snapshot_file
 from eval.guest import launch
 from eval.strata.oracle import PYTHON,ENGINE
-from tools.paths import paths
+from tools.paths import build_locks,paths
 
 def freeze(config,storage):
     if config.get('cpu_layers'):
         from eval.strata.cpu_capture import freeze as freeze_cpu
         return freeze_cpu(config,storage)
-    # Host executables are immutable inputs for this job, not another boot
-    # Image/kernel/base. Every snapshot is raw submission evidence.
-    out={k:config[k] for k in ('context','slot_context','slots')}
-    for name in ('engine','recorder','prompt_ids'):
-        out[name]=snapshot_file(config[name],storage/('capture-'+name),immutable=name!='prompt_ids')
-    worker=Path(__file__).resolve().parents[2]/'kernels/capture/offload/context_capture.py'
-    out['worker']=snapshot_file(worker,storage/'context-capture.py')
-    out['adapter']=snapshot_file(Path(__file__),storage/'source-capture-adapter.py')
+    # The original engine/observer and this checkout are read-only shares,
+    # as in cpu_capture; only the request bytes are submission evidence.
+    out={k:config[k] for k in ('context','slot_context')}
+    out.update(slots=config.get('slots',1),prefill=config.get('prefill','auto'))
+    for name in ('engine','recorder'):
+        out[name]=str(Path(config[name]).resolve())
+    out['prompt_ids']=snapshot_file(config['prompt_ids'],storage/'capture-prompt-ids')
+    out['worker']=str(Path(__file__).resolve().parents[2]/'kernels/capture/offload/context_capture.py')
+    out['adapter']=str(Path(__file__).resolve())
     return out
 
 def execute(job,config):
     c=config['capture'];bundle=Path(config['bundle']);root=job/'offload-capture';root.mkdir()
-    for name in ('engine','recorder','prompt_ids','worker'):
-        shutil.copy2(c[name],root/name)
-    cmd=[str(paths['workspace']/PYTHON),'/out/worker','--source',str(paths['guest_offload_source']),
+    (root/'prompt_ids').write_bytes(Path(c['prompt_ids']).read_bytes())
+    shares={'capture-source':Path(c['worker']).parents[3],
+        'capture-engine':Path(c['engine']).parent,'capture-observer':Path(c['recorder']).parent}
+    cmd=[str(paths['workspace']/PYTHON),'/tmp/capture-source/kernels/capture/offload/context_capture.py',
+         '--source',str(paths['guest_offload_source']),
          '--component',str(paths['guest_state']/'image/opt/strata/components/engine'/ENGINE),
-         '--engine','/out/engine','--recorder','/out/recorder','--model-config',str(paths['guest_model_config']),
+         '--engine','/tmp/capture-engine/'+Path(c['engine']).name,
+         '--recorder','/tmp/capture-observer/'+Path(c['recorder']).name,
+         '--model-config',str(paths['guest_model_config']),
          '--prompt-ids','/out/prompt_ids','--out','/out','--context',str(c['context']),
-         '--slot-context',str(c['slot_context']),'--slots',str(c['slots'])]
-    (root/'guest.sh').write_text('set -euo pipefail\nulimit -c 0\nulimit -l unlimited\n'
-        'export HOME=/tmp/capture-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\nmkdir -p "$HOME"\n'
-        +shlex.join(cmd)+'\n')
-    payload=['qemu-system-x86_64','-kernel',str(bundle/'kernel'),'-initrd',str(bundle/'init.cpio.gz'),
+         '--slot-context',str(c['slot_context']),'--slots',str(c['slots']),
+         '--prefill',str(c['prefill'])]
+    script='set -euo pipefail\nulimit -c 0\nulimit -l unlimited\n'
+    script+='export HOME=/tmp/capture-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\nmkdir -p "$HOME"\n'
+    for tag in shares:
+        script+='mkdir -p /tmp/'+tag+'\nmount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,ro '+tag+' /tmp/'+tag+'\n'
+    (root/'guest.sh').write_text(script+shlex.join(cmd)+'\n')
+    payload=['qemu-system-x86_64','-kernel',str(paths['build']/'arch/x86/boot/bzImage'),
+        '-initrd',str(paths['build']/'init.cpio.gz'),
         '-append','console=ttyS0 panic=-1 efi=noruntime','-virtfs',
         f'local,path={bundle / "root"},mount_tag=perfroot,security_model=none,readonly=on',
         '-virtfs',f'local,path={bundle},mount_tag=workspace,security_model=none,readonly=on',
         '-virtfs',f'local,path={root},mount_tag=offloadout,security_model=none']
+    for tag,path in shares.items():
+        payload+=['-virtfs',f'local,path={path},mount_tag={tag},security_model=none,readonly=on']
     result=dict(pass_=False,diagnostic=True,boundary='original annotated source capture only; no serving timing/native context claim')
     try:
-        with paths['gpu_lock'].open('a') as lock:
+        with build_locks(paths['build']),paths['gpu_lock'].open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             with launch(payload,root,profile='offload',timing_disk=Path(config['disk']),lock_held=True) as vm:
                 end=time.monotonic()+3600

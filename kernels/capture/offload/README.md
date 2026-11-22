@@ -46,3 +46,12 @@ CPU-layer observation path, orchestrated by `eval/strata/cpu_capture.py`. The
 legacy ModelOS guest debugger calculator and its diagnostic allocation C ABI
 have been removed; their historical numerical/AP receipts remain evidence.
 Current ModelOS execution uses the production CpuQueue through the model Step.
+
+Context capture defaults to Strata `--prefill auto` and one slot. An explicit
+`prefill` or `slots` input retains the corresponding original engine choice.
+The queued adapter shares the checkout, published engine and observer read-only;
+only request bytes are copied as evidence. It boots the canonical build
+`arch/x86/boot/bzImage` and `init.cpio.gz` under the existing build leases.
+Those must be the Linux capture kernel and matching modules/initrd from the
+one source/build; the serving role is rebuilt afterward in that same output.
+No capture or automatic-chunk qualification follows from this host preparation.

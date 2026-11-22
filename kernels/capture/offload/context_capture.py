@@ -30,7 +30,8 @@ def main():
     for name in ('source','engine','recorder','model-config','prompt-ids','out','component'):
         p.add_argument('--'+name,type=Path,required=True)
     p.add_argument('--context',type=int,required=True)
-    p.add_argument('--slots',type=int,default=4)
+    p.add_argument('--slots',type=int,default=1)
+    p.add_argument('--prefill',default='auto')
     p.add_argument('--slot-context',type=int,required=True)
     a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
     sys.path[:0]=[str(a.source),str(a.source/'tools')]
@@ -39,10 +40,11 @@ def main():
     paths={k:Path('/model')/v for k,v in model['paths'].items()}
     args=['--pack',str(paths['pack']),'--native',str(paths['native']),
           '--expert-profile',str(a.source/'data/expert-profile.bin'),'--expert-cache','auto',
-          '--prefill','512','--spec','6','--spec-min-p','0.7','--mtp',str(paths['mtp']),
-          '--max-context',str(a.context),'--kv','int8','--batch',str(a.slots),
-          '--batch-max-context',str(a.slot_context),'--batch-mtp','--no-low-ram',
+          '--prefill',a.prefill,'--spec','6','--spec-min-p','0.7','--mtp',str(paths['mtp']),
+          '--max-context',str(a.context),'--kv','int8','--no-low-ram',
           '--resident-experts','--eos-ids','2147483647']
+    if a.slots > 1:
+        args+=['--batch',str(a.slots),'--batch-max-context',str(a.slot_context),'--batch-mtp']
     if 'ple' in paths:args+=['--ple-gguf',str(paths['ple'])]
     capture=a.out/'capture';capture.mkdir()
     env=dict(os.environ,LD_LIBRARY_PATH=str(a.component)+':/usr/lib',STRATA_OFFLINE='1',
@@ -52,7 +54,7 @@ def main():
              STRATA_SLOT_COPY_DIRECT='1',STRATA_SLOT_COPY_BATCHSYNC='1',STRATA_SLOT_CKPT_MOVE='1',
              STRATA_QSA_SLOTS='1',STRATA_ROUTE_TAIL_SKIP='0',STRATA_RESIDENT_HEADROOM_GIB='3')
     (a.out/'capture-config.json').write_text(json.dumps(dict(engine=str(a.engine),args=args,
-        context=a.context,slot_context=a.slot_context,slots=a.slots,
+        context=a.context,slot_context=a.slot_context,slots=a.slots,prefill=a.prefill,
         boundary='original source Image capture only; no native execution, context capability or performance claim'),indent=2)+'\n')
     engine=StrataEngine(str(a.engine),args,cwd=str(a.out),log=str(a.out/'engine.log'),env=env)
     try:

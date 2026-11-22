@@ -935,8 +935,16 @@ update from these commits; no design thesis or claim changes here.
   the controller with packed class banks exercise both directions. Compiler
   error logging now preserves the underlying GPU error class. All required
   host suites, the packed-bank controller cases and GPU-execution tests pass;
-  freestanding rc=0, warnings=0 (`/tmp/freestanding-2hygoW.log`). MTP
-  completion and Strata's automatic chunk remain unqualified.
+  freestanding rc=0, warnings=0 (`/tmp/freestanding-2hygoW.log`).
+  The next functional run (`item9-flash-prefill-offset-20261122`) completes
+  and publishes the 127-row prefix, including MTP, then returns 64 readable
+  output tokens. Its IDs differ from the retained Strata reference; the raw
+  stream and reference remain in the receipt. No performance number was taken.
+  F7 capture preparation now defaults to original `--prefill auto`, with
+  one slot unless explicitly set, and shares the source/engine/observer
+  read-only. It uses the sole kernel/initrd under the build's read leases.
+  The canonical Linux capture build and actual automatic-chunk capture are
+  still needed; the former legacy bundle's other kernel is not selected.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads
