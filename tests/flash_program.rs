@@ -579,6 +579,13 @@ fn composition_binding(
             let inputs =
                 unsafe { composition.prompt_inputs(model, &sequence, position, rows) }.unwrap();
             assert_eq!(inputs.ple_rows.len(), rows as usize * flash::ple::HEADS);
+            let source =
+                unsafe { filler.prepare_prompt_inputs(model, inputs.ple_rows, inputs.ple_output) }
+                    .unwrap();
+            assert!(unsafe { filler.finish_prompt_inputs(source) }.is_err());
+            // An unposted/cancelled input request starts no read and leaves
+            // its destination unchanged before its metadata is reused.
+            unsafe { filler.abandon_prompt_source(source) }.unwrap();
             assert_eq!(inputs.ple_rows.as_ptr(), unsafe {
                 composition.host_pointer(H::PleRows).cast::<u32>()
             });

@@ -235,6 +235,12 @@ agree (quotes 395, 396).
     checks cover positions 0/3/17 and all six shapes through 512 rows, exact
     frame aliases and next-token offsets, and a final cell without a known
     next token. Preparation starts no I/O; controller submission remains below.
+  - PLE preparation now uses the existing accepted source CPU Op and reader.
+    Staged row ids enable no read until that worker runs. Its completion waits
+    for PLE's quiet generation, including error with a remaining disk writer;
+    abandoning an unposted descriptor clears pending rows before service resumes.
+    Host checks drive the real CPU queue/Step for success/failure/cancel and
+    stage the coherent input adapter's rows without changing its output.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

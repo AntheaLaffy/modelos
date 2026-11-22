@@ -208,6 +208,7 @@ pub struct Fills {
     /// match, because its release lets layer 1 read the port.
     ple_round: AtomicU32,
     ple_ready: AtomicU32,
+    ple_quiet: AtomicU32,
     /// The table probe: 1 when row 12,345 decoded to the original's values,
     /// 2 when it did not.
     probe: AtomicU32,
@@ -422,6 +423,7 @@ impl Filler {
                 refused: AtomicU32::new(0),
                 ple_round: AtomicU32::new(0),
                 ple_ready: AtomicU32::new(0),
+                ple_quiet: AtomicU32::new(0),
                 probe: AtomicU32::new(0),
                 bad_x: AtomicU32::new(0),
                 bad_y: AtomicU32::new(0),
@@ -472,9 +474,15 @@ impl Filler {
         } else {
             rows.len() as u32
         });
-        let round = self.fills.ple_round.load(Ordering::Relaxed).wrapping_add(1);
+        let round = self
+            .fills
+            .ple_round
+            .load(Ordering::Relaxed)
+            .wrapping_add(1)
+            .max(1);
         if self.ple_count.get() == 0 {
             self.fills.ple_ready.store(round, Ordering::Release);
+            self.fills.ple_quiet.store(round, Ordering::Release);
         }
         self.fills.ple_round.store(round, Ordering::Release);
         Ok(())
@@ -596,6 +604,55 @@ impl Filler {
         }
         Ok(())
     }
+    /// Stage prepared PLE row ids/destination without starting their reads.
+    /// The source Op on the same Step enables the existing reader and waits
+    /// for its quiet PLE generation before completing.
+    /// # Safety
+    /// Exclusive owner after prior readers drain. `out` holds rows.len() *
+    /// HEAD_DIM floats, pinned/exclusive until this same Step drains, including
+    /// cancel/error. Retain the descriptor and this Filler through completion.
+    pub unsafe fn prepare_prompt_inputs(
+        &self,
+        model: &super::Model<'_>,
+        rows: &[u32],
+        out: *mut f32,
+    ) -> Result<PromptSource> {
+        self.check_prompt_sources(model, 0, &[])?;
+        if rows.is_empty()
+            || rows.len() % super::ple::HEADS != 0
+            || rows.len() / super::ple::HEADS > model.prompt().chunk() as usize
+            || out.is_null()
+        {
+            return Err(Error::Invalid);
+        }
+        #[cfg(feature = "kernel")]
+        if (*self.reader.get())
+            .as_ref()
+            .is_some_and(|reader| reader.busy())
+        {
+            return Err(Error::State);
+        }
+        self.begin_ple(rows, out)?;
+        self.fills.source.stage_ple(
+            self.fills.ple_round.load(Ordering::Acquire),
+            (rows.len() / super::ple::HEADS) as u32,
+        )
+    }
+    /// # Safety
+    /// The prepared input's actual CPU Op completed successfully in this Step.
+    /// Its state word and the reader's ready report never replace completion.
+    pub unsafe fn finish_prompt_inputs(&self, source: PromptSource) -> Result<()> {
+        let round = self.fills.source.ple(source)?.ok_or(Error::Invalid)?;
+        let fill = self.fills.source.request(source)?;
+        if !self.fills.complete(fill)?
+            || self.fills.ple_ready.load(Ordering::Acquire) != round
+            || self.fills.ple_quiet.load(Ordering::Acquire) != round
+        {
+            return Err(Error::State);
+        }
+        self.ple_count.set(0);
+        self.fills.source.clear(source)
+    }
     /// Stage the descriptor only; its accepted CPU Op starts the fill.
     /// # Safety
     /// Owner, after prior readers drain. Keep this Filler and the descriptor
@@ -614,7 +671,7 @@ impl Filler {
     /// The source CPU Op has completed successfully in this same Step.
     /// A task state word alone never replaces its device completion.
     pub unsafe fn claim_prompt_source(&self, source: PromptSource) -> Result<PromptFill> {
-        if self.prompt.get().is_some() {
+        if self.prompt.get().is_some() || self.fills.source.ple(source)?.is_some() {
             return Err(Error::State);
         }
         let request = self.fills.source.request(source)?;
@@ -631,6 +688,19 @@ impl Filler {
     /// The Step drained. A staged descriptor that never posted starts no I/O;
     /// an accepted descriptor must have completed before it is abandoned.
     pub unsafe fn abandon_prompt_source(&self, source: PromptSource) -> Result<()> {
+        if self.fills.source.ple(source)?.is_some() {
+            // For an unposted descriptor this prevents a later serve pass
+            // from starting its reads after the cancelled Step retired.
+            #[cfg(feature = "kernel")]
+            if (*self.reader.get())
+                .as_ref()
+                .is_some_and(|reader| reader.busy())
+            {
+                return Err(Error::State);
+            }
+            self.ple_count.set(0);
+            self.ple_cursor.set(0);
+        }
         self.fills.source.clear(source)
     }
     pub fn prompt_ready(&self, request: PromptFill) -> Result<bool> {
@@ -1014,7 +1084,7 @@ impl Filler {
         let Some(reader) = (*self.reader.get()).as_mut() else {
             return Ok(());
         };
-        if !self.ready() {
+        if !self.ready() || self.fills.source.ple_staged() {
             return Ok(());
         }
         let fills = &self.fills;
@@ -1241,6 +1311,10 @@ impl Filler {
                 .store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
         }
         if !reader.busy() {
+            let round = fills.ple_round.load(Ordering::Acquire);
+            if fills.ple_ready.load(Ordering::Acquire) == round {
+                fills.ple_quiet.store(round, Ordering::Release);
+            }
             fills
                 .quiet
                 .store(fills.filled.load(Ordering::Acquire), Ordering::Release);

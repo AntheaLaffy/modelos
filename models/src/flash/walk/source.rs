@@ -39,6 +39,7 @@ pub(super) struct Task {
     count: AtomicU32,
     entries: [AtomicU32; MAX_MISSES],
     generation: AtomicU32,
+    ple_round: AtomicU32,
     error: AtomicU32,
 }
 impl Task {
@@ -50,6 +51,7 @@ impl Task {
             count: AtomicU32::new(0),
             entries: [const { AtomicU32::new(0) }; MAX_MISSES],
             generation: AtomicU32::new(0),
+            ple_round: AtomicU32::new(0),
             error: AtomicU32::new(0),
         }
     }
@@ -70,10 +72,30 @@ impl Task {
             cell.store(entry, Ordering::Relaxed);
         }
         self.generation.store(0, Ordering::Relaxed);
+        self.ple_round.store(0, Ordering::Relaxed);
         self.error.store(0, Ordering::Relaxed);
         self.epoch.store(epoch, Ordering::Relaxed);
         self.state.store(STAGED, Ordering::Release);
         Ok(PromptSource { epoch, rows })
+    }
+    pub fn stage_ple(&self, round: u32, rows: u32) -> Result<PromptSource> {
+        if round == 0 {
+            return Err(Error::Invalid);
+        }
+        let source = self.stage(0, &[], rows)?;
+        // Owner is serialized: no Op can post until this returns.
+        self.ple_round.store(round, Ordering::Release);
+        Ok(source)
+    }
+    pub fn ple(&self, source: PromptSource) -> Result<Option<u32>> {
+        if self.epoch.load(Ordering::Acquire) != source.epoch || self.idle() {
+            return Err(Error::State);
+        }
+        let round = self.ple_round.load(Ordering::Acquire);
+        Ok((round != 0).then_some(round))
+    }
+    pub fn ple_staged(&self) -> bool {
+        self.ple_round.load(Ordering::Acquire) != 0 && self.state.load(Ordering::Acquire) == STAGED
     }
     pub fn run(&self, fills: &Fills, args: u64) -> Result<()> {
         if args != u64::from(self.epoch.load(Ordering::Acquire)) {
@@ -88,6 +110,18 @@ impl Task {
                 core::array::from_fn(|i| self.entries[i].load(Ordering::Relaxed));
             let request = fills.begin(self.layer.load(Ordering::Relaxed), &entries[..count])?;
             self.generation.store(request.generation, Ordering::Release);
+            let ple = self.ple_round.load(Ordering::Relaxed);
+            if ple != 0 {
+                // A ready/error report alone can precede a late disk writer.
+                while fills.ple_quiet.load(Ordering::Acquire) != ple {
+                    core::hint::spin_loop();
+                }
+                return if fills.failed.load(Ordering::Acquire) == 0 {
+                    Ok(())
+                } else {
+                    Err(Error::Engine)
+                };
+            }
             // Even a failed read can have other lanes still writing pool
             // destinations. Keep this accepted CPU Op until all of them fence.
             fills.wait_quiet(request)
@@ -155,6 +189,100 @@ mod tests {
         assert_eq!(request.count, 0);
         assert_eq!(f.quiet.load(Ordering::Acquire), request.generation);
         f.source.clear(current).unwrap();
+    }
+    #[test]
+    fn accepted_ple_source_waits_for_quiet_on_success_failure_and_cancel() {
+        for (cancelled, failed) in [(false, false), (true, false), (false, true), (true, true)] {
+            let fills = Arc::new(Filler::new().fills);
+            fills.ple_round.store(7, Ordering::Release);
+            let source = fills.source.stage_ple(7, 512).unwrap();
+            assert!(fills.source.ple_staged());
+            let nodes = [Node {
+                device: 0,
+                op: source.op(),
+                after: &[],
+            }];
+            let mut task = Step::<1>::new(763, &nodes, &[]).unwrap();
+            let mut queue = CpuQueue::<1>::new();
+            let (mut device, mut worker) = queue.split().unwrap();
+            task.post_ready(&mut [&mut device]).unwrap();
+            assert!(
+                fills.source.ple_staged(),
+                "acceptance alone cannot start a reader before worker execution"
+            );
+            if cancelled {
+                task.cancel();
+                assert_eq!(task.status(), Status::Draining);
+            }
+            std::thread::scope(|scope| {
+                let f = fills.clone();
+                let thread = scope.spawn(move || {
+                    assert!(worker.run_one(&mut Execute(f)));
+                });
+                while fills.requested.load(Ordering::Acquire) == 0 {
+                    std::thread::yield_now();
+                }
+                assert!(!fills.source.ple_staged());
+                if failed {
+                    fills.failed.store(1, Ordering::Release);
+                }
+                // Emulate a PLE reader report before its final lane fences.
+                // The test supplies no PLE payload or arithmetic stand-in.
+                fills.ple_ready.store(7, Ordering::Release);
+                assert!(device.poll().unwrap().is_none());
+                assert!(!task.is_drained());
+                fills.ple_quiet.store(7, Ordering::Release);
+                thread.join().unwrap();
+                let done = device.poll().unwrap().unwrap();
+                assert_eq!(
+                    done.result,
+                    if failed { Err(Error::Engine) } else { Ok(()) }
+                );
+                task.complete(0, done).unwrap();
+                assert!(task.is_drained());
+                assert_eq!(
+                    task.status(),
+                    if failed {
+                        Status::Failed(Error::Engine)
+                    } else if cancelled {
+                        Status::Cancelled
+                    } else {
+                        Status::Complete
+                    }
+                );
+            });
+            let filler = Filler {
+                fills: Arc::try_unwrap(fills).ok().unwrap(),
+                ..Filler::new()
+            };
+            if cancelled || failed {
+                unsafe { filler.abandon_prompt_source(source) }.unwrap();
+            } else {
+                assert_eq!(
+                    unsafe { filler.claim_prompt_source(source) },
+                    Err(Error::State),
+                    "PLE is not an Expert fill"
+                );
+                unsafe { filler.finish_prompt_inputs(source) }.unwrap();
+            }
+            assert!(filler.fills.source.idle());
+            assert_eq!(filler.ple_count.get(), 0);
+        }
+    }
+    #[test]
+    fn abandoning_unposted_ple_clears_rows_without_io() {
+        let filler = Filler::new();
+        filler.ple_count.set(16);
+        let source = filler.fills.source.stage_ple(1, 1).unwrap();
+        assert_eq!(
+            unsafe { filler.finish_prompt_inputs(source) },
+            Err(Error::State)
+        );
+        unsafe { filler.abandon_prompt_source(source) }.unwrap();
+        assert_eq!(filler.ple_count.get(), 0);
+        assert_eq!(filler.ple_cursor.get(), 0);
+        assert_eq!(filler.fills.requested.load(Ordering::Acquire), 0);
+        assert!(!filler.fills.source.ple_staged());
     }
     #[test]
     fn accepted_source_op_drains_disk_lanes_on_success_failure_and_cancel() {
