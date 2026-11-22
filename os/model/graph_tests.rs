@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT
+extern crate std;
+use super::*;
+use core::cell::RefCell;
+use std::string::{String, ToString};
+use std::vec::Vec;
+
+fn bytes_of<T: Copy>(v: &T) -> &[u8] {
+    // Safety: a plain repr(C) record viewed as its own bytes.
+    unsafe { core::slice::from_raw_parts((v as *const T).cast::<u8>(), size_of::<T>()) }
+}
+
+#[derive(Default)]
+struct Builder {
+    facts: Vec<u32>,
+    buffers: Vec<BufferSpec>,
+    stages: Vec<StageSpec>,
+    names: Vec<u8>,
+}
+impl Builder {
+    fn name(&mut self, s: &str) -> u32 {
+        let at = self.names.len() as u32;
+        self.names.extend_from_slice(s.as_bytes());
+        self.names.push(0);
+        at
+    }
+    fn buffer(&mut self, name: &str, element: u32, dims: [Term; 3]) -> u32 {
+        let name = self.name(name);
+        self.buffers.push(BufferSpec {
+            name,
+            element,
+            dims,
+        });
+        self.buffers.len() as u32 - 1
+    }
+    fn stage(
+        &mut self,
+        op: &str,
+        first: u32,
+        last: u32,
+        every: u32,
+        residues: u32,
+        ops: &[Operand],
+    ) {
+        let op = self.name(op);
+        let mut operands = [Operand::default(); OPERANDS];
+        operands[..ops.len()].copy_from_slice(ops);
+        self.stages.push(StageSpec {
+            op,
+            first,
+            last,
+            every,
+            residues,
+            count: ops.len() as u32,
+            operands,
+        });
+    }
+    fn finish(&self) -> Vec<u8> {
+        let mut names = self.names.clone();
+        while names.len() % 4 != 0 {
+            names.push(0);
+        }
+        let header = Header {
+            magic: MAGIC,
+            version: 1,
+            facts: self.facts.len() as u32,
+            buffers: self.buffers.len() as u32,
+            stages: self.stages.len() as u32,
+            names_bytes: names.len() as u32,
+            reserved: 0,
+        };
+        let mut out = bytes_of(&header).to_vec();
+        for f in &self.facts {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+        for b in &self.buffers {
+            out.extend_from_slice(bytes_of(b));
+        }
+        for s in &self.stages {
+            out.extend_from_slice(bytes_of(s));
+        }
+        out.extend_from_slice(&names);
+        out
+    }
+}
+
+const fn buffer(index: u32) -> Operand {
+    Operand {
+        kind: Operand::BUFFER,
+        index,
+    }
+}
+const fn weight(role: u32) -> Operand {
+    Operand {
+        kind: Operand::WEIGHT,
+        index: role,
+    }
+}
+const fn live(role: u32) -> Operand {
+    Operand {
+        kind: Operand::LIVE,
+        index: role,
+    }
+}
+
+/// A toy architecture of four layers: an embedding once, a norm every layer,
+/// a recurrence on three layers of four and attention on the fourth, the
+/// pattern Flash's GDN and QSA layers follow.
+fn toy() -> Vec<u8> {
+    let mut b = Builder::default();
+    b.facts = std::vec![4, 8]; // layers, hidden
+    let residual = b.buffer(
+        "residual",
+        4,
+        [Term::rows(), Term::fact(1), Term::constant(1)],
+    );
+    let normalized = b.buffer(
+        "normalized",
+        2,
+        [Term::rows(), Term::fact(1), Term::constant(1)],
+    );
+    b.stage("embed", 0, 0, 0, 0, &[live(0), buffer(residual)]);
+    b.stage(
+        "norm",
+        0,
+        3,
+        1,
+        1,
+        &[buffer(residual), buffer(normalized), weight(0)],
+    );
+    b.stage(
+        "recurrence",
+        0,
+        3,
+        4,
+        0b0111,
+        &[buffer(normalized), buffer(residual)],
+    );
+    b.stage(
+        "attention",
+        0,
+        3,
+        4,
+        0b1000,
+        &[buffer(normalized), buffer(residual), weight(1)],
+    );
+    b.finish()
+}
+
+struct Record(RefCell<Vec<(String, u32, Vec<Resolved>)>>);
+impl Vocabulary for Record {
+    fn emit(&self, op: &str, layer: u32, _rows: u32, operands: &[Resolved]) -> Result<()> {
+        self.0
+            .borrow_mut()
+            .push((op.to_string(), layer, operands.to_vec()));
+        Ok(())
+    }
+}
+struct Fixed;
+impl Places for Fixed {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        Ok((0x1000_0000 + u64::from(layer) * 0x100 + u64::from(role), 64))
+    }
+    fn state(&self, _group: u32) -> Result<(u64, u64)> {
+        Err(Error::Invalid)
+    }
+    fn live(&self, role: u32) -> Result<(u64, u64)> {
+        Ok((0x2000_0000 + u64::from(role), 4))
+    }
+}
+
+#[test]
+fn the_layout_sizes_every_buffer_by_the_rounds_rows() {
+    let data = toy();
+    let g = Graph::parse(&data).unwrap();
+    let mut offsets = [0u64; MAX_BUFFERS];
+    assert_eq!(g.buffer_bytes(0, 3), Ok(3 * 8 * 4));
+    let total = g.layout(3, &mut offsets).unwrap();
+    assert_eq!(
+        (offsets[0], offsets[1]),
+        (0, 256),
+        "each buffer 256-byte aligned"
+    );
+    assert_eq!(total, 256 + 3 * 8 * 2);
+}
+
+#[test]
+fn stages_apply_to_the_layers_their_residues_name() {
+    let data = toy();
+    let g = Graph::parse(&data).unwrap();
+    let at = |i: u32| {
+        (0..4)
+            .filter(|&l| g.stage(i).unwrap().applies(l))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(at(0), std::vec![0], "a layer-free stage runs once");
+    assert_eq!(at(1), std::vec![0, 1, 2, 3]);
+    assert_eq!(at(2), std::vec![0, 1, 2]);
+    assert_eq!(at(3), std::vec![3]);
+}
+
+#[test]
+fn compose_emits_every_stage_in_layer_order_with_resolved_operands() {
+    let data = toy();
+    let g = Graph::parse(&data).unwrap();
+    let record = Record(RefCell::new(Vec::new()));
+    let arena = 0x4000_0000u64;
+    assert_eq!(compose(&g, &record, &Fixed, 4, 2, arena), Ok(9));
+    let got = record.0.into_inner();
+    let order: Vec<(&str, u32)> = got.iter().map(|(op, l, _)| (op.as_str(), *l)).collect();
+    assert_eq!(
+        order,
+        std::vec![
+            ("embed", 0),
+            ("norm", 0),
+            ("recurrence", 0),
+            ("norm", 1),
+            ("recurrence", 1),
+            ("norm", 2),
+            ("recurrence", 2),
+            ("norm", 3),
+            ("attention", 3),
+        ]
+    );
+    let attention = &got[8].2;
+    assert_eq!(
+        attention[0].value,
+        arena + 256,
+        "normalized, after residual"
+    );
+    assert_eq!(attention[0].bytes, 2 * 8 * 2);
+    assert_eq!(
+        attention[2].value,
+        0x1000_0000 + 3 * 0x100 + 1,
+        "layer 3's weight role 1"
+    );
+    assert_eq!(got[0].2[0].value, 0x2000_0000, "the Live port");
+}
+
+#[test]
+fn a_malformed_graph_is_refused() {
+    let mut data = toy();
+    data[0] = b'X';
+    assert!(Graph::parse(&data).is_err(), "magic");
+    let mut b = Builder::default();
+    b.facts = std::vec![4];
+    b.buffer("x", 4, [Term::fact(3), Term::rows(), Term::constant(1)]);
+    assert!(
+        Graph::parse(&b.finish()).is_err(),
+        "a term names a fact that does not exist"
+    );
+    let mut b = Builder::default();
+    b.stage("op", 0, 1, 1, 1, &[buffer(0)]);
+    assert!(
+        Graph::parse(&b.finish()).is_err(),
+        "an operand names a buffer that does not exist"
+    );
+    let mut b = Builder::default();
+    b.stage("op", 0, 3, 4, 0, &[]);
+    assert!(
+        Graph::parse(&b.finish()).is_err(),
+        "a repeating stage with no residue"
+    );
+}

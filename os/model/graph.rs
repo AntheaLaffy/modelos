@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: MIT
+//! A model's architecture as data, and the one composer that turns it into
+//! launches (design.md §5 "Per-model code", quotes 171 and 399).
+//!
+//! An Image carries its graph: the facts its sizes are made of (hidden width,
+//! layer count, ...), the intermediate buffers a round uses, and the stages a
+//! layer runs, each naming an operation from a kernel vocabulary and the
+//! operands it reads and writes. The OS knows no model: `compose` walks the
+//! stages for every layer they apply to, resolves each operand to an address,
+//! and asks the vocabulary to emit the operation's launches into one sink, so
+//! one Program holds the whole round. A new architecture is a new graph over
+//! registered operations, not a new composer.
+//!
+//! The format, little-endian, every record 4-byte aligned:
+//!
+//! - `Header`, then `facts` u32 values, then `buffers` `BufferSpec`s, then
+//!   `stages` `StageSpec`s, then the names: NUL-terminated UTF-8, which
+//!   `BufferSpec::name` and `StageSpec::op` index by byte offset.
+use crate::{Error, Result};
+use core::mem::size_of;
+
+pub const MAGIC: [u8; 8] = *b"MOSARC01";
+/// The most operands one stage names.
+pub const OPERANDS: usize = 8;
+/// The most buffers a graph declares; a round's arena layout is this many
+/// offsets.
+pub const MAX_BUFFERS: usize = 64;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Header {
+    pub magic: [u8; 8],
+    pub version: u32,
+    pub facts: u32,
+    pub buffers: u32,
+    pub stages: u32,
+    pub names_bytes: u32,
+    pub reserved: u32,
+}
+
+/// One factor of a buffer's size: a constant, the round's rows, or one of the
+/// graph's facts.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Term {
+    pub kind: u32,
+    pub value: u32,
+}
+impl Term {
+    pub const CONSTANT: u32 = 0;
+    pub const ROWS: u32 = 1;
+    pub const FACT: u32 = 2;
+    pub const fn constant(value: u32) -> Self {
+        Self {
+            kind: Self::CONSTANT,
+            value,
+        }
+    }
+    pub const fn rows() -> Self {
+        Self {
+            kind: Self::ROWS,
+            value: 0,
+        }
+    }
+    pub const fn fact(index: u32) -> Self {
+        Self {
+            kind: Self::FACT,
+            value: index,
+        }
+    }
+}
+
+/// An intermediate buffer: its name and its size, the product of an
+/// element's bytes and three terms.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BufferSpec {
+    pub name: u32,
+    pub element: u32,
+    pub dims: [Term; 3],
+}
+
+/// What an operand names: an arena buffer, a weight tensor role of the
+/// stage's layer, a state group of the Request, a Live port role, or a fact
+/// passed by value.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Operand {
+    pub kind: u32,
+    pub index: u32,
+}
+impl Operand {
+    pub const BUFFER: u32 = 0;
+    pub const WEIGHT: u32 = 1;
+    pub const STATE: u32 = 2;
+    pub const LIVE: u32 = 3;
+    pub const FACT: u32 = 4;
+}
+
+/// One stage: the vocabulary operation it runs, the layers it applies to
+/// (`first..=last`: of every `every` layers counted from `first`, those whose
+/// remainder has its bit set in `residues`; `every` 0 runs it once,
+/// before the layers, at layer `first`), and its operands.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StageSpec {
+    pub op: u32,
+    pub first: u32,
+    pub last: u32,
+    pub every: u32,
+    pub residues: u32,
+    pub count: u32,
+    pub operands: [Operand; OPERANDS],
+}
+
+/// A parsed graph, borrowed from the Image's bytes.
+#[derive(Clone, Copy)]
+pub struct Graph<'a> {
+    header: Header,
+    data: &'a [u8],
+    facts_at: usize,
+    buffers_at: usize,
+    stages_at: usize,
+    names_at: usize,
+}
+
+fn read<T: Copy>(data: &[u8], at: usize) -> Result<T> {
+    let end = at.checked_add(size_of::<T>()).ok_or(Error::Invalid)?;
+    let bytes = data.get(at..end).ok_or(Error::Invalid)?;
+    // Safety: the slice holds size_of::<T>() bytes, and T is a plain
+    // `repr(C)` record of integers, valid for any bit pattern.
+    Ok(unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<T>()) })
+}
+
+impl<'a> Graph<'a> {
+    pub fn parse(data: &'a [u8]) -> Result<Self> {
+        let header: Header = read(data, 0)?;
+        if header.magic != MAGIC || header.version != 1 || header.buffers as usize > MAX_BUFFERS {
+            return Err(Error::Invalid);
+        }
+        let facts_at = size_of::<Header>();
+        let buffers_at = facts_at + header.facts as usize * 4;
+        let stages_at = buffers_at + header.buffers as usize * size_of::<BufferSpec>();
+        let names_at = stages_at + header.stages as usize * size_of::<StageSpec>();
+        let end = names_at
+            .checked_add(header.names_bytes as usize)
+            .ok_or(Error::Invalid)?;
+        if end > data.len() {
+            return Err(Error::Invalid);
+        }
+        let graph = Self {
+            header,
+            data,
+            facts_at,
+            buffers_at,
+            stages_at,
+            names_at,
+        };
+        // Every name, term and operand is checked once here, so a walk over
+        // the graph meets no malformed record.
+        for i in 0..header.buffers {
+            let b = graph.buffer(i)?;
+            graph.name(b.name)?;
+            for t in b.dims {
+                match t.kind {
+                    Term::CONSTANT | Term::ROWS => {}
+                    Term::FACT if t.value < header.facts => {}
+                    _ => return Err(Error::Invalid),
+                }
+            }
+        }
+        for i in 0..header.stages {
+            let s = graph.stage(i)?;
+            graph.name(s.op)?;
+            if s.count as usize > OPERANDS
+                || s.first > s.last
+                || s.every > 32
+                || (s.every > 0 && s.residues == 0)
+            {
+                return Err(Error::Invalid);
+            }
+            for o in &s.operands[..s.count as usize] {
+                let valid = match o.kind {
+                    Operand::BUFFER => o.index < header.buffers,
+                    Operand::FACT => o.index < header.facts,
+                    Operand::WEIGHT | Operand::STATE | Operand::LIVE => true,
+                    _ => false,
+                };
+                if !valid {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        Ok(graph)
+    }
+    pub fn facts(&self) -> u32 {
+        self.header.facts
+    }
+    pub fn fact(&self, index: u32) -> Result<u32> {
+        if index >= self.header.facts {
+            return Err(Error::Invalid);
+        }
+        read(self.data, self.facts_at + index as usize * 4)
+    }
+    pub fn buffers(&self) -> u32 {
+        self.header.buffers
+    }
+    pub fn buffer(&self, index: u32) -> Result<BufferSpec> {
+        if index >= self.header.buffers {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            self.buffers_at + index as usize * size_of::<BufferSpec>(),
+        )
+    }
+    pub fn stages(&self) -> u32 {
+        self.header.stages
+    }
+    pub fn stage(&self, index: u32) -> Result<StageSpec> {
+        if index >= self.header.stages {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            self.stages_at + index as usize * size_of::<StageSpec>(),
+        )
+    }
+    /// The NUL-terminated name at `offset` in the names.
+    pub fn name(&self, offset: u32) -> Result<&'a str> {
+        let names = &self.data[self.names_at..self.names_at + self.header.names_bytes as usize];
+        let tail = names.get(offset as usize..).ok_or(Error::Invalid)?;
+        let n = tail.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
+        core::str::from_utf8(&tail[..n]).map_err(|_| Error::Invalid)
+    }
+    /// A buffer's bytes for a round of `rows`.
+    pub fn buffer_bytes(&self, index: u32, rows: u32) -> Result<u64> {
+        let b = self.buffer(index)?;
+        let mut bytes = u64::from(b.element);
+        for t in b.dims {
+            let factor = match t.kind {
+                Term::CONSTANT => t.value,
+                Term::ROWS => rows,
+                _ => self.fact(t.value)?,
+            };
+            bytes = bytes
+                .checked_mul(u64::from(factor))
+                .ok_or(Error::Capacity)?;
+        }
+        Ok(bytes)
+    }
+    /// The arena layout for a round of `rows`: each buffer's offset, 256-byte
+    /// aligned as the kernels' vector loads need, and the arena's bytes.
+    pub fn layout(&self, rows: u32, offsets: &mut [u64; MAX_BUFFERS]) -> Result<u64> {
+        let mut at = 0u64;
+        for i in 0..self.header.buffers {
+            let start = at.checked_add(255).ok_or(Error::Capacity)? & !255;
+            offsets[i as usize] = start;
+            at = start
+                .checked_add(self.buffer_bytes(i, rows)?)
+                .ok_or(Error::Capacity)?;
+        }
+        Ok(at)
+    }
+}
+
+impl StageSpec {
+    /// Whether this stage runs at `layer` (a layer-free stage runs at
+    /// `first`, once).
+    pub fn applies(&self, layer: u32) -> bool {
+        if layer < self.first || layer > self.last {
+            return false;
+        }
+        if self.every == 0 {
+            return layer == self.first;
+        }
+        (self.residues >> ((layer - self.first) % self.every)) & 1 == 1
+    }
+}
+
+/// An operand as the composer resolved it for one layer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resolved {
+    pub kind: u32,
+    /// A buffer's, weight's, state's or port's device address; a fact's value.
+    pub value: u64,
+    /// Its bytes (0 for a fact).
+    pub bytes: u64,
+}
+
+/// The kernel vocabulary a graph's stages name. A model registers its
+/// operations here once; the composer stays the same for every model.
+pub trait Vocabulary {
+    /// Emit operation `op`'s launches for `layer` and a round of `rows`,
+    /// into the round the vocabulary is recording; the launches' form is the
+    /// vocabulary's own.
+    fn emit(&self, op: &str, layer: u32, rows: u32, operands: &[Resolved]) -> Result<()>;
+}
+
+/// What `compose` asks of the Instance: where a weight role of a layer, a
+/// state group and a Live role are.
+pub trait Places {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
+    fn state(&self, group: u32) -> Result<(u64, u64)>;
+    fn live(&self, role: u32) -> Result<(u64, u64)>;
+}
+
+/// Compose one round: for each layer of `layers`, each stage that applies to
+/// it, in the graph's order, resolved against the arena at `arena` (laid out
+/// by `layout` for the same `rows`) and `places`, emitted through
+/// `vocabulary`. Stages with `every` 0 run once at their layer. Returns how
+/// many stage instances were emitted.
+pub fn compose(
+    graph: &Graph<'_>,
+    vocabulary: &dyn Vocabulary,
+    places: &dyn Places,
+    layers: u32,
+    rows: u32,
+    arena: u64,
+) -> Result<usize> {
+    if rows == 0 || layers == 0 {
+        return Err(Error::Invalid);
+    }
+    let mut offsets = [0u64; MAX_BUFFERS];
+    graph.layout(rows, &mut offsets)?;
+    let mut emitted = 0usize;
+    for layer in 0..layers {
+        for i in 0..graph.stages() {
+            let s = graph.stage(i)?;
+            if !s.applies(layer) {
+                continue;
+            }
+            let mut resolved = [Resolved::default(); OPERANDS];
+            for (r, o) in resolved.iter_mut().zip(&s.operands[..s.count as usize]) {
+                let (value, bytes) = match o.kind {
+                    Operand::BUFFER => (
+                        arena
+                            .checked_add(offsets[o.index as usize])
+                            .ok_or(Error::Capacity)?,
+                        graph.buffer_bytes(o.index, rows)?,
+                    ),
+                    Operand::WEIGHT => places.weight(layer, o.index)?,
+                    Operand::STATE => places.state(o.index)?,
+                    Operand::LIVE => places.live(o.index)?,
+                    _ => (u64::from(graph.fact(o.index)?), 0),
+                };
+                *r = Resolved {
+                    kind: o.kind,
+                    value,
+                    bytes,
+                };
+            }
+            vocabulary.emit(
+                graph.name(s.op)?,
+                layer,
+                rows,
+                &resolved[..s.count as usize],
+            )?;
+            emitted += 1;
+        }
+    }
+    Ok(emitted)
+}
+
+#[cfg(test)]
+#[path = "graph_tests.rs"]
+mod tests;

@@ -3,6 +3,8 @@
 //! scheduling and Image resource owners depend only on this contract.
 /// Image-owned initialization and executable-supplied model factory.
 pub mod activation;
+/// A model's architecture as data, and the one composer (design.md §5).
+pub mod graph;
 pub mod runtime;
 
 /// The architecture adapter presented by an Image's typed factory.
