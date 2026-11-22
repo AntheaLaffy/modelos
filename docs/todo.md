@@ -358,6 +358,12 @@ agree (quotes 395, 396).
     chunks), followed by decode through the same owner. The old Runtime
     fixtures now call the scheduler's `plan_step` before selecting a prompt
     quantum, after reserving the Requests. No owner validation was relaxed.
+  - The dense owner suite exposed a ragged-prompt budget bug: normalizing a
+    17-row tail and a 65-row prefix capped both at 17. The Flight now lowers
+    its common quantum only when the model defers rows beyond a Request's
+    ordinary remaining-tail limit. A short tail keeps its own count while
+    other Requests retain their budget; the deferred sampled-cell case stays
+    covered by the owner test.
   - The common Sequence can now retain an explicitly rebound full captured
     CB0 in its own descriptor storage. The architecture supplies the operand
     changes; the recorder keeps the original code, other constant banks and

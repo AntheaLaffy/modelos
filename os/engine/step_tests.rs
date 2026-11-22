@@ -909,6 +909,31 @@ mod continuation {
     }
 
     #[test]
+    fn a_short_prompt_tail_keeps_the_other_requests_quantum() {
+        let (mut gpu, counts) = fixture(false);
+        let work = [
+            Work {
+                count: 17,
+                ..work()
+            },
+            Work {
+                handle: Handle {
+                    slot: 1,
+                    generation: 1,
+                },
+                request: 2,
+                count: 65,
+                ..work()
+            },
+        ];
+        let batch = Box::leak(Box::new(work));
+        unsafe { gpu.bind_batch_storage(batch.as_mut_ptr(), batch.len()) };
+        counts.normalized.set(65);
+        assert_eq!(gpu.normalized_quantum(&work, 65), Ok(65));
+        assert_eq!((batch[0].count, batch[1].count), (17, 65));
+        assert_eq!((work[0].count, work[1].count), (17, 65));
+    }
+    #[test]
     fn normalized_prefix_quantum_keeps_the_sampled_cell_for_the_next_step() {
         use crate::engine::objects::Engine;
         let (mut gpu, counts) = fixture(false);

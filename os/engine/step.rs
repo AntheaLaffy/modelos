@@ -687,9 +687,16 @@ impl<'a> Gpu<'a> {
             core::slice::from_raw_parts_mut(self.batch, work.len())
         };
         native.normalize(rows, quantum)?;
+        let requested = quantum;
         for (original, normalized) in work.iter().zip(rows.iter()) {
             if original.position < original.count {
-                quantum = quantum.min(normalized.count);
+                // A short prompt consumes only its own remaining tail. It
+                // does not lower the other Requests' budget. Only a model
+                // deferral beyond that ordinary limit must cap the Flight.
+                let expected = requested.min(original.count - original.position);
+                if normalized.count < expected {
+                    quantum = quantum.min(normalized.count);
+                }
             }
         }
         if quantum == 0 {
