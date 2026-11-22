@@ -910,10 +910,24 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             let graph = modelos_core::model::graph::Graph::parse(
                 &self.architecture[..self.architecture_bytes],
             )?;
-            frame.finish(graph, workspace)
+            let composition = frame.finish(graph, workspace)?;
+            let role = self.model.live().residency;
+            let pointer = flash::runtime::host_view(&self.model, mappings, role.va, role.bytes)?;
+            let table = core::slice::from_raw_parts(
+                pointer.cast::<UnsafeCell<i32>>(),
+                usize::try_from(role.bytes / 4).map_err(|_| Error::Capacity)?,
+            );
+            let resident = flash::runtime::ResidentSources::after_activation(
+                &self.model,
+                table,
+                &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
+                self.cache_filled.get(),
+                mappings,
+            )?;
+            Ok((composition, resident))
         })();
-        let composition = match admitted {
-            Ok(composition) => composition,
+        let (composition, resident) = match admitted {
+            Ok(views) => views,
             Err(error) => return Err(BindFailure::Channel(error, channel)),
         };
         // A second bind without a detach is a state error, and the channel
@@ -965,6 +979,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         ));
         if let Some(bound) = slot.as_mut() {
             bound.bind_composition(composition);
+            bound.bind_resident_sources(resident);
             for device in (*self.helper_devices.get()).iter_mut() {
                 if let Some(device) = device.take() {
                     if bound.add_helper(device).is_err() {

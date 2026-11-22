@@ -195,6 +195,13 @@ agree (quotes 395, 396).
     dependencies on the retired prefix remain satisfied. Host tests run 1,600
     nodes through both a two-slot Step and the actual owner, and exercise
     stale tickets plus cancellation, failure and quarantine after reuse.
+  - Activation now binds the current cache residency table, its initialized
+    prefix and immutable packed slot offsets into FlashSlot. A frozen resident
+    blob is resolved through the retained mappings for that current slot.
+    Host checks use coherent table cells, nonuniform offsets, a partly filled
+    prefix and a post-fence table replacement; the resolved blob records and
+    drains the original gather/MMQ Program. Table values and weight uploads
+    remain emulated in that host fixture.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

@@ -26,9 +26,11 @@ use modelos_core::{
 };
 
 mod composition;
+mod resident;
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, GroupBuffers, HostBuffer,
 };
+pub use resident::ResidentSources;
 
 /// What a Flash request needs across a round: its prompt and output budget.
 ///
@@ -198,6 +200,7 @@ pub const MAX_PROMPT: usize = 8192;
 pub struct FlashSlot<'a> {
     activation_id: u64,
     composition: Option<Composition<'a>>,
+    resident: Option<ResidentSources<'a, 'a>>,
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
     model: Option<&'a Model<'a>>,
@@ -551,6 +554,7 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             composition: None,
+            resident: None,
             model: Some(model),
             output: Some(output),
             output_address: model.live().roles.out.va,
@@ -591,6 +595,13 @@ impl<'a> FlashSlot<'a> {
     }
     pub fn composition(&self) -> Option<&Composition<'a>> {
         self.composition.as_ref()
+    }
+    /// Bind the already admitted current cache view before the first round.
+    pub fn bind_resident_sources(&mut self, resident: ResidentSources<'a, 'a>) {
+        self.resident = Some(resident);
+    }
+    pub fn resident_sources(&self) -> Option<&ResidentSources<'a, 'a>> {
+        self.resident.as_ref()
     }
     /// A helper's ring, beside the walk's.
     pub fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
@@ -2303,6 +2314,7 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             composition: None,
+            resident: None,
             model: Some(model),
             output: None,
             output_address: model.live().roles.out.va,

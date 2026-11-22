@@ -569,6 +569,147 @@ fn composition_binding(
         segment: 0,
         bindings: 1,
     };
+    {
+        use flash::expert::{Gather, Group};
+        use flash::runtime::ResidentSources;
+        let f = model.experts().format(0).unwrap();
+        let offsets = [128, ((f.bytes + 4095) & !4095) + 256];
+        let cache_map = owner.map(model.live().plan.cache_base, offsets[1] + f.bytes);
+        let mut cache_operands = operands.clone();
+        cache_operands.push(&cache_map);
+        let count = g.layers as usize * g.experts as usize;
+        assert!(count as u64 * 4 <= layout.host(H::Input).bytes);
+        // The real coherent frame backs these emulated current assignments.
+        // Source weights/uploads remain emulated, as for other host checks.
+        let table = unsafe {
+            std::slice::from_raw_parts(
+                composition.host_pointer(H::Input).cast::<UnsafeCell<i32>>(),
+                count,
+            )
+        };
+        for cell in table {
+            unsafe {
+                cell.get().write_volatile(-1);
+            }
+        }
+        unsafe {
+            table[17].get().write_volatile(0);
+            table[5].get().write_volatile(1);
+            table[18].get().write_volatile(2); // allocated VA is not a filled slot
+        }
+        let cache = unsafe {
+            ResidentSources::after_activation(model, table, &offsets, 2, &cache_operands)
+        }
+        .unwrap();
+        assert_eq!(cache.slot(0, 17), Ok(Some(0)));
+        assert_eq!(cache.slot(0, 5), Ok(Some(1)));
+        assert_eq!(cache.slot(0, 18), Ok(None));
+        assert!(unsafe { cache.blob(0, 18) }.unwrap().is_none());
+        assert!(cache.slot(g.layers, 0).is_err());
+        assert!(cache.slot(0, g.experts).is_err());
+        let sources = [unsafe { cache.blob(0, 17) }.unwrap().unwrap()];
+        assert_eq!(
+            sources[0].data().address(),
+            cache_map.virtual_address() + offsets[0]
+        );
+        assert_eq!(
+            unsafe { cache.blob(0, 5) }
+                .unwrap()
+                .unwrap()
+                .data()
+                .address(),
+            cache_map.virtual_address() + offsets[1]
+        );
+        let p = composition
+            .expert_group(
+                model,
+                0,
+                1,
+                flash::walk::prompt::GroupRows {
+                    first: 0,
+                    experts: 1,
+                    row: 0,
+                    rows: 1,
+                    max_rows: 1,
+                    gate_up_bounds: 0,
+                    down_bounds: 2,
+                },
+            )
+            .unwrap();
+        let group = Group {
+            gather: Gather {
+                layer: 0,
+                phase: flash::mmq::Phase::GateUp,
+                blobs: &sources,
+                gate_up: p.gate_up.buffers.weights,
+                down: p.down.buffers.weights,
+            },
+            product: p.gate_up,
+        };
+        let work = [Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 0,
+            token: 7,
+            count: 1,
+        }];
+        let compiled = model
+            .compile_expert_group(
+                &group,
+                registry,
+                staging(
+                    &command_frame,
+                    &mut command_bytes,
+                    &mut push,
+                    &signal,
+                    local,
+                ),
+                key,
+                &work,
+                &cache_operands,
+            )
+            .unwrap();
+        let args = active_arguments(model, &compiled, &command_frame, registry.entries);
+        assert_eq!(
+            u64::from_le_bytes(args[0].1[..8].try_into().unwrap()),
+            cache_map.virtual_address() + offsets[0]
+        );
+        drain_program(&compiled, &cache_operands, &signal);
+        drop(compiled);
+        drop(group);
+        drop(sources);
+        // A replacement/table publication is allowed after the accepted
+        // reader drained; subsequent lookup follows the new assignment.
+        unsafe {
+            table[17].get().write_volatile(-1);
+            table[42].get().write_volatile(1);
+        }
+        assert!(unsafe { cache.blob(0, 17) }.unwrap().is_none());
+        assert_eq!(
+            unsafe { cache.blob(0, 42) }
+                .unwrap()
+                .unwrap()
+                .data()
+                .address(),
+            cache_map.virtual_address() + offsets[1]
+        );
+        let short = unsafe {
+            ResidentSources::after_activation(model, table, &offsets, 1, &cache_operands)
+        }
+        .unwrap();
+        assert!(unsafe { short.blob(0, 42) }.unwrap().is_none());
+        let invalid_offsets = [offsets[0], offsets[1] + f.bytes * 10];
+        let invalid = unsafe {
+            ResidentSources::after_activation(model, table, &invalid_offsets, 2, &cache_operands)
+        }
+        .unwrap();
+        assert!(unsafe { invalid.blob(0, 42) }.is_err());
+        drop(cache_operands);
+        owner.retire(cache_map);
+    }
 
     for rows in [1, 64, 65, 127, 128, 512] {
         let ids: Vec<_> = (0..rows * g.top_k)

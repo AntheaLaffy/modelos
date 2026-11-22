@@ -1193,7 +1193,6 @@ pub struct Walk {
     /// Bytes between the RAM tier's slots (`Fills::chunks`).
     stride: u64,
     scratch: *mut Scratch,
-    /// This walk's last fill request number.
     /// Helpers that compute the CPU share beside this walk (0: it computes
     /// every missed Expert itself).
     helpers: u32,

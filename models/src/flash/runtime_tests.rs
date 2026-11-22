@@ -62,6 +62,7 @@ fn slot() -> FlashSlot<'static> {
     FlashSlot {
         activation_id: 6,
         composition: None,
+        resident: None,
         model: None,
         output: None,
         output_address: 0,
