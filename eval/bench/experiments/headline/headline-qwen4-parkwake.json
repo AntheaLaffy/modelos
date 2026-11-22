@@ -1,5 +1,6 @@
 {
  "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b.json",
  "scene": {
   "model": "Qwen3-0.6B",
   "copies": 3,

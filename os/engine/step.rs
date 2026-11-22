@@ -860,6 +860,8 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         let native=match binding.load(self.image()){Ok(n)=>n,Err(pair)=>return Err(pair)};
         if let Err(error)=self.engine.complete_placement(ticket,step){return Err((error,native.into_binding(activation_id)))}
         self.engine.mixed=native.mixed();self.engine.native=Some(native);
+        // The bound model reads its Instance's policy table from the first Step.
+        let table=self.policy().placement();crate::engine::objects::Engine::set_placement(&mut self.engine,table);
         if let Err(error)=self.poll_placement(){
             let native=self.engine.native.take().unwrap();return Err((error,native.into_binding(activation_id)))
         }
@@ -900,6 +902,11 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         }
         self.engine.mixed = native.mixed();
         self.engine.native = Some(native);
+        // A bound model installs its policy's table before its first Step
+        // (design: "Policies produce tables ... the mechanism only reads
+        // it"); a control request replaces it between Steps (`set_policy`).
+        let table = self.policy().placement();
+        crate::engine::objects::Engine::set_placement(&mut self.engine, table);
         Ok(())
     }
 
