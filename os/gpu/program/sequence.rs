@@ -164,8 +164,9 @@ fn encode_kernel(
 
 /// Place one captured QMD in the run, chained after the previous one exactly
 /// as `encode_kernel` chains its own. The QMD's constant banks are the
-/// Image's (already initialized at their alias VAs), so nothing is staged
-/// beside it.
+/// Image's (already initialized at their alias VAs), unless the caller supplies
+/// a complete replacement CB0. That bank is copied into the same retained
+/// descriptor storage; all other captured constants and launch fields stay.
 fn encode_captured(
     list: &mut Run,
     stage: &mut [u8],
@@ -175,17 +176,26 @@ fn encode_captured(
     release_value: u32,
     progress: Option<(u64, u32)>,
     captured_base: u64,
+    constant0: Option<&[u8]>,
 ) -> Result<()> {
     if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
         return Err(Error::Invalid);
     }
     let used = usize::try_from(list.used).map_err(|_| Error::Bounds)?;
     let qmd = align(used, 256)?;
-    let end = qmd.checked_add(384).ok_or(Error::Bounds)?;
+    let bank = qmd.checked_add(384).ok_or(Error::Bounds)?;
+    let end = bank
+        .checked_add(constant0.map_or(0, <[u8]>::len))
+        .ok_or(Error::Bounds)?;
     let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
     let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
     if used > stage.len() || end > stage.len() || qmd_va >= 1 << 40 {
         return Err(Error::Bounds);
+    }
+    if constant0
+        .is_some_and(|bytes| bytes.is_empty() || bytes.len() != (captured[43] >> 19) as usize * 16)
+    {
+        return Err(Error::Invalid);
     }
     let previous = if list.count == 0 {
         if list.last.is_some() || list.root != 0 {
@@ -200,13 +210,24 @@ fn encode_captured(
         }
         Some(offset)
     };
-    let words = launch::captured_at(
+    let mut words = launch::captured_at(
         captured,
         release_address,
         release_value,
         progress,
         captured_base,
     )?;
+    if let Some(bytes) = constant0 {
+        let address = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
+        if address >= 1 << 57 {
+            return Err(Error::Bounds);
+        }
+        // CB0's address is in 64-byte units. Its extent, validity and cache
+        // fields remain exactly those of the original launch.
+        words[42] = (address >> 6) as u32;
+        words[43] = (words[43] & !0x7ffff) | (address >> 38) as u32;
+        stage[bank..end].copy_from_slice(bytes);
+    }
     if let Some(offset) = previous {
         let mut parent = read_qmd(&stage[offset..offset + 384]);
         // The consumer keeps its captured CWD membar type, as CUDA ran it;
@@ -214,7 +235,7 @@ fn encode_captured(
         launch::chain(&mut parent, qmd_va)?;
         write_qmd(&mut stage[offset..offset + 384], &parent);
     }
-    write_qmd(&mut stage[qmd..end], &words);
+    write_qmd(&mut stage[qmd..bank], &words);
     list.used = end as u64;
     if previous.is_none() {
         list.root = qmd_va;
@@ -586,16 +607,41 @@ impl<'a> Sequence<'a> {
         self.captured_base = delta;
     }
     pub fn captured(&mut self, words: &[u32; 96], progress: Option<(u64, u32)>) -> Result<()> {
+        self.captured_constants(words, progress, None)
+    }
+    /// Record the original launch with a complete caller-rebound CB0. The
+    /// architecture resolves declared operands before calling; this recorder
+    /// neither discovers nor interprets pointers. The bank is copied now and
+    /// lives with this Program's descriptors until its accepted Step drains.
+    pub fn captured_with_constant0(
+        &mut self,
+        words: &[u32; 96],
+        progress: Option<(u64, u32)>,
+        constant0: &[u8],
+    ) -> Result<()> {
+        self.captured_constants(words, progress, Some(constant0))
+    }
+    fn captured_constants(
+        &mut self,
+        words: &[u32; 96],
+        progress: Option<(u64, u32)>,
+        constant0: Option<&[u8]>,
+    ) -> Result<()> {
         if self.failed {
             return Err(Error::Invalid);
         }
-        let result = self.captured_inner(words, progress);
+        let result = self.captured_inner(words, progress, constant0);
         if result.is_err() {
             self.failed = true;
         }
         result
     }
-    fn captured_inner(&mut self, words: &[u32; 96], progress: Option<(u64, u32)>) -> Result<()> {
+    fn captured_inner(
+        &mut self,
+        words: &[u32; 96],
+        progress: Option<(u64, u32)>,
+        constant0: Option<&[u8]>,
+    ) -> Result<()> {
         self.start_timing()?;
         if self.run_value == 0 {
             self.run_value = self.value()?;
@@ -610,6 +656,7 @@ impl<'a> Sequence<'a> {
             self.run_value,
             progress,
             self.captured_base,
+            constant0,
         )?;
         self.kernels = count;
         Ok(())
@@ -1234,6 +1281,121 @@ mod encoding_tests {
             &words[start + packet.len()..],
             &dma::semaphore(op.release_address, 91, false).unwrap()
         );
+    }
+    #[test]
+    fn rebound_captured_constants_are_owned_by_the_same_recording() {
+        let p = prototype();
+        let op = op();
+        let config = launch::Launch {
+            program: p.program,
+            code_bytes: p.code_bytes,
+            registers: p.registers,
+            barriers: p.barriers,
+            shared_bytes: p.shared_section_bytes,
+            local_bytes: 0,
+            grid: op.grid,
+            block: op.block,
+            constants: p.constants,
+            release_address: 0x206a3eedc,
+            release_value: 6,
+        };
+        let original = launch::qmd_with_local(&config, &op.local).unwrap();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0u32; 128];
+        let base = 0x500000000;
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            true,
+        )
+        .unwrap();
+        sequence.captured(&original, None).unwrap();
+        // The architecture's private recording scratch may immediately change.
+        let mut constants = [0xa5; 2048];
+        constants[0x380..0x388].copy_from_slice(&0x740000200u64.to_le_bytes());
+        sequence
+            .captured_with_constant0(&original, None, &constants)
+            .unwrap();
+        constants.fill(0);
+        sequence.captured(&original, None).unwrap();
+        let done = sequence.finish().unwrap();
+        assert_eq!((done.kernels, done.roots), (3, 1));
+        let first = read_qmd(&stage.0[..384]);
+        let rebound = read_qmd(&stage.0[512..896]);
+        let last = read_qmd(&stage.0[3072..3456]);
+        assert_eq!(done.bytes, 3456);
+        assert_eq!((first[42], first[43]), (original[42], original[43]));
+        assert_eq!((last[42], last[43]), (original[42], original[43]));
+        let bank = (u64::from(rebound[42]) | (u64::from(rebound[43] & 0x7ffff) << 32)) << 6;
+        assert_eq!(bank, base + 896);
+        assert_eq!(rebound[43] >> 19, original[43] >> 19);
+        assert_eq!(
+            &stage.0[896 + 0x380..896 + 0x388],
+            &0x740000200u64.to_le_bytes()
+        );
+        assert!(stage.0[896..896 + 0x380].iter().all(|&b| b == 0xa5));
+        assert!(stage.0[896 + 0x388..2944].iter().all(|&b| b == 0xa5));
+        for i in (32..42).chain(44..62) {
+            assert_eq!(rebound[i], original[i], "captured field {i}");
+        }
+        assert_eq!(first[12], ((base + 512) >> 8) as u32);
+        assert_eq!(rebound[12], ((base + 3072) >> 8) as u32);
+        assert_eq!(last[12], 0);
+        assert_eq!(last[17], 91);
+        // A late extent failure never changes a previously encoded parent.
+        let mut list = Run::default();
+        let mut scratch = Stage([0; 8192]);
+        encode_captured(
+            &mut list,
+            &mut scratch.0,
+            base,
+            &original,
+            op.release_address,
+            1,
+            None,
+            0,
+            None,
+        )
+        .unwrap();
+        let kept = list;
+        let parent = scratch.0;
+        assert_eq!(
+            encode_captured(
+                &mut list,
+                &mut scratch.0,
+                base,
+                &original,
+                op.release_address,
+                1,
+                None,
+                0,
+                Some(&constants[..2047])
+            ),
+            Err(Error::Invalid)
+        );
+        assert_eq!(list, kept);
+        assert_eq!(scratch.0, parent);
+        assert_eq!(
+            encode_captured(
+                &mut list,
+                &mut scratch.0[..1024],
+                base,
+                &original,
+                op.release_address,
+                1,
+                None,
+                0,
+                Some(&constants)
+            ),
+            Err(Error::Bounds)
+        );
+        assert_eq!(list, kept);
+        assert_eq!(scratch.0, parent);
     }
     #[test]
     fn captured_qmds_keep_their_code_and_take_this_programs_chain_and_release() {

@@ -358,6 +358,14 @@ agree (quotes 395, 396).
     chunks), followed by decode through the same owner. The old Runtime
     fixtures now call the scheduler's `plan_step` before selecting a prompt
     quantum, after reserving the Requests. No owner validation was relaxed.
+  - The common Sequence can now retain an explicitly rebound full captured
+    CB0 in its own descriptor storage. The architecture supplies the operand
+    changes; the recorder keeps the original code, other constant banks and
+    geometry, and uses the same chain/release. Host coverage overwrites the
+    caller's scratch after recording, mixes original and rebound launches in
+    one run, and checks failed extents leave the preceding chain unchanged.
+    This is the recording primitive for projecting Flash's declared MTP
+    append operands; selection still keeps other-bank rounds captured.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
