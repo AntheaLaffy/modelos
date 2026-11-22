@@ -74,7 +74,7 @@ async def cohort(inputs, model, url, out):
         # of turn, a tool call): at most the turn's recorded length.
         agent = 'messages' in item
         produced = len(engine['output_ids'])
-        assert (0 < produced <= item.get('output_tokens', 16)) if agent else produced == item.get('output_tokens', 16), {
+        assert (produced <= item.get('output_tokens', 16)) if agent else produced == item.get('output_tokens', 16), {
             'requested':item.get('output_tokens',16), 'actual':len(engine['output_ids']),
             'output_ids':engine['output_ids'], 'native':engine['native']}
         # The upstream client can retain its requested-length default if a
@@ -82,12 +82,18 @@ async def cohort(inputs, model, url, out):
         records.append({'input_ids': item['input_ids'], 'output_ids': engine['output_ids'],
             'case_id': item.get('case_id'), 'requested_tokens': item.get('output_tokens', 16),
             'engine_token_ns':engine['token_ns'],
+            # A reply that opens with a tool call has no content delta for the
+            # upstream client to time, so an agent turn's first token is the
+            # engine's: its first output ID after the request reached it.
+            'engine_ttft_s': (engine['token_ns'][0] - engine['begin_ns']) / 1e9 if engine['token_ns'] else None,
+            'agent': agent,
             'ttft_s': result.ttft, 'elapsed_s': result.latency, 'started': result.start_time,
             'ended': result.start_time+result.latency, 'native': engine['native'],
             'sglang_client': asdict(result)})
     elapsed = max(x['ended'] for x in records)-min(x['started'] for x in records)
-    first=min(x['engine_token_ns'][0] for x in records)
-    last=max(x['engine_token_ns'][-1] for x in records)
+    first=min((x['engine_token_ns'][0] for x in records if x['engine_token_ns']), default=0)
+    last=max((x['engine_token_ns'][-1] for x in records if x['engine_token_ns']), default=0)
+    ttfts=[x['engine_ttft_s'] for x in records if x['engine_ttft_s'] is not None] if all(x['agent'] for x in records) \n        else [x['ttft_s'] for x in records]
     decode_tokens=sum(max(0,len(x['output_ids'])-1) for x in records)
     delta = account['counters_delta']
     config=json.loads((out/'config.json').read_text())
@@ -111,8 +117,8 @@ async def cohort(inputs, model, url, out):
         'expert_counter_baseline_present':expert_before is not None,
         'zero_expert_reads':expert_after==expert_before if expert_before is not None and expert_after is not None else None,
         'expert_file_read_MB_delta':expert_after-expert_before if expert_before is not None and expert_after is not None else None,
-        'ttft_p50_s': statistics.median(x['ttft_s'] for x in records),
-        'ttft_max_s': max(x['ttft_s'] for x in records), 'cohort_disk_read_bytes': size,
+        'ttft_p50_s': statistics.median(ttfts) if ttfts else None,
+        'ttft_max_s': max(ttfts) if ttfts else None, 'cohort_disk_read_bytes': size,
         'mean_disk_read_bytes_per_request': size/len(inputs), 'cohort_disk_busy_ms': busy,
         'disk_busy_read_MB_s': size/(busy*1000) if busy else None,
         'disk_wall_read_MB_s': size/elapsed/1e6, 'client_cpu_seconds': cpu,

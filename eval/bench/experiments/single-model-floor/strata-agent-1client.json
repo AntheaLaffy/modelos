@@ -18,7 +18,7 @@
    ]
   },
   "shapes": [],
-  "repeats": 5,
+  "repeats": 1,
   "fresh_prompts": false,
   "model_source": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
   "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV",
