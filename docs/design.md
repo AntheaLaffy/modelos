@@ -107,7 +107,9 @@ engine with different graphs.
 Layers, and different scheduling policies on them (170); the best and most
 general design, with little per-model adaptation code and nothing ad hoc
 (171); better than Strata (172); hardware mechanisms used where they help
-(173); the algorithms first (174). Nothing here names a model.
+(173); the algorithms first (174). A general framework that is easy to
+extend at run time (399): a new model is data, and new policies and kernels
+join a running system without a rebuild. Nothing here names a model.
 
 1. **Requests are tokens catching up.** A Request has tokens computed and
    tokens including speculation. Prefill, decode, prefix reuse and speculation
@@ -143,7 +145,13 @@ general design, with little per-model adaptation code and nothing ad hoc
 
 **Per-model code.** One catalogue entry per checkpoint; one declarative
 architecture graph per new architecture: layers, Join points, state groups
-and commit rules, over a kernel vocabulary.
+and commit rules, over a kernel vocabulary. One composer in the OS turns a
+graph into Programs for any shape; no model has a composer of its own
+(171, 399).
+
+**Run-time extension (399).** An Image carries its graph and kernels, so a
+model is loaded as data. A policy is loaded into a running Instance and
+attached to its hooks; it runs between Steps and only writes tables.
 
 **Kernels.** No kernel, stand-in or fusion is written by us (204, 205).
 Variants are registered production kernels (Strata, ggml, cuBLAS, SGLang,

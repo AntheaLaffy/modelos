@@ -65,36 +65,48 @@ Each item says what is there now, what changes, and when it is done.
 - Done when: Flash has no rule that changes a Step's rows, and a disconnect frees its
   Request.
 
-### 4. Composition as Flash's second Program producer (part 3). In progress.
+### 4. An architecture graph and one generic composer (part 3; design.md §5 "Per-model code"). In progress.
 
 - Now:
-  - The stage compilers compile against the real Image in host tests
-    (`tests/flash_program.rs`): route, projection, hyper-connection read and
-    write, GDN, QSA, the expert stages, MMQ, embedding, PLE. They are the
-    prompt pass's kernels (Strata's `strata::prefill`: MMQ, chunked GDN,
-    `gr_broadcast`).
-  - The decode window runs other kernels. `kernels/capture/offload/window_map.py`
-    names all 1,933 launches of the captured 1-row window as 52 kernels: mmvq
-    matrix-vector products, Strata's verify kernels, decode attention, the
-    greedy sampler.
-  - `forward.rs` orders a prompt pass's stages (embedding, PLE, then a GDN or
-    QSA layer and an Expert walk per layer) but runs only on the host, with no
-    device and empty walks.
-  - So composition first produces the prompt pass. That is also the first half
-    of item 9: Flash's prompts read 8 rows a window round today, because the
-    captured prefill template never fences.
+  - Each model is hand-written code: `models/src/flash` and `models/src/qwen3*`
+    build their own rounds. There is no architecture graph, so a new model is a
+    new crate and a new OS image. A Flash-only composer would add one more
+    (171, 399), so it is not written.
+  - Flash's composition pieces are the prompt pass's stage builders (`*_calls`
+    in `models/src/flash`: hyper-connections, GDN, QSA, route, the expert
+    stages, MMQ, embedding, PLE), compiled stage by stage in host tests.
+  - `kernels/capture/offload/window_map.py` names the captured 1-row window's
+    1,933 launches as 52 decode kernels (mmvq products, Strata's verify
+    kernels, decode attention, the greedy sampler): the decode window is
+    another graph over other kernels.
 - Change, in order:
-  1. `Model::compile_prompt(rows)`: one Program for a prompt chunk of up to
-     `prompt.chunk()` rows. It records the stages in `forward`'s order, with the
-     Live ports as inputs and outputs, one arena of the stages' intermediate
-     buffers, and the CPU expert walk at each layer's exchange.
-  2. A host test: it compiles for 1, 64 and `prompt.chunk()` rows against the
-     Image and names the Image's own weights and state banks.
-  3. The owner runs it for a Step the `batch` hook plans as a prefill round.
-  4. The GPU check, in step 3's verification run: a prompt read through it
-     gives the same first token as the window rounds, with coherent text.
-- Done when: a Flash prompt runs as composed prefill Steps, and each
-  `compile_*` piece is wired in or deleted.
+  1. The architecture graph as Image data: layers, each stage's kernel role and
+     buffers, Join points, state groups and commit rules, over a kernel
+     vocabulary.
+  2. The kernel vocabulary as a registry: each stage builder registered by name
+     with its operand contract (Flash's `*_calls`, Qwen's native launches).
+  3. One composer in `os/` that walks a graph and records one Program for a
+     Step's rows, with one arena of intermediate buffers sized from the graph.
+  4. Flash's prompt pass as the first graph; it also serves the first half of
+     item 9, since prompts read 8 rows a window round today. Then the 27B's
+     round.
+  5. Host tests: each composed pass compiles against its Image.
+  6. The GPU check in step 3's verification run.
+- Done when: a Step runs a Program the composer built from a graph, and a model
+  whose kernels are registered needs only a catalogue entry and a graph.
+
+### 4a. Policies and kernels added at run time (quote 399)
+
+- Now: the three policies (`round-robin`, `deadline`, `lru`) and every kernel
+  are compiled into the OS image; the control port only switches among the
+  policies.
+- Change: a policy is loaded through the control port into a running Instance
+  and attached to its hooks. It runs between Steps and only writes tables, so
+  it never sits on a token path. Kernels arrive with an Image and its graph.
+  The loaded form is chosen against the design's limits: ring 0, no
+  processes, no token path.
+- Done when: a policy loaded into a running Instance changes its tables, with
+  no rebuild.
 
 ### 5. The Image declares its Join (part 4)
 

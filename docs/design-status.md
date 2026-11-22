@@ -11,11 +11,13 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 | §3 No Linux, one Rust core | The guest boots ModelOS directly, with polled NVMe and virtio, a polled NIC and its own TCP; the runtime is Rust | none |
 | §4 Activation is one Step | One Step for both Image kinds; a wake runs the same stages (part 1) | none |
 | §5.1 Requests and Steps | The `batch` hook plans each Step's round and rows; a client that disconnects cancels its Requests (part 2) | none |
-| §5.2 Programs, two producers | Capture runs; composition compiles stage by stage in host tests only (part 3) | item 4 (composition); item 9 (the prefill round fences) |
+| §5.2 Programs, two producers | Capture runs; composition compiles stage by stage in host tests only (part 3) | item 4 (the generic composer); item 9 (the prefill round fences) |
+| §5 Per-model code | Each model is hand-written code (`models/src/flash`, `models/src/qwen3*`) that builds its own rounds; there is no architecture graph, so a new model is a new crate and a new OS image | item 4 (an architecture graph and one composer) |
 | §5.4 Join | The walk reads the placement table (part 4) | item 5 (the Image declares its Join) |
 | §5.5 State has versions | Checkpoints and park use the versioned state and `Commit` (part 5) | item 12 (the 27B's MTP verify round with `Commit(n_keep)`) |
 | §5.6 Memory | One disk read path, park as `Move`s, resident Experts a tier, checkpoints into a VRAM shadow (part 6) | item 6 (the expert cache into the tier); item 13 (the 27B's prefix granularity) |
 | §5.7 Policies produce tables | Every policy runs in a hook and writes a table (part 7) | none |
+| §5 Run-time extension (399) | The three policies and every kernel are compiled into the OS image; the control port only switches among the policies | item 4a (policies and kernels loaded at run time) |
 | §5 Hardware mechanisms | Part 8's table | item 7 (access counters, preemption, 2 MiB pages) |
 | §5 Kernels | No kernel of ours (part 9) | none |
 | §6 Key scenes against their ceilings | Part 11 | step 4 of `docs/todo.md` |
