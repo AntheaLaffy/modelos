@@ -2177,7 +2177,20 @@ fn actual() {
                 mapping: m,
             })
             .collect();
-        let binding = model.bind_slot(slot, &objects).unwrap();
+        let assigned = model.bind_slot(slot, &objects).unwrap();
+        let state_mappings: Vec<_> = banks.iter().collect();
+        let binding =
+            unsafe { modelos_core::image::BankBinding::after_activation(schema, &state_mappings) }
+                .unwrap();
+        for i in 0..schema.ranges() {
+            let r = schema.range(i).unwrap();
+            let expected = assigned.range(r.canonical, r.bytes).unwrap();
+            let current = binding.range(r.canonical, r.bytes).unwrap();
+            assert_eq!(
+                (current.object(), current.address(), current.bytes()),
+                (expected.object(), expected.address(), expected.bytes())
+            );
+        }
         let mut views = Vec::new();
         for (layer, role) in [
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 27, 28, 29, 30, 31,
@@ -4180,7 +4193,20 @@ fn actual() {
                 mapping: m,
             })
             .collect();
-        let binding = model.bind_slot(slot, &objects).unwrap();
+        let assigned = model.bind_slot(slot, &objects).unwrap();
+        let state_mappings: Vec<_> = banks.iter().collect();
+        let binding =
+            unsafe { modelos_core::image::BankBinding::after_activation(schema, &state_mappings) }
+                .unwrap();
+        for i in 0..schema.ranges() {
+            let r = schema.range(i).unwrap();
+            let expected = assigned.range(r.canonical, r.bytes).unwrap();
+            let current = binding.range(r.canonical, r.bytes).unwrap();
+            assert_eq!(
+                (current.object(), current.address(), current.bytes()),
+                (expected.object(), expected.address(), expected.bytes())
+            );
+        }
         // The layer's hyper-connection and QSA weights, and the rotary tables.
         let mut views = Vec::new();
         for role in [0u32, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] {

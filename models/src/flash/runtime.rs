@@ -200,6 +200,7 @@ pub const MAX_PROMPT: usize = 8192;
 pub struct FlashSlot<'a> {
     activation_id: u64,
     composition: Option<Composition<'a>>,
+    state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     resident: Option<ResidentSources<'a, 'a>>,
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
@@ -554,6 +555,7 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             composition: None,
+            state_banks: [None; MAX_REQUESTS],
             resident: None,
             model: Some(model),
             output: Some(output),
@@ -602,6 +604,16 @@ impl<'a> FlashSlot<'a> {
     }
     pub fn resident_sources(&self) -> Option<&ResidentSources<'a, 'a>> {
         self.resident.as_ref()
+    }
+    /// Activation-owned state bindings, kept in the stable charged context.
+    pub fn bind_state_banks(
+        &mut self,
+        banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
+    ) {
+        self.state_banks = banks;
+    }
+    pub fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
+        self.state_banks.get(slot).copied().flatten()
     }
     /// A helper's ring, beside the walk's.
     pub fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
@@ -2314,6 +2326,7 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             composition: None,
+            state_banks: [None; MAX_REQUESTS],
             resident: None,
             model: Some(model),
             output: None,

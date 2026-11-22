@@ -220,6 +220,14 @@ agree (quotes 395, 396).
     real CPU-queue/Step completion, cancellation, failure and stale descriptors;
     the control fixture dispatches no substitute arithmetic. Runtime wiring
     of these per-layer Ops remains below.
+  - Activation now retains selected state-bank bindings in its charged
+    context for the composer. They borrow the existing MMU-fenced mappings'
+    actual Object-generation leases, with the owner's explicit assignment
+    and retention contract; contained ranges keep their mapping offsets.
+    Host checks cover binding the runtime, missing/ambiguous ranges, the
+    mapping's own pin with no extra lease, and the composed Programs on these
+    bindings for both state slots/all six shapes. No state allocation or
+    second mapping is introduced.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

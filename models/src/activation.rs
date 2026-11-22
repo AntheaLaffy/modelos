@@ -291,6 +291,8 @@ pub struct FlashContext<'a> {
     architecture_bytes: usize,
     composition_layout: core::cell::Cell<Option<flash::runtime::CompositionLayout>>,
     composition_frame: UnsafeCell<Option<flash::runtime::CompositionFrame<'a>>>,
+    state_banks:
+        UnsafeCell<[Option<modelos_core::image::BankBinding<'a>>; flash::runtime::MAX_REQUESTS]>,
     /// The OS's sampled-output cells, bound before the runtime is handed
     /// over, exactly as the native context binds its readback.
     output: UnsafeCell<Option<qwen::Readback<'a>>>,
@@ -846,6 +848,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             }
         }
         *self.slot.get() = None;
+        *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
         *self.assignment.get() = None;
         *self.walk.get() = None;
         *self.queue.get() = modelos_core::engine::CpuQueue::new();
@@ -936,6 +939,20 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         if slot.is_some() {
             return Err(BindFailure::Channel(Error::State, channel));
         }
+        // Composition borrows the actual state assignment the activation
+        // retained, including Mapping's own Object-generation lease. Captured
+        // Images without a complete mapped schema keep their existing path.
+        let banks: &'a mut [Option<modelos_core::image::BankBinding<'a>>;
+                    flash::runtime::MAX_REQUESTS] = &mut *self.state_banks.get();
+        for (index, bank) in banks.iter_mut().enumerate() {
+            *bank = self
+                .model
+                .slot_schema(index as u32)
+                .ok()
+                .and_then(|schema| {
+                    modelos_core::image::BankBinding::after_activation(schema, mappings).ok()
+                });
+        }
         // The graph's output cells are bound before this runtime exists; a
         // bind without them could never publish a token.
         let output = match (&mut *self.output.get()).take() {
@@ -978,6 +995,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             Some(&self.filler),
         ));
         if let Some(bound) = slot.as_mut() {
+            bound.bind_state_banks(core::array::from_fn(|i| banks[i].as_ref()));
             bound.bind_composition(composition);
             bound.bind_resident_sources(resident);
             for device in (*self.helper_devices.get()).iter_mut() {
@@ -1044,6 +1062,7 @@ impl modelos_core::model::Factory for Models {
             architecture_bytes: 0,
             composition_layout: core::cell::Cell::new(None),
             composition_frame: UnsafeCell::new(None),
+            state_banks: UnsafeCell::new([const { None }; flash::runtime::MAX_REQUESTS]),
             output: UnsafeCell::new(None),
             slot: UnsafeCell::new(None),
             queue: UnsafeCell::new(modelos_core::engine::CpuQueue::new()),

@@ -152,11 +152,40 @@ fn actual() {
                 })
                 .collect();
             let binding = model.bind_slot(slot, &objects).unwrap();
+            let retained: Vec<_> = maps.iter().map(|m| m.as_ref().unwrap()).collect();
+            let mapped = unsafe { BankBinding::after_activation(schema, &retained) }.unwrap();
+            let mut runtime = flash::runtime::FlashSlot::device_less(99, &model);
+            let mut banks = [None; flash::runtime::MAX_REQUESTS];
+            banks[slot as usize] = Some(&mapped);
+            runtime.bind_state_banks(banks);
+            assert_eq!(runtime.state_bank(slot as usize).unwrap().selected(), slot);
+            assert!(runtime.state_bank(flash::runtime::MAX_REQUESTS).is_none());
+            assert!(unsafe {
+                BankBinding::after_activation(schema, &retained[..retained.len() - 1])
+            }
+            .is_err());
+            let duplicate: Vec<_> = retained.iter().copied().chain([retained[0]]).collect();
+            assert!(unsafe { BankBinding::after_activation(schema, &duplicate) }.is_err());
             assert_eq!(binding.selected(), slot);
             for i in 0..schema.ranges() {
                 let r = schema.range(i).unwrap();
                 let bound = binding.range(r.canonical + 4, 8).unwrap();
                 assert_eq!(bound.address(), r.selected + 4);
+                let actual = mapped.range(r.canonical + 4, 8).unwrap();
+                assert_eq!(
+                    (
+                        actual.object(),
+                        actual.address(),
+                        actual.offset(),
+                        actual.bytes()
+                    ),
+                    (
+                        bound.object(),
+                        bound.address(),
+                        bound.offset(),
+                        bound.bytes()
+                    )
+                );
                 assert_eq!(bound.object(), leases[i as usize].object());
                 assert_eq!(bound.mapping().object(), bound.object());
                 assert_eq!(bound.offset(), 4);
@@ -245,4 +274,35 @@ fn actual_flash_slots_borrow_retained_objects_and_refuse_rebound_aliases() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+fn activation_binding_uses_mappings_own_pin_and_subrange_offset() {
+    // One selected state range inside an activation-owned allocation. No
+    // separate Object lease is created: the actual Mapping retains it.
+    let mut owner = Owner::new();
+    let object = owner
+        .memory
+        .allocate(Kind::KvBlock, Tier::Vram, 16384, 4096)
+        .unwrap();
+    let mapping = owner.map(object, 0x100000000);
+    let rows: Vec<u8> = [4096u64, 0x100001000]
+        .into_iter()
+        .flat_map(u64::to_le_bytes)
+        .collect();
+    let schema = memory::Bank::new(&rows, 1, 0).unwrap();
+    {
+        let mappings = [&mapping];
+        let binding = unsafe { BankBinding::after_activation(schema, &mappings) }.unwrap();
+        let range = binding.range(0x100001004, 8).unwrap();
+        assert_eq!(range.object(), object);
+        assert_eq!(
+            (range.offset(), range.address(), range.bytes()),
+            (4100, 0x100001004, 8)
+        );
+        assert_eq!(owner.memory.free(object), Err(memory::Error::Busy));
+        assert!(binding.range(0x100001ffc, 8).is_err());
+    }
+    owner.unmap(mapping);
+    owner.memory.free(object).unwrap();
 }

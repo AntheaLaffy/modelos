@@ -754,6 +754,11 @@ pub struct Mapping {
     lease: Lease,
 }
 impl Mapping {
+    /// The actual retained Object generation this MMU-fenced mapping pins.
+    /// Borrowing it creates no second assignment or initialization fence.
+    pub(crate) fn owner(&self) -> &Lease {
+        &self.lease
+    }
     pub fn object(&self) -> ObjectId {
         self.id
     }
