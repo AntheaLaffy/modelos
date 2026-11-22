@@ -30,8 +30,10 @@
 //! rewrites IDs past the actual filled prefix as misses before the activation
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
+mod compute;
 pub mod prompt;
 mod source;
+pub use compute::{PromptCompute, PromptRows};
 pub use source::PromptSource;
 
 use core::{
@@ -52,6 +54,8 @@ pub const WALK: u64 = 0x464c_5357;
 pub const HELD: u64 = 0x464c_4844;
 /// Accepted source preparation on the existing walk's CPU ring.
 pub const PROMPT_SOURCE: u64 = 0x464c_5053;
+/// One composed CPU Expert, scattered through the frozen inverse slots.
+pub const PROMPT_COMPUTE: u64 = 0x464c_5043;
 /// A helper's Op for one round: it computes the missed Experts the walk puts
 /// on the board until the walk has run the round's last step. `args` is the
 /// helper's index (bits 48 up), the round (bits 16 to 47) and the round's
@@ -192,6 +196,7 @@ pub struct Fills {
     /// The reader has no remaining writer for this request generation.
     quiet: AtomicU32,
     source: source::Task,
+    compute: compute::Task,
     /// Nonzero once the owner failed a read; `filled` is raised with it.
     failed: AtomicU32,
     /// Where the walk is (`step << 8 | phase`) and its last refusal
@@ -411,6 +416,7 @@ impl Filler {
                 filled: AtomicU32::new(0),
                 quiet: AtomicU32::new(0),
                 source: source::Task::new(),
+                compute: compute::Task::new(),
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
                 refused: AtomicU32::new(0),
@@ -486,7 +492,7 @@ impl Filler {
     /// Owner core; nothing reads the pool before this returns.
     #[cfg(feature = "kernel")]
     pub unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
-        if self.prompt.get().is_some() || !self.fills.source.idle() {
+        if self.prompt.get().is_some() || !self.fills.source.idle() || !self.fills.compute.idle() {
             return Err(Error::State);
         }
         if (*self.reader.get())
@@ -556,7 +562,7 @@ impl Filler {
         layer: u32,
         experts: &[u32],
     ) -> Result<()> {
-        if self.prompt.get().is_some() || !self.fills.source.idle() {
+        if self.prompt.get().is_some() || !self.fills.source.idle() || !self.fills.compute.idle() {
             return Err(Error::State);
         }
         if layer >= model.experts().layers()
@@ -674,12 +680,66 @@ impl Filler {
             cpu: self.slot_address(slot).ok_or(Error::State)?.cast_const(),
         })
     }
+    /// Stage one CPU Expert on the walk ring; its source is the same frozen
+    /// RAM-tier blob as the group's GPU misses, with no new read or upload.
+    ///
+    /// # Safety
+    /// Owner after route/input download fences. The tables and input/output
+    /// backing in `rows` remain pinned and unchanged until the same Step's
+    /// actual CPU completion; inverse slots are distinct, and no other writer
+    /// touches this Expert's output rows. Retain the claimed Fill throughout.
+    pub unsafe fn prepare_prompt_compute(
+        &self,
+        model: &super::Model<'_>,
+        request: PromptFill,
+        index: usize,
+        rows: PromptRows,
+    ) -> Result<PromptCompute> {
+        if !self.prompt_ready(request)?
+            || index >= request.count as usize
+            || rows.rows == 0
+            || rows.rows > model.prompt().chunk()
+        {
+            return Err(Error::State);
+        }
+        let expert = self.fills.entries[index].load(Ordering::Relaxed);
+        let slot = self.fills.slots[index].load(Ordering::Relaxed);
+        if self.tier.slot_of(request.layer, expert) != Some(slot) {
+            return Err(Error::State);
+        }
+        let format = model.cpu_format(request.layer)?;
+        let top_k = model
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?
+            .top_k;
+        self.fills.compute.stage(compute::Descriptor {
+            format,
+            blob: self.slot_address(slot).ok_or(Error::State)? as usize,
+            bytes: format.layout()?.blob_bytes,
+            expert: expert as i32,
+            ids: rows.ids as usize,
+            slots: rows.slots as usize,
+            input: rows.input as usize,
+            output: rows.output as usize,
+            rows: rows.rows,
+            top_k,
+        })
+    }
+    /// # Safety
+    /// Same Step's accepted CPU Op has drained (including failure/cancel),
+    /// or this descriptor never posted. Only then can its source be released.
+    pub unsafe fn retire_prompt_compute(&self, task: PromptCompute) -> Result<()> {
+        self.fills.compute.clear(task)
+    }
     /// Release the source request after its readers and disk operations drain.
     ///
     /// # Safety
     /// Every CPU/GPU reader has fenced, even for cancellation or failure.
     pub unsafe fn end_prompt(&self, request: PromptFill) -> Result<()> {
         if self.prompt.get() != Some(request)
+            || !self.fills.compute.idle()
             || self.fills.filled.load(Ordering::Acquire) != request.generation
         {
             return Err(Error::State);
@@ -1609,6 +1669,7 @@ impl Walk {
             width: self.width,
             x: self.x,
             ymiss: self.ymiss,
+            slots: None,
         };
         unsafe { super::cpu_layer::gathered(format, blob, expert, &window, &mut *self.scratch) }
     }
@@ -1635,6 +1696,9 @@ impl CpuKernels for Walk {
         let result = if kernel == PROMPT_SOURCE {
             let fills = unsafe { &*self.fills };
             fills.source.run(fills, args)
+        } else if kernel == PROMPT_COMPUTE {
+            let fills = unsafe { &*self.fills };
+            fills.compute.run(args, self.scratch)
         } else {
             self.walk(kernel, args, rows)
         };

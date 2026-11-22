@@ -210,6 +210,16 @@ agree (quotes 395, 396).
     share the same quiet wait. Host tests use the real CPU queue and Step for
     success, failure and accepted cancellation, plus unposted cancellation
     and stale descriptor generations; disk completion reports are emulated.
+  - A composed CPU Expert now has an accepted Op on the existing walk ring,
+    borrowing its claimed RAM-tier source and charged input/output tables.
+    The production wrapper batches wide prompts through the existing eight-row
+    worker scratch and scatters through inverse slots. It preserves the whole
+    Expert's singleton/multi-token choice even for a one-row final batch.
+    Source release refuses a staged/running/unretired compute descriptor.
+    Host checks cover grouped and original row destinations through 512 rows,
+    real CPU-queue/Step completion, cancellation, failure and stale descriptors;
+    the control fixture dispatches no substitute arithmetic. Runtime wiring
+    of these per-layer Ops remains below.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

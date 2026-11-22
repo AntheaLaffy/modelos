@@ -270,6 +270,70 @@ impl<'a> Layer<'a> {
     }
 }
 
+/// A CPU Expert's routing, in original token/rank order. The optional inverse
+/// slots scatter its result into the composed prompt's grouped output rows.
+/// This is host grouping only; the production kernels still compute each row.
+#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
+pub(crate) struct ExpertRows<'a> {
+    ids: &'a [i32],
+    slots: Option<&'a [i32]>,
+    top_k: usize,
+    expert: i32,
+    cursor: usize,
+    pub total: usize,
+}
+#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
+impl<'a> ExpertRows<'a> {
+    pub fn new(
+        ids: &'a [i32],
+        slots: Option<&'a [i32]>,
+        top_k: usize,
+        tokens: usize,
+        expert: i32,
+    ) -> Result<Self> {
+        if top_k == 0 || tokens.checked_mul(top_k) != Some(ids.len()) || expert < 0 {
+            return Err(Error::Invalid);
+        }
+        if let Some(slots) = slots {
+            if slots.len() != ids.len() || slots.iter().any(|&s| s < 0 || s as usize >= ids.len()) {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(Self {
+            ids,
+            slots,
+            top_k,
+            expert,
+            cursor: 0,
+            total: ids.iter().filter(|&&e| e == expert).count(),
+        })
+    }
+    pub fn next(
+        &mut self,
+        input: &mut [usize; super::walk::MAX_ROWS],
+        output: &mut [usize; super::walk::MAX_ROWS],
+    ) -> usize {
+        let mut count = 0;
+        while self.cursor < self.ids.len() && count < input.len() {
+            let pair = self.cursor;
+            self.cursor += 1;
+            if self.ids[pair] != self.expert {
+                continue;
+            }
+            input[count] = pair / self.top_k;
+            output[count] = self.slots.map_or(pair, |slots| slots[pair] as usize);
+            count += 1;
+        }
+        count
+    }
+    /// The original IQ4 down kernel uses its singleton entry only when the
+    /// entire Expert group has one row. A final one-row scratch batch of a
+    /// wider group keeps the multi-token entry.
+    pub fn singleton(&self) -> bool {
+        self.total == 1
+    }
+}
+
 /// The step the walk computes: its routing, the token inputs it reads and
 /// the `ymiss` rows it writes, as the Live ports hold them.
 #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -281,6 +345,7 @@ pub(crate) struct Window {
     pub width: usize,
     pub x: *const f32,
     pub ymiss: *mut f32,
+    pub slots: Option<*const i32>,
 }
 
 /// One Expert for every pair of `window` that routes to it, into each
@@ -291,8 +356,9 @@ pub(crate) struct Window {
 ///
 /// # Safety
 /// `window.ids` holds `pairs` entries, `x` `tokens` rows of `width` and
-/// `ymiss` `pairs` rows of `width`; nothing else writes this Expert's
-/// `ymiss` rows while it runs.
+/// `ymiss` `pairs` rows of `width`. Optional `slots` has `pairs` initialized
+/// inverse slots, distinct for every pair. Nothing modifies the routing/input
+/// or writes this Expert's output rows while it runs.
 #[cfg(all(feature = "kernel", target_os = "none"))]
 pub(crate) unsafe fn gathered(
     format: modelos_core::engine::cpu::Format,
@@ -306,58 +372,53 @@ pub(crate) unsafe fn gathered(
         cpu::{Expert, ProductionKernels},
         CpuKernels,
     };
-    if window.width > 4096 || window.top_k == 0 {
+    if window.width > 4096 || window.width != format.input || window.top_k == 0 {
         return Err(Error::Invalid);
     }
-    let id = |i: usize| unsafe { window.ids.add(i).read_volatile() };
-    // The pairs this Expert serves, in pair order. A token routes to an
-    // Expert at most once, so there are at most `MAX_ROWS` of them.
-    let mut rows = [0usize; MAX_ROWS];
-    let mut k = 0usize;
-    for i in (0..window.pairs).filter(|&i| id(i) == expert) {
-        *rows.get_mut(k).ok_or(Error::Capacity)? = i;
-        k += 1;
-    }
-    if k == 0 {
-        return Ok(());
-    }
-    for (r, &i) in rows[..k].iter().enumerate() {
-        let token = i / window.top_k;
-        if token >= window.tokens {
-            return Err(Error::Invalid);
+    let ids = core::slice::from_raw_parts(window.ids, window.pairs);
+    let slots = window
+        .slots
+        .map(|p| core::slice::from_raw_parts(p, window.pairs));
+    let mut rows = ExpertRows::new(ids, slots, window.top_k, window.tokens, expert)?;
+    let mut inputs = [0usize; MAX_ROWS];
+    let mut outputs = [0usize; MAX_ROWS];
+    loop {
+        let k = rows.next(&mut inputs, &mut outputs);
+        if k == 0 {
+            break;
         }
-        unsafe {
+        for (r, &token) in inputs[..k].iter().enumerate() {
             core::ptr::copy_nonoverlapping(
                 window.x.add(token * window.width),
                 scratch.input.as_mut_ptr().add(r * window.width),
                 window.width,
             );
         }
-    }
-    let job = Expert::new(
-        format,
-        blob,
-        &scratch.input[..k * window.width],
-        &mut scratch.output,
-        &mut scratch.activation,
-        &mut scratch.quantized,
-        &mut scratch.hidden,
-    )?
-    .with_routed_tokens(k)?;
-    let mut jobs = [job];
-    ProductionKernels::new(&mut jobs).run(
-        Kernel::Expert as u64,
-        0,
-        Rows {
-            first: 0,
-            count: k as u32,
-        },
-    )?;
-    for (r, &i) in rows[..k].iter().enumerate() {
-        unsafe {
+        let mut job = Expert::new(
+            format,
+            blob,
+            &scratch.input[..k * window.width],
+            &mut scratch.output,
+            &mut scratch.activation,
+            &mut scratch.quantized,
+            &mut scratch.hidden,
+        )?;
+        if rows.singleton() {
+            job.set_routed_tokens(1)?;
+        }
+        let mut jobs = [job];
+        ProductionKernels::new(&mut jobs).run(
+            Kernel::Expert as u64,
+            0,
+            Rows {
+                first: 0,
+                count: k as u32,
+            },
+        )?;
+        for (r, &output) in outputs[..k].iter().enumerate() {
             core::ptr::copy_nonoverlapping(
                 jobs[0].output().as_ptr().add(r * window.width),
-                window.ymiss.add(i * window.width),
+                window.ymiss.add(output * window.width),
                 window.width,
             );
         }
@@ -432,6 +493,81 @@ mod tests {
             self.calls.push((args, rows.first));
             Ok(())
         }
+    }
+    #[test]
+    fn prompt_cpu_batches_use_grouped_slots_and_full_expert_cardinality() {
+        use crate::flash::walk::{
+            prompt::{bounds_words, Tables},
+            MAX_ROWS,
+        };
+        for tokens in [1, 8, 9, 17, 64, 65, 127, 128, 512] {
+            // Expert 2 serves every token, and Expert 0 stays on the GPU.
+            let ids: std::vec::Vec<_> = (0..tokens).flat_map(|_| [2, 0]).collect();
+            let mut counts = [0; 3];
+            let mut offsets = [0; 4];
+            let mut order = [0; 3];
+            let mut slots = std::vec![0; ids.len()];
+            let mut source = std::vec![0; ids.len()];
+            let mut identity = std::vec![0; ids.len()];
+            let mut bounds = std::vec![0; bounds_words(3).unwrap()];
+            let mut tables = Tables {
+                counts: &mut counts,
+                offsets: &mut offsets,
+                order: &mut order,
+                slots: &mut slots,
+                source: &mut source,
+                bounds: &mut bounds,
+                identity: &mut identity,
+            };
+            let summary = tables.build(&ids, 2, &[false, false, true]).unwrap();
+            assert_eq!(
+                (summary.gpu_rows, summary.cpu_rows),
+                (tokens as u32, tokens as u32)
+            );
+            for grouped in [false, true] {
+                let mut r =
+                    ExpertRows::new(&ids, grouped.then_some(&*tables.slots), 2, tokens, 2).unwrap();
+                assert_eq!(r.total, tokens);
+                assert_eq!(r.singleton(), tokens == 1);
+                let mut input = [usize::MAX; MAX_ROWS];
+                let mut output = [usize::MAX; MAX_ROWS];
+                let mut seen = 0;
+                let mut batches = 0;
+                loop {
+                    let n = r.next(&mut input, &mut output);
+                    if n == 0 {
+                        break;
+                    }
+                    assert_eq!(n, (tokens - seen).min(MAX_ROWS));
+                    for i in 0..n {
+                        assert_eq!(input[i], seen + i);
+                        assert_eq!(
+                            output[i],
+                            if grouped {
+                                tokens + seen + i
+                            } else {
+                                (seen + i) * 2
+                            }
+                        );
+                    }
+                    // In particular the one-row tail after 8/16/64/128
+                    // rows must not select the original singleton kernel.
+                    assert_eq!(r.singleton(), tokens == 1);
+                    seen += n;
+                    batches += 1;
+                }
+                assert_eq!(seen, tokens);
+                assert_eq!(batches, tokens.div_ceil(MAX_ROWS));
+            }
+            let mut absent = ExpertRows::new(&ids, None, 2, tokens, 1).unwrap();
+            assert_eq!(absent.total, 0);
+            assert_eq!(absent.next(&mut [0; MAX_ROWS], &mut [0; MAX_ROWS]), 0);
+        }
+        assert!(ExpertRows::new(&[1], Some(&[-1]), 1, 1, 1).is_err());
+        assert!(ExpertRows::new(&[1], Some(&[1]), 1, 1, 1).is_err());
+        assert!(ExpertRows::new(&[1], Some(&[]), 1, 1, 1).is_err());
+        assert!(ExpertRows::new(&[1], None, 0, 1, 1).is_err());
+        assert!(ExpertRows::new(&[1], None, 1, 2, 1).is_err());
     }
     #[test]
     fn original_route_coordinates_drive_only_cpu_pairs_through_existing_queue() {
