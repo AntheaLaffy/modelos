@@ -2243,6 +2243,49 @@ impl modelos_core::engine::policy::SwapTable for Filler {
         true
     }
 }
+
+#[cfg(test)]
+mod swap_tests {
+    use super::*;
+
+    // F2's counter and table, host-side: the probe marks a swap landed, and
+    // the round that fetched it lands it into the residency table the walk
+    // reads. `swapped` rising is what F2's GPU check reads.
+    #[test]
+    fn a_landed_swap_moves_the_expert_and_a_decode_round_counts_a_window() {
+        let filler = Filler::new();
+        let f = &filler.fills;
+        let mut table = [7i32; 4];
+        f.residency_at
+            .store(table.as_mut_ptr() as u64, Ordering::Relaxed);
+        f.geometry
+            .store(u64::from(2u32) << 32 | u64::from(2u32), Ordering::Relaxed);
+        let p = Pending {
+            layer: 1,
+            incoming: 1,
+            outgoing: 0,
+            slot: 3,
+            landed: true,
+        };
+        f.pending[0].store(p.pack(), Ordering::Release);
+        assert_eq!(filler.swapped(), 0);
+        assert_eq!(filler.land_swaps(true), 1);
+        // Layer-major: layer 1 starts at index 2 (2 Experts a layer).
+        assert_eq!(table, [7, 7, -1, 3], "layer 1's Experts 0 and 1");
+        assert_eq!(filler.land_swaps(true), 0, "a swap lands once");
+        assert_eq!(filler.swapped(), 1);
+        assert_eq!(filler.decode_windows(), 2, "both rounds were decode");
+        // A swap whose blob no round fetched yet is left for the round that
+        // does, and counts nothing.
+        f.pending[0].store(Pending { landed: false, ..p }.pack(), Ordering::Release);
+        assert_eq!(filler.land_swaps(true), 0);
+        assert_eq!(filler.swapped(), 1);
+        // A prompt round counts no window: the tier chooses between decode
+        // windows only (Strata's `decode_windows`).
+        assert_eq!(filler.land_swaps(false), 0);
+        assert_eq!(filler.decode_windows(), 3);
+    }
+}
 #[cfg(test)]
 mod pending_tests {
     use super::Pending;
