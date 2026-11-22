@@ -121,6 +121,14 @@ pub struct Combine<'a> {
     pub intermediate: Option<MappedRange<'a>>,
     pub next: Option<super::hc::Next<'a>>,
 }
+/// The owner supplies the CPU half before routing/grouping. These are the
+/// same coherent ports `Exchange` uses, retained by the enclosing Step.
+#[derive(Clone, Copy)]
+pub struct CpuExchange<'a> {
+    pub input: MappedRange<'a>,
+    pub h: &'a CoherentFlag<'a>,
+    pub x: &'a CoherentFlag<'a>,
+}
 /// Device half of a cooperating CPU/GPU Expert exchange. It records input
 /// download/H, independent original shared Expert work, X wait, then combine.
 /// This does not create a CPU task, execute CPU Expert math or report its result.
@@ -170,17 +178,45 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
+        let private = [storage.descriptors, storage.push, storage.signal];
+        let cpu = CpuExchange {
+            input: p.cpu_input,
+            h: p.h,
+            x: p.x,
+        };
+        let control = self.exchange_control(s.rows, &cpu, registry, &private, operands)?;
+        let protected = [
+            private[0], private[1], private[2], control[0], control[1], control[2],
+        ];
+        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+            self.exchange_download(s, &cpu, registry, &private, operands, sequence)?;
+            self.shared_calls(s, &protected, batch, operands, &mut |call: Call<'_>| {
+                self.record_call(registry, sequence, call)
+            })?;
+            sequence.wait_external(p.x)?;
+            self.combine_calls(c, &protected, batch, operands, &mut |call: Call<'_>| {
+                self.record_call(registry, sequence, call)
+            })
+        })
+        .map(|program| program.with_exchange(p.h, p.x))
+    }
+
+    pub(super) fn exchange_control<'a>(
+        &self,
+        rows: u32,
+        cpu: &CpuExchange<'a>,
+        registry: Registry<'_>,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+    ) -> Result<[MappedRange<'a>; 3]> {
         let g = self
             .prompt()
             .weights()
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
-        let bytes = size(u64::from(s.rows), u64::from(g.n), 4)?;
-        let input = view(s.input, bytes)?;
-        let mirror = view(p.cpu_input, bytes)?;
-        let private = [storage.descriptors, storage.push, storage.signal];
-        let control = [mirror, p.h.range(), p.x.range()];
-        mmq::aliases(&[input], &control, &private, operands)?;
+        let mirror = view(cpu.input, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let control = [mirror, cpu.h.range(), cpu.x.range()];
+        mmq::aliases(&[], &control, private, operands)?;
         for range in control {
             if registry
                 .entries
@@ -192,25 +228,33 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
-        let protected = [
-            private[0], private[1], private[2], control[0], control[1], control[2],
-        ];
-        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
-            sequence.copy_publish(
-                input.address(),
-                mirror.address(),
-                u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
-                p.h,
-            )?;
-            self.shared_calls(s, &protected, batch, operands, &mut |call: Call<'_>| {
-                self.record_call(registry, sequence, call)
-            })?;
-            sequence.wait_external(p.x)?;
-            self.combine_calls(c, &protected, batch, operands, &mut |call: Call<'_>| {
-                self.record_call(registry, sequence, call)
-            })
-        })
-        .map(|program| program.with_exchange(p.h, p.x))
+        Ok(control)
+    }
+
+    pub(super) fn exchange_download(
+        &self,
+        shared: &Shared<'_>,
+        cpu: &CpuExchange<'_>,
+        registry: Registry<'_>,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sequence: &mut Sequence<'_>,
+    ) -> Result<()> {
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        let bytes = size(u64::from(shared.rows), u64::from(g.n), 4)?;
+        let input = view(shared.input, bytes)?;
+        let control = self.exchange_control(shared.rows, cpu, registry, private, operands)?;
+        mmq::aliases(&[input], &control, private, operands)?;
+        sequence.copy_publish(
+            input.address(),
+            control[0].address(),
+            u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+            cpu.h,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]

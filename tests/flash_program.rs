@@ -2037,6 +2037,7 @@ fn actual() {
                         layer: 0,
                         table: at(B::SLOTS),
                         ops: &[],
+                        exchange: None,
                     }];
                     let compiled = model
                         .compile_graph(
@@ -2103,6 +2104,7 @@ fn actual() {
                         layer: last,
                         table: at(B::SLOTS),
                         ops: &[],
+                        exchange: None,
                     }];
                     let compiled = model
                         .compile_graph(
@@ -2132,6 +2134,117 @@ fn actual() {
                     drain_program(&compiled, &composed_retained, &signal);
                     println!("composed Flash final Experts slot{slot} rows{m}: identical sum + HC write, one root/Step/post; CPU only");
                     drop(compiled);
+                    // The graph uses exactly the original CPU exchange's CE
+                    // copy/H, shared work, X acquire and combine. The actual
+                    // worker gate runs, with CPU mathematics emulated.
+                    {
+                        use flash::expert::{CpuExchange, Exchange};
+                        use flash::vocabulary::GroupPlan;
+                        use gpu::program::CoherentFlag;
+                        use std::sync::atomic::AtomicU32;
+                        let input_bytes = row * u64::from(g.n) * 4;
+                        let flags = (input_bytes + 255) & !255;
+                        let mirror = owner.map_in(Tier::Ram, 0xea00000000, flags + 4096);
+                        let cpu_input = MappedRange::new(&mirror, 0, input_bytes).unwrap();
+                        let mut exchange_operands = composed_operands.clone();
+                        exchange_operands.push(&mirror);
+                        let mut retained = composed_retained.clone();
+                        retained.push(&mirror);
+                        for (fail, cancel) in [(false, false), (true, false), (false, true)] {
+                            let h_cpu = AtomicU32::new(0);
+                            let x_cpu = AtomicU32::new(0);
+                            let h = unsafe {
+                                CoherentFlag::after_prepare(
+                                    MappedRange::new(&mirror, flags, 4).unwrap(),
+                                    &h_cpu,
+                                    1,
+                                )
+                            }
+                            .unwrap();
+                            let x = unsafe {
+                                CoherentFlag::after_prepare(
+                                    MappedRange::new(&mirror, flags + 4, 4).unwrap(),
+                                    &x_cpu,
+                                    1,
+                                )
+                            }
+                            .unwrap();
+                            let exchange = Exchange {
+                                shared: &shared,
+                                combine: &combine,
+                                cpu_input,
+                                h: &h,
+                                x: &x,
+                            };
+                            let p = model
+                                .compile_expert_exchange(
+                                    &exchange,
+                                    registry,
+                                    staging(&frame, &mut stage, &mut push, &signal, local),
+                                    key,
+                                    &work,
+                                    &exchange_operands,
+                                )
+                                .unwrap_or_else(|e| {
+                                    panic!("Expert exchange slot{slot} rows{m}: {e:?}")
+                                });
+                            let expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                                .into_iter()
+                                .map(|(kernel, args)| (kernel, args.to_vec()))
+                                .collect();
+                            let commands = p.push_words().to_vec();
+                            let recording = p.recording();
+                            assert_eq!((recording.copies, recording.roots), (1, 2));
+                            drop(p);
+                            let plans = [GroupPlan {
+                                layer: 0,
+                                table: at(B::SLOTS),
+                                ops: &[],
+                                exchange: Some(CpuExchange {
+                                    input: cpu_input,
+                                    h: &h,
+                                    x: &x,
+                                }),
+                            }];
+                            let p = model
+                                .compile_graph(
+                                    &graph,
+                                    0..1,
+                                    (1 << flash::arch::segment::SHARED)
+                                        | (1 << flash::arch::segment::EXPERTS),
+                                    m,
+                                    composed_arena.virtual_address(),
+                                    &Nowhere,
+                                    &plans,
+                                    &binding,
+                                    None,
+                                    registry,
+                                    staging(&frame, &mut stage, &mut push, &signal, local),
+                                    key,
+                                    &work,
+                                    &exchange_operands,
+                                )
+                                .unwrap_or_else(|e| {
+                                    panic!("composed exchange slot{slot} rows{m}: {e:?}")
+                                });
+                            let actual: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                                .into_iter()
+                                .map(|(kernel, args)| (kernel, args.to_vec()))
+                                .collect();
+                            assert_eq!(actual, expected, "CPU exchange kernels and arguments");
+                            assert_eq!(
+                                p.push_words(),
+                                commands,
+                                "CPU exchange copy, H, roots and X acquire"
+                            );
+                            assert_eq!(p.recording(), recording);
+                            drain_exchange(
+                                &p, &retained, &signal, &h, &h_cpu, &x, &work, fail, cancel,
+                            );
+                        }
+                        println!("composed Flash CPU exchange slot{slot} rows{m}: identical commands and arguments; worker success/failure/cancellation drain; CPU only");
+                        owner.retire(mirror);
+                    }
                     // A complete group's two MMQs, with their original input
                     // quantization and hidden transform, in the same EXPERTS
                     // segment as combine. Repeat with CE-streamed sources.
@@ -2261,6 +2374,7 @@ fn actual() {
                                 layer: 0,
                                 table,
                                 ops: &ops,
+                                exchange: None,
                             }];
                             let mut expected = Vec::new();
                             let mut copies = 0;

@@ -8,7 +8,7 @@
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
 use super::{
-    expert::{Combine, Group, Hidden, Shared, StreamGroup},
+    expert::{Combine, CpuExchange, Group, Hidden, Shared, StreamGroup},
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Read, Write},
     linear::{Input, Projection, WeightId},
@@ -65,6 +65,8 @@ pub struct GroupPlan<'a, 'image> {
     /// The retained Live table this plan names, not a host pointer in the graph.
     pub table: MappedRange<'a>,
     pub ops: &'a [ExpertOp<'a, 'image>],
+    /// Input download/H before SHARED; X wait before combine.
+    pub exchange: Option<CpuExchange<'a>>,
 }
 
 struct PlanPlaces<'p, 'a, 'image> {
@@ -123,6 +125,25 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let range = |i: usize| self.range(o, i);
         let value =
             |i: usize| -> gpu::Result<u64> { Ok(o.get(i).ok_or(gpu::Error::Invalid)?.value) };
+        let exchange = self
+            .plans
+            .iter()
+            .find(|p| p.layer == layer)
+            .and_then(|p| p.exchange);
+        let mut protected = [self.private[0]; 6];
+        protected[..3].copy_from_slice(&self.private);
+        let private = if let Some(cpu) = &exchange {
+            protected[3..].copy_from_slice(&self.model.exchange_control(
+                rows,
+                cpu,
+                self.registry,
+                &self.private,
+                self.operands,
+            )?);
+            &protected[..]
+        } else {
+            &self.private[..]
+        };
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
@@ -147,7 +168,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     },
                 };
                 self.model
-                    .hc_read_calls(&p, &self.private, self.batch, self.operands, &mut sink)
+                    .hc_read_calls(&p, private, self.batch, self.operands, &mut sink)
             }
             "gdn" => {
                 let p = Gdn {
@@ -172,7 +193,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     },
                 };
                 self.model
-                    .gdn_calls(&p, &self.private, self.batch, self.operands, &mut sink)
+                    .gdn_calls(&p, private, self.batch, self.operands, &mut sink)
             }
             "qsa" => {
                 let p = Qsa {
@@ -200,7 +221,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     },
                 };
                 self.model
-                    .qsa_calls(&p, &self.private, self.batch, self.operands, &mut sink)
+                    .qsa_calls(&p, private, self.batch, self.operands, &mut sink)
             }
             "router" => {
                 // Strata: `bf16_proj` of `ffn_gate_inp` over the mixed rows
@@ -230,7 +251,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     output: logits,
                 };
                 self.model
-                    .projection_calls(&p, self.operands, &self.private, &mut sink)?;
+                    .projection_calls(&p, self.operands, private, &mut sink)?;
                 let mut a = Args::new();
                 a.wide(logits.address());
                 a.wide(ids.address());
@@ -256,27 +277,21 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     match op {
                         ExpertOp::Quantize(p) if p.layer == layer => self.model.quantize_calls(
                             p,
-                            &self.private,
+                            private,
                             self.batch,
                             self.operands,
                             &mut |call| self.model.record_call(self.registry, &mut sequence, call),
                         )?,
-                        ExpertOp::Resident(p) if p.gather.layer == layer => {
-                            self.model.group_calls(
-                                p,
-                                &self.private,
-                                self.batch,
-                                self.operands,
-                                &mut |call| {
-                                    self.model.record_call(self.registry, &mut sequence, call)
-                                },
-                            )?
-                        }
+                        ExpertOp::Resident(p) if p.gather.layer == layer => self
+                            .model
+                            .group_calls(p, private, self.batch, self.operands, &mut |call| {
+                                self.model.record_call(self.registry, &mut sequence, call)
+                            })?,
                         ExpertOp::Streamed(p) if p.layer == layer => {
                             self.model.streamed_group_sequence(
                                 p,
                                 self.registry,
-                                &self.private,
+                                private,
                                 self.batch,
                                 self.operands,
                                 &mut sequence,
@@ -284,7 +299,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                         }
                         ExpertOp::Hidden(p) if p.layer == layer => self.model.hidden_calls(
                             p,
-                            &self.private,
+                            private,
                             self.batch,
                             self.operands,
                             &mut |call| self.model.record_call(self.registry, &mut sequence, call),
@@ -307,8 +322,20 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     scalar: range(6)?,
                     scratch: range(7)?,
                 };
+                if let Some(cpu) = &exchange {
+                    self.model.exchange_download(
+                        &p,
+                        cpu,
+                        self.registry,
+                        &self.private,
+                        self.operands,
+                        &mut sequence,
+                    )?;
+                }
                 self.model
-                    .shared_calls(&p, &self.private, self.batch, self.operands, &mut sink)
+                    .shared_calls(&p, private, self.batch, self.operands, &mut |call| {
+                        self.model.record_call(self.registry, &mut sequence, call)
+                    })
             }
             "combine" => {
                 let next = if value(8)? != 0 {
@@ -338,8 +365,13 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     },
                     next,
                 };
+                if let Some(cpu) = &exchange {
+                    sequence.wait_external(cpu.x)?;
+                }
                 self.model
-                    .combine_calls(&p, &self.private, self.batch, self.operands, &mut sink)
+                    .combine_calls(&p, private, self.batch, self.operands, &mut |call| {
+                        self.model.record_call(self.registry, &mut sequence, call)
+                    })
             }
             "hc_write" => {
                 let next = if value(4)? != 0 {
@@ -363,7 +395,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     next,
                 };
                 self.model
-                    .hc_write_calls(&p, &self.private, self.batch, self.operands, &mut sink)
+                    .hc_write_calls(&p, private, self.batch, self.operands, &mut sink)
             }
             _ => Err(gpu::Error::Unsupported),
         }
@@ -441,6 +473,13 @@ impl<'image> Model<'image> {
                 }
             })?
             .with_bank(bank);
+        // The plan borrows its coherent flags for the Program's entire lifetime;
+        // their mappings are also among the retained operands checked above.
+        let program = if let Some(cpu) = plans.iter().find_map(|p| p.exchange) {
+            program.with_exchange(cpu.h, cpu.x)
+        } else {
+            program
+        };
         Ok(match positions {
             Some(rows) => program.with_metadata(rows.words()),
             None => program,

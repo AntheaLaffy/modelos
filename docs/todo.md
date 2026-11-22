@@ -91,25 +91,29 @@ agree (quotes 395, 396).
     individual builders, including every kernel argument and the three
     streamed phase copies, on the same slots and row shapes above. Empty GPU
     plans are explicit; a missing plan is not an empty plan. Runtime creation
-    of these plans and the CPU exchange remain below.
+    of these plans remains below.
+  - A plan's optional CPU exchange now records the input download/H before
+    SHARED and the X wait before combine, through the same exchange helpers
+    as `compile_expert_exchange`. Host checks compare every push word, kernel
+    argument and recording extent with that builder, then run the CPU worker
+    gate and drain the Step for success, failure and cancellation, for both
+    state slots and all six row shapes above (CPU emulation only).
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. The CPU Experts' exchange (`compile_expert_exchange`) in the graph's
-     sequence, retaining the input download/H, shared work, X wait and combine.
-     The owner's walk must supply the layer's LIVE group plan when it composes
-     EXPERTS (resident and streamed builders are registered now).
-  2. Embedding and PLE (`prelude.rs`) before layer 0, the output
+  1. Embedding and PLE (`prelude.rs`) before layer 0, the output
      hyper-connection after the last layer, then the MTP draft prompt. The
      prompt pass has no LM head or sampler: the globals hold no
      `output.weight`; the decode window produces the first token.
-  3. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and
+  2. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and
      SHARED ahead; EXPERTS after the routing lands) and runs that Program.
-     The `compile_*` entry points nothing calls go, or are called from there.
-  4. The 27B's round as a graph over Qwen's native launches.
-  5. Its GPU check is part of step 3's verification run.
+     The walk supplies each layer's LIVE group plan (resident and streamed
+     groups, CPU exchange); the `compile_*` entry points nothing calls go, or
+     are called from there.
+  3. The 27B's round as a graph over Qwen's native launches.
+  4. Its GPU check is part of step 3's verification run.
 
 ### 4a. Policies added at run time (quote 399; quotes 401, 402). Lane `flash`.
 
