@@ -108,6 +108,31 @@ Each item says what is there now, what changes, and when it is done.
 - Done when: a policy loaded into a running Instance changes its tables, with
   no rebuild.
 
+### 4b. Existing Rust code for what is not ours (quote 400)
+
+- Already upstream, kept: Hugging Face `tokenizers` and `serde_json` in the
+  text crate (`os/server/text`), `smoltcp` for TCP, ggml's and Strata's own CPU
+  Expert functions (`os/engine/cpu`), and every GPU kernel from Strata, vLLM and
+  SGLang.
+- Adopted:
+  - Item 4a's loaded policies run in `wasmi`, a WebAssembly interpreter that
+    builds without `std` and meters each call with fuel, so a policy is a
+    module loaded at run time and bounded between Steps. No loader format of
+    our own.
+  - HTTP request heads are parsed by `httparse` (no `std`, no allocation) in
+    place of `os/server/http.rs`'s own head parser.
+- Read, not imported: the Rust engines mistral.rs, vLLM-lite, ferrum, kyro
+  and spec-stream build on `std`, async runtimes and Candle, and their
+  schedulers, prefix caches and drafters are their own algorithms. The
+  algorithms here must be Strata's, vLLM's and SGLang's (quote 387), so their
+  code is read where a piece is the same algorithm.
+- Not adopted: Rust quantization crates (oxillama-quant has IQ3_S). The CPU
+  Experts already call ggml's own functions, and a second implementation would
+  differ from Strata's.
+- Done when: `wasmi` runs item 4a's policies, `httparse` parses every head,
+  and an audit of `os/` and `models/` lists no other hand-written piece a
+  `no_std` crate does the same way (bf16 conversion, hashing, JSON).
+
 ### 5. The Image declares its Join (part 4)
 
 - Now: the strategy for each group is the walk's own code.
