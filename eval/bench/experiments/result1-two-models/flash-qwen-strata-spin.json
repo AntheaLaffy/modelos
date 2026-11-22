@@ -1,5 +1,6 @@
 {
  "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
  "scene": {
   "model": "Qwen3.8-Flash-Next",
   "policy": "round-robin"
