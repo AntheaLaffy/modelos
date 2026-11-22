@@ -56,6 +56,34 @@ pub const GB100: Registers = Registers {
     index_mask: 0xfff,
     error_mask: 0,
 };
+/// Counter 0's actual VF CONFIG word, from GB100's published dev_vm.h.
+const CONFIG: u64 = 0xb83100;
+/// Observed configuration only. It proves neither channel identity nor a
+/// counter-clear/notification epoch; those remain the attribution owner's job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Configuration(u32);
+impl Configuration {
+    pub fn raw(self) -> u32 {
+        self.0
+    }
+    pub fn mimc_granule_bytes(self) -> u64 {
+        Self::granule((self.0 >> 16) & 3)
+    }
+    pub fn momc_granule_bytes(self) -> u64 {
+        Self::granule((self.0 >> 18) & 3)
+    }
+    pub fn gva_notifications(self) -> bool {
+        self.0 & (1 << 20) != 0
+    }
+    fn granule(field: u32) -> u64 {
+        match field {
+            0 => 64 << 10,
+            1 => 2 << 20,
+            2 => 16 << 20,
+            _ => 16 << 30,
+        }
+    }
+}
 const NOTIFY_LO: u64 = 0xb83108;
 const NOTIFY_HI: u64 = 0xb8310c;
 const NOTIFY_SIZE: u64 = 0xb83110;
@@ -80,6 +108,9 @@ pub unsafe fn program<'a>(
     {
         return Err((Error::Invalid, words));
     }
+    // Observation failure stays absence; it must not change the original
+    // optional notify-buffer programming or substitute a default granule.
+    let configuration = io.read32(CONFIG).ok().map(Configuration);
     let step = (|| -> Result<u32> {
         if io.read32(NOTIFY_SIZE)? & 0x1fff != GB100_ENTRIES as u32 {
             return Err(Error::Invalid);
@@ -92,7 +123,10 @@ pub unsafe fn program<'a>(
         Ok(put)
     })();
     match step {
-        Ok(get) => Buffer::inherit(words, get as usize, GB100),
+        Ok(get) => Buffer::inherit(words, get as usize, GB100).map(|mut buffer| {
+            buffer.configuration = configuration;
+            buffer
+        }),
         Err(error) => Err((error, words)),
     }
 }
@@ -113,6 +147,7 @@ pub trait Io {
 pub struct Buffer<'a> {
     ring: DmaRing<'a>,
     registers: Registers,
+    configuration: Option<Configuration>,
     stopping: bool,
     stopped: bool,
 }
@@ -138,9 +173,15 @@ impl<'a> Buffer<'a> {
         Ok(Self {
             ring: DmaRing::bind(words, get)?,
             registers,
+            configuration: None,
             stopping: false,
             stopped: false,
         })
+    }
+    /// Actual program-time readback. A legacy inherited buffer has no value;
+    /// neither metadata nor the GPU's name selects a sampling granule.
+    pub fn configuration(&self) -> Option<Configuration> {
+        self.configuration
     }
     pub fn pending(&self) -> Option<[u32; 8]> {
         self.ring.pending()
@@ -346,10 +387,12 @@ mod tests {
         writes: std::vec::Vec<(u64, u32)>,
         put: u32,
         size: u32,
+        configuration: Option<u32>,
     }
     impl Io for Gb100 {
         fn read32(&mut self, at: u64) -> Result<u32> {
             match at {
+                CONFIG => self.configuration.ok_or(Error::Uncertain),
                 0xb83110 => Ok(self.size),
                 0xb83118 => Ok(self.put),
                 0xb83108 => Ok(self
@@ -380,6 +423,7 @@ mod tests {
             let mut io = Gb100 {
                 put: 7,
                 size: 4096,
+                configuration: Some((2 << 16) | (1 << 18) | (1 << 20) | (1 << 31) | 128),
                 ..Gb100::default()
             };
             let buffer = program(&mut words, 0x12_3456_7000, &mut io)
@@ -394,7 +438,25 @@ mod tests {
                     (0xb83108, 0x34567001)
                 ]
             );
+            let configuration = buffer.configuration().unwrap();
+            assert_eq!(
+                configuration.raw(),
+                (2 << 16) | (1 << 18) | (1 << 20) | (1 << 31) | 128
+            );
+            assert_eq!(configuration.mimc_granule_bytes(), 16 << 20);
+            assert_eq!(configuration.momc_granule_bytes(), 2 << 20);
+            assert!(configuration.gva_notifications());
             drop(buffer);
+            let mut missing = std::vec![[0u32;8];GB100_ENTRIES];
+            let mut unknown = Gb100 {
+                size: 4096,
+                ..Gb100::default()
+            };
+            let missing = program(&mut missing, 0x7000, &mut unknown)
+                .map_err(|e| e.0)
+                .unwrap();
+            assert_eq!(missing.configuration(), None);
+            assert_eq!(unknown.writes.last(), Some(&(0xb83108, 0x7001)));
             let mut small = std::vec![[0u32;8];GB100_ENTRIES];
             let mut io = Gb100 {
                 size: 2048,
@@ -462,5 +524,19 @@ mod tests {
         let mut cpu = words;
         cpu[0] &= !1;
         assert_eq!(decode(cpu), Err(Error::Invalid));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn observed_counter_fields_preserve_distinct_mimc_and_momc_granules() {
+    for (field, bytes) in [(0, 64 << 10), (1, 2 << 20), (2, 16 << 20), (3, 16 << 30)] {
+        let configuration = Configuration((field << 16) | (((field + 1) & 3) << 18));
+        assert_eq!(configuration.mimc_granule_bytes(), bytes);
+        assert!(!configuration.gva_notifications());
+        assert_ne!(
+            configuration.mimc_granule_bytes(),
+            configuration.momc_granule_bytes()
+        );
     }
 }

@@ -683,6 +683,14 @@ agree (quotes 395, 396).
   obtain actual identity/granularity and preserve notification epochs before
   attributing a count to a current KV Object. Item 7 is not complete.
 
+- Progress (2026-11-22): programming counter 0 now retains the actual CONFIG
+  readback in its Buffer and the existing Events service result. The published
+  MIMC/MOMC fields decode independently to their sampling extents; a failed
+  read or a legacy inherited buffer leaves the configuration absent. It does
+  not change notify programming, choose a granule by GPU name or establish a
+  channel/clear epoch. Host checks cover distinct fields and absent readback.
+  Per-KV count transport into the policy table is still next.
+
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
   mappings use 2 MiB GPU pages.

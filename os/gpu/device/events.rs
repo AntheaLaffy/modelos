@@ -69,6 +69,9 @@ pub struct Counts {
     pub notifications: u64,
     pub accesses: u64,
     pub last_fault: Option<Fault>,
+    /// Program-time CONFIG readback. Unknown remains absent and cannot supply
+    /// an attribution granule or a notification epoch.
+    pub counter_configuration: Option<access::Configuration>,
 }
 
 /// Both rings and the RAM they live in, kept for the domain's life: a ring
@@ -111,6 +114,7 @@ impl Events {
         events._counter_ring = Some(counter_ring);
         match access::program(words, physical, port) {
             Ok(buffer) => {
+                events.counts.counter_configuration = buffer.configuration();
                 events.counters = Some(buffer);
                 crate::log::puts(c"ROLE_GPU_EVENTS access_counters_programmed\n");
             }
