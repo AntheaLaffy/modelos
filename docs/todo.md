@@ -490,6 +490,18 @@ update from these commits; no design thesis or claim changes here.
   so the model's own writer stays in charge exactly as with no hook. The
   loader refuses an object built for another ABI version, and an object's
   import of anything at all: the ABI is tables and arithmetic.
+- Progress (2026-11-22): design part 7's hooks all cross the ABI, so
+  "every policy goes through a table" holds for a loaded object as it does for
+  the compiled-in one. `HOOK_ROUTE` (`Context.tier`: per-variant per-token
+  latency and bytes a second in, the chosen variant out) replaces
+  `Instance::route`'s direct read of its cost table; `HOOK_PLAN`
+  (`Context.queue`/`request`/`plan`) replaces the admission's direct call to
+  `policy::fill`/`plan`, with a plan of zero rows meaning "the mechanism's own
+  sizing". `batch` (`step_plan`) already reads the placement table and the
+  model's declared shape; `observe` is the placement, tier, draft and Join
+  rounds. An Instance with no object attached keeps every compiled-in rule, and
+  the sample's answers are those rules', so attaching an object changes no
+  route or admission by itself.
 
 ### 4b. Libraries for what is not ours (quotes 400, 403). Lane `flash`.
 
@@ -897,6 +909,14 @@ update from these commits; no design thesis or claim changes here.
 - 9. F7/F8, Flash's prefill round: the G2 template never fences, so prompts
   read 8 rows a round. Find why, capture at Strata's automatic chunk (up to
   8192). Done when a Flash prompt runs as prefill Steps with coherent text.
+  Progress: the sole image was rebuilt with debug symbols using the existing
+  Flash build inputs. `graph-prefill` reuses the offload functional guest and
+  original 128-token prompt, retaining 64 output tokens and serial fences
+  without the unrelated native request or placement cycle. Its dry-run
+  succeeds. The first GPU run reaches composed 127-row prefill, then returns
+  `Invalid` and retires without publishing rows. Added error-only continuation,
+  compiler and Join diagnostics to distinguish the failing layer/phase and
+  routed endpoints. No GPU prefill or automatic-chunk qualification yet.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads
