@@ -512,6 +512,44 @@ pub(super) fn locate<'a>(
     }
     found.ok_or(gpu::Error::Missing)
 }
+pub(super) fn copy_range<'a>(
+    source: MappedRange<'a>,
+    destination: MappedRange<'a>,
+    registry: Registry<'a>,
+    private: &[MappedRange<'a>],
+    operands: &[&Mapping],
+    sequence: &mut Sequence<'_>,
+) -> gpu::Result<()> {
+    if source.bytes() > destination.bytes() {
+        return Err(gpu::Error::Bounds);
+    }
+    let destination = MappedRange::new(
+        destination.mapping(),
+        destination.address() - destination.mapping().virtual_address(),
+        source.bytes(),
+    )?;
+    super::mmq::aliases(&[source], &[destination], private, operands)?;
+    if registry
+        .entries
+        .iter()
+        .map(|e| e.code())
+        .chain(registry.functions.iter().map(|f| f.code()))
+        .any(|code| {
+            gpu::program::overlap(
+                destination,
+                MappedRange::new(code, 0, code.bytes()).unwrap(),
+            )
+        })
+    {
+        return Err(gpu::Error::Invalid);
+    }
+    sequence.copy(
+        source.address(),
+        destination.address(),
+        u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
+    )
+}
+
 impl<'image> Model<'image> {
     /// Exact selected Image bank range plus retained Object/generation proof.
     pub(super) fn bank_operand<'a>(

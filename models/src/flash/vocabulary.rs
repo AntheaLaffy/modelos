@@ -8,13 +8,13 @@
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
 use super::{
-    expert::{Combine, CpuExchange, Group, Hidden, MixedGroup, Shared, StreamGroup},
+    expert::{Combine, CpuExchange, Group, Hidden, MixedGroup, ScanBatch, Shared, StreamGroup},
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
     mmq::{self, Quantize},
     prelude::{Embedding, Ple, PleBuffers},
-    program::{self, rank_scan, Arguments as Args, Call, Program, Registry},
+    program::{self, copy_range, rank_scan, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
@@ -172,6 +172,10 @@ pub fn write_mtp_records(
 pub enum ExpertOp<'plan, 'a, 'image> {
     Quantize(Quantize<'a>),
     Resident(Group<'plan, 'a, 'image>),
+    /// Full contiguous id interval, including unrouted Experts, into a held ring.
+    ScanStage(ScanBatch<'plan, 'a, 'image>),
+    /// Original gather/MMQ reading the ring after ScanStage's actual fence.
+    ScanGroup(Group<'plan, 'a, 'image>),
     Streamed(StreamGroup<'plan, 'a, 'image>),
     Mixed(MixedGroup<'plan, 'a, 'image>),
     Hidden(Hidden<'a>),
@@ -269,44 +273,6 @@ fn half(value: u64) -> gpu::Result<Half> {
         1 => Ok(Half::Ffn),
         _ => Err(gpu::Error::Invalid),
     }
-}
-
-fn copy_range<'a>(
-    source: MappedRange<'a>,
-    destination: MappedRange<'a>,
-    registry: Registry<'a>,
-    private: &[MappedRange<'a>],
-    operands: &[&Mapping],
-    sequence: &mut Sequence<'_>,
-) -> gpu::Result<()> {
-    if source.bytes() > destination.bytes() {
-        return Err(gpu::Error::Bounds);
-    }
-    let destination = MappedRange::new(
-        destination.mapping(),
-        destination.address() - destination.mapping().virtual_address(),
-        source.bytes(),
-    )?;
-    mmq::aliases(&[source], &[destination], private, operands)?;
-    if registry
-        .entries
-        .iter()
-        .map(|e| e.code())
-        .chain(registry.functions.iter().map(|f| f.code()))
-        .any(|code| {
-            gpu::program::overlap(
-                destination,
-                MappedRange::new(code, 0, code.bytes()).unwrap(),
-            )
-        })
-    {
-        return Err(gpu::Error::Invalid);
-    }
-    sequence.copy(
-        source.address(),
-        destination.address(),
-        u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
-    )
 }
 
 impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
@@ -646,6 +612,21 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                             }
                         };
                         match op {
+                            ExpertOp::ScanStage(_) => {
+                                if join.table.strategy != modelos_core::model::join::Strategy::Scan
+                                {
+                                    return Err(gpu::Error::Invalid);
+                                }
+                            }
+                            ExpertOp::ScanGroup(g) => {
+                                if join.table.strategy != modelos_core::model::join::Strategy::Scan
+                                {
+                                    return Err(gpu::Error::Invalid);
+                                }
+                                for b in g.gather.blobs {
+                                    target(b.expert(), Target::Probe)?;
+                                }
+                            }
                             ExpertOp::Resident(g) => {
                                 for b in g.gather.blobs {
                                     target(b.expert(), Target::Resident)?;
@@ -672,6 +653,21 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                         }
                     }
                     match op {
+                        ExpertOp::ScanStage(p) if p.layer == layer => {
+                            self.model.scan_stage_sequence(
+                                p,
+                                self.registry,
+                                private,
+                                self.batch,
+                                self.operands,
+                                &mut sequence,
+                            )?
+                        }
+                        ExpertOp::ScanGroup(p) if p.gather.layer == layer => self
+                            .model
+                            .group_calls(p, private, self.batch, self.operands, &mut |call| {
+                                self.model.record_call(self.registry, &mut sequence, call)
+                            })?,
                         ExpertOp::Quantize(p) if p.layer == layer => self.model.quantize_calls(
                             p,
                             private,

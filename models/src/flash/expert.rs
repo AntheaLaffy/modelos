@@ -70,6 +70,14 @@ impl<'a, 'image> ExpertBlob<'a, 'image> {
         self.data
     }
 }
+/// One contiguous id-ordered Scan interval. Every source is copied, including
+/// Experts with no routed rows. The ring remains held until compute drains.
+pub struct ScanBatch<'plan, 'a, 'image> {
+    pub layer: u32,
+    pub first: u32,
+    pub sources: &'plan [ExpertBlob<'a, 'image>],
+    pub ring: MappedRange<'a>,
+}
 /// Group membership is borrowed only while recording; blob mappings remain
 /// borrowed by the Program through its retained operands.
 pub struct Gather<'plan, 'a, 'image> {
@@ -189,6 +197,78 @@ fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
     core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
 }
 impl<'image> Model<'image> {
+    /// Stage a complete bounded Scan interval, with a tail fence independent
+    /// of its later compute readers. Only this fence permits releasing RAM.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_scan_stage<'a>(
+        &'a self,
+        p: &ScanBatch<'_, 'a, 'image>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+            self.scan_stage_sequence(p, registry, &private, batch, operands, sequence)
+        })
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn scan_stage_sequence(
+        &self,
+        p: &ScanBatch<'_, '_, 'image>,
+        registry: Registry<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sequence: &mut Sequence<'_>,
+    ) -> Result<()> {
+        self.validate_work(batch)?;
+        let f = self
+            .experts()
+            .format(p.layer)
+            .map_err(|_| gpu::Error::Invalid)?;
+        if p.sources.is_empty()
+            || p.sources.len() > 16
+            || p.first
+                .checked_add(p.sources.len() as u32)
+                .is_none_or(|end| end > self.experts().experts())
+            || p.sources.iter().enumerate().any(|(i, b)| {
+                !core::ptr::eq(b.model, self)
+                    || b.layer != p.layer
+                    || b.expert != p.first + i as u32
+            })
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let destination = view(p.ring, size(p.sources.len() as u64, f.bytes, 1)?)?;
+        let sources: [_; 16] = core::array::from_fn(|i| p.sources[i.min(p.sources.len() - 1)].data);
+        mmq::aliases(
+            &sources[..p.sources.len()],
+            &[destination],
+            private,
+            operands,
+        )?;
+        for (i, source) in p.sources.iter().enumerate() {
+            let at = MappedRange::new(
+                destination.mapping(),
+                destination.address() - destination.mapping().virtual_address()
+                    + i as u64 * f.bytes,
+                f.bytes,
+            )?;
+            super::program::copy_range(
+                view(source.data, f.bytes)?,
+                at,
+                registry,
+                private,
+                operands,
+                sequence,
+            )?;
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn compile_expert_exchange<'a>(
         &'a self,

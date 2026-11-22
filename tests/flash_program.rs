@@ -896,6 +896,152 @@ fn composition_binding(
         }
     }
     {
+        use flash::{
+            expert::{ExpertBlob, ScanBatch},
+            vocabulary::{ExpertOp, GroupPlan},
+        };
+        let f = model.experts().format(0).unwrap();
+        let source = owner.map_in(Tier::Ram, 0xf700000000, f.bytes * 16);
+        let mut retained = operands.clone();
+        retained.push(&source);
+        let bank =
+            modelos_core::image::BankBinding::new(modelos_core::memory::Bank::identity(), &[])
+                .unwrap();
+        let work = [Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 7,
+            token: 7,
+            count: 2,
+        }];
+        let policy = unsafe {
+            composition.publish_join(0, 2, 74, |_, out| {
+                out.fill(modelos_core::model::join::Target::Probe as u32);
+                Ok(modelos_core::model::join::Strategy::Scan)
+            })
+        }
+        .unwrap();
+        let mut scanned = 0;
+        for first in (0..g.experts).step_by(16) {
+            let count = (g.experts - first).min(16) as usize;
+            // Transfer data and cache assignments are emulated, just as the
+            // standalone group fixtures; these are actual retained mappings.
+            let sources: Vec<_> = (0..count)
+                .map(|i| unsafe {
+                    ExpertBlob::after_transfer(
+                        model,
+                        0,
+                        first + i as u32,
+                        MappedRange::new(&source, i as u64 * f.bytes, f.bytes).unwrap(),
+                    )
+                    .unwrap()
+                })
+                .collect();
+            let ring = composition.device(D::StreamRing).unwrap();
+            let batch = ScanBatch {
+                layer: 0,
+                first,
+                sources: &sources,
+                ring,
+            };
+            let reference = model
+                .compile_scan_stage(
+                    &batch,
+                    registry,
+                    staging(
+                        &command_frame,
+                        &mut command_bytes,
+                        &mut push,
+                        &signal,
+                        local,
+                    ),
+                    key,
+                    &work,
+                    &retained,
+                )
+                .unwrap();
+            let expected = reference.push_words().to_vec();
+            assert_eq!(reference.recording().kernels, 0);
+            assert_eq!(reference.recording().copies, count as u32);
+            drop(reference);
+            let program = {
+                let ops = [ExpertOp::ScanStage(batch)];
+                let plans = [GroupPlan {
+                    layer: 0,
+                    table: composition.host(H::Bounds).unwrap(),
+                    routed: composition.host(H::Routed).unwrap(),
+                    slots: composition.host(H::Slots).unwrap(),
+                    ops: &ops,
+                    exchange: None,
+                    join: Some(policy),
+                }];
+                model
+                    .compile_graph(
+                        &graph,
+                        0..1,
+                        1 << flash::arch::segment::GROUPS,
+                        2,
+                        arena.virtual_address(),
+                        &composition,
+                        &plans,
+                        &[],
+                        &bank,
+                        None,
+                        registry,
+                        staging(
+                            &command_frame,
+                            &mut command_bytes,
+                            &mut push,
+                            &signal,
+                            local,
+                        ),
+                        key,
+                        &work,
+                        &retained,
+                    )
+                    .unwrap()
+            };
+            drop(sources); // Source proof arrays are only recording scratch.
+            assert_eq!(program.push_words(), expected);
+            for i in 0..count {
+                let words = program.push_words();
+                // Every original DMA packet has its own release/acquire;
+                // decode only its fixed published fields to get the generation.
+                let found = words.windows(23).any(|w| {
+                    let release = (u64::from(w[12]) << 32) | u64::from(w[13]);
+                    let copy = gpu::dma::DmaCopy {
+                        source: source.virtual_address() + i as u64 * f.bytes,
+                        destination: ring.address() + i as u64 * f.bytes,
+                        bytes: f.bytes as u32,
+                        release,
+                        value: w[14],
+                    }
+                    .build();
+                    copy.is_ok_and(|c| {
+                        w[..17] == c
+                            && gpu::launch::acquire_pushbuffer(release, w[14])
+                                .is_ok_and(|a| w[17..] == a)
+                    })
+                });
+                assert!(
+                    found,
+                    "full Expert {first}+{i} blob, independent of routing"
+                );
+            }
+            drain_program(&program, &retained, &signal);
+            scanned += count;
+        }
+        assert_eq!(
+            scanned, g.experts as usize,
+            "entire layer, including unrouted Experts"
+        );
+        drop(retained);
+        owner.retire(source);
+    }
+    {
         // The CPU mirror is its own graph segment and needs no arithmetic
         // launch. Its final GPU completion must follow the real CE acquire.
         let pool_a = owner.map_in(Tier::Ram, 0xf500000000, 8192);
@@ -4223,7 +4369,7 @@ fn actual() {
                                         &work,
                                         &group_operands,
                                     ),
-                                    ExpertOp::Resident(p) => model.compile_expert_group(
+                                    ExpertOp::ScanStage(p) => model.compile_scan_stage(
                                         p,
                                         registry,
                                         storage,
@@ -4231,6 +4377,15 @@ fn actual() {
                                         &work,
                                         &group_operands,
                                     ),
+                                    ExpertOp::Resident(p) | ExpertOp::ScanGroup(p) => model
+                                        .compile_expert_group(
+                                            p,
+                                            registry,
+                                            storage,
+                                            key,
+                                            &work,
+                                            &group_operands,
+                                        ),
                                     ExpertOp::Streamed(p) => model.compile_streamed_expert_group(
                                         p,
                                         registry,

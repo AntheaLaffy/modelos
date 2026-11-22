@@ -532,6 +532,16 @@ agree (quotes 395, 396).
   arithmetic or text is claimed. Whole-layer Scan, captured-walk transport and
   binding the policy-owned writer remain open.
 
+- Scan now has a bounded id-ordered CE stage over the existing sixteen-blob
+  ring. It transfers each complete Expert blob, including unrouted members,
+  and publishes an independent fence before the RAM fill can be released.
+  Its later gather/MMQ path accepts only already-fenced ring sources. The
+  standalone builder and GROUPS vocabulary share the same copy recorder.
+  A host check stages every interval of a complete layer, compares all DMA
+  packets and acquires, drops temporary proof arrays before post, and drains
+  cancellation with the actual retained mappings. Runtime pipelining of those
+  intervals remains next; this is command/lifetime evidence, not GPU data.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's
