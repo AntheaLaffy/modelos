@@ -11,6 +11,15 @@
 //! Both are pure: a table, the numbers the mechanism measured, and an answer.
 //! That is why they are here rather than in the C policy object, and why the
 //! C that held them was deleted (quote 268: the runtime core in Rust).
+//!
+//! The placement policy (`PlacementState`) is the `observe` hook's other
+//! half: after every Step it reads what the model's mechanism counted and
+//! writes the placement table and the adaptive tier's swap table. Strata's
+//! two run-time placement rules run there: `PcieAuto` (`pcie`) and the
+//! adaptive tier's choice (`adapt`).
+
+pub mod adapt;
+pub mod pcie;
 
 /// One tier's measured cost. `latency_ns` is indexed by
 /// `mos_select_variant`, one slot per variant, so a reader never has to learn
@@ -462,11 +471,15 @@ mod hook_tests {
 /// window (`prompt_round`); `tail_skip` is the route tail skip's rank
 /// (Strata's `STRATA_ROUTE_TAIL_SKIP`, 7 by default on one CUDA GPU): in a
 /// decode window of one Request, a missed Expert that every row routes at
-/// that rank or lower is neither read nor computed (0 turns it off).
+/// that rank or lower is neither read nor computed (0 turns it off);
+/// `pcie_auto` is the share the placement policy refined for one-Request
+/// windows from the CPU pool's rate (Strata's `PcieAuto`, `PlacementState`),
+/// `None` until it reads one; a fixed `pcie_num` holds over it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     pub lru: bool,
     pub pcie_num: Option<u16>,
+    pub pcie_auto: Option<u16>,
     pub prefill: bool,
     pub tail_skip: u8,
 }
@@ -499,5 +512,283 @@ pub fn prompt_round(
         PromptRound::Prefill
     } else {
         PromptRound::Window
+    }
+}
+
+/// What a model's placement mechanism counted since its Instance started,
+/// read by the placement policy between Steps: one-Request windows and
+/// decode windows, the CPU pool's wall time and the missed Experts it
+/// computed (Strata's `ms_run` and `multi_misses`), an Expert blob's bytes,
+/// and the Image's captured PCIe share (as `pcie_num`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counters {
+    pub alone_windows: u64,
+    pub decode_windows: u64,
+    pub pool_ns: u64,
+    pub pool_jobs: u64,
+    pub blob_bytes: u64,
+    pub pcie_image: u32,
+}
+
+/// The adaptive tier's swap table as a model's mechanism keeps it. The
+/// placement policy reads residency and the pool and writes swaps into
+/// free entries; the mechanism fetches a swap's incoming Expert into the
+/// slot it takes and lands it after the round (design.md: "Policies
+/// produce tables ... the mechanism only reads it").
+pub trait SwapTable {
+    /// Layers, and Experts a layer; no Experts while there is no table.
+    fn geometry(&self) -> (u32, u32);
+    /// The decayed routing counts, in (layer, Expert) order.
+    #[allow(clippy::mut_from_ref)]
+    fn usage(&self) -> Option<&mut [f32]>;
+    /// Whether VRAM holds the Expert in a slot the cache filled.
+    fn resident(&self, layer: u32, expert: u32) -> bool;
+    /// Whether a missing Expert can come in now: the GPU maps its blob.
+    fn at_hand(&self, layer: u32, expert: u32) -> bool;
+    /// Entry `i`'s swap and the policy round that wrote it; `None` if free.
+    fn entry(&self, i: usize) -> Option<(adapt::Swap, u32)>;
+    /// Free entry `i`.
+    fn clear(&self, i: usize);
+    /// Write `swap` into free entry `i` for round `round`; false when its
+    /// outgoing Expert holds no slot.
+    fn write(&self, i: usize, swap: adapt::Swap, round: u32) -> bool;
+}
+
+/// The placement policy between Steps: the table it wrote and what it keeps
+/// to write the next (design.md: hooks "run between Steps and write tables
+/// the mechanisms read; they run on no token path"). Strata's `PcieAuto`
+/// refines the one-Request PCIe share from the CPU pool's rate
+/// (`docs/algorithms.md` F4), and every `adapt::EVERY` decode windows the
+/// adaptive tier writes its swaps (F2).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlacementState {
+    table: Placement,
+    pcie: pcie::PcieAuto,
+    pcie_started: bool,
+    alone: u64,
+    decode: u64,
+}
+
+impl PlacementState {
+    /// Start from the Instance's policy's table, with nothing counted.
+    pub fn new(table: Placement) -> Self {
+        Self {
+            table,
+            ..Self::default()
+        }
+    }
+    /// The table the mechanism reads now.
+    pub fn table(&self) -> Placement {
+        self.table
+    }
+    /// After a Step fenced: what the mechanism counted, the link's measured
+    /// rate (bytes a second, 0 while unmeasured) and its swap table. Returns
+    /// the table when it changed, for the Instance to give the mechanism.
+    pub fn observe(
+        &mut self,
+        seen: Counters,
+        link: u64,
+        swaps: Option<&dyn SwapTable>,
+    ) -> Option<Placement> {
+        let before = self.table;
+        // Strata's `PcieAuto`, unless the table fixes the share: it starts
+        // at a one-Request window once the link is measured and reads every
+        // window after.
+        if self.table.pcie_num.is_none() {
+            for _ in self.alone..seen.alone_windows {
+                if !self.pcie_started {
+                    if link == 0 || seen.blob_bytes == 0 {
+                        break;
+                    }
+                    self.pcie.start(
+                        link as f64 / 1e9,
+                        seen.blob_bytes as f64,
+                        seen.pool_ns,
+                        seen.pool_jobs,
+                    );
+                    self.pcie_started = true;
+                } else {
+                    let current = self.table.pcie_auto.map_or(seen.pcie_image, u32::from);
+                    if let Some(share) =
+                        self.pcie
+                            .window(seen.pool_ns, seen.pool_jobs, pcie::twentieths(current))
+                    {
+                        self.table.pcie_auto = Some(pcie::pcie_num(share) as u16);
+                    }
+                }
+            }
+        }
+        self.alone = seen.alone_windows;
+        if let Some(swaps) = swaps {
+            let every = u64::from(adapt::EVERY);
+            for window in self.decode..seen.decode_windows {
+                if (window + 1) % every == 0 {
+                    adapt_round(swaps, ((window + 1) / every) as u32);
+                }
+            }
+        }
+        self.decode = seen.decode_windows;
+        (self.table != before).then_some(self.table)
+    }
+}
+
+/// One round of the adaptive tier: an entry waiting eight rounds is
+/// dropped, a pending swap's Experts are left alone, the best swaps fill
+/// the free entries (`adapt::choose`), then every count decays.
+fn adapt_round(t: &dyn SwapTable, round: u32) {
+    let (layers, experts) = t.geometry();
+    if experts == 0 || experts as usize > adapt::MAX_EXPERTS {
+        return;
+    }
+    let Some(usage) = t.usage() else {
+        return;
+    };
+    // Keys a pending swap holds: its incoming and outgoing Experts.
+    let key =
+        |layer: u32, expert: u32| (layer as usize % 64) * adapt::MAX_EXPERTS + expert as usize;
+    let mut busy = [0u64; 64 * adapt::MAX_EXPERTS / 64];
+    let mut free = 0usize;
+    for i in 0..adapt::SWAPS {
+        match t.entry(i) {
+            Some((_, chosen)) if round.saturating_sub(chosen) >= 8 => {
+                t.clear(i);
+                free += 1;
+            }
+            Some((swap, _)) => {
+                for e in [swap.incoming, swap.outgoing] {
+                    let k = key(swap.layer, e);
+                    busy[k / 64] |= 1 << (k % 64);
+                }
+            }
+            None => free += 1,
+        }
+    }
+    let held = |layer: u32, expert: u32| {
+        let k = key(layer, expert);
+        busy[k / 64] & (1 << (k % 64)) != 0
+    };
+    let mut out = [adapt::Swap::default(); adapt::SWAPS];
+    let chosen = adapt::choose(
+        usage,
+        layers,
+        experts,
+        |l, e| !held(l, e) && t.resident(l, e),
+        |l, e| !held(l, e) && t.at_hand(l, e),
+        &mut out[..free.min(adapt::SWAPS)],
+    );
+    let mut next = 0usize;
+    for swap in &out[..chosen] {
+        while next < adapt::SWAPS && t.entry(next).is_some() {
+            next += 1;
+        }
+        if next == adapt::SWAPS || !t.write(next, *swap, round) {
+            break;
+        }
+    }
+    adapt::decay(usage);
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use core::cell::{RefCell, UnsafeCell};
+
+    /// One layer of four Experts, 0 and 1 resident, every blob at hand.
+    struct Table {
+        usage: UnsafeCell<[f32; 4]>,
+        entries: RefCell<[Option<(adapt::Swap, u32)>; adapt::SWAPS]>,
+    }
+    impl SwapTable for Table {
+        fn geometry(&self) -> (u32, u32) {
+            (1, 4)
+        }
+        #[allow(clippy::mut_from_ref)]
+        fn usage(&self) -> Option<&mut [f32]> {
+            Some(unsafe { &mut *self.usage.get() })
+        }
+        fn resident(&self, _layer: u32, expert: u32) -> bool {
+            expert < 2
+        }
+        fn at_hand(&self, _layer: u32, _expert: u32) -> bool {
+            true
+        }
+        fn entry(&self, i: usize) -> Option<(adapt::Swap, u32)> {
+            self.entries.borrow()[i]
+        }
+        fn clear(&self, i: usize) {
+            self.entries.borrow_mut()[i] = None;
+        }
+        fn write(&self, i: usize, swap: adapt::Swap, round: u32) -> bool {
+            self.entries.borrow_mut()[i] = Some((swap, round));
+            true
+        }
+    }
+
+    #[test]
+    fn pcie_auto_refines_the_one_request_share_and_a_fixed_share_holds() {
+        // Strata's measured case (`pcie.rs`): a 13 GB/s link, 1.5 MB blobs,
+        // 35 us a missed Expert, 0.55 refined to 0.15 after 48 windows.
+        let run = |table: Placement| {
+            let mut state = PlacementState::new(table);
+            let mut seen = Counters {
+                alone_windows: 1,
+                blob_bytes: 1_500_000,
+                pcie_image: pcie::pcie_num(11),
+                ..Counters::default()
+            };
+            assert_eq!(
+                state.observe(seen, 13_000_000_000, None),
+                None,
+                "the first window starts it"
+            );
+            let mut changed = None;
+            for _ in 0..48 {
+                seen.alone_windows += 1;
+                seen.pool_ns += 35_000 * 10;
+                seen.pool_jobs += 10;
+                changed = state.observe(seen, 13_000_000_000, None).or(changed);
+            }
+            changed
+        };
+        assert_eq!(
+            run(Placement::default()).and_then(|t| t.pcie_auto),
+            Some(pcie::pcie_num(3) as u16)
+        );
+        let fixed = Placement {
+            pcie_num: Some(0),
+            ..Placement::default()
+        };
+        assert_eq!(run(fixed), None, "a share the table fixes is never refined");
+    }
+
+    #[test]
+    fn the_adaptive_tier_writes_its_swaps_every_four_decode_windows() {
+        let t = Table {
+            usage: UnsafeCell::new([3.0, 0.5, 5.0, 1.0]),
+            entries: RefCell::new([None; adapt::SWAPS]),
+        };
+        let mut state = PlacementState::new(Placement::default());
+        let mut seen = Counters::default();
+        for _ in 0..3 {
+            seen.decode_windows += 1;
+            state.observe(seen, 0, Some(&t));
+        }
+        assert_eq!(t.entry(0), None, "no round before the fourth window");
+        seen.decode_windows += 1;
+        state.observe(seen, 0, Some(&t));
+        let (swap, round) = t.entry(0).expect("Expert 2 takes Expert 1's slot");
+        assert_eq!(
+            (swap.layer, swap.incoming, swap.outgoing, round),
+            (0, 2, 1, 1)
+        );
+        assert!(
+            (unsafe { (*t.usage.get())[2] } - 3.5).abs() < 1e-6,
+            "the counts decay"
+        );
+        // Never landed: eight rounds later the entry is dropped, and the
+        // decayed counts choose nothing new.
+        seen.decode_windows += 32;
+        state.observe(seen, 0, Some(&t));
+        assert_eq!(t.entry(0), None);
     }
 }

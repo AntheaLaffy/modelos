@@ -159,7 +159,7 @@ pub struct Fills {
     /// the Instance started (Strata's `ms_run` and `multi_misses`).
     pool_ns: AtomicU64,
     pool_jobs: AtomicU64,
-    /// The adaptive tier (Strata's, `flash::adapt`): whether this round is
+    /// The adaptive tier (Strata's, `engine::policy::adapt`): whether this round is
     /// a decode round (its routings count), the walk's residency table and
     /// cache geometry, the pending swaps and the round each was chosen in,
     /// the decode windows so far, and the swaps that landed.
@@ -167,8 +167,8 @@ pub struct Fills {
     residency_at: AtomicU64,
     geometry: AtomicU64,
     cache_filled: AtomicU32,
-    pending: [AtomicU64; super::adapt::SWAPS],
-    pending_round: [AtomicU32; super::adapt::SWAPS],
+    pending: [AtomicU64; modelos_core::engine::policy::adapt::SWAPS],
+    pending_round: [AtomicU32; modelos_core::engine::policy::adapt::SWAPS],
     windows: AtomicU32,
     swapped: AtomicU64,
     /// The placement table's route tail skip rank (0: off), this round's
@@ -322,8 +322,9 @@ impl Filler {
                 residency_at: AtomicU64::new(0),
                 geometry: AtomicU64::new(0),
                 cache_filled: AtomicU32::new(0),
-                pending: [const { AtomicU64::new(0) }; super::adapt::SWAPS],
-                pending_round: [const { AtomicU32::new(0) }; super::adapt::SWAPS],
+                pending: [const { AtomicU64::new(0) }; modelos_core::engine::policy::adapt::SWAPS],
+                pending_round: [const { AtomicU32::new(0) };
+                    modelos_core::engine::policy::adapt::SWAPS],
                 windows: AtomicU32::new(0),
                 swapped: AtomicU64::new(0),
                 tail_skip: AtomicU32::new(0),
@@ -535,7 +536,8 @@ impl Filler {
         u64::from(self.fills.gpu_shared.load(Ordering::Relaxed))
     }
     /// Read the Instance's placement table: the RAM tier's eviction order
-    /// and the `probe` Join's share over PCIe. The GPU reads a blob in
+    /// and the `probe` Join's share over PCIe (the table's fixed one, and
+    /// the placement policy's for one-Request windows). The GPU reads a blob in
     /// place at about 19 GB/s against the CPU workers' 53 (4 of 8 made the
     /// GPU window 110 to 123 ms a round, `graph-native-route-co19`; 1 of 8 a
     /// warm first token 2.32 s against 2.09, `co22`), so the policies'
@@ -544,6 +546,12 @@ impl Filler {
         self.tier.set_lru(table.lru);
         self.fills.pcie_num.store(
             table.pcie_num.map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
+            Ordering::Relaxed,
+        );
+        self.fills.pcie_auto.store(
+            table
+                .pcie_auto
+                .map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
             Ordering::Relaxed,
         );
         self.fills
@@ -562,21 +570,17 @@ impl Filler {
             chunk.store(va, Ordering::Release);
         }
     }
-    /// After a decode window fenced: the swaps it fetched take their slots,
-    /// and every `adapt::EVERY` windows Strata's rule chooses the next ones
-    /// (`flash::adapt::choose`), then the counts decay. A swap waits until
-    /// a window misses its incoming Expert with the blob in the pool; one
-    /// that waits eight rounds is dropped. The outgoing Expert stays
+    /// After a round fenced: the swaps it fetched take their slots, since a
+    /// later round must not read an outgoing Expert from a slot its fetch
+    /// overwrote, and a decode round counts toward the adaptive tier's next
+    /// choice, which the placement policy makes between Steps
+    /// (`policy::PlacementState::observe`). The outgoing Expert stays
     /// resident until its slot is overwritten. Returns the swaps landed.
-    /// Every round lands its swaps (a later round must not read an outgoing
-    /// Expert from a slot its fetch overwrote); only a decode round counts.
-    pub fn adapt_window(&self, decode: bool) -> u32 {
-        use super::adapt;
+    pub fn land_swaps(&self, decode: bool) -> u32 {
         let f = &self.fills;
         let table = f.residency_at.load(Ordering::Relaxed) as *mut i32;
-        let geometry = f.geometry.load(Ordering::Relaxed);
-        let (layers, experts) = ((geometry >> 32) as u32, geometry as u32);
-        if table.is_null() || experts == 0 || experts as usize > adapt::MAX_EXPERTS {
+        let experts = f.geometry.load(Ordering::Relaxed) as u32;
+        if table.is_null() || experts == 0 {
             return 0;
         }
         let at = |layer: u32, expert: u32| (layer * experts + expert) as usize;
@@ -592,82 +596,20 @@ impl Filler {
             }
         }
         f.swapped.fetch_add(u64::from(landed), Ordering::Relaxed);
-        if !decode {
-            return landed;
+        if decode {
+            f.windows.fetch_add(1, Ordering::Relaxed);
         }
-        let window = f.windows.fetch_add(1, Ordering::Relaxed) + 1;
-        if window % adapt::EVERY != 0 {
-            return landed;
-        }
-        let round = window / adapt::EVERY;
-        let Some(usage) = self.tier.usage() else {
-            return landed;
-        };
-        // Keys a pending swap holds: its incoming and outgoing Experts.
-        let mut busy = [0u64; 64 * adapt::MAX_EXPERTS / 64];
-        let mut free = 0usize;
-        for (entry, chosen) in f.pending.iter().zip(&f.pending_round) {
-            match Pending::unpack(entry.load(Ordering::Acquire)) {
-                Some(_) if round.saturating_sub(chosen.load(Ordering::Relaxed)) >= 8 => {
-                    entry.store(0, Ordering::Release);
-                    free += 1;
-                }
-                Some(p) => {
-                    for e in [p.incoming, p.outgoing] {
-                        let key = (p.layer as usize % 64) * adapt::MAX_EXPERTS + e as usize;
-                        busy[key / 64] |= 1 << (key % 64);
-                    }
-                }
-                None => free += 1,
-            }
-        }
-        let held = |layer: u32, expert: u32| {
-            let key = (layer as usize % 64) * adapt::MAX_EXPERTS + expert as usize;
-            busy[key / 64] & (1 << (key % 64)) != 0
-        };
-        let filled = f.cache_filled.load(Ordering::Relaxed);
-        let resident = |layer: u32, expert: u32| {
-            let slot = unsafe { *table.add(at(layer, expert)) };
-            slot >= 0 && (slot as u32) < filled && !held(layer, expert)
-        };
-        let eligible = |layer: u32, expert: u32| {
-            !held(layer, expert)
-                && self.tier.slot_of(layer, expert).is_some_and(|slot| {
-                    f.gpu_chunks
-                        .get(slot as usize / POOL_CHUNK)
-                        .is_some_and(|c| c.load(Ordering::Acquire) != 0)
-                })
-        };
-        let mut out = [adapt::Swap::default(); adapt::SWAPS];
-        let chosen = adapt::choose(
-            usage,
-            layers,
-            experts,
-            resident,
-            eligible,
-            &mut out[..free.min(adapt::SWAPS)],
-        );
-        let mut next = 0usize;
-        for swap in &out[..chosen] {
-            let slot = unsafe { *table.add(at(swap.layer, swap.outgoing)) };
-            while next < adapt::SWAPS && f.pending[next].load(Ordering::Acquire) != 0 {
-                next += 1;
-            }
-            if next == adapt::SWAPS || slot < 0 {
-                break;
-            }
-            let p = Pending {
-                layer: swap.layer,
-                incoming: swap.incoming,
-                outgoing: swap.outgoing,
-                slot: slot as u32,
-                landed: false,
-            };
-            f.pending_round[next].store(round, Ordering::Relaxed);
-            f.pending[next].store(p.pack(), Ordering::Release);
-        }
-        adapt::decay(usage);
         landed
+    }
+    /// The VRAM slot the residency table gives an Expert, if any.
+    fn residency(&self, layer: u32, expert: u32) -> Option<u32> {
+        let table = self.fills.residency_at.load(Ordering::Relaxed) as *const i32;
+        let geometry = self.fills.geometry.load(Ordering::Relaxed);
+        let (layers, experts) = ((geometry >> 32) as u32, geometry as u32);
+        if table.is_null() || layer >= layers || expert >= experts {
+            return None;
+        }
+        u32::try_from(unsafe { *table.add((layer * experts + expert) as usize) }).ok()
     }
     /// Swaps the adaptive tier landed since the Instance started.
     pub fn swapped(&self) -> u64 {
@@ -680,22 +622,13 @@ impl Filler {
             self.fills.pool_jobs.load(Ordering::Relaxed),
         )
     }
-    /// Whether the policy table fixed the PCIe share (then nothing refines it).
-    pub fn pcie_fixed(&self) -> bool {
-        self.fills.pcie_num.load(Ordering::Relaxed) != PCIE_IMAGE
+    /// The Image's captured PCIe share, as `pcie_num`.
+    pub fn pcie_image(&self) -> u32 {
+        self.fills.pcie_image.load(Ordering::Relaxed)
     }
-    /// The share a one-Request window runs now, as `pcie_num`.
-    pub fn pcie_current(&self) -> u32 {
-        match self.fills.pcie_auto.load(Ordering::Relaxed) {
-            PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed),
-            share => share,
-        }
-    }
-    /// Strata's refined share for one-Request windows, as `pcie_num`.
-    pub fn set_pcie_auto(&self, share: u32) {
-        self.fills
-            .pcie_auto
-            .store(share.min(256), Ordering::Relaxed);
+    /// Decode windows since the Instance started.
+    pub fn decode_windows(&self) -> u64 {
+        u64::from(self.fills.windows.load(Ordering::Relaxed))
     }
     /// An Expert blob's bytes: the pool's stride.
     pub fn blob_bytes(&self) -> u64 {
@@ -1867,6 +1800,69 @@ mod tail_tests {
     }
 }
 
+/// The adaptive tier's swap table (`policy::SwapTable`): the placement
+/// policy reads the residency table and the pool and writes `pending`; the
+/// walk fetches a pending swap's Expert into its slot (`dst2`) and
+/// `land_swaps` lands it.
+impl modelos_core::engine::policy::SwapTable for Filler {
+    fn geometry(&self) -> (u32, u32) {
+        if self.fills.residency_at.load(Ordering::Relaxed) == 0 {
+            return (0, 0);
+        }
+        let g = self.fills.geometry.load(Ordering::Relaxed);
+        ((g >> 32) as u32, g as u32)
+    }
+    #[allow(clippy::mut_from_ref)]
+    fn usage(&self) -> Option<&mut [f32]> {
+        self.tier.usage()
+    }
+    fn resident(&self, layer: u32, expert: u32) -> bool {
+        let filled = self.fills.cache_filled.load(Ordering::Relaxed);
+        self.residency(layer, expert)
+            .is_some_and(|slot| slot < filled)
+    }
+    fn at_hand(&self, layer: u32, expert: u32) -> bool {
+        self.tier.slot_of(layer, expert).is_some_and(|slot| {
+            self.fills
+                .gpu_chunks
+                .get(slot as usize / POOL_CHUNK)
+                .is_some_and(|c| c.load(Ordering::Acquire) != 0)
+        })
+    }
+    fn entry(&self, i: usize) -> Option<(modelos_core::engine::policy::adapt::Swap, u32)> {
+        let p = Pending::unpack(self.fills.pending.get(i)?.load(Ordering::Acquire))?;
+        let swap = modelos_core::engine::policy::adapt::Swap {
+            gain: 0.0,
+            layer: p.layer,
+            incoming: p.incoming,
+            outgoing: p.outgoing,
+        };
+        Some((swap, self.fills.pending_round[i].load(Ordering::Relaxed)))
+    }
+    fn clear(&self, i: usize) {
+        if let Some(entry) = self.fills.pending.get(i) {
+            entry.store(0, Ordering::Release);
+        }
+    }
+    fn write(&self, i: usize, swap: modelos_core::engine::policy::adapt::Swap, round: u32) -> bool {
+        let (Some(entry), Some(slot)) = (
+            self.fills.pending.get(i),
+            self.residency(swap.layer, swap.outgoing),
+        ) else {
+            return false;
+        };
+        let p = Pending {
+            layer: swap.layer,
+            incoming: swap.incoming,
+            outgoing: swap.outgoing,
+            slot,
+            landed: false,
+        };
+        self.fills.pending_round[i].store(round, Ordering::Relaxed);
+        entry.store(p.pack(), Ordering::Release);
+        true
+    }
+}
 #[cfg(test)]
 mod pending_tests {
     use super::Pending;

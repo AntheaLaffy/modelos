@@ -51,6 +51,14 @@ impl Engine for ModelGpu<'_> {
             native.set_placement(table)
         }
     }
+    fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
+        self.native
+            .as_ref()
+            .and_then(|native| native.placement_counters())
+    }
+    fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
+        self.native.as_ref().and_then(|native| native.swap_table())
+    }
     fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
         // per Request; divide the remaining rows among the prompt Requests.

@@ -240,10 +240,9 @@ pub struct FlashSlot<'a> {
     round: Option<Round>,
     /// Strata's draft policy for this Instance's decode windows.
     draft_policy: super::spec::DraftPolicy,
-    /// Strata's refinement of the PCIe share for one Request, started once
-    /// the link's rate is known.
-    pcie_auto: super::pcie::PcieAuto,
-    pcie_started: bool,
+    /// One-Request windows retired, over which the placement policy's
+    /// `PcieAuto` reads the CPU pool's rate.
+    alone_windows: u64,
     /// The conversation checkpoint in `CHECKPOINT_BANK`, while that slot
     /// holds it.
     checkpoint: Option<Checkpoint>,
@@ -552,8 +551,7 @@ impl<'a> FlashSlot<'a> {
             uploaded: core::cell::Cell::new(false),
             round: None,
             draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
-            pcie_auto: super::pcie::PcieAuto::new(),
-            pcie_started: false,
+            alone_windows: 0,
             checkpoint: None,
             cpu: cpu.map(CpuRings::new),
             // Rounds go on from the walk's last one: its helpers stop at a
@@ -2291,8 +2289,7 @@ impl<'a> FlashSlot<'a> {
             uploaded: core::cell::Cell::new(false),
             round: None,
             draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
-            pcie_auto: super::pcie::PcieAuto::new(),
-            pcie_started: false,
+            alone_windows: 0,
             checkpoint: None,
             cpu: None,
             walk_round: 0,
@@ -2584,6 +2581,22 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             filler.set_placement(table)
         }
     }
+    fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
+        let filler = self.filler?;
+        let (pool_ns, pool_jobs) = filler.pool_counters();
+        Some(modelos_core::engine::policy::Counters {
+            alone_windows: self.alone_windows,
+            decode_windows: filler.decode_windows(),
+            pool_ns,
+            pool_jobs,
+            blob_bytes: filler.blob_bytes(),
+            pcie_image: filler.pcie_image(),
+        })
+    }
+    fn swap_table(&self) -> Option<&dyn modelos_core::engine::policy::SwapTable> {
+        self.filler
+            .map(|filler| filler as &dyn modelos_core::engine::policy::SwapTable)
+    }
     /// The prompt rows a Request runs a round: one while several Requests
     /// share the slot window, the window's rows when one runs alone.
     fn prompt_rows(&self) -> u32 {
@@ -2778,8 +2791,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             if let Some(filler) = self.filler {
                 unsafe { filler.grow() };
                 // Strata's adaptive tier between rounds: every round lands
-                // its swaps, a decode round counts toward the next choice.
-                filler.adapt_window(self.round.as_ref().is_some_and(|r| !r.prompt));
+                // its swaps, and a decode round counts toward the next
+                // choice, which the placement policy makes between Steps.
+                filler.land_swaps(self.round.as_ref().is_some_and(|r| !r.prompt));
             }
             // Where the round's Experts came from: `held` is misses the RAM
             // tier answered without a read, `reads` is the ones that reached
@@ -2988,33 +3002,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                             round.lookup_match,
                             ms,
                         );
-                        // Strata's `PcieAuto`: the share for one-Request
-                        // windows, refined from the CPU pool's rate.
-                        if let Some(filler) = self.filler.filter(|f| !f.pcie_fixed()) {
-                            let (ns, jobs) = filler.pool_counters();
-                            if !self.pcie_started {
-                                let link = modelos_core::gpu::link_rate();
-                                if link != 0 {
-                                    self.pcie_auto.start(
-                                        link as f64 / 1e9,
-                                        filler.blob_bytes() as f64,
-                                        ns,
-                                        jobs,
-                                    );
-                                    self.pcie_started = true;
-                                }
-                            } else if let Some(share) = self.pcie_auto.window(
-                                ns,
-                                jobs,
-                                super::pcie::twentieths(filler.pcie_current()),
-                            ) {
-                                filler.set_pcie_auto(super::pcie::pcie_num(share));
-                                note(
-                                    b"ROLE_GRAPH_PCIE refined twentieths=",
-                                    &[(b"", u64::from(share)), (b" jobs=", jobs)],
-                                );
-                            }
-                        }
+                        // A one-Request window: the placement policy reads
+                        // the CPU pool's rate over these (`PcieAuto`).
+                        self.alone_windows += 1;
                     }
                 }
                 request.drafts = drafts;

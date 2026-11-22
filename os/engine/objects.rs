@@ -150,6 +150,7 @@ impl Policy {
         crate::engine::policy::Placement {
             lru: matches!(self, Self::Lru),
             pcie_num: None,
+            pcie_auto: None,
             prefill: true,
             tail_skip: 7,
         }
@@ -474,6 +475,15 @@ pub trait Engine {
     /// The placement table the Instance's policy writes; a mechanism that
     /// owns a cache reads it between Steps, one that does not ignores it.
     fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
+    /// What the model's placement mechanism counted, read by the placement
+    /// policy between Steps (`policy::PlacementState::observe`).
+    fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
+        None
+    }
+    /// The adaptive tier's swap table the placement policy writes.
+    fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
+        None
+    }
     /// Actual/reserved provider host storage, included in admission accounting.
     fn prefix_host_bytes(&self) -> u64 {
         0
@@ -823,6 +833,9 @@ pub struct Instance<E: Engine> {
     /// What the owner has measured of this Instance's Steps. Empty means
     /// nothing is measured yet, so no route is chosen.
     pub(crate) costs: crate::engine::policy::Costs,
+    /// The placement policy's state between Steps and the table it last
+    /// wrote (`policy::PlacementState`).
+    placement: crate::engine::policy::PlacementState,
     requests: Table<Option<Request>>,
     generations: Table<u32>,
     cursor: usize,
@@ -896,6 +909,9 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).state).write(InstanceState::Activating);
         core::ptr::addr_of_mut!((*storage).policy).write(policy);
         core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
+        core::ptr::addr_of_mut!((*storage).placement).write(
+            crate::engine::policy::PlacementState::new(policy.placement()),
+        );
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
         core::ptr::addr_of_mut!((*storage).generations).write(workspace.generations);
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
@@ -1143,7 +1159,8 @@ impl<E: Engine> Instance<E> {
             return Err(Error::State);
         }
         self.policy = policy;
-        self.engine.set_placement(policy.placement());
+        self.placement = crate::engine::policy::PlacementState::new(policy.placement());
+        self.engine.set_placement(self.placement.table());
         Ok(())
     }
     /// Park a drained Instance while retaining its existing memory/channels.
@@ -1202,6 +1219,35 @@ impl<E: Engine> Instance<E> {
     /// `activate` can route by it.
     pub fn observe(&mut self, seen: &crate::engine::policy::Observation) {
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
+        // The placement policy, between Steps: it reads what the model's
+        // mechanism counted and writes the tables the mechanism reads.
+        let Some(counters) = self.engine.placement_counters() else {
+            return;
+        };
+        let link = crate::gpu::link_rate();
+        let changed = self
+            .placement
+            .observe(counters, link, self.engine.swap_table());
+        if let Some(table) = changed {
+            self.engine.set_placement(table);
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            {
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 96];
+                let mut at = put(&mut line, 0, b"ROLE_POLICY_PLACEMENT pcie_auto=");
+                at = put_hex(&mut line, at, table.pcie_auto.map_or(u64::MAX, u64::from));
+                at = put(&mut line, at, b" jobs=");
+                at = put_hex(&mut line, at, counters.pool_jobs);
+                at = put(&mut line, at, b"\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
+            }
+        }
+    }
+    /// A newly bound model counts from zero, so the placement policy starts
+    /// over from the Instance's policy's table.
+    pub(crate) fn restart_placement(&mut self) -> crate::engine::policy::Placement {
+        self.placement = crate::engine::policy::PlacementState::new(self.policy.placement());
+        self.placement.table()
     }
     /// The tier this Instance routes to, or `None` while nothing is measured.
     pub fn route(&self) -> Option<usize> {

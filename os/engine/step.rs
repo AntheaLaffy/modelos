@@ -428,6 +428,7 @@ impl<'a> Gpu<'a> {
             table: crate::engine::policy::Placement {
                 lru: false,
                 pcie_num: None,
+                pcie_auto: None,
                 prefill: false,
                 tail_skip: 0,
             },
@@ -1048,7 +1049,7 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         self.engine.mixed = native.mixed();
         self.engine.native = Some(native);
         // The bound model reads its Instance's policy table from the first Step.
-        let table = self.policy().placement();
+        let table = self.restart_placement();
         crate::engine::objects::Engine::set_placement(&mut self.engine, table);
         if let Err(error) = self.poll_placement() {
             let native = self.engine.native.take().unwrap();
@@ -1096,7 +1097,7 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         // A bound model installs its policy's table before its first Step
         // (design: "Policies produce tables ... the mechanism only reads
         // it"); a control request replaces it between Steps (`set_policy`).
-        let table = self.policy().placement();
+        let table = self.restart_placement();
         crate::engine::objects::Engine::set_placement(&mut self.engine, table);
         Ok(())
     }
