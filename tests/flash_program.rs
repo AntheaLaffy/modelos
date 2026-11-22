@@ -3366,7 +3366,8 @@ fn actual() {
                     // segment as combine. Repeat with CE-streamed sources.
                     {
                         use flash::expert::{
-                            ExpertBlob, Gather, Group, Hidden, StreamGroup, StreamInput,
+                            ExpertBlob, Gather, Group, GroupInput, Hidden, MixedGroup, StreamGroup,
+                            StreamInput,
                         };
                         use flash::mmq::{q8_bytes, Phase, Product, ProductBuffers, Quantize};
                         use flash::vocabulary::{ExpertOp, GroupPlan};
@@ -3381,10 +3382,10 @@ fn actual() {
                             used = start + bytes;
                             MappedRange::new(&group_map, start, bytes).unwrap()
                         };
-                        let table = take(8);
+                        let table = take(12);
                         let ids = take(row * u64::from(g.top_k) * 4);
-                        let gu = take(u64::from(g.ff) * 2 * f.gu_row + 4096);
-                        let down = take(u64::from(g.n) * f.down_row + 4096);
+                        let gu = take(u64::from(g.ff) * 4 * f.gu_row + 4096);
+                        let down = take(u64::from(g.n) * 2 * f.down_row + 4096);
                         let xq = take(q8_bytes(m * g.top_k, g.n).unwrap());
                         let hq = take(q8_bytes(m, g.ff).unwrap());
                         let gate_up = take(row * u64::from(g.top_k) * u64::from(g.ff) * 8);
@@ -3453,9 +3454,23 @@ fn actual() {
                             source: &streamed,
                             destination: MappedRange::new(&ring, 0, f.bytes).unwrap(),
                         }];
-                        for stream in [false, true] {
+                        let mixed_stream = [GroupInput::Streamed(StreamInput {
+                            source: &streamed,
+                            destination: inputs[0].destination,
+                        })];
+                        for mode in 0..3 {
+                            let stream = mode != 0;
                             let group = |phase, product| {
-                                if stream {
+                                if mode == 2 {
+                                    ExpertOp::Mixed(MixedGroup {
+                                        layer: 0,
+                                        phase,
+                                        inputs: &mixed_stream,
+                                        gate_up: gu,
+                                        down,
+                                        product,
+                                    })
+                                } else if stream {
                                     ExpertOp::Streamed(StreamGroup {
                                         layer: 0,
                                         phase,
@@ -3520,6 +3535,14 @@ fn actual() {
                                         &group_operands,
                                     ),
                                     ExpertOp::Streamed(p) => model.compile_streamed_expert_group(
+                                        p,
+                                        registry,
+                                        storage,
+                                        key,
+                                        &work,
+                                        &group_operands,
+                                    ),
+                                    ExpertOp::Mixed(p) => model.compile_mixed_expert_group(
                                         p,
                                         registry,
                                         storage,
@@ -3651,11 +3674,16 @@ fn actual() {
                                     source: &local_streamed,
                                     destination: MappedRange::new(&ring, 0, f.bytes).unwrap(),
                                 }];
+                                let local_mixed = [GroupInput::Streamed(StreamInput {
+                                    source: &local_streamed,
+                                    destination: local_inputs[0].destination,
+                                })];
                                 let mut local_ops = ops;
                                 for op in &mut local_ops {
                                     match op {
                                         ExpertOp::Resident(p) => p.gather.blobs = &local_resident,
                                         ExpertOp::Streamed(p) => p.inputs = &local_inputs,
+                                        ExpertOp::Mixed(p) => p.inputs = &local_mixed,
                                         _ => {}
                                     }
                                 }
@@ -3705,6 +3733,155 @@ fn actual() {
                             retained.extend([&source, &ram, &ring, &group_map]);
                             drain_program(&p, &retained, &signal);
                             println!("composed Flash groups stream{stream} slot{slot} rows{m}: identical quantize/gather/MMQ/hidden/combine and {copies} CE copies; CPU only");
+                        }
+                        // Two distinct Experts in one group: cache hit first,
+                        // one streamed miss second. The production kernels'
+                        // argument reference is the original Gather/MMQ with
+                        // the miss already at its ring destination.
+                        let miss = unsafe {
+                            ExpertBlob::after_transfer(
+                                &model,
+                                0,
+                                1,
+                                MappedRange::new(&ram, 0, f.bytes).unwrap(),
+                            )
+                        }
+                        .unwrap();
+                        let ring_blob = unsafe {
+                            ExpertBlob::after_transfer(
+                                &model,
+                                0,
+                                1,
+                                MappedRange::new(&ring, 0, f.bytes).unwrap(),
+                            )
+                        }
+                        .unwrap();
+                        let mixed_inputs = [
+                            GroupInput::Resident(&resident[0]),
+                            GroupInput::Streamed(StreamInput {
+                                source: &miss,
+                                destination: ring_blob.data(),
+                            }),
+                        ];
+                        // Source values/transfers are emulated here, as for
+                        // the resident and all-streamed groups above.
+                        let reference_blobs = [
+                            unsafe { ExpertBlob::after_transfer(&model, 0, 0, resident[0].data()) }
+                                .unwrap(),
+                            ring_blob,
+                        ];
+                        for (phase, mut product) in
+                            [(Phase::GateUp, gate_product), (Phase::Down, down_product)]
+                        {
+                            product.experts = 2;
+                            let reference = Group {
+                                gather: Gather {
+                                    layer: 0,
+                                    phase,
+                                    blobs: &reference_blobs,
+                                    gate_up: gu,
+                                    down,
+                                },
+                                product,
+                            };
+                            let compiled = model
+                                .compile_expert_group(
+                                    &reference,
+                                    registry,
+                                    staging(&frame, &mut stage, &mut push, &signal, local),
+                                    key,
+                                    &work,
+                                    &group_operands,
+                                )
+                                .unwrap();
+                            let expected: Vec<_> =
+                                active_arguments(&model, &compiled, &frame, &entries)
+                                    .into_iter()
+                                    .map(|(k, a)| (k, a.to_vec()))
+                                    .collect();
+                            drop(compiled);
+                            let mixed = MixedGroup {
+                                layer: 0,
+                                phase,
+                                inputs: &mixed_inputs,
+                                gate_up: gu,
+                                down,
+                                product,
+                            };
+                            let compiled = model
+                                .compile_mixed_expert_group(
+                                    &mixed,
+                                    registry,
+                                    staging(&frame, &mut stage, &mut push, &signal, local),
+                                    key,
+                                    &work,
+                                    &group_operands,
+                                )
+                                .unwrap();
+                            let actual: Vec<_> =
+                                active_arguments(&model, &compiled, &frame, &entries)
+                                    .into_iter()
+                                    .map(|(k, a)| (k, a.to_vec()))
+                                    .collect();
+                            assert_eq!(actual, expected, "mixed cache/ring membership preserves original gather and MMQ arguments");
+                            let lengths = if phase == Phase::GateUp {
+                                vec![
+                                    (0, u64::from(g.ff) * f.gu_row),
+                                    (f.up, u64::from(g.ff) * f.gu_row),
+                                ]
+                            } else {
+                                vec![(f.down, u64::from(g.n) * f.down_row)]
+                            };
+                            let copies: Vec<_> = compiled
+                                .push_words()
+                                .windows(17)
+                                .enumerate()
+                                .filter(|(_, w)| w[0] == 0x20018000 && w[1] == 0xcab5)
+                                .collect();
+                            assert_eq!(copies.len(), lengths.len());
+                            assert_eq!(compiled.recording().copies as usize, lengths.len());
+                            for ((at, words), (offset, bytes)) in copies.into_iter().zip(lengths) {
+                                let release = (u64::from(words[12]) << 32) | u64::from(words[13]);
+                                let value = words[14];
+                                let expected = gpu::dma::DmaCopy {
+                                    source: miss.data().address() + offset,
+                                    destination: reference_blobs[1].data().address() + offset,
+                                    bytes: bytes as u32,
+                                    release,
+                                    value,
+                                }
+                                .build()
+                                .unwrap();
+                                assert_eq!(words, &expected);
+                                assert_eq!(
+                                    &compiled.push_words()[at + 17..at + 23],
+                                    &gpu::launch::acquire_pushbuffer(release, value).unwrap()
+                                );
+                            }
+                            let mut retained = composed_retained.clone();
+                            retained.extend([&source, &ram, &ring, &group_map]);
+                            drain_program(&compiled, &retained, &signal);
+                            drop(compiled);
+                            if m == 1 && phase == Phase::GateUp {
+                                let alias = owner.alias(&source, 0xf500000000);
+                                let unsafe_inputs = [
+                                    GroupInput::Resident(&resident[0]),
+                                    GroupInput::Streamed(StreamInput {
+                                        source: &miss,
+                                        destination: MappedRange::new(&alias, 0, f.bytes).unwrap(),
+                                    }),
+                                ];
+                                let bad = MixedGroup {
+                                    inputs: &unsafe_inputs,
+                                    ..mixed
+                                };
+                                let mut bad_operands = group_operands.clone();
+                                bad_operands.push(&alias);
+                                assert!(matches!(model.compile_mixed_expert_group(&bad, registry,
+                                    staging(&frame, &mut stage, &mut push, &signal, local), key, &work, &bad_operands),
+                                    Err(gpu::Error::Invalid)), "a streamed miss cannot overwrite a retained cache hit through a physical alias");
+                                owner.unmap(alias);
+                            }
                         }
                         for mapping in [source, ram, ring, group_map] {
                             owner.retire(mapping);

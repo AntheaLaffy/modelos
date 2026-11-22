@@ -8,7 +8,7 @@
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
 use super::{
-    expert::{Combine, CpuExchange, Group, Hidden, Shared, StreamGroup},
+    expert::{Combine, CpuExchange, Group, Hidden, MixedGroup, Shared, StreamGroup},
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
@@ -125,6 +125,7 @@ pub enum ExpertOp<'plan, 'a, 'image> {
     Quantize(Quantize<'a>),
     Resident(Group<'plan, 'a, 'image>),
     Streamed(StreamGroup<'plan, 'a, 'image>),
+    Mixed(MixedGroup<'plan, 'a, 'image>),
     Hidden(Hidden<'a>),
 }
 
@@ -475,6 +476,16 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                                 self.operands,
                                 &mut sequence,
                             )?
+                        }
+                        ExpertOp::Mixed(p) if p.layer == layer => {
+                            self.model.mixed_group_sequence(
+                                p,
+                                self.registry,
+                                private,
+                                self.batch,
+                                self.operands,
+                                &mut sequence,
+                            )?;
                         }
                         ExpertOp::Hidden(p) if p.layer == layer => self.model.hidden_calls(
                             p,

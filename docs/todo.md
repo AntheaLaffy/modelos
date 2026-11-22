@@ -182,6 +182,13 @@ agree (quotes 395, 396).
     ordinals, failed-fill cleanup, and existing window behavior; freestanding
     passes with no warning. The per-layer continuation still needs to call
     this port.
+  - One Expert group can now mix retained cache blobs with streamed misses
+    in its original membership order. The same recorder serves all-streamed
+    groups and emits phase copies only for misses before the original gather
+    and MMQ. Host checks compare mixed gather/MMQ arguments with their
+    individual builders, exact CAB5 copies/acquires for the missed member,
+    graph composition and temporary-plan drainage on all six shapes/both
+    slots, and a physical alias that would overwrite the retained cache hit.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

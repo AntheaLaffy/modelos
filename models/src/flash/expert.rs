@@ -100,6 +100,34 @@ pub struct StreamGroup<'plan, 'a, 'image> {
     pub down: MappedRange<'a>,
     pub product: Product<'a>,
 }
+/// Membership in original Expert-id order. Cache hits keep their actual
+/// place; misses have an owner-selected ring destination for this group.
+pub enum GroupInput<'plan, 'a, 'image> {
+    Resident(&'plan ExpertBlob<'a, 'image>),
+    Streamed(StreamInput<'plan, 'a, 'image>),
+}
+impl<'plan, 'a, 'image> GroupInput<'plan, 'a, 'image> {
+    fn source(&self) -> &'plan ExpertBlob<'a, 'image> {
+        match self {
+            Self::Resident(p) => p,
+            Self::Streamed(p) => p.source,
+        }
+    }
+    fn destination(&self) -> Option<MappedRange<'a>> {
+        match self {
+            Self::Resident(_) => None,
+            Self::Streamed(p) => Some(p.destination),
+        }
+    }
+}
+pub struct MixedGroup<'plan, 'a, 'image> {
+    pub layer: u32,
+    pub phase: Phase,
+    pub inputs: &'plan [GroupInput<'plan, 'a, 'image>],
+    pub gate_up: MappedRange<'a>,
+    pub down: MappedRange<'a>,
+    pub product: Product<'a>,
+}
 pub struct Hidden<'a> {
     pub layer: u32,
     pub active_rows: u32,
@@ -607,6 +635,57 @@ impl<'image> Model<'image> {
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         let count = p.inputs.len();
+        if count == 0 || count > 16 {
+            return Err(gpu::Error::Invalid);
+        }
+        let inputs: [GroupInput<'_, '_, 'image>; 16] = core::array::from_fn(|i| {
+            let input = &p.inputs[i.min(count - 1)];
+            GroupInput::Streamed(StreamInput {
+                source: input.source,
+                destination: input.destination,
+            })
+        });
+        self.mixed_group_sequence(
+            &MixedGroup {
+                layer: p.layer,
+                phase: p.phase,
+                inputs: &inputs[..count],
+                gate_up: p.gate_up,
+                down: p.down,
+                product: p.product,
+            },
+            registry,
+            private,
+            batch,
+            operands,
+            sequence,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_mixed_expert_group<'a>(
+        &'a self,
+        p: &MixedGroup<'_, 'a, 'image>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+            self.mixed_group_sequence(p, registry, &private, batch, operands, sequence)
+        })
+    }
+    pub(super) fn mixed_group_sequence(
+        &self,
+        p: &MixedGroup<'_, '_, 'image>,
+        registry: Registry<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sequence: &mut Sequence<'_>,
+    ) -> Result<()> {
+        let count = p.inputs.len();
         let weights = match p.phase {
             Phase::GateUp => p.gate_up,
             Phase::Down => p.down,
@@ -647,22 +726,29 @@ impl<'image> Model<'image> {
             b.fixup,
         ];
         for (i, input) in p.inputs.iter().enumerate() {
-            let source = input.source;
+            let source = input.source();
             if !core::ptr::eq(source.model, self)
                 || source.layer != p.layer
-                || input.destination.address() & 15 != 0
+                || input.destination().is_some_and(|to| to.address() & 15 != 0)
                 || p.inputs[..i]
                     .iter()
-                    .any(|old| old.source.expert == source.expert)
+                    .any(|old| old.source().expert == source.expert)
             {
                 return Err(gpu::Error::Invalid);
             }
             let from = view(source.data, f.bytes)?;
-            let to = view(input.destination, f.bytes)?;
-            mmq::aliases(&[from], &[to], private, operands)?;
+            let to = input
+                .destination()
+                .map(|to| view(to, f.bytes))
+                .transpose()?;
+            if let Some(to) = to {
+                mmq::aliases(&[from], &[to], private, operands)?;
+            } else {
+                mmq::aliases(&[from], &[], private, operands)?;
+            }
             // Copy destinations cannot overwrite another live blob, any MMQ
             // operand or original executable module, including physical aliases.
-            for range in [from, to] {
+            for range in core::iter::once(from).chain(to) {
                 if buffers.iter().flatten().any(|&b| overlap(range, b))
                     || registry
                         .entries
@@ -677,10 +763,12 @@ impl<'image> Model<'image> {
                 }
             }
             sources[i] = Some(from);
-            rings[i] = Some(to);
+            rings[i] = to;
         }
         for i in 0..count {
-            let to = rings[i].unwrap();
+            let Some(to) = rings[i] else {
+                continue;
+            };
             if sources.iter().flatten().any(|&from| overlap(to, from))
                 || rings[..i].iter().flatten().any(|&old| overlap(to, old))
             {
@@ -688,8 +776,11 @@ impl<'image> Model<'image> {
             }
         }
         for i in 0..count {
+            let Some(to) = rings[i] else {
+                continue;
+            };
             let from = sources[i].unwrap().address();
-            let to = rings[i].unwrap().address();
+            let to = to.address();
             let mut copy = |offset: u64, bytes: u64| {
                 sequence.copy(
                     from + offset,
@@ -711,8 +802,8 @@ impl<'image> Model<'image> {
         let planned: [ExpertBlob<'_, 'image>; 16] = core::array::from_fn(|i| ExpertBlob {
             model: self,
             layer: p.layer,
-            expert: p.inputs[i.min(count - 1)].source.expert,
-            data: rings[i.min(count - 1)].unwrap(),
+            expert: p.inputs[i.min(count - 1)].source().expert,
+            data: rings[i.min(count - 1)].unwrap_or(sources[i.min(count - 1)].unwrap()),
         });
         let gather = Gather {
             layer: p.layer,
