@@ -115,6 +115,9 @@ Each item says what is there now, what changes, and when it is done.
       with the next layer's norm.
     `compose` over a range of layers is how each segment is composed. Then the
     embedding, PLE and the head.
+  - Stage builders still to port from Strata's `src/prefill/prefill.cpp`, as
+    the others were: the router (gate projection and top-k), the final norm
+    and LM head, the sampler, and the MTP draft prompt.
 
 ### 4a. Policies and kernels added at run time (quote 399)
 
