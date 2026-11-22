@@ -70,26 +70,31 @@ Each item says what is there now, what changes, and when it is done.
 - Now:
   - The stage compilers compile against the real Image in host tests
     (`tests/flash_program.rs`): route, projection, hyper-connection read and
-    write, GDN (15 kernels a layer up to 64 rows), QSA, the expert stages, MMQ,
-    embedding, PLE.
-  - `forward.rs` orders the stages (embedding, PLE, then a GDN or QSA layer and
-    an Expert walk per layer) but runs only on the host, with no device and
-    empty walks.
-  - The captured 1-row window is 1,933 launches of 53 distinct kernels. Matching
-    code bytes names 763 of them as prompt kernels; the rest are relocated or
-    library code.
+    write, GDN, QSA, the expert stages, MMQ, embedding, PLE. They are the
+    prompt pass's kernels (Strata's `strata::prefill`: MMQ, chunked GDN,
+    `gr_broadcast`).
+  - The decode window runs other kernels. `kernels/capture/offload/window_map.py`
+    names all 1,933 launches of the captured 1-row window as 52 kernels: mmvq
+    matrix-vector products, Strata's verify kernels, decode attention, the
+    greedy sampler.
+  - `forward.rs` orders a prompt pass's stages (embedding, PLE, then a GDN or
+    QSA layer and an Expert walk per layer) but runs only on the host, with no
+    device and empty walks.
+  - So composition first produces the prompt pass. That is also the first half
+    of item 9: Flash's prompts read 8 rows a window round today, because the
+    captured prefill template never fences.
 - Change, in order:
-  1. `Model::compile_forward(rows)`: one Program for a decode window of `rows`.
-     It records every stage's calls in `forward`'s order, with the Live ports as
-     inputs and outputs and one arena of the stages' intermediate buffers.
-  2. A host test: it compiles for 1 to 8 rows against the Image and names the
-     same weights, state banks and ports as the captured window.
-  3. `template_for` composes when the Image holds no captured window for the
-     rows (2 to 5 and 7 today).
-  4. The GPU check, in step 3's verification run: the same tokens as the
-     captured window at 1, 6 and 8 rows.
-- Done when: a Flash Step runs a composed Program, and each `compile_*` piece is
-  wired in or deleted.
+  1. `Model::compile_prompt(rows)`: one Program for a prompt chunk of up to
+     `prompt.chunk()` rows. It records the stages in `forward`'s order, with the
+     Live ports as inputs and outputs, one arena of the stages' intermediate
+     buffers, and the CPU expert walk at each layer's exchange.
+  2. A host test: it compiles for 1, 64 and `prompt.chunk()` rows against the
+     Image and names the Image's own weights and state banks.
+  3. The owner runs it for a Step the `batch` hook plans as a prefill round.
+  4. The GPU check, in step 3's verification run: a prompt read through it
+     gives the same first token as the window rounds, with coherent text.
+- Done when: a Flash prompt runs as composed prefill Steps, and each
+  `compile_*` piece is wired in or deleted.
 
 ### 5. The Image declares its Join (part 4)
 
