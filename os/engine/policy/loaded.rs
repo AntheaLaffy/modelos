@@ -220,6 +220,13 @@ impl Loaded {
 pub struct Policy {
     object: Loaded,
     swaps: Box<abi::Swaps>,
+    /// The Join table a round hands the object: the mechanism's facts in,
+    /// the policy's destinations out. Boxed because it is the largest table
+    /// the ABI carries, and retained because a round runs once a Step.
+    join: Box<abi::Join>,
+    /// The next version a published Join table is given; identity only, so a
+    /// reader can tell one publication from the next.
+    join_version: u64,
 }
 
 impl Policy {
@@ -227,10 +234,13 @@ impl Policy {
     pub fn new(bytes: &[u8]) -> crate::Result<Self> {
         let object = Loaded::new(bytes)?;
         let swaps = Box::<abi::Swaps>::new_zeroed();
-        // `Swaps` is plain data, so all-zero is its empty table.
+        let join = Box::<abi::Join>::new_zeroed();
+        // Both are plain data, so all-zero is the empty table.
         Ok(Self {
             object,
             swaps: unsafe { swaps.assume_init() },
+            join: unsafe { join.assume_init() },
+            join_version: 0,
         })
     }
     /// The ABI version the object was built for.
@@ -253,6 +263,7 @@ impl Policy {
         link: u64,
         table: Option<&dyn crate::engine::policy::SwapTable>,
         inputs: &Inputs,
+        join: Option<&dyn JoinTable>,
     ) -> Option<crate::engine::policy::Placement> {
         let mut context = abi::Context {
             placement: to_abi(placement),
@@ -269,8 +280,6 @@ impl Policy {
             hooks: abi::HOOK_PLACEMENT,
             kv: inputs.kv.unwrap_or_default(),
             kv_present: u32::from(inputs.kv.is_some()),
-            states: inputs.states,
-            state_len: inputs.state_len,
             ..abi::Context::default()
         };
         if let Some(table) = table {
@@ -278,14 +287,89 @@ impl Policy {
             context.hooks |= abi::HOOK_TIER;
             context.swaps = &mut *self.swaps as *mut abi::Swaps;
         }
+        // A model whose Join geometry is wider than the ABI's runs without
+        // the hook rather than with a table a policy would read as whole.
+        let join = match join {
+            Some(join) if self.fill_join(join) => Some(join),
+            _ => None,
+        };
+        context = context.with_inputs(&inputs.states, join.map(|_| &mut *self.join));
         if self.object.run(&mut context) != abi::OK {
             return None;
         }
         if let Some(table) = table {
             apply(&self.swaps, table);
         }
+        if let Some(join) = join {
+            self.publish_join(join);
+        }
         let next = from_abi(context.placement_out);
         (next != placement).then_some(next)
+    }
+    /// Fill the Join scratch with the mechanism's tables and facts.
+    ///
+    /// Only the span the model names is written: a layer past its geometry
+    /// and a key past its dictionary stay zero. `false` means the model's
+    /// geometry is larger than the ABI's, so the round runs without the
+    /// hook rather than with a table a policy would read as whole.
+    fn fill_join(&mut self, join: &dyn JoinTable) -> bool {
+        let (layers, entries) = join.geometry();
+        if layers as usize > abi::JOIN_LAYERS || entries as usize > abi::JOIN_ENTRIES {
+            return false;
+        }
+        let join_out = &mut *self.join;
+        join_out.layers = layers;
+        join_out.entries = entries;
+        join_out.resident = [0; abi::JOIN_BITS];
+        join_out.probe = [0; abi::JOIN_BITS];
+        join_out.publish = 0;
+        for layer in 0..layers as usize {
+            join_out.strategy[layer] = join.strategy(layer as u32);
+            // The ABI's targets are layer-major at `JOIN_ENTRIES`, so a
+            // model with a narrower dictionary still names its own keys
+            // last-layer-first-wins and no stale row survives.
+            let at = layer * abi::JOIN_ENTRIES;
+            for key in 0..entries as usize {
+                if join.resident(layer as u32, key as u32) {
+                    abi::Join::set_fact(&mut join_out.resident, layer as u32, key as u32, true);
+                }
+                if join.probe(layer as u32, key as u32) {
+                    abi::Join::set_fact(&mut join_out.probe, layer as u32, key as u32, true);
+                }
+                join_out.targets[at + key] = 0;
+            }
+        }
+        true
+    }
+    /// Publish what the object wrote at the Join hook, once.
+    ///
+    /// A round that leaves `publish` at 0 changes nothing: the model's own
+    /// compatibility writer stays in charge, exactly as an object with no
+    /// Join hook. A published table is one version, and its strategies are
+    /// the object's (a value outside `Resident/Probe/Scan` refuses the whole
+    /// publication, which `Bank::publish` does after clearing).
+    fn publish_join(&mut self, join: &dyn JoinTable) {
+        if self.join.publish == 0 {
+            return;
+        }
+        let (layers, entries) = (self.join.layers as usize, self.join.entries as usize);
+        if layers == 0
+            || layers > abi::JOIN_LAYERS
+            || entries > abi::JOIN_ENTRIES
+            || self.join.strategy[..layers]
+                .iter()
+                .any(|s| crate::model::join::Strategy::try_from(*s).is_err())
+        {
+            return;
+        }
+        let version = join.version().max(self.join_version) + 1;
+        let targets = &self.join.targets;
+        if join
+            .publish(version, &self.join.strategy[..layers], targets)
+            .is_ok()
+        {
+            self.join_version = version;
+        }
     }
     /// The draft hook, after the placement one: the window the model will run
     /// next, and the lookup drafts this object picks for it.
@@ -301,8 +385,8 @@ impl Policy {
                 drafts: &mut drafts as *mut abi::Drafts,
                 kv: inputs.kv.unwrap_or_default(),
                 kv_present: u32::from(inputs.kv.is_some()),
-                states: inputs.states,
-                state_len: inputs.state_len,
+                states: inputs.states.as_ptr(),
+                state_len: inputs.states.len() as u32,
                 ..abi::Context::default()
             };
             self.object.run(&mut context);
@@ -322,8 +406,8 @@ impl Policy {
             drafts: &mut drafts as *mut abi::Drafts,
             kv: inputs.kv.unwrap_or_default(),
             kv_present: u32::from(inputs.kv.is_some()),
-            states: inputs.states,
-            state_len: inputs.state_len,
+            states: inputs.states.as_ptr(),
+            state_len: inputs.states.len() as u32,
             ..abi::Context::default()
         };
         if self.object.run(&mut context) != abi::OK {
@@ -392,22 +476,25 @@ fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
 }
 
 /// The inputs a model kept for its policy hooks: the native KV pool's last
-/// observation and its retained state-view rows. Both are read-only and
-/// optional; a model that publishes none leaves them empty, which is what a
-/// policy sees as "no observation".
+/// observation and every retained state-view row.
+///
+/// Both are read-only and optional. The rows are copied into ABI records
+/// here, once per round, because a model's counters are Rust cells rather
+/// than an array a policy may read: the policy sees values, never the
+/// mechanism's owns them, and a row names the exact Object/version/epoch it
+/// was reported for.
 pub struct Inputs {
     pub kv: Option<abi::KvRow>,
-    pub states: [abi::StateRow; abi::STATE_ROWS],
-    pub state_len: u32,
+    /// Every row the model published, in its own order.
+    pub states: alloc::boxed::Box<[abi::StateRow]>,
 }
 
 impl Inputs {
-    /// No observation: what a model publishes none of.
+    /// No observation.
     pub fn none() -> Self {
         Self {
             kv: None,
-            states: [abi::StateRow::default(); abi::STATE_ROWS],
-            state_len: 0,
+            states: alloc::vec::Vec::new().into_boxed_slice(),
         }
     }
     /// Read what the Instance's engine kept for a between-Steps round.
@@ -423,31 +510,117 @@ impl Inputs {
                 counts: counts(usage.counts),
             }
         });
-        let mut states = [abi::StateRow::default(); abi::STATE_ROWS];
-        let mut state_len = 0u32;
-        if let Some(rows) = instance.state_counts() {
-            for usage in rows.observations().take(abi::STATE_ROWS) {
-                let (namespace, slot, generation) = object_id(usage.object);
-                states[state_len as usize] = abi::StateRow {
-                    object_namespace: namespace,
-                    object_slot: slot,
-                    object_generation: generation,
-                    version: usage.version,
-                    epoch: usage.epoch,
-                    offset: usage.offset,
-                    bytes: usage.bytes,
-                    bank: usage.bank,
-                    role: usage.role,
-                    layer: usage.layer,
-                    counts: counts(usage.counts),
-                };
-                state_len += 1;
-            }
-        }
+        let states: alloc::vec::Vec<abi::StateRow> = match instance.state_counts() {
+            Some(rows) => rows
+                .observations()
+                .map(|usage| {
+                    let (namespace, slot, generation) = object_id(usage.object);
+                    abi::StateRow {
+                        object_namespace: namespace,
+                        object_slot: slot,
+                        object_generation: generation,
+                        version: usage.version,
+                        epoch: usage.epoch,
+                        offset: usage.offset,
+                        bytes: usage.bytes,
+                        bank: usage.bank,
+                        role: usage.role,
+                        layer: usage.layer,
+                        counts: counts(usage.counts),
+                    }
+                })
+                .collect(),
+            None => alloc::vec::Vec::new(),
+        };
         Self {
             kv,
-            states,
-            state_len,
+            states: states.into_boxed_slice(),
+        }
+    }
+}
+
+/// The facts a Join round reads for one key, and where its destinations go.
+///
+/// This is the mechanism's own bank (`model::join::Bank`) plus its current
+/// per-key source facts (`Instance::join_source`); the loader copies the
+/// facts in, runs the object, and publishes what it wrote.
+pub trait JoinTable {
+    /// Layers, and entries a layer.
+    fn geometry(&self) -> (u32, u32);
+    /// The strategy each layer's dispatch follows now.
+    fn strategy(&self, layer: u32) -> u32;
+    /// The version of the tables published now; 0 means the model's own
+    /// compatibility writer is in charge and no policy table is live.
+    fn version(&self) -> u64;
+    /// Whether the key is in VRAM now.
+    fn resident(&self, layer: u32, key: u32) -> bool;
+    /// Whether a warm RAM-tier copy of the key has a retained GPU alias now.
+    fn probe(&self, layer: u32, key: u32) -> bool;
+    /// Publish the policy's tables as one version: one strategy per layer
+    /// and one destination per (layer, key), in the ABI's own layer-major
+    /// layout (`targets[layer * JOIN_ENTRIES + key]`). A version of 0
+    /// selects the model's own compatibility writer, so it is never
+    /// published here.
+    fn publish(&self, version: u64, strategy: &[u32], targets: &[u32]) -> crate::Result<()>;
+}
+
+/// The mechanism's Join bank and its per-key source facts, as one
+/// `JoinTable` for a policy round.
+///
+/// The bank is the Instance's own charged coherent frame; the facts come
+/// from `Engine::join_source`, which reads the model's current cache and
+/// RAM-tier views. Neither grants a policy a source: what it publishes is
+/// destinations, and a consumer still claims the real one.
+pub struct BankJoin<'a, E: crate::Engine + ?Sized> {
+    engine: &'a E,
+    bank: crate::model::join::Bank<'a>,
+}
+
+impl<'a, E: crate::Engine + ?Sized> BankJoin<'a, E> {
+    pub fn new(engine: &'a E, bank: crate::model::join::Bank<'a>) -> Self {
+        Self { engine, bank }
+    }
+}
+
+impl<E: crate::Engine + ?Sized> JoinTable for BankJoin<'_, E> {
+    fn geometry(&self) -> (u32, u32) {
+        (self.bank.layers(), self.bank.entries())
+    }
+    fn strategy(&self, layer: u32) -> u32 {
+        match self.bank.strategies().get(layer as usize) {
+            // Safety: a between-Steps round, every accepted reader drained.
+            Some(cell) => unsafe { cell.get().read_volatile() },
+            None => 0,
+        }
+    }
+    fn version(&self) -> u64 {
+        // Safety: a between-Steps round, with every accepted reader drained.
+        unsafe { self.bank.version() }
+    }
+    fn resident(&self, layer: u32, key: u32) -> bool {
+        self.engine
+            .join_source(layer, key)
+            .is_ok_and(|facts| facts.resident)
+    }
+    fn probe(&self, layer: u32, key: u32) -> bool {
+        self.engine
+            .join_source(layer, key)
+            .is_ok_and(|facts| facts.probe)
+    }
+    fn publish(&self, version: u64, strategy: &[u32], targets: &[u32]) -> crate::Result<()> {
+        let layers = self.bank.layers() as usize;
+        let entries = self.bank.entries() as usize;
+        if strategy.len() < layers || targets.len() < layers * abi::JOIN_ENTRIES {
+            return Err(crate::Error::Invalid);
+        }
+        // Safety: the caller of a between-Steps round holds the bank's
+        // exclusive publication slot, every accepted reader drained.
+        unsafe {
+            self.bank.publish(version, |layer, out| {
+                let at = layer as usize * abi::JOIN_ENTRIES;
+                out.copy_from_slice(&targets[at..at + entries]);
+                crate::model::join::Strategy::try_from(strategy[layer as usize])
+            })
         }
     }
 }
@@ -612,13 +785,13 @@ mod tests {
         assert!(policy.bytes() >= sample().len(), "its segments cover it");
         let before = crate::engine::policy::Placement::default();
         let next = policy
-            .place(before, Default::default(), 0, None, &Inputs::none())
+            .place(before, Default::default(), 0, None, &Inputs::none(), None)
             .expect("the sample writes a different table");
         assert_eq!(next, sample_table());
         // A round that is handed its own output changes nothing, so a
         // mechanism is not rewritten every pass.
         assert_eq!(
-            policy.place(next, Default::default(), 0, None, &Inputs::none()),
+            policy.place(next, Default::default(), 0, None, &Inputs::none(), None),
             None
         );
     }
@@ -637,6 +810,7 @@ mod tests {
                 1024,
                 Some(&table),
                 &Inputs::none(),
+                None,
             )
             .expect("the sample writes a table");
         assert_eq!(next, sample_table());
@@ -670,9 +844,12 @@ mod tests {
                 subregions: 2,
             },
         });
-        inputs.state_len = 3;
-        for at in 0..3 {
-            inputs.states[at] = abi::StateRow {
+        // More rows than the ABI once carried as a fixed array: a model's
+        // declared view table is wider than any constant here, so the stage
+        // is model-sized and every row reaches the object.
+        let mut states = alloc::vec::Vec::new();
+        for at in 0..12 {
+            states.push(abi::StateRow {
                 object_namespace: 2,
                 object_slot: 11 + at as u32,
                 object_generation: 1,
@@ -684,8 +861,9 @@ mod tests {
                 role: 1,
                 layer: at as u32,
                 counts: abi::Counts::default(),
-            };
+            });
         }
+        inputs.states = states.into_boxed_slice();
         let next = policy
             .place(
                 crate::engine::policy::Placement::default(),
@@ -693,10 +871,11 @@ mod tests {
                 0,
                 None,
                 &inputs,
+                None,
             )
             .expect("the sample writes a table");
         assert!(next.prefill, "the KV observation reached the object");
-        assert_eq!(next.tail_skip, 3, "all three state rows reached it");
+        assert_eq!(next.tail_skip, 12, "all twelve state rows reached it");
         // The draft hook carries the same inputs.
         let mut drafts = Drafts::new();
         policy.draft(&mut drafts, &inputs);

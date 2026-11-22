@@ -1307,11 +1307,28 @@ impl<E: Engine> Instance<E> {
         // engine mutably for its draft table.
         let inputs = crate::engine::policy::loaded::Inputs::of(self);
         let link = crate::gpu::link_rate();
+        // The model's Join bank, borrowed before the object and the engine
+        // are borrowed mutably: publication goes through the same bank, and
+        // its facts through the engine's own source view.
+        let join = self
+            .engine
+            .join_policy()
+            .map(|bank| crate::engine::policy::loaded::BankJoin::new(&self.engine, bank));
         let Some(object) = self.attached.as_mut() else {
             return;
         };
         let table = self.placement.table();
-        if let Some(next) = object.place(table, counters, link, self.engine.swap_table(), &inputs) {
+        let join = join
+            .as_ref()
+            .map(|join| join as &dyn crate::engine::policy::loaded::JoinTable);
+        if let Some(next) = object.place(
+            table,
+            counters,
+            link,
+            self.engine.swap_table(),
+            &inputs,
+            join,
+        ) {
             self.placement.set_table(next);
             self.engine.set_placement(next);
         }

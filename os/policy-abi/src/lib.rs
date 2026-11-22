@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -39,6 +39,7 @@ pub const HISTORY: usize = 16;
 pub const HOOK_PLACEMENT: u32 = 1;
 pub const HOOK_TIER: u32 = 2;
 pub const HOOK_DRAFT: u32 = 4;
+pub const HOOK_JOIN: u32 = 8;
 
 /// One mechanism's counter row: what the model reported of one Object's own
 /// accesses, not every access and not an ownership grant.
@@ -49,10 +50,6 @@ pub struct Counts {
     pub accesses: u64,
     pub subregions: u32,
 }
-
-/// Rows the context carries: the native KV pool's own observation and the
-/// model's retained state views. A model publishes at most this many.
-pub const STATE_ROWS: usize = 8;
 
 /// The native KV pool's last observation (`memory::access::Usage`), when the
 /// model published one.
@@ -275,6 +272,69 @@ impl Drafts {
     };
 }
 
+/// Layers a Join table may carry, and entries a layer may have: the Join
+/// bank's own bound (`os/model/join.rs`), one u32 destination per entry.
+pub const JOIN_LAYERS: usize = 64;
+pub const JOIN_ENTRIES: usize = 512;
+/// Bits a facts array holds, one per (layer, entry).
+pub const JOIN_BITS: usize = JOIN_LAYERS * JOIN_ENTRIES / 8;
+
+/// The composed prompt's Join table for one publication: what the policy
+/// reads (the mechanism's per-key source facts) and what it writes (one
+/// strategy per layer and one destination per (layer, key)).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Join {
+    pub layers: u32,
+    pub entries: u32,
+    /// Per layer: the strategy its dispatch follows (a `Strategy` value).
+    pub strategy: [u32; JOIN_LAYERS],
+    /// Layer-major destinations, one `Target` value per (layer, key).
+    pub targets: [u32; JOIN_LAYERS * JOIN_ENTRIES],
+    /// Whether (layer, key) is resident in VRAM now.
+    pub resident: [u8; JOIN_BITS],
+    /// Whether a warm RAM-tier copy of (layer, key) has a retained GPU
+    /// alias now.
+    pub probe: [u8; JOIN_BITS],
+    /// The policy sets this to 1 to publish its tables; 0 leaves the
+    /// mechanism's own compatibility writer selected.
+    pub publish: u32,
+}
+impl Join {
+    pub const EMPTY: Self = Self {
+        layers: 0,
+        entries: 0,
+        strategy: [0; JOIN_LAYERS],
+        targets: [0; JOIN_LAYERS * JOIN_ENTRIES],
+        resident: [0; JOIN_BITS],
+        probe: [0; JOIN_BITS],
+        publish: 0,
+    };
+    /// Whether `bits` holds (layer, key).
+    pub fn fact(bits: &[u8; JOIN_BITS], layer: u32, key: u32) -> bool {
+        let at = layer as usize * JOIN_ENTRIES + key as usize;
+        at < JOIN_LAYERS * JOIN_ENTRIES && bits[at / 8] & (1 << (at % 8)) != 0
+    }
+    /// Record that `bits` holds (layer, key).
+    pub fn set_fact(bits: &mut [u8; JOIN_BITS], layer: u32, key: u32, held: bool) {
+        let at = layer as usize * JOIN_ENTRIES + key as usize;
+        if at >= JOIN_LAYERS * JOIN_ENTRIES {
+            return;
+        }
+        let mask = 1 << (at % 8);
+        if held {
+            bits[at / 8] |= mask;
+        } else {
+            bits[at / 8] &= !mask;
+        }
+    }
+    /// The destination a policy wrote for (layer, key).
+    pub fn target(&self, layer: u32, key: u32) -> Option<u32> {
+        let at = layer as usize * JOIN_ENTRIES + key as usize;
+        (layer < self.layers && key < self.entries).then(|| self.targets[at])
+    }
+}
+
 /// What a policy is handed for one round: the tables it may write and what
 /// the mechanism measured.
 #[repr(C)]
@@ -301,8 +361,12 @@ pub struct Context {
     pub kv_present: u32,
     /// The model's retained state-view counter rows: `state_len` of
     /// `states` are live, the rest zero.
-    pub states: [StateRow; STATE_ROWS],
+    pub states: *const StateRow,
     pub state_len: u32,
+    /// The composed prompt's Join table, when the model has one and
+    /// `HOOK_JOIN` is set: the mechanism's facts in, the policy's
+    /// destinations out.
+    pub join: *mut Join,
 }
 
 impl Default for Context {
@@ -319,9 +383,27 @@ impl Default for Context {
             drafts: core::ptr::null_mut(),
             kv: KvRow::default(),
             kv_present: 0,
-            states: [StateRow::default(); STATE_ROWS],
+            states: core::ptr::null(),
             state_len: 0,
+            join: core::ptr::null_mut(),
         }
+    }
+}
+
+/// The context a policy is handed for a run, with the tables this side
+/// filled: the model's counter inputs and, when the model has one, its Join
+/// table. One place fills all three, so a policy reads the same rows
+/// whichever hook this round asks for.
+impl Context {
+    /// Point `states` at this side's staging and `join` at its scratch.
+    pub fn with_inputs(mut self, states: &[StateRow], join: Option<&mut Join>) -> Self {
+        self.states = states.as_ptr();
+        self.state_len = states.len() as u32;
+        if let Some(join) = join {
+            self.hooks |= HOOK_JOIN;
+            self.join = join as *mut Join;
+        }
+        self
     }
 }
 

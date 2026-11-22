@@ -68,6 +68,16 @@ pub(crate) struct Cpu {
     /// is two calls only if the second changes it.
     table: crate::engine::policy::Placement,
     tables: u32,
+    /// The Join bank this engine owns, when a test gives it one: the
+    /// strategies and destinations a policy publishes, and the per-key
+    /// source facts the round reads.
+    join_layers: u32,
+    join_entries: u32,
+    join_strategy: self::std::vec::Vec<core::cell::UnsafeCell<u32>>,
+    join_targets: self::std::vec::Vec<core::cell::UnsafeCell<u32>>,
+    join_version: core::cell::UnsafeCell<u64>,
+    join_resident: self::std::vec::Vec<bool>,
+    join_probe: self::std::vec::Vec<bool>,
 }
 impl Engine for Cpu {
     fn prefix_host_bytes(&self) -> u64 {
@@ -160,6 +170,33 @@ impl Engine for Cpu {
     fn unload(&mut self) -> Result<()> {
         Ok(())
     }
+    fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
+        if self.join_layers == 0 {
+            return None;
+        }
+        // Safety: the test engine is the owner of these cells and hands them
+        // out only to a between-Steps round.
+        unsafe {
+            crate::model::join::Bank::from_coherent(
+                self.join_layers,
+                self.join_entries,
+                &self.join_strategy,
+                &self.join_targets,
+                &self.join_version,
+            )
+            .ok()
+        }
+    }
+    fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
+        if layer >= self.join_layers || key >= self.join_entries {
+            return Err(Error::Invalid);
+        }
+        let at = layer as usize * self.join_entries as usize + key as usize;
+        Ok(crate::model::join::Eligibility {
+            resident: self.join_resident[at],
+            probe: self.join_probe[at],
+        })
+    }
 }
 pub(crate) fn instance(policy: Policy, batch: usize) -> TestInstance<Cpu> {
     let id = Identity {
@@ -193,6 +230,62 @@ pub(crate) fn instance(policy: Policy, batch: usize) -> TestInstance<Cpu> {
             fail: false,
             copies: [0; 4],
             defer_publish: false,
+            ..Cpu::default()
+        },
+        policy,
+    )
+    .unwrap()
+}
+/// An Instance whose engine owns a Join bank: `layers` by `entries`, with
+/// `resident` naming the keys already in VRAM.
+pub(crate) fn join_instance(
+    policy: Policy,
+    layers: u32,
+    entries: u32,
+    resident: &[(u32, u32)],
+) -> TestInstance<Cpu> {
+    let mut image = Image::candidate(
+        Identity {
+            weights: [1; 32],
+            code: [2; 32],
+            layout: 1,
+            platform: 120,
+            adapter: 0,
+        },
+        Envelope {
+            host: 64,
+            device: 64,
+            weights_host: 20,
+            weights_device: 20,
+            request_host: 10,
+            request_device: 10,
+            max_prompt: 16,
+            max_output: 16,
+            max_sequence: 32,
+            vocab: 100,
+            max_batch: 4,
+            prefill_quantum: 64,
+        },
+    );
+    let id = image.identity();
+    image.validate(id).unwrap();
+    let cells = layers as usize * entries as usize;
+    let mut facts = self::std::vec![false; cells];
+    for &(layer, key) in resident {
+        facts[layer as usize * entries as usize + key as usize] = true;
+    }
+    load_instance(
+        image,
+        Cpu {
+            join_layers: layers,
+            join_entries: entries,
+            join_strategy: (0..layers)
+                .map(|_| core::cell::UnsafeCell::new(0))
+                .collect(),
+            join_targets: (0..cells).map(|_| core::cell::UnsafeCell::new(0)).collect(),
+            join_version: core::cell::UnsafeCell::new(0),
+            join_resident: facts.clone(),
+            join_probe: facts,
             ..Cpu::default()
         },
         policy,
@@ -1790,6 +1883,56 @@ fn a_policy_object_that_is_not_one_is_refused_and_leaves_the_instance_alone() {
     assert!(instance.attached_policy().is_none());
     assert_eq!(instance.policy_table(), before);
     assert_eq!(instance.engine.tables, 0);
+}
+
+#[test]
+fn a_round_publishes_the_join_table_the_object_wrote() {
+    // The sample's Join rule: every key not resident in VRAM goes to the
+    // CPU, and each layer scans. The round fills the facts from the
+    // engine's own source view, runs the object, and publishes what it
+    // wrote into the same bank.
+    let mut joined = join_instance(Policy::Deadline, 2, 4, &[(0, 1), (1, 3)]);
+    assert!(joined.join_policy().is_some(), "the engine owns a bank");
+    let object = Box::new(
+        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
+            .expect("the built sample loads"),
+    );
+    joined.attach_policy(object).unwrap();
+    // Safety: the attachment ran its round, and no Flight is in progress.
+    unsafe {
+        let bank = joined.join_policy().unwrap();
+        assert!(bank.version() > 0, "the round published a version");
+        for layer in 0..2 {
+            let table = bank.layer(layer).unwrap().expect("a published layer");
+            assert_eq!(
+                table.strategy,
+                crate::model::join::Strategy::Scan,
+                "the object's strategy for layer {layer}"
+            );
+            for key in 0..4 {
+                let want = if (layer, key) == (0, 1) || (layer, key) == (1, 3) {
+                    crate::model::join::Target::Resident
+                } else {
+                    crate::model::join::Target::Cpu
+                };
+                assert_eq!(table.target(key).unwrap(), want, "layer {layer} key {key}");
+            }
+            assert!(
+                table.target(4).is_err(),
+                "a key past the dictionary is not in the table"
+            );
+        }
+    }
+    // A model with no Join bank hands the object no table, and the bank it
+    // has stays as it was.
+    let mut plain = instance(Policy::Deadline, 4);
+    assert!(plain.join_policy().is_none());
+    let object = Box::new(
+        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
+            .expect("the built sample loads"),
+    );
+    plain.attach_policy(object).unwrap();
+    assert!(plain.join_policy().is_none());
 }
 
 #[test]

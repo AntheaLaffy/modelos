@@ -6,11 +6,12 @@
 //! It is the loader's fixture: `loaded`'s host test builds this crate and
 //! loads the result, and nothing in the image links it. What it writes is
 //! deliberately visible in a table: the fixed PCIe share 3, the RAM walk in
-//! LRU order, no tail skip.
+//! LRU order, no tail skip; and, when the model has a Join bank, every key
+//! that is not resident in VRAM goes to the CPU under the Scan strategy.
 
 #![no_std]
 
-use modelos_policy_abi::{Context, OK};
+use modelos_policy_abi::{Context, Join, HOOK_JOIN, OK};
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -34,6 +35,27 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     context.placement_out.lru = 1;
     context.placement_out.pcie_num = 3;
     context.placement_out.pcie_auto = -1;
+    // The Join hook, when the model has one: every key that is not resident
+    // goes to the CPU, and the layer scans. A test reads the published
+    // table back, so the hook crosses the boundary rather than being
+    // declared only.
+    let join = context.join;
+    if context.hooks & HOOK_JOIN != 0 && !join.is_null() {
+        let join = unsafe { &mut *join };
+        if join.layers as usize <= modelos_policy_abi::JOIN_LAYERS
+            && join.entries as usize <= modelos_policy_abi::JOIN_ENTRIES
+        {
+            for layer in 0..join.layers {
+                join.strategy[layer as usize] = 2; // Scan
+                for key in 0..join.entries {
+                    let at = layer as usize * modelos_policy_abi::JOIN_ENTRIES + key as usize;
+                    let resident = Join::fact(&join.resident, layer, key);
+                    join.targets[at] = if resident { 0 } else { 2 }; // Resident / Cpu
+                }
+            }
+            join.publish = 1;
+        }
+    }
     // The two optional inputs, made visible in a table rather than acted on:
     // `prefill` says whether the model published a native KV observation, and
     // `tail_skip` carries how many state-view rows it published. A loader
