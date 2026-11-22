@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 //! Flash's rounds as architecture graphs (`modelos_core::model::graph`),
-//! built from the Image's geometry: the data the OS's one composer walks
-//! (design.md §5 "Per-model code", quotes 171 and 399).
+//! built from the Image's geometry and state schema: the data the OS's one
+//! composer walks (design.md §5 "Per-model code", quotes 171 and 399).
 //!
-//! So far the graph holds the attention halves of the GDN layers: the
-//! hyper-connection read, the GDN recurrence, and the write fused with the
-//! feed-forward half's norm (`docs/todo.md` item 4). The QSA layers, the
-//! feed-forward halves and the embedding join it as their operations are
-//! registered in `flash::vocabulary`.
-use super::weights::Geometry;
+//! So far the graph holds every layer's attention half: the hyper-connection
+//! read, the GDN recurrence or the QSA attention, and the write fused with
+//! the feed-forward half's norm (`docs/todo.md` item 4). The feed-forward
+//! halves and the embedding join it as their operations are registered in
+//! `flash::vocabulary`.
+use super::Model;
+use modelos_core::image::Part;
 use modelos_core::model::graph::{BufferSpec, Header, Operand, StageSpec, Term, MAGIC, OPERANDS};
 use modelos_core::{Error, Result};
 
@@ -28,7 +29,17 @@ pub mod fact {
     pub const CHANNELS: u32 = 6;
     pub const HEADS: u32 = 7;
     pub const HEADS2: u32 = 8;
-    pub const COUNT: usize = 9;
+    /// QSA: query width, twice it (query and gate), key/value width, index
+    /// width, index query width, the index's pooled rows, and the selected
+    /// ids a row (the index's top k and three).
+    pub const QUERY: u32 = 9;
+    pub const QUERY2: u32 = 10;
+    pub const KV: u32 = 11;
+    pub const INDEX: u32 = 12;
+    pub const INDEX_QUERY: u32 = 13;
+    pub const POOLED: u32 = 14;
+    pub const SELECTED: u32 = 15;
+    pub const COUNT: usize = 16;
 }
 
 /// The graph's buffers, in order.
@@ -52,19 +63,30 @@ pub mod buffer {
     pub const CONVOLVED: u32 = 16;
     pub const VALUE: u32 = 17;
     pub const VALUE_F16: u32 = 18;
+    /// The attention half's output, GDN's or QSA's, which the write adds.
     pub const OUTPUT: u32 = 19;
     pub const SCRATCH: u32 = 20;
     pub const CHUNKS: u32 = 21;
+    pub const KEYS: u32 = 22;
+    pub const VALUES: u32 = 23;
+    pub const QUERY_GATE: u32 = 24;
+    pub const QUERY: u32 = 25;
+    pub const INDEX_KEY: u32 = 26;
+    pub const INDEX_QUERY: u32 = 27;
+    pub const SCORES: u32 = 28;
+    pub const IDS: u32 = 29;
+    pub const ATTENTION: u32 = 30;
+    pub const ATTENTION_F16: u32 = 31;
 }
 
-/// The GDN recurrence's scratch, which Strata sizes once (64 MiB).
+/// The recurrence and attention scratch, which Strata sizes once (64 MiB).
 const SCRATCH_BYTES: u32 = 64 << 20;
 /// A GDN chunk's workspace a head: two 32x32 blocks and 32 values.
 const CHUNK_WORDS: u32 = 2 * 32 * 32 + 32;
 
 struct Writer {
     facts: [u32; fact::COUNT],
-    buffers: [BufferSpec; 32],
+    buffers: [BufferSpec; 48],
     buffer_count: usize,
     stages: [StageSpec; 16],
     stage_count: usize,
@@ -97,7 +119,6 @@ impl Writer {
         self.buffer_count += 1;
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)]
     fn stage(
         &mut self,
         op: &str,
@@ -178,30 +199,52 @@ const fn c(value: u32) -> Operand {
     }
 }
 
-/// The attention halves of Flash's GDN layers, for the Image's geometry,
-/// into `out`; returns the graph's bytes.
-pub fn attention_halves(g: &Geometry, out: &mut [u8]) -> Result<usize> {
+/// Every layer's attention half of Flash, for the Image's geometry and state
+/// schema, into `out`; returns the graph's bytes.
+pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
     if g.layers == 0 || g.attention_interval < 2 || g.attention_interval > 32 {
         return Err(Error::Invalid);
     }
-    let channels =
-        g.hk.checked_mul(g.s)
-            .and_then(|k| k.checked_mul(2))
-            .and_then(|k| k.checked_add(g.zv))
-            .ok_or(Error::Invalid)?;
+    let raw = model
+        .image()
+        .part(Part::State)
+        .map_err(|_| Error::Invalid)?
+        .ok_or(Error::Invalid)?;
+    let pooled = super::state::qsa_layer(raw, 0)
+        .map_err(|_| Error::Invalid)?
+        .running
+        .pooled_rows;
+    let product = |a: u32, b: u32| a.checked_mul(b).ok_or(Error::Invalid);
+    let channels = product(g.hk, g.s)?
+        .checked_mul(2)
+        .and_then(|k| k.checked_add(g.zv))
+        .ok_or(Error::Invalid)?;
+    let query = product(g.heads, g.head_dim)?;
     let mut w = Writer {
         facts: [
             g.layers,
             g.n,
             g.hc,
             g.lr,
-            g.n.checked_mul(g.hc).ok_or(Error::Invalid)?,
+            product(g.n, g.hc)?,
             g.zv,
             channels,
             g.hv,
-            g.hv.checked_mul(2).ok_or(Error::Invalid)?,
+            product(g.hv, 2)?,
+            query,
+            product(query, 2)?,
+            product(g.kv_heads, g.head_dim)?,
+            g.idx_dim,
+            product(g.idx_heads, g.idx_dim)?,
+            pooled,
+            g.idx_top_k.checked_add(3).ok_or(Error::Invalid)?,
         ],
-        buffers: [BufferSpec::default(); 32],
+        buffers: [BufferSpec::default(); 48],
         buffer_count: 0,
         stages: [StageSpec::default(); 16],
         stage_count: 0,
@@ -248,13 +291,38 @@ pub fn attention_halves(g: &Geometry, out: &mut [u8]) -> Result<usize> {
             Term::constant(CHUNK_WORDS),
         ],
     )?;
+    w.buffer(B::KEYS, "keys", 4, [rows, f(fact::KV), one])?;
+    w.buffer(B::VALUES, "values", 4, [rows, f(fact::KV), one])?;
+    w.buffer(B::QUERY_GATE, "query_gate", 4, [rows, f(fact::QUERY2), one])?;
+    w.buffer(B::QUERY, "query", 4, [rows, f(fact::QUERY), one])?;
+    w.buffer(B::INDEX_KEY, "index_key", 4, [rows, f(fact::INDEX), one])?;
+    w.buffer(
+        B::INDEX_QUERY,
+        "index_query",
+        4,
+        [rows, f(fact::INDEX_QUERY), one],
+    )?;
+    w.buffer(
+        B::SCORES,
+        "scores",
+        4,
+        [Term::constant(256), f(fact::POOLED), one],
+    )?;
+    w.buffer(B::IDS, "ids", 4, [rows, f(fact::SELECTED), one])?;
+    w.buffer(B::ATTENTION, "attention", 4, [rows, f(fact::QUERY), one])?;
+    w.buffer(
+        B::ATTENTION_F16,
+        "attention_f16",
+        2,
+        [rows, f(fact::QUERY), one],
+    )?;
     let last = g.layers - 1;
     let every = g.attention_interval;
-    // A GDN layer is every layer but the last of each interval. Counted from
-    // layer 1, that last layer is remainder `every - 2`.
+    // A GDN layer is every layer but the last of each interval; that last one
+    // is QSA.
     let all = u32::MAX >> (32 - every);
-    let gdn = all & !(1 << (every - 1));
-    let gdn_from_one = all & !(1 << (every - 2));
+    let qsa = 1 << (every - 1);
+    let gdn = all & !qsa;
     let read = |normalized: u32| {
         [
             c(0),
@@ -276,7 +344,7 @@ pub fn attention_halves(g: &Geometry, out: &mut [u8]) -> Result<usize> {
     // reads the norm the previous layer's feed-forward write fused in.
     w.stage("hc_read", 0, 0, 0, 0, &read(0))?;
     if last > 0 {
-        w.stage("hc_read", 1, last, every, gdn_from_one, &read(1))?;
+        w.stage("hc_read", 1, last, 1, 1, &read(1))?;
     }
     w.stage(
         "gdn",
@@ -301,14 +369,38 @@ pub fn attention_halves(g: &Geometry, out: &mut [u8]) -> Result<usize> {
             b(B::CHUNKS),
         ],
     )?;
+    w.stage(
+        "qsa",
+        0,
+        last,
+        every,
+        qsa,
+        &[
+            b(B::MIXED_F16),
+            b(B::MIXED_BF16),
+            b(B::MIXED_LOW),
+            b(B::KEYS),
+            b(B::VALUES),
+            b(B::QUERY_GATE),
+            b(B::QUERY),
+            b(B::INDEX_KEY),
+            b(B::INDEX_QUERY),
+            b(B::SCORES),
+            b(B::IDS),
+            b(B::ATTENTION),
+            b(B::ATTENTION_F16),
+            b(B::OUTPUT),
+            b(B::SCRATCH),
+        ],
+    )?;
     // The write adds the half's output back into the streams and fuses the
     // feed-forward half's norm of the same layer.
     w.stage(
         "hc_write",
         0,
         last,
-        every,
-        gdn,
+        1,
+        1,
         &[
             c(0),
             b(B::RESIDUAL),

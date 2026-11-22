@@ -315,7 +315,8 @@ pub trait Places {
     fn live(&self, role: u32) -> Result<(u64, u64)>;
 }
 
-/// Compose one round: for each layer of `layers`, each stage that applies to
+/// Compose one round: for each layer in `layers` (a whole pass, or the layers
+/// one Step runs), each stage that applies to
 /// it, in the graph's order, resolved against the arena at `arena` (laid out
 /// by `layout` for the same `rows`) and `places`, emitted through
 /// `vocabulary`. Stages with `every` 0 run once at their layer. Returns how
@@ -324,17 +325,17 @@ pub fn compose(
     graph: &Graph<'_>,
     vocabulary: &dyn Vocabulary,
     places: &dyn Places,
-    layers: u32,
+    layers: core::ops::Range<u32>,
     rows: u32,
     arena: u64,
 ) -> Result<usize> {
-    if rows == 0 || layers == 0 {
+    if rows == 0 || layers.is_empty() {
         return Err(Error::Invalid);
     }
     let mut offsets = [0u64; MAX_BUFFERS];
     graph.layout(rows, &mut offsets)?;
     let mut emitted = 0usize;
-    for layer in 0..layers {
+    for layer in layers {
         for i in 0..graph.stages() {
             let s = graph.stage(i)?;
             if !s.applies(layer) {

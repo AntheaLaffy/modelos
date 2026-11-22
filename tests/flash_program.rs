@@ -1834,7 +1834,7 @@ fn actual() {
                     }
                 }
                 let mut bytes = vec![0u8; flash::arch::GRAPH_BYTES];
-                let used = flash::arch::attention_halves(&g, &mut bytes).unwrap();
+                let used = flash::arch::attention_halves(&model, &mut bytes).unwrap();
                 let graph = Graph::parse(&bytes[..used]).unwrap();
                 let mut offsets = [0u64; MAX_BUFFERS];
                 let need = graph.layout(m, &mut offsets).unwrap();
@@ -1845,11 +1845,12 @@ fn actual() {
                     let composed = model
                         .compile_graph(
                             &graph,
-                            1,
+                            0..1,
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
                             &binding,
+                            None,
                             registry,
                             staging(&frame, &mut stage, &mut push, &signal, local),
                             key,
@@ -1955,6 +1956,242 @@ fn actual() {
             }
             owner.retire(arena);
             owner.retire(scratch);
+        }
+        drop(binding);
+        drop(objects);
+        for lease in leases {
+            owner.memory.unpin(lease).unwrap();
+        }
+        for mapped in banks.into_iter().chain(weights) {
+            owner.retire(mapped);
+        }
+    }
+
+    // A QSA layer's attention half through the OS's one composer, against its
+    // stage builders compiled one by one on the same arena (docs/todo.md item 4).
+    {
+        use flash::arch::buffer as B;
+        use flash::hc::{Buffers as HcBuffers, Half, Read as HcRead};
+        use flash::qsa::{Buffers as QsaBuffers, PositionRows, Qsa};
+        use modelos_core::image::BankObject;
+        use modelos_core::model::graph::{Graph, Places, MAX_BUFFERS};
+        struct Nowhere;
+        impl Places for Nowhere {
+            fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+                Err(modelos_core::Error::Invalid)
+            }
+            fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                Err(modelos_core::Error::Invalid)
+            }
+            fn live(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                Err(modelos_core::Error::Invalid)
+            }
+        }
+        let layer = g.attention_interval - 1;
+        let slot = 0;
+        let schema = model.slot_schema(slot).unwrap();
+        let banks: Vec<_> = (0..schema.ranges())
+            .map(|i| {
+                let r = schema.range(i).unwrap();
+                owner.map(r.selected, r.bytes)
+            })
+            .collect();
+        let leases: Vec<_> = banks
+            .iter()
+            .map(|m| owner.memory.pin(m.object()).unwrap())
+            .collect();
+        let objects: Vec<_> = banks
+            .iter()
+            .enumerate()
+            .map(|(i, m)| BankObject {
+                range: i as u32,
+                owner: &leases[i],
+                mapping: m,
+            })
+            .collect();
+        let binding = model.bind_slot(slot, &objects).unwrap();
+        // The layer's hyper-connection and QSA weights, and the rotary tables.
+        let mut views = Vec::new();
+        for role in [0u32, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] {
+            let w = prompt.weights().tensor(layer, role).unwrap();
+            let n = u64::from(w.ne1.max(1));
+            let k = u64::from(w.ne0);
+            let (address, bytes) = if w.kind == 30 {
+                (w.data, k * n * 2)
+            } else if w.kind == 0 {
+                (w.data, k * n * 4)
+            } else {
+                let b = (0..prompt.weights().blocks())
+                    .map(|i| prompt.weights().block(i).unwrap())
+                    .find(|b| b.kind == w.kind)
+                    .unwrap();
+                (w.native, k / u64::from(b.elements) * u64::from(b.bytes) * n)
+            };
+            views.push((address & !4095, (address + bytes + 4095) & !4095));
+        }
+        let rotary = prompt.weights().state().unwrap().rotary;
+        for table in [rotary.cos, rotary.sin] {
+            let bytes = u64::from(rotary.max_pos) * 32 * 4;
+            views.push((table & !4095, (table + bytes + 4095) & !4095));
+        }
+        views.sort();
+        let mut spans: Vec<(u64, u64)> = Vec::new();
+        for (base, end) in views {
+            if let Some(last) = spans.last_mut() {
+                if base <= last.1 {
+                    last.1 = last.1.max(end);
+                    continue;
+                }
+            }
+            spans.push((base, end));
+        }
+        let weights: Vec<_> = spans
+            .iter()
+            .map(|&(base, end)| owner.map(base, end - base))
+            .collect();
+        let mut bytes = vec![0u8; flash::arch::GRAPH_BYTES];
+        let used = flash::arch::attention_halves(&model, &mut bytes).unwrap();
+        let graph = Graph::parse(&bytes[..used]).unwrap();
+        for m in [1u32, 64, prompt.chunk()] {
+            let mut offsets = [0u64; MAX_BUFFERS];
+            let need = graph.layout(m, &mut offsets).unwrap();
+            let arena = owner.map(0xe800000000, (need + 4095) & !4095);
+            let host = owner.map_in(Tier::Ram, 0xec00000000, (u64::from(m) * 16 + 4095) & !4095);
+            let position = 7u32;
+            let mut words = vec![0i32; m as usize * 4];
+            PositionRows::write(&mut words, position, m, g.idx_top_k, 4).unwrap();
+            let positions = unsafe {
+                PositionRows::after_upload(
+                    &words,
+                    MappedRange::new(&host, 0, u64::from(m) * 16).unwrap(),
+                )
+            }
+            .unwrap();
+            let work = [Work {
+                handle: Handle {
+                    slot,
+                    generation: 1,
+                },
+                request: 1,
+                position,
+                token: 7,
+                count: m,
+            }];
+            let mut operands = vec![&arena, &host];
+            operands.extend(weights.iter());
+            operands.extend(banks.iter());
+            let registry = Registry {
+                entries: &entries,
+                functions: &functions,
+            };
+            let key = Key {
+                program: 31,
+                segment: 0,
+                bindings: 1,
+            };
+            let composed = model
+                .compile_graph(
+                    &graph,
+                    layer..layer + 1,
+                    m,
+                    arena.virtual_address(),
+                    &Nowhere,
+                    &binding,
+                    Some(positions),
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap_or_else(|e| panic!("composed QSA half layer{layer} rows{m}: {e:?}"));
+            let composed_kernels = composed.recording().kernels;
+            assert_eq!(composed.recording().roots, 1);
+            drop(composed);
+            // The same stages, one by one, on the same buffers.
+            let at = |i: u32| {
+                MappedRange::new(
+                    &arena,
+                    offsets[i as usize],
+                    graph.buffer_bytes(i, m).unwrap(),
+                )
+                .unwrap()
+            };
+            let read = HcRead {
+                layer,
+                half: Half::Attention,
+                rows: m,
+                normalized: true,
+                buffers: HcBuffers {
+                    residual: at(B::RESIDUAL),
+                    scales: at(B::SCALES),
+                    normalized: at(B::NORMALIZED),
+                    low_rank: at(B::LOW_RANK),
+                    low_rank_bf16: at(B::LOW_RANK_BF16),
+                    gated: Some(at(B::GATED)),
+                    mixed: at(B::MIXED),
+                    mixed_bf16: at(B::MIXED_BF16),
+                    mixed_f16: at(B::MIXED_F16),
+                    mixed_low: at(B::MIXED_LOW),
+                    injection: at(B::INJECTION),
+                },
+            };
+            let read_kernels = model
+                .compile_hc_read(
+                    &read,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap_or_else(|e| panic!("HC read layer{layer} rows{m}: {e:?}"))
+                .recording()
+                .kernels;
+            let qsa = Qsa {
+                layer,
+                rows: m,
+                position,
+                bank: &binding,
+                positions,
+                buffers: QsaBuffers {
+                    mixed_f16: at(B::MIXED_F16),
+                    mixed_bf16: at(B::MIXED_BF16),
+                    mixed_low: Some(at(B::MIXED_LOW)),
+                    key: at(B::KEYS),
+                    value: at(B::VALUES),
+                    query_gate: at(B::QUERY_GATE),
+                    query: at(B::QUERY),
+                    index_key: at(B::INDEX_KEY),
+                    index_query: at(B::INDEX_QUERY),
+                    scores: at(B::SCORES),
+                    ids: at(B::IDS),
+                    attention: at(B::ATTENTION),
+                    attention_f16: at(B::ATTENTION_F16),
+                    output: at(B::OUTPUT),
+                    scratch: at(B::SCRATCH),
+                },
+            };
+            let qsa_kernels = model
+                .compile_qsa(
+                    &qsa,
+                    registry,
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap_or_else(|e| panic!("QSA layer{layer} rows{m}: {e:?}"))
+                .recording()
+                .kernels;
+            assert_eq!(
+                composed_kernels,
+                read_kernels + qsa_kernels + 1,
+                "the graph composes the read, QSA and the fused write"
+            );
+            println!("composed Flash QSA half layer{layer} rows{m}: {composed_kernels} kernels = HC read {read_kernels} + QSA {qsa_kernels} + write");
+            owner.retire(host);
+            owner.retire(arena);
         }
         drop(binding);
         drop(objects);

@@ -20,11 +20,16 @@ use modelos_core::{
 type Result<T> = gpu::Result<T>;
 /// CPU-owned metadata after its exact upload/coherent publication. This is
 /// unrelated to the Image's INITIAL page maps and retains no live-map copy.
+#[derive(Clone, Copy)]
 pub struct PositionRows<'a> {
     words: &'a [i32],
     mapped: MappedRange<'a>,
 }
 impl<'a> PositionRows<'a> {
+    /// The published words, which a Program retains with it.
+    pub(super) fn words(&self) -> &'a [i32] {
+        self.words
+    }
     /// # Safety
     /// The owner has published exactly these words at mapped, retains its backing
     /// and excludes all writers through the same submitted Step's drainage.
