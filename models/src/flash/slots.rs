@@ -27,7 +27,7 @@ pub(super) fn validate(data: &[u8], l: &Live) -> Result<()> {
         || s.rows as usize != size_of::<Live>()
         || (s.rows as u64)
             .checked_add(bytes)
-            .and_then(|n| n.checked_add(l.extension_bytes() as u64))
+            .and_then(|n| n.checked_add(l.extension_bytes().ok()? as u64))
             != Some(data.len() as u64)
         || (ranges == 0 && (count != 1 || s.port_bytes != 0))
         || (s.port_bytes == 0 && s.port_va != 0)
@@ -72,7 +72,7 @@ fn bank_for<'a>(data: &'a [u8], l: &Live, slot: u32) -> Result<modelos_core::mem
             l.slots.rows as usize
                 ..data
                     .len()
-                    .checked_sub(l.extension_bytes())
+                    .checked_sub(l.extension_bytes()?)
                     .ok_or(Error::Invalid)?,
         )
         .ok_or(Error::Invalid)?,

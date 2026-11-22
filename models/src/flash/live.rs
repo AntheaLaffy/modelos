@@ -9,6 +9,50 @@ pub struct Role {
     pub va: u64,
     pub bytes: u64,
 }
+/// One explicitly named original MTP cache append, with immutable captured
+/// CB0 bytes. Only its five Q8 cache pointer arguments are bank dependent.
+pub struct DraftAppend<'a> {
+    pub template: u32,
+    pub qmd: u32,
+    pub parameters: u32,
+    pub constants: &'a [u8],
+}
+pub struct DraftAppends<'a> {
+    data: &'a [u8],
+    left: u32,
+}
+impl<'a> Iterator for DraftAppends<'a> {
+    type Item = Result<DraftAppend<'a>>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        let parsed = (|| {
+            let [template, qmd, parameters, bytes]: [u32; 4] = record(self.data, 0)?;
+            let end = 16usize.checked_add(bytes as usize).ok_or(Error::Invalid)?;
+            let constants = self.data.get(16..end).ok_or(Error::Invalid)?;
+            if parameters < 0x380
+                || parameters & 7 != 0
+                || bytes & 15 != 0
+                || parameters.checked_add(40).is_none_or(|n| n > bytes)
+            {
+                return Err(Error::Invalid);
+            }
+            self.data = &self.data[end..];
+            Ok(DraftAppend {
+                template,
+                qmd,
+                parameters,
+                constants,
+            })
+        })();
+        if parsed.is_err() {
+            self.left = 0;
+        }
+        Some(parsed)
+    }
+}
 /// Named MOSLIV01/v4 wire ports. Their addresses and extents are Image data;
 /// the fixed schema has one field per operation, not a model-size array count.
 #[repr(C)]
@@ -124,7 +168,7 @@ pub fn parse(data: &[u8]) -> Result<Live> {
     }
     let l: Live = record(data, 0)?;
     if l.magic != *b"MOSLIV01"
-        || !matches!(l.version, 4 | 5)
+        || !matches!(l.version, 4 | 5 | 6)
         || l.header != 32
         || l.bytes != data.len() as u64
         || l.max_tokens == 0
@@ -255,19 +299,43 @@ pub fn parse(data: &[u8]) -> Result<Live> {
         interval(d.window, rows)?;
     }
     l.draft_input(data)?;
+    let mut appends = l.draft_appends(data)?;
+    let mut previous = None;
+    for site in appends.by_ref() {
+        let site = site?;
+        let key = (site.template, site.qmd);
+        if previous.is_some_and(|p| p >= key) {
+            return Err(Error::Invalid);
+        }
+        previous = Some(key);
+    }
+    if !appends.data.is_empty() {
+        return Err(Error::Invalid);
+    }
     Ok(l)
 }
 
 impl Live {
-    /// Parse the Image's immutable live roles, including v5's captured Rin_.
+    /// Parse immutable live roles, captured Rin_ and declared MTP append sites.
     pub fn parse(data: &[u8]) -> Result<Self> {
         parse(data)
     }
-    pub(super) fn extension_bytes(&self) -> usize {
-        if self.version == 5 {
-            core::mem::size_of::<Role>()
-        } else {
-            0
+    fn slot_end(&self) -> Result<usize> {
+        (self.slots.count as usize)
+            .checked_add(1)
+            .and_then(|n| n.checked_mul(self.slots.ranges as usize))
+            .and_then(|n| n.checked_mul(8))
+            .and_then(|n| n.checked_add(self.slots.rows as usize))
+            .ok_or(Error::Invalid)
+    }
+    pub(super) fn extension_bytes(&self) -> Result<usize> {
+        match self.version {
+            4 => Ok(0),
+            5 => Ok(size_of::<Role>()),
+            6 => (self.bytes as usize)
+                .checked_sub(self.slot_end()?)
+                .ok_or(Error::Invalid),
+            _ => Err(Error::Invalid),
         }
     }
     /// The original MTP protocol's input allocation. A v4 Image declares no
@@ -276,13 +344,10 @@ impl Live {
         if self.version == 4 {
             return Ok(None);
         }
-        if self.version != 5 || data.len() as u64 != self.bytes {
+        if !matches!(self.version, 5 | 6) || data.len() as u64 != self.bytes {
             return Err(Error::Invalid);
         }
-        let at = data
-            .len()
-            .checked_sub(self.extension_bytes())
-            .ok_or(Error::Invalid)?;
+        let at = self.slot_end()?;
         let role: Role = record(data, at as u64)?;
         interval(role.va, role.bytes)?;
         let d = self.draft;
@@ -295,5 +360,25 @@ impl Live {
             return Err(Error::Invalid);
         }
         Ok(Some(role))
+    }
+    pub fn draft_appends<'a>(&self, data: &'a [u8]) -> Result<DraftAppends<'a>> {
+        if data.len() as u64 != self.bytes {
+            return Err(Error::Invalid);
+        }
+        if self.version != 6 {
+            return Ok(DraftAppends { data: &[], left: 0 });
+        }
+        let at = self
+            .slot_end()?
+            .checked_add(size_of::<Role>())
+            .ok_or(Error::Invalid)?;
+        let [count, reserved]: [u32; 2] = record(data, at as u64)?;
+        if reserved != 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(DraftAppends {
+            data: data.get(at + 8..).ok_or(Error::Invalid)?,
+            left: count,
+        })
     }
 }

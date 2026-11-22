@@ -1,0 +1,35 @@
+{
+  "source_recipe": "/workspaces/core/mtp-build/capture/reconstructed-final/graph-0/rebuild.json",
+  "source_programs": "/workspaces/core/source-programs-r3/programs",
+  "live_version": 6,
+  "unchanged_prefix_bytes": 636527344,
+  "legacy_suffix_comparison": {
+    "bytes": 6253840,
+    "mismatches": 0,
+    "length_difference": 0
+  },
+  "sites": [
+    {
+      "template": 4,
+      "qmd": 22,
+      "parameters": 896,
+      "constant_bytes": 1056
+    },
+    {
+      "template": 5,
+      "qmd": 32,
+      "parameters": 896,
+      "constant_bytes": 1056
+    },
+    {
+      "template": 6,
+      "qmd": 36,
+      "parameters": 896,
+      "constant_bytes": 1056
+    }
+  ],
+  "boundary": "Original named Q8 append ABI/CB0 data only; same initializer and parts disk, no GPU execution or arithmetic claim",
+  "initializer": "/workspaces/core/mtp-build/capture/reconstructed-final/graph-0/strata-model-initialization.bin",
+  "parts_disk": "/local-nvme/model-disks/flash-parts.raw",
+  "parts_bytes": 697310720
+}

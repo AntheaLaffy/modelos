@@ -28,7 +28,7 @@ fn record<T: Copy>(data: &[u8], at: u64) -> Result<T> {
 }
 
 mod live;
-pub use live::{Draft, Live, Plan, Residency, Role};
+pub use live::{Draft, DraftAppend, DraftAppends, Live, Plan, Residency, Role};
 mod experts_catalogue;
 mod slots;
 pub use experts_catalogue::{ExpertPart, Experts, Format, Initial};
@@ -127,6 +127,19 @@ impl<'a> Model<'a> {
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
         let live = Live::parse(slot_data)?;
+        for site in live.draft_appends(slot_data)? {
+            let site = site?;
+            let template = image
+                .graphs
+                .get(site.template)
+                .map_err(|_| Error::Invalid)?;
+            let qmd = template.qmd(site.qmd).map_err(|_| Error::Invalid)?.words;
+            if template.kind() != modelos_core::image::TEMPLATE_DRAFT_PROMPT
+                || site.constants.len() != (qmd[43] >> 19) as usize * 16
+            {
+                return Err(Error::Invalid);
+            }
+        }
         let experts = Experts::parse(
             image
                 .part(Part::Experts)
@@ -286,6 +299,9 @@ impl<'a> Model<'a> {
     }
     pub fn draft_input(&self) -> Result<Option<Role>> {
         self.live.draft_input(self.slot_data)
+    }
+    pub fn draft_appends(&self) -> Result<DraftAppends<'a>> {
+        self.live.draft_appends(self.slot_data)
     }
     pub fn sources(&self) -> &modelos_core::image::Sources<'a> {
         &self.sources

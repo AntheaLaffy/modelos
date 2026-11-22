@@ -16,7 +16,8 @@ def prepare(recipe, output, *, compare=None):
     output.mkdir(parents=True, exist_ok=False)
     programs, program = code_banks.prepare(config['offload_programs'])
     graph = program_templates.prepare(config['offload_graphs'], output/'graphs.h',
-                                 programs=config['offload_programs'])
+                                 programs=config['offload_programs'],
+                                 state=config['offload_data'].get('prefill_state'))
     initializer, data = initializers.prepare(config['offload_data'], output/'data.h',
         programs=program['source'], graphs=graph['source'])
     report = dict(recipe=str(recipe), programs=str(programs), initializer=str(initializer),

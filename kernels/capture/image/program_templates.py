@@ -11,7 +11,36 @@ import struct
 KINDS = ('window', 'window-slots', 'draft-prompt', 'draft', 'prefill')
 
 
-def prepare(config, header, programs=None):
+def mtp_appends(state, templates):
+    """Declare named original append sites; no pointer search in raw CB0."""
+    appends = []
+    if state is not None:
+        from kernels.capture.offload.prefill_state import OriginalPrograms
+        profile = json.loads(Path(state).read_text())
+        if 'draft_qsa' in profile:
+            source = profile['source']
+            original = OriginalPrograms(source['executable'], source['qmds'],
+                                        source['banks'], source['controls'])
+            pool = profile['draft_qsa']
+            pointers = [pool[k] for k in ('k','v','k_scale','v_scale','page_table')]
+            for index, t in enumerate(templates):
+                if t['kind'] != 'draft-prompt':
+                    continue
+                for call in original.invocations(t['source']):
+                    # The source's named Q8 append has these five pointer
+                    # arguments, before its step/query and scalar arguments.
+                    if not any(f'{len(n)}{n}' in call['name'] for n in
+                               ('kv_append_q8_kernel','kv_append_q8_steps_kernel')):
+                        continue
+                    if (call['layout'][:5] != [(i,i*8,8) for i in range(5)]
+                            or call['values'][:5] != pointers or not call['constants']):
+                        raise ValueError('Original MTP append ABI differs from its draft cache')
+                    appends.append(dict(template=index,qmd=call['qmd'],parameters=0x380,
+                                        constants=call['constants'].hex()))
+    return appends
+
+
+def prepare(config, header, programs=None, state=None):
     header = Path(header)
     if config is None:
         header.write_text('#define MOS_STRATA_DRAFT_HEAD 0U\n#define MOS_STRATA_LIVE_RESIDENCY 0U\n')
@@ -35,6 +64,7 @@ def prepare(config, header, programs=None):
     for t in m['templates']:
         unique.setdefault((KINDS.index(t['kind']), t['rows']), t)
     templates = sorted(unique.values(), key=lambda t: (KINDS.index(t['kind']), t['rows']))
+    appends = mtp_appends(state, templates)
     try:
         with payload.open('rb') as source, temporary.open('w') as out:
 
@@ -127,6 +157,8 @@ def prepare(config, header, programs=None):
                                  direct_waits=sum(w[4] == 0 for w in waits), counter_waits=sum(w[4] == 1 for w in waits), device_waits=len(waits)))
             head = m.get('draft_head')
             if head is not None:
+                if appends:
+                    head = dict(head,appends=appends)
                 ports = ('tokens', 'steps', 'positions', 'row', 'drafts', 'probabilities')
                 out.write('#define MOS_STRATA_DRAFT_HEAD 1U\n')
             else:

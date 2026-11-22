@@ -126,6 +126,10 @@ class OriginalPrograms:
         return None
 
     def launches(self,program_name):
+        return [(r['name'],r['values']) for r in self.invocations(program_name)]
+
+    def invocations(self,program_name):
+        """Keep the exact QMD identity beside its original argument layout."""
         rows=[p for p in self.programs["programs"]
               if p["name"]==program_name or p["name"].rsplit("-",1)[0]==program_name]
         if len(rows)!=1:raise ValueError(f"{program_name}: {len(rows)} captured Programs")
@@ -156,7 +160,10 @@ class OriginalPrograms:
                 block=self.read(self.windows,self.params,bank+0x380+offset,size)
                 if block is None:raise ValueError("Original kernel parameter bytes were not captured")
                 values.append(int.from_bytes(block,"little"))
-            out.append((name,values))
+            bank_bytes=bits(1407,1395)*16
+            constants=self.read(self.windows,self.params,bank,bank_bytes)
+            out.append(dict(qmd=i,name=name,values=values,layout=layout,
+                            constant0=bank,constants=constants))
         return out
 
 

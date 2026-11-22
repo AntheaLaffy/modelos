@@ -366,6 +366,18 @@ agree (quotes 395, 396).
     one run, and checks failed extents leave the preceding chain unchanged.
     This is the recording primitive for projecting Flash's declared MTP
     append operands; selection still keeps other-bank rounds captured.
+  - The sole Flash parts disk now carries Live v6 declarations for the
+    original MTP Q8 append in each prompt template (widths 1/6/8). The existing
+    source decoder retains the exact QMD identity, argument layout and full
+    immutable CB0; the existing encoders publish that data beside Rin_. No
+    arbitrary constant is classified as a pointer. The same state-schema
+    decoder exposes the drafter's own positional pool; host checks match all
+    five declared pointers and project their complete extents through every
+    Image-declared slot. Legacy v4/v5 remain readable. Packaging reused the
+    unchanged cold prefix and original modules, and reproduced the previous
+    suffix byte-for-byte before replacing the same initializer/disk. Receipt:
+    `results/flash-composer/v6-parts.json`. Runtime use of the projected
+    append is next; other-bank selection is still captured.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

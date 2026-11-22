@@ -744,6 +744,17 @@ pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
         index_block: shape.index_block,
     })
 }
+/// The drafter's own positional pool follows the main QSA layers in the
+/// canonical checkpoint schema. Initial page maps are metadata, not live KV.
+pub fn draft_pool(raw: &[u8]) -> Result<Q8> {
+    let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    let pool = unsafe { positional_record(raw.as_ptr(), &h, shape.qsa_layers) }?;
+    unsafe { positional_meta(&pool, 1) }?;
+    if pool.layer != shape.qsa_layers {
+        return Err(Error::Invalid);
+    }
+    Ok(pool)
+}
 /// Canonical PLE history from the SAME immutable schema decoder. Metadata
 /// only: actual selected-bank leases/mappings and data fences are still needed.
 pub fn ple_history(raw: &[u8]) -> Result<(u64, u64)> {

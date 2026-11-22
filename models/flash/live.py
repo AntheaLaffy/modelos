@@ -41,4 +41,12 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None):
     if draft is not None and 'input' in draft:
         version = 5
         body += ROLE.pack(draft['input'], draft['max_rows']*draft['hc']*draft['embedding']*4)
+        if 'appends' in draft:
+            version = 6
+            appends = draft['appends']
+            body += struct.pack('<II',len(appends),0)
+            for site in appends:
+                constants = bytes.fromhex(site['constants'])
+                body += struct.pack('<4I',site['template'],site['qmd'],site['parameters'],len(constants))
+                body += constants
     return HEADER.pack(b'MOSLIV01', version, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body

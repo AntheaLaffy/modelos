@@ -1175,9 +1175,9 @@ fn actual() {
             .unwrap();
         let original = flash::Live::parse(raw).unwrap();
         let mut legacy = raw.to_vec();
-        if original.draft_input(raw).unwrap().is_some() {
-            legacy.truncate(legacy.len() - 16);
-        }
+        let slot_end = original.slots.rows as usize
+            + original.slots.ranges as usize * (original.slots.count as usize + 1) * 8;
+        legacy.truncate(slot_end);
         legacy[8..12].copy_from_slice(&4u32.to_le_bytes());
         let length = legacy.len() as u64;
         legacy[16..24].copy_from_slice(&length.to_le_bytes());
@@ -1202,9 +1202,84 @@ fn actual() {
         // The v5 extension does not move any existing role/slot row.
         assert_eq!(parsed.slots.rows, original.slots.rows);
         assert_eq!(parsed.slots.ranges, original.slots.ranges);
+        let mut sites = extended.clone();
+        sites[8..12].copy_from_slice(&6u32.to_le_bytes());
+        sites.extend_from_slice(&1u32.to_le_bytes());
+        sites.extend_from_slice(&0u32.to_le_bytes());
+        for value in [2u32, 17, 0x380, 1024] {
+            sites.extend_from_slice(&value.to_le_bytes());
+        }
+        sites.extend_from_slice(&[0x5a; 1024]);
+        let length = sites.len() as u64;
+        sites[16..24].copy_from_slice(&length.to_le_bytes());
+        let declared = flash::Live::parse(&sites).unwrap();
+        let append = declared
+            .draft_appends(&sites)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (append.template, append.qmd, append.parameters),
+            (2, 17, 0x380)
+        );
+        assert_eq!(append.constants, &[0x5a; 1024]);
+        assert_eq!(declared.draft_input(&sites).unwrap().unwrap().va, input);
+        // Truncated CB0 and a pointer field beyond its end are refused.
+        let last = sites.pop().unwrap();
+        assert!(flash::Live::parse(&sites).is_err());
+        sites.push(last);
+        sites[slot_end + 16 + 8 + 8..slot_end + 16 + 8 + 12]
+            .copy_from_slice(&1024u32.to_le_bytes());
+        assert!(flash::Live::parse(&sites).is_err());
         let end = extended.len();
         extended[end - 8..].copy_from_slice(&(bytes - 4).to_le_bytes());
         assert!(flash::Live::parse(&extended).is_err());
+    }
+    {
+        let raw = model
+            .image()
+            .part(modelos_core::image::Part::State)
+            .unwrap()
+            .unwrap();
+        let pool = flash::state::draft_pool(raw).unwrap();
+        let pointers = [
+            pool.key,
+            pool.value,
+            pool.key_scale,
+            pool.value_scale,
+            pool.page_table_va,
+        ];
+        let bytes = u64::from(pool.physical_slots)
+            * u64::from(pool.page_size)
+            * u64::from(pool.kv_heads)
+            * u64::from(pool.head_dim);
+        let extents = [
+            bytes,
+            bytes,
+            bytes / 32,
+            bytes / 32,
+            u64::from(pool.logical_pages) * 4,
+        ];
+        for site in model.draft_appends().unwrap() {
+            let site = site.unwrap();
+            for (i, (&pointer, &bytes)) in pointers.iter().zip(&extents).enumerate() {
+                let at = site.parameters as usize + i * 8;
+                assert_eq!(
+                    u64::from_le_bytes(site.constants[at..at + 8].try_into().unwrap()),
+                    pointer
+                );
+                for bank in 0..model.live().slots.count {
+                    // Only declared complete ranges establish the projection.
+                    let schema = model.slot_schema(bank).unwrap();
+                    let (range, offset) = schema.locate(pointer, bytes).unwrap();
+                    assert_eq!(
+                        schema.address(pointer, bytes).unwrap(),
+                        schema.range(range).unwrap().selected + offset
+                    );
+                }
+            }
+        }
     }
     // Packaging may reorder catalogue rows. Resolve the operator from the
     // Image's original symbol, retaining rejection of a wrong-role call below.
