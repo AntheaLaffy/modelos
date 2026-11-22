@@ -1,0 +1,8 @@
+--- a/arch/x86/kernel/machine_kexec_64.c
++++ b/arch/x86/kernel/machine_kexec_64.c
+@@ -1,5 +1,4 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+-#include <linux/kexec_free_snapshot.h>
+ /*
+  * handle transition of Linux booting another kernel
+  * Copyright (C) 2002-2005 Eric Biederman  <ebiederm@xmission.com>

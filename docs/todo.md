@@ -945,6 +945,14 @@ update from these commits; no design thesis or claim changes here.
   read-only. It uses the sole kernel/initrd under the build's read leases.
   The canonical Linux capture build and actual automatic-chunk capture are
   still needed; the former legacy bundle's other kernel is not selected.
+  The standard Linux capture build exposed a dangling include left when the
+  old kexec snapshot implementation was retired. Removed that unused include
+  in the sole kernel source; `kernel/capture-kexec-include.patch` retains the
+  targeted fix. The affected kexec object builds. NVIDIA's old in-source
+  module products were cleaned with Kbuild so the new module build can use
+  the canonical output directory. Fresh required host checks pass, with
+  freestanding rc=0, warnings=0 (`/tmp/freestanding-M2pfp6.log`). No old
+  kernel or private source copy is used.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads
