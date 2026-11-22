@@ -65,14 +65,31 @@ Each item says what is there now, what changes, and when it is done.
 - Done when: Flash has no rule that changes a Step's rows, and a disconnect frees its
   Request.
 
-### 4. Composition as Flash's second Program producer (part 3)
+### 4. Composition as Flash's second Program producer (part 3). In progress.
 
-- Now: `compile_route` (`models/src/flash/program.rs`) is called only from
-  `tests/flash_program.rs`, and eleven `compile_*` pieces have no caller.
-- Change: at run time, a Step shape with no captured Program is composed from
-  registered kernels. Both producers give the same artifact.
-- Done when: the owner runs a composed Program for a Flash Step, and each unused piece
-  is either wired in or deleted.
+- Now:
+  - The stage compilers compile against the real Image in host tests
+    (`tests/flash_program.rs`): route, projection, hyper-connection read and
+    write, GDN (15 kernels a layer up to 64 rows), QSA, the expert stages, MMQ,
+    embedding, PLE.
+  - `forward.rs` orders the stages (embedding, PLE, then a GDN or QSA layer and
+    an Expert walk per layer) but runs only on the host, with no device and
+    empty walks.
+  - The captured 1-row window is 1,933 launches of 53 distinct kernels. Matching
+    code bytes names 763 of them as prompt kernels; the rest are relocated or
+    library code.
+- Change, in order:
+  1. `Model::compile_forward(rows)`: one Program for a decode window of `rows`.
+     It records every stage's calls in `forward`'s order, with the Live ports as
+     inputs and outputs and one arena of the stages' intermediate buffers.
+  2. A host test: it compiles for 1 to 8 rows against the Image and names the
+     same weights, state banks and ports as the captured window.
+  3. `template_for` composes when the Image holds no captured window for the
+     rows (2 to 5 and 7 today).
+  4. The GPU check, in step 3's verification run: the same tokens as the
+     captured window at 1, 6 and 8 rows.
+- Done when: a Flash Step runs a composed Program, and each `compile_*` piece is
+  wired in or deleted.
 
 ### 5. The Image declares its Join (part 4)
 
