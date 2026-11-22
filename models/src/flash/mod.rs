@@ -143,6 +143,20 @@ impl<'a> Model<'a> {
     /// and context, its weights' geometry, and its Live port's token and slot
     /// counts — so a caller comparing an admitted `Image` against this is
     /// comparing it against the Image, not against a formula.
+    /// The widest round the Image runs: the prefill template's rows, or
+    /// the Live port's window rows (Strata's kVerifyMaxT) without one.
+    fn widest_round(&self) -> u32 {
+        let graphs = &self.image.graphs;
+        let mut rows = self.live.max_tokens;
+        for index in 0..graphs.count() {
+            if let Ok(template) = graphs.get(index) {
+                if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
+                    rows = rows.max(template.rows());
+                }
+            }
+        }
+        rows
+    }
     pub fn facts(&self) -> modelos_core::image::Header {
         let description = self.image.description();
         let g = self.prompt.weights().geometry().expect("a parsed Flash Image has a geometry");
@@ -174,7 +188,11 @@ impl<'a> Model<'a> {
             // One Request a single-sequence round, one a state slot in a slot
             // window (`Live::slots`).
             batch: self.live.slots.count.max(1),
-            rows: self.live.max_tokens,
+            // The widest round the Image runs: its prefill template's rows
+            // when it has one, else the window's. The Instance's envelope
+            // bounds each Step's prompt rows by it, so the owner can pick
+            // the prefill round (`policy::prompt_round`).
+            rows: self.widest_round(),
             kv_slots: self.live.slots.count,
             attention_backend: g.attention_interval,
             attention_maximum: g.idx_top_k,
