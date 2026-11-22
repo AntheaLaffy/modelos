@@ -54,7 +54,7 @@
    "vocab_size": 248320
   }
  },
- "request_timeout_ms": 180000,
+ "request_timeout_ms": 1800000,
  "scene": {
   "model": "Qwen3.8-27B-NVFP4",
   "policy": "round-robin",

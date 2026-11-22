@@ -16,7 +16,7 @@
    "path": "{data:strata_pack}"
   }
  ],
- "request_timeout_ms": 90000,
+ "request_timeout_ms": 1800000,
  "artifacts": [
   {
    "path": "{data:strata_pack}",
