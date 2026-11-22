@@ -1381,6 +1381,30 @@ fn activation_places_the_weights_as_a_copy_when_the_cpu_measures_cheaper() {
 }
 
 #[test]
+fn an_attached_object_routes_where_the_compiled_in_rule_would() {
+    use crate::engine::policy::{Observation, SELECT_CPU, SELECT_GPU};
+    // The route hook is the last between-Steps rule that read the Instance
+    // directly; with an object attached, the object answers, and its answer
+    // is what activation follows.
+    let mut c = instance(Policy::Deadline, 1);
+    let object = Box::new(
+        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
+            .expect("the built sample loads"),
+    );
+    c.attach_policy(object).unwrap();
+    assert_eq!(c.route(), None, "nothing measured, the mechanism decides");
+    c.observe(&Observation {
+        tokens: 1,
+        elapsed_ns: 300,
+        busy_ns: 0,
+    });
+    c.costs.latency_ns[SELECT_CPU] = 100;
+    assert_eq!(c.route(), Some(SELECT_CPU), "the object routed by the cost");
+    c.costs.latency_ns[SELECT_CPU] = 900;
+    assert_eq!(c.route(), Some(SELECT_GPU));
+}
+
+#[test]
 fn a_queue_snapshot_sizes_from_waiting_requests_and_the_image_capacity() {
     let mut c = instance(Policy::Deadline, 1);
     let empty = c.queue();

@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -40,6 +40,7 @@ pub const HOOK_PLACEMENT: u32 = 1;
 pub const HOOK_TIER: u32 = 2;
 pub const HOOK_DRAFT: u32 = 4;
 pub const HOOK_JOIN: u32 = 8;
+pub const HOOK_ROUTE: u32 = 16;
 
 /// One mechanism's counter row: what the model reported of one Object's own
 /// accesses, not every access and not an ownership grant.
@@ -108,6 +109,30 @@ pub struct Shape {
     pub each: u32,
     pub prefill: u32,
     pub slots: u32,
+}
+
+/// One tier's measured cost, and the tier a policy routes to.
+///
+/// `latency_ns` is per token and indexed by variant, so a policy never
+/// learns a second order; `choice` is the variant (`-1`: the mechanism's
+/// own choice stands). A zero latency is unknown, not free.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Tier {
+    pub bytes: u64,
+    pub latency_ns: [u64; 4],
+    pub bytes_per_second: [u64; 4],
+    pub variants: u32,
+    pub choice: i32,
+}
+impl Tier {
+    pub const EMPTY: Self = Self {
+        bytes: 0,
+        latency_ns: [0; 4],
+        bytes_per_second: [0; 4],
+        variants: 0,
+        choice: -1,
+    };
 }
 
 /// The placement table a mechanism reads. No `Option`, so a policy writes
@@ -367,6 +392,9 @@ pub struct Context {
     /// `HOOK_JOIN` is set: the mechanism's facts in, the policy's
     /// destinations out.
     pub join: *mut Join,
+    /// The tier costs, when the model measured one and `HOOK_ROUTE` is set:
+    /// the numbers in, the chosen variant out.
+    pub tier: *mut Tier,
 }
 
 impl Default for Context {
@@ -386,6 +414,7 @@ impl Default for Context {
             states: core::ptr::null(),
             state_len: 0,
             join: core::ptr::null_mut(),
+            tier: core::ptr::null_mut(),
         }
     }
 }

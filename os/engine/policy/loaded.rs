@@ -371,6 +371,32 @@ impl Policy {
             self.join_version = version;
         }
     }
+    /// The route hook: the tier costs the mechanism measured, and the
+    /// variant this object picks for them.
+    ///
+    /// `None` (what the compiled-in rule answers when nothing is measured)
+    /// leaves the mechanism's own choice. The record is small, so it is
+    /// built on this call's stack: a route runs on activation, not per token.
+    pub fn route(&self, costs: &crate::engine::policy::Costs) -> Option<usize> {
+        let mut tier = abi::Tier {
+            bytes: costs.bytes,
+            latency_ns: costs.latency_ns,
+            bytes_per_second: costs.bytes_per_second,
+            variants: costs.variants,
+            choice: -1,
+        };
+        let mut context = abi::Context {
+            link: 0,
+            hooks: abi::HOOK_ROUTE,
+            tier: &mut tier as *mut abi::Tier,
+            ..abi::Context::default()
+        };
+        if self.object.run(&mut context) != abi::OK {
+            return None;
+        }
+        let choice = usize::try_from(tier.choice).ok()?;
+        (choice < tier.latency_ns.len()).then_some(choice)
+    }
     /// The draft hook, after the placement one: the window the model will run
     /// next, and the lookup drafts this object picks for it.
     pub fn draft(&mut self, table: &mut dyn crate::engine::policy::DraftTable, inputs: &Inputs) {
@@ -757,13 +783,10 @@ pub(crate) fn sample() -> &'static [u8] {
 mod tests {
     //! The loader against an object built from `os/policy-sample`.
     //!
-    //! `fixture.elf` is that crate's output, built with the pinned
-    //! toolchain and `RUSTFLAGS=-C link-arg=-nostartfiles` (a `.so` is a
-    //! Git-ignored name): rebuild it with
-    //! `(cd os/policy-sample && RUSTFLAGS="-C link-arg=-nostartfiles" cargo
-    //! build --offline --release)` and copy the `cdylib` over the fixture.
-    //! The test that reads it is the loader's own; nothing in the image links
-    //! the object.
+    //! The test builds that crate (`cargo build --offline --release` with
+    //! `RUSTFLAGS=-C link-arg=-nostartfiles`) and loads its `cdylib`, so the
+    //! object under test is this tree's source and not a checked-in binary.
+    //! Nothing in the image links it.
     use super::*;
 
     /// The table the sample writes with no input: LRU walk, share 3, no auto
@@ -880,6 +903,32 @@ mod tests {
         let mut drafts = Drafts::new();
         policy.draft(&mut drafts, &inputs);
         assert!(drafts.taken);
+    }
+
+    #[test]
+    fn the_route_hook_reads_the_costs_and_writes_the_variant() {
+        // The sample picks the cheapest measured tier, and leaves the choice
+        // alone when nothing is measured. The compiled-in rule it replaces
+        // answers the same, so an attached object changes no scene.
+        let policy = Policy::new(sample()).expect("a built object loads");
+        let mut costs = crate::engine::policy::Costs::default();
+        assert_eq!(policy.route(&costs), None, "nothing measured, no choice");
+        costs.latency_ns[crate::engine::policy::SELECT_GPU] = 900;
+        costs.latency_ns[crate::engine::policy::SELECT_CPU] = 1200;
+        assert_eq!(
+            policy.route(&costs),
+            crate::engine::policy::route_cheapest(Some(&costs)),
+            "the object's choice is the compiled-in rule's"
+        );
+        assert_eq!(
+            policy.route(&costs),
+            Some(crate::engine::policy::SELECT_GPU)
+        );
+        costs.latency_ns[crate::engine::policy::SELECT_CPU] = 300;
+        assert_eq!(
+            policy.route(&costs),
+            Some(crate::engine::policy::SELECT_CPU)
+        );
     }
 
     #[test]

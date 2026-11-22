@@ -11,7 +11,7 @@
 
 #![no_std]
 
-use modelos_policy_abi::{Context, Join, HOOK_JOIN, OK};
+use modelos_policy_abi::{Context, Join, HOOK_JOIN, HOOK_ROUTE, OK};
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -35,6 +35,21 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     context.placement_out.lru = 1;
     context.placement_out.pcie_num = 3;
     context.placement_out.pcie_auto = -1;
+    // The route hook: the cheapest measured tier, and the mechanism's own
+    // choice when nothing is measured. A zero latency is unknown, not free.
+    if context.hooks & HOOK_ROUTE != 0 && !context.tier.is_null() {
+        let tier = unsafe { &mut *context.tier };
+        let mut best = -1i32;
+        let mut best_ns = 0u64;
+        for at in 1..tier.latency_ns.len() {
+            let ns = tier.latency_ns[at];
+            if ns != 0 && (best < 0 || ns < best_ns) {
+                best = at as i32;
+                best_ns = ns;
+            }
+        }
+        tier.choice = best;
+    }
     // The Join hook, when the model has one: every key that is not resident
     // goes to the CPU, and the layer scans. A test reads the published
     // table back, so the hook crosses the boundary rather than being

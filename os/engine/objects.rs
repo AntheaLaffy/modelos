@@ -1447,6 +1447,12 @@ impl<E: Engine> Instance<E> {
     }
     /// The tier this Instance routes to, or `None` while nothing is measured.
     pub fn route(&self) -> Option<usize> {
+        // An attached object routes too, so every policy goes through a
+        // table: the measured costs in, the variant out. A model with no
+        // object routes by the compiled-in rule.
+        if let Some(object) = self.attached.as_deref() {
+            return object.route(&self.costs);
+        }
         crate::engine::policy::route_cheapest(Some(&self.costs))
     }
     /// Post the engine's empty-batch placement Step that brings a `Retained` or
