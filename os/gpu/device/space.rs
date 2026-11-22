@@ -71,6 +71,9 @@ struct State<'a> {
     addresses: Option<AddressReservations<{ objects::RANGES }>>,
     domain: Domain,
     owner: Owner,
+    channels:
+        [Option<crate::gpu::bootstrap::identity::Allocation>; crate::gpu::runlist::Runlists::MAX],
+    bindings: [Option<crate::gpu::fault::Binding>; crate::gpu::runlist::Runlists::MAX],
     failed: Option<memory::Error>,
 }
 /// Charged retained GPU address-space owner issued only from actual Booted.
@@ -425,6 +428,8 @@ impl<'a> Space<'a> {
             addresses: None,
             domain,
             owner,
+            channels: core::array::from_fn(|at| booted.channel_allocation(at)),
+            bindings: [None; crate::gpu::runlist::Runlists::MAX],
             failed: None,
         });
         let mut space = Self { metadata, state };
@@ -448,6 +453,17 @@ impl<'a> Space<'a> {
             tier: if root.1 == 0 { Tier::Ram } else { Tier::Vram },
             address: root.0,
         };
+        // Optional counter/fault attribution facts. Observe the same actual
+        // INST/PDB through the original retained MMU; failed observations do
+        // not introduce a new boot gate or grant a rooted Binding.
+        for (channel, binding) in s.channels.iter().zip(s.bindings.iter_mut()) {
+            *binding = channel.and_then(|channel| {
+                channel
+                    .binding(s.mmu.as_mut().unwrap(), root)
+                    .ok()
+                    .flatten()
+            });
+        }
         s.tables = Some(PageTables::new(root, s.domain.extent())?);
         let mut addresses = AddressReservations::new(s.domain.extent())?;
         addresses.exclude(s.domain.protected())?;
@@ -499,6 +515,32 @@ impl<'a> Space<'a> {
     }
     pub fn domain(&self) -> memory::Result<Domain> {
         Ok(self.live()?.domain)
+    }
+    /// Rooted identity observed through this Space's acknowledged native
+    /// allocation and actual INST PDB. It grants no sampling/clear epoch.
+    pub fn channel_binding(
+        &self,
+        channel: u32,
+    ) -> memory::Result<Option<crate::gpu::fault::Binding>> {
+        Ok(self
+            .live()?
+            .bindings
+            .iter()
+            .flatten()
+            .find(|binding| binding.channel == channel as u64)
+            .copied())
+    }
+    pub fn channel_allocation(
+        &self,
+        channel: u32,
+    ) -> memory::Result<Option<crate::gpu::bootstrap::identity::Allocation>> {
+        Ok(self
+            .live()?
+            .channels
+            .iter()
+            .flatten()
+            .find(|allocation| allocation.channel() == channel)
+            .copied())
     }
     /// Reserve in the original VA broker; no physical memory or PTE changes.
     pub fn reserve(&mut self, bytes: u64, alignment: u64) -> memory::Result<Reservation> {

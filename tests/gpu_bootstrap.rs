@@ -334,6 +334,10 @@ fn actual_step_requires_live_acks_handles_overlap_and_keeps_cancelled_owner() {
     wrong.cancel();
     ex = ex.finish(&wrong, 0, 0).err().unwrap();
     let boot = ex.finish(&s, 0, 0).ok().unwrap();
+    assert!(
+        boot.channel_allocation(0).is_none(),
+        "metadata does not supply a live allocation acknowledgement"
+    );
     assert_eq!(
         boot.runlists().get(0).unwrap().preemption,
         modelos_core::gpu::runlist::Preemption::Fence,
@@ -768,6 +772,20 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
     assert_eq!(s.status(), Status::Complete);
     let boot = ex.finish(&s, 0, 0).ok().unwrap();
     assert_eq!(boot.contexts().len(), 4);
+    for (at, instance) in [0x4b0000, 0x910000, 0x920000, 0x930000]
+        .into_iter()
+        .enumerate()
+    {
+        let allocation = boot.channel_allocation(at).unwrap();
+        assert_eq!(
+            allocation.channel(),
+            boot.contexts().get(at).unwrap().channel()
+        );
+        assert_eq!(allocation.framebuffer_instance().unwrap().address, instance);
+        assert_eq!(allocation.instance_bytes(), 4096);
+        assert!(allocation.privileged_methods());
+    }
+    assert!(boot.channel_allocation(4).is_none());
     let runlists = boot.runlists();
     use modelos_core::gpu::runlist::{Engine, Preemption};
     assert_eq!(runlists.get(0).unwrap().preemption, Preemption::Cta);
@@ -1023,5 +1041,73 @@ fn live_reply_mismatch_keeps_its_actual_byte_and_never_completes_the_step() {
     assert_eq!(executor.refusal(), Some(refusal));
     unsafe {
         executor.after_reset();
+    }
+}
+
+#[test]
+fn channel_inst_facts_require_the_owned_context_and_its_live_success_reply() {
+    let (_, context) = original_context();
+    let client = u64at(&context, 8) as u32;
+    let channel = u64at(&context, 40) as u32;
+    for case in 0..5 {
+        let mut request = vec![0; 64 + 376];
+        for (at, value) in [
+            (12, 0x67),
+            (24, 77),
+            (32, client + u32::from(case == 2)),
+            (36, 0xcb000004),
+            (40, channel),
+            (44, 0xc96f),
+            (52, if case == 3 { 175 } else { 376 }),
+        ] {
+            p32(&mut request, at, value);
+        }
+        p32(&mut request, 64 + 20, 1 << 5);
+        p64(&mut request, 64 + 152, 0x4b0000 + u64::from(case == 4));
+        p64(&mut request, 64 + 160, 4096);
+        p32(&mut request, 64 + 168, 2);
+        let mut submitted = frame(&request);
+        // Original RM sends the full declared typed parameters in the actual
+        // selected page while retaining a logical 64-byte allocation header.
+        p32(&mut submitted, 16, 64);
+        p32(&mut submitted, 4, 24 + 64);
+        let mut reply = vec![0; 64];
+        p32(&mut reply, 12, 0x67);
+        p32(&mut reply, 24, 77);
+        p32(&mut reply, 16, u32::from(case == 1));
+        let (t, mut replies) = tape(
+            &[(10, 0x25, 0, submitted), (5, 0x25, 0, reply.clone())],
+            0,
+            false,
+        );
+        replies.push_front(reply);
+        let program = Program::parse(&t).unwrap();
+        let mock = Mock::default();
+        mock.0.borrow_mut().reply = replies;
+        let (mut tx, mut rx, mut scratch) = (
+            vec![0; program.scratch().0],
+            vec![0; program.scratch().1],
+            vec![0; 4096],
+        );
+        let mut executor = Executor::new(program, key(), mock, &mut tx, &mut rx, &mut scratch)
+            .ok()
+            .unwrap();
+        let mut step = step();
+        step.post_ready(&mut [&mut executor]).unwrap();
+        assert!(run(&mut executor, &mut step));
+        let boot = executor.finish(&step, 0, 0).ok().unwrap();
+        if case == 0 {
+            let allocation = boot.channel_allocation(0).unwrap();
+            assert_eq!(
+                (allocation.client(), allocation.channel()),
+                (client, channel)
+            );
+            assert_eq!(allocation.framebuffer_instance().unwrap().address, 0x4b0000);
+        } else {
+            assert!(
+                boot.channel_allocation(0).is_none(),
+                "case {case}: observation failure adds no boot gate or INST fact"
+            );
+        }
     }
 }

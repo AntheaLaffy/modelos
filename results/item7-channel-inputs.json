@@ -1,0 +1,182 @@
+{
+  "scope": "offline channel allocation input facts; no hardware, INST ownership or privileged method qualification",
+  "boot": "/workspaces/core/mtp-build/boot/named-boot.bin",
+  "original_header": "/workspaces/modelos/sources/nvidia-stock/src/common/sdk/nvidia/inc/alloc/alloc_channel.h",
+  "original_source": "/workspaces/modelos/sources/nvidia-stock/src/nvidia/src/kernel/gpu/fifo/kernel_channel.c",
+  "abi_prefix_bytes": 176,
+  "instance_offset": 152,
+  "flag_offset": 20,
+  "contexts": [
+    {
+      "channel": 3404726282,
+      "compute_class": 52928,
+      "client": 3251634188,
+      "subdevice": 3404726273,
+      "vas": 3404726274
+    },
+    {
+      "channel": 3404726290,
+      "compute_class": 52928,
+      "client": 3251634188,
+      "subdevice": 3404726273,
+      "vas": 3404726274
+    },
+    {
+      "channel": 3404726297,
+      "compute_class": 0,
+      "client": 3251634188,
+      "subdevice": 3404726273,
+      "vas": 3404726274
+    },
+    {
+      "channel": 3404726305,
+      "compute_class": 0,
+      "client": 3251634188,
+      "subdevice": 3404726273,
+      "vas": 3404726274
+    }
+  ],
+  "requests": [
+    {
+      "index": 31402,
+      "sequence": 188,
+      "client": 3251634188,
+      "parent": 3404726276,
+      "channel": 3404726282,
+      "allocation_class": 51567,
+      "declared_parameters": 376,
+      "context": {
+        "channel": 3404726282,
+        "compute_class": 52928,
+        "client": 3251634188,
+        "subdevice": 3404726273,
+        "vas": 3404726274
+      },
+      "flags": 2097696,
+      "privileged_bit": true,
+      "deny_auth_level_priv": false,
+      "context_share": 3404726278,
+      "vas": 0,
+      "engine_type": 1,
+      "cid": 0,
+      "instance": {
+        "base": 4915200,
+        "bytes": 4096,
+        "address_space": 2,
+        "cache_attribute": 1
+      },
+      "recorded_reply": {
+        "index": 31404,
+        "result": 0,
+        "private_result": 0,
+        "payload_bytes": 64
+      }
+    },
+    {
+      "index": 31660,
+      "sequence": 196,
+      "client": 3251634188,
+      "parent": 3404726285,
+      "channel": 3404726290,
+      "allocation_class": 51567,
+      "declared_parameters": 376,
+      "context": {
+        "channel": 3404726290,
+        "compute_class": 52928,
+        "client": 3251634188,
+        "subdevice": 3404726273,
+        "vas": 3404726274
+      },
+      "flags": 2097952,
+      "privileged_bit": true,
+      "deny_auth_level_priv": false,
+      "context_share": 3404726287,
+      "vas": 0,
+      "engine_type": 1,
+      "cid": 0,
+      "instance": {
+        "base": 9502720,
+        "bytes": 4096,
+        "address_space": 2,
+        "cache_attribute": 1
+      },
+      "recorded_reply": {
+        "index": 31662,
+        "result": 0,
+        "private_result": 0,
+        "payload_bytes": 64
+      }
+    },
+    {
+      "index": 31879,
+      "sequence": 203,
+      "client": 3251634188,
+      "parent": 3404726293,
+      "channel": 3404726297,
+      "allocation_class": 51567,
+      "declared_parameters": 376,
+      "context": {
+        "channel": 3404726297,
+        "compute_class": 0,
+        "client": 3251634188,
+        "subdevice": 3404726273,
+        "vas": 3404726274
+      },
+      "flags": 2097952,
+      "privileged_bit": true,
+      "deny_auth_level_priv": false,
+      "context_share": 0,
+      "vas": 0,
+      "engine_type": 13,
+      "cid": 0,
+      "instance": {
+        "base": 9568256,
+        "bytes": 4096,
+        "address_space": 2,
+        "cache_attribute": 1
+      },
+      "recorded_reply": {
+        "index": 31881,
+        "result": 0,
+        "private_result": 0,
+        "payload_bytes": 64
+      }
+    },
+    {
+      "index": 32002,
+      "sequence": 208,
+      "client": 3251634188,
+      "parent": 3404726301,
+      "channel": 3404726305,
+      "allocation_class": 51567,
+      "declared_parameters": 376,
+      "context": {
+        "channel": 3404726305,
+        "compute_class": 0,
+        "client": 3251634188,
+        "subdevice": 3404726273,
+        "vas": 3404726274
+      },
+      "flags": 2097440,
+      "privileged_bit": true,
+      "deny_auth_level_priv": false,
+      "context_share": 0,
+      "vas": 0,
+      "engine_type": 14,
+      "cid": 0,
+      "instance": {
+        "base": 9633792,
+        "bytes": 4096,
+        "address_space": 2,
+        "cache_attribute": 1
+      },
+      "recorded_reply": {
+        "index": 32004,
+        "result": 0,
+        "private_result": 0,
+        "payload_bytes": 64
+      }
+    }
+  ],
+  "next": "Use only actual accepted outgoing RPC fields and matching live success replies to publish optional runtime identity; qualify clear epoch via original command and fence, never by this offline receipt."
+}

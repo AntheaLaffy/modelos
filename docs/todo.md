@@ -691,6 +691,18 @@ agree (quotes 395, 396).
   channel/clear epoch. Host checks cover distinct fields and absent readback.
   Per-KV count transport into the policy table is still next.
 
+- Progress (2026-11-22): Executor also retains native channel INST descriptors
+  and allocation flags from actual accepted channel-allocation RPCs and their
+  matching live success replies. Space keeps those optional facts in its
+  charged frame and reads the INST's primary PDB over its existing MMU port.
+  A rooted Binding is exposed only for matching address/aperture/replay flags;
+  metadata alone supplies none. No SYS coherence is inferred from CPU cache
+  attributes. Host coverage includes the full original four-channel corpus,
+  failed/alien/short/unaligned allocation observations, and matching, foreign,
+  non-replayable or failed PDB readbacks. Replies/MMU data are simulated.
+  `results/item7-channel-inputs.json` records the inspected input facts. The
+  actual clear/drain epoch and per-KV policy-table consumer remain next.
+
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
   mappings use 2 MiB GPU pages.
