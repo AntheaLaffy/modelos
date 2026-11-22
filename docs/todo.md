@@ -520,6 +520,18 @@ agree (quotes 395, 396).
   keys. Runtime Resident selection and whole-layer Scan remain next; no
   hardware result is claimed.
 
+- Composed Resident now selects that device-row segment as another GPU Op
+  in the same open Step. After its actual fence, the host reads the device's
+  order/counts/bounds for launch geometry and preserves its inverse slots and
+  source rows. The existing group-relative down views are shared with Probe.
+  Resident requires the entire returned routed set to have owned resident
+  weights; it does not silently dispatch a different strategy. The complete
+  initial/resumed prefix fixture includes a Resident writer that supplies only
+  residency eligibility, all 48 device-row continuations, and cancellation
+  during that new GPU Op. Readback values and completions are emulated; no
+  arithmetic or text is claimed. Whole-layer Scan, captured-walk transport and
+  binding the policy-owned writer remain open.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

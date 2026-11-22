@@ -136,6 +136,65 @@ impl Tables<'_> {
             self.bounds[j] = self.offsets[e as usize] as i32;
         }
         self.bounds[count] = gpu_rows as i32;
+        self.relative_bounds(count);
+        Ok(Summary {
+            experts: count,
+            gpu_rows,
+            cpu_rows: row - gpu_rows,
+        })
+    }
+    /// Consume fenced original GPU outputs. Expert membership, order, counts,
+    /// slots, source rows and absolute bounds are already device-produced.
+    /// Only CPU offsets/identity and down-group-relative views are materialized.
+    pub fn from_device(&mut self, pairs: u32, footer: [u32; 3]) -> Result<Summary> {
+        let experts = self.counts.len();
+        let [active, gpu, gpu_rows] = footer;
+        let active = active as usize;
+        let gpu = gpu as usize;
+        if experts == 0
+            || active > experts
+            || gpu > active
+            || gpu_rows > pairs
+            || pairs > i32::MAX as u32
+            || self.offsets.len() < experts + 1
+            || self.order.len() < experts
+            || self.bounds.len() < bounds_words(experts)?
+            || [self.slots.len(), self.source.len(), self.identity.len()]
+                .into_iter()
+                .any(|n| n < pairs as usize)
+        {
+            return Err(Error::Invalid);
+        }
+        if self.bounds[0] != 0
+            || self.bounds[active] != pairs as i32
+            || self.bounds[gpu] != gpu_rows as i32
+        {
+            return Err(Error::Invalid);
+        }
+        self.offsets[..experts].fill(0);
+        for i in 0..active {
+            let e = self.order[i] as usize;
+            if e >= experts
+                || self.bounds[i] < 0
+                || self.bounds[i + 1] < self.bounds[i]
+                || (self.bounds[i + 1] - self.bounds[i]) as u32 != self.counts[e]
+            {
+                return Err(Error::Invalid);
+            }
+            self.offsets[e] = self.bounds[i] as u32;
+        }
+        self.offsets[experts] = pairs;
+        for (i, out) in self.identity[..pairs as usize].iter_mut().enumerate() {
+            *out = i as i32;
+        }
+        self.relative_bounds(gpu);
+        Ok(Summary {
+            experts: gpu,
+            gpu_rows,
+            cpu_rows: pairs - gpu_rows,
+        })
+    }
+    fn relative_bounds(&mut self, count: usize) {
         let (absolute, relative) = self.bounds.split_at_mut(count + 1);
         for (group, out) in relative[..count.div_ceil(GROUP) * (GROUP + 1)]
             .chunks_exact_mut(GROUP + 1)
@@ -145,11 +204,6 @@ impl Tables<'_> {
                 *at = absolute[count.min(group * GROUP + i)] - absolute[group * GROUP];
             }
         }
-        Ok(Summary {
-            experts: count,
-            gpu_rows,
-            cpu_rows: row - gpu_rows,
-        })
     }
 }
 
@@ -218,6 +272,45 @@ mod tests {
         assert_eq!(t.bounds[0], 0);
         assert_eq!(t.slots, &[5, 2, 0, 6, 3, 4, 7, 1]);
         assert!(s.group(&t, 0).is_err());
+    }
+    #[test]
+    fn fenced_device_tables_keep_device_membership_slots_and_order() {
+        let mut counts = [2, 2, 2, 0, 2, 0, 0, 4];
+        let mut offsets = [99; 9];
+        let mut order = [0, 4, 2, 7, 1, 8, 8, 8];
+        let mut slots = [6, 10, 2, 7, 4, 11, 0, 8, 3, 5, 9, 1];
+        let original_slots = slots;
+        let mut source = [3, 5, 1, 4, 2, 4, 0, 1, 3, 5, 0, 2];
+        let original_source = source;
+        let mut bounds = [0; 26];
+        bounds[..9].copy_from_slice(&[0, 2, 4, 6, 10, 12, 12, 12, 12]);
+        let mut identity = [99; 12];
+        let mut tables = Tables {
+            counts: &mut counts,
+            offsets: &mut offsets,
+            order: &mut order,
+            slots: &mut slots,
+            source: &mut source,
+            bounds: &mut bounds,
+            identity: &mut identity,
+        };
+        let summary = tables.from_device(12, [5, 4, 10]).unwrap();
+        assert_eq!(
+            summary,
+            Summary {
+                experts: 4,
+                gpu_rows: 10,
+                cpu_rows: 2
+            }
+        );
+        assert_eq!(tables.offsets, [0, 10, 4, 0, 2, 0, 0, 6, 12]);
+        assert_eq!(tables.order, [0, 4, 2, 7, 1, 8, 8, 8]);
+        assert_eq!(tables.slots, original_slots);
+        assert_eq!(tables.source, original_source);
+        assert_eq!(tables.identity, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(&tables.bounds[5..10], &[0, 2, 4, 6, 10]);
+        assert!(tables.bounds[10..22].iter().all(|&n| n == 10));
+        assert_eq!(summary.group(&tables, 0).unwrap().max_rows, 4);
     }
     #[test]
     fn second_group_uses_absolute_gate_and_relative_down_bounds() {

@@ -20,6 +20,7 @@ const EXPERTS: usize = super::super::walk::MAX_MISSES;
 enum Phase {
     Inputs,
     Route,
+    JoinRows,
     GroupSource,
     GroupGpu,
     CpuSource,
@@ -372,7 +373,10 @@ impl<'a> FlashSlot<'a> {
         }
         node(nodes, 0, op)
     }
-    fn prompt_plan(&mut self, round: &mut PromptRound<'a>) -> Result<()> {
+    fn prompt_plan(
+        &mut self,
+        round: &mut PromptRound<'a>,
+    ) -> Result<modelos_core::model::join::Strategy> {
         use modelos_core::model::join::{Strategy, Target};
         let model = self.model();
         let g = model
@@ -427,19 +431,19 @@ impl<'a> FlashSlot<'a> {
                 Ok(Strategy::Probe)
             })
         }?;
-        // The existing mixed mechanism is Probe. Resident-on-device and
-        // whole-layer Scan require their own supported source/dispatch paths.
-        if policy.table.strategy != Strategy::Probe {
-            return Err(Error::Invalid);
+        round.group = 0;
+        round.cpu = 0;
+        match policy.table.strategy {
+            Strategy::Resident => return Ok(Strategy::Resident),
+            Strategy::Probe => {}
+            Strategy::Scan => return Err(Error::Invalid),
         }
         let (ids, mut tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
         policy
             .table
             .cpu_mask(ids, &mut round.on_cpu[..g.experts as usize])?;
         round.summary = tables.build(ids, g.top_k, &round.on_cpu[..g.experts as usize])?;
-        round.group = 0;
-        round.cpu = 0;
-        Ok(())
+        Ok(Strategy::Probe)
     }
     fn prompt_next(
         &mut self,
@@ -643,7 +647,40 @@ impl<'a> FlashSlot<'a> {
                     if r.reset {
                         self.uploaded.set(true);
                     }
-                    self.prompt_plan(&mut r)?;
+                    match self.prompt_plan(&mut r)? {
+                        modelos_core::model::join::Strategy::Resident => {
+                            r.phase = Phase::JoinRows;
+                            self.prompt_program(&mut r, 1 << S::JOIN_ROWS, &[], nodes)
+                        }
+                        modelos_core::model::join::Strategy::Probe => {
+                            self.prompt_next(&mut r, nodes)
+                        }
+                        modelos_core::model::join::Strategy::Scan => Err(Error::Invalid),
+                    }
+                }
+                Phase::JoinRows => {
+                    let c = self.composition.as_mut().ok_or(Error::State)?;
+                    r.summary = unsafe { c.device_routing(r.rows) }?;
+                    // Resident requires the device's entire routed set to be
+                    // backed by resident weights. Never silently change strategy.
+                    if r.summary.cpu_rows != 0 {
+                        return Err(Error::State);
+                    }
+                    let g = self
+                        .model()
+                        .prompt()
+                        .weights()
+                        .geometry()
+                        .map_err(|_| Error::Invalid)?;
+                    let c = self.composition.as_mut().ok_or(Error::State)?;
+                    let policy = unsafe { c.join_policy(r.layer, r.rows, self.serial) }?;
+                    let (_, tables) = unsafe { c.routing(r.rows, g.top_k, g.experts) }?;
+                    for &e in &tables.order[..r.summary.experts] {
+                        if policy.table.target(e)? != modelos_core::model::join::Target::Resident {
+                            return Err(Error::State);
+                        }
+                    }
+                    r.on_cpu.fill(false);
                     self.prompt_next(&mut r, nodes)
                 }
                 Phase::GroupSource => {

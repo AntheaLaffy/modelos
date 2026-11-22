@@ -39,6 +39,27 @@ fn published_probe_join(
     JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     Ok(Strategy::Probe)
 }
+fn published_resident_join(
+    _: &[i32],
+    resident: &[bool],
+    _: &[bool],
+    _: u32,
+    _: usize,
+    out: &mut [u32],
+) -> Result<modelos_core::model::join::Strategy> {
+    use modelos_core::model::join::{Strategy, Target};
+    // Policy supplies the eligibility dictionary. Membership is left to the
+    // original GPU count/order/place recipe; the writer never scans keys.
+    for (target, &present) in out.iter_mut().zip(resident) {
+        *target = if present {
+            Target::Resident
+        } else {
+            Target::Cpu
+        } as u32;
+    }
+    JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    Ok(Strategy::Resident)
+}
 impl CpuKernels for Source<'_> {
     fn run(&mut self, kernel: u64, args: u64, _: Rows) -> Result<()> {
         assert_eq!(kernel, crate::flash::walk::PROMPT_SOURCE);
@@ -299,14 +320,15 @@ fn complete_prompt_prefix_retires_only_after_all_layers_and_mtp_fence() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(|| {
-            whole_prefix(false);
-            whole_prefix(true);
+            whole_prefix(false, false);
+            whole_prefix(true, false);
+            whole_prefix(true, true);
         })
         .unwrap()
         .join()
         .unwrap();
 }
-fn whole_prefix(other_bank: bool) {
+fn whole_prefix(other_bank: bool, resident_join: bool) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -539,7 +561,11 @@ fn whole_prefix(other_bank: bool) {
     slot.bind_composition(composition);
     slot.bind_resident_sources(resident);
     if other_bank {
-        slot.bind_join_writer(published_probe_join);
+        slot.bind_join_writer(if resident_join {
+            published_resident_join
+        } else {
+            published_probe_join
+        });
         JOIN_WRITES.store(0, core::sync::atomic::Ordering::Relaxed);
     }
     let mut banks = [None; MAX_REQUESTS];
@@ -581,15 +607,16 @@ fn whole_prefix(other_bank: bool) {
         },
         after: &[],
     }];
-    for (mode, cancel_at) in [
+    let mut cancellations = std::vec![
         Some(super::Phase::Route),
         Some(super::Phase::GroupGpu),
         Some(super::Phase::Mtp),
         None,
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ];
+    if resident_join {
+        cancellations.insert(1, Some(super::Phase::JoinRows));
+    }
+    for (mode, cancel_at) in cancellations.into_iter().enumerate() {
         let serial = 91 + mode as u64;
         let before = JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed);
         slot.prepare_prompt(&batch, serial, &mut nodes).unwrap();
@@ -599,7 +626,7 @@ fn whole_prefix(other_bank: bool) {
         let mut queue = CpuQueue::<1>::new();
         let (mut cpu_device, mut worker) = queue.split().unwrap();
         let mut completed = 0;
-        let (mut routes, mut groups, mut tails, mut mtp) = (0, 0, 0, 0);
+        let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let mut output = [0xdeadbeef];
         loop {
             assert_eq!(
@@ -666,6 +693,42 @@ fn whole_prefix(other_bank: bool) {
                             }
                         }
                     }
+                    super::Phase::JoinRows => {
+                        joins += 1;
+                        assert!(resident_join);
+                        assert_eq!(slot.program.as_ref().unwrap().recording().copies, 6);
+                        let c = slot.composition.as_ref().unwrap();
+                        // Frozen integer readback for route ids0..20: one row
+                        // per owned Expert. No GPU arithmetic/CE is executed.
+                        unsafe {
+                            let counts = c.host_pointer(HostBuffer::Counts).cast::<u32>();
+                            let order = c.host_pointer(HostBuffer::Order).cast::<u32>();
+                            let bounds = c.host_pointer(HostBuffer::Bounds).cast::<i32>();
+                            for e in 0..g.experts as usize {
+                                counts.add(e).write(u32::from(e < members as usize));
+                                order.add(e).write(if e < members as usize {
+                                    e as u32
+                                } else {
+                                    g.experts
+                                });
+                                bounds.add(e).write((e.min(members as usize)) as i32);
+                            }
+                            bounds.add(g.experts as usize).write(members as i32);
+                            for (i, value) in [members, members, members].into_iter().enumerate() {
+                                order.add(g.experts as usize + i).write(value);
+                            }
+                            for pair in 0..members as usize {
+                                c.host_pointer(HostBuffer::Slots)
+                                    .cast::<i32>()
+                                    .add(pair)
+                                    .write(pair as i32);
+                                c.host_pointer(HostBuffer::Source)
+                                    .cast::<i32>()
+                                    .add(pair)
+                                    .write((pair / g.top_k as usize) as i32);
+                            }
+                        }
+                    }
                     super::Phase::GroupGpu => groups += 1,
                     super::Phase::Tail => tails += 1,
                     super::Phase::Mtp => mtp += 1,
@@ -695,8 +758,14 @@ fn whole_prefix(other_bank: bool) {
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else {
             assert_eq!(
-                (routes, groups, tails, mtp),
-                (g.layers, g.layers * members.div_ceil(16), g.layers, 1)
+                (routes, joins, groups, tails, mtp),
+                (
+                    g.layers,
+                    if resident_join { g.layers } else { 0 },
+                    g.layers * members.div_ceil(16),
+                    g.layers,
+                    1
+                )
             );
             slot.retire(&step, &mut output, true).unwrap();
             assert_eq!(output, [9]);
@@ -707,7 +776,10 @@ fn whole_prefix(other_bank: bool) {
         if other_bank {
             let expected = if cancel_at == Some(super::Phase::Route) {
                 0
-            } else if cancel_at == Some(super::Phase::GroupGpu) {
+            } else if matches!(
+                cancel_at,
+                Some(super::Phase::GroupGpu | super::Phase::JoinRows)
+            ) {
                 1
             } else {
                 g.layers as usize
