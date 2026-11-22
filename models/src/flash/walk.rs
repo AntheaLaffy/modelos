@@ -65,6 +65,38 @@ const TAG_PART: u32 = 2;
 const TAG_PROBE: u32 = 3;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
 pub const MAX_MISSES: usize = 80;
+/// A pending swap of the adaptive tier, packed in one word: valid, landed
+/// (its fetch is in a published round), layer, incoming and outgoing
+/// Experts, and the VRAM slot the incoming one takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pending {
+    layer: u32,
+    incoming: u32,
+    outgoing: u32,
+    slot: u32,
+    landed: bool,
+}
+const PENDING_VALID: u64 = 1 << 63;
+const PENDING_LANDED: u64 = 1 << 62;
+impl Pending {
+    fn pack(self) -> u64 {
+        PENDING_VALID
+            | if self.landed { PENDING_LANDED } else { 0 }
+            | u64::from(self.layer & 0xff) << 44
+            | u64::from(self.incoming & 0xfff) << 32
+            | u64::from(self.outgoing & 0xfff) << 20
+            | u64::from(self.slot & 0xf_ffff)
+    }
+    fn unpack(word: u64) -> Option<Self> {
+        (word & PENDING_VALID != 0).then_some(Self {
+            layer: (word >> 44 & 0xff) as u32,
+            incoming: (word >> 32 & 0xfff) as u32,
+            outgoing: (word >> 20 & 0xfff) as u32,
+            slot: (word & 0xf_ffff) as u32,
+            landed: word & PENDING_LANDED != 0,
+        })
+    }
+}
 /// The policy table names no PCIe share: the Image's captured one holds.
 const PCIE_IMAGE: u32 = u32::MAX;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
@@ -127,6 +159,18 @@ pub struct Fills {
     /// the Instance started (Strata's `ms_run` and `multi_misses`).
     pool_ns: AtomicU64,
     pool_jobs: AtomicU64,
+    /// The adaptive tier (Strata's, `flash::adapt`): whether this round is
+    /// a decode round (its routings count), the walk's residency table and
+    /// cache geometry, the pending swaps and the round each was chosen in,
+    /// the decode windows so far, and the swaps that landed.
+    round_decode: AtomicU32,
+    residency_at: AtomicU64,
+    geometry: AtomicU64,
+    cache_filled: AtomicU32,
+    pending: [AtomicU64; super::adapt::SWAPS],
+    pending_round: [AtomicU32; super::adapt::SWAPS],
+    windows: AtomicU32,
+    swapped: AtomicU64,
     /// The placement table's route tail skip rank (0: off), this round's
     /// rank (the table's in a decode window of one Request, else 0), and
     /// how many missed Experts it skipped since the Instance started.
@@ -274,6 +318,14 @@ impl Filler {
                 round_pcie: AtomicU32::new(PCIE_IMAGE),
                 pool_ns: AtomicU64::new(0),
                 pool_jobs: AtomicU64::new(0),
+                round_decode: AtomicU32::new(0),
+                residency_at: AtomicU64::new(0),
+                geometry: AtomicU64::new(0),
+                cache_filled: AtomicU32::new(0),
+                pending: [const { AtomicU64::new(0) }; super::adapt::SWAPS],
+                pending_round: [const { AtomicU32::new(0) }; super::adapt::SWAPS],
+                windows: AtomicU32::new(0),
+                swapped: AtomicU64::new(0),
                 tail_skip: AtomicU32::new(0),
                 round_tail: AtomicU32::new(0),
                 tail_skipped: AtomicU64::new(0),
@@ -448,7 +500,12 @@ impl Filler {
     /// verify window without `--batch` slots (a slot window mixes Requests,
     /// and one's skip would follow another's tokens; prompt rows are read
     /// in full).
-    pub fn open_round(&self, alone: bool) {
+    /// `decode` is whether it runs decode rows, whose routings the adaptive
+    /// tier counts.
+    pub fn open_round(&self, alone: bool, decode: bool) {
+        self.fills
+            .round_decode
+            .store(u32::from(decode), Ordering::Relaxed);
         self.fills.abort.store(0, Ordering::Release);
         let rank = if alone {
             self.fills.tail_skip.load(Ordering::Relaxed)
@@ -504,6 +561,117 @@ impl Filler {
         if let Some(chunk) = self.fills.gpu_chunks.get(index) {
             chunk.store(va, Ordering::Release);
         }
+    }
+    /// After a decode window fenced: the swaps it fetched take their slots,
+    /// and every `adapt::EVERY` windows Strata's rule chooses the next ones
+    /// (`flash::adapt::choose`), then the counts decay. A swap waits until
+    /// a window misses its incoming Expert with the blob in the pool; one
+    /// that waits eight rounds is dropped. The outgoing Expert stays
+    /// resident until its slot is overwritten. Returns the swaps landed.
+    /// Every round lands its swaps (a later round must not read an outgoing
+    /// Expert from a slot its fetch overwrote); only a decode round counts.
+    pub fn adapt_window(&self, decode: bool) -> u32 {
+        use super::adapt;
+        let f = &self.fills;
+        let table = f.residency_at.load(Ordering::Relaxed) as *mut i32;
+        let geometry = f.geometry.load(Ordering::Relaxed);
+        let (layers, experts) = ((geometry >> 32) as u32, geometry as u32);
+        if table.is_null() || experts == 0 || experts as usize > adapt::MAX_EXPERTS {
+            return 0;
+        }
+        let at = |layer: u32, expert: u32| (layer * experts + expert) as usize;
+        let mut landed = 0u32;
+        for entry in f.pending.iter() {
+            if let Some(p) = Pending::unpack(entry.load(Ordering::Acquire)).filter(|p| p.landed) {
+                unsafe {
+                    *table.add(at(p.layer, p.outgoing)) = -1;
+                    *table.add(at(p.layer, p.incoming)) = p.slot as i32;
+                }
+                entry.store(0, Ordering::Release);
+                landed += 1;
+            }
+        }
+        f.swapped.fetch_add(u64::from(landed), Ordering::Relaxed);
+        if !decode {
+            return landed;
+        }
+        let window = f.windows.fetch_add(1, Ordering::Relaxed) + 1;
+        if window % adapt::EVERY != 0 {
+            return landed;
+        }
+        let round = window / adapt::EVERY;
+        let Some(usage) = self.tier.usage() else {
+            return landed;
+        };
+        // Keys a pending swap holds: its incoming and outgoing Experts.
+        let mut busy = [0u64; 64 * adapt::MAX_EXPERTS / 64];
+        let mut free = 0usize;
+        for (entry, chosen) in f.pending.iter().zip(&f.pending_round) {
+            match Pending::unpack(entry.load(Ordering::Acquire)) {
+                Some(_) if round.saturating_sub(chosen.load(Ordering::Relaxed)) >= 8 => {
+                    entry.store(0, Ordering::Release);
+                    free += 1;
+                }
+                Some(p) => {
+                    for e in [p.incoming, p.outgoing] {
+                        let key = (p.layer as usize % 64) * adapt::MAX_EXPERTS + e as usize;
+                        busy[key / 64] |= 1 << (key % 64);
+                    }
+                }
+                None => free += 1,
+            }
+        }
+        let held = |layer: u32, expert: u32| {
+            let key = (layer as usize % 64) * adapt::MAX_EXPERTS + expert as usize;
+            busy[key / 64] & (1 << (key % 64)) != 0
+        };
+        let filled = f.cache_filled.load(Ordering::Relaxed);
+        let resident = |layer: u32, expert: u32| {
+            let slot = unsafe { *table.add(at(layer, expert)) };
+            slot >= 0 && (slot as u32) < filled && !held(layer, expert)
+        };
+        let eligible = |layer: u32, expert: u32| {
+            !held(layer, expert)
+                && self.tier.slot_of(layer, expert).is_some_and(|slot| {
+                    f.gpu_chunks
+                        .get(slot as usize / POOL_CHUNK)
+                        .is_some_and(|c| c.load(Ordering::Acquire) != 0)
+                })
+        };
+        let mut out = [adapt::Swap::default(); adapt::SWAPS];
+        let chosen = adapt::choose(
+            usage,
+            layers,
+            experts,
+            resident,
+            eligible,
+            &mut out[..free.min(adapt::SWAPS)],
+        );
+        let mut next = 0usize;
+        for swap in &out[..chosen] {
+            let slot = unsafe { *table.add(at(swap.layer, swap.outgoing)) };
+            while next < adapt::SWAPS && f.pending[next].load(Ordering::Acquire) != 0 {
+                next += 1;
+            }
+            if next == adapt::SWAPS || slot < 0 {
+                break;
+            }
+            let p = Pending {
+                layer: swap.layer,
+                incoming: swap.incoming,
+                outgoing: swap.outgoing,
+                slot: slot as u32,
+                landed: false,
+            };
+            f.pending_round[next].store(round, Ordering::Relaxed);
+            f.pending[next].store(p.pack(), Ordering::Release);
+        }
+        adapt::decay(usage);
+        landed
+    }
+    /// Swaps the adaptive tier landed since the Instance started.
+    pub fn swapped(&self) -> u64 {
+        self.fills.swapped.load(Ordering::Relaxed)
     }
     /// The CPU pool's wall time and missed Experts since the Instance started.
     pub fn pool_counters(&self) -> (u64, u64) {
@@ -1068,6 +1236,18 @@ impl Walk {
             .fills
             .pcie_image
             .store(walk.pcie_num, Ordering::Relaxed);
+        filler
+            .fills
+            .residency_at
+            .store(walk.residency as u64, Ordering::Relaxed);
+        filler.fills.geometry.store(
+            u64::from(walk.layers) << 32 | u64::from(walk.experts),
+            Ordering::Relaxed,
+        );
+        filler
+            .fills
+            .cache_filled
+            .store(walk.cache_slots, Ordering::Relaxed);
         let total = u64::from(walk.layers) * u64::from(walk.experts);
         let resident = (0..total as usize)
             .filter(|&at| {
@@ -1077,6 +1257,45 @@ impl Walk {
             .count() as u64;
         walk.tail_eligible = resident < total && resident * 10 < total * 9;
         Ok(walk)
+    }
+    /// The GPU address of (`layer`, `expert`)'s blob where the pool holds it
+    /// in a chunk the GPU maps.
+    fn pool_gpu(&self, layer: u32, expert: u32) -> Option<u64> {
+        let fills = unsafe { &*self.fills };
+        let slot = unsafe { (*self.tier).slot_of(layer, expert) }?;
+        let base = fills
+            .gpu_chunks
+            .get(slot as usize / POOL_CHUNK)?
+            .load(Ordering::Acquire);
+        (base != 0).then(|| base + (slot as u64 % POOL_CHUNK as u64) * self.stride)
+    }
+    /// One PCIe group of the plan's second list: `expert`'s rows, its blob
+    /// at `blob`, staged into `into` (0: the staging ring). Its rows are the
+    /// GPU's, zeroed in `ymiss` as a hit's.
+    fn pcie_group(
+        &self,
+        q: usize,
+        entries: &mut usize,
+        n: usize,
+        expert: u32,
+        blob: u64,
+        into: u64,
+    ) {
+        unsafe {
+            self.ptr2.add(q).write_volatile(blob);
+            self.dst2.add(q).write_volatile(into);
+            self.start2.add(q).write_volatile(*entries as i32);
+            for i in 0..n {
+                if self.ids.add(i).read_volatile() == expert as i32 {
+                    self.dst.add(*entries).write_volatile(i as i32);
+                    self.tok
+                        .add(*entries)
+                        .write_volatile((i / self.top_k as usize) as i32);
+                    core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
+                    *entries += 1;
+                }
+            }
+        }
     }
     /// A helper's walk: the same views, its own scratch.
     pub fn helper(&self, scratch: *mut Scratch) -> Self {
@@ -1402,6 +1621,18 @@ impl Walk {
             }
             groups += 1;
         }
+        // The adaptive tier's counts (Strata's `expert_pool_dispatch_multi`):
+        // every routed (token, Expert) of a decode round adds one.
+        if fills.round_decode.load(Ordering::Relaxed) != 0 {
+            if let Some(usage) = unsafe { (*self.tier).usage() } {
+                let row = step as usize * self.experts as usize;
+                for i in 0..n {
+                    if let Some(count) = usage.get_mut(row + id(i) as usize) {
+                        *count += 1.0;
+                    }
+                }
+            }
+        }
         // The route tail skip (Strata's `expert_pool_dispatch_multi`,
         // `STRATA_ROUTE_TAIL_SKIP`): a missed Expert that every row of a
         // one-Request decode window routes at rank `tail` or lower is
@@ -1453,46 +1684,48 @@ impl Walk {
         let room = self.staging_cap.min(64);
         let mut fetches = 0usize;
         unsafe { self.start.add(groups).write_volatile(entries as i32) };
-        if share != 0
-            && fills
-                .gpu_chunks
-                .iter()
-                .any(|c| c.load(Ordering::Acquire) != 0)
-        {
+        let mapped = fills
+            .gpu_chunks
+            .iter()
+            .any(|c| c.load(Ordering::Acquire) != 0);
+        if mapped && missed != 0 {
             let mut picked = [false; MAX_MISSES];
+            // The adaptive tier's swaps first (Strata's `STRATA_ADAPT_FETCH`): a
+            // pending incoming Expert this layer misses, whose blob the pool
+            // holds, is fetched into the VRAM slot it takes (`dst2`); the
+            // window reads that slot's hits before it stages the PCIe groups.
+            for entry in fills.pending.iter() {
+                let word = entry.load(Ordering::Acquire);
+                let Some(swap) = Pending::unpack(word) else {
+                    continue;
+                };
+                if swap.layer != step || swap.landed || fetches == room {
+                    continue;
+                }
+                let Some(k) = misses[..missed].iter().position(|&e| e == swap.incoming) else {
+                    continue;
+                };
+                let Some(blob) = self.pool_gpu(step, swap.incoming) else {
+                    continue;
+                };
+                let into =
+                    self.cache_base + unsafe { self.cache_offsets.add(swap.slot as usize).read() };
+                self.pcie_group(fetches, &mut entries, n, swap.incoming, blob, into);
+                entry.store(word | PENDING_LANDED, Ordering::Release);
+                picked[k] = true;
+                fetches += 1;
+            }
             for k in missed - share..missed {
                 if fetches == room {
                     break;
                 }
-                let expert = misses[k];
-                let Some(slot) = (unsafe { (*self.tier).slot_of(step, expert) }) else {
+                if picked[k] {
+                    continue;
+                }
+                let Some(blob) = self.pool_gpu(step, misses[k]) else {
                     continue;
                 };
-                let base = fills
-                    .gpu_chunks
-                    .get(slot as usize / POOL_CHUNK)
-                    .map_or(0, |c| c.load(Ordering::Acquire));
-                if base == 0 {
-                    continue;
-                }
-                unsafe {
-                    self.ptr2
-                        .add(fetches)
-                        .write_volatile(base + (slot as u64 % POOL_CHUNK as u64) * self.stride);
-                    self.dst2.add(fetches).write_volatile(0);
-                    self.start2.add(fetches).write_volatile(entries as i32);
-                    for i in 0..n {
-                        if self.ids.add(i).read_volatile() == expert as i32 {
-                            self.dst.add(entries).write_volatile(i as i32);
-                            self.tok
-                                .add(entries)
-                                .write_volatile((i / self.top_k as usize) as i32);
-                            // The GPU's row, as a hit's.
-                            core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
-                            entries += 1;
-                        }
-                    }
-                }
+                self.pcie_group(fetches, &mut entries, n, misses[k], blob, 0);
                 picked[k] = true;
                 fetches += 1;
             }
@@ -1631,5 +1864,25 @@ mod tail_tests {
             1, 2, 3, 4, 5, 6, 7, 8, 50, 9, 50, 12, 13, 14, 15, 16, 17, 18, 19, 20,
         ];
         assert!(!routes_only_at_tail(|i| ids[i], 20, 10, 50, 7));
+    }
+}
+
+#[cfg(test)]
+mod pending_tests {
+    use super::Pending;
+
+    #[test]
+    fn a_pending_swap_packs_and_unpacks() {
+        let p = Pending {
+            layer: 47,
+            incoming: 511,
+            outgoing: 3,
+            slot: 9_999,
+            landed: false,
+        };
+        assert_eq!(Pending::unpack(p.pack()), Some(p));
+        let landed = Pending { landed: true, ..p };
+        assert_eq!(Pending::unpack(landed.pack()), Some(landed));
+        assert_eq!(Pending::unpack(0), None);
     }
 }

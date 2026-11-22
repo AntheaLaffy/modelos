@@ -327,6 +327,8 @@ pub mod hc;
 
 pub mod gdn;
 
+/// Strata's adaptive tier, its choice of swaps (`docs/algorithms.md` F2).
+pub mod adapt;
 /// CPU selection and existing queue Ops over original fenced MoE routing data.
 pub mod cpu_layer;
 /// Strata's refinement of the PCIe share for one Request (`docs/algorithms.md` F4).

@@ -2216,7 +2216,7 @@ impl<'a> FlashSlot<'a> {
                 .cast::<core::sync::atomic::AtomicU32>()
         };
         if let Some(filler) = self.filler {
-            filler.open_round(!round.slots && !round.prompt);
+            filler.open_round(!round.slots && !round.prompt, !round.prompt);
         }
         self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
         let round = u64::from(self.walk_round) << 16;
@@ -2777,6 +2777,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             // between Rounds, so the next one hits where this one read.
             if let Some(filler) = self.filler {
                 unsafe { filler.grow() };
+                // Strata's adaptive tier between rounds: every round lands
+                // its swaps, a decode round counts toward the next choice.
+                filler.adapt_window(self.round.as_ref().is_some_and(|r| !r.prompt));
             }
             // Where the round's Experts came from: `held` is misses the RAM
             // tier answered without a read, `reads` is the ones that reached
@@ -2912,6 +2915,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                             (b" first_us=", f.spent_first / 1000),
                             (b" gpu_share=", filler.gpu_shared()),
                             (b" tail_skipped=", filler.tail_skipped()),
+                            (b" swapped=", filler.swapped()),
                         ],
                     );
                 }

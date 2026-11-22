@@ -55,6 +55,7 @@ pub struct Sizing {
 struct Tables {
     key_offset: usize,
     clock_offset: usize,
+    usage_offset: usize,
     bytes: usize,
 }
 impl Tables {
@@ -64,10 +65,15 @@ impl Tables {
         let key_offset = map_bytes.checked_add(alignment - 1)? & !(alignment - 1);
         let clock_offset =
             key_offset.checked_add(MAX_POOL.checked_mul(core::mem::size_of::<usize>())?)?;
-        let bytes = clock_offset.checked_add(MAX_POOL)?.checked_add(4095)? & !4095;
+        let usage_offset = clock_offset.checked_add(MAX_POOL)?.checked_add(3)? & !3;
+        let bytes = usage_offset
+            .checked_add(keys.checked_mul(core::mem::size_of::<f32>())?)?
+            .checked_add(4095)?
+            & !4095;
         Some(Self {
             key_offset,
             clock_offset,
+            usage_offset,
             bytes,
         })
     }
@@ -341,6 +347,19 @@ impl RamTier {
             .checked_add(expert as usize)?;
         let held = *map.get(key)?;
         (held != 0).then(|| held - 1)
+    }
+    /// The adaptive tier's decayed routing counts, one a (layer, Expert)
+    /// key, zero at adoption (`docs/algorithms.md` F2).
+    #[allow(clippy::mut_from_ref)]
+    pub fn usage(&self) -> Option<&mut [f32]> {
+        let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
+        let layout = Tables::new(self.key_count.get())?;
+        Some(unsafe {
+            core::slice::from_raw_parts_mut(
+                base.add(layout.usage_offset).cast::<f32>(),
+                self.key_count.get(),
+            )
+        })
     }
     pub fn set_lru(&self, lru: bool) {
         self.lru.set(lru);
