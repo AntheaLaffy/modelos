@@ -45,14 +45,16 @@
    "immutable": true
   },
   {
-   "path": "bench/scripts/sglang-27b-nvfp4-mtp.sh",
-   "immutable": true
+   "path": "bench/corpora/agent-swesmith-27b.jsonl"
   },
   {
-   "path": "bench/corpora/agent-swesmith-27b.jsonl"
+   "path": "bench/scripts/sglang-27b-nvfp4-mtp-agent.sh"
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-mtp.sh"
   }
  ],
- "server_script": "bench/scripts/sglang-27b-nvfp4-mtp.sh",
+ "server_script": "bench/scripts/sglang-27b-nvfp4-mtp-agent.sh",
  "disk": "{data:strata_pack}",
  "request_timeout_ms": 1800000,
  "replay": "bench/corpora/agent-swesmith-27b.jsonl",
