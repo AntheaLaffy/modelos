@@ -236,6 +236,8 @@ pub mod segment {
     /// The decode head's output mixer. Prefill/MTP consume RESIDUAL directly
     /// and do not select this segment (Strata Prefill::run_impl/draft_kv).
     pub const HEAD: u32 = 5;
+    /// Draft prompt K/V from raw final residuals and known next-token rows.
+    pub const MTP: u32 = 6;
 }
 
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
@@ -602,6 +604,25 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         0,
         segment::HEAD,
         &read(0, 0)[2..],
+    )?;
+    w.stage(
+        "mtp_prompt",
+        last,
+        last,
+        0,
+        0,
+        segment::MTP,
+        &[
+            b(B::RESIDUAL),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::MTP_INPUT,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::MTP_RECORDS,
+            },
+        ],
     )?;
     w.finish(out)
 }

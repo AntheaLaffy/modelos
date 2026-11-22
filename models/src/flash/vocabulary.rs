@@ -12,9 +12,9 @@ use super::{
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
-    mmq::Quantize,
+    mmq::{self, Quantize},
     prelude::{Embedding, Ple, PleBuffers},
-    program::{self, Arguments as Args, Call, Program, Registry},
+    program::{self, rank_scan, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
@@ -33,7 +33,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 11] = [
+pub const OPERATIONS: [&str; 12] = [
     "embedding",
     "ple",
     "hc_read",
@@ -41,6 +41,7 @@ pub const OPERATIONS: [&str; 11] = [
     "qsa",
     "hc_write",
     "hc_output",
+    "mtp_prompt",
     "router",
     "shared",
     "expert_groups",
@@ -55,6 +56,60 @@ const ROUTE_KERNEL: u32 = 19;
 pub const GROUP_PLAN: u32 = 0;
 /// The CPU PLE hash/lookups, already prepared for the Step's token rows.
 pub const PLE_INPUT: u32 = 1;
+/// The captured drafter's Rin_ input, which the owner resolves from the
+/// selected template's real bindings; this is not Live.draft.window.
+pub const MTP_INPUT: u32 = 2;
+/// Prepared next-token / step / position records, in Strata's E-4 layout:
+/// tokens[rows], steps[rows][4], positions[rows][draft.heads].
+pub const MTP_RECORDS: u32 = 3;
+
+/// The captured draft prompt consumes raw final multi-stream residuals.
+/// Its metadata records and actual Rin_ mapping are supplied by the owner.
+pub struct MtpPrompt<'a> {
+    pub rows: u32,
+    pub residual: MappedRange<'a>,
+    pub input: MappedRange<'a>,
+    pub records: MappedRange<'a>,
+}
+
+/// Stage the original MtpDrafter::prefill E-4 records, without deriving the
+/// next token from this cell's token. The caller supplies each known next
+/// token (the final cell may be deferred until the decode window answers).
+pub fn write_mtp_records(
+    out: &mut [i32],
+    next_tokens: &[u32],
+    position: u32,
+    heads: u32,
+) -> gpu::Result<()> {
+    let rows = u32::try_from(next_tokens.len()).map_err(|_| gpu::Error::Bounds)?;
+    let end = position.checked_add(rows).ok_or(gpu::Error::Bounds)?;
+    let count = (heads as usize)
+        .checked_add(5)
+        .and_then(|n| n.checked_mul(next_tokens.len()))
+        .ok_or(gpu::Error::Bounds)?;
+    if heads == 0
+        || rows == 0
+        || end > i32::MAX as u32
+        || out.len() != count
+        || next_tokens.iter().any(|&t| t > i32::MAX as u32)
+    {
+        return Err(gpu::Error::Invalid);
+    }
+    let (tokens, rest) = out.split_at_mut(rows as usize);
+    let (steps, positions) = rest.split_at_mut(rows as usize * 4);
+    for (i, &token) in next_tokens.iter().enumerate() {
+        let cell = position + i as u32;
+        tokens[i] = token as i32;
+        steps[i * 4..i * 4 + 4].copy_from_slice(&[
+            cell as i32,
+            (cell + 1) as i32,
+            ((cell + 1) / 4) as i32,
+            (cell + 1) as i32,
+        ]);
+        positions[i * heads as usize..(i + 1) * heads as usize].fill(cell as i32);
+    }
+    Ok(())
+}
 
 /// Existing builders in the order the walk planned. The vocabulary does no
 /// routing or placement: membership, tables, buffers and transfers are the
@@ -182,6 +237,19 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 self.model
                     .ple_calls(&p, private, self.batch, self.operands, &mut sink)
             }
+            "mtp_prompt" => self.model.mtp_prompt_sequence(
+                &MtpPrompt {
+                    rows,
+                    residual: range(0)?,
+                    input: range(1)?,
+                    records: range(2)?,
+                },
+                self.registry,
+                private,
+                self.batch,
+                self.operands,
+                &mut sequence,
+            ),
             "hc_output" => {
                 let p = Output {
                     rows,
@@ -473,6 +541,165 @@ impl modelos_core::model::graph::Vocabulary for Vocabulary<'_, '_, '_, '_, '_> {
 }
 
 impl<'image> Model<'image> {
+    /// Original captured draft-prompt kernels and ordered input copies in
+    /// one Program. The caller retains every captured code/constant/data bank
+    /// among operands and supplies the actual captured Rin_ through `input`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_mtp_prompt<'a>(
+        &'a self,
+        p: &MtpPrompt<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> gpu::Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+            self.mtp_prompt_sequence(p, registry, &private, batch, operands, sequence)
+        })
+    }
+
+    fn mtp_prompt_sequence(
+        &self,
+        p: &MtpPrompt<'_>,
+        registry: Registry<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sequence: &mut Sequence<'_>,
+    ) -> gpu::Result<()> {
+        let d = self.live().draft;
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        if batch.len() != 1
+            || self.validate_work(batch)? != p.rows
+            || p.rows == 0
+            || p.rows > self.prompt().chunk()
+            || d.max_rows == 0
+            || (d.hc, d.embedding) != (g.hc, g.n)
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let row_bytes = u64::from(g.hc)
+            .checked_mul(u64::from(g.n))
+            .and_then(|n| n.checked_mul(4))
+            .ok_or(gpu::Error::Bounds)?;
+        let n = u64::from(p.rows);
+        let record_bytes = n
+            .checked_mul(u64::from(d.heads) + 5)
+            .and_then(|v| v.checked_mul(4))
+            .ok_or(gpu::Error::Bounds)?;
+        let residual = MappedRange::new(
+            p.residual.mapping(),
+            p.residual.address() - p.residual.mapping().virtual_address(),
+            n.checked_mul(row_bytes).ok_or(gpu::Error::Bounds)?,
+        )?;
+        let records = MappedRange::new(
+            p.records.mapping(),
+            p.records.address() - p.records.mapping().virtual_address(),
+            record_bytes,
+        )?;
+        if p.residual.bytes() < residual.bytes() || p.records.bytes() < record_bytes {
+            return Err(gpu::Error::Bounds);
+        }
+        let [tok, step, pos, _, _, _] = d.ports;
+        let destinations = [
+            program::locate(operands, tok.va, tok.bytes)?,
+            program::locate(operands, step.va, step.bytes)?,
+            program::locate(operands, pos.va, pos.bytes)?,
+            p.input,
+        ];
+        mmq::aliases(&[residual, records], &destinations, private, operands)?;
+        for range in destinations {
+            if registry
+                .entries
+                .iter()
+                .map(|e| e.code())
+                .chain(registry.functions.iter().map(|f| f.code()))
+                .any(|code| {
+                    modelos_core::gpu::program::overlap(
+                        range,
+                        MappedRange::new(code, 0, code.bytes()).unwrap(),
+                    )
+                })
+            {
+                return Err(gpu::Error::Invalid);
+            }
+        }
+        let graphs = self.image().graphs;
+        let mut first = 0;
+        while first < p.rows {
+            // The captured drafter limits a group to max_rows. Reuse the
+            // widest recorded shape that fits the remaining cells. A
+            // capture with fewer widths uses smaller exact groups; it never
+            // pads stale rows into the cache. A one-row capture also serves a
+            // wide prompt.
+            let (index, rows) = (0..graphs.count())
+                .filter_map(|i| {
+                    let t = graphs.get(i).ok()?;
+                    (t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
+                        && t.rows() <= d.max_rows
+                        && t.rows() <= p.rows - first)
+                        .then_some((i, t.rows()))
+                })
+                .max_by_key(|&(_, rows)| rows)
+                .ok_or(gpu::Error::Missing)?;
+            let template = graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
+            let count = u64::from(rows);
+            for (source, destination, bytes) in [
+                (records.address() + u64::from(first) * 4, tok.va, count * 4),
+                (
+                    records.address() + n * 4 + u64::from(first) * 16,
+                    step.va,
+                    count * 16,
+                ),
+                (
+                    records.address() + n * 20 + u64::from(first) * u64::from(d.heads) * 4,
+                    pos.va,
+                    count * u64::from(d.heads) * 4,
+                ),
+                (
+                    residual.address() + u64::from(first) * row_bytes,
+                    p.input.address(),
+                    count * row_bytes,
+                ),
+            ] {
+                let destination_range = program::locate(operands, destination, bytes)?;
+                if destination == p.input.address() && bytes > p.input.bytes() {
+                    return Err(gpu::Error::Bounds);
+                }
+                mmq::aliases(
+                    &[residual, records],
+                    &[destination_range],
+                    private,
+                    operands,
+                )?;
+                sequence.copy(
+                    source,
+                    destination,
+                    u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+                )?;
+            }
+            for rank in 0..template.qmds() {
+                let Some(q) = rank_scan(rank, template.qmds())
+                    .find(|&q| template.rank(q).is_ok_and(|r| r == rank))
+                else {
+                    continue;
+                };
+                let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
+                if words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0 {
+                    sequence.captured(&words, None)?;
+                }
+            }
+            first += rows;
+        }
+        Ok(())
+    }
+
     /// A round composed by the OS's one composer from an architecture graph
     /// (`flash::arch`): the `layers` of it and the stages of the `segments`
     /// (a bit a segment) for `rows` rows, its buffers in the

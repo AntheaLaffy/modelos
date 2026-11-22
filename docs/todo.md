@@ -72,7 +72,7 @@ agree (quotes 395, 396).
   - `models/src/flash/arch.rs` builds Flash's prompt pass from the Image's
     geometry; `models/src/flash/vocabulary.rs` registers Flash's stage
     builders (`hc_read`, `gdn`, `qsa`, `hc_write`, `router`, `shared`,
-    `expert_groups`, `combine`, `embedding`, `ple`, `hc_output`) by name.
+    `expert_groups`, `combine`, `embedding`, `ple`, `hc_output`, `mtp_prompt`) by name.
   - Composed so far, checked in `tests/flash_program.rs` against the builders
     compiled one by one for 1 to 512 rows: every layer's attention half
     (segment ATTENTION) and the feed-forward read with the router (segment
@@ -110,21 +110,29 @@ agree (quotes 395, 396).
     slots/all six row shapes. Strata's `Prefill::run_impl` ends with raw R;
     `draft_kv`/`MtpDrafter::prefill` read those residuals directly. HEAD is for
     the decode head (`lm_head_mix`), and is not selected by the prompt/MTP path.
+  - MTP now has a graph segment over the captured draft-prompt kernels. The
+    caller supplies the actual `Rin_` binding and prepared next-token/step/
+    position records via LIVE; ordered CE copies precede each group. The
+    available recorded widths cover the requested cells without padding. Host
+    checks cover 1, 64, 65, 127, 128 and 512 cells: the one-row commands match
+    `compile_template`, code and CB0 stay captured, and graph/builder bytes
+    match before a Step posts and drains. Upload values and `Rin_` are emulated
+    in this fixture; the runtime must resolve its actual captured binding.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. The MTP draft prompt from the final multi-stream residuals. The prompt
-     pass has no LM head or sampler: the globals hold no
-     `output.weight`; the decode window produces the first token.
-  2. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and
+  1. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and
      SHARED ahead; EXPERTS after the routing lands) and runs that Program.
      The walk supplies each layer's LIVE group plan (resident and streamed
      groups, CPU exchange); the `compile_*` entry points nothing calls go, or
-     are called from there.
-  3. The 27B's round as a graph over Qwen's native launches.
-  4. Its GPU check is part of step 3's verification run.
+     are called from there. Resolve the captured MTP `Rin_` binding and stage
+     the known next-token records; its last prompt cell waits for the decode
+     window's first token. The prompt pass has no LM head or sampler (no
+     `output.weight` in the globals), and keeps raw multi-stream residuals.
+  2. The 27B's round as a graph over Qwen's native launches.
+  3. Its GPU check is part of step 3's verification run.
 
 ### 4a. Policies added at run time (quote 399; quotes 401, 402). Lane `flash`.
 

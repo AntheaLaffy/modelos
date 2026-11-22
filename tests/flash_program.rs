@@ -80,13 +80,24 @@ fn staging_wide<'a>(
     local: LocalStorage,
     descriptors: u64,
 ) -> Storage<'a> {
+    staging_layout(m, stage, push, signal, local, descriptors, 4096)
+}
+fn staging_layout<'a>(
+    m: &'a Mapping,
+    stage: &'a mut [u8],
+    push: &'a mut [u32],
+    signal: &'a UnsafeCell<u32>,
+    local: LocalStorage,
+    descriptors: u64,
+    push_bytes: u64,
+) -> Storage<'a> {
     Storage {
         descriptors: MappedRange::new(m, 0, descriptors).unwrap(),
         descriptor_source: None,
         descriptor_bytes: stage,
-        push: MappedRange::new(m, descriptors, 4096).unwrap(),
+        push: MappedRange::new(m, descriptors, push_bytes).unwrap(),
         push_words: push,
-        signal: MappedRange::new(m, descriptors + 4096, 4).unwrap(),
+        signal: MappedRange::new(m, descriptors + push_bytes, 4).unwrap(),
         signal_cpu: signal,
         value: 91,
         windows: DriverWindows {
@@ -2207,6 +2218,320 @@ fn actual() {
                         retained.extend([&frame, &local_map]);
                         drain_program(&p, &retained, &signal);
                         println!("composed Flash output HC slot{slot} rows{m}: identical global mixer, no injection, separate HEAD segment; CPU only");
+                    }
+                    // Draft prompt: the recorded production kernels over
+                    // caller-bound Rin_ and prepared next-token records. This
+                    // CPU fixture supplies a synthetic Rin_ binding; resolving
+                    // its real captured binding belongs to the runtime.
+                    if slot == 0 {
+                        use flash::vocabulary::{MtpPrompt, MTP_INPUT, MTP_RECORDS};
+                        struct DraftPlaces<'a> {
+                            input: MappedRange<'a>,
+                            records: MappedRange<'a>,
+                        }
+                        impl Places for DraftPlaces<'_> {
+                            fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+                                Err(modelos_core::Error::Invalid)
+                            }
+                            fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                                Err(modelos_core::Error::Invalid)
+                            }
+                            fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+                                let r = match role {
+                                    MTP_INPUT => self.input,
+                                    MTP_RECORDS => self.records,
+                                    _ => return Err(modelos_core::Error::Invalid),
+                                };
+                                Ok((r.address(), r.bytes()))
+                            }
+                        }
+                        let d = model.live().draft;
+                        let graphs = model.image().graphs;
+                        let one = (0..graphs.count())
+                            .find(|&i| {
+                                let t = graphs.get(i).unwrap();
+                                t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
+                                    && t.rows() == 1
+                            })
+                            .expect("the fixture carries a one-row draft prompt");
+                        let template = graphs.get(one).unwrap();
+                        let mut source = Vec::new();
+                        let mut groups = 0;
+                        // List captured widths largest first and cover the
+                        // rows without padding. This Image has no width-7
+                        // draft prompt, so that suffix uses smaller shapes.
+                        let mut shapes: Vec<_> = (0..graphs.count())
+                            .map(|i| graphs.get(i).unwrap())
+                            .filter(|t| {
+                                t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
+                                    && t.rows() <= d.max_rows
+                            })
+                            .collect();
+                        shapes.sort_by_key(|t| std::cmp::Reverse(t.rows()));
+                        let mut remaining = m;
+                        for t in shapes {
+                            while remaining >= t.rows() {
+                                for rank in 0..t.qmds() {
+                                    let q = (0..t.qmds())
+                                        .find(|&q| t.rank(q).unwrap() == rank)
+                                        .unwrap();
+                                    let w = t.qmd(q).unwrap().words;
+                                    if w[39] != 0 && w[40] & 0xffff != 0 && w[41] & 0xffff != 0 {
+                                        source.push(w);
+                                    }
+                                }
+                                remaining -= t.rows();
+                                groups += 1;
+                            }
+                        }
+                        assert_eq!(remaining, 0);
+                        let residual_bytes = row * u64::from(g.n) * u64::from(g.hc) * 4;
+                        let record_words = m as usize * (d.heads as usize + 5);
+                        let records_map =
+                            owner.map_in(Tier::Ram, 0xec00000000, record_words as u64 * 4);
+                        let input_map = owner.map(
+                            0xed00000000,
+                            u64::from(d.max_rows) * u64::from(g.n) * u64::from(g.hc) * 4,
+                        );
+                        let port_start = d.ports[..3].iter().map(|p| p.va).min().unwrap() & !4095;
+                        let port_end = d.ports[..3].iter().map(|p| p.va + p.bytes).max().unwrap();
+                        let ports = owner.map_in(Tier::Ram, port_start, port_end - port_start);
+                        let bound =
+                            (u64::from(m) * u64::from(template.qmds()) * 640 + 4095) & !4095;
+                        let push_bytes = ((u64::from(m) * 128 + 128) * 4 + 4095) & !4095;
+                        let frame_mtp =
+                            owner.map_in(Tier::Ram, 0x4200000000, bound + push_bytes + 4096);
+                        let mut stage_mtp = vec![0; bound as usize];
+                        let mut push_mtp = vec![0; m as usize * 128 + 128];
+                        let tokens: Vec<_> = (0..m).map(|i| 17 + i).collect();
+                        let mut words = vec![0i32; record_words];
+                        flash::vocabulary::write_mtp_records(
+                            &mut words,
+                            &tokens,
+                            work[0].position,
+                            d.heads,
+                        )
+                        .unwrap();
+                        assert_eq!(
+                            &words[..m as usize],
+                            tokens.iter().map(|&t| t as i32).collect::<Vec<_>>()
+                        );
+                        for i in 0..m as usize {
+                            let cell = work[0].position as i32 + i as i32;
+                            assert_eq!(
+                                &words[m as usize + i * 4..m as usize + (i + 1) * 4],
+                                &[cell, cell + 1, (cell + 1) / 4, cell + 1]
+                            );
+                            assert!(words[m as usize * 5 + i * d.heads as usize
+                                ..m as usize * 5 + (i + 1) * d.heads as usize]
+                                .iter()
+                                .all(|&p| p == cell));
+                        }
+                        // Upload and payload values are emulated, as elsewhere
+                        // in this fixture. Actual kernel execution is not run.
+                        let places = DraftPlaces {
+                            input: MappedRange::new(&input_map, 0, input_map.bytes()).unwrap(),
+                            records: MappedRange::new(&records_map, 0, record_words as u64 * 4)
+                                .unwrap(),
+                        };
+                        let p = MtpPrompt {
+                            rows: m,
+                            residual: at(B::RESIDUAL),
+                            input: places.input,
+                            records: places.records,
+                        };
+                        assert_eq!(p.residual.bytes(), residual_bytes);
+                        let mut operands = composed_operands.clone();
+                        operands.extend([&records_map, &input_map, &ports]);
+                        // Retain the original captured code and CB0 mappings
+                        // as well as the newly relocated prompt-module entries.
+                        // Upload contents remain CPU emulation in this fixture.
+                        let mut views = Vec::new();
+                        for i in 0..model.image().program_aliases() {
+                            let alias = model.image().alias(i).unwrap();
+                            let bank = model.image().bank(alias.bank).unwrap();
+                            views.push((alias.va, alias.va + bank.bytes));
+                        }
+                        for w in &source {
+                            let cb0 = (u64::from(w[42]) | (u64::from(w[43] & 0x7ffff) << 32)) << 6;
+                            let bytes = u64::from(w[43] >> 19) << 4;
+                            views.push((cb0 & !4095, (cb0 + bytes + 4095) & !4095));
+                        }
+                        views.sort();
+                        let mut spans: Vec<(u64, u64)> = Vec::new();
+                        for (base, end) in views {
+                            if operands.iter().any(|m| {
+                                base >= m.virtual_address()
+                                    && end <= m.virtual_address() + m.bytes()
+                            }) {
+                                continue;
+                            }
+                            if let Some(last) = spans.last_mut() {
+                                if base <= last.1 {
+                                    last.1 = last.1.max(end);
+                                    continue;
+                                }
+                            }
+                            spans.push((base, end));
+                        }
+                        let captured_maps: Vec<_> = spans
+                            .iter()
+                            .map(|&(base, end)| owner.map(base, end - base))
+                            .collect();
+                        operands.extend(captured_maps.iter());
+                        for w in &source {
+                            let pc = (u64::from(w[32]) << 4) | (u64::from(w[33] & 0x1fffff) << 36);
+                            assert!(
+                                operands.iter().any(|m| pc >= m.virtual_address()
+                                    && pc < m.virtual_address() + m.bytes()),
+                                "captured program {pc:#x} is retained"
+                            );
+                        }
+                        // For a one-row group, the exact reference is the
+                        // existing captured-template recorder with four copies.
+                        let reference = if m == 1 {
+                            let copies = [
+                                (p.records.address(), d.ports[0].va, 4),
+                                (p.records.address() + 4, d.ports[1].va, 16),
+                                (
+                                    p.records.address() + 20,
+                                    d.ports[2].va,
+                                    u64::from(d.heads) * 4,
+                                ),
+                                (p.residual.address(), p.input.address(), residual_bytes),
+                            ];
+                            let t = model
+                                .compile_template(
+                                    one,
+                                    registry,
+                                    staging_layout(
+                                        &frame_mtp,
+                                        &mut stage_mtp,
+                                        &mut push_mtp,
+                                        &signal,
+                                        local,
+                                        bound,
+                                        push_bytes,
+                                    ),
+                                    key,
+                                    &work,
+                                    &operands,
+                                    &copies,
+                                    None,
+                                    None,
+                                    None,
+                                    None,
+                                    0,
+                                    false,
+                                )
+                                .unwrap();
+                            Some((
+                                t.push_words().to_vec(),
+                                t.descriptor_bytes().to_vec(),
+                                t.recording(),
+                            ))
+                        } else {
+                            None
+                        };
+                        let t = model
+                            .compile_mtp_prompt(
+                                &p,
+                                registry,
+                                staging_layout(
+                                    &frame_mtp,
+                                    &mut stage_mtp,
+                                    &mut push_mtp,
+                                    &signal,
+                                    local,
+                                    bound,
+                                    push_bytes,
+                                ),
+                                key,
+                                &work,
+                                &operands,
+                            )
+                            .unwrap_or_else(|e| panic!("MTP prompt rows{m}: {e:?}"));
+                        let expected = (
+                            t.push_words().to_vec(),
+                            t.descriptor_bytes().to_vec(),
+                            t.recording(),
+                        );
+                        if let Some(reference) = reference {
+                            assert_eq!(
+                                expected, reference,
+                                "one-row draft prompt matches compile_template"
+                            );
+                        }
+                        drop(t);
+                        let last = g.layers - 1;
+                        let t = model
+                            .compile_graph(
+                                &graph,
+                                last..last + 1,
+                                1 << flash::arch::segment::MTP,
+                                m,
+                                composed_arena.virtual_address(),
+                                &places,
+                                &[],
+                                &[],
+                                &binding,
+                                None,
+                                registry,
+                                staging_layout(
+                                    &frame_mtp,
+                                    &mut stage_mtp,
+                                    &mut push_mtp,
+                                    &signal,
+                                    local,
+                                    bound,
+                                    push_bytes,
+                                ),
+                                key,
+                                &work,
+                                &operands,
+                            )
+                            .unwrap_or_else(|e| panic!("composed MTP prompt rows{m}: {e:?}"));
+                        assert_eq!(
+                            (t.push_words(), t.descriptor_bytes(), t.recording()),
+                            (&expected.0[..], &expected.1[..], expected.2),
+                            "MTP graph and builder match exactly"
+                        );
+                        assert_eq!(
+                            (
+                                t.recording().kernels,
+                                t.recording().roots,
+                                t.recording().copies
+                            ),
+                            (source.len() as u32, groups, groups * 4)
+                        );
+                        for (i, w) in source.iter().enumerate() {
+                            let qmd = &t.descriptor_bytes()[i * 512..i * 512 + 384];
+                            for word in [32usize, 33, 42, 43] {
+                                assert_eq!(
+                                    u32::from_le_bytes(
+                                        qmd[word * 4..word * 4 + 4].try_into().unwrap()
+                                    ),
+                                    w[word],
+                                    "captured code and CB0 unchanged for launch {i}, word {word}"
+                                );
+                            }
+                        }
+                        let mut retained = operands.clone();
+                        retained.extend(code.iter());
+                        retained.extend([&frame_mtp, &local_map]);
+                        drain_program(&t, &retained, &signal);
+                        println!("composed Flash MTP prompt rows{m}: original captured kernels, raw residual + metadata copies, one Step; Rin binding/upload and GPU values emulated");
+                        drop(t);
+                        drop(retained);
+                        drop(operands);
+                        for mapping in captured_maps.into_iter().chain([
+                            records_map,
+                            input_map,
+                            ports,
+                            frame_mtp,
+                        ]) {
+                            owner.retire(mapping);
+                        }
                     }
                     // The independent shared Expert and fixed EXPERTS tail,
                     // with exactly the same buffers as the individual builders.
