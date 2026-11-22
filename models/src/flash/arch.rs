@@ -92,11 +92,9 @@ pub mod buffer {
     pub const SHARED_HIDDEN: u32 = 37;
     pub const SHARED_OUTPUT: u32 = 38;
     pub const SHARED_SCALAR: u32 = 39;
-    pub const ROUTED: u32 = 40;
-    pub const SLOTS: u32 = 41;
-    pub const EMBEDDINGS: u32 = 42;
-    pub const PLE_KEY: u32 = 43;
-    pub const PLE_QUERY: u32 = 44;
+    pub const EMBEDDINGS: u32 = 40;
+    pub const PLE_KEY: u32 = 41;
+    pub const PLE_QUERY: u32 = 42;
 }
 
 /// The recurrence and attention scratch, which Strata sizes once (64 MiB).
@@ -383,13 +381,6 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         [rows, f(fact::HIDDEN), one],
     )?;
     w.buffer(B::SHARED_SCALAR, "shared_scalar", 4, [rows, one, one])?;
-    w.buffer(
-        B::ROUTED,
-        "routed",
-        4,
-        [rows, f(fact::TOP_K), f(fact::HIDDEN)],
-    )?;
-    w.buffer(B::SLOTS, "slots", 4, [rows, f(fact::TOP_K), one])?;
     w.buffer(B::EMBEDDINGS, "embeddings", 4, [rows, f(fact::HIDDEN), one])?;
     w.buffer(B::PLE_KEY, "ple_key", 4, [rows, f(fact::WIDE), one])?;
     w.buffer(B::PLE_QUERY, "ple_query", 4, [rows, f(fact::WIDE), one])?;
@@ -577,8 +568,14 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     )?;
     let combine = |next: u32| {
         [
-            b(B::ROUTED),
-            b(B::SLOTS),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::ROUTED_OUTPUT,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::EXPERT_SLOTS,
+            },
             b(B::ROUTE_WEIGHTS),
             b(B::SHARED_OUTPUT),
             b(B::SHARED_SCALAR),

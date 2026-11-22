@@ -62,6 +62,10 @@ pub const MTP_INPUT: u32 = 2;
 /// Prepared next-token / step / position records, in Strata's E-4 layout:
 /// tokens[rows], steps[rows][4], positions[rows][draft.heads].
 pub const MTP_RECORDS: u32 = 3;
+/// Coherent output rows, shared by the GPU groups and CPU Experts.
+pub const ROUTED_OUTPUT: u32 = 4;
+/// The inverse map from routed token pairs to grouped output rows.
+pub const EXPERT_SLOTS: u32 = 5;
 
 /// The captured draft prompt consumes raw final multi-stream residuals.
 /// Its metadata records and actual Rin_ mapping are supplied by the owner.
@@ -127,6 +131,8 @@ pub struct GroupPlan<'plan, 'a, 'image> {
     pub layer: u32,
     /// The retained Live table this plan names, not a host pointer in the graph.
     pub table: MappedRange<'a>,
+    pub routed: MappedRange<'a>,
+    pub slots: MappedRange<'a>,
     pub ops: &'plan [ExpertOp<'plan, 'a, 'image>],
     /// Input download/H before SHARED; X wait before combine.
     pub exchange: Option<CpuExchange<'a>>,
@@ -144,7 +150,7 @@ impl Places for PlanPlaces<'_, '_, '_> {
         self.places.state(group)
     }
     fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
-        if role != GROUP_PLAN {
+        if !matches!(role, GROUP_PLAN | ROUTED_OUTPUT | EXPERT_SLOTS) {
             return self.places.live(layer, role);
         }
         let mut plans = self.plans.iter().filter(|p| p.layer == layer);
@@ -152,7 +158,13 @@ impl Places for PlanPlaces<'_, '_, '_> {
         if plans.next().is_some() {
             return Err(modelos_core::Error::Invalid);
         }
-        Ok((p.table.address(), p.table.bytes()))
+        let range = match role {
+            GROUP_PLAN => p.table,
+            ROUTED_OUTPUT => p.routed,
+            EXPERT_SLOTS => p.slots,
+            _ => unreachable!(),
+        };
+        Ok((range.address(), range.bytes()))
     }
 }
 

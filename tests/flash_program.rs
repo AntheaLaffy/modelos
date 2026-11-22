@@ -2075,9 +2075,18 @@ fn actual() {
                 let mut offsets = [0u64; MAX_BUFFERS];
                 let need = graph.layout(m, &mut offsets).unwrap();
                 let composed_arena = owner.map(0xe800000000, (need + 4095) & !4095);
+                // Routed output has CPU and GPU writers. Slots are prepared
+                // by the owner after the route fence. Both are explicit LIVE
+                // operands in coherent RAM, outside the graph's VRAM arena.
+                let pairs = u64::from(m) * u64::from(g.top_k);
+                let routed_map = owner.map_in(Tier::Ram, 0xf200000000, pairs * u64::from(g.n) * 4);
+                let slots_map = owner.map_in(Tier::Ram, 0xf100000000, pairs * 4);
+                let coherent_routed =
+                    MappedRange::new(&routed_map, 0, pairs * u64::from(g.n) * 4).unwrap();
+                let coherent_slots = MappedRange::new(&slots_map, 0, pairs * 4).unwrap();
                 {
                     let mut composed_operands = operands.clone();
-                    composed_operands.push(&composed_arena);
+                    composed_operands.extend([&composed_arena, &routed_map, &slots_map]);
                     {
                         use flash::arch::buffer as B;
                         use flash::prelude::{Embedding, Ple, PleBuffers};
@@ -2745,8 +2754,8 @@ fn actual() {
                     let combine = flash::expert::Combine {
                         layer: 0,
                         rows: m,
-                        routed: at(B::ROUTED),
-                        slots: at(B::SLOTS),
+                        routed: coherent_routed,
+                        slots: coherent_slots,
                         weights: at(B::ROUTE_WEIGHTS),
                         shared: at(B::SHARED_OUTPUT),
                         scalar: at(B::SHARED_SCALAR),
@@ -2796,7 +2805,9 @@ fn actual() {
                     drop(compiled);
                     let empty_plans = [flash::vocabulary::GroupPlan {
                         layer: 0,
-                        table: at(B::SLOTS),
+                        table: coherent_slots,
+                        routed: coherent_routed,
+                        slots: coherent_slots,
                         ops: &[],
                         exchange: None,
                     }];
@@ -2833,7 +2844,7 @@ fn actual() {
                         (shared_kernels + combine_kernels, 1)
                     );
                     let mut composed_retained = retained.clone();
-                    composed_retained.push(&composed_arena);
+                    composed_retained.extend([&composed_arena, &routed_map, &slots_map]);
                     drain_program(&compiled, &composed_retained, &signal);
                     println!("composed Flash Experts slot{slot} rows{m}: shared {shared_kernels} + combine {combine_kernels}; identical kernels and arguments, one root/Step/post; CPU only");
                     drop(compiled);
@@ -2864,7 +2875,9 @@ fn actual() {
                     drop(compiled);
                     let final_plans = [flash::vocabulary::GroupPlan {
                         layer: last,
-                        table: at(B::SLOTS),
+                        table: coherent_slots,
+                        routed: coherent_routed,
+                        slots: coherent_slots,
                         ops: &[],
                         exchange: None,
                     }];
@@ -2961,7 +2974,9 @@ fn actual() {
                             drop(p);
                             let plans = [GroupPlan {
                                 layer: 0,
-                                table: at(B::SLOTS),
+                                table: coherent_slots,
+                                routed: coherent_routed,
+                                slots: coherent_slots,
                                 ops: &[],
                                 exchange: Some(CpuExchange {
                                     input: cpu_input,
@@ -3066,7 +3081,7 @@ fn actual() {
                         };
                         let gate_product = product(Phase::GateUp, gu, xq, gate_up, gate_fixup);
                         let down_product =
-                            product(Phase::Down, down, hq, at(B::ROUTED), down_fixup);
+                            product(Phase::Down, down, hq, coherent_routed, down_fixup);
                         let mut group_operands = composed_operands.clone();
                         group_operands.extend([&source, &ram, &ring, &group_map]);
                         let resident = [unsafe {
@@ -3121,7 +3136,7 @@ fn actual() {
                                     phase: Phase::GateUp,
                                     active_rows: m,
                                     input: at(B::MIXED),
-                                    slots: Some(at(B::SLOTS)),
+                                    slots: Some(coherent_slots),
                                     output: xq,
                                 }),
                                 group(Phase::GateUp, gate_product),
@@ -3188,8 +3203,8 @@ fn actual() {
                             let combine = flash::expert::Combine {
                                 layer: 0,
                                 rows: m,
-                                routed: at(B::ROUTED),
-                                slots: at(B::SLOTS),
+                                routed: coherent_routed,
+                                slots: coherent_slots,
                                 weights: at(B::ROUTE_WEIGHTS),
                                 shared: at(B::SHARED_OUTPUT),
                                 scalar: at(B::SHARED_SCALAR),
@@ -3256,6 +3271,8 @@ fn actual() {
                                 let plans = [GroupPlan {
                                     layer: 0,
                                     table,
+                                    routed: coherent_routed,
+                                    slots: coherent_slots,
                                     ops: &local_ops,
                                     exchange: None,
                                 }];
@@ -3303,6 +3320,8 @@ fn actual() {
                         }
                     }
                 }
+                owner.retire(slots_map);
+                owner.retire(routed_map);
                 owner.retire(composed_arena);
             }
             half.write.value = half.gdn.buffers.value;

@@ -137,6 +137,11 @@ agree (quotes 395, 396).
     views. Host checks exercise the factory callbacks, exact CPU/GPU backing,
     buffer separation and MMQ capacities across layers. The captured runtime
     remains in use until the per-layer continuation/plans are wired.
+  - The routed-output rows and inverse slots are now explicit LIVE operands
+    of combine, supplied by the per-layer plan. Their unused VRAM buffers
+    are removed from the graph. Host checks bind both to coherent RAM and
+    compare resident/streamed/CPU-exchange Programs with the individual
+    builders for both state slots and all six row shapes.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
