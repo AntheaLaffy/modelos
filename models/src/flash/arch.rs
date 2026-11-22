@@ -11,7 +11,7 @@
 //! operations are registered in `flash::vocabulary`.
 use super::Model;
 use modelos_core::image::Part;
-use modelos_core::model::graph::{BufferSpec, Header, Operand, StageSpec, Term, MAGIC, OPERANDS};
+use modelos_core::model::graph::{Operand, Term};
 use modelos_core::{Error, Result};
 
 /// Bytes a Flash graph takes, with room to grow.
@@ -102,109 +102,7 @@ const SCRATCH_BYTES: u32 = 64 << 20;
 /// A GDN chunk's workspace a head: two 32x32 blocks and 32 values.
 const CHUNK_WORDS: u32 = 2 * 32 * 32 + 32;
 
-struct Writer {
-    facts: [u32; fact::COUNT],
-    buffers: [BufferSpec; 48],
-    buffer_count: usize,
-    stages: [StageSpec; 17],
-    stage_count: usize,
-    names: [u8; 2048],
-    name_bytes: usize,
-}
-
-impl Writer {
-    fn name(&mut self, s: &str) -> Result<u32> {
-        let at = self.name_bytes;
-        let end = at + s.len() + 1;
-        if end > self.names.len() {
-            return Err(Error::Capacity);
-        }
-        self.names[at..at + s.len()].copy_from_slice(s.as_bytes());
-        self.names[at + s.len()] = 0;
-        self.name_bytes = end;
-        Ok(at as u32)
-    }
-    fn buffer(&mut self, index: u32, name: &str, element: u32, dims: [Term; 3]) -> Result<()> {
-        if index as usize != self.buffer_count || self.buffer_count == self.buffers.len() {
-            return Err(Error::Invalid);
-        }
-        let name = self.name(name)?;
-        self.buffers[self.buffer_count] = BufferSpec {
-            name,
-            element,
-            dims,
-        };
-        self.buffer_count += 1;
-        Ok(())
-    }
-    fn stage(
-        &mut self,
-        op: &str,
-        first: u32,
-        last: u32,
-        every: u32,
-        residues: u32,
-        segment: u32,
-        operands: &[Operand],
-    ) -> Result<()> {
-        if operands.len() > OPERANDS || self.stage_count == self.stages.len() {
-            return Err(Error::Capacity);
-        }
-        let op = self.name(op)?;
-        let mut list = [Operand::default(); OPERANDS];
-        list[..operands.len()].copy_from_slice(operands);
-        self.stages[self.stage_count] = StageSpec {
-            op,
-            first,
-            last,
-            every,
-            residues,
-            segment,
-            count: operands.len() as u32,
-            operands: list,
-        };
-        self.stage_count += 1;
-        Ok(())
-    }
-    fn finish(&self, out: &mut [u8]) -> Result<usize> {
-        let names = self.name_bytes.next_multiple_of(4);
-        let header = Header {
-            magic: MAGIC,
-            version: 1,
-            facts: self.facts.len() as u32,
-            buffers: self.buffer_count as u32,
-            stages: self.stage_count as u32,
-            names_bytes: names as u32,
-            reserved: 0,
-        };
-        let mut at = 0usize;
-        let mut put = |bytes: &[u8]| -> Result<()> {
-            let end = at + bytes.len();
-            out.get_mut(at..end)
-                .ok_or(Error::Capacity)?
-                .copy_from_slice(bytes);
-            at = end;
-            Ok(())
-        };
-        put(bytes_of(&header))?;
-        for f in self.facts {
-            put(&f.to_le_bytes())?;
-        }
-        for b in &self.buffers[..self.buffer_count] {
-            put(bytes_of(b))?;
-        }
-        for s in &self.stages[..self.stage_count] {
-            put(bytes_of(s))?;
-        }
-        put(&self.names[..names])?;
-        Ok(at)
-    }
-}
-
-fn bytes_of<T: Copy>(v: &T) -> &[u8] {
-    // Safety: a plain `repr(C)` record of integers viewed as its own bytes.
-    unsafe { core::slice::from_raw_parts((v as *const T).cast::<u8>(), core::mem::size_of::<T>()) }
-}
+type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 17, 2048>;
 
 const fn b(index: u32) -> Operand {
     Operand {
@@ -268,35 +166,27 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         .and_then(|k| k.checked_add(g.zv))
         .ok_or(Error::Invalid)?;
     let query = product(g.heads, g.head_dim)?;
-    let mut w = Writer {
-        facts: [
-            g.layers,
-            g.n,
-            g.hc,
-            g.lr,
-            product(g.n, g.hc)?,
-            g.zv,
-            channels,
-            g.hv,
-            product(g.hv, 2)?,
-            query,
-            product(query, 2)?,
-            product(g.kv_heads, g.head_dim)?,
-            g.idx_dim,
-            product(g.idx_heads, g.idx_dim)?,
-            pooled,
-            g.idx_top_k.checked_add(3).ok_or(Error::Invalid)?,
-            g.experts,
-            g.top_k,
-            g.ff,
-        ],
-        buffers: [BufferSpec::default(); 48],
-        buffer_count: 0,
-        stages: [StageSpec::default(); 17],
-        stage_count: 0,
-        names: [0; 2048],
-        name_bytes: 0,
-    };
+    let mut w = Writer::new([
+        g.layers,
+        g.n,
+        g.hc,
+        g.lr,
+        product(g.n, g.hc)?,
+        g.zv,
+        channels,
+        g.hv,
+        product(g.hv, 2)?,
+        query,
+        product(query, 2)?,
+        product(g.kv_heads, g.head_dim)?,
+        g.idx_dim,
+        product(g.idx_heads, g.idx_dim)?,
+        pooled,
+        g.idx_top_k.checked_add(3).ok_or(Error::Invalid)?,
+        g.experts,
+        g.top_k,
+        g.ff,
+    ]);
     let one = Term::constant(1);
     let rows = Term::rows();
     let f = Term::fact;

@@ -124,6 +124,125 @@ pub struct StageSpec {
     pub operands: [Operand; OPERANDS],
 }
 
+/// Bounded graph-data writer, shared by architecture catalogues. This only
+/// serializes the format above; `compose` remains the sole graph walker.
+pub struct Writer<const F: usize, const B: usize, const S: usize, const N: usize> {
+    facts: [u32; F],
+    buffers: [BufferSpec; B],
+    buffer_count: usize,
+    stages: [StageSpec; S],
+    stage_count: usize,
+    names: [u8; N],
+    name_bytes: usize,
+}
+
+impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B, S, N> {
+    pub fn new(facts: [u32; F]) -> Self {
+        Self {
+            facts,
+            buffers: [BufferSpec::default(); B],
+            buffer_count: 0,
+            stages: [StageSpec::default(); S],
+            stage_count: 0,
+            names: [0; N],
+            name_bytes: 0,
+        }
+    }
+    fn name(&mut self, s: &str) -> Result<u32> {
+        let at = self.name_bytes;
+        let end = at + s.len() + 1;
+        if end > self.names.len() {
+            return Err(Error::Capacity);
+        }
+        self.names[at..at + s.len()].copy_from_slice(s.as_bytes());
+        self.names[at + s.len()] = 0;
+        self.name_bytes = end;
+        Ok(at as u32)
+    }
+    pub fn buffer(&mut self, index: u32, name: &str, element: u32, dims: [Term; 3]) -> Result<()> {
+        if index as usize != self.buffer_count || self.buffer_count == self.buffers.len() {
+            return Err(Error::Invalid);
+        }
+        let name = self.name(name)?;
+        self.buffers[self.buffer_count] = BufferSpec {
+            name,
+            element,
+            dims,
+        };
+        self.buffer_count += 1;
+        Ok(())
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn stage(
+        &mut self,
+        op: &str,
+        first: u32,
+        last: u32,
+        every: u32,
+        residues: u32,
+        segment: u32,
+        operands: &[Operand],
+    ) -> Result<()> {
+        if operands.len() > OPERANDS || self.stage_count == self.stages.len() {
+            return Err(Error::Capacity);
+        }
+        let op = self.name(op)?;
+        let mut list = [Operand::default(); OPERANDS];
+        list[..operands.len()].copy_from_slice(operands);
+        self.stages[self.stage_count] = StageSpec {
+            op,
+            first,
+            last,
+            every,
+            residues,
+            segment,
+            count: operands.len() as u32,
+            operands: list,
+        };
+        self.stage_count += 1;
+        Ok(())
+    }
+    pub fn finish(&self, out: &mut [u8]) -> Result<usize> {
+        let names = self.name_bytes.next_multiple_of(4);
+        let header = Header {
+            magic: MAGIC,
+            version: 1,
+            facts: self.facts.len() as u32,
+            buffers: self.buffer_count as u32,
+            stages: self.stage_count as u32,
+            names_bytes: names as u32,
+            reserved: 0,
+        };
+        let mut at = 0usize;
+        let mut put = |bytes: &[u8]| -> Result<()> {
+            let end = at + bytes.len();
+            out.get_mut(at..end)
+                .ok_or(Error::Capacity)?
+                .copy_from_slice(bytes);
+            at = end;
+            Ok(())
+        };
+        put(bytes_of(&header))?;
+        for f in self.facts {
+            put(&f.to_le_bytes())?;
+        }
+        for b in &self.buffers[..self.buffer_count] {
+            put(bytes_of(b))?;
+        }
+        for s in &self.stages[..self.stage_count] {
+            put(bytes_of(s))?;
+        }
+        put(&self.names[..self.name_bytes])?;
+        put(&[0; 3][..names - self.name_bytes])?;
+        Ok(at)
+    }
+}
+
+fn bytes_of<T: Copy>(v: &T) -> &[u8] {
+    // Safety: a plain `repr(C)` record of integers viewed as its own bytes.
+    unsafe { core::slice::from_raw_parts((v as *const T).cast::<u8>(), core::mem::size_of::<T>()) }
+}
+
 /// A parsed graph, borrowed from the Image's bytes.
 #[derive(Clone, Copy)]
 pub struct Graph<'a> {

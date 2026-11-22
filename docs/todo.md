@@ -69,6 +69,10 @@ agree (quotes 395, 396).
   - `os/model/graph.rs`: the graph format (facts, buffers sized from rows,
     stages with layer ranges, residues and a segment) and `compose`, which
     records the stages of a range of layers and a set of segments.
+    Its bounded `Writer` now also owns graph serialization, moved from
+    Flash's private writer without changing the wire format. Flash supplies
+    only its geometry, buffers and stages; the 27B can use the same writer
+    and composer. Existing full host command comparisons still pass.
   - `models/src/flash/arch.rs` builds Flash's prompt pass from the Image's
     geometry; `models/src/flash/vocabulary.rs` registers Flash's stage
     builders (`hc_read`, `gdn`, `qsa`, `hc_write`, `router`, `shared`,
