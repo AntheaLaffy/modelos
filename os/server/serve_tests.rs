@@ -1458,7 +1458,7 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
     );
     assert_eq!(
         body,
-        "{\"accepted\":true,\"instance\":3,\"policy\":\"lru\",\"placement\":{\"lru\":true,\"pcie_share\":0},\"error\":0}",
+        "{\"accepted\":true,\"instance\":3,\"policy\":\"lru\",\"placement\":{\"lru\":true,\"pcie_num\":-1},\"error\":0}",
         "the policy and the table its mechanism reads"
     );
 }

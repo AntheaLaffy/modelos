@@ -482,6 +482,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn release_weights(&self) -> Result<Option<modelos_core::WeightReader>> {
         unsafe { self.filler.release_reader() }
     }
+    #[cfg(feature = "kernel")]
+    fn ram_tier_chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
+        self.filler.chunk(index)
+    }
+    #[cfg(feature = "kernel")]
+    fn set_ram_tier_gpu(&self, index: usize, va: u64) {
+        self.filler.set_gpu_chunk(index, va)
+    }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
         let context = self.model.image().graphs.context().ok()?;
         Some(modelos_core::gpu::entry::DriverWindows {

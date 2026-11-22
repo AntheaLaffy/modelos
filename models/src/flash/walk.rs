@@ -65,6 +65,8 @@ const TAG_PART: u32 = 2;
 const TAG_PROBE: u32 = 3;
 /// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
 pub const MAX_MISSES: usize = 80;
+/// The policy table names no PCIe share: the Image's captured one holds.
+const PCIE_IMAGE: u32 = u32::MAX;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
 pub const MAX_ROWS: usize = 8;
 /// The RAM tier's chunk layout, as the walk's kernels index its words.
@@ -113,8 +115,9 @@ pub struct Fills {
     gpu_chunks: [AtomicU64; POOL_CHUNKS],
     /// The misses this round ran on the GPU over PCIe.
     gpu_shared: AtomicU32,
-    /// The placement table's `probe` share over PCIe, in eighths.
-    pcie_share: AtomicU32,
+    /// The placement table's share over PCIe as Strata's `pcie_num` (x 256),
+    /// or `PCIE_IMAGE` for the Image's own captured value.
+    pcie_num: AtomicU32,
     /// The placement table's route tail skip rank (0: off), this round's
     /// rank (the table's in a decode window of one Request, else 0), and
     /// how many missed Experts it skipped since the Instance started.
@@ -256,7 +259,7 @@ impl Filler {
                 chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 gpu_shared: AtomicU32::new(0),
-                pcie_share: AtomicU32::new(0),
+                pcie_num: AtomicU32::new(PCIE_IMAGE),
                 tail_skip: AtomicU32::new(0),
                 round_tail: AtomicU32::new(0),
                 tail_skipped: AtomicU64::new(0),
@@ -457,12 +460,25 @@ impl Filler {
     /// default share is 0.
     pub fn set_placement(&self, table: modelos_core::engine::policy::Placement) {
         self.tier.set_lru(table.lru);
-        self.fills
-            .pcie_share
-            .store(u32::from(table.pcie_share.min(8)), Ordering::Relaxed);
+        self.fills.pcie_num.store(
+            table.pcie_num.map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
+            Ordering::Relaxed,
+        );
         self.fills
             .tail_skip
             .store(u32::from(table.tail_skip), Ordering::Relaxed);
+    }
+    /// The pool's chunk `index`: its Object and bytes (`RamTier::chunk`).
+    #[cfg(feature = "kernel")]
+    pub fn chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
+        self.tier.chunk(index)
+    }
+    /// Chunk `index`'s GPU address once the activation mapped it (0: none).
+    #[cfg(feature = "kernel")]
+    pub fn set_gpu_chunk(&self, index: usize, va: u64) {
+        if let Some(chunk) = self.fills.gpu_chunks.get(index) {
+            chunk.store(va, Ordering::Release);
+        }
     }
     /// The CPU address of pool slot `slot`.
     fn slot_address(&self, slot: u32) -> Option<*mut u8> {
@@ -817,7 +833,11 @@ pub struct Walk {
     dst: *mut i32,
     tok: *mut i32,
     ptr: *mut u64,
+    /// The plan's second group list, the PCIe share: each group's blob
+    /// address and staging destination (0: the staging ring).
+    ptr2: *mut u64,
     start2: *mut i32,
+    dst2: *mut u64,
     seq: *const AtomicU32,
     flag: *const AtomicU32,
     flag_a: *const AtomicU32,
@@ -850,6 +870,10 @@ pub struct Walk {
     /// line: with nearly every Expert cached the skip costs more draft
     /// acceptance than it saves).
     tail_eligible: bool,
+    /// The PCIe share Strata ran at capture (`pcie_num`, x 256) and the
+    /// plan's staging slots, which bound a layer's PCIe groups.
+    pcie_num: u32,
+    staging_cap: usize,
 }
 
 /// Mark the residency table's entries past the cache's `filled` slots as
@@ -948,7 +972,9 @@ impl Walk {
             dst: array(2)?.cast(),
             tok: array(3)?.cast(),
             ptr: array(4)?.cast(),
+            ptr2: array(5)?.cast(),
             start2: array(6)?.cast(),
+            dst2: array(7)?.cast(),
             seq: view(roles.seq.va, 4)?.cast(),
             flag: view(roles.flag.va, 4)?.cast(),
             flag_a: view(roles.flag_a.va, 4)?.cast(),
@@ -971,7 +997,17 @@ impl Walk {
             ticket: filler.fills.requested.load(Ordering::Relaxed),
             helpers: 0,
             tail_eligible: false,
+            pcie_num: plan.pcie_num.min(256),
+            staging_cap: plan.staging_cap as usize,
         };
+        super::runtime::note(
+            b"ROLE_GRAPH_PCIE mode=",
+            &[
+                (b"", u64::from(plan.pcie_mode)),
+                (b" num=", u64::from(plan.pcie_num)),
+                (b" staging=", u64::from(plan.staging_cap)),
+            ],
+        );
         let total = u64::from(walk.layers) * u64::from(walk.experts);
         let resident = (0..total as usize)
             .filter(|&at| {
@@ -1335,18 +1371,29 @@ impl Walk {
         if step == 0 {
             fills.gpu_shared.store(0, Ordering::Relaxed);
         }
-        // The share over PCIe: with misses and a GPU-visible tier, the blobs
-        // are in the pool before the plan is published, and up to
-        // `pcie_share` eighths of the misses whose slot the GPU maps become
-        // groups like hits, at their slot's GPU address. The rest stay the
-        // CPU's, first in the board's lists. A slot is not reused before
-        // the next step's fill, which the GPU's next doorbell precedes.
+        // The share over PCIe (Strata's `expert_pool_dispatch_multi`): of the
+        // layer's `missed` Experts, the last `(missed x pcie_num) >> 8` in
+        // routing order, at most the plan's staging slots, run on the GPU as
+        // the plan's second group list (`ptr2`, `start2`, `counts[2]`), each
+        // `ptr2` its pool slot's GPU address, which the window reads after
+        // `flagB` (`pcie_mode` 1 in place, 2 staged by its own copy kernel).
+        // Their blobs are in the pool before the plan is published; one whose
+        // chunk the GPU does not map stays the CPU's, as Strata keeps an
+        // unpinned blob's. The rest stay the CPU's, first in the board's
+        // lists. A slot is not reused before the next step's fill, which the
+        // GPU's next doorbell precedes.
         let mut cpu = missed;
         let mut fill_spent = 0u64;
         let mut filled_early = false;
-        let share = fills.pcie_share.load(Ordering::Relaxed) as usize;
-        if missed != 0
-            && share != 0
+        let pcie_num = match fills.pcie_num.load(Ordering::Relaxed) {
+            PCIE_IMAGE => self.pcie_num,
+            num => num,
+        } as usize;
+        let share = (missed * pcie_num) >> 8;
+        let room = self.staging_cap.min(64);
+        let mut fetches = 0usize;
+        unsafe { self.start.add(groups).write_volatile(entries as i32) };
+        if share != 0
             && fills
                 .gpu_chunks
                 .iter()
@@ -1359,8 +1406,7 @@ impl Walk {
             self.fill(step, &misses[..missed])?;
             fill_spent = super::runtime::now_ns().saturating_sub(before);
             filled_early = true;
-            let budget = (missed * share).div_ceil(8);
-            let (mut taken, mut kept) = (0usize, 0usize);
+            let mut kept = 0usize;
             for k in 0..missed {
                 let expert = misses[k];
                 let slot = fills.slots[k].load(Ordering::Acquire);
@@ -1368,12 +1414,13 @@ impl Walk {
                     .gpu_chunks
                     .get(slot as usize / POOL_CHUNK)
                     .map_or(0, |c| c.load(Ordering::Acquire));
-                if taken < budget && base != 0 {
+                if k + share >= missed && fetches < room && base != 0 {
                     unsafe {
-                        self.ptr.add(groups).write_volatile(
+                        self.ptr2.add(fetches).write_volatile(
                             base + (slot as u64 % POOL_CHUNK as u64) * self.stride as u64,
                         );
-                        self.start.add(groups).write_volatile(entries as i32);
+                        self.dst2.add(fetches).write_volatile(0);
+                        self.start2.add(fetches).write_volatile(entries as i32);
                         for i in 0..n {
                             if self.ids.add(i).read_volatile() == expert as i32 {
                                 self.dst.add(entries).write_volatile(i as i32);
@@ -1390,8 +1437,7 @@ impl Walk {
                             }
                         }
                     }
-                    groups += 1;
-                    taken += 1;
+                    fetches += 1;
                 } else {
                     misses[kept] = expert;
                     fills.entries[kept].store(expert, Ordering::Relaxed);
@@ -1400,14 +1446,15 @@ impl Walk {
                 }
             }
             cpu = kept;
-            fills.gpu_shared.fetch_add(taken as u32, Ordering::Relaxed);
+            fills
+                .gpu_shared
+                .fetch_add(fetches as u32, Ordering::Relaxed);
         }
         unsafe {
-            self.start.add(groups).write_volatile(entries as i32);
-            self.start2.write_volatile(entries as i32);
+            self.start2.add(fetches).write_volatile(entries as i32);
             self.counts.write_volatile(groups as i32);
             self.counts.add(1).write_volatile(entries as i32);
-            self.counts.add(2).write_volatile(0);
+            self.counts.add(2).write_volatile(fetches as i32);
         }
         fence(Ordering::SeqCst);
         unsafe {

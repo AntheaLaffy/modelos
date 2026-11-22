@@ -838,9 +838,9 @@ pub fn control_reply(
                 bytes: &mut json,
                 used: 0,
             };
-            write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"policy\":\"{}\",\"placement\":{{\"lru\":{},\"pcie_share\":{}}},",
+            write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"policy\":\"{}\",\"placement\":{{\"lru\":{},\"pcie_num\":{}}},",
                 reply.accepted,reply.instance,reply.policy.name().to_str().unwrap_or("unknown"),
-                reply.placement.lru,reply.placement.pcie_share)
+                reply.placement.lru,reply.placement.pcie_num.map_or(-1,i32::from))
                 .map_err(|_|Error::Capacity)?;
             write!(&mut writer, "\"error\":{}}}", reply.error).map_err(|_| Error::Capacity)?;
             let used = writer.used;

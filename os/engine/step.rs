@@ -427,7 +427,7 @@ impl<'a> Gpu<'a> {
             placement: None,
             table: crate::engine::policy::Placement {
                 lru: false,
-                pcie_share: 0,
+                pcie_num: None,
                 prefill: false,
                 tail_skip: 0,
             },

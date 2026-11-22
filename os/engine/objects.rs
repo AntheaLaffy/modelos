@@ -142,12 +142,14 @@ impl Policy {
     /// bit for each Step (quote 377: "走 prefill 还是 window，由 owner 每个
     /// Step 选").
     ///
-    /// Every policy keeps Strata's route tail skip at its default rank, 7
+    /// Every policy keeps the Image's captured PCIe share (Strata's
+    /// `pcie_num`, `docs/algorithms.md` F4) and Strata's route tail skip at
+    /// its default rank, 7
     /// (`docs/algorithms.md` F5; quote 386: "strate 之类的算法必须基本上一直").
     pub const fn placement(self) -> crate::engine::policy::Placement {
         crate::engine::policy::Placement {
             lru: matches!(self, Self::Lru),
-            pcie_share: 0,
+            pcie_num: None,
             prefill: true,
             tail_skip: 7,
         }

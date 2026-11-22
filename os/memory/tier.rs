@@ -321,6 +321,16 @@ impl RamTier {
     /// for 15.6 GB of keys.
     /// Select the eviction order: `true` takes the coldest slot in cursor
     /// order (the `lru` policy), `false` the random draw.
+    /// Pool chunk `index`'s Object and bytes, for the activation to map
+    /// for the GPU in place (the walk's PCIe share reads missed Experts
+    /// there); `None` past the last chunk.
+    pub fn chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64)> {
+        let chunks = unsafe { &*self.pool.get() };
+        chunks
+            .get(index)?
+            .as_ref()
+            .map(|buffer| (buffer.object(), buffer.physical().bytes))
+    }
     pub fn set_lru(&self, lru: bool) {
         self.lru.set(lru);
     }

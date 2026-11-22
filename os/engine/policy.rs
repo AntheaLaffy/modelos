@@ -452,7 +452,10 @@ mod hook_tests {
 /// The placement table a policy writes between Steps and a model's
 /// mechanism reads each round (design.md: "Policies produce tables ... the
 /// mechanism only reads it"). `lru` orders the RAM tier's eviction by its
-/// clock instead of the mechanism's random draw; `pcie_share` is the `probe`
+/// clock instead of the mechanism's random draw; `pcie_num` is the share of
+/// a layer's missed Experts that go over PCIe, as Strata's `pcie_num` (the
+/// share x 256), `None` for the Image's own captured value; the old
+/// `pcie_share` named the `probe`
 /// Join's share over PCIe, in eighths of a round's misses whose blob the GPU
 /// maps (0 keeps every miss on the CPU workers); `prefill` lets the owner
 /// run a Step's prompt rows as the model's prefill template instead of its
@@ -463,7 +466,7 @@ mod hook_tests {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     pub lru: bool,
-    pub pcie_share: u8,
+    pub pcie_num: Option<u16>,
     pub prefill: bool,
     pub tail_skip: u8,
 }

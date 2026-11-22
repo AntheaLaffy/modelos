@@ -2186,6 +2186,41 @@ impl Body {
             }
         }
     }
+    /// The model's RAM tier chunks as parts to map for the GPU in place
+    /// (`Model::ram_tier_chunk`); `None` when the model keeps none.
+    ///
+    /// # Safety
+    /// The chunks stay allocated until the Residency's maps retired, which
+    /// the lifecycle does before this body releases the model's reader.
+    pub(crate) unsafe fn ram_tier_residency(&self) -> Result<Option<super::residency::Residency>> {
+        let Some(model) = self.model else {
+            return Ok(None);
+        };
+        let count = (0..crate::memory::tier::POOL_CHUNKS)
+            .take_while(|&index| model.ram_tier_chunk(index).is_some())
+            .count();
+        if count == 0 {
+            return Ok(None);
+        }
+        let residency = unsafe {
+            super::residency::Residency::new(count, |index| {
+                let (object, bytes) = model.ram_tier_chunk(index).ok_or(Error::State)?;
+                Ok(super::residency::Part {
+                    object,
+                    offset: 0,
+                    bytes,
+                    va: 0,
+                })
+            })
+        }?;
+        Ok(Some(residency))
+    }
+    /// Give the model chunk `index`'s GPU address (0: about to unmap).
+    pub(crate) fn publish_ram_tier(&self, index: usize, va: u64) {
+        if let Some(model) = self.model {
+            model.set_ram_tier_gpu(index, va);
+        }
+    }
     pub(crate) fn cache_wanted_chunks(&self) -> usize {
         self.resident.wanted_chunks()
     }

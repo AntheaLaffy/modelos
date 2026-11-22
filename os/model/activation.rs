@@ -268,6 +268,20 @@ pub trait Model<'a> {
     fn adopt_weights(&self, reader: crate::WeightReader) -> Option<crate::WeightReader> {
         Some(reader)
     }
+    /// The RAM tier's chunk `index`, which the model allocated when it
+    /// adopted the weights: its Object and bytes, for the activation to map
+    /// for the GPU in place. `None` past the last, or for a model with none.
+    #[cfg(feature = "kernel")]
+    fn ram_tier_chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64)> {
+        let _ = index;
+        None
+    }
+    /// Chunk `index`'s GPU address once its map fenced, and 0 before that
+    /// map retires.
+    #[cfg(feature = "kernel")]
+    fn set_ram_tier_gpu(&self, index: usize, va: u64) {
+        let _ = (index, va);
+    }
     /// Return the model's original idle weight reader before pressure retires
     /// its RAM frame. All Requests, CPU workers and device users have drained.
     #[cfg(feature = "kernel")]

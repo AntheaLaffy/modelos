@@ -161,6 +161,11 @@ pub(crate) struct Owner {
     timing: crate::image::activation::timing::Timing,
     /// A woken graph Image's cache and banks stayed in VRAM through its park.
     resident_graph: bool,
+    /// A parked graph Image's RAM tier pool maps, carried from its wake to
+    /// its next retained entry (`GraphMemory::pool`).
+    graph_pool: Option<crate::image::activation::residency::Residency>,
+    graph_pool_published: bool,
+    graph_pool_settled: bool,
     /// The copy engine every Instance's prompt checkpoints move to RAM on.
     prefix_copy: crate::memory::tier::CopyEngine,
     /// Whether the GPU event rings' refusal was reported.
@@ -268,6 +273,9 @@ impl Owner {
             native_acceptance_done: false,
             timing: Default::default(),
             resident_graph: false,
+            graph_pool: None,
+            graph_pool_published: false,
+            graph_pool_settled: false,
             prefix_copy: crate::memory::tier::CopyEngine::Absent,
             events_refused: false,
         }
@@ -536,6 +544,9 @@ impl Owner {
             self.graph_vram = graph.memory.banks;
             self.graph_cache_vram = graph.memory.cache;
             self.graph_program_vram = graph.memory.programs;
+            self.graph_pool = graph.memory.pool;
+            self.graph_pool_published = graph.memory.pool_published;
+            self.graph_pool_settled = graph.memory.pool_settled;
             self.graph_residency_done = true;
             self.resident_graph = true;
         }
@@ -767,6 +778,9 @@ impl Owner {
                     [None; crate::model::MAX_CACHE_CHUNKS],
                 ),
                 programs: self.graph_program_vram.take(),
+                pool: self.graph_pool.take(),
+                pool_published: core::mem::take(&mut self.graph_pool_published),
+                pool_settled: core::mem::take(&mut self.graph_pool_settled),
             };
             let upload = match self.native_upload.take() {
                 Some(Ok(upload)) => Some(upload),

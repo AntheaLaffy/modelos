@@ -58,6 +58,15 @@ pub(crate) struct GraphMemory {
     pub banks: [Option<crate::memory::ObjectId>; 16],
     pub cache: [Option<crate::memory::ObjectId>; crate::model::MAX_CACHE_CHUNKS],
     pub programs: Option<crate::memory::ObjectId>,
+    /// The model's RAM tier pool, mapped for the GPU in place once the
+    /// Instance is retained (`map_pool`), and whether its addresses are
+    /// the model's: the walk's PCIe share reads missed Experts there
+    /// (`docs/algorithms.md` F4). A fast park keeps both, as it keeps the
+    /// pool; pressure takes the addresses back and retires the maps before
+    /// the body releases the model's reader, which retires the pool.
+    pub pool: Option<Residency>,
+    pub pool_published: bool,
+    pub pool_settled: bool,
 }
 struct Graph {
     residency: Option<Residency>,
@@ -72,6 +81,15 @@ impl Graph {
         next: &mut u64,
         last: &mut Option<crate::image::activation::retirement::Retirement>,
     ) -> Result<bool> {
+        if let Some(pool) = self.memory.pool.as_mut() {
+            if self.memory.pool_published {
+                return Err(Error::State);
+            }
+            if !pool.retire(space, next, last)? {
+                return Ok(false);
+            }
+            self.memory.pool = None;
+        }
         if let Some(residency) = self.residency.as_mut() {
             if !residency.retire(space, next, last)? {
                 return Ok(false);
@@ -259,6 +277,9 @@ impl Completed {
                 return Err(error);
             }
         };
+        if !self.evicting_ram && !self.pressure && !self.retiring {
+            self.map_pool(space);
+        }
         if self.evicting_ram {
             if instance.engine.prefix.enabled() {
                 return Ok(true);
@@ -401,6 +422,76 @@ impl Completed {
         self.log(c"ROLE_IMAGE parked", space);
         Ok(true)
     }
+    /// Map the model's RAM tier pool for the GPU in place, one MMU step a
+    /// pass, and give the model each chunk's address once every map
+    /// fenced. A refusal leaves the share over PCIe off; the CPU workers
+    /// still compute every miss.
+    unsafe fn map_pool(&mut self, space: &mut crate::gpu::device::space::Space<'_>) {
+        let (Some(graph), Some(body)) = (self.graph.as_mut(), self.body.as_ref()) else {
+            return;
+        };
+        let memory = &mut graph.memory;
+        if memory.pool_settled {
+            return;
+        }
+        if memory.pool.is_none() {
+            match unsafe { body.ram_tier_residency() } {
+                Ok(Some(pool)) => memory.pool = Some(pool),
+                Ok(None) => {
+                    memory.pool_settled = true;
+                    return;
+                }
+                Err(error) => {
+                    memory.pool_settled = true;
+                    crate::log::puts(c"ROLE_GRAPH_RAM_TIER_MAP refused=");
+                    crate::platform::envelope::role_hex(error as u64);
+                    crate::log::puts(c"\n");
+                    return;
+                }
+            }
+        }
+        let Some(pool) = memory.pool.as_mut() else {
+            return;
+        };
+        match pool.poll(space) {
+            Ok(true) => {
+                for index in 0..pool.count() {
+                    let Ok(mapping) = pool.mapping(index) else {
+                        continue;
+                    };
+                    body.publish_ram_tier(index, mapping.virtual_address());
+                }
+                memory.pool_published = true;
+                memory.pool_settled = true;
+                crate::log::puts(c"ROLE_GRAPH_RAM_TIER_MAP chunks=");
+                crate::platform::envelope::role_hex(pool.count() as u64);
+                crate::log::puts(c"\n");
+            }
+            Ok(false) => {}
+            Err(error) => {
+                memory.pool_settled = true;
+                crate::log::puts(c"ROLE_GRAPH_RAM_TIER_MAP failed=");
+                crate::platform::envelope::role_hex(error as u64);
+                crate::log::puts(c"\n");
+            }
+        }
+    }
+    /// The walk is drained: take the pool's addresses back from the model
+    /// before its maps retire (with no body, no model holds them).
+    fn take_pool_addresses(&mut self) {
+        let Some(graph) = self.graph.as_mut() else {
+            return;
+        };
+        if !graph.memory.pool_published {
+            return;
+        }
+        if let (Some(pool), Some(body)) = (graph.memory.pool.as_ref(), self.body.as_ref()) {
+            for index in 0..pool.count() {
+                body.publish_ram_tier(index, 0);
+            }
+        }
+        graph.memory.pool_published = false;
+    }
     /// Shed only an already-drained parked body's immutable staging. A new
     /// activation may queue meanwhile; it waits for this same retirement and
     /// then uses the returned original reader, never a partly freed body.
@@ -422,6 +513,7 @@ impl Completed {
             }
             self.code = None;
         }
+        self.take_pool_addresses();
         if let Some(graph) = self.graph.as_mut() {
             if !graph.retire(space, &mut self.next, &mut self.last)? {
                 return Ok(true);
@@ -523,6 +615,7 @@ impl Completed {
             self.upload = None;
         }
         if self.pressure {
+            self.take_pool_addresses();
             if let Some(graph) = self.graph.as_mut() {
                 if !graph.retire(space, &mut self.next, &mut self.last)? {
                     return Ok(false);
