@@ -1,6 +1,72 @@
 // SPDX-License-Identifier: MIT
 use modelos_models::qwen3::native;
 use native::{model::*, Cubin, Error};
+#[path = "../support/native_commands.rs"]
+mod commands;
+
+fn compare_graph(
+    f: &Forward<'_>,
+    last: &[u32],
+    adapters: Option<&Lora>,
+    tape: Option<&LoraTape>,
+    sample: bool,
+) {
+    let mut expected = Vec::new();
+    f.build_reference(last, adapters, tape, sample, |op| {
+        expected.push(commands::own(&op));
+        Ok(())
+    })
+    .unwrap();
+    let mut actual = Vec::new();
+    let mut sink = |op: Op<'_>| {
+        actual.push(commands::own(&op));
+        Ok(())
+    };
+    if sample {
+        f.build_with_lora_tape(last, adapters, tape, &mut sink)
+            .unwrap();
+    } else {
+        f.build_hidden(last, &mut sink).unwrap();
+    }
+    assert_eq!(
+        actual, expected,
+        "graph preserves every original kernel/copy/write"
+    );
+}
+
+#[test]
+fn shared_graph_matches_the_original_dense_walk_for_live_shapes_and_adapters() {
+    for (rows, outputs) in [
+        (1, 1),
+        (5, 5),
+        (16, 16),
+        (64, 4),
+        (128, 1),
+        (257, 1),
+        (4097, 1),
+    ] {
+        let mut f = forward(rows, outputs, 8);
+        let last: Vec<_> = (1..=outputs).map(|i| i * rows / outputs - 1).collect();
+        compare_graph(&f, &last, None, None, true);
+        compare_graph(&f, &last, None, None, false);
+        if outputs == 1 {
+            f.selected = f.hidden + u64::from(last[0]) * u64::from(f.hidden_size) * 2;
+            compare_graph(&f, &last, None, None, true);
+        }
+    }
+    let f = forward(64, 1, 8);
+    let lora = adapters();
+    let rows: Vec<_> = (0..64).collect();
+    compare_graph(&f, &rows, Some(&lora), None, true);
+    let tape = LoraTape {
+        address: 0x9000000000,
+        bytes: LoraTape::base_bytes(&f).unwrap() + 28 * 524288,
+        final_inputs: 0xa000000000,
+        qkv_layer_bytes: 524288,
+        saved: LayerTape::default(),
+    };
+    compare_graph(&f, &rows, Some(&lora), Some(&tape), true);
+}
 fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
     let mut p = 0x4200000000;
     let mut next = || {

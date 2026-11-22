@@ -709,7 +709,7 @@ impl Forward<'_> {
         tape: Option<&LoraTape>,
         sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.build_mode(last_rows, adapters, tape, true, sink)
+        self.build_mode(last_rows, adapters, tape, true, false, sink)
     }
     /// Full intermediate causal chunk. It updates the same retained KV and
     /// hidden state but emits no gather, LM-head, sampler or generated token.
@@ -718,7 +718,19 @@ impl Forward<'_> {
         last_rows: &[u32],
         sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.build_mode(last_rows, None, None, false, sink)
+        self.build_mode(last_rows, None, None, false, false, sink)
+    }
+    /// Independent original Op walk for complete host command comparisons.
+    #[cfg(not(target_os = "none"))]
+    pub fn build_reference(
+        &self,
+        last_rows: &[u32],
+        adapters: Option<&Lora>,
+        tape: Option<&LoraTape>,
+        sample: bool,
+        sink: impl FnMut(Op<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.build_mode(last_rows, adapters, tape, sample, true, sink)
     }
     fn build_mode(
         &self,
@@ -726,6 +738,7 @@ impl Forward<'_> {
         adapters: Option<&Lora>,
         tape: Option<&LoraTape>,
         sample: bool,
+        _reference: bool,
         mut sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
         let f = self;
@@ -812,7 +825,7 @@ impl Forward<'_> {
             }
         }
         use crate::qwen3::forward::{self, Op as ForwardOp};
-        forward::compose(f.layers.len(), |op, i| match op {
+        let mut lower = |op, i: usize| match op {
             ForwardOp::Embedding => {
                 let e = TensorKernel {
                     kind: EMBEDDING,
@@ -1273,6 +1286,11 @@ impl Forward<'_> {
                 )
             }
             ForwardOp::Residual => Ok(()),
-        })
+        };
+        #[cfg(not(target_os = "none"))]
+        if _reference {
+            return forward::reference(f.layers.len(), &mut lower);
+        }
+        forward::compose(f, outputs, sample, &mut lower)
     }
 }

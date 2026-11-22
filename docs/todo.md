@@ -58,10 +58,12 @@ How a lane works:
 
 Done: 1. PcieAuto and the adaptive tier in the `observe` hook (`75ab6430`).
 2. The draft policy in the `observe` hook (`af442f77`). 3. Step shape in the
-`batch` hook, cancel on disconnect (`609aea1a`, `c83d8ce0`). 8. The documents
+`batch` hook, cancel on disconnect (`609aea1a`, `c83d8ce0`).
+4. Flash/hybrid/dense composition is wired through the one OS composer
+(host command/ownership checks; hardware verification stays below). 8. The documents
 agree (quotes 395, 396).
 
-### 4. An architecture graph and one generic composer (part 3; design.md §5 "Per-model code"). Lane `codex`.
+### 4. An architecture graph and one generic composer (part 3; design.md §5 "Per-model code"). Lane `codex`. Done.
 
 - Goal: a Step runs a Program the composer built from a graph, and a model
   whose kernels are registered needs only a catalogue entry and a graph.
@@ -397,14 +399,27 @@ agree (quotes 395, 396).
     resumed bank, through all layers and MTP, including route/group/MTP
     cancellation; only known-prefix commits are claimed, with GPU arithmetic
     and prior initialized values emulated.
+  - Dense Qwen now declares its embedding/metadata, nine layer operations,
+    final norm and optional output tail through the same Writer/composer.
+    Its existing owner-charged workspace and per-layer weight/KV bindings are
+    explicit LIVE/WEIGHT ports; there is no new arena or placement path. The
+    original lowerers, LoRA/tape copies, counter-clear prelude, selected aliases
+    and native compiler/Sequence/owner remain in use. The former private walk
+    is host-only reference code. Complete command snapshots match for rows
+    1/5/16/64/128/257/4097, sample/hidden-only and LoRA/tape paths, including
+    every parameter, grid, block, shared-memory value and copy/write record.
+    All 41 dense operator tests and 16 original 0.6B/8B Image/owner tests
+    pass, including mixed/ragged requests, native automatic rounds, pressure,
+    checkpoints and the same compiled submission lifecycle. All mandatory
+    checks pass; freestanding reports rc=0, warnings=0. GPU data, MMU
+    visibility, arithmetic and completion remain host emulation here.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. Replace the remaining dense Qwen private `forward::compose` layer walk
-     with the same OS graph composer and its existing original lowerers. The
-     Flash and hybrid graph paths above are wired and host checked.
+  1. Item 5 (declared Join). Flash, hybrid and dense production builds now
+     call the same OS composer; their former full walks are host references.
   2. GPU arithmetic/text checks stay in steps 2/3 in the operator's order.
 
 ### 4a. Policies added at run time (quote 399; quotes 401, 402). Lane `flash`.
