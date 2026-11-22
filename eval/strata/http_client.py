@@ -70,12 +70,17 @@ async def cohort(inputs, model, url, out):
     records = []
     for item, result in zip(inputs, results):
         engine = native[tuple(item['input_ids'])].pop(0)
-        assert len(engine['output_ids']) == item.get('output_tokens', 16), {
+        # A recorded agent turn ends where Strata's server ends a reply (its end
+        # of turn, a tool call): at most the turn's recorded length.
+        agent = 'messages' in item
+        produced = len(engine['output_ids'])
+        assert (0 < produced <= item.get('output_tokens', 16)) if agent else produced == item.get('output_tokens', 16), {
             'requested':item.get('output_tokens',16), 'actual':len(engine['output_ids']),
             'output_ids':engine['output_ids'], 'native':engine['native']}
         # The upstream client can retain its requested-length default if a
         # final usage frame is empty. Count actual native output IDs as well.
         records.append({'input_ids': item['input_ids'], 'output_ids': engine['output_ids'],
+            'case_id': item.get('case_id'), 'requested_tokens': item.get('output_tokens', 16),
             'engine_token_ns':engine['token_ns'],
             'ttft_s': result.ttft, 'elapsed_s': result.latency, 'started': result.start_time,
             'ended': result.start_time+result.latency, 'native': engine['native'],
