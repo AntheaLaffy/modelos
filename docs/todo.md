@@ -606,6 +606,14 @@ agree (quotes 395, 396).
   does not grant a source lease. The policy-loader hook receives both concrete
   ports through the cross-lane handoff.
 
+- Captured Probe's original group materialization now has a direct host check
+  over its table consumer. Prepared membership can differ from the legacy
+  suffix; adaptive swaps still emit first with their original VRAM destinations,
+  while source claims keep first routed-occurrence order. A selected Probe
+  target without a warm mapped source is not silently changed to CPU. The
+  compatibility recipe, pending publication and semaphore timing remain in the
+  same accepted Walk; this change supplies command/data coverage, not GPU math.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

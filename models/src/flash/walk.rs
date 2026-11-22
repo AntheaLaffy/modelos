@@ -2023,109 +2023,43 @@ impl Walk {
         // request claims those slots before any read it makes picks a victim.
         // A slot is not reused before the next step's fill, which the GPU's
         // next doorbell precedes.
-        let mut cpu = missed;
         let pcie_num = match fills.round_pcie.load(Ordering::Relaxed) {
             PCIE_IMAGE => self.pcie_num,
             num => num,
         } as usize;
-        let share = (missed * pcie_num) >> 8;
-        let prepared = unsafe { self.join.prepared() };
-        let room = self.staging_cap.min(64);
-        let mut fetches = 0usize;
-        unsafe { self.start.add(groups).write_volatile(entries as i32) };
-        let mapped = fills
-            .gpu_chunks
-            .iter()
-            .any(|c| c.load(Ordering::Acquire) != 0);
-        if mapped && missed != 0 {
-            let mut picked = [false; MAX_MISSES];
-            // The adaptive tier's swaps first (Strata's `STRATA_ADAPT_FETCH`): a
-            // pending incoming Expert this layer misses, whose blob the pool
-            // holds, is fetched into the VRAM slot it takes (`dst2`); the
-            // window reads that slot's hits before it stages the PCIe groups.
-            for entry in fills.pending.iter() {
-                let word = entry.load(Ordering::Acquire);
-                let Some(swap) = Pending::unpack(word) else {
-                    continue;
-                };
-                if swap.layer != step || swap.landed || fetches == room {
-                    continue;
-                }
-                if prepared
-                    && unsafe { self.join.target(swap.incoming) }?
-                        != modelos_core::model::join::Target::Probe
-                {
-                    continue;
-                }
-                let Some(k) = misses[..missed].iter().position(|&e| e == swap.incoming) else {
-                    continue;
-                };
-                let Some(blob) = self.pool_gpu(step, swap.incoming) else {
-                    continue;
-                };
-                let into =
-                    self.cache_base + unsafe { self.cache_offsets.add(swap.slot as usize).read() };
-                if !prepared {
-                    unsafe { self.join.set_probe(swap.incoming) }?;
-                }
-                self.pcie_group(fetches, &mut entries, n, swap.incoming, blob, into);
-                entry.store(word | PENDING_LANDED, Ordering::Release);
-                picked[k] = true;
-                fetches += 1;
-            }
-            let first = if prepared { 0 } else { missed - share };
-            for k in first..missed {
-                if prepared
-                    && unsafe { self.join.target(misses[k]) }?
-                        != modelos_core::model::join::Target::Probe
-                {
-                    continue;
-                }
-                if fetches == room {
-                    break;
-                }
-                if picked[k] {
-                    continue;
-                }
-                let Some(blob) = self.pool_gpu(step, misses[k]) else {
-                    continue;
-                };
-                if !prepared {
-                    unsafe { self.join.set_probe(misses[k]) }?;
-                }
-                self.pcie_group(fetches, &mut entries, n, misses[k], blob, 0);
-                picked[k] = true;
-                fetches += 1;
-            }
-            if fetches != 0 {
-                let mut order = [0u32; MAX_MISSES];
-                let (mut first, mut rest) = (0usize, fetches);
-                for k in 0..missed {
-                    if picked[k] {
-                        order[first] = misses[k];
-                        first += 1;
-                    } else {
-                        order[rest] = misses[k];
-                        rest += 1;
-                    }
-                }
-                misses[..missed].copy_from_slice(&order[..missed]);
-                cpu = missed - fetches;
-                fills
-                    .gpu_shared
-                    .fetch_add(fetches as u32, Ordering::Relaxed);
-            }
+        unsafe {
+            self.start.add(groups).write_volatile(entries as i32);
         }
-        for (i, &expert) in misses[..missed].iter().enumerate() {
-            let target = unsafe { self.join.target(expert) }?;
-            let expected = if i < fetches {
-                modelos_core::model::join::Target::Probe
-            } else {
-                modelos_core::model::join::Target::Cpu
-            };
-            if target != expected {
-                return Err(Error::State);
-            }
+        let (cpu, fetches) = unsafe {
+            join::probe_rows(
+                &self.join,
+                join::ProbeRows {
+                    layer: step,
+                    misses: &mut misses[..missed],
+                    share: (missed * pcie_num) >> 8,
+                    room: self.staging_cap.min(64),
+                    mapped: fills
+                        .gpu_chunks
+                        .iter()
+                        .any(|c| c.load(Ordering::Acquire) != 0),
+                    pending: &fills.pending,
+                    cache_base: self.cache_base,
+                    cache_offsets: core::slice::from_raw_parts(
+                        self.cache_offsets,
+                        self.cache_slots as usize,
+                    ),
+                },
+                |expert| self.pool_gpu(step, expert),
+                |q, expert, blob, into| {
+                    self.pcie_group(q, &mut entries, n, expert, blob, into);
+                    Ok(())
+                },
+            )
+        }?;
+        if fetches != 0 {
+            fills
+                .gpu_shared
+                .fetch_add(fetches as u32, Ordering::Relaxed);
         }
         unsafe {
             self.start2.add(fetches).write_volatile(entries as i32);

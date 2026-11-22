@@ -135,7 +135,7 @@ impl WindowJoin {
     pub fn version(&self) -> u64 {
         self.version
     }
-    pub(super) unsafe fn set_probe(&mut self, expert: u32) -> Result<()> {
+    pub(super) unsafe fn set_probe(&self, expert: u32) -> Result<()> {
         if expert >= self.declaration.entries {
             return Err(Error::Invalid);
         }
@@ -303,3 +303,6 @@ mod tests {
         assert_eq!(unsafe { join.target(1) }, Ok(Target::Probe));
     }
 }
+
+mod probe;
+pub(super) use probe::{probe_rows, ProbeRows};
