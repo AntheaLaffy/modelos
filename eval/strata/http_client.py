@@ -51,7 +51,9 @@ async def cohort(inputs, model, url, out):
             lora_name='', image_data=None, extra_request_body={'temperature': 0, 'seed': 42,
                 'presence_penalty': 0, 'frequency_penalty': 0, 'repetition_penalty': 1,
                 'reasoning_effort': 'none', 'chat_template_kwargs': {'enable_thinking': False},
-                'stream_options': {'include_usage': True}, **item.get('sampling', {})})
+                'stream_options': {'include_usage': True}, **item.get('sampling', {}),
+                # A recorded agent turn: its whole session, as a client sends it.
+                **({'messages': item['messages']} if 'messages' in item else {})})
         return await upstream.async_request_openai_chat_completions(request)
     bracket = observe(url, 'begin')
     cpu = time.process_time()

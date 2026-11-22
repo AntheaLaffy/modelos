@@ -5,7 +5,9 @@
   "unload_models": [
    "Qwen3-0.6B"
   ],
-  "policy": "round-robin"
+  "policy": "round-robin",
+  "closed_clients": true,
+  "think_s": 2
  },
  "profile": "offload",
  "corpus": "bench/corpora/agent-swesmith-flash.jsonl",

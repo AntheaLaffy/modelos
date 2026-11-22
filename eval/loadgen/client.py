@@ -61,7 +61,7 @@ class Case:
     """One corpus or replay row: what to send, and what it should return."""
 
     __slots__ = ("id", "shape", "text", "budget", "arrival", "model_id",
-                 "prefix_group", "input_tokens", "url", "model",
+                 "prefix_group", "client", "input_tokens", "url", "model",
                  "reference", "reference_text", "has_reference", "text_gate", "protocol", "engine")
 
     def __init__(self, row, *, reference_engine, final_text_gate, url, model):
@@ -76,6 +76,7 @@ class Case:
         self.arrival = 0
         self.model_id = ""
         self.prefix_group = ""
+        self.client = ""
         self.input_tokens = 0
         self.url = url
         self.model = model
@@ -98,6 +99,8 @@ class Case:
         self.arrival = arrival
         self.model_id = str(row.get("model_id", ""))
         self.prefix_group = str(row.get("prefix_group", ""))
+        # The client that sends it: a recorded agent's turns are one client's.
+        self.client = str(row.get("client", "") or self.prefix_group)
         self.input_tokens = int(row.get("input_tokens", 0))
         require(
             self.input_tokens > 0
@@ -645,7 +648,31 @@ def main(argv=None):
     for request in requests:
         request.due = base + request.offset
     threads = []
-    for request in requests:
+    if config.get("closed_clients"):
+        # A recorded agent sends its next turn once its last answer arrived
+        # and its think time passed; clients run beside each other. A
+        # client's first request keeps its recorded arrival.
+        think = int(float(config.get("think_s", 0)) * 1e9)
+        lanes = {}
+        for request in requests:
+            lanes.setdefault(request.case.client, []).append(request)
+
+        def lane(members):
+            for index, request in enumerate(members):
+                if index:
+                    request.due = max(members[index - 1].done, base) + think
+                    request.offset = request.due - base
+                request.enqueued = now_ns()
+                while now_ns() < request.due:
+                    time.sleep(max(0.0, (request.due - now_ns()) / 1e9 - 0.001))
+                request.dispatched = now_ns()
+                dispatch(request, protocol, engine, headers, timeout)
+
+        for members in lanes.values():
+            thread = threading.Thread(target=lane, args=(members,))
+            thread.start()
+            threads.append(thread)
+    for request in requests if not config.get("closed_clients") else ():
         request.enqueued = now_ns()
         while now_ns() < request.due:
             pass

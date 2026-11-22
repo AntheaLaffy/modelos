@@ -179,6 +179,9 @@ def main():
     p.add_argument('--prompt-ids', type=Path, help='reference mode: measure these input IDs (JSON list)')
     p.add_argument('--prompt-text', type=Path, help='http mode: time this user message in every repeat, prompt cache off')
     p.add_argument('--prompt-corpus', type=Path, help='http mode: a JSONL of DIFFERENT chat-rendered prompts: one client = one cell per prompt (--samples of them), several clients = one cell of the first prompts; prompt cache off')
+    p.add_argument('--agent-corpus', type=Path, help='http mode: recorded agent turns (eval/traces/agent_swesmith.py): '
+                   'each turn its session messages through the chat API, one at a time, at Strata\'s serve '
+                   'defaults: its conversation cache on, no batch slots, the route tail skip at its default')
     p.add_argument('--warmup-text', type=Path, help='http mode: JSON {text}: the warmup request (a prompt outside the corpus)')
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -195,10 +198,10 @@ def main():
             '--max-context', str(a.context), '--kv', 'int8']
     if 'ple' in files:
         args += ['--ple-gguf', str(files['ple'])]
-    if a.mode == 'http-quality' or a.fresh_prompts or a.prompt_text or a.prompt_corpus:
+    if not a.agent_corpus and (a.mode == 'http-quality' or a.fresh_prompts or a.prompt_text or a.prompt_corpus):
         # Public option: evaluate each full prompt, with the reference's EOG exclusions.
         args += ['--prompt-cache', '0']
-    if a.mode != 'http-quality':
+    if a.mode != 'http-quality' and not a.agent_corpus:
         args += ['--batch', str(a.slots), '--batch-max-context', str(a.slot_context), '--batch-mtp']
     if a.resident_required:
         args += ['--no-low-ram', '--resident-experts']
@@ -208,6 +211,9 @@ def main():
                PYTHONDONTWRITEBYTECODE='1', STRATA_OFFLINE='1',
                STRATA_SLOT_COPY_DIRECT='1', STRATA_SLOT_COPY_BATCHSYNC='1',
                STRATA_SLOT_CKPT_MOVE='1', STRATA_QSA_SLOTS='1', STRATA_ROUTE_TAIL_SKIP='0')
+    if a.agent_corpus:
+        # Strata's serve defaults: the route tail skip is its own decision.
+        env.pop('STRATA_ROUTE_TAIL_SKIP')
     if a.headroom_gib is not None:
         env['STRATA_RESIDENT_HEADROOM_GIB'] = str(a.headroom_gib)
     save(a.out / 'config.json', {'args': args, 'mode': a.mode, 'precision': model['precision'],
@@ -227,7 +233,19 @@ def main():
     shapes = [tuple(map(int, shape.split(':'))) for shape in (a.shape or [])]
     if a.mode.startswith('http'):
         cells = []
-        if a.mode == 'http':
+        if a.agent_corpus:
+            from serve.server import openai_to_messages
+            for line in a.agent_corpus.read_text().splitlines():
+                row = json.loads(line)
+                request = {'messages': row['messages'], 'temperature': 0, 'reasoning_effort': 'none',
+                           'chat_template_kwargs': {'enable_thinking': False}}
+                messages, tools, kwargs = openai_to_messages(request)
+                cells.append([{'text': row['text'], 'messages': row['messages'], 'case_id': row['case_id'],
+                               'input_ids': preparer.encode_prompt(messages, tools, kwargs, store=False),
+                               'output_tokens': row['output_tokens']}])
+            manifest = {'kind': 'matrix', 'warmup': text_prompts(tok, 64, 1, 0, preparer),
+                        'cells': cells, 'fresh_prompts': False}
+        elif a.mode == 'http':
             for cell, (length, output, clients) in enumerate(shapes, 1):
                 if a.prompt_corpus:
                     def raw(t, pre='<|im_start|>user\n', post='<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n'):

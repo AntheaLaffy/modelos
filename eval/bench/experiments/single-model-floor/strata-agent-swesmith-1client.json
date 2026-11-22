@@ -1,0 +1,27 @@
+{
+ "strata_baseline": {
+  "bundle": "/workspaces/modelos/assets/offload-original-worker-r2",
+  "disk": "{data:strata_pack}",
+  "producer_commit": "20453130396430e139e062fbf5e9087a69b88b5c",
+  "client": {
+   "engine": "strata",
+   "python": "{data:venv_sglang}/bin/python",
+   "client_environment": "{data:venv_sglang}",
+   "artifacts": [
+    {
+     "path": "{data:venv_sglang}",
+     "immutable": true
+    },
+    {
+     "path": "{data:venv_sglang}/bin/python"
+    }
+   ]
+  },
+  "shapes": [],
+  "repeats": 5,
+  "fresh_prompts": false,
+  "model_source": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+  "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV",
+  "agent_corpus": "bench/corpora/agent-swesmith-flash.jsonl"
+ }
+}

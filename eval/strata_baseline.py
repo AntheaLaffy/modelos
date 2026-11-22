@@ -35,6 +35,9 @@ def freeze(config, storage, job):
     if config.get("prompt_text"):
         # One user message timed in every repeat (prompt cache off).
         result["prompt_text"] = snapshot_file(config["prompt_text"], storage / "prompt.txt")
+    if config.get("agent_corpus"):
+        # Recorded agent turns, each with its session's messages (eval/traces/agent_swesmith.py).
+        result["agent_corpus"] = snapshot_file(config["agent_corpus"], storage / "agent.jsonl")
     if config.get("prompt_corpus"):
         # Different prompts per request (distinct-prompt scenes), the warmup from outside the set.
         result["prompt_corpus"] = snapshot_file(config["prompt_corpus"], storage / "corpus.jsonl")
@@ -107,11 +110,18 @@ def execute(job, config):
         "--engine", str(paths["guest_state"] / "image/opt/strata/components/engine" / ENGINE / "strata"),
         "--out", "/out",
         "--model-config", str(paths["guest_model_config"]), "--mode", "http-quality" if quality else "http",
-        "--resident-required", "--headroom-gib", "0.5", "--prefill", "512",
-        "--slots", "4", "--slot-context", "8192", "--context", "8192",
+        "--resident-required", "--headroom-gib", "0.5", "--context", "8192",
     ]
+    if config.get("agent_corpus"):
+        # Recorded agent sessions at Strata's serve defaults (--prefill auto, no slots).
+        shutil.copy2(config["agent_corpus"], root / "agent.jsonl")
+        command += ["--agent-corpus", "/out/agent.jsonl"]
+    else:
+        command += ["--prefill", "512", "--slots", "4", "--slot-context", "8192"]
     if quality:
         command += ["--reference-dir", "/out/reference"]
+    elif config.get("agent_corpus"):
+        pass
     else:
         for shape in config["shapes"]:
             command += ["--shape", ":".join(map(str, shape))]
