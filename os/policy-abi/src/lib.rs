@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -39,6 +39,52 @@ pub const HISTORY: usize = 16;
 pub const HOOK_PLACEMENT: u32 = 1;
 pub const HOOK_TIER: u32 = 2;
 pub const HOOK_DRAFT: u32 = 4;
+
+/// One mechanism's counter row: what the model reported of one Object's own
+/// accesses, not every access and not an ownership grant.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub notifications: u64,
+    pub accesses: u64,
+    pub subregions: u32,
+}
+
+/// Rows the context carries: the native KV pool's own observation and the
+/// model's retained state views. A model publishes at most this many.
+pub const STATE_ROWS: usize = 8;
+
+/// The native KV pool's last observation (`memory::access::Usage`), when the
+/// model published one.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KvRow {
+    pub object_namespace: u64,
+    pub object_slot: u32,
+    pub object_generation: u32,
+    pub version: u64,
+    pub epoch: u64,
+    pub counts: Counts,
+}
+
+/// One physical state view's counter row (`memory::access::StateUsage`): a
+/// consecutive interval of one exact Object version and epoch, in physical
+/// Object-relative offsets.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StateRow {
+    pub object_namespace: u64,
+    pub object_slot: u32,
+    pub object_generation: u32,
+    pub version: u64,
+    pub epoch: u64,
+    pub offset: u64,
+    pub bytes: u64,
+    pub bank: u32,
+    pub role: u32,
+    pub layer: u32,
+    pub counts: Counts,
+}
 
 /// The name a loader looks the entry up by.
 pub const ENTRY: &str = "mos_policy";
@@ -249,6 +295,14 @@ pub struct Context {
     pub swaps: *mut Swaps,
     /// The draft table, when the model has one and `HOOK_DRAFT` is set.
     pub drafts: *mut Drafts,
+    /// The native KV pool's last observation, and whether the model
+    /// published one (`kv_present != 0`).
+    pub kv: KvRow,
+    pub kv_present: u32,
+    /// The model's retained state-view counter rows: `state_len` of
+    /// `states` are live, the rest zero.
+    pub states: [StateRow; STATE_ROWS],
+    pub state_len: u32,
 }
 
 impl Default for Context {
@@ -263,6 +317,10 @@ impl Default for Context {
             placement_out: Placement::NONE,
             swaps: core::ptr::null_mut(),
             drafts: core::ptr::null_mut(),
+            kv: KvRow::default(),
+            kv_present: 0,
+            states: [StateRow::default(); STATE_ROWS],
+            state_len: 0,
         }
     }
 }

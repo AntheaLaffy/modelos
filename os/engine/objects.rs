@@ -1303,17 +1303,20 @@ impl<E: Engine> Instance<E> {
     /// tables it writes, then the draft table. Nothing of it runs on a token
     /// path, and a refusal leaves every table as it was.
     fn policy_round(&mut self, counters: crate::engine::policy::Counters) {
+        // The model's own kept inputs, read before the object borrows the
+        // engine mutably for its draft table.
+        let inputs = crate::engine::policy::loaded::Inputs::of(self);
         let link = crate::gpu::link_rate();
         let Some(object) = self.attached.as_mut() else {
             return;
         };
         let table = self.placement.table();
-        if let Some(next) = object.place(table, counters, link, self.engine.swap_table()) {
+        if let Some(next) = object.place(table, counters, link, self.engine.swap_table(), &inputs) {
             self.placement.set_table(next);
             self.engine.set_placement(next);
         }
         if let Some(drafts) = self.engine.draft_table() {
-            object.draft(drafts);
+            object.draft(drafts, &inputs);
         }
     }
     /// Park a drained Instance while retaining its existing memory/channels.

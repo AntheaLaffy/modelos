@@ -1791,3 +1791,51 @@ fn a_policy_object_that_is_not_one_is_refused_and_leaves_the_instance_alone() {
     assert_eq!(instance.policy_table(), before);
     assert_eq!(instance.engine.tables, 0);
 }
+
+#[test]
+fn the_engines_counter_inputs_cross_to_an_attached_policy() {
+    // The Instance side of the policy boundary: what its engine kept is what
+    // the attached object is handed. The test engine publishes one KV
+    // observation through the existing between-Step hook.
+    let mut instance = instance(Policy::Deadline, 4);
+    let object = Box::new(
+        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
+            .expect("the built sample loads"),
+    );
+    instance.attach_policy(object).unwrap();
+    assert_eq!(instance.policy_table().prefill, false, "no observation yet");
+    instance.kv_pending = Some(crate::memory::access::Usage {
+        object: crate::memory::ObjectId {
+            namespace: 2,
+            slot: 5,
+            generation: 1,
+        },
+        version: 7,
+        epoch: 3,
+        counts: crate::memory::access::AccessCounts {
+            notifications: 2,
+            accesses: 30,
+            subregions: 1,
+        },
+    });
+    // Publication is the existing between-Step hook: `observe` moves the
+    // pending observation into the Instance's published row, and the same
+    // round hands it to the object.
+    let observation = crate::engine::policy::Observation {
+        tokens: 1,
+        elapsed_ns: 10,
+        busy_ns: 5,
+    };
+    instance.observe(&observation);
+    let inputs = crate::engine::policy::loaded::Inputs::of(&instance);
+    let kv = inputs.kv.expect("the published observation is read");
+    assert_eq!(
+        (kv.object_namespace, kv.object_slot, kv.object_generation),
+        (2, 5, 1)
+    );
+    assert_eq!((kv.version, kv.epoch), (7, 3));
+    assert_eq!(kv.counts.accesses, 30);
+    // The sample makes the observation visible in the table it writes, so
+    // the round that published it also handed it over.
+    assert!(instance.policy_table().prefill);
+}

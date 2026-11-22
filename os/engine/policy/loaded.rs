@@ -252,6 +252,7 @@ impl Policy {
         counters: crate::engine::policy::Counters,
         link: u64,
         table: Option<&dyn crate::engine::policy::SwapTable>,
+        inputs: &Inputs,
     ) -> Option<crate::engine::policy::Placement> {
         let mut context = abi::Context {
             placement: to_abi(placement),
@@ -266,6 +267,10 @@ impl Policy {
             },
             link,
             hooks: abi::HOOK_PLACEMENT,
+            kv: inputs.kv.unwrap_or_default(),
+            kv_present: u32::from(inputs.kv.is_some()),
+            states: inputs.states,
+            state_len: inputs.state_len,
             ..abi::Context::default()
         };
         if let Some(table) = table {
@@ -284,7 +289,7 @@ impl Policy {
     }
     /// The draft hook, after the placement one: the window the model will run
     /// next, and the lookup drafts this object picks for it.
-    pub fn draft(&mut self, table: &mut dyn crate::engine::policy::DraftTable) {
+    pub fn draft(&mut self, table: &mut dyn crate::engine::policy::DraftTable, inputs: &Inputs) {
         let outcome = table.take_outcome();
         let Some((history, mtp, widest)) = table.next_window() else {
             // A model with no next window still learns from this one; a
@@ -294,6 +299,10 @@ impl Policy {
             let mut context = abi::Context {
                 hooks: abi::HOOK_DRAFT,
                 drafts: &mut drafts as *mut abi::Drafts,
+                kv: inputs.kv.unwrap_or_default(),
+                kv_present: u32::from(inputs.kv.is_some()),
+                states: inputs.states,
+                state_len: inputs.state_len,
                 ..abi::Context::default()
             };
             self.object.run(&mut context);
@@ -311,6 +320,10 @@ impl Policy {
         let mut context = abi::Context {
             hooks: abi::HOOK_DRAFT,
             drafts: &mut drafts as *mut abi::Drafts,
+            kv: inputs.kv.unwrap_or_default(),
+            kv_present: u32::from(inputs.kv.is_some()),
+            states: inputs.states,
+            state_len: inputs.state_len,
             ..abi::Context::default()
         };
         if self.object.run(&mut context) != abi::OK {
@@ -361,6 +374,81 @@ pub fn from_abi(p: abi::Placement) -> crate::engine::policy::Placement {
         pcie_auto: u16::try_from(p.pcie_auto).ok(),
         prefill: p.prefill != 0,
         tail_skip: p.tail_skip.min(u32::from(u8::MAX)) as u8,
+    }
+}
+
+/// The ABI's view of an Object's identity, from the registry's own record.
+fn object_id(object: crate::memory::ObjectId) -> (u64, u32, u32) {
+    (object.namespace, object.slot, object.generation)
+}
+
+/// The ABI's form of one mechanism counter row.
+fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
+    abi::Counts {
+        notifications: counts.notifications,
+        accesses: counts.accesses,
+        subregions: counts.subregions,
+    }
+}
+
+/// The inputs a model kept for its policy hooks: the native KV pool's last
+/// observation and its retained state-view rows. Both are read-only and
+/// optional; a model that publishes none leaves them empty, which is what a
+/// policy sees as "no observation".
+pub struct Inputs {
+    pub kv: Option<abi::KvRow>,
+    pub states: [abi::StateRow; abi::STATE_ROWS],
+    pub state_len: u32,
+}
+
+impl Inputs {
+    /// No observation: what a model publishes none of.
+    pub fn none() -> Self {
+        Self {
+            kv: None,
+            states: [abi::StateRow::default(); abi::STATE_ROWS],
+            state_len: 0,
+        }
+    }
+    /// Read what the Instance's engine kept for a between-Steps round.
+    pub fn of<E: crate::Engine>(instance: &crate::engine::objects::Instance<E>) -> Self {
+        let kv = instance.kv_usage().map(|usage| {
+            let (namespace, slot, generation) = object_id(usage.object);
+            abi::KvRow {
+                object_namespace: namespace,
+                object_slot: slot,
+                object_generation: generation,
+                version: usage.version,
+                epoch: usage.epoch,
+                counts: counts(usage.counts),
+            }
+        });
+        let mut states = [abi::StateRow::default(); abi::STATE_ROWS];
+        let mut state_len = 0u32;
+        if let Some(rows) = instance.state_counts() {
+            for usage in rows.observations().take(abi::STATE_ROWS) {
+                let (namespace, slot, generation) = object_id(usage.object);
+                states[state_len as usize] = abi::StateRow {
+                    object_namespace: namespace,
+                    object_slot: slot,
+                    object_generation: generation,
+                    version: usage.version,
+                    epoch: usage.epoch,
+                    offset: usage.offset,
+                    bytes: usage.bytes,
+                    bank: usage.bank,
+                    role: usage.role,
+                    layer: usage.layer,
+                    counts: counts(usage.counts),
+                };
+                state_len += 1;
+            }
+        }
+        Self {
+            kv,
+            states,
+            state_len,
+        }
     }
 }
 
@@ -505,7 +593,8 @@ mod tests {
     //! the object.
     use super::*;
 
-    /// The table the sample writes: LRU walk, share 3, no auto share.
+    /// The table the sample writes with no input: LRU walk, share 3, no auto
+    /// share, no KV observation and no state row.
     fn sample_table() -> crate::engine::policy::Placement {
         crate::engine::policy::Placement {
             lru: true,
@@ -523,12 +612,15 @@ mod tests {
         assert!(policy.bytes() >= sample().len(), "its segments cover it");
         let before = crate::engine::policy::Placement::default();
         let next = policy
-            .place(before, Default::default(), 0, None)
+            .place(before, Default::default(), 0, None, &Inputs::none())
             .expect("the sample writes a different table");
         assert_eq!(next, sample_table());
         // A round that is handed its own output changes nothing, so a
         // mechanism is not rewritten every pass.
-        assert_eq!(policy.place(next, Default::default(), 0, None), None);
+        assert_eq!(
+            policy.place(next, Default::default(), 0, None, &Inputs::none()),
+            None
+        );
     }
 
     #[test]
@@ -544,6 +636,7 @@ mod tests {
                 Default::default(),
                 1024,
                 Some(&table),
+                &Inputs::none(),
             )
             .expect("the sample writes a table");
         assert_eq!(next, sample_table());
@@ -553,8 +646,61 @@ mod tests {
         );
         assert_eq!(table.usage[1], 0.25, "the mechanism's counts come back");
         let mut drafts = Drafts::new();
-        policy.draft(&mut drafts);
+        policy.draft(&mut drafts, &Inputs::none());
         assert_eq!(drafts.taken, true, "the outcome is read exactly once");
+    }
+
+    #[test]
+    fn the_models_counter_inputs_cross_the_abi_boundary() {
+        // The sample makes both optional inputs visible: a KV observation
+        // sets `prefill`, and the state rows' count is `tail_skip`. With
+        // none published the table is the plain one, so absence changes
+        // nothing for a policy that ignores them.
+        let mut policy = Policy::new(sample()).expect("a built object loads");
+        let mut inputs = Inputs::none();
+        inputs.kv = Some(abi::KvRow {
+            object_namespace: 2,
+            object_slot: 7,
+            object_generation: 3,
+            version: 9,
+            epoch: 4,
+            counts: abi::Counts {
+                notifications: 3,
+                accesses: 40,
+                subregions: 2,
+            },
+        });
+        inputs.state_len = 3;
+        for at in 0..3 {
+            inputs.states[at] = abi::StateRow {
+                object_namespace: 2,
+                object_slot: 11 + at as u32,
+                object_generation: 1,
+                version: 1,
+                epoch: 5,
+                offset: 4096 * at as u64,
+                bytes: 65536,
+                bank: at as u32,
+                role: 1,
+                layer: at as u32,
+                counts: abi::Counts::default(),
+            };
+        }
+        let next = policy
+            .place(
+                crate::engine::policy::Placement::default(),
+                Default::default(),
+                0,
+                None,
+                &inputs,
+            )
+            .expect("the sample writes a table");
+        assert!(next.prefill, "the KV observation reached the object");
+        assert_eq!(next.tail_skip, 3, "all three state rows reached it");
+        // The draft hook carries the same inputs.
+        let mut drafts = Drafts::new();
+        policy.draft(&mut drafts, &inputs);
+        assert!(drafts.taken);
     }
 
     #[test]

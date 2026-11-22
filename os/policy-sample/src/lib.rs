@@ -34,7 +34,11 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     context.placement_out.lru = 1;
     context.placement_out.pcie_num = 3;
     context.placement_out.pcie_auto = -1;
-    context.placement_out.prefill = 0;
-    context.placement_out.tail_skip = 0;
+    // The two optional inputs, made visible in a table rather than acted on:
+    // `prefill` says whether the model published a native KV observation, and
+    // `tail_skip` carries how many state-view rows it published. A loader
+    // test reads them back, so both cross the ABI boundary.
+    context.placement_out.prefill = u32::from(context.kv_present != 0);
+    context.placement_out.tail_skip = context.state_len.min(u32::from(u8::MAX));
     OK
 }
