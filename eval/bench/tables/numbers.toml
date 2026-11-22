@@ -176,6 +176,6 @@ parts = [
 "Number" = "Free VRAM before a model loads"
 "Flash: ModelOS" = "31.44 GiB of 31.44 (`ROLE_MEMORY before_models`; RAM 29.18 of 31.97 GiB free)"
 "Flash: Strata" = "-"
-"27B: ModelOS" = "the 27B boot prints the same line; not yet read"
+"27B: ModelOS" = "the 27B boot prints the same line: 31.44 GiB of 31.44, RAM 29.18 of 31.97 GiB free"
 "27B: vLLM, SGLang" = "vLLM at 0.85 leaves at most 28.85 GiB for weights and KV"
 "Receipts" = "[4]"
