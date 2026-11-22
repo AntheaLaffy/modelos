@@ -140,10 +140,6 @@ fn drive_observe<'a>(
     let hidden = !round.plan.sample;
     let mut scheduled = round.work.to_vec();
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
-    assert_eq!(
-        gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &scheduled),
-        Ok(quantum)
-    );
     for (w, scheduler) in round.work.iter().zip(scheduled.iter_mut()) {
         let len = prompt_length(*w, hidden);
         scheduler.count = len;
@@ -174,6 +170,14 @@ fn drive_observe<'a>(
             // in for a physical copy or the actual copy/MMU visibility fence.
             unsafe { gpu.restore_request_prefix(*w, &version, &activation()) }.unwrap();
         }
+    }
+
+    gpu.plan_step(scheduled.len() as u32, &scheduled).unwrap();
+    if round.phase == modelos_core::Phase::Prefill {
+        assert_eq!(
+            gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &scheduled),
+            Ok(quantum)
+        );
     }
 
     let unrelated = (image.bounds().max_batch > round.work.len()).then_some(Work {

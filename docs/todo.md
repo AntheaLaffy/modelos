@@ -352,20 +352,22 @@ agree (quotes 395, 396).
     host checks pass; freestanding reports rc=0, warnings=0. These are host
     encoding/lifetime checks; no GPU arithmetic, initialized device data or
     served text is claimed.
+  - Native owner Runtime checks also pass: known-input commits for B1/B16,
+    failed in-place GDN retention on cancellation, and whole/chunked parallel
+    prompts (2048 rows, 16 Requests of 128 rows, and 256 rows in 128-row
+    chunks), followed by decode through the same owner. The old Runtime
+    fixtures now call the scheduler's `plan_step` before selecting a prompt
+    quantum, after reserving the Requests. No owner validation was relaxed.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. Finish the native owner Runtime confirmation for the 27B graph
-     (known-input commit and failed in-place state retention); the existing
-     host job is running detached. Normal/diagnostic decode/prompt,
-     cold-state and hidden-only command/Submission checks pass.
-  2. Flash's other-bank MTP captured state bindings still need projection
+  1. Flash's other-bank MTP captured state bindings still need projection
      before composed selection extends there; those rounds currently keep the
      supported captured producer. The prompt pass has no LM head or sampler
      (no `output.weight` in the globals), and keeps raw multi-stream residuals.
-  3. Its GPU check is part of step 3's verification run.
+  2. Its GPU check is part of step 3's verification run.
 
 ### 4a. Policies added at run time (quote 399; quotes 401, 402). Lane `flash`.
 

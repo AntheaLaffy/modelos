@@ -322,10 +322,6 @@ fn drive_case(rows: u32, cancel: bool, project: bool, parallel: Option<(u32, u32
     }
     assert_eq!(gpu.preferred_prefix_tokens(0, 124), Ok(Some(64)));
     assert_eq!(gpu.preferred_prefix_tokens(64, 60), Ok(None));
-    assert_eq!(
-        gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &work),
-        Ok(quantum)
-    );
     let positions: Vec<u32> = if parallel.is_some() {
         (0..prompt_len)
             .step_by(quantum as usize)
@@ -353,6 +349,14 @@ fn drive_case(rows: u32, cancel: bool, project: bool, parallel: Option<(u32, u32
         } else {
             Phase::Decode
         };
+        // The scheduler plans every Step before choosing its prompt budget.
+        gpu.plan_step(rows, &work).unwrap();
+        if phase == Phase::Prefill {
+            assert_eq!(
+                gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &work),
+                Ok(consumed)
+            );
+        }
         assert_eq!(gpu.submit_batch(phase, &work, &mut out), Ok(false));
         let info = gpu.current_program().unwrap();
         assert_eq!(info.key.program, facts.key);
