@@ -108,7 +108,9 @@ impl Operand {
 /// One stage: the vocabulary operation it runs, the layers it applies to
 /// (`first..=last`: of every `every` layers counted from `first`, those whose
 /// remainder has its bit set in `residues`; `every` 0 runs it once,
-/// before the layers, at layer `first`), and its operands.
+/// before the layers, at layer `first`), the segment of a layer it belongs to
+/// (a layer may run as several Programs, split where the host must see a
+/// result first), and its operands.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StageSpec {
@@ -117,6 +119,7 @@ pub struct StageSpec {
     pub last: u32,
     pub every: u32,
     pub residues: u32,
+    pub segment: u32,
     pub count: u32,
     pub operands: [Operand; OPERANDS],
 }
@@ -184,6 +187,7 @@ impl<'a> Graph<'a> {
             if s.count as usize > OPERANDS
                 || s.first > s.last
                 || s.every > 32
+                || s.segment > 31
                 || (s.every > 0 && s.residues == 0)
             {
                 return Err(Error::Invalid);
@@ -319,13 +323,15 @@ pub trait Places {
 /// one Step runs), each stage that applies to
 /// it, in the graph's order, resolved against the arena at `arena` (laid out
 /// by `layout` for the same `rows`) and `places`, emitted through
-/// `vocabulary`. Stages with `every` 0 run once at their layer. Returns how
+/// `vocabulary`. Only stages whose segment has its bit set in `segments` run.
+/// Stages with `every` 0 run once at their layer. Returns how
 /// many stage instances were emitted.
 pub fn compose(
     graph: &Graph<'_>,
     vocabulary: &dyn Vocabulary,
     places: &dyn Places,
     layers: core::ops::Range<u32>,
+    segments: u32,
     rows: u32,
     arena: u64,
 ) -> Result<usize> {
@@ -338,7 +344,7 @@ pub fn compose(
     for layer in layers {
         for i in 0..graph.stages() {
             let s = graph.stage(i)?;
-            if !s.applies(layer) {
+            if !s.applies(layer) || (segments >> s.segment) & 1 == 0 {
                 continue;
             }
             let mut resolved = [Resolved::default(); OPERANDS];

@@ -113,11 +113,16 @@ Each item says what is there now, what changes, and when it is done.
       Join), and the owner composes the second segment: shared Expert,
       resident and streamed groups, the CPU Experts' exchange, and the combine
       with the next layer's norm.
-    `compose` over a range of layers is how each segment is composed. Then the
-    embedding, PLE and the head.
-  - Stage builders still to port from Strata's `src/prefill/prefill.cpp`, as
-    the others were: the router (gate projection and top-k), the final norm
-    and LM head, the sampler, and the MTP draft prompt.
+    `compose` over a range of layers and a set of segments is how each segment
+    is composed.
+  - The feed-forward read and the router (gate projection over the mixed rows,
+    then the 512-Expert top-k) as the graph's ROUTE segment: the composed
+    launches equal the hyper-connection read, the projection and the top-k
+    compiled one by one, for 1 to 512 rows.
+  - Next, the Experts' segment (item 5's Join), then the embedding, PLE and
+    the output hyper-connection, then the MTP draft prompt. The prompt pass
+    has no LM head or sampler: the Image's globals hold no `output.weight`,
+    and the decode window produces the first token.
 
 ### 4a. Policies and kernels added at run time (quote 399)
 

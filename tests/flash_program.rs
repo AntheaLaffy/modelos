@@ -634,7 +634,7 @@ fn actual() {
         41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     ];
     indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
-    indices.extend([0, 18, 25, 26, 27, 28, 29, 30]);
+    indices.extend([0, 18, 19, 25, 26, 27, 28, 29, 30]);
     let format = model.experts().format(0).unwrap();
     for i in 0..prompt.mmq_rows() {
         let m = prompt.mmq(i).unwrap();
@@ -1553,7 +1553,7 @@ fn actual() {
             .collect();
         let binding = model.bind_slot(slot, &objects).unwrap();
         let mut views = Vec::new();
-        for role in [0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16] {
+        for role in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 27] {
             let w = prompt.weights().tensor(0, role).unwrap();
             let n = u64::from(w.ne1.max(1));
             let k = u64::from(w.ne0);
@@ -1834,7 +1834,7 @@ fn actual() {
                     }
                 }
                 let mut bytes = vec![0u8; flash::arch::GRAPH_BYTES];
-                let used = flash::arch::attention_halves(&model, &mut bytes).unwrap();
+                let used = flash::arch::prompt_pass(&model, &mut bytes).unwrap();
                 let graph = Graph::parse(&bytes[..used]).unwrap();
                 let mut offsets = [0u64; MAX_BUFFERS];
                 let need = graph.layout(m, &mut offsets).unwrap();
@@ -1846,6 +1846,7 @@ fn actual() {
                         .compile_graph(
                             &graph,
                             0..1,
+                            1 << flash::arch::segment::ATTENTION,
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
@@ -1868,6 +1869,96 @@ fn actual() {
                         "the graph composes the same launches as the GDN half"
                     );
                     println!("composed Flash GDN half slot{slot} rows{m}: {total} kernels from the architecture graph");
+                    // The feed-forward read and the router: the segment whose
+                    // result the host reads before the Experts' segment.
+                    let routed = model
+                        .compile_graph(
+                            &graph,
+                            0..1,
+                            1 << flash::arch::segment::ROUTE,
+                            m,
+                            composed_arena.virtual_address(),
+                            &Nowhere,
+                            &binding,
+                            None,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| panic!("composed route slot{slot} rows{m}: {e:?}"));
+                    let routed_kernels = routed.recording().kernels;
+                    drop(routed);
+                    let at = |i: u32| {
+                        MappedRange::new(
+                            &composed_arena,
+                            offsets[i as usize],
+                            graph.buffer_bytes(i, m).unwrap(),
+                        )
+                        .unwrap()
+                    };
+                    use flash::arch::buffer as B;
+                    let read = HcRead {
+                        layer: 0,
+                        half: Half::Ffn,
+                        rows: m,
+                        normalized: true,
+                        buffers: HcBuffers {
+                            residual: at(B::RESIDUAL),
+                            scales: at(B::SCALES),
+                            normalized: at(B::NORMALIZED),
+                            low_rank: at(B::LOW_RANK),
+                            low_rank_bf16: at(B::LOW_RANK_BF16),
+                            gated: Some(at(B::GATED)),
+                            mixed: at(B::MIXED),
+                            mixed_bf16: at(B::MIXED_BF16),
+                            mixed_f16: at(B::MIXED_F16),
+                            mixed_low: at(B::MIXED_LOW),
+                            injection: at(B::INJECTION),
+                        },
+                    };
+                    let read_kernels = model
+                        .compile_hc_read(
+                            &read,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| panic!("FFN read slot{slot} rows{m}: {e:?}"))
+                        .recording()
+                        .kernels;
+                    let projection = flash::linear::Projection {
+                        weight: flash::linear::WeightId::Layer { layer: 0, role: 27 },
+                        rows: m,
+                        input_stride: g.n,
+                        output_stride: g.experts,
+                        input: flash::linear::Input::Bf16 {
+                            high: at(B::MIXED_BF16),
+                            low: Some(at(B::MIXED_LOW)),
+                        },
+                        output: at(B::LOGITS),
+                    };
+                    let projection_kernels = model
+                        .compile_projection(
+                            &projection,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| panic!("router projection slot{slot} rows{m}: {e:?}"))
+                        .recording()
+                        .kernels;
+                    assert_eq!(
+                        routed_kernels,
+                        read_kernels + projection_kernels + 1,
+                        "the graph composes the feed-forward read, the router's projection and its top-k"
+                    );
+                    println!("composed Flash route slot{slot} rows{m}: {routed_kernels} kernels = FFN read {read_kernels} + projection {projection_kernels} + top-k");
                 }
                 owner.retire(composed_arena);
             }
@@ -2050,7 +2141,7 @@ fn actual() {
             .map(|&(base, end)| owner.map(base, end - base))
             .collect();
         let mut bytes = vec![0u8; flash::arch::GRAPH_BYTES];
-        let used = flash::arch::attention_halves(&model, &mut bytes).unwrap();
+        let used = flash::arch::prompt_pass(&model, &mut bytes).unwrap();
         let graph = Graph::parse(&bytes[..used]).unwrap();
         for m in [1u32, 64, prompt.chunk()] {
             let mut offsets = [0u64; MAX_BUFFERS];
@@ -2093,6 +2184,7 @@ fn actual() {
                 .compile_graph(
                     &graph,
                     layer..layer + 1,
+                    1 << flash::arch::segment::ATTENTION,
                     m,
                     arena.virtual_address(),
                     &Nowhere,

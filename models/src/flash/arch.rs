@@ -3,10 +3,11 @@
 //! built from the Image's geometry and state schema: the data the OS's one
 //! composer walks (design.md §5 "Per-model code", quotes 171 and 399).
 //!
-//! So far the graph holds every layer's attention half: the hyper-connection
-//! read, the GDN recurrence or the QSA attention, and the write fused with
-//! the feed-forward half's norm (`docs/todo.md` item 4). The feed-forward
-//! halves and the embedding join it as their operations are registered in
+//! So far the graph holds, for every layer, the attention half (the
+//! hyper-connection read, the GDN recurrence or the QSA attention, and the
+//! write fused with the feed-forward half's norm) and the feed-forward read
+//! with the router (`docs/todo.md` item 4). The Experts' segment and the
+//! embedding join it as their operations are registered in
 //! `flash::vocabulary`.
 use super::Model;
 use modelos_core::image::Part;
@@ -39,7 +40,10 @@ pub mod fact {
     pub const INDEX_QUERY: u32 = 13;
     pub const POOLED: u32 = 14;
     pub const SELECTED: u32 = 15;
-    pub const COUNT: usize = 16;
+    /// The router: Experts a layer and those each row takes.
+    pub const EXPERTS: u32 = 16;
+    pub const TOP_K: u32 = 17;
+    pub const COUNT: usize = 18;
 }
 
 /// The graph's buffers, in order.
@@ -77,6 +81,10 @@ pub mod buffer {
     pub const IDS: u32 = 29;
     pub const ATTENTION: u32 = 30;
     pub const ATTENTION_F16: u32 = 31;
+    /// The router's logits, and the Experts and weights each row takes.
+    pub const LOGITS: u32 = 32;
+    pub const ROUTE_IDS: u32 = 33;
+    pub const ROUTE_WEIGHTS: u32 = 34;
 }
 
 /// The recurrence and attention scratch, which Strata sizes once (64 MiB).
@@ -126,6 +134,7 @@ impl Writer {
         last: u32,
         every: u32,
         residues: u32,
+        segment: u32,
         operands: &[Operand],
     ) -> Result<()> {
         if operands.len() > OPERANDS || self.stage_count == self.stages.len() {
@@ -140,6 +149,7 @@ impl Writer {
             last,
             every,
             residues,
+            segment,
             count: operands.len() as u32,
             operands: list,
         };
@@ -199,9 +209,17 @@ const fn c(value: u32) -> Operand {
     }
 }
 
-/// Every layer's attention half of Flash, for the Image's geometry and state
-/// schema, into `out`; returns the graph's bytes.
-pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
+/// The segments of a prompt pass's layer: the attention half, then the
+/// feed-forward read and the router, whose result the host reads before the
+/// Experts' segment is composed.
+pub mod segment {
+    pub const ATTENTION: u32 = 0;
+    pub const ROUTE: u32 = 1;
+}
+
+/// Flash's prompt pass so far, for the Image's geometry and state schema,
+/// into `out`; returns the graph's bytes.
+pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     let g = model
         .prompt()
         .weights()
@@ -243,6 +261,8 @@ pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             product(g.idx_heads, g.idx_dim)?,
             pooled,
             g.idx_top_k.checked_add(3).ok_or(Error::Invalid)?,
+            g.experts,
+            g.top_k,
         ],
         buffers: [BufferSpec::default(); 48],
         buffer_count: 0,
@@ -316,6 +336,14 @@ pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         2,
         [rows, f(fact::QUERY), one],
     )?;
+    w.buffer(B::LOGITS, "logits", 4, [rows, f(fact::EXPERTS), one])?;
+    w.buffer(B::ROUTE_IDS, "route_ids", 4, [rows, f(fact::TOP_K), one])?;
+    w.buffer(
+        B::ROUTE_WEIGHTS,
+        "route_weights",
+        4,
+        [rows, f(fact::TOP_K), one],
+    )?;
     let last = g.layers - 1;
     let every = g.attention_interval;
     // A GDN layer is every layer but the last of each interval; that last one
@@ -323,9 +351,9 @@ pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     let all = u32::MAX >> (32 - every);
     let qsa = 1 << (every - 1);
     let gdn = all & !qsa;
-    let read = |normalized: u32| {
+    let read = |half: u32, normalized: u32| {
         [
-            c(0),
+            c(half),
             c(normalized),
             b(B::RESIDUAL),
             b(B::SCALES),
@@ -342,9 +370,10 @@ pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     };
     // Layer 0 reads the embedding unnormalized; every later attention half
     // reads the norm the previous layer's feed-forward write fused in.
-    w.stage("hc_read", 0, 0, 0, 0, &read(0))?;
+    use segment::{ATTENTION, ROUTE};
+    w.stage("hc_read", 0, 0, 0, 0, ATTENTION, &read(0, 0))?;
     if last > 0 {
-        w.stage("hc_read", 1, last, 1, 1, &read(1))?;
+        w.stage("hc_read", 1, last, 1, 1, ATTENTION, &read(0, 1))?;
     }
     w.stage(
         "gdn",
@@ -352,6 +381,7 @@ pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         last,
         every,
         gdn,
+        ATTENTION,
         &[
             b(B::MIXED_BF16),
             b(B::MIXED_LOW),
@@ -375,6 +405,7 @@ pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         last,
         every,
         qsa,
+        ATTENTION,
         &[
             b(B::MIXED_F16),
             b(B::MIXED_BF16),
@@ -401,6 +432,7 @@ pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         last,
         1,
         1,
+        ATTENTION,
         &[
             c(0),
             b(B::RESIDUAL),
@@ -411,6 +443,26 @@ pub fn attention_halves(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             c(1),
             b(B::SCALES),
             b(B::NORMALIZED),
+        ],
+    )?;
+    // The feed-forward half reads the norm the attention write fused in, and
+    // the router picks each row's Experts (Strata: `bf16_proj` of
+    // `ffn_gate_inp`, then `route`). The host reads the router's result before
+    // the Experts' segment is composed.
+    w.stage("hc_read", 0, last, 1, 1, ROUTE, &read(1, 1))?;
+    w.stage(
+        "router",
+        0,
+        last,
+        1,
+        1,
+        ROUTE,
+        &[
+            b(B::MIXED_BF16),
+            b(B::MIXED_LOW),
+            b(B::LOGITS),
+            b(B::ROUTE_IDS),
+            b(B::ROUTE_WEIGHTS),
         ],
     )?;
     w.finish(out)

@@ -51,6 +51,7 @@ impl Builder {
             last,
             every,
             residues,
+            segment: 0,
             count: ops.len() as u32,
             operands,
         });
@@ -205,7 +206,10 @@ fn compose_emits_every_stage_in_layer_order_with_resolved_operands() {
     let g = Graph::parse(&data).unwrap();
     let record = Record(RefCell::new(Vec::new()));
     let arena = 0x4000_0000u64;
-    assert_eq!(compose(&g, &record, &Fixed, 0..4, 2, arena), Ok(9));
+    assert_eq!(
+        compose(&g, &record, &Fixed, 0..4, u32::MAX, 2, arena),
+        Ok(9)
+    );
     let got = record.0.into_inner();
     let order: Vec<(&str, u32)> = got.iter().map(|(op, l, _)| (op.as_str(), *l)).collect();
     assert_eq!(
@@ -268,14 +272,49 @@ fn compose_runs_only_the_layers_it_is_given() {
     let data = toy();
     let g = Graph::parse(&data).unwrap();
     let record = Record(RefCell::new(Vec::new()));
-    assert_eq!(compose(&g, &record, &Fixed, 3..4, 2, 0x4000_0000), Ok(2));
+    assert_eq!(
+        compose(&g, &record, &Fixed, 3..4, u32::MAX, 2, 0x4000_0000),
+        Ok(2)
+    );
     let got = record.0.into_inner();
     let order: Vec<(&str, u32)> = got.iter().map(|(op, l, _)| (op.as_str(), *l)).collect();
     assert_eq!(order, std::vec![("norm", 3), ("attention", 3)]);
     let empty = Record(RefCell::new(Vec::new()));
     assert_eq!(
-        compose(&g, &empty, &Fixed, 2..2, 2, 0),
+        compose(&g, &empty, &Fixed, 2..2, u32::MAX, 2, 0),
         Err(Error::Invalid),
         "no layers"
+    );
+}
+
+#[test]
+fn compose_runs_only_the_segments_it_is_given() {
+    let mut b = Builder::default();
+    b.facts = std::vec![4, 8];
+    let residual = b.buffer(
+        "residual",
+        4,
+        [Term::rows(), Term::fact(1), Term::constant(1)],
+    );
+    b.stage("before", 0, 3, 1, 1, &[buffer(residual)]);
+    b.stage("after", 0, 3, 1, 1, &[buffer(residual)]);
+    b.stages[1].segment = 1;
+    let data = b.finish();
+    let g = Graph::parse(&data).unwrap();
+    let ops = |segments: u32| {
+        let record = Record(RefCell::new(Vec::new()));
+        compose(&g, &record, &Fixed, 0..1, segments, 2, 0).unwrap();
+        record
+            .0
+            .into_inner()
+            .into_iter()
+            .map(|(op, _, _)| op)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ops(0b01), std::vec!["before".to_string()]);
+    assert_eq!(ops(0b10), std::vec!["after".to_string()]);
+    assert_eq!(
+        ops(0b11),
+        std::vec!["before".to_string(), "after".to_string()]
     );
 }
