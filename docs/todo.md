@@ -121,8 +121,8 @@ agree (quotes 395, 396).
     available recorded widths cover the requested cells without padding. Host
     checks cover 1, 64, 65, 127, 128 and 512 cells: the one-row commands match
     `compile_template`, code and CB0 stay captured, and graph/builder bytes
-    match before a Step posts and drains. Upload values and `Rin_` are emulated
-    in this fixture; the runtime must resolve its actual captured binding.
+    match before a Step posts and drains. Upload values are emulated; v5's
+    declared original `Rin_` is retained, as described below.
   - The owner's runtime port now supports an open round: after its current
     nodes successfully fence, `continue_round` can append more Ops to that
     same Step or seal it. Static runtimes use sealed Steps by default. Host
@@ -136,8 +136,8 @@ agree (quotes 395, 396).
     uses the Image's row/Expert geometry, production Q8 sizes, registered MMQ
     tiles and actual compute-unit count. The bound FlashSlot retains these
     views. Host checks exercise the factory callbacks, exact CPU/GPU backing,
-    buffer separation and MMQ capacities across layers. The shipped v4 Image still selects captured Programs; the supported v5
-    prefix controller is described below.
+    buffer separation and MMQ capacities across layers. The shipped v5 prefix
+    controller is described below; v4 keeps its captured Programs.
   - The routed-output rows and inverse slots are now explicit LIVE operands
     of combine, supplied by the per-layer plan. Their unused VRAM buffers
     are removed from the graph. Host checks bind both to coherent RAM and
@@ -163,8 +163,8 @@ agree (quotes 395, 396).
     preserves field 16 in an optional v5 Live extension, leaving existing
     roles and slot rows in place. The graph resolves MTP_INPUT from that
     declared role; v4 remains readable with no declared input. The current
-    parts disk has not been rebuilt for this extension. Python parts and all
-    required Rust host checks pass, including v4 absence and v5 role extents
+    parts disk was rebuilt for this extension (receipt below). Python parts
+    and required Rust host checks pass, including v4 absence and v5 role extents
     with unchanged slot geometry.
   - Composition now binds each planned group's operands from its charged
     buffers: global gate/up rows, that group's GU/hidden interval, local Q8
@@ -307,14 +307,26 @@ agree (quotes 395, 396).
     mapping and offset rather than map the same VA twice; the full original
     command comparison passes again, including both slots/all six row shapes.
     All mandatory host checks pass; freestanding reports rc=0, warnings=0.
+  - The host controller fixture now runs the complete initial composed prefix
+    through all 48 layers: accepted input CPU Op, graph routing, two resident
+    Expert groups (16 and 4 members), source CPU Ops, GPU group/tail Programs,
+    then MTP in one open Step. It shares the original module relocation/entry
+    fixture with `flash_program`; actual Image bank aliases, separate staging
+    and selected Objects, coherent command/frame backing and current cache
+    assignments remain retained through the accepted readers. Cancellation at
+    routing, a GPU group and MTP drains first and publishes no bank/frontier;
+    the following round can reuse those resources. Success publishes only the
+    known prefix and leaves one cell for the exact captured one-row window.
+    Route ids, uploads and GPU releases are emulated; no arithmetic or sampled
+    output is supplied, and no GPU execution or served-text claim is made.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
   1. Finish Flash's runtime coverage beyond the supported v5 slot-0 prefix:
-     check the complete continuation and final prompt cell's decode boundary
-     on host-owned devices; retain actual cancellation/source fences. Remove the
+     finish the final prompt cell's captured command boundary on the same
+     bank (the complete prefix/cancellation host check now passes). Remove the
      remaining unused `compile_*` entry points or call them from the vocabulary.
      Other-bank MTP needs its captured state bindings projected as well. The prompt pass has no LM head or sampler (no
      `output.weight` in the globals), and keeps raw multi-stream residuals.

@@ -4,6 +4,10 @@ extern crate std;
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod test_owner;
 use super::*;
+use crate::flash;
+use test_owner::Owner;
+#[path = "../../../../tests/support/flash_registry.rs"]
+mod flash_registry;
 use modelos_core::{
     engine::{CpuKernels, CpuQueue},
     memory::{Kind, Range, Tier},
@@ -263,4 +267,412 @@ fn current_placement_share_keeps_cold_sources_on_cpu_and_exact_miss_order() {
         cpu_assignment(&[5], &mut cpu, 0, 16, |_| Ok(false), |_| false),
         Err(Error::Invalid)
     );
+}
+
+/// The whole controller, with actual module entry admission, mapped operands,
+/// accepted source Ops and GPU completions. Device arithmetic is not run.
+#[test]
+fn complete_prompt_prefix_retires_only_after_all_layers_and_mtp_fence() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(whole_prefix)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn whole_prefix() {
+    use modelos_core::gpu::{
+        channel::{Aliases, Pending},
+        entry::DriverWindows,
+        execution::Flight,
+        launch::LocalStorage,
+    };
+    use std::vec::Vec;
+    let data = super::super::tests::physical_parts().expect("Workspace Flash parts");
+    let model = Model::parse(&data).unwrap();
+    let g = model.prompt().weights().geometry().unwrap();
+    let mut owner = Owner::new();
+    let flash_registry::Modules {
+        modules,
+        code,
+        indices,
+        mut templates,
+        max_local,
+    } = flash_registry::modules(&model, &mut owner);
+    let windows = DriverWindows {
+        shared: 0x5000000000,
+        local: 0x5800000000,
+    };
+    let (entries, functions) = flash_registry::register(
+        &model,
+        &indices,
+        &modules,
+        &code,
+        &mut templates,
+        0x4000000000,
+        &windows,
+    );
+    let registry = Registry {
+        entries: &entries,
+        functions: &functions,
+    };
+    let mut graph_bytes = std::vec![0; crate::flash::arch::GRAPH_BYTES];
+    let n = crate::flash::arch::prompt_pass(&model, &mut graph_bytes).unwrap();
+    let graph = Graph::parse(&graph_bytes[..n]).unwrap();
+    let bank_bytes = entries
+        .iter()
+        .map(|e| e.resources().constant0_bytes)
+        .max()
+        .unwrap();
+    let layout = CompositionLayout::new(&model, &graph, 170, bank_bytes).unwrap();
+    let allocation =
+        Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 4096).unwrap();
+    let cpu = unsafe { alloc_zeroed(allocation) };
+    assert!(!cpu.is_null());
+    let physical = Range {
+        address: cpu as u64,
+        bytes: allocation.size() as u64,
+    };
+    owner.memory.add_range(Tier::Ram, physical).unwrap();
+    let object = owner
+        .memory
+        .import(Kind::Program, Tier::Ram, physical)
+        .unwrap();
+    let host = owner.map_object(object, 0xa400000000);
+    let arena = owner.map(0xa800000000, layout.arena_bytes);
+    let mut frame = unsafe {
+        CompositionFrame::initialize(
+            layout,
+            core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+        )
+    }
+    .unwrap();
+    unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap()) }
+        .unwrap();
+    let composition = frame
+        .finish(
+            graph,
+            MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
+        )
+        .unwrap();
+
+    // Keep the Image's real bank offsets and aliases. Staging and selected
+    // VRAM banks are separate Objects, as in activation; values are emulated.
+    let mut originals = Vec::new();
+    let mut aliases = Vec::new();
+    let mut placed = Vec::new();
+    for (i, class) in [&model.image().tensors, model.image().controls()]
+        .into_iter()
+        .enumerate()
+    {
+        let last = class.banks() - 1;
+        let bytes =
+            modelos_core::image::bank_base(class, last).unwrap() + class.bank(last).unwrap().bytes;
+        let whole = owner.map(0xd000000000 + i as u64 * 0x1000000000, bytes);
+        for b in 0..class.banks() {
+            let bank = class.bank(b).unwrap();
+            let offset = modelos_core::image::bank_base(class, b).unwrap();
+            if bank.tier == 1 {
+                let primary = owner.map(class.alias(bank.alias).unwrap().va, bank.bytes);
+                for a in 1..bank.aliases {
+                    aliases.push(owner.alias(&primary, class.alias(bank.alias + a).unwrap().va));
+                }
+                placed.push(primary);
+            } else {
+                for a in 0..bank.aliases {
+                    aliases.push(owner.part(
+                        &whole,
+                        offset,
+                        bank.bytes,
+                        class.alias(bank.alias + a).unwrap().va,
+                    ));
+                }
+            }
+        }
+        originals.push(whole);
+    }
+    for i in 0..model.image().program_aliases() {
+        let alias = model.image().alias(i).unwrap();
+        placed.push(owner.map(alias.va, model.image().bank(alias.bank).unwrap().bytes));
+    }
+    let stride = (0..g.layers)
+        .map(|layer| model.experts().format(layer).unwrap().bytes)
+        .max()
+        .unwrap()
+        .next_multiple_of(4096);
+    let members = 2 * g.top_k;
+    let slots = g.layers * members;
+    let offsets: Vec<_> = (0..slots).map(|slot| u64::from(slot) * stride).collect();
+    let cache_base = model.live().plan.cache_base;
+    let cache = owner.map(
+        cache_base & !4095,
+        (cache_base & 4095) + u64::from(slots) * stride,
+    );
+    let table: Vec<_> = (0..g.layers * g.experts)
+        .map(|_| core::cell::UnsafeCell::new(-1))
+        .collect();
+    for layer in 0..g.layers {
+        for e in 0..members {
+            unsafe {
+                table[(layer * g.experts + e) as usize]
+                    .get()
+                    .write((layer * members + e) as i32)
+            };
+        }
+    }
+    let (.., local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
+    let local_map = owner.map(0x6000000000, local_bytes);
+    let local = LocalStorage {
+        address: local_map.virtual_address(),
+        bytes: local_map.bytes(),
+        bytes_per_thread: max_local,
+        tpc_slots: 512,
+    };
+    let descriptors = layout.staging.descriptors.next_multiple_of(4096);
+    let push_bytes = (layout.staging.push_words * 4).next_multiple_of(4096);
+    let command_layout = Layout::from_size_align(descriptors + push_bytes + 4096, 4096).unwrap();
+    let command_cpu = unsafe { alloc_zeroed(command_layout) };
+    assert!(!command_cpu.is_null());
+    let physical = Range {
+        address: command_cpu as u64,
+        bytes: command_layout.size() as u64,
+    };
+    owner.memory.add_range(Tier::Ram, physical).unwrap();
+    let object = owner
+        .memory
+        .import(Kind::Program, Tier::Ram, physical)
+        .unwrap();
+    let command = owner.map_object(object, 0x4000000000);
+    let signal = unsafe {
+        &*command_cpu
+            .add(descriptors + push_bytes)
+            .cast::<core::cell::UnsafeCell<u32>>()
+    };
+    let storage = Storage {
+        descriptors: MappedRange::new(&command, 0, descriptors as u64).unwrap(),
+        descriptor_source: None,
+        descriptor_bytes: unsafe { core::slice::from_raw_parts_mut(command_cpu, descriptors) },
+        push: MappedRange::new(&command, descriptors as u64, push_bytes as u64).unwrap(),
+        push_words: unsafe {
+            core::slice::from_raw_parts_mut(command_cpu.add(descriptors).cast(), push_bytes / 4)
+        },
+        signal: MappedRange::new(&command, (descriptors + push_bytes) as u64, 4).unwrap(),
+        signal_cpu: signal,
+        value: 91,
+        windows,
+        local,
+        timing: None,
+        initialize_context: true,
+    };
+    let mut mappings: Vec<_> = originals
+        .iter()
+        .chain(&aliases)
+        .chain(&placed)
+        .chain(&code)
+        .collect();
+    mappings.extend([&host, &arena, &cache, &local_map, &command]);
+    let schema = model.slot_schema(0).unwrap();
+    let bank =
+        unsafe { modelos_core::image::BankBinding::after_activation(schema, &mappings) }.unwrap();
+    let resident =
+        unsafe { ResidentSources::after_activation(&model, &table, &offsets, slots, &mappings) }
+            .unwrap();
+    let filler = crate::flash::walk::Filler::new();
+    let mut fifo = [0; 8];
+    let mut userd = [0; 36];
+    let mut bell = [0; 37];
+    let mut pending = [Pending::FREE; 7];
+    let mut flights = [Flight::FREE; 7];
+    let channel = unsafe {
+        Channel::inherit_fenced(
+            Aliases {
+                fifo: fifo.as_mut_ptr(),
+                entries: 8,
+                userd: userd.as_mut_ptr(),
+                userd_bytes: 144,
+                doorbell: bell.as_mut_ptr(),
+                doorbell_bytes: 148,
+                token: 9,
+            },
+            modelos_core::memory::table::Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+        )
+    }
+    .unwrap();
+    let device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
+    let mut slot = FlashSlot::device_less(73, &model);
+    slot.device = Some(device);
+    slot.storage = Some(storage);
+    slot.registry = Some(registry);
+    slot.mappings = &mappings;
+    slot.filler = Some(&filler);
+    slot.bind_composition(composition);
+    slot.bind_resident_sources(resident);
+    let mut banks = [None; MAX_REQUESTS];
+    banks[0] = Some(&bank);
+    slot.bind_state_banks(banks);
+    let batch = [Work {
+        handle: modelos_core::Handle {
+            slot: 0,
+            generation: 1,
+        },
+        request: 17,
+        position: 0,
+        token: 7,
+        count: 2,
+    }];
+    slot.reserve(batch[0], &[7, 8, 9], 3).unwrap();
+    let mut nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    for (mode, cancel_at) in [
+        Some(super::Phase::Route),
+        Some(super::Phase::GroupGpu),
+        Some(super::Phase::Mtp),
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let serial = 91 + mode as u64;
+        slot.prepare_prompt(&batch, serial, &mut nodes).unwrap();
+        assert_eq!(slot.requests[0].as_ref().unwrap().bank, None);
+        let mut step = Step::<512>::open(serial, &batch).unwrap();
+        step.append(nodes[0]).unwrap();
+        let mut queue = CpuQueue::<1>::new();
+        let (mut cpu_device, mut worker) = queue.split().unwrap();
+        let mut completed = 0;
+        let (mut routes, mut groups, mut tails, mut mtp) = (0, 0, 0, 0);
+        let mut output = [0xdeadbeef];
+        loop {
+            assert_eq!(
+                step.post_ready(&mut [slot.device.as_mut().unwrap(), &mut cpu_device]),
+                Ok(1)
+            );
+            assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 0);
+            assert_eq!(slot.requests[0].as_ref().unwrap().bank, None);
+            assert!(!step.is_drained());
+            assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
+            assert_eq!(output, [0xdeadbeef]);
+            let phase = slot.native.as_ref().unwrap().phase;
+            if cancel_at == Some(phase) {
+                step.cancel();
+                assert_eq!(step.status(), Status::Draining);
+                assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+            }
+            if nodes[0].device == 1 {
+                assert!(worker.run_one(&mut Source(&filler)));
+                step.complete(1, cpu_device.poll().unwrap().unwrap())
+                    .unwrap();
+            } else {
+                assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
+                // Only completion/readback metadata is emulated. No residual,
+                // Expert result, sampled token or arithmetic is supplied.
+                if routes == 0 {
+                    let round = slot.native.as_ref().unwrap();
+                    assert!(round.reset && round.copied > 0);
+                    assert!(
+                        slot.program.as_ref().unwrap().recording().copies >= round.copied as u32
+                    );
+                }
+                unsafe { signal.get().write_volatile(91) };
+                step.complete(0, slot.device.as_mut().unwrap().poll().unwrap().unwrap())
+                    .unwrap();
+                match phase {
+                    super::Phase::Route => {
+                        routes += 1;
+                        let c = slot.composition.as_ref().unwrap();
+                        unsafe {
+                            for i in 0..batch[0].count * g.top_k {
+                                c.host_pointer(HostBuffer::RouteIds)
+                                    .cast::<i32>()
+                                    .add(i as usize)
+                                    .write(i as i32);
+                            }
+                        }
+                    }
+                    super::Phase::GroupGpu => groups += 1,
+                    super::Phase::Tail => tails += 1,
+                    super::Phase::Mtp => mtp += 1,
+                    _ => panic!("unexpected GPU phase {phase:?}"),
+                }
+            }
+            completed += 1;
+            if cancel_at == Some(phase) {
+                assert!(step.is_drained());
+                break;
+            }
+            assert!(!step.is_drained());
+            let stage = slot.continue_round(serial, completed, &mut nodes).unwrap();
+            if stage.sealed {
+                step.seal().unwrap();
+                break;
+            }
+            assert_eq!(stage.nodes, 1);
+            step.append(nodes[0]).unwrap();
+        }
+        assert!(step.is_drained());
+        if cancel_at.is_some() {
+            assert_eq!(step.status(), Status::Cancelled);
+            slot.retire(&step, &mut output, false).unwrap();
+            assert_eq!(output, [0xdeadbeef]);
+            assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 0);
+            assert_eq!(slot.requests[0].as_ref().unwrap().bank, None);
+        } else {
+            assert_eq!(
+                (routes, groups, tails, mtp),
+                (g.layers, g.layers * members.div_ceil(16), g.layers, 1)
+            );
+            slot.retire(&step, &mut output, true).unwrap();
+            assert_eq!(output, [9]);
+            assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 2);
+            assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(0));
+        }
+        assert!(slot.is_idle());
+    }
+    // The next engine Work is the deferred input itself. Its head/sampling
+    // belongs to the original exact one-row window; the prefix supplies no
+    // generated token or arithmetic stand-in for that cell.
+    slot.plan_round(modelos_core::engine::policy::StepRound::Window);
+    let mut boundary = [Work {
+        position: 2,
+        count: 3,
+        token: 9,
+        ..batch[0]
+    }];
+    slot.normalize(&mut boundary, 8).unwrap();
+    assert_eq!(boundary[0].count, 1);
+    assert!(!slot.composed_prefix(&boundary).unwrap());
+    let final_window = model
+        .image()
+        .graphs
+        .get(slot.template_for(1).unwrap())
+        .unwrap();
+    assert_eq!(
+        (final_window.kind(), final_window.rows()),
+        (modelos_core::image::TEMPLATE_WINDOW, 1)
+    );
+    drop(slot);
+    drop(bank);
+    drop(mappings);
+    owner.retire(command);
+    owner.retire(local_map);
+    owner.retire(cache);
+    for alias in aliases {
+        owner.unmap(alias);
+    }
+    for mapping in placed.into_iter().chain(originals).chain(code) {
+        owner.retire(mapping);
+    }
+    owner.retire(host);
+    owner.retire(arena);
+    unsafe {
+        dealloc(cpu, allocation);
+        dealloc(command_cpu, command_layout);
+    }
 }

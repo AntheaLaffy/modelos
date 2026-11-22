@@ -29,6 +29,8 @@ use std::{
 #[path = "support/gpu_program.rs"]
 mod support;
 use support::Owner;
+#[path = "support/flash_registry.rs"]
+mod flash_registry;
 /// The Workspace's own Flash parts disk, or the one `MODELOS_FLASH_PARTS`
 /// names. A capture that carries a template kind this disk lacks (the prefill
 /// Program) is a different Image, and the recorder is the same code.
@@ -1477,111 +1479,27 @@ fn actual() {
     let g = prompt.weights().geometry().unwrap();
     let mut owner = Owner::new();
     let (roles, place_role) = prompt.routing_roles().unwrap();
-    let mut indices = vec![
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-        41, 42, 43, 44, 45, 46, 47, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
-    ];
-    indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
-    indices.extend([0, 18, 19, 25, 26, 27, 28, 29, 30]);
-    let format = model.experts().format(0).unwrap();
-    for i in 0..prompt.mmq_rows() {
-        let m = prompt.mmq(i).unwrap();
-        if [format.gu_type, format.down_type].contains(&m.kind) {
-            indices.extend([m.kernel, m.fixup]);
-            indices.extend(prompt.quantize(m.layout).unwrap().into_iter().flatten());
-        }
-    }
-    indices.sort();
-    indices.dedup();
-    let (a, b) = prompt.symbol_modules();
-    let mut modules = vec![a, b];
-    for &i in &indices {
-        modules.push(prompt.kernel(i).unwrap().unwrap().module);
-    }
-    modules.sort();
-    modules.dedup();
-    let mut code = Vec::new();
-    let mut va = 0x2000000000;
-    for &module in &modules {
-        let cubin = gpu::Cubin::parse(prompt.module(module).unwrap()).unwrap();
-        let m = owner.map(va, cubin.image_bytes().unwrap() as u64);
-        va += (m.bytes() + ((2 << 20) - 1)) & !((2 << 20) - 1);
-        code.push(m);
-    }
-    let map = |module| &code[modules.iter().position(|&n| n == module).unwrap()];
-    let mut targets = Vec::new();
-    for (module, name) in [
-        (a, "vprintf"),
-        (a, "__assertfail"),
-        (b, "__cuda_syscall_asmFuncs"),
-    ] {
-        let cubin = gpu::Cubin::parse(prompt.module(module).unwrap()).unwrap();
-        targets.push((
-            name,
-            map(module).virtual_address() + cubin.function_offset(name).unwrap() as u64,
-        ));
-    }
-    for (&module, m) in modules.iter().zip(&code) {
-        let cubin = gpu::Cubin::parse(prompt.module(module).unwrap()).unwrap();
-        let mut uploaded = vec![0; cubin.image_bytes().unwrap()];
-        cubin
-            .load_with(&mut uploaded, m.virtual_address(), |name| {
-                targets.iter().find(|(n, _)| *n == name).map(|(_, va)| *va)
-            })
-            .unwrap_or_else(|e| panic!("actual Flash module{module}: {e:?}"));
-    }
-    let functions: Vec<_> = [
-        (a, "vprintf"),
-        (a, "__assertfail"),
-        (b, "__cuda_syscall_asmFuncs"),
-    ]
-    .iter()
-    .map(|&(module, name)| {
-        unsafe {
-            Function::after_module_upload(
-                model.import_binding(module, name).unwrap().program(),
-                model.payload().unwrap(),
-                map(module),
-            )
-        }
-        .unwrap()
-    })
-    .collect();
-    let mut templates = Vec::new();
-    let mut max_local = 16;
-    for &i in &indices {
-        let e = prompt.kernel(i).unwrap().unwrap();
-        let p = gpu::entry::requirements(
-            gpu::Cubin::parse(prompt.module(e.module).unwrap()).unwrap(),
-            e.name,
-        )
-        .unwrap();
-        max_local = max_local.max(p.local_bytes.div_ceil(16) * 16);
-        templates.push(vec![0; p.constant0_bytes]);
-    }
+    let flash_registry::Modules {
+        modules,
+        code,
+        indices,
+        mut templates,
+        max_local,
+    } = flash_registry::modules(&model, &mut owner);
     let frame = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
     let windows = DriverWindows {
         shared: 0x5000000000,
         local: 0x5800000000,
     };
-    let entries: Vec<_> = indices
-        .iter()
-        .zip(templates.iter_mut())
-        .map(|(&i, t)| {
-            let e = prompt.kernel(i).unwrap().unwrap();
-            unsafe {
-                Entry::after_module_upload(
-                    model.kernel_binding(i).unwrap().unwrap().program(),
-                    model.payload().unwrap(),
-                    map(e.module),
-                    t,
-                    frame.virtual_address(),
-                    &windows,
-                )
-            }
-            .unwrap()
-        })
-        .collect();
+    let (entries, functions) = flash_registry::register(
+        &model,
+        &indices,
+        &modules,
+        &code,
+        &mut templates,
+        frame.virtual_address(),
+        &windows,
+    );
     let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
     let local_map = owner.map(0x6000000000, local_bytes);
     let local = LocalStorage {

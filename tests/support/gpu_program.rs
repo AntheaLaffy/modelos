@@ -39,7 +39,7 @@ impl Hardware for Mmu {
 }
 pub struct Owner {
     pub memory: ObjectMemory<1024, 2048>,
-    tables: PageTables<768>,
+    tables: PageTables<2048>,
     hw: Mmu,
     q: Quiescent,
 }
@@ -104,6 +104,23 @@ impl Owner {
         assert_eq!(e, memory::Error::Busy);
         self.hw.ready = true;
         p.finish(&mut self.tables, &mut self.hw).ok().unwrap()
+    }
+    /// A class arena's existing bank alias, backed by a part of its Object.
+    pub fn part(&mut self, m: &Mapping, offset: u64, bytes: u64, va: u64) -> Mapping {
+        self.hw.ready = true;
+        let pending = self
+            .tables
+            .map_part(
+                &mut self.memory,
+                &mut self.hw,
+                m.object(),
+                offset,
+                bytes,
+                va,
+                &self.q,
+            )
+            .unwrap();
+        pending.finish(&mut self.tables, &mut self.hw).ok().unwrap()
     }
     pub fn alias(&mut self, m: &Mapping, va: u64) -> Mapping {
         self.hw.ready = true;
