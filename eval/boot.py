@@ -124,6 +124,18 @@ MODES['graph-image-decode'] = dict(
              'no performance claim',
     flash_request=dict(instance=2, prompt=tuple(_strata_reference()[0]), budget=64, timeout=900))
 
+# Item 9's focused functional continuation: the same original Flash prompt
+# and offload guest, without parking or an unrelated native-model request.
+# Raw serial/stream observations establish which prefill path actually ran;
+# this mode neither changes benchmark scenes nor produces performance claims.
+MODES['graph-prefill'] = dict(
+    MODES['graph-image-strata-offload'],
+    boundary='Flash-only original prompt and 64 output tokens in the offload GPU guest; '
+             'prefill fences and text are retained for functional review, no performance qualification',
+    native_request=False, flash_placement=False,
+    flash_request=dict(MODES['graph-image-decode']['flash_request'],
+                       reference=tuple(_strata_reference()[1][:64])))
+
 # Four clients at once, each the three-token request: Flash runs them in
 # slot windows, one state slot each; each client's tokens are set beside the
 # lone request's (`graph-image`).

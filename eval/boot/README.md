@@ -86,3 +86,10 @@ Image's completed binding, obtains the actual Instance ordinal from serial
 and sends the one POST there. It does not substitute the first model, change
 sampling/case bytes or generate a reference. Boot markers alone never count as
 model output; the same original strict ID/text comparison still owns the result.
+
+`--mode graph-prefill` runs only Flash in the existing offload guest. It
+uses the unchanged original 128-token prompt and retains 64 generated tokens,
+the original reference IDs and serial prefill fence observations. It skips
+the inherited native request and placement cycle so item 9 can examine the
+Flash prefill path. This is a functional run; its receipt is not a performance
+qualification.

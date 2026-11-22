@@ -357,6 +357,15 @@ impl<'a> FlashSlot<'a> {
         let compiled = match compiled {
             Ok(p) => p,
             Err(_) => {
+                note(
+                    b"ROLE_GRAPH_COMPOSED compile_error serial=",
+                    &[
+                        (b"", self.serial),
+                        (b" layer=", u64::from(round.layer)),
+                        (b" segments=", u64::from(segments)),
+                        (b" sequence=", u64::from(round.sequence)),
+                    ],
+                );
                 self.storage = Some(unsafe { keep.restore() });
                 return Err(Error::Invalid);
             }
@@ -370,6 +379,17 @@ impl<'a> FlashSlot<'a> {
                     .unwrap()
                     .owner_submission(round.operands)
             }
+            .inspect_err(|error| {
+                note(
+                    b"ROLE_GRAPH_COMPOSED submission_error serial=",
+                    &[
+                        (b"", self.serial),
+                        (b" layer=", u64::from(round.layer)),
+                        (b" sequence=", u64::from(round.sequence)),
+                        (b" code=", *error as u64),
+                    ],
+                );
+            })
             .map_err(|_| Error::Invalid)?;
             self.device
                 .as_mut()
@@ -377,6 +397,15 @@ impl<'a> FlashSlot<'a> {
                 .prepare(submission)
         })();
         if let Err(error) = prepared {
+            note(
+                b"ROLE_GRAPH_COMPOSED prepare_error serial=",
+                &[
+                    (b"", self.serial),
+                    (b" layer=", u64::from(round.layer)),
+                    (b" sequence=", u64::from(round.sequence)),
+                    (b" code=", error as u64),
+                ],
+            );
             self.storage = self.program.take().map(Compiled::into_storage);
             return Err(error);
         }
@@ -410,14 +439,26 @@ impl<'a> FlashSlot<'a> {
         let c = self.composition.as_mut().ok_or(Error::State)?;
         let policy = unsafe {
             c.publish_join(round.layer, round.rows, self.serial, |ids, out| {
-                writer(
+                let result = writer(
                     ids,
                     &resident[..g.experts as usize],
                     &probe[..g.experts as usize],
                     filler.prompt_pcie(),
                     (model.live().plan.staging_cap as usize).min(64),
                     out,
-                )
+                );
+                if let Err(error) = result {
+                    note(
+                        b"ROLE_GRAPH_COMPOSED join_error layer=",
+                        &[
+                            (b"", u64::from(round.layer)),
+                            (b" code=", error as u64),
+                            (b" first_id=", ids.first().copied().unwrap_or(-1) as u64),
+                            (b" last_id=", ids.last().copied().unwrap_or(-1) as u64),
+                        ],
+                    );
+                }
+                result
             })
         }?;
         round.group = 0;
@@ -633,6 +674,7 @@ impl<'a> FlashSlot<'a> {
         }
         self.reclaim_prompt_program()?;
         let mut r = self.native.take().ok_or(Error::State)?;
+        let phase = r.phase;
         let result = (|| {
             let filler = self.filler.ok_or(Error::State)?;
             match r.phase {
@@ -777,6 +819,19 @@ impl<'a> FlashSlot<'a> {
                 Phase::Done => Ok(RoundStage::COMPLETE),
             }
         })();
+        if let Err(error) = result {
+            note(
+                b"ROLE_GRAPH_COMPOSED continue_error serial=",
+                &[
+                    (b"", self.serial),
+                    (b" phase=", phase as u64),
+                    (b" layer=", u64::from(r.layer)),
+                    (b" group=", r.group as u64),
+                    (b" cpu=", r.cpu as u64),
+                    (b" code=", error as u64),
+                ],
+            );
+        }
         self.native = Some(r);
         result
     }

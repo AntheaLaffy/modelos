@@ -915,8 +915,10 @@ update from these commits; no design thesis or claim changes here.
   without the unrelated native request or placement cycle. Its dry-run
   succeeds. The first GPU run reaches composed 127-row prefill, then returns
   `Invalid` and retires without publishing rows. Added error-only continuation,
-  compiler and Join diagnostics to distinguish the failing layer/phase and
-  routed endpoints. No GPU prefill or automatic-chunk qualification yet.
+  compiler, submission/preparation and Join diagnostics to distinguish the
+  failing layer/phase and routed endpoints. Required host checks pass on
+  `a5414108`/`726a7023`, including zero-warning freestanding. No GPU prefill
+  or automatic-chunk qualification yet.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads
