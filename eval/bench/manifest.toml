@@ -131,10 +131,10 @@ backs = "docs/algorithms.md (the one configuration a model runs); numbers 5 and 
 baseline = "Strata 0.1.45.3 at its serve defaults on the same corpus"
 note = "Eight SWE-smith agent sessions (MIT), one closed-loop client (a turn 2 s after the last answer): eval/traces/agent_swesmith.py --model flash"
 
-[experiment.strata-agent-swesmith-1client]
+[experiment.strata-agent-1client]
 claim = "Single-model floor on real agent traffic (quote 383)"
 kind = "gpu"
-case = "strata-agent-swesmith-1client"
+case = "strata-agent-1client"
 runtime = "~40 min"
 tolerance = "first token and tpot within 15%"
 backs = "docs/algorithms.md (the one configuration a model runs): Strata's side of the Flash comparison"
