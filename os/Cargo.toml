@@ -6,9 +6,11 @@ license = "MIT"
 [lib]
 path = "lib.rs"
 [dependencies]
-# The one external crate in the runtime: the TCP stack the NIC adapter drives.
-# `platform::net` owns the sockets; nothing else in `os/` uses it.
+# The runtime's external crates. `smoltcp` is the TCP stack `platform::net`
+# drives; `httparse` parses request heads for `server::http` (no `std`, no
+# allocation).
 smoltcp = { version = "=0.12.0", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-tcp", "socket-tcp-reno"] }
+httparse = { version = "=1.10.1", default-features = false }
 [features]
 role-block = []
 kernel = []

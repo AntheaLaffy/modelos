@@ -228,13 +228,16 @@ agree (quotes 395, 396).
   Strata's CPU Expert functions (`os/engine/cpu`), every GPU kernel from
   Strata, vLLM and SGLang.
 - Change:
-  - HTTP request heads: `httparse` in place of `os/server/http.rs`'s parser.
+  - HTTP request heads: done, `httparse` in `os/server/http.rs` (no `std`,
+    no allocation; a head carries at most 64 headers). Routes, limits
+    (`HEAD_BYTES`, `BODY_BYTES`) and its tests are unchanged, and `head`
+    parses a head once and reads its framing from that parse.
   - The cubin ELF reader `os/gpu/cubin.rs`: `object` (no `std`) in place of
     its own section and symbol parsing; the `.nv.info` attribute records stay
-    ours (no crate reads them).
+    ours (no crate reads them). Next.
   - An audit of `os/` and `models/` for other hand-written computation or
     parsing that a `no_std` crate does the same way (bf16 conversion, hashing,
-    JSON, argument parsing), each replaced.
+    JSON, argument parsing), each replaced. Not started.
 - Not adopted: the Rust engines mistral.rs, vLLM-lite, ferrum, kyro and
   spec-stream (`std`, async runtimes, Candle; their schedulers and caches are
   their own algorithms, and ours must be Strata's, vLLM's and SGLang's,

@@ -155,23 +155,21 @@ pub enum Progress {
     Invalid,
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
+/// The headers one head may carry. Real clients send a handful; a head with
+/// more than this is refused, the way one longer than `HEAD_BYTES` is.
+const HEADERS: usize = 64;
+
+/// The method and path `httparse` tokenizes from a request line. A line with
+/// no head after it is a partial parse, and both fields are set before that.
+fn request_line(line: &[u8]) -> Option<(&str, &str)> {
+    let mut headers: [httparse::Header<'_>; 0] = [];
+    let mut request = httparse::Request::new(&mut headers);
+    match request.parse(line) {
+        // A head with more headers than the array holds still names both.
+        Ok(_) | Err(httparse::Error::TooManyHeaders) => {}
+        Err(_) => return None,
     }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
-fn find_from(haystack: &[u8], needle: &[u8], at: usize) -> Option<usize> {
-    let at = at.min(haystack.len());
-    find(&haystack[at..], needle).map(|index| index + at)
-}
-
-/// A request-line path and the value that follows a prefix, if it matches.
-fn after<'a>(line: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
-    line.strip_prefix(prefix)
+    Some((request.method?, request.path?))
 }
 
 /// Parse one decimal ordinal, as `/generate/<instance>` carries it.
@@ -189,222 +187,209 @@ pub fn ordinal(text: &[u8]) -> Option<u64> {
     Some(value)
 }
 
-/// The `Content-Length` of a head whose `\r\n\r\n` ends at `head`. A request
-/// with no such header has no body, which is what every control route needs.
-/// A second length header, a non-numeric value, or `Transfer-Encoding` is a
-/// framing conflict the owner answers 400 to.
-pub fn body_length(head: &[u8]) -> Result<usize, ()> {
-    let mut seen = false;
-    let mut value = 0usize;
-    let mut at = match find(head, b"\r\n") {
-        Some(index) => index + 2,
-        None => return Ok(0),
-    };
-    while let Some(end) = find_from(head, b"\r\n", at) {
-        let line = &head[at..end];
-        if line.is_empty() {
-            break;
-        }
-        if line.len() >= 18 && line[..18].eq_ignore_ascii_case(b"Transfer-Encoding:") {
+/// The `Content-Length` a parsed head declares. A request with no such
+/// header has no body, which is what every control route needs. A second
+/// length header, a non-numeric value, or `Transfer-Encoding` is a framing
+/// conflict the owner answers 400 to.
+fn framing(request: &httparse::Request<'_, '_>) -> Result<usize, ()> {
+    let mut value = None;
+    for header in request.headers.iter() {
+        if header.name.eq_ignore_ascii_case("transfer-encoding") {
             return Err(());
         }
-        if line.len() >= 15 && line[..15].eq_ignore_ascii_case(b"Content-Length:") {
-            if seen {
+        if header.name.eq_ignore_ascii_case("content-length") {
+            if value.is_some() || header.value.is_empty() || header.value.len() > 19 {
                 return Err(());
             }
-            seen = true;
-            let mut digits = &line[15..];
-            while let [b' ' | b'\t', rest @ ..] = digits {
-                digits = rest;
-            }
-            if digits.is_empty() || digits.len() > 19 {
-                return Err(());
-            }
-            value = 0;
-            for &byte in digits {
+            let mut held = 0usize;
+            for &byte in header.value {
                 if !byte.is_ascii_digit() {
                     return Err(());
                 }
-                value = value
+                held = held
                     .checked_mul(10)
-                    .and_then(|held| held.checked_add(usize::from(byte - b'0')))
+                    .and_then(|n| n.checked_add(usize::from(byte - b'0')))
                     .ok_or(())?;
             }
+            value = Some(held);
         }
-        at = end + 2;
     }
-    Ok(value)
+    Ok(value.unwrap_or(0))
 }
 
-/// Classify a request line. `line` runs from the method to the last path byte.
-pub fn route(line: &[u8]) -> Route {
-    if after(line, b"POST /modelos/control/copies/post ").is_some() {
-        return Route::Copy(None);
+/// The `Content-Length` of a complete head.
+pub fn body_length(head: &[u8]) -> Result<usize, ()> {
+    let mut headers = [httparse::EMPTY_HEADER; HEADERS];
+    let mut request = httparse::Request::new(&mut headers);
+    match request.parse(head).map_err(|_| ())? {
+        httparse::Status::Complete(_) => framing(&request),
+        httparse::Status::Partial => Ok(0),
     }
-    for (prefix, copy) in [
-        (b"POST /modelos/control/copies/post/".as_slice(), true),
-        (b"GET /modelos/control/loads/".as_slice(), false),
-    ] {
-        if let Some(rest) = after(line, prefix) {
-            let end = rest.iter().position(|b| *b == b' ').unwrap_or(rest.len());
-            return ordinal(&rest[..end])
-                .filter(|id| *id != 0)
-                .map_or(Route::Unknown, |id| {
-                    if copy {
-                        Route::Copy(Some(id))
-                    } else {
-                        Route::LoadOperation(id)
-                    }
-                });
-        }
+}
+
+/// The route a method and path name.
+fn route_of(method: &str, path: &str) -> Route {
+    match method {
+        "POST" => post_route(path),
+        "GET" => get_route(path),
+        _ => Route::Unknown,
     }
-    if after(line, b"POST /generate ").is_some() {
+}
+
+/// A lifecycle path's Instance: the registry's ordinal, or a model name.
+fn lifecycle(rest: &str) -> Option<Name> {
+    if let Some(id) = ordinal(rest.as_bytes()).filter(|id| *id != 0) {
+        return Some(Name::Id(id));
+    }
+    let bytes = rest.as_bytes();
+    // Digits that are not an ordinal are not a model name either:
+    // `park/0` names no Instance, which the owner answers 404 to.
+    if bytes.is_empty()
+        || bytes.len() > crate::server::stage::NAMED_BYTES
+        || bytes.iter().all(u8::is_ascii_digit)
+        || bytes.contains(&b'/')
+    {
+        return None;
+    }
+    Some(Name::Key)
+}
+
+fn post_route(path: &str) -> Route {
+    if path == "/generate" {
         return Route::Generate(0);
     }
-    if let Some(rest) = after(line, b"POST /generate/") {
-        // The ordinal runs to the space before the version.
-        let end = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
-        return ordinal(&rest[..end]).map_or(Route::Unknown, Route::Generate);
+    if let Some(rest) = path.strip_prefix("/generate/") {
+        return ordinal(rest.as_bytes()).map_or(Route::Unknown, Route::Generate);
+    }
+    if path == "/modelos/control/copies/post" {
+        return Route::Copy(None);
+    }
+    if let Some(rest) = path.strip_prefix("/modelos/control/copies/post/") {
+        return ordinal(rest.as_bytes())
+            .filter(|id| *id != 0)
+            .map_or(Route::Unknown, |id| Route::Copy(Some(id)));
     }
     // A lifecycle verb names its Instance by number or by model name. The
     // name form is what a scene writes (`/modelos/control/park/Qwen3.8-Flash-Next`),
     // and the number the registry gave that Instance is only knowable once the
-    // head is complete, so `Named` carries the name and `Connection` keeps it.
-    for (prefix, kind) in [
-        (b"POST /modelos/control/park/".as_slice(), 0),
-        (b"POST /modelos/control/activate/".as_slice(), 1),
-        (b"GET /modelos/control/state/".as_slice(), 2),
-        (b"POST /modelos/control/prefix-flush/".as_slice(), 3),
-        (b"POST /modelos/control/load/".as_slice(), 4),
-        (b"POST /modelos/control/unload/".as_slice(), 5),
-        (b"POST /modelos/control/prefix-spill/".as_slice(), 6),
+    // head is complete, so `Name::Key` carries the name and `Connection`
+    // keeps it.
+    for (prefix, verb) in [
+        ("/modelos/control/park/", 0),
+        ("/modelos/control/activate/", 1),
+        ("/modelos/control/prefix-flush/", 2),
+        ("/modelos/control/load/", 3),
+        ("/modelos/control/unload/", 4),
+        ("/modelos/control/prefix-spill/", 5),
     ] {
-        if let Some(rest) = after(line, prefix) {
-            let end = rest.iter().position(|b| *b == b' ').unwrap_or(rest.len());
-            let key = &rest[..end];
-            if let Some(id) = ordinal(key).filter(|id| *id != 0) {
-                return match kind {
-                    0 => Route::Park(Name::Id(id)),
-                    1 => Route::Activate(Name::Id(id)),
-                    2 => Route::Instance(Name::Id(id)),
-                    3 => Route::PrefixFlush(Name::Id(id)),
-                    4 => Route::Load(Name::Id(id)),
-                    5 => Route::Unload(Name::Id(id)),
-                    _ => Route::PrefixSpill(Name::Id(id)),
-                };
-            } else if key.iter().all(u8::is_ascii_digit) {
-                // Digits that are not an ordinal are not a model name either:
-                // `park/0` names no Instance, which the owner answers 404 to.
+        if let Some(rest) = path.strip_prefix(prefix) {
+            let Some(name) = lifecycle(rest) else {
                 return Route::Unknown;
-            } else if !key.is_empty()
-                && key.len() <= crate::server::stage::NAMED_BYTES
-                && !key.contains(&b'/')
-            {
-                return match kind {
-                    0 => Route::Park(Name::Key),
-                    1 => Route::Activate(Name::Key),
-                    2 => Route::Instance(Name::Key),
-                    3 => Route::PrefixFlush(Name::Key),
-                    4 => Route::Load(Name::Key),
-                    5 => Route::Unload(Name::Key),
-                    _ => Route::PrefixSpill(Name::Key),
-                };
-            }
-            return Route::Unknown;
+            };
+            return match verb {
+                0 => Route::Park(name),
+                1 => Route::Activate(name),
+                2 => Route::PrefixFlush(name),
+                3 => Route::Load(name),
+                4 => Route::Unload(name),
+                _ => Route::PrefixSpill(name),
+            };
         }
-    }
-    if let Some(rest) = after(line, b"GET /modelos/control/") {
-        let end = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
-        // The path, not the first segment after `control/`, decides the
-        // answer: `stats` and `native-images` are both one segment, and a
-        // prefix match on `/modelos/control/` alone would have answered
-        // `stats` with the Image list.
-        return Route::Control(match &rest[..end] {
-            b"native-images" => ControlPath::NativeImages,
-            b"stats" => ControlPath::Stats,
-            _ => ControlPath::Other,
-        });
     }
     // `POST /modelos/control/policy/<instance>/<name>` selects the Instance's
     // policy. Every committed Flash scene posts it, so a 404 here stops the
-    // run before its first request. The name is resolved
-    // by the engine, which is the only place that knows which names it runs.
-    if let Some(rest) = after(line, b"POST /modelos/control/policy/") {
-        let slash = rest.iter().position(|&b| b == b'/').unwrap_or(rest.len());
-        let Some(instance) = ordinal(&rest[..slash]).filter(|id| *id != 0) else {
+    // run before its first request. The name is resolved by the engine, which
+    // is the only place that knows which names it runs; a knob path names no
+    // policy, because a policy writes its own table.
+    if let Some(rest) = path.strip_prefix("/modelos/control/policy/") {
+        let Some((instance, name)) = rest.split_once('/') else {
             return Route::Unknown;
         };
-        let tail = rest.get(slash + 1..).unwrap_or(&[]);
-        let end = tail.iter().position(|&b| b == b' ').unwrap_or(tail.len());
-        return match crate::engine::Policy::named(&tail[..end]) {
+        let Some(instance) = ordinal(instance.as_bytes()).filter(|id| *id != 0) else {
+            return Route::Unknown;
+        };
+        return match crate::engine::Policy::named(name.as_bytes()) {
             Some(policy) => Route::Policy { instance, policy },
             None => Route::Unknown,
         };
     }
     // The bare verb names no Instance: a scene writes it for the one Instance
     // a single-model boot created, and `first_instance` is that Instance.
-    for (verb, route) in [
-        (b"POST /modelos/control/park ".as_slice(), 0),
-        (b"POST /modelos/control/load ".as_slice(), 1),
-        (b"POST /modelos/control/unload ".as_slice(), 2),
-    ] {
-        if after(line, verb).is_some() {
-            return match route {
-                0 => Route::Park(Name::First),
-                1 => Route::Load(Name::First),
-                _ => Route::Unload(Name::First),
-            };
-        }
+    if let Some(route) = match path {
+        "/modelos/control/park" => Some(Route::Park(Name::First)),
+        "/modelos/control/load" => Some(Route::Load(Name::First)),
+        "/modelos/control/unload" => Some(Route::Unload(Name::First)),
+        "/modelos/control/probe/copy" => Some(Route::CopyProbe),
+        "/modelos_profile/reset" => Some(Route::ProfileReset { kernels: false }),
+        "/modelos_profile/kernels" => Some(Route::ProfileReset { kernels: true }),
+        "/flush_cache" => Some(Route::FlushCache),
+        _ => None,
+    } {
+        return route;
     }
-    if after(line, b"POST /modelos/control/probe/copy ").is_some() {
-        return Route::CopyProbe;
-    }
-    if after(line, b"POST /modelos/control/").is_some() {
-        return Route::Control(ControlPath::Other);
-    }
-    if after(line, b"GET /modelos_stats ").is_some() {
-        return Route::Stats;
-    }
-    if after(line, b"POST /modelos_profile/reset ").is_some() {
-        return Route::ProfileReset { kernels: false };
-    }
-    if after(line, b"POST /modelos_profile/kernels ").is_some() {
-        return Route::ProfileReset { kernels: true };
-    }
-    if let Some(rest) = after(line, b"POST /modelos_gpu_path/") {
-        return Route::GpuPath(match rest {
-            [b'a', b'u', b't', b'o', b' ', ..] => 0,
-            [b'c', b'a', b'p', b't', b'u', b'r', b'e', b'd', b' ', ..] => 1,
-            [b'n', b'a', b't', b'i', b'v', b'e', b' ', ..] => 2,
+    if let Some(mode) = path.strip_prefix("/modelos_gpu_path/") {
+        return Route::GpuPath(match mode {
+            "auto" => 0,
+            "captured" => 1,
+            "native" => 2,
             _ => return Route::Unknown,
         });
     }
-    if after(line, b"POST /flush_cache ").is_some() {
-        return Route::FlushCache;
-    }
-    if after(line, b"GET /server_info ").is_some() {
-        return Route::ServerInfo;
+    if path.starts_with("/modelos/control/") {
+        return Route::Control(ControlPath::Other);
     }
     Route::Unknown
 }
 
+fn get_route(path: &str) -> Route {
+    if let Some(rest) = path.strip_prefix("/modelos/control/loads/") {
+        return ordinal(rest.as_bytes())
+            .filter(|id| *id != 0)
+            .map_or(Route::Unknown, Route::LoadOperation);
+    }
+    if let Some(rest) = path.strip_prefix("/modelos/control/state/") {
+        return lifecycle(rest).map_or(Route::Unknown, Route::Instance);
+    }
+    // The path, not the first segment after `control/`, decides the answer:
+    // `stats` and `native-images` are both one segment, and a prefix match on
+    // `/modelos/control/` alone would have answered `stats` with the Image
+    // list.
+    if let Some(rest) = path.strip_prefix("/modelos/control/") {
+        return Route::Control(match rest {
+            "native-images" => ControlPath::NativeImages,
+            "stats" => ControlPath::Stats,
+            _ => ControlPath::Other,
+        });
+    }
+    match path {
+        "/modelos_stats" => Route::Stats,
+        "/server_info" => Route::ServerInfo,
+        _ => Route::Unknown,
+    }
+}
+
+/// Classify a request line, from the method through the version.
+pub fn route(line: &[u8]) -> Route {
+    match request_line(line) {
+        Some((method, path)) => route_of(method, path),
+        None => Route::Unknown,
+    }
+}
+
 /// The model name a lifecycle request line carries, or empty when the route
 /// named a number. `route` already decided that it is a name, so this reads
-/// the segment after the verb's own prefix and before the version or query.
+/// the path's last segment.
 pub fn named_key(line: &[u8]) -> &[u8] {
-    // `line` runs from the method to the version: `POST <path> HTTP/1.1`.
-    let Some(first) = line.iter().position(|b| *b == b' ') else {
+    let Some((_, path)) = request_line(line) else {
         return &[];
     };
-    let rest = &line[first + 1..];
-    let Some(end) = rest.iter().position(|b| *b == b' ') else {
+    let Some(at) = path.rfind('/') else {
         return &[];
     };
-    let path = &rest[..end];
-    let Some(at) = path.iter().rposition(|b| *b == b'/') else {
-        return &[];
-    };
-    &path[at + 1..]
+    let tail = &path[at + 1..];
+    // The path is a slice of `line`, so the tail is too.
+    let from = tail.as_ptr() as usize - line.as_ptr() as usize;
+    line.get(from..from + tail.len()).unwrap_or(&[])
 }
 
 /// Progress one connection's buffered head. `have` is how many bytes are
@@ -412,18 +397,24 @@ pub fn named_key(line: &[u8]) -> &[u8] {
 pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress {
     let have = have.min(bytes.len());
     let buffered = &bytes[..have];
-    match find(buffered, b"\r\n\r\n") {
-        Some(end) => {
-            let used = end + 4;
-            let line_end = find(buffered, b"\r\n").unwrap_or(end);
-            let route = route(&buffered[..line_end]);
-            match body_length(&buffered[..used]) {
-                Ok(body) => Progress::Complete { route, used, body },
+    let mut headers = [httparse::EMPTY_HEADER; HEADERS];
+    let mut request = httparse::Request::new(&mut headers);
+    match request.parse(buffered) {
+        Ok(httparse::Status::Complete(used)) => {
+            let (Some(method), Some(path)) = (request.method, request.path) else {
+                return Progress::Invalid;
+            };
+            match framing(&request) {
+                Ok(body) => Progress::Complete {
+                    route: route_of(method, path),
+                    used,
+                    body,
+                },
                 Err(()) => Progress::Invalid,
             }
         }
-        None if have >= capacity => Progress::Invalid,
-        None => Progress::Pending,
+        Ok(httparse::Status::Partial) if have < capacity => Progress::Pending,
+        _ => Progress::Invalid,
     }
 }
 
