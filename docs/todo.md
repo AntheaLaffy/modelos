@@ -495,6 +495,18 @@ agree (quotes 395, 396).
   split at this increment. The policy writer API has been handed to `flash`
   through its `resume-msg.md`; runtime consumption and resident/scan dispatch
   remain next.
+- The composed Probe runtime now publishes and reads the declared policy
+  table in the same charged frame. A registered Join writer receives the
+  routed keys and actual resident/probe eligibility; the old helper is the
+  compatibility writer until the policy writer is bound. CPU masks, claimed
+  tier sources and resident/streamed group inputs now come from table targets.
+  GROUPS resolves the strategy/table ports and consumes those targets during
+  recording, retaining the existing source mappings through the Program. The
+  table's recording view can be discarded with the temporary plan; it grants
+  no source ownership. The full prefix controller checks compatibility and
+  registered writers on initial/resumed banks, including cancellation and
+  publication at each layer. Resident-on-device, whole-layer Scan and the
+  captured walk's table transport are still open; no GPU arithmetic is claimed.
 
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy

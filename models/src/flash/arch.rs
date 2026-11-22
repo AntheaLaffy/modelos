@@ -489,10 +489,20 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         1,
         1,
         GROUPS,
-        &[Operand {
-            kind: Operand::LIVE,
-            index: super::vocabulary::GROUP_PLAN,
-        }],
+        &[
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::GROUP_PLAN,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_STRATEGY,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_TABLE,
+            },
+        ],
     )?;
     let combine = |next: u32| {
         [

@@ -373,6 +373,7 @@ impl<'a> FlashSlot<'a> {
         node(nodes, 0, op)
     }
     fn prompt_plan(&mut self, round: &mut PromptRound<'a>) -> Result<()> {
+        use modelos_core::model::join::{Strategy, Target};
         let model = self.model();
         let g = model
             .prompt()
@@ -384,16 +385,57 @@ impl<'a> FlashSlot<'a> {
         }
         let cache = self.resident.as_ref().ok_or(Error::State)?;
         let filler = self.filler.ok_or(Error::State)?;
+        let writer = self.join_writer;
+        let mut resident = [false; EXPERTS];
+        let mut probe = [false; EXPERTS];
+        for e in 0..g.experts as usize {
+            resident[e] = cache.slot(round.layer, e as u32)?.is_some();
+            probe[e] = filler.prompt_gpu_source(round.layer, e as u32, round.operands);
+        }
         let c = self.composition.as_mut().ok_or(Error::State)?;
+        let policy = unsafe {
+            c.publish_join(round.layer, round.rows, self.serial, |ids, out| {
+                if let Some(write) = writer {
+                    return write(
+                        ids,
+                        &resident[..g.experts as usize],
+                        &probe[..g.experts as usize],
+                        filler.prompt_pcie(),
+                        (model.live().plan.staging_cap as usize).min(64),
+                        out,
+                    );
+                }
+                // Compatibility writer until the policy owner binds its writer.
+                // Keep the exact original decisions; all consumers below read out.
+                cpu_assignment(
+                    ids,
+                    &mut round.on_cpu[..g.experts as usize],
+                    filler.prompt_pcie(),
+                    (model.live().plan.staging_cap as usize).min(64),
+                    |e| Ok(resident[e as usize]),
+                    |e| probe[e as usize],
+                )?;
+                for (e, target) in out.iter_mut().enumerate() {
+                    *target = if round.on_cpu[e] {
+                        Target::Cpu
+                    } else if resident[e] {
+                        Target::Resident
+                    } else {
+                        Target::Probe
+                    } as u32;
+                }
+                Ok(Strategy::Probe)
+            })
+        }?;
+        // The existing mixed mechanism is Probe. Resident-on-device and
+        // whole-layer Scan require their own supported source/dispatch paths.
+        if policy.table.strategy != Strategy::Probe {
+            return Err(Error::Invalid);
+        }
         let (ids, mut tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        cpu_assignment(
-            ids,
-            &mut round.on_cpu[..g.experts as usize],
-            filler.prompt_pcie(),
-            (model.live().plan.staging_cap as usize).min(64),
-            |e| cache.slot(round.layer, e).map(|slot| slot.is_some()),
-            |e| filler.prompt_gpu_source(round.layer, e, round.operands),
-        )?;
+        policy
+            .table
+            .cpu_mask(ids, &mut round.on_cpu[..g.experts as usize])?;
         round.summary = tables.build(ids, g.top_k, &round.on_cpu[..g.experts as usize])?;
         round.group = 0;
         round.cpu = 0;
@@ -413,6 +455,7 @@ impl<'a> FlashSlot<'a> {
         let filler = self.filler.ok_or(Error::State)?;
         if round.group < round.summary.groups() {
             let c = self.composition.as_mut().ok_or(Error::State)?;
+            let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
             let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
             let rows = round.summary.group(&tables, round.group)?;
             round.members[..rows.experts]
@@ -420,15 +463,13 @@ impl<'a> FlashSlot<'a> {
             round.group_rows = Some(rows);
             round.missing = 0;
             for &e in &round.members[..rows.experts] {
-                if self
-                    .resident
-                    .as_ref()
-                    .ok_or(Error::State)?
-                    .slot(round.layer, e)?
-                    .is_none()
-                {
-                    round.misses[round.missing] = e;
-                    round.missing += 1;
+                match policy.table.target(e)? {
+                    modelos_core::model::join::Target::Probe => {
+                        round.misses[round.missing] = e;
+                        round.missing += 1;
+                    }
+                    modelos_core::model::join::Target::Resident => {}
+                    modelos_core::model::join::Target::Cpu => return Err(Error::State),
                 }
             }
             let source = unsafe {
@@ -466,6 +507,7 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops: &[],
             exchange: None,
+            join: Some(unsafe { c.join_policy(round.layer, round.rows, self.serial) }?),
         };
         self.prompt_program(round, 1 << S::EXPERTS, &[plan], nodes)
     }
@@ -479,23 +521,26 @@ impl<'a> FlashSlot<'a> {
         let filler = self.filler.ok_or(Error::State)?;
         let fill = round.fill.ok_or(Error::State)?;
         let rows = round.group_rows.ok_or(Error::State)?;
+        let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
         let mut blobs: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
         for (i, &expert) in round.members[..rows.experts].iter().enumerate() {
-            let blob = match unsafe {
-                self.resident
-                    .as_ref()
-                    .ok_or(Error::State)?
-                    .blob(round.layer, expert)
-            }? {
-                Some(blob) => blob,
-                None => {
+            let blob = match policy.table.target(expert)? {
+                modelos_core::model::join::Target::Resident => unsafe {
+                    self.resident
+                        .as_ref()
+                        .ok_or(Error::State)?
+                        .blob(round.layer, expert)
+                }?
+                .ok_or(Error::State)?,
+                modelos_core::model::join::Target::Probe => {
                     let index = round.misses[..round.missing]
                         .iter()
                         .position(|&e| e == expert)
                         .ok_or(Error::State)?;
                     unsafe { filler.prompt_blob(model, fill, index, round.operands) }?.weights
                 }
+                modelos_core::model::join::Target::Cpu => return Err(Error::State),
             };
             blobs[i].write(blob);
         }
@@ -561,6 +606,7 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops,
             exchange: None,
+            join: Some(policy),
         };
         round.phase = Phase::GroupGpu;
         self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)

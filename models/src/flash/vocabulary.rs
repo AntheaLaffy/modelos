@@ -76,6 +76,35 @@ pub const EXPERT_INPUT: u32 = 7;
 pub const JOIN_STRATEGY: u32 = 8;
 pub const JOIN_TABLE: u32 = 9;
 
+/// An already-published policy table and its actual coherent GPU aliases.
+/// This view is recording metadata; source Mappings remain retained separately.
+#[derive(Clone, Copy)]
+pub struct JoinPolicy<'a> {
+    pub table: modelos_core::model::join::Table<'a>,
+    strategy: MappedRange<'a>,
+    targets: MappedRange<'a>,
+}
+impl<'a> JoinPolicy<'a> {
+    /// # Safety
+    /// The table borrows the exact initialized CPU aliases of these ranges.
+    /// Policy publication and MMU fences completed; the owner excludes writers
+    /// through recording, and keeps derived row/source tables through drainage.
+    pub unsafe fn after_policy(
+        table: modelos_core::model::join::Table<'a>,
+        strategy: MappedRange<'a>,
+        targets: MappedRange<'a>,
+    ) -> gpu::Result<Self> {
+        if strategy.bytes() < 4 || table.entries() as u64 * 4 > targets.bytes() {
+            return Err(gpu::Error::Bounds);
+        }
+        Ok(Self {
+            table,
+            strategy,
+            targets,
+        })
+    }
+}
+
 /// The captured draft prompt consumes raw final multi-stream residuals.
 /// Its metadata records and actual Rin_ mapping are supplied by the owner.
 pub struct MtpPrompt<'a> {
@@ -147,6 +176,9 @@ pub struct GroupPlan<'plan, 'a, 'image> {
     pub ops: &'plan [ExpertOp<'plan, 'a, 'image>],
     /// Input download/H before SHARED; X wait before combine.
     pub exchange: Option<CpuExchange<'a>>,
+    /// Optional for independent original-builder comparisons. Runtime groups
+    /// consume the policy table published at their declared Join point.
+    pub join: Option<JoinPolicy<'plan>>,
 }
 
 struct PlanPlaces<'p, 'a, 'image> {
@@ -167,13 +199,26 @@ impl Places for PlanPlaces<'_, '_, '_> {
                 return Ok((input.va, input.bytes));
             }
         }
-        if !matches!(role, GROUP_PLAN | ROUTED_OUTPUT | EXPERT_SLOTS) {
+        if !matches!(
+            role,
+            GROUP_PLAN | ROUTED_OUTPUT | EXPERT_SLOTS | JOIN_STRATEGY | JOIN_TABLE
+        ) {
             return self.places.live(layer, role);
         }
         let mut plans = self.plans.iter().filter(|p| p.layer == layer);
         let p = plans.next().ok_or(modelos_core::Error::Invalid)?;
         if plans.next().is_some() {
             return Err(modelos_core::Error::Invalid);
+        }
+        if matches!(role, JOIN_STRATEGY | JOIN_TABLE) {
+            return Ok(p.join.map_or((0, 0), |join| {
+                let range = if role == JOIN_STRATEGY {
+                    join.strategy
+                } else {
+                    join.targets
+                };
+                (range.address(), range.bytes())
+            }));
         }
         let range = match role {
             GROUP_PLAN => p.table,
@@ -475,7 +520,52 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 if table.address() != p.table.address() || live.bytes != p.table.bytes() {
                     return Err(gpu::Error::Invalid);
                 }
+                if let Some(join) = p.join {
+                    for (i, expected) in [(1, join.strategy), (2, join.targets)] {
+                        if (value(i)?, o[i].bytes) != (expected.address(), expected.bytes()) {
+                            return Err(gpu::Error::Invalid);
+                        }
+                    }
+                    mmq::aliases(&[join.strategy, join.targets], &[], private, self.operands)?;
+                }
                 for op in p.ops {
+                    if let Some(join) = p.join {
+                        use modelos_core::model::join::Target;
+                        let target = |expert, expected| {
+                            if join.table.target(expert).map_err(|_| gpu::Error::Invalid)?
+                                == expected
+                            {
+                                Ok(())
+                            } else {
+                                Err(gpu::Error::Invalid)
+                            }
+                        };
+                        match op {
+                            ExpertOp::Resident(g) => {
+                                for b in g.gather.blobs {
+                                    target(b.expert(), Target::Resident)?;
+                                }
+                            }
+                            ExpertOp::Streamed(g) => {
+                                for i in g.inputs {
+                                    target(i.source.expert(), Target::Probe)?;
+                                }
+                            }
+                            ExpertOp::Mixed(g) => {
+                                for i in g.inputs {
+                                    match i {
+                                        super::expert::GroupInput::Resident(b) => {
+                                            target(b.expert(), Target::Resident)?
+                                        }
+                                        super::expert::GroupInput::Streamed(i) => {
+                                            target(i.source.expert(), Target::Probe)?
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     match op {
                         ExpertOp::Quantize(p) if p.layer == layer => self.model.quantize_calls(
                             p,

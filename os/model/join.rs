@@ -131,6 +131,7 @@ pub fn resolve(
 
 /// Immutable, owner-published policy output, retained through its readers.
 /// Version is the policy table's identity, not an initialization/fence receipt.
+#[derive(Clone, Copy)]
 pub struct Table<'a> {
     pub strategy: Strategy,
     pub version: u64,
@@ -150,6 +151,9 @@ impl<'a> Table<'a> {
             .copied()
             .ok_or(Error::Invalid)?
             .try_into()
+    }
+    pub fn entries(&self) -> usize {
+        self.split.len()
     }
     /// Materialize the existing Expert row planner's mask by reading the
     /// policy's destinations. Duplicate routed keys have the same assignment.

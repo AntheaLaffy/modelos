@@ -507,7 +507,7 @@ fn composition_binding(
         assert!(composition
             .live(layer, flash::vocabulary::MTP_INPUT)
             .is_err());
-        use modelos_core::model::join::{self, Strategy, Table, Target};
+        use modelos_core::model::join::{self, Strategy, Target};
         let g = model.prompt().weights().geometry().unwrap();
         let rows = 2;
         let keys: Vec<_> = (0..rows * g.top_k).map(|i| (i % 3) as i32).collect();
@@ -515,25 +515,30 @@ fn composition_binding(
         let table = composition.host(H::JoinTable).unwrap();
         // Explicit emulated policy publication into the SAME charged coherent
         // frame. No route arithmetic, weight ownership or GPU initialization.
-        let split = unsafe {
-            std::slice::from_raw_parts_mut(
-                composition.host_pointer(H::JoinTable).cast::<u32>(),
-                g.experts as usize,
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                keys.as_ptr(),
+                composition.host_pointer(H::RouteIds).cast::<i32>(),
+                keys.len(),
             )
         };
-        split.fill(Target::Cpu as u32);
-        split[..3].copy_from_slice(&[
-            Target::Resident as u32,
-            Target::Probe as u32,
-            Target::Cpu as u32,
-        ]);
+        let mut split = vec![Target::Cpu as u32; g.experts as usize];
         for mode in [Strategy::Resident, Strategy::Probe, Strategy::Scan] {
-            unsafe {
-                composition
-                    .host_pointer(H::JoinStrategy)
-                    .cast::<u32>()
-                    .write(mode as u32)
-            };
+            split[..3].copy_from_slice(&[
+                Target::Resident as u32,
+                Target::Probe as u32,
+                Target::Cpu as u32,
+            ]);
+            let policy = unsafe {
+                composition.publish_join(layer, rows, 73, |published_keys, output| {
+                    assert_eq!(published_keys, keys);
+                    output.copy_from_slice(&split);
+                    Ok(mode)
+                })
+            }
+            .unwrap();
+            split.fill(Target::Cpu as u32);
+            assert_eq!((policy.table.strategy, policy.table.version), (mode, 73));
             let mut observed = 0;
             assert_eq!(
                 join::resolve(
@@ -552,9 +557,8 @@ fn composition_binding(
                             (decl.keys.value, decl.strategy.value, decl.table.value),
                             (readback.address(), strategy.address(), table.address())
                         );
-                        let policy = Table::from_policy(mode, 73, split);
                         let mut mask = vec![false; g.experts as usize];
-                        policy.cpu_mask(&keys, &mut mask)?;
+                        policy.table.cpu_mask(&keys, &mut mask)?;
                         assert_eq!(&mask[..3], &[false, false, true]);
                         assert!(!mask[3..].iter().any(|&cpu| cpu));
                         Ok(())
@@ -3670,6 +3674,7 @@ fn actual() {
                     let combine_kernels = compiled.recording().kernels;
                     drop(compiled);
                     let empty_plans = [flash::vocabulary::GroupPlan {
+                        join: None,
                         layer: 0,
                         table: coherent_slots,
                         routed: coherent_routed,
@@ -3746,6 +3751,7 @@ fn actual() {
                     assert_eq!(expected.len(), 2, "last layer's sum then hc_write");
                     drop(compiled);
                     let final_plans = [flash::vocabulary::GroupPlan {
+                        join: None,
                         layer: last,
                         table: coherent_slots,
                         routed: coherent_routed,
@@ -3846,6 +3852,7 @@ fn actual() {
                             assert_eq!((recording.copies, recording.roots), (1, 2));
                             drop(p);
                             let plans = [GroupPlan {
+                                join: None,
                                 layer: 0,
                                 table: coherent_slots,
                                 routed: coherent_routed,
@@ -4154,6 +4161,7 @@ fn actual() {
                                 // A bounded source group records/fences without
                                 // consuming routed rows from later groups.
                                 let plans = [GroupPlan {
+                                    join: None,
                                     layer: 0,
                                     table,
                                     routed: coherent_routed,
@@ -4270,6 +4278,7 @@ fn actual() {
                                     }
                                 }
                                 let plans = [GroupPlan {
+                                    join: None,
                                     layer: 0,
                                     table,
                                     routed: coherent_routed,

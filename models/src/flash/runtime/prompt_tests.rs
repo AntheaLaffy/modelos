@@ -16,6 +16,29 @@ use modelos_core::{
 };
 use std::alloc::{alloc_zeroed, dealloc, Layout};
 struct Source<'a>(&'a crate::flash::walk::Filler);
+static JOIN_WRITES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+fn published_probe_join(
+    keys: &[i32],
+    resident: &[bool],
+    probe: &[bool],
+    _: u32,
+    _: usize,
+    out: &mut [u32],
+) -> Result<modelos_core::model::join::Strategy> {
+    use modelos_core::model::join::{Strategy, Target};
+    assert_eq!(resident.len(), probe.len());
+    assert_eq!(out.len(), resident.len());
+    out.fill(Target::Cpu as u32);
+    for &key in keys {
+        assert!(
+            resident[key as usize],
+            "the fixture explicitly owns these cache hits"
+        );
+        out[key as usize] = Target::Resident as u32;
+    }
+    JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    Ok(Strategy::Probe)
+}
 impl CpuKernels for Source<'_> {
     fn run(&mut self, kernel: u64, args: u64, _: Rows) -> Result<()> {
         assert_eq!(kernel, crate::flash::walk::PROMPT_SOURCE);
@@ -515,6 +538,10 @@ fn whole_prefix(other_bank: bool) {
     slot.filler = Some(&filler);
     slot.bind_composition(composition);
     slot.bind_resident_sources(resident);
+    if other_bank {
+        slot.bind_join_writer(published_probe_join);
+        JOIN_WRITES.store(0, core::sync::atomic::Ordering::Relaxed);
+    }
     let mut banks = [None; MAX_REQUESTS];
     banks[selected] = Some(&bank);
     slot.bind_state_banks(banks);
@@ -564,6 +591,7 @@ fn whole_prefix(other_bank: bool) {
     .enumerate()
     {
         let serial = 91 + mode as u64;
+        let before = JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed);
         slot.prepare_prompt(&batch, serial, &mut nodes).unwrap();
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         let mut step = Step::<512>::open(serial, &batch).unwrap();
@@ -584,6 +612,21 @@ fn whole_prefix(other_bank: bool) {
             assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
             assert_eq!(output, [0xdeadbeef]);
             let phase = slot.native.as_ref().unwrap().phase;
+            if other_bank && phase == super::Phase::GroupGpu {
+                let published = unsafe {
+                    slot.composition.as_ref().unwrap().join_policy(
+                        slot.native.as_ref().unwrap().layer,
+                        batch[0].count,
+                        serial,
+                    )
+                }
+                .unwrap();
+                assert_eq!(published.table.version, serial);
+                assert_eq!(
+                    published.table.target(g.experts - 1),
+                    Ok(modelos_core::model::join::Target::Cpu)
+                );
+            }
             if cancel_at == Some(phase) {
                 step.cancel();
                 assert_eq!(step.status(), Status::Draining);
@@ -661,6 +704,19 @@ fn whole_prefix(other_bank: bool) {
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(selected));
         }
         assert!(slot.is_idle());
+        if other_bank {
+            let expected = if cancel_at == Some(super::Phase::Route) {
+                0
+            } else if cancel_at == Some(super::Phase::GroupGpu) {
+                1
+            } else {
+                g.layers as usize
+            };
+            assert_eq!(
+                JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed) - before,
+                expected
+            );
+        }
     }
     let mut boundary = [Work {
         position: 2,

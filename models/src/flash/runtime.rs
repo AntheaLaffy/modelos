@@ -197,11 +197,22 @@ struct Checkpoint {
 /// that much; a slot in a fixed frame has no allocator to grow into, and
 /// `load` refuses an Image whose context the array cannot hold.
 pub const MAX_PROMPT: usize = 8192;
+/// The policy owner registers this writer between rounds. The mechanism
+/// supplies source eligibility and only consumes the returned split table.
+pub type JoinWriter = fn(
+    &[i32],
+    &[bool],
+    &[bool],
+    u32,
+    usize,
+    &mut [u32],
+) -> Result<modelos_core::model::join::Strategy>;
 
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub struct FlashSlot<'a> {
     activation_id: u64,
     composition: Option<Composition<'a>>,
+    join_writer: Option<JoinWriter>,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     resident: Option<ResidentSources<'a, 'a>>,
     /// The context's own parsed model, borrowed: one parse of the Image
@@ -577,6 +588,7 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             composition: None,
+            join_writer: None,
             state_banks: [None; MAX_REQUESTS],
             resident: None,
             model: Some(model),
@@ -618,6 +630,9 @@ impl<'a> FlashSlot<'a> {
     /// Bind activation-owned composition views before the first round.
     pub fn bind_composition(&mut self, composition: Composition<'a>) {
         self.composition = Some(composition);
+    }
+    pub fn bind_join_writer(&mut self, write: JoinWriter) {
+        self.join_writer = Some(write);
     }
     pub fn composition(&self) -> Option<&Composition<'a>> {
         self.composition.as_ref()
@@ -2343,6 +2358,7 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             composition: None,
+            join_writer: None,
             state_banks: [None; MAX_REQUESTS],
             resident: None,
             model: Some(model),

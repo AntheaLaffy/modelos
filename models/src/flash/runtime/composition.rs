@@ -297,6 +297,96 @@ impl<'a> Composition<'a> {
     pub fn layout(&self) -> CompositionLayout {
         self.frame.layout
     }
+    fn join_declaration(
+        &self,
+        layer: u32,
+        rows: u32,
+    ) -> Result<modelos_core::model::join::Declaration> {
+        use modelos_core::model::join;
+        let mut declaration = None;
+        join::resolve(
+            &self.graph,
+            self,
+            layer..layer.checked_add(1).ok_or(Error::Capacity)?,
+            super::super::arch::segment::JOIN,
+            rows,
+            |join| {
+                if join.group != super::super::arch::EXPERT_GROUP || declaration.is_some() {
+                    return Err(Error::Invalid);
+                }
+                declaration = Some(join);
+                Ok(())
+            },
+        )?;
+        let declaration = declaration.ok_or(Error::Invalid)?;
+        for (declared, id) in [
+            (declaration.keys, HostBuffer::RouteIds),
+            (declaration.strategy, HostBuffer::JoinStrategy),
+            (declaration.table, HostBuffer::JoinTable),
+        ] {
+            let bound = self.host(id)?;
+            if (declared.value, declared.bytes) != (bound.address(), bound.bytes()) {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(declaration)
+    }
+    /// Publish a policy writer's output at the graph's declared Join point.
+    /// # Safety
+    /// The route producer fenced. This owner holds the actual coherent frame
+    /// and excludes all policy/row/source readers and writers until publication;
+    /// its derived tables and sources stay owned through their accepted readers.
+    pub unsafe fn publish_join(
+        &self,
+        layer: u32,
+        rows: u32,
+        version: u64,
+        write: impl FnOnce(&[i32], &mut [u32]) -> Result<modelos_core::model::join::Strategy>,
+    ) -> Result<super::super::vocabulary::JoinPolicy<'a>> {
+        let declaration = self.join_declaration(layer, rows)?;
+        let keys = core::slice::from_raw_parts(
+            self.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
+            rows as usize * declaration.top_k as usize,
+        );
+        let split = core::slice::from_raw_parts_mut(
+            self.host_pointer(HostBuffer::JoinTable).cast::<u32>(),
+            declaration.entries as usize,
+        );
+        let strategy = write(keys, split)?;
+        self.host_pointer(HostBuffer::JoinStrategy)
+            .cast::<u32>()
+            .write_volatile(strategy as u32);
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        self.join_policy(layer, rows, version)
+    }
+    /// Borrow the actual CPU aliases of the declared policy ports for recording.
+    /// # Safety
+    /// Policy publication and route completion fenced, and no writer can change
+    /// these views during recording. Existing derived GPU/CPU rows remain pinned.
+    pub unsafe fn join_policy(
+        &self,
+        layer: u32,
+        rows: u32,
+        version: u64,
+    ) -> Result<super::super::vocabulary::JoinPolicy<'a>> {
+        use modelos_core::model::join::{Strategy, Table};
+        let declaration = self.join_declaration(layer, rows)?;
+        let strategy: Strategy = self
+            .host_pointer(HostBuffer::JoinStrategy)
+            .cast::<u32>()
+            .read_volatile()
+            .try_into()?;
+        let split = core::slice::from_raw_parts(
+            self.host_pointer(HostBuffer::JoinTable).cast::<u32>(),
+            declaration.entries as usize,
+        );
+        super::super::vocabulary::JoinPolicy::after_policy(
+            Table::from_policy(strategy, version, split),
+            self.host(HostBuffer::JoinStrategy)?,
+            self.host(HostBuffer::JoinTable)?,
+        )
+        .map_err(|_| Error::Invalid)
+    }
     pub fn device(&self, id: DeviceBuffer) -> Result<MappedRange<'a>> {
         let span = self.frame.layout.device(id);
         MappedRange::new(
