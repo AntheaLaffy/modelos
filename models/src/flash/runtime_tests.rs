@@ -61,6 +61,7 @@ fn slot() -> FlashSlot<'static> {
     // are the parts that touch neither.
     FlashSlot {
         activation_id: 6,
+        composition: None,
         model: None,
         output: None,
         output_address: 0,

@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MIT
+//! Charged views for composed rounds. The activation owns both Objects;
+//! this module only lays out and borrows their model buffers.
+use super::super::{mmq, Model};
+use core::{alloc::Layout, cell::UnsafeCell};
+use modelos_core::{
+    gpu::{page_tables::Mapping, program::StagingLayout},
+    memory::state::transfer::MappedRange,
+    model::graph::{Graph, MAX_BUFFERS},
+    Error, Result,
+};
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub offset: u64,
+    pub bytes: u64,
+}
+#[derive(Clone, Copy)]
+#[repr(usize)]
+pub enum DeviceBuffer {
+    GateUpWeights,
+    DownWeights,
+    QuantizedInput,
+    GateUp,
+    Hidden,
+    QuantizedHidden,
+    Fixup,
+    StreamRing,
+}
+#[derive(Clone, Copy)]
+#[repr(usize)]
+pub enum HostBuffer {
+    RouteIds,
+    RouteWeights,
+    Slots,
+    Bounds,
+    Identity,
+    Input,
+    Routed,
+    Positions,
+    MtpRecords,
+    Ple,
+}
+#[derive(Clone, Copy)]
+pub struct CompositionLayout {
+    pub rows: u32,
+    pub units: u32,
+    pub arena_bytes: u64,
+    pub frame: Layout,
+    pub staging: StagingLayout,
+    device: [Span; 8],
+    host: [Span; 10],
+}
+fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
+    let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
+        .map_err(|_| Error::Capacity)?;
+    let (next, at) = layout.extend(part).map_err(|_| Error::Capacity)?;
+    *layout = next;
+    Ok(Span {
+        offset: at as u64,
+        bytes,
+    })
+}
+fn bytes(parts: &[u64]) -> Result<u64> {
+    parts
+        .iter()
+        .try_fold(1u64, |a, &b| a.checked_mul(b).ok_or(Error::Capacity))
+}
+impl CompositionLayout {
+    pub fn new(model: &Model<'_>, graph: &Graph<'_>, units: u32, bank: usize) -> Result<Self> {
+        if units == 0 {
+            return Err(Error::Invalid);
+        }
+        let g = model
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let rows = model.prompt().chunk();
+        let entries = rows.checked_mul(g.top_k).ok_or(Error::Capacity)?;
+        let mut offsets = [0; MAX_BUFFERS];
+        let graph_bytes = graph.layout(rows, &mut offsets)?;
+        let mut device_layout = Layout::from_size_align(
+            usize::try_from(graph_bytes).map_err(|_| Error::Capacity)?,
+            256,
+        )
+        .map_err(|_| Error::Capacity)?;
+        let mut gate_up = 0;
+        let mut down = 0;
+        let mut blob = 0;
+        for layer in 0..g.layers {
+            let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
+            gate_up = gate_up.max(bytes(&[u64::from(f.ff), 2, f.gu_row])?);
+            down = down.max(bytes(&[u64::from(f.n), f.down_row])?);
+            blob = blob.max(f.bytes);
+        }
+        let mut fixup = 0;
+        for i in 0..model.prompt().mmq_rows() {
+            let k = model.prompt().mmq(i).map_err(|_| Error::Invalid)?;
+            fixup = fixup.max(bytes(&[
+                u64::from(units),
+                u64::from(k.i),
+                u64::from(k.j),
+                4,
+            ])?);
+        }
+        // The original gather kernel accepts sixteen Experts. The MMQ
+        // stream-k fixup, when needed, has one tile per actual compute unit.
+        let mut device = [Span::default(); 8];
+        for (slot, size) in device.iter_mut().zip([
+            gate_up
+                .checked_mul(16)
+                .and_then(|n| n.checked_add(4096))
+                .ok_or(Error::Capacity)?,
+            down.checked_mul(16)
+                .and_then(|n| n.checked_add(4096))
+                .ok_or(Error::Capacity)?,
+            mmq::q8_bytes(entries, g.n).map_err(|_| Error::Capacity)?,
+            bytes(&[u64::from(entries), u64::from(g.ff), 8])?,
+            bytes(&[u64::from(entries), u64::from(g.ff), 4])?,
+            mmq::q8_bytes(entries, g.ff).map_err(|_| Error::Capacity)?,
+            fixup,
+            blob.checked_mul(16).ok_or(Error::Capacity)?,
+        ]) {
+            *slot = append(&mut device_layout, size)?;
+        }
+        let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
+        let mut host = [Span::default(); 10];
+        let row = u64::from(rows);
+        let pairs = u64::from(entries);
+        for (slot, size) in host.iter_mut().zip([
+            pairs * 4,
+            pairs * 4,
+            pairs * 4,
+            (u64::from(g.experts) + 1) * 4,
+            pairs * 4,
+            bytes(&[row, u64::from(g.n), 4])?,
+            bytes(&[pairs, u64::from(g.n), 4])?,
+            row * 16,
+            bytes(&[row, u64::from(model.live().draft.heads) + 5, 4])?,
+            bytes(&[row, u64::from(g.n), 4])?,
+        ]) {
+            *slot = append(&mut frame, size)?;
+        }
+        // Bound one segment from the existing builders: two group phases
+        // (gather/MMQ/fixup), embedding/scalar row launches, or captured MTP.
+        let mut kernels = (g.experts as usize)
+            .checked_mul(6)
+            .and_then(|n| n.checked_add(4))
+            .ok_or(Error::Capacity)?
+            .max(rows as usize + 64);
+        for i in 0..model.image().graphs.count() {
+            let t = model.image().graphs.get(i).map_err(|_| Error::Invalid)?;
+            if t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT {
+                kernels = kernels.max(
+                    (rows as usize)
+                        .checked_mul(t.qmds().div_ceil(t.rows()) as usize)
+                        .ok_or(Error::Capacity)?,
+                );
+            }
+        }
+        let copies = (g.experts as usize)
+            .checked_mul(3)
+            .ok_or(Error::Capacity)?
+            .max((rows as usize).checked_mul(4).ok_or(Error::Capacity)?)
+            .max(super::MAX_COPIES);
+        let staging = StagingLayout::for_launches(bank, kernels, kernels, copies)
+            .map_err(|_| Error::Capacity)?;
+        Ok(Self {
+            rows,
+            units,
+            arena_bytes: device_layout.pad_to_align().size() as u64,
+            frame: frame.pad_to_align(),
+            staging,
+            device,
+            host,
+        })
+    }
+    pub fn device(&self, id: DeviceBuffer) -> Span {
+        self.device[id as usize]
+    }
+    pub fn host(&self, id: HostBuffer) -> Span {
+        self.host[id as usize]
+    }
+}
+
+/// The coherent frame is initialized once by activation and mapped later.
+/// Shared fields are UnsafeCell bytes; the owner orders accesses by Op fences.
+#[derive(Clone, Copy)]
+pub struct CompositionFrame<'a> {
+    pub layout: CompositionLayout,
+    cpu: &'a [UnsafeCell<u8>],
+    mapped: Option<MappedRange<'a>>,
+}
+impl<'a> CompositionFrame<'a> {
+    /// # Safety
+    /// Exclusive charged frame, pinned through every returned view and Step.
+    pub unsafe fn initialize(layout: CompositionLayout, cpu: &'a mut [u8]) -> Result<Self> {
+        if cpu.len() != layout.frame.size() || cpu.as_ptr() as usize % layout.frame.align() != 0 {
+            return Err(Error::Invalid);
+        }
+        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        let cpu = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u8>>(), cpu.len());
+        Ok(Self {
+            layout,
+            cpu,
+            mapped: None,
+        })
+    }
+    /// # Safety
+    /// This MMU-fenced range aliases exactly this frame's exclusive RAM bytes.
+    pub unsafe fn bind_mapping(&mut self, range: MappedRange<'a>) -> Result<()> {
+        if range.bytes() != self.layout.frame.size() as u64 || self.mapped.is_some() {
+            return Err(Error::Invalid);
+        }
+        self.mapped = Some(range);
+        Ok(())
+    }
+    pub fn finish(self, graph: Graph<'a>, arena: MappedRange<'a>) -> Result<Composition<'a>> {
+        if arena.bytes() < self.layout.arena_bytes {
+            return Err(Error::Capacity);
+        }
+        Ok(Composition {
+            graph,
+            arena,
+            frame: self,
+            mapped: self.mapped.ok_or(Error::State)?,
+        })
+    }
+}
+/// Borrowed buffers for one model; runtime stages retain the activation's
+/// actual mappings, not nominal addresses or another allocation.
+pub struct Composition<'a> {
+    pub graph: Graph<'a>,
+    pub arena: MappedRange<'a>,
+    frame: CompositionFrame<'a>,
+    mapped: MappedRange<'a>,
+}
+impl<'a> Composition<'a> {
+    pub fn layout(&self) -> CompositionLayout {
+        self.frame.layout
+    }
+    pub fn device(&self, id: DeviceBuffer) -> Result<MappedRange<'a>> {
+        let span = self.frame.layout.device(id);
+        MappedRange::new(
+            self.arena.mapping(),
+            self.arena.address() - self.arena.mapping().virtual_address() + span.offset,
+            span.bytes,
+        )
+        .map_err(|_| Error::Invalid)
+    }
+    pub fn host(&self, id: HostBuffer) -> Result<MappedRange<'a>> {
+        let span = self.frame.layout.host(id);
+        MappedRange::new(
+            self.mapped.mapping(),
+            self.mapped.address() - self.mapped.mapping().virtual_address() + span.offset,
+            span.bytes,
+        )
+        .map_err(|_| Error::Invalid)
+    }
+    /// # Safety
+    /// CPU accesses only this buffer's initialized bytes, with no GPU/worker
+    /// writer until its own Op completion, and no access during retirement.
+    pub unsafe fn host_pointer(&self, id: HostBuffer) -> *mut u8 {
+        self.frame
+            .cpu
+            .as_ptr()
+            .add(self.frame.layout.host(id).offset as usize)
+            .cast::<u8>()
+            .cast_mut()
+    }
+    pub fn mappings(&self) -> [&'a Mapping; 2] {
+        [self.arena.mapping(), self.mapped.mapping()]
+    }
+}

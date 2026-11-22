@@ -25,6 +25,9 @@ use modelos_core::{
     ActivationStep, Error, Image, Phase, Result, Work,
 };
 
+mod composition;
+pub use composition::{Composition, CompositionFrame, CompositionLayout, DeviceBuffer, HostBuffer};
+
 /// What a Flash request needs across a round: its prompt and output budget.
 ///
 /// The prompt is copied at admission, so the scheduler's reusable buffer is
@@ -192,6 +195,7 @@ pub const MAX_PROMPT: usize = 8192;
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub struct FlashSlot<'a> {
     activation_id: u64,
+    composition: Option<Composition<'a>>,
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
     model: Option<&'a Model<'a>>,
@@ -544,6 +548,7 @@ impl<'a> FlashSlot<'a> {
     ) -> Self {
         Self {
             activation_id,
+            composition: None,
             model: Some(model),
             output: Some(output),
             output_address: model.live().roles.out.va,
@@ -577,6 +582,13 @@ impl<'a> FlashSlot<'a> {
             walk_round: filler.map_or(0, |f| f.last_round()),
             filler,
         }
+    }
+    /// Bind activation-owned composition views before the first round.
+    pub fn bind_composition(&mut self, composition: Composition<'a>) {
+        self.composition = Some(composition);
+    }
+    pub fn composition(&self) -> Option<&Composition<'a>> {
+        self.composition.as_ref()
     }
     /// A helper's ring, beside the walk's.
     pub fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
@@ -2288,6 +2300,7 @@ impl<'a> FlashSlot<'a> {
     pub fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
         Self {
             activation_id,
+            composition: None,
             model: Some(model),
             output: None,
             output_address: model.live().roles.out.va,

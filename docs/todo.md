@@ -127,8 +127,16 @@ agree (quotes 395, 396).
     same Step or seal it. Static runtimes use sealed Steps by default. Host
     tests drive the actual owner with delayed completions and pending work,
     then check final publication, cancellation, prefix failure and a failed
-    continuation. Flash still needs its composition arena and continuation
+    continuation. Flash still needs its per-layer continuation
     implementation before this path is enabled there.
+  - Activation now charges Flash's composition workspace and coherent argument
+    frame. The same frame's RAM Object gets an MMU-fenced GPU alias, retained
+    with the normal mappings and unmapped before its backing is freed. Scratch
+    uses the Image's row/Expert geometry, production Q8 sizes, registered MMQ
+    tiles and actual compute-unit count. The bound FlashSlot retains these
+    views. Host checks exercise the factory callbacks, exact CPU/GPU backing,
+    buffer separation and MMQ capacities across layers. The captured runtime
+    remains in use until the per-layer continuation/plans are wired.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

@@ -150,6 +150,15 @@ pub trait Model<'a> {
     }
     /// Exact argument and device staging requirements at this Image envelope.
     fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout>;
+    /// Device-shaped scratch can use the actual compute-unit count; the
+    /// default has no device-specific extension to its declared layout.
+    fn execution_layout_for_device(
+        &self,
+        registry: Registry<'_>,
+        _compute_units: u32,
+    ) -> Result<ExecutionLayout> {
+        self.execution_layout(registry)
+    }
     /// # Safety
     /// `words` is the exact exclusive coherent alias of the fenced `range`;
     /// retain it and the original reservation source through every reader.
@@ -187,6 +196,17 @@ pub trait Model<'a> {
         kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<()>;
+    /// Retain the GPU view of the same charged argument frame initialized
+    /// above. This lets model-owned coherent tables be read/written by Ops
+    /// without another allocator or an inferred GPU address.
+    /// # Safety
+    /// The frame's original RAM Object and MMU map are fenced, `range` aliases
+    /// exactly the bytes passed to initialize_arguments, and all CPU/device
+    /// users remain retained until the model detaches and its Steps drain.
+    /// The model orders writes to its shared fields through its Step's fences.
+    unsafe fn bind_argument_mapping(&self, _range: MappedRange<'a>) -> Result<()> {
+        Ok(())
+    }
     /// Drop private serializer/model views before their original backing retires.
     /// # Safety
     /// Runtime detached its real idle Channel, every Request/output drained,

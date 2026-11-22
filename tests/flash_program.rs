@@ -364,6 +364,193 @@ fn drain_exchange(
     assert_eq!(userd[35], 1);
     assert!(gpu.into_channel().is_ok());
 }
+// The activation callback retains a real CPU allocation mapped through the
+// same ObjectMemory/PageTables fixture. No GPU computation is performed.
+fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry<'_>) {
+    use flash::runtime::{CompositionFrame, CompositionLayout, DeviceBuffer as D, HostBuffer as H};
+    use modelos_core::{
+        image::Directory,
+        memory::{Kind, Range},
+        model::{
+            graph::{Graph, MAX_BUFFERS},
+            Factory,
+        },
+    };
+    use std::alloc::{alloc_zeroed, dealloc, Layout};
+    let directory = Directory::parse(data).unwrap();
+    let context_layout =
+        Factory::graph_layout(&modelos_models::activation::FACTORY, &directory).unwrap();
+    let context_pointer = unsafe { alloc_zeroed(context_layout) };
+    assert!(!context_pointer.is_null());
+    let context_bytes =
+        unsafe { std::slice::from_raw_parts_mut(context_pointer, context_layout.size()) };
+    let port = unsafe {
+        Factory::bind_graph(
+            &modelos_models::activation::FACTORY,
+            &directory,
+            context_bytes,
+        )
+    }
+    .unwrap();
+    let small = port.execution_layout_for_device(registry, 1).unwrap();
+    let execution = port.execution_layout_for_device(registry, 170).unwrap();
+    assert!(
+        execution.workspace_bytes >= small.workspace_bytes,
+        "actual compute units size the fixup"
+    );
+    assert_eq!(
+        execution.frame, small.frame,
+        "coherent row tables do not depend on compute units"
+    );
+    let mut bytes = vec![0; flash::arch::GRAPH_BYTES];
+    let used = flash::arch::prompt_pass(model, &mut bytes).unwrap();
+    let graph = Graph::parse(&bytes[..used]).unwrap();
+    let bank = registry
+        .entries
+        .iter()
+        .map(|e| e.resources().constant0_bytes)
+        .max()
+        .unwrap();
+    let layout = CompositionLayout::new(model, &graph, 170, bank).unwrap();
+    assert_eq!(execution.frame, layout.frame);
+    assert_eq!(execution.workspace_bytes, layout.arena_bytes);
+    assert!(execution.staging.descriptors >= layout.staging.descriptors);
+    assert!(execution.staging.push_words >= layout.staging.push_words);
+    let mut owner = Owner::new();
+    let allocation_layout =
+        Layout::from_size_align((layout.frame.size() + 4095) & !4095, 4096).unwrap();
+    let cpu = unsafe { alloc_zeroed(allocation_layout) };
+    assert!(!cpu.is_null());
+    let physical = Range {
+        address: cpu as u64,
+        bytes: allocation_layout.size() as u64,
+    };
+    owner.memory.add_range(Tier::Ram, physical).unwrap();
+    let object = owner
+        .memory
+        .import(Kind::Program, Tier::Ram, physical)
+        .unwrap();
+    let host = owner.map_object(object, 0xa400000000);
+    let arena = owner.map(0xa800000000, layout.arena_bytes);
+    let frame_range = MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap();
+    let arena_range = MappedRange::new(&arena, 0, layout.arena_bytes).unwrap();
+    unsafe {
+        port.initialize_arguments(
+            registry,
+            std::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+            arena_range,
+            1,
+        )
+        .unwrap();
+        port.bind_argument_mapping(frame_range).unwrap();
+        // No execution binding or worker was started. Retire releases the
+        // initialized model views before the same frame is used directly.
+        port.retire();
+    }
+    let mut frame = unsafe {
+        CompositionFrame::initialize(
+            layout,
+            std::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+        )
+    }
+    .unwrap();
+    unsafe { frame.bind_mapping(frame_range) }.unwrap();
+    let composition = frame.finish(graph, arena_range).unwrap();
+    let mut offsets = [0; MAX_BUFFERS];
+    let end = graph.layout(layout.rows, &mut offsets).unwrap();
+    assert!(layout.device(D::GateUpWeights).offset >= end);
+    let mut last = end;
+    for id in [
+        D::GateUpWeights,
+        D::DownWeights,
+        D::QuantizedInput,
+        D::GateUp,
+        D::Hidden,
+        D::QuantizedHidden,
+        D::Fixup,
+        D::StreamRing,
+    ] {
+        let span = layout.device(id);
+        let range = composition.device(id).unwrap();
+        assert_eq!(span.offset % 256, 0);
+        assert!(span.offset >= last);
+        assert_eq!(
+            (range.address(), range.bytes()),
+            (arena.virtual_address() + span.offset, span.bytes)
+        );
+        last = span.offset + span.bytes;
+    }
+    assert!(last <= layout.arena_bytes);
+    last = 0;
+    for id in [
+        H::RouteIds,
+        H::RouteWeights,
+        H::Slots,
+        H::Bounds,
+        H::Identity,
+        H::Input,
+        H::Routed,
+        H::Positions,
+        H::MtpRecords,
+        H::Ple,
+    ] {
+        let span = layout.host(id);
+        let range = composition.host(id).unwrap();
+        assert_eq!(span.offset % 256, 0);
+        assert!(span.offset >= last);
+        assert_eq!(range.mapping().object(), object);
+        assert_eq!(
+            (range.address(), range.bytes()),
+            (host.virtual_address() + span.offset, span.bytes)
+        );
+        let pointer = unsafe { composition.host_pointer(id) };
+        assert_eq!(
+            pointer as u64,
+            physical.address + span.offset,
+            "exact coherent CPU/GPU backing"
+        );
+        unsafe {
+            pointer.write_volatile(123);
+        }
+        assert_eq!(
+            unsafe { cpu.add(span.offset as usize).read_volatile() },
+            123
+        );
+        last = span.offset + span.bytes;
+    }
+    assert!(last <= layout.frame.size() as u64);
+    let g = model.prompt().weights().geometry().unwrap();
+    for layer in 0..g.layers {
+        for phase in [flash::mmq::Phase::GateUp, flash::mmq::Phase::Down] {
+            for experts in [1, 16] {
+                let selected = model
+                    .select_mmq(layer, phase, experts, layout.rows, layout.units)
+                    .unwrap();
+                assert!(layout.device(D::Fixup).bytes >= selected.fixup_bytes);
+                let weights = if phase == flash::mmq::Phase::GateUp {
+                    D::GateUpWeights
+                } else {
+                    D::DownWeights
+                };
+                assert!(
+                    layout.device(weights).bytes
+                        >= u64::from(experts) * selected.expert_bytes + 4096
+                );
+            }
+        }
+    }
+    assert_eq!(composition.mappings()[0].object(), arena.object());
+    assert_eq!(composition.mappings()[1].object(), host.object());
+    drop(composition);
+    owner.retire(host);
+    owner.retire(arena);
+    drop(owner);
+    unsafe {
+        dealloc(cpu, allocation_layout);
+        dealloc(context_pointer, context_layout);
+    }
+    println!("Flash composition activation: device-shaped arena, coherent mapped frame, original MMQ capacities and retained CPU/GPU aliases; CPU only");
+}
 fn actual() {
     let data = current();
     let model = flash::Model::parse(&data).unwrap();
@@ -753,6 +940,14 @@ fn actual() {
         bytes_per_thread: max_local,
         tpc_slots: 512,
     };
+    composition_binding(
+        &model,
+        &data,
+        Registry {
+            entries: &entries,
+            functions: &functions,
+        },
+    );
     let n = 8u32;
     let total = n * g.top_k;
     let layout = decision::rows_layout(g.experts, total).unwrap();

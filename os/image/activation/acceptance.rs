@@ -24,8 +24,9 @@ use core::{
     ptr,
 };
 
-// Format roles: descriptor source, push/signal, model scratch, VRAM descriptors.
-const MAPS: usize = 4;
+// Format roles: descriptor source, push/signal, model scratch, VRAM
+// descriptors, and the existing model argument frame's coherent RAM alias.
+const MAPS: usize = 5;
 
 #[cfg(test)]
 #[path = "acceptance_tests.rs"]
@@ -66,6 +67,7 @@ fn descriptor_alignment(bytes: usize) -> usize {
 #[must_use = "Keep command and Mapping owners through the last accepted reader or actual reset"]
 pub struct Acceptance {
     metadata: Option<RamBuffer>,
+    arguments: usize,
     arenas: [Option<RamBuffer>; MAPS],
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
@@ -112,7 +114,9 @@ impl Acceptance {
             .map_err(|_| Error::Capacity)
     }
     pub(crate) fn needs_room(resources: &Resources<'static>) -> Result<bool> {
-        let execution = resources.model().execution_layout(resources.registry()?)?;
+        let execution = resources
+            .model()
+            .execution_layout_for_device(resources.registry()?, resources.compute_units()?)?;
         unsafe {
             crate::platform::objects::with_memory(|memory| Self::needs_room_in(execution, memory))
         }
@@ -130,14 +134,18 @@ impl Acceptance {
         let registry = resources.registry().map_err(|e| (e, None))?;
         let execution = resources
             .model()
-            .execution_layout(registry)
+            .execution_layout_for_device(
+                registry,
+                resources.compute_units().map_err(|e| (e, None))?,
+            )
             .map_err(|e| (e, None))?;
         let layout = execution.staging();
         let depth = resources.channel_depth();
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let mut this = Self {
             metadata: None,
-            arenas: [None, None, None, None],
+            arguments: 0,
+            arenas: [const { None }; MAPS],
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             flights: ptr::null_mut(),
@@ -189,13 +197,15 @@ impl Acceptance {
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
-                end as u64,
-                align_of::<Allocation>()
+                pages(end)? as u64,
+                4096usize
+                    .max(align_of::<Allocation>())
                     .max(align_of::<Flight>())
                     .max(self.execution.frame().align()) as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
+        self.arguments = arguments;
         let cpu = self.metadata.as_ref().unwrap().pointer();
         self.slots = cpu.add(slots).cast();
         self.refs = cpu.add(refs).cast();
@@ -280,7 +290,29 @@ impl Acceptance {
                     Error::Capacity
                 })?,
         );
+        if self.execution.frame().size() != 0 {
+            let metadata = self.metadata.as_ref().unwrap();
+            (*self.slots.add(4)).id = Some(metadata.object());
+            (*self.slots.add(4)).reservation = Some(
+                space
+                    .reserve_object(
+                        metadata.object(),
+                        self.execution.frame().align().max(4096) as u64,
+                    )
+                    .map_err(|e| {
+                        self.mmu_error = Some(e);
+                        Error::Capacity
+                    })?,
+            );
+        }
         Ok(())
+    }
+    fn map_count(&self) -> usize {
+        if self.execution.frame().size() == 0 {
+            MAPS - 1
+        } else {
+            MAPS
+        }
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
         (*self.slots.add(i))
@@ -323,7 +355,7 @@ impl Acceptance {
         if resources.instance() != self.instance {
             return Err(Error::Stale);
         }
-        while self.mapped < MAPS {
+        while self.mapped < self.map_count() {
             let slot = &mut *self.slots.add(self.mapped);
             match slot.map_step(space) {
                 Ok(true) => self.mapped += 1,
@@ -337,12 +369,22 @@ impl Acceptance {
         for (i, m) in self.upstream.iter().enumerate() {
             self.refs.add(i).write(*m);
         }
-        for i in 0..MAPS {
+        for i in 0..self.map_count() {
             self.refs
                 .add(self.upstream.len() + i)
                 .write(self.mapping(i)?);
         }
-        let maps = core::slice::from_raw_parts(self.refs, self.upstream.len() + MAPS);
+        let maps = core::slice::from_raw_parts(self.refs, self.upstream.len() + self.map_count());
+        if self.execution.frame().size() != 0 {
+            resources.model().bind_argument_mapping(
+                MappedRange::new(
+                    self.mapping(4)?,
+                    self.arguments as u64,
+                    self.execution.frame().size() as u64,
+                )
+                .map_err(|_| Error::Invalid)?,
+            )?;
+        }
         let desc = self.arenas[0].as_ref().unwrap();
         let push = self.arenas[1].as_ref().unwrap();
         let signal_offset = push.physical().bytes - 4;

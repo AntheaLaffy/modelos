@@ -282,11 +282,15 @@ impl<'a> Binding<'a> {
 /// It holds the parsed graph Image, which owns the checked prompt, Live,
 /// Experts and catalogue views. `facts` answers from the Image: the key and
 /// vocabulary are the directory's, the row count is the Live port's, and the
-/// shapes are the prompt weights' geometry. The device-facing parts of the
-/// port (state, inputs, metadata, output, arguments, execution) are not
-/// implemented yet, so they refuse rather than invent values.
+/// shapes are the prompt weights' geometry. Activation owns the command,
+/// scratch and coherent argument Objects; this context keeps their typed
+/// views and the architecture data for the runtime.
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
+    architecture: [u8; flash::arch::GRAPH_BYTES],
+    architecture_bytes: usize,
+    composition_layout: core::cell::Cell<Option<flash::runtime::CompositionLayout>>,
+    composition_frame: UnsafeCell<Option<flash::runtime::CompositionFrame<'a>>>,
     /// The OS's sampled-output cells, bound before the runtime is handed
     /// over, exactly as the native context binds its readback.
     output: UnsafeCell<Option<qwen::Readback<'a>>>,
@@ -739,6 +743,36 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             workspace_bytes: u64::from(self.model.live().plan.staging_cap),
         })
     }
+    fn execution_layout_for_device(
+        &self,
+        registry: Registry<'_>,
+        units: u32,
+    ) -> Result<modelos_core::model::ExecutionLayout> {
+        let mut execution = self.execution_layout(registry)?;
+        let graph = modelos_core::model::graph::Graph::parse(
+            &self.architecture[..self.architecture_bytes],
+        )?;
+        let bank = registry
+            .entries
+            .iter()
+            .map(|e| e.resources().constant0_bytes)
+            .max()
+            .ok_or(Error::Invalid)?;
+        let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
+        execution.frame = composition.frame;
+        execution.workspace_bytes = composition.arena_bytes;
+        execution.staging.descriptors = execution
+            .staging
+            .descriptors
+            .max(composition.staging.descriptors);
+        execution.staging.push_words = execution
+            .staging
+            .push_words
+            .max(composition.staging.push_words);
+        execution.staging.kernels = execution.staging.kernels.max(composition.staging.kernels);
+        self.composition_layout.set(Some(composition));
+        Ok(execution)
+    }
     unsafe fn initialize_inputs(
         &self,
         _: MappedRange<'a>,
@@ -773,11 +807,20 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     unsafe fn initialize_arguments(
         &self,
         _: Registry<'a>,
-        _: &'a mut [u8],
+        frame: &'a mut [u8],
         _: MappedRange<'a>,
         _: u64,
     ) -> Result<()> {
-        Err(Error::Invalid)
+        let layout = self.composition_layout.get().ok_or(Error::State)?;
+        *self.composition_frame.get() =
+            Some(flash::runtime::CompositionFrame::initialize(layout, frame)?);
+        Ok(())
+    }
+    unsafe fn bind_argument_mapping(&self, range: MappedRange<'a>) -> Result<()> {
+        (*self.composition_frame.get())
+            .as_mut()
+            .ok_or(Error::State)?
+            .bind_mapping(range)
     }
     /// Park: the walks' AP gives its ring back before the ring, the walk and
     /// the slot are cleared, so a re-activation registers them again.
@@ -812,6 +855,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             *self.helper_walks[h].get() = None;
             *self.helper_queues[h].get() = modelos_core::engine::CpuQueue::new();
         }
+        *self.composition_frame.get() = None;
         *self.output.get() = None;
     }
     /// The graph device is the one the activation already took: same channel,
@@ -826,9 +870,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
-        _: MappedRange<'a>,
+        workspace: MappedRange<'a>,
         _: u32,
-        _: u32,
+        units: u32,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
@@ -859,11 +903,19 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     return Err(Error::Invalid);
                 }
             }
-            Ok(())
+            let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
+            if frame.layout.units != units {
+                return Err(Error::Invalid);
+            }
+            let graph = modelos_core::model::graph::Graph::parse(
+                &self.architecture[..self.architecture_bytes],
+            )?;
+            frame.finish(graph, workspace)
         })();
-        if let Err(error) = admitted {
-            return Err(BindFailure::Channel(error, channel));
-        }
+        let composition = match admitted {
+            Ok(composition) => composition,
+            Err(error) => return Err(BindFailure::Channel(error, channel)),
+        };
         // A second bind without a detach is a state error, and the channel
         // goes back untouched because no device has been built from it yet.
         let slot: &'a mut Option<flash::runtime::FlashSlot<'a>> = &mut *self.slot.get();
@@ -912,6 +964,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             Some(&self.filler),
         ));
         if let Some(bound) = slot.as_mut() {
+            bound.bind_composition(composition);
             for device in (*self.helper_devices.get()).iter_mut() {
                 if let Some(device) = device.take() {
                     if bound.add_helper(device).is_err() {
@@ -972,6 +1025,10 @@ impl modelos_core::model::Factory for Models {
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model: flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?,
+            architecture: [0; flash::arch::GRAPH_BYTES],
+            architecture_bytes: 0,
+            composition_layout: core::cell::Cell::new(None),
+            composition_frame: UnsafeCell::new(None),
             output: UnsafeCell::new(None),
             slot: UnsafeCell::new(None),
             queue: UnsafeCell::new(modelos_core::engine::CpuQueue::new()),
@@ -994,6 +1051,8 @@ impl modelos_core::model::Factory for Models {
             filler: flash::walk::Filler::new(),
             scratch: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
         });
+        (*context).architecture_bytes =
+            flash::arch::prompt_pass(&(*context).model, &mut (*context).architecture)?;
         core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);
         let named = (*context)
             .model

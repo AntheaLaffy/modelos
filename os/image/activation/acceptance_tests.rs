@@ -203,7 +203,8 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     // No storage/MMU capability is fabricated or dereferenced by this fixture.
     let mut stage = Acceptance {
         metadata: None,
-        arenas: [None, None, None, None],
+        arguments: 0,
+        arenas: [const { None }; MAPS],
         slots: ptr::null_mut(),
         refs: ptr::null_mut(),
         flights: ptr::null_mut(),
