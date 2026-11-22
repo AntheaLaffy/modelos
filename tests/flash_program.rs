@@ -1559,6 +1559,7 @@ fn actual() {
         .into_iter()
         .map(|role| (0, role))
         .chain([(1, 0)])
+        .chain((32..37).map(|role| (1, role)))
         {
             let w = prompt.weights().tensor(layer, role).unwrap();
             let n = u64::from(w.ne1.max(1));
@@ -1582,6 +1583,23 @@ fn actual() {
             }));
             views.push((address & !4095, (address + bytes + 4095) & !4095));
         }
+        let embedding = prompt.weights().global(0).unwrap();
+        let block = (0..prompt.weights().blocks())
+            .map(|i| prompt.weights().block(i).unwrap())
+            .find(|b| b.kind == embedding.kind)
+            .unwrap();
+        let bytes = u64::from(embedding.ne0 / block.elements)
+            * u64::from(block.bytes)
+            * u64::from(embedding.ne1);
+        views.push((
+            embedding.native & !4095,
+            (embedding.native + bytes + 4095) & !4095,
+        ));
+        let conv = prompt.weights().state().unwrap().ple_conv;
+        views.push((
+            conv & !4095,
+            (conv + u64::from(g.n) * u64::from(g.hc) * 8 + 4095) & !4095,
+        ));
         views.sort();
         let mut spans: Vec<(u64, u64)> = Vec::new();
         for (base, end) in views {
@@ -1848,6 +1866,154 @@ fn actual() {
                 {
                     let mut composed_operands = operands.clone();
                     composed_operands.push(&composed_arena);
+                    {
+                        use flash::arch::buffer as B;
+                        use flash::prelude::{Embedding, Ple, PleBuffers};
+                        struct PreludePlaces<'a>(MappedRange<'a>);
+                        impl Places for PreludePlaces<'_> {
+                            fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+                                Err(modelos_core::Error::Invalid)
+                            }
+                            fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                                Err(modelos_core::Error::Invalid)
+                            }
+                            fn live(
+                                &self,
+                                layer: u32,
+                                role: u32,
+                            ) -> modelos_core::Result<(u64, u64)> {
+                                if layer == 0 && role == flash::vocabulary::PLE_INPUT {
+                                    Ok((self.0.address(), self.0.bytes()))
+                                } else {
+                                    Err(modelos_core::Error::Invalid)
+                                }
+                            }
+                        }
+                        let at = |i: u32| {
+                            MappedRange::new(
+                                &composed_arena,
+                                offsets[i as usize],
+                                graph.buffer_bytes(i, m).unwrap(),
+                            )
+                            .unwrap()
+                        };
+                        let input = owner.map(0xeb00000000, row * u64::from(g.n) * 4);
+                        let places = PreludePlaces(
+                            MappedRange::new(&input, 0, row * u64::from(g.n) * 4).unwrap(),
+                        );
+                        let tokens: Vec<_> = (0..m)
+                            .map(|i| (work[0].token + i) % model.image().description().vocab)
+                            .collect();
+                        let embedding = Embedding {
+                            tokens: &tokens,
+                            embeddings: at(B::EMBEDDINGS),
+                            residual: at(B::RESIDUAL),
+                        };
+                        let ple = Ple {
+                            rows: m,
+                            bank: &binding,
+                            input: places.0,
+                            residual: at(B::RESIDUAL),
+                            buffers: PleBuffers {
+                                bf16: at(B::MIXED_BF16),
+                                low: Some(at(B::MIXED_LOW)),
+                                key: at(B::PLE_KEY),
+                                query: at(B::PLE_QUERY),
+                                value: at(B::MIXED),
+                                gate: at(B::SCALES),
+                                gated: at(B::GATED),
+                            },
+                        };
+                        let mut prelude_operands = composed_operands.clone();
+                        prelude_operands.push(&input);
+                        let p = model
+                            .compile_embedding(
+                                &embedding,
+                                registry,
+                                staging(&frame, &mut stage, &mut push, &signal, local),
+                                key,
+                                &work,
+                                &prelude_operands,
+                            )
+                            .unwrap_or_else(|e| panic!("embedding slot{slot} rows{m}: {e:?}"));
+                        let mut expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                            .into_iter()
+                            .map(|(kernel, args)| (kernel, args.to_vec()))
+                            .collect();
+                        assert_eq!(p.recording().kernels, m + 1);
+                        drop(p);
+                        let p = model
+                            .compile_ple(
+                                &ple,
+                                registry,
+                                staging(&frame, &mut stage, &mut push, &signal, local),
+                                key,
+                                &work,
+                                &prelude_operands,
+                            )
+                            .unwrap_or_else(|e| panic!("PLE slot{slot} rows{m}: {e:?}"));
+                        expected.extend(
+                            active_arguments(&model, &p, &frame, &entries)
+                                .into_iter()
+                                .map(|(kernel, args)| (kernel, args.to_vec())),
+                        );
+                        drop(p);
+                        let p = model
+                            .compile_graph(
+                                &graph,
+                                0..1,
+                                1 << flash::arch::segment::PRELUDE,
+                                m,
+                                composed_arena.virtual_address(),
+                                &places,
+                                &[],
+                                &tokens,
+                                &binding,
+                                None,
+                                registry,
+                                staging(&frame, &mut stage, &mut push, &signal, local),
+                                key,
+                                &work,
+                                &prelude_operands,
+                            )
+                            .unwrap_or_else(|e| {
+                                panic!("composed prelude slot{slot} rows{m}: {e:?}")
+                            });
+                        let actual: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                            .into_iter()
+                            .map(|(kernel, args)| (kernel, args.to_vec()))
+                            .collect();
+                        assert_eq!(actual, expected, "embedding and PLE kernels and arguments");
+                        assert_eq!(p.recording().roots, 1);
+                        let mut retained = prelude_operands.clone();
+                        retained.extend(code.iter());
+                        retained.extend([&frame, &local_map]);
+                        drain_program(&p, &retained, &signal);
+                        println!("composed Flash prelude slot{slot} rows{m}: identical embedding + PLE kernels and arguments, one root/Step/post; CPU only");
+                        drop(p);
+                        // The original embedding builder refuses an omitted row;
+                        // the graph must forward the exact same token slice.
+                        assert!(model
+                            .compile_graph(
+                                &graph,
+                                0..1,
+                                1 << flash::arch::segment::PRELUDE,
+                                m,
+                                composed_arena.virtual_address(),
+                                &places,
+                                &[],
+                                &tokens[..tokens.len() - 1],
+                                &binding,
+                                None,
+                                registry,
+                                staging(&frame, &mut stage, &mut push, &signal, local),
+                                key,
+                                &work,
+                                &prelude_operands
+                            )
+                            .is_err());
+                        owner.retire(input);
+                    }
                     let composed = model
                         .compile_graph(
                             &graph,
@@ -1856,6 +2022,7 @@ fn actual() {
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
+                            &[],
                             &[],
                             &binding,
                             None,
@@ -1886,6 +2053,7 @@ fn actual() {
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
+                            &[],
                             &[],
                             &binding,
                             None,
@@ -2049,6 +2217,7 @@ fn actual() {
                             composed_arena.virtual_address(),
                             &Nowhere,
                             &empty_plans,
+                            &[],
                             &binding,
                             None,
                             registry,
@@ -2115,6 +2284,7 @@ fn actual() {
                             composed_arena.virtual_address(),
                             &Nowhere,
                             &final_plans,
+                            &[],
                             &binding,
                             None,
                             registry,
@@ -2216,6 +2386,7 @@ fn actual() {
                                     composed_arena.virtual_address(),
                                     &Nowhere,
                                     &plans,
+                                    &[],
                                     &binding,
                                     None,
                                     registry,
@@ -2469,6 +2640,7 @@ fn actual() {
                                     composed_arena.virtual_address(),
                                     &Nowhere,
                                     &plans,
+                                    &[],
                                     &binding,
                                     None,
                                     registry,
@@ -2730,6 +2902,7 @@ fn actual() {
                     m,
                     arena.virtual_address(),
                     &Nowhere,
+                    &[],
                     &[],
                     &binding,
                     Some(positions),

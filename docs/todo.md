@@ -72,7 +72,7 @@ agree (quotes 395, 396).
   - `models/src/flash/arch.rs` builds Flash's prompt pass from the Image's
     geometry; `models/src/flash/vocabulary.rs` registers Flash's stage
     builders (`hc_read`, `gdn`, `qsa`, `hc_write`, `router`, `shared`,
-    `expert_groups`, `combine`) by name.
+    `expert_groups`, `combine`, `embedding`, `ple`) by name.
   - Composed so far, checked in `tests/flash_program.rs` against the builders
     compiled one by one for 1 to 512 rows: every layer's attention half
     (segment ATTENTION) and the feed-forward read with the router (segment
@@ -98,13 +98,19 @@ agree (quotes 395, 396).
     argument and recording extent with that builder, then run the CPU worker
     gate and drain the Step for success, failure and cancellation, for both
     state slots and all six row shapes above (CPU emulation only).
+  - PRELUDE now runs embedding and PLE once before layer 0. Embedding takes
+    the Step's exact token slice; PLE reads its prepared rows through LIVE.
+    Host checks map the global embedding, layer 1's PLE weights and convolution,
+    then compare every kernel and argument with `compile_embedding` plus
+    `compile_ple` for both slots/all six row shapes; one root posts and drains.
+    Preparing the PLE rows remains the existing CPU work, outside this Program.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. Embedding and PLE (`prelude.rs`) before layer 0, the output
-     hyper-connection after the last layer, then the MTP draft prompt. The
+  1. The output hyper-connection after the last layer, then the MTP draft
+     prompt. The
      prompt pass has no LM head or sampler: the globals hold no
      `output.weight`; the decode window produces the first token.
   2. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and

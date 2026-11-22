@@ -13,6 +13,7 @@ use super::{
     hc::{Buffers as HcBuffers, Half, Next, Read, Write},
     linear::{Input, Projection, WeightId},
     mmq::Quantize,
+    prelude::{Embedding, Ple, PleBuffers},
     program::{self, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
@@ -32,7 +33,9 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 8] = [
+pub const OPERATIONS: [&str; 10] = [
+    "embedding",
+    "ple",
     "hc_read",
     "gdn",
     "qsa",
@@ -49,6 +52,8 @@ const ROUTE_KERNEL: u32 = 19;
 
 /// The Live role holding the walk's group tables for a layer.
 pub const GROUP_PLAN: u32 = 0;
+/// The CPU PLE hash/lookups, already prepared for the Step's token rows.
+pub const PLE_INPUT: u32 = 1;
 
 /// Existing builders in the order the walk planned. The vocabulary does no
 /// routing or placement: membership, tables, buffers and transfers are the
@@ -102,6 +107,7 @@ struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
     sequence: RefCell<&'s mut Sequence<'record>>,
     registry: Registry<'a>,
     plans: &'plan [GroupPlan<'a, 'image>],
+    tokens: &'plan [u32],
     /// The round's QSA position records, published by the caller.
     positions: Option<PositionRows<'a>>,
     failure: Cell<Option<gpu::Error>>,
@@ -147,6 +153,34 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "embedding" => {
+                let p = Embedding {
+                    tokens: self.tokens,
+                    embeddings: range(0)?,
+                    residual: range(1)?,
+                };
+                self.model
+                    .embedding_calls(&p, private, self.batch, self.operands, &mut sink)
+            }
+            "ple" => {
+                let p = Ple {
+                    rows,
+                    bank: self.bank,
+                    input: range(0)?,
+                    residual: range(1)?,
+                    buffers: PleBuffers {
+                        bf16: range(2)?,
+                        low: Some(range(3)?),
+                        key: range(4)?,
+                        query: range(5)?,
+                        value: range(6)?,
+                        gate: range(7)?,
+                        gated: range(8)?,
+                    },
+                };
+                self.model
+                    .ple_calls(&p, private, self.batch, self.operands, &mut sink)
+            }
             "hc_read" => {
                 let p = Read {
                     layer,
@@ -426,6 +460,8 @@ impl<'image> Model<'image> {
     /// The arena and every weight the operations read are among `operands`.
     /// `plans` are the walk's layer plans; EXPERTS requires one, even when
     /// there are no GPU groups (all routed rows came from CPU Experts).
+    /// PRELUDE takes the exact `tokens` for these rows and the prepared PLE
+    /// input through `Places::live` role PLE_INPUT.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_graph<'a>(
         &'a self,
@@ -436,6 +472,7 @@ impl<'image> Model<'image> {
         arena: u64,
         places: &dyn Places,
         plans: &[GroupPlan<'a, 'image>],
+        tokens: &[u32],
         bank: &'a BankBinding<'a>,
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
@@ -456,6 +493,7 @@ impl<'image> Model<'image> {
                     sequence: RefCell::new(sequence),
                     registry,
                     plans,
+                    tokens,
                     positions,
                     failure: Cell::new(None),
                 };

@@ -7,8 +7,8 @@
 //! hyper-connection read, the GDN recurrence or the QSA attention, and the
 //! write fused with the feed-forward half's norm) and the feed-forward read
 //! with the router, the shared Expert and the routed/shared combine
-//! (`docs/todo.md` item 4). The routed groups and embedding join these in
-//! `flash::vocabulary`.
+//! (`docs/todo.md` item 4), with embedding and PLE before layer 0. The
+//! operations are registered in `flash::vocabulary`.
 use super::Model;
 use modelos_core::image::Part;
 use modelos_core::model::graph::{BufferSpec, Header, Operand, StageSpec, Term, MAGIC, OPERANDS};
@@ -94,6 +94,9 @@ pub mod buffer {
     pub const SHARED_SCALAR: u32 = 39;
     pub const ROUTED: u32 = 40;
     pub const SLOTS: u32 = 41;
+    pub const EMBEDDINGS: u32 = 42;
+    pub const PLE_KEY: u32 = 43;
+    pub const PLE_QUERY: u32 = 44;
 }
 
 /// The recurrence and attention scratch, which Strata sizes once (64 MiB).
@@ -228,6 +231,8 @@ pub mod segment {
     pub const SHARED: u32 = 2;
     /// Routed groups, followed by the routed/shared sum and HC write.
     pub const EXPERTS: u32 = 3;
+    /// Embedding and PLE, once before layer 0.
+    pub const PRELUDE: u32 = 4;
 }
 
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
@@ -380,6 +385,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         [rows, f(fact::TOP_K), f(fact::HIDDEN)],
     )?;
     w.buffer(B::SLOTS, "slots", 4, [rows, f(fact::TOP_K), one])?;
+    w.buffer(B::EMBEDDINGS, "embeddings", 4, [rows, f(fact::HIDDEN), one])?;
+    w.buffer(B::PLE_KEY, "ple_key", 4, [rows, f(fact::WIDE), one])?;
+    w.buffer(B::PLE_QUERY, "ple_query", 4, [rows, f(fact::WIDE), one])?;
     let last = g.layers - 1;
     let every = g.attention_interval;
     // A GDN layer is every layer but the last of each interval; that last one
@@ -406,7 +414,38 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     };
     // Layer 0 reads the embedding unnormalized; every later attention half
     // reads the norm the previous layer's feed-forward write fused in.
-    use segment::{ATTENTION, EXPERTS, ROUTE, SHARED};
+    use segment::{ATTENTION, EXPERTS, PRELUDE, ROUTE, SHARED};
+    w.stage(
+        "embedding",
+        0,
+        0,
+        0,
+        0,
+        PRELUDE,
+        &[b(B::EMBEDDINGS), b(B::RESIDUAL)],
+    )?;
+    w.stage(
+        "ple",
+        0,
+        0,
+        0,
+        0,
+        PRELUDE,
+        &[
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::PLE_INPUT,
+            },
+            b(B::RESIDUAL),
+            b(B::MIXED_BF16),
+            b(B::MIXED_LOW),
+            b(B::PLE_KEY),
+            b(B::PLE_QUERY),
+            b(B::MIXED),
+            b(B::SCALES),
+            b(B::GATED),
+        ],
+    )?;
     w.stage("hc_read", 0, 0, 0, 0, ATTENTION, &read(0, 0))?;
     if last > 0 {
         w.stage("hc_read", 1, last, 1, 1, ATTENTION, &read(0, 1))?;
