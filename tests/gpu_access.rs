@@ -133,11 +133,71 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             .unwrap();
         assert_eq!(usage[0].counts().notifications, 0);
         assert_eq!(usage[1].counts().accesses, 37);
+        let mut canonical = None;
+        let published = modelos_core::memory::access::observe(
+            &memory,
+            &mut canonical,
+            &second_map,
+            event,
+            &binding,
+            65536,
+            1,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (
+                published.object,
+                published.version,
+                published.epoch,
+                published.counts.accesses
+            ),
+            (second, memory.get(second).unwrap().version, 1, 37)
+        );
+        assert_eq!(
+            modelos_core::memory::access::observe(
+                &memory,
+                &mut canonical,
+                &second_map,
+                event,
+                &binding,
+                65536,
+                0
+            )
+            .unwrap(),
+            None
+        );
+        let foreign_memory = ObjectMemory::<32, 32>::new(58);
+        assert!(modelos_core::memory::access::observe(
+            &foreign_memory,
+            &mut canonical,
+            &second_map,
+            event,
+            &binding,
+            65536,
+            1
+        )
+        .is_err());
+        assert_eq!(canonical.as_ref().unwrap().counts().accesses, 37);
         let mut alien = event;
         alien.instance += 4096;
         assert!(attribute(alien, &binding, 65536, &mappings)
             .unwrap()
             .is_none());
+        assert_eq!(
+            modelos_core::memory::access::observe(
+                &memory,
+                &mut canonical,
+                &second_map,
+                alien,
+                &binding,
+                65536,
+                1
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(canonical.as_ref().unwrap().counts().accesses, 37);
         assert!(matches!(
             attribute(event, &binding, 0x400000, &mappings),
             Err(Error::Invalid)
@@ -154,6 +214,53 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
                 hit.subregions()
             ),
             Err(Error::Stale)
+        );
+        // Retire the exact original mapping, move the same KV Object and
+        // remap it only after the emulated clear/drain epoch changes.
+        tables
+            .unmap(&mut memory, &mut mmu, second_map, &quiet)
+            .ok()
+            .unwrap()
+            .finish(&mut memory, &mut tables, &mut mmu)
+            .ok()
+            .unwrap();
+        let movement = memory.begin_move(second, Tier::Ram, 4096).unwrap();
+        memory.commit_move(movement).ok().unwrap();
+        let changed = tables
+            .map(&mut memory, &mut mmu, second, 0x40200000, &quiet)
+            .unwrap()
+            .finish(&mut tables, &mut mmu)
+            .ok()
+            .unwrap();
+        let next = modelos_core::memory::access::observe(
+            &memory,
+            &mut canonical,
+            &changed,
+            Event {
+                count: 11,
+                subregions: 2,
+                ..event
+            },
+            &binding,
+            65536,
+            2,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(next.object, published.object);
+        assert_eq!(next.version, published.version + 1);
+        assert_eq!(
+            (
+                next.epoch,
+                next.counts.notifications,
+                next.counts.accesses,
+                next.counts.subregions
+            ),
+            (2, 1, 11, 2)
+        );
+        assert_eq!(
+            published.counts.accesses, 37,
+            "the earlier read-only policy input remains a snapshot"
         );
     }
 }

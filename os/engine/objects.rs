@@ -854,6 +854,8 @@ pub struct Instance<E: Engine> {
     /// The placement policy's state between Steps and the table it last
     /// wrote (`policy::PlacementState`).
     placement: crate::engine::policy::PlacementState,
+    kv_pending: Option<crate::memory::access::Usage>,
+    kv_usage: Option<crate::memory::access::Usage>,
     /// Strata's draft policy for this Instance's decode windows
     /// (`policy::draft_round`).
     draft: crate::engine::policy::draft::DraftPolicy,
@@ -933,6 +935,8 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).placement).write(
             crate::engine::policy::PlacementState::new(policy.placement()),
         );
+        core::ptr::addr_of_mut!((*storage).kv_pending).write(None);
+        core::ptr::addr_of_mut!((*storage).kv_usage).write(None);
         core::ptr::addr_of_mut!((*storage).draft).write(
             crate::engine::policy::draft::DraftPolicy::new(crate::engine::policy::draft::MAX_T),
         );
@@ -1185,6 +1189,17 @@ impl<E: Engine> Instance<E> {
     pub fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
         self.engine.join_source(layer, key)
     }
+    /// Last published read-only counter observation for an exact KV Object
+    /// generation/placement version. It is input to policy hooks, never a pin,
+    /// current-placement grant or a reason to attribute a later stale event.
+    pub fn kv_usage(&self) -> Option<crate::memory::access::Usage> {
+        self.kv_usage
+    }
+    /// The mechanism accumulates observations beside accepted work. Publication
+    /// remains at the existing between-Step observe hook below.
+    pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage) {
+        self.kv_pending = Some(usage);
+    }
     /// Set the policy a control request names. Legal between Steps only: the
     /// ordering it changes is read as each Step selects its batch.
     pub fn set_policy(&mut self, policy: Policy) -> Result<()> {
@@ -1251,6 +1266,9 @@ impl<E: Engine> Instance<E> {
     /// Record what the owner measured of this Instance's last Step, so
     /// `activate` can route by it.
     pub fn observe(&mut self, seen: &crate::engine::policy::Observation) {
+        if let Some(usage) = self.kv_pending.take() {
+            self.kv_usage = Some(usage);
+        }
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
         // The draft policy, between Steps: it learns from the window that
         // ran and writes the next window's drafts.

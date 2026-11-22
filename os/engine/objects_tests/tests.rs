@@ -1647,3 +1647,50 @@ fn a_quarantined_instance_keeps_its_channel_without_stopping_other_polling() {
         }
     }
 }
+
+#[test]
+fn kv_counter_observations_publish_as_policy_input_only_at_the_existing_hook() {
+    let mut instance = instance(Policy::Deadline, 1);
+    assert_eq!(instance.kv_usage(), None);
+    let usage = crate::memory::access::Usage {
+        object: crate::memory::ObjectId {
+            namespace: 91,
+            slot: 4,
+            generation: 3,
+        },
+        version: 7,
+        epoch: 12,
+        counts: crate::memory::access::AccessCounts {
+            notifications: 2,
+            accesses: 37,
+            subregions: 5,
+        },
+    };
+    instance.stage_kv_usage(usage);
+    assert_eq!(instance.kv_usage(), None);
+    let observation = crate::engine::policy::Observation {
+        tokens: 1,
+        elapsed_ns: 10,
+        busy_ns: 5,
+    };
+    instance.observe(&observation);
+    assert_eq!(instance.kv_usage(), Some(usage));
+    let next = crate::memory::access::Usage {
+        epoch: 13,
+        counts: crate::memory::access::AccessCounts {
+            accesses: 48,
+            ..usage.counts
+        },
+        ..usage
+    };
+    instance.stage_kv_usage(next);
+    assert_eq!(instance.kv_usage(), Some(usage));
+    instance.observe(&observation);
+    assert_eq!(instance.kv_usage(), Some(next));
+    instance.observe(&observation);
+    assert_eq!(
+        instance.kv_usage(),
+        Some(next),
+        "a quiet interval does not invent counts"
+    );
+}

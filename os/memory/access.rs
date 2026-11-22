@@ -154,3 +154,53 @@ fn a_clear_for_an_old_kv_mapping_epoch_cannot_rearm_attribution() {
     assert_eq!(epoch.version(), None);
     assert!(!unsafe { epoch.arm(0) });
 }
+
+/// Read-only policy input for one exact KV Object/placement version. These
+/// are sums of reported counter values, not a count of every memory access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Usage {
+    pub object: ObjectId,
+    pub version: u64,
+    pub epoch: u64,
+    pub counts: AccessCounts,
+}
+/// Consume one sample against an actual retained KV Mapping and canonical
+/// Object pin. There is no source acquisition, placement or policy choice.
+/// # Safety
+/// Same channel/PDB and actual active clear/drain epoch as access::attribute;
+/// all mapping owners stay retained through the enclosing owner callback.
+pub unsafe fn observe<const O: usize, const R: usize>(
+    memory: &crate::memory::ObjectMemory<O, R>,
+    usage: &mut Option<KvUsage>,
+    mapping: &crate::gpu::page_tables::Mapping,
+    event: crate::gpu::access::Event,
+    binding: &crate::gpu::fault::Binding,
+    granule: u64,
+    epoch: u64,
+) -> Result<Option<Usage>> {
+    if epoch == 0 {
+        return Ok(None);
+    }
+    let Some(observation) = crate::gpu::access::attribute(event, binding, granule, &[mapping])?
+    else {
+        return Ok(None);
+    };
+    let object = memory.pinned(mapping.owner())?;
+    if object.kind != Kind::KvBlock {
+        return Ok(None);
+    }
+    if usage
+        .as_ref()
+        .is_none_or(|old| old.object() != object.id || old.version() != object.version)
+    {
+        *usage = Some(KvUsage::new(object)?);
+    }
+    let usage = usage.as_mut().unwrap();
+    usage.record(object, observation.count(), observation.subregions())?;
+    Ok(Some(Usage {
+        object: usage.object(),
+        version: usage.version(),
+        epoch,
+        counts: usage.counts(),
+    }))
+}

@@ -241,6 +241,7 @@ pub struct Resources<'c> {
     kv_page_tokens: u32,
     kv_stride: u64,
     kv_bytes: u64,
+    kv_usage: Option<crate::memory::access::KvUsage>,
     input_bytes: usize,
     native_bytes: u64,
     windows: [Option<Reservation>; 2],
@@ -464,6 +465,7 @@ impl<'c> Resources<'c> {
             kv_page_tokens: state.page_tokens,
             kv_stride,
             kv_bytes,
+            kv_usage: None,
             input_bytes,
             native_bytes,
             windows: [None, None],
@@ -1208,6 +1210,40 @@ impl<'c> Resources<'c> {
             return Err(Error::State);
         }
         unsafe { Ok(core::slice::from_raw_parts(self.refs, self.own() + MAPS)) }
+    }
+    /// Original retained KV mapping and pin, supplied only by an active domain
+    /// sampling epoch. Observations accumulate here while a Step is in flight;
+    /// the Instance publishes a read-only policy row at its existing hook.
+    /// # Safety
+    /// The same Space/channel and current clear/drain epoch supplied this event.
+    pub(crate) unsafe fn observe_access(
+        &mut self,
+        event: crate::gpu::access::Event,
+        binding: &crate::gpu::fault::Binding,
+        configuration: crate::gpu::access::Configuration,
+        epoch: u64,
+    ) -> Result<Option<crate::memory::access::Usage>> {
+        if !self.done || self.failed.is_some() || binding.channel != self.rm_handle as u64 {
+            return Ok(None);
+        }
+        let mapping = match self.mapping(4) {
+            Ok(mapping) => mapping,
+            Err(_) => return Ok(None),
+        };
+        // NVIDIA's UVM GPU notification path clears these entries as MIMC;
+        // use that observed CONFIG field, not a fixed 64 KiB/2 MiB assumption.
+        objects::with_memory(|memory| {
+            crate::memory::access::observe(
+                memory,
+                &mut self.kv_usage,
+                mapping,
+                event,
+                binding,
+                configuration.mimc_granule_bytes(),
+                epoch,
+            )
+        })
+        .map_err(|_| Error::Invalid)
     }
     /// Select and charge growth from actual pending demand and free Memory.
     /// NoSpace leaves the initialized pool untouched; no other owner is evicted.

@@ -141,7 +141,11 @@ impl Events {
     }
     /// One bounded action a pass: bring the fault ring up, then drain up to
     /// `PER_PASS` entries from each ring.
-    pub fn service<B: gsp::Registers>(&mut self, port: &mut Port<'_, B>) -> Counts {
+    pub fn service<B: gsp::Registers>(
+        &mut self,
+        port: &mut Port<'_, B>,
+        mut observed: impl FnMut(access::Event, Option<access::Configuration>),
+    ) -> Counts {
         if let Some(faults) = self.faults.as_mut() {
             match faults.progress(port) {
                 Ok(Progress::Live) => {
@@ -179,6 +183,7 @@ impl Events {
                     Ok(Some(event)) => {
                         self.counts.notifications += 1;
                         self.counts.accesses += u64::from(event.count);
+                        observed(event, counters.configuration());
                     }
                     Ok(None) => break,
                     Err(_) => break,

@@ -716,6 +716,23 @@ agree (quotes 395, 396).
   re-enable ownership. Per-KV publication to the policy table remains next;
   no clear or access counter is qualified on hardware by these host checks.
 
+- Progress (2026-11-22): active-epoch notifications now travel from the
+  original Events/Space service to each retained Resources owner's actual KV
+  Mapping. `KvUsage` verifies the canonical Mapping pin/Object version and
+  accumulates reported notifications/counts/subregions. The Instance stages
+  those observations beside accepted work and publishes a read-only `kv_usage`
+  row at its existing between-Step observe hook. The row names the exact
+  Object, placement version and sampling epoch; it grants no source or current
+  placement ownership. Host tests cover foreign identities/namespaces, zero
+  epochs, changed placement versions and publication timing. The policy loader
+  can read this generic Instance input; its ABI integration remains the other
+  lane's item 4a. Preemption and 2 MiB mappings already have runtime callers and
+  host checks. Mechanism wiring is covered on the host; counter/clear hardware
+  qualification remains the ordered verification work. This consumer covers
+  Resources' native KV pool. Flash's captured session banks are separate from
+  its token-bookkeeping pool; observing those declared state views is still
+  open. Step 1 also stays open for the shared policy-hook integration.
+
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
   mappings use 2 MiB GPU pages.

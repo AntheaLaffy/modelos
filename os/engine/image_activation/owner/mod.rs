@@ -320,7 +320,12 @@ impl Owner {
         // The GPU's fault ring and access counters, every pass: a fault is
         // reported as it lands, not only by the Step deadline it stalls.
         if let Some(Ok(space)) = self.gpu_space.as_mut() {
-            if let Err(code) = space.service_events() {
+            let retained = &mut self.retained_activations;
+            if let Err(code) = space.service_events_with(|event, binding, configuration, epoch| {
+                if let Some(images) = retained.as_mut() {
+                    images.observe_access(event, &binding, configuration, epoch);
+                }
+            }) {
                 if !self.events_refused {
                     self.events_refused = true;
                     puts(c"ROLE_GPU_EVENTS start_refused code=");

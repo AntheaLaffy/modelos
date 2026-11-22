@@ -854,6 +854,27 @@ impl Retained {
         }
         moved
     }
+    /// Attribute through each original Resources owner's retained KV alias.
+    /// No policy table is changed while its accepted Step is running.
+    pub(crate) unsafe fn observe_access(
+        &mut self,
+        event: crate::gpu::access::Event,
+        binding: &crate::gpu::fault::Binding,
+        configuration: crate::gpu::access::Configuration,
+        epoch: u64,
+    ) {
+        for owner in &mut self.slots {
+            let Some(resources) = owner.resources.as_mut() else {
+                continue;
+            };
+            if let Ok(Some(usage)) = resources.observe_access(event, binding, configuration, epoch)
+            {
+                if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
+                    instance.stage_kv_usage(usage);
+                }
+            }
+        }
+    }
     /// A failed RAM admission asks the same owner for one parked body or an
     /// idle Instance. Accepted Request, copy and DMA users drain first.
     /// # Safety

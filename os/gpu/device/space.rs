@@ -485,6 +485,22 @@ impl<'a> Space<'a> {
     /// # Safety
     /// The serialized owner pass; nothing else holds this domain's MMU.
     pub unsafe fn service_events(&mut self) -> memory::Result<super::events::Counts> {
+        self.service_events_with(|_, _, _, _| {})
+    }
+    /// A sample is delivered only under the original active clear/drain epoch,
+    /// observed configuration and an actual rooted channel identity.
+    /// # Safety
+    /// Same serialized owner as service_events. The callback reads retained
+    /// mappings only and cannot change this Space's mappings/config/epoch.
+    pub unsafe fn service_events_with(
+        &mut self,
+        mut observed: impl FnMut(
+            crate::gpu::access::Event,
+            crate::gpu::fault::Binding,
+            crate::gpu::access::Configuration,
+            u64,
+        ),
+    ) -> memory::Result<super::events::Counts> {
         self.live()?;
         let s = &mut *self.state;
         let mut port =
@@ -492,7 +508,25 @@ impl<'a> Space<'a> {
         if s.events.is_none() {
             s.events = Some(super::events::Events::start(&mut port)?);
         }
-        Ok(s.events.as_mut().unwrap().service(&mut port))
+        let epoch = s
+            .counter_epoch
+            .version()
+            .filter(|_| s.counter_epoch.active());
+        let bindings = s.bindings;
+        Ok(s.events
+            .as_mut()
+            .unwrap()
+            .service(&mut port, |event, configuration| {
+                let (Some(epoch), Some(configuration)) = (epoch, configuration) else {
+                    return;
+                };
+                if let Some(binding) = bindings.iter().flatten().find(|binding| {
+                    binding.instance == event.instance
+                        && binding.aperture == event.instance_aperture as u32
+                }) {
+                    observed(event, *binding, configuration, epoch);
+                }
+            }))
     }
     pub fn counter_epoch(&self) -> memory::Result<(Option<u64>, bool)> {
         let epoch = &self.live()?.counter_epoch;
