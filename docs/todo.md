@@ -464,6 +464,21 @@ agree (quotes 395, 396).
   `engine::policy::join_split` (the destinations `prompt.rs`'s
   `cpu_assignment` chose, as `join::Target` values, returning
   `Strategy::Probe`), handed to codex through its `resume-msg.md`.
+- Progress (2026-11-22): the ABI is at version 3 and carries every hook
+  `Instance::observe` runs, plus the model's counter inputs.
+  `engine::policy::loaded::Inputs` copies the native KV pool's last
+  observation and every retained state-view row (a pointer and a length into
+  model-sized staging: a composed Flash frame charges
+  `access_region_count(schema) × slots` rows) into `#[repr(C)]` records, so a
+  policy reads values, never the mechanism's cells. `HOOK_JOIN` hands the
+  object `Context.join`: the bank's per-layer strategy and per-key source
+  facts (`resident`, warm `probe` from `Engine::join_source`) in, one strategy
+  per layer and one destination per (layer, key) out. A round publishes only
+  when the object sets `join.publish`: `Bank::publish` then writes the whole
+  table as one new version, and a round that leaves it zero changes nothing,
+  so the model's own writer stays in charge exactly as with no hook. The
+  loader refuses an object built for another ABI version, and an object's
+  import of anything at all: the ABI is tables and arithmetic.
 
 ### 4b. Libraries for what is not ours (quotes 400, 403). Lane `flash`.
 
