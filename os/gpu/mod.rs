@@ -41,5 +41,18 @@ mod aperture;
 #[cfg(feature = "kernel")]
 pub mod device;
 
+/// The host-to-GPU link's rate in bytes a second, measured once by the copy
+/// probe's timed copy at attach (Strata probes its link at start); 0 until
+/// then.
+static LINK_RATE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// The link's measured rate, bytes a second (0: not measured).
+pub fn link_rate() -> u64 {
+    LINK_RATE.load(core::sync::atomic::Ordering::Relaxed)
+}
+/// Record the link's measured rate, bytes a second.
+pub fn set_link_rate(bytes_per_second: u64) {
+    LINK_RATE.store(bytes_per_second, core::sync::atomic::Ordering::Relaxed);
+}
+
 /// Fenced retirement through the same Step and MMU device.
 pub mod retirement;

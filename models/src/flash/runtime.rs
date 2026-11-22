@@ -226,6 +226,10 @@ pub struct FlashSlot<'a> {
     round: Option<Round>,
     /// Strata's draft policy for this Instance's decode windows.
     draft_policy: super::spec::DraftPolicy,
+    /// Strata's refinement of the PCIe share for one Request, started once
+    /// the link's rate is known.
+    pcie_auto: super::pcie::PcieAuto,
+    pcie_started: bool,
 }
 
 /// A Flash slot's CPU device: the walk's ring (0) and one ring a helper. A
@@ -531,6 +535,8 @@ impl<'a> FlashSlot<'a> {
             uploaded: core::cell::Cell::new(false),
             round: None,
             draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
+            pcie_auto: super::pcie::PcieAuto::new(),
+            pcie_started: false,
             cpu: cpu.map(CpuRings::new),
             // Rounds go on from the walk's last one: its helpers stop at a
             // round's last step by that count, which a park does not reset.
@@ -2225,6 +2231,8 @@ impl<'a> FlashSlot<'a> {
             uploaded: core::cell::Cell::new(false),
             round: None,
             draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
+            pcie_auto: super::pcie::PcieAuto::new(),
+            pcie_started: false,
             cpu: None,
             walk_round: 0,
             filler: None,
@@ -2890,6 +2898,33 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                             round.lookup_match,
                             ms,
                         );
+                        // Strata's `PcieAuto`: the share for one-Request
+                        // windows, refined from the CPU pool's rate.
+                        if let Some(filler) = self.filler.filter(|f| !f.pcie_fixed()) {
+                            let (ns, jobs) = filler.pool_counters();
+                            if !self.pcie_started {
+                                let link = modelos_core::gpu::link_rate();
+                                if link != 0 {
+                                    self.pcie_auto.start(
+                                        link as f64 / 1e9,
+                                        filler.blob_bytes() as f64,
+                                        ns,
+                                        jobs,
+                                    );
+                                    self.pcie_started = true;
+                                }
+                            } else if let Some(share) = self.pcie_auto.window(
+                                ns,
+                                jobs,
+                                super::pcie::twentieths(filler.pcie_current()),
+                            ) {
+                                filler.set_pcie_auto(super::pcie::pcie_num(share));
+                                note(
+                                    b"ROLE_GRAPH_PCIE refined twentieths=",
+                                    &[(b"", u64::from(share)), (b" jobs=", jobs)],
+                                );
+                            }
+                        }
                     }
                 }
                 request.drafts = drafts;

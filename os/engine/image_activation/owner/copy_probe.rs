@@ -35,7 +35,10 @@ pub(crate) fn request() {
 
 const PAGE: u64 = 4096;
 /// Source page, destination page, command page, signal page.
-const BYTES: u64 = 4 * PAGE;
+/// The timed copy that measures the link: RAM to RAM through the copy
+/// engine crosses PCIe once each way.
+const TIMED: u64 = 32 << 20;
+const BYTES: u64 = 4 * PAGE + 2 * TIMED;
 /// The longest the probe waits for its fence.
 const PATIENCE_NS: u64 = 1_000_000_000;
 const KEY: Key = Key {
@@ -54,6 +57,8 @@ pub(super) struct CopyProbe {
     step: Option<Step<'static, 1, 0>>,
     started: u64,
     done: bool,
+    /// When the timed copy was posted, once the page copy matched.
+    timed: Option<u64>,
 }
 
 impl CopyProbe {
@@ -131,10 +136,76 @@ impl CopyProbe {
             step.post_ready(&mut [device])?;
             return Ok(None);
         }
+        if let Some(posted) = self.timed {
+            let elapsed = now.saturating_sub(posted).max(1);
+            let rate = TIMED * 1_000_000_000 / elapsed;
+            crate::gpu::set_link_rate(rate);
+            puts(c"ROLE_COPY_PROBE link bytes=");
+            envelope::role_hex(TIMED);
+            puts(c" elapsed_ns=");
+            envelope::role_hex(elapsed);
+            puts(c" bytes_per_s=");
+            envelope::role_hex(rate);
+            puts(c"\n");
+            return Ok(Some(true));
+        }
         let cpu = self.buffer.pointer();
-        Ok(Some((0..PAGE as usize).all(|i| {
-            ptr::read_volatile(cpu.add(PAGE as usize + i)) == Self::pattern(i)
-        })))
+        let same = (0..PAGE as usize)
+            .all(|i| ptr::read_volatile(cpu.add(PAGE as usize + i)) == Self::pattern(i));
+        if !same {
+            return Ok(Some(false));
+        }
+        // The link's rate, as Strata probes it at start: one timed copy of
+        // `TIMED` bytes on the same channel. A copy that cannot post leaves
+        // the rate unmeasured and the channel's answer as it is.
+        match self.post_timed(now) {
+            Ok(()) => Ok(None),
+            Err(_) => Ok(Some(true)),
+        }
+    }
+    unsafe fn post_timed(&mut self, now: u64) -> crate::Result<()> {
+        let map: &'static Mapping = &*(self
+            .slot
+            .mapped
+            .as_ref()
+            .ok_or(crate::Error::State)?
+            .mapping() as *const Mapping);
+        let va = map.virtual_address();
+        let cpu = self.buffer.pointer();
+        let signal: &'static UnsafeCell<u32> = &*cpu.add(3 * PAGE as usize).cast();
+        let copy = [DmaCopy {
+            source: va + 4 * PAGE,
+            destination: va + 4 * PAGE + TIMED,
+            release: va + 3 * PAGE,
+            value: 2,
+            bytes: TIMED as u32,
+        }];
+        let out = core::slice::from_raw_parts_mut(
+            cpu.add(2 * PAGE as usize).cast::<u32>(),
+            PAGE as usize / 4,
+        );
+        let words = dma::batch(&copy, out).map_err(|_| crate::Error::Invalid)?;
+        let maps: &'static [&'static Mapping] =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new([map]));
+        let submission = Submission::copy(KEY, va + 2 * PAGE, words as u32, signal, 2, maps)?;
+        let device = self.device.as_mut().ok_or(crate::Error::State)?;
+        device.clear_prepared().map_err(|_| crate::Error::State)?;
+        device.prepare(submission)?;
+        self.step = Some(Step::new(
+            1,
+            &[Node {
+                device: 0,
+                op: Op::Gpu {
+                    program: KEY.program,
+                    segment: KEY.segment,
+                    bindings: KEY.bindings,
+                },
+                after: &[],
+            }],
+            &[],
+        )?);
+        self.timed = Some(now);
+        Ok(())
     }
 }
 
@@ -248,6 +319,7 @@ impl Owner {
             step: None,
             started: envelope::role_now_ns(),
             done: false,
+            timed: None,
         })
     }
 }

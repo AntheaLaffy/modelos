@@ -118,6 +118,15 @@ pub struct Fills {
     /// The placement table's share over PCIe as Strata's `pcie_num` (x 256),
     /// or `PCIE_IMAGE` for the Image's own captured value.
     pcie_num: AtomicU32,
+    /// The Image's captured share, the refined one for one-Request windows
+    /// (`PCIE_IMAGE`: none yet), and the share this round runs.
+    pcie_image: AtomicU32,
+    pcie_auto: AtomicU32,
+    round_pcie: AtomicU32,
+    /// The CPU pool's wall time and the missed Experts it computed, since
+    /// the Instance started (Strata's `ms_run` and `multi_misses`).
+    pool_ns: AtomicU64,
+    pool_jobs: AtomicU64,
     /// The placement table's route tail skip rank (0: off), this round's
     /// rank (the table's in a decode window of one Request, else 0), and
     /// how many missed Experts it skipped since the Instance started.
@@ -260,6 +269,11 @@ impl Filler {
                 gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 gpu_shared: AtomicU32::new(0),
                 pcie_num: AtomicU32::new(PCIE_IMAGE),
+                pcie_image: AtomicU32::new(0),
+                pcie_auto: AtomicU32::new(PCIE_IMAGE),
+                round_pcie: AtomicU32::new(PCIE_IMAGE),
+                pool_ns: AtomicU64::new(0),
+                pool_jobs: AtomicU64::new(0),
                 tail_skip: AtomicU32::new(0),
                 round_tail: AtomicU32::new(0),
                 tail_skipped: AtomicU64::new(0),
@@ -442,6 +456,17 @@ impl Filler {
             0
         };
         self.fills.round_tail.store(rank, Ordering::Relaxed);
+        // The PCIe share: the table's when it fixes one; else Strata's
+        // refinement in a one-Request window, the Image's otherwise.
+        let table = self.fills.pcie_num.load(Ordering::Relaxed);
+        let share = if table != PCIE_IMAGE {
+            table
+        } else if alone {
+            self.fills.pcie_auto.load(Ordering::Relaxed)
+        } else {
+            PCIE_IMAGE
+        };
+        self.fills.round_pcie.store(share, Ordering::Relaxed);
     }
     /// Missed Experts the route tail skip left unread and uncomputed.
     pub fn tail_skipped(&self) -> u64 {
@@ -479,6 +504,34 @@ impl Filler {
         if let Some(chunk) = self.fills.gpu_chunks.get(index) {
             chunk.store(va, Ordering::Release);
         }
+    }
+    /// The CPU pool's wall time and missed Experts since the Instance started.
+    pub fn pool_counters(&self) -> (u64, u64) {
+        (
+            self.fills.pool_ns.load(Ordering::Relaxed),
+            self.fills.pool_jobs.load(Ordering::Relaxed),
+        )
+    }
+    /// Whether the policy table fixed the PCIe share (then nothing refines it).
+    pub fn pcie_fixed(&self) -> bool {
+        self.fills.pcie_num.load(Ordering::Relaxed) != PCIE_IMAGE
+    }
+    /// The share a one-Request window runs now, as `pcie_num`.
+    pub fn pcie_current(&self) -> u32 {
+        match self.fills.pcie_auto.load(Ordering::Relaxed) {
+            PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed),
+            share => share,
+        }
+    }
+    /// Strata's refined share for one-Request windows, as `pcie_num`.
+    pub fn set_pcie_auto(&self, share: u32) {
+        self.fills
+            .pcie_auto
+            .store(share.min(256), Ordering::Relaxed);
+    }
+    /// An Expert blob's bytes: the pool's stride.
+    pub fn blob_bytes(&self) -> u64 {
+        self.tier.stride()
     }
     /// The CPU address of pool slot `slot`.
     fn slot_address(&self, slot: u32) -> Option<*mut u8> {
@@ -1011,6 +1064,10 @@ impl Walk {
                 (b" staging=", u64::from(plan.staging_cap)),
             ],
         );
+        filler
+            .fills
+            .pcie_image
+            .store(walk.pcie_num, Ordering::Relaxed);
         let total = u64::from(walk.layers) * u64::from(walk.experts);
         let resident = (0..total as usize)
             .filter(|&at| {
@@ -1388,7 +1445,7 @@ impl Walk {
         // A slot is not reused before the next step's fill, which the GPU's
         // next doorbell precedes.
         let mut cpu = missed;
-        let pcie_num = match fills.pcie_num.load(Ordering::Relaxed) {
+        let pcie_num = match fills.round_pcie.load(Ordering::Relaxed) {
             PCIE_IMAGE => self.pcie_num,
             num => num,
         } as usize;
@@ -1507,10 +1564,10 @@ impl Walk {
                     self.compute(step, slot, expert as i32, tokens, n)?;
                 }
             }
-            fills.spent_compute.fetch_add(
-                super::runtime::now_ns().saturating_sub(filled),
-                Ordering::Relaxed,
-            );
+            let spent = super::runtime::now_ns().saturating_sub(filled);
+            fills.spent_compute.fetch_add(spent, Ordering::Relaxed);
+            fills.pool_ns.fetch_add(spent, Ordering::Relaxed);
+            fills.pool_jobs.fetch_add(cpu as u64, Ordering::Relaxed);
             if fills.bad_y.load(Ordering::Relaxed) == 0
                 && (0..n * self.width)
                     .any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())
