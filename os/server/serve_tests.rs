@@ -1459,6 +1459,91 @@ fn a_policy_object_body_waits_for_its_whole_object_then_attaches() {
 }
 
 #[test]
+fn a_posted_policy_object_attaches_to_the_instance_it_names() {
+    // The whole path a client takes: one registered Instance, its `.so`
+    // POSTed as the body, and the Instance's table afterwards. The body is
+    // the object the test builds, so this is also the proof that a policy
+    // reaches a running Instance through the control port with no rebuild.
+    use crate::engine::owner::registry;
+    let _serial = crate::platform::objects::SERIAL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    // The registry's pool wants RAM and its list wants exclusivity; the
+    // boot's own tests provision the same way.
+    let ram = std::vec![0u64; (16 << 20) / 8].into_boxed_slice();
+    let mut ram = ram;
+    unsafe {
+        crate::platform::objects::add_ram(crate::memory::Range {
+            address: ram.as_mut_ptr() as u64,
+            bytes: (ram.len() * 8) as u64,
+        })
+        .unwrap();
+    }
+    let header = crate::image::Envelope {
+        key: 23,
+        bytes: 1 << 20,
+        layers: 8,
+        hidden: 512,
+        kv_heads: 2,
+        vocab: 1000,
+        family: 1,
+        programs: 12,
+        sequence: 32,
+        output: 16,
+        batch: 2,
+        rows: 4,
+    };
+    let id = unsafe {
+        crate::engine::owner::create_from_image(
+            crate::engine::owner::Header::Native(&header),
+            b"posted-policy",
+            1 << 18,
+            crate::Policy::Deadline,
+        )
+        .expect("the Image alone must be enough")
+    };
+    let before = unsafe { registry::get(id).unwrap().policy_table() };
+    assert_eq!(
+        before.pcie_num, None,
+        "the Image's own table before the object"
+    );
+    let object = crate::engine::policy::loaded::sample();
+    let head = self::std::format!(
+        "POST /modelos/control/policy-object/{id} HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+        object.len()
+    );
+    let mut wire = head.into_bytes();
+    wire.extend_from_slice(object);
+    let mut t = wired(&wire);
+    let mut connections = [Connection::EMPTY; 1];
+    let mut input = [0u8; 8 << 10];
+    let mut out = [0u8; 4096];
+    accept(&mut t, &mut connections, 1, 100).unwrap();
+    read(&mut t, &mut connections, &mut input, 101).unwrap();
+    assert_eq!(
+        connections[0].route,
+        crate::server::http::Route::PolicyObject { instance: id }
+    );
+    assert_eq!(connections[0].body, object.len());
+    for now in 102..104 {
+        read(&mut t, &mut connections, &mut input, now).unwrap();
+        control_reply(&mut t, &mut connections, &mut input, &mut out).unwrap();
+    }
+    let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
+    assert!(text.contains("\"accepted\":true"), "{text}");
+    // The object's table, at the attachment.
+    let after = unsafe { registry::get(id).unwrap().policy_table() };
+    assert!(after.lru);
+    assert_eq!(after.pcie_num, Some(3));
+    assert!(unsafe { registry::get(id).unwrap().attached_policy() }.is_some());
+    unsafe {
+        registry::get(id).unwrap().quiesce().unwrap();
+        registry::get(id).unwrap().retire().unwrap();
+        registry::destroy(id).unwrap();
+    }
+}
+
+#[test]
 fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
     // The row a scene records, parsed field by field like the policy reply's
     // (two boots died on a malformed status body).
