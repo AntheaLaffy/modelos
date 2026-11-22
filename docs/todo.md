@@ -1002,7 +1002,20 @@ update from these commits; no design thesis or claim changes here.
 - 18. Each key scene to its hardware ceiling (`docs/design-status.md` part 11):
   Flash's first token, the 27B at B1 and B16, activation.
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
-  OS policy gives).
+  OS policy gives). Progress (2026-11-22): numbers 1, 7 and 9 name one scene
+  ("Flash and the 27B on one GPU"), which existed in no manifest entry. It
+  exists now: `agent-27b-flash-modelos`
+  (`eval/bench/experiments/result1-two-models/agent-27b-flash-modelos.json`),
+  with build inputs `kernels/capture/image/inputs-27b-and-flash.json` (the 27B
+  NVFP4 as the default native source on vda, Flash's Image on vdb/vdc), and a
+  corpus of the same 61 recorded SWE-smith turns sent to both Images
+  (`eval/bench/corpora/agent-swesmith-27b-flash.jsonl`, 122 rows). The graph
+  Instance is activated from Flash's device by `source_copies`, the mechanism
+  `headline-azure6-modelos` already uses. `./modelos bench run
+  agent-27b-flash-modelos --dry-run` passes; the build dry run plans both
+  Images from one carrier. The run itself is a GPU job and the build that
+  carries both Images replaces the canonical one, so both are codex's to take:
+  its rebuild was mid-flight when this was written.
 
 ## Coordinator
 

@@ -1,0 +1,37 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-27b-and-flash.json",
+ "scene": {
+  "model": "Qwen3.8-27B-NVFP4",
+  "policy": "round-robin",
+  "closed_clients": true,
+  "think_s": 2,
+  "replay_time_scale": 1.0,
+  "source_copies": {
+   "qwen3.8-flash-next-iq3_s": 2
+  },
+  "model_names": {
+   "qwen3.8-27b-nvfp4": "Qwen3.8-27B-NVFP4",
+   "qwen3.8-flash-next-iq3_s": "Qwen3.8-Flash-Next"
+  }
+ },
+ "profile": "offload",
+ "corpus": "bench/corpora/agent-swesmith-27b-flash.jsonl",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "request_timeout_ms": 1800000,
+ "ready_timeout_s": 900,
+ "boundary": "One ModelOS owner, one guest, TWO model Images: the 27B NVFP4 as the default native source (vda) and Qwen3.8-Flash-Next as the graph Image (vdb/vdc). `source_copies` names the graph Image's device so the second Instance is activated from it, and `model_names` gives each request its Image; the same 61 recorded SWE-smith turns go to both. This is the scene numbers 1, 7 and 9 name.",
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agent-swesmith-27b-flash.jsonl"
+  }
+ ]
+}
