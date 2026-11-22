@@ -3,6 +3,7 @@
 //! one bounded stable read; UIP, a changed second, dead battery or absent
 //! century returns an error. No captured epoch or elapsed-uptime fallback.
 use crate::gpu::{Error, Result};
+use time::{Date, Month, PrimitiveDateTime, Time};
 #[derive(Clone, Copy)]
 struct Sample {
     second: u8,
@@ -23,9 +24,6 @@ fn digit(x: u8, binary: bool) -> Result<u64> {
         return Err(Error::Invalid);
     }
     Ok((x >> 4) as u64 * 10 + (x & 15) as u64)
-}
-fn leap(y: u64) -> bool {
-    y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
 }
 impl Sample {
     fn epoch(self) -> Result<u64> {
@@ -54,24 +52,21 @@ impl Sample {
             return Err(Error::Invalid);
         }
         let y = century * 100 + year;
-        if second > 59 || minute > 59 || hour > 23 || y < 1970 || !(1..=12).contains(&month) {
+        if second > 59 || minute > 59 || hour > 23 || y < 1970 {
             return Err(Error::Invalid);
         }
-        let mut months = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-        if leap(y) {
-            months[1] = 29;
-        }
-        if day == 0 || day > months[month as usize - 1] {
-            return Err(Error::Invalid);
-        }
-        let before = |y: u64| {
-            let n = y - 1;
-            365 * n + n / 4 - n / 100 + n / 400
-        };
-        let days =
-            before(y) - before(1970) + months[..month as usize - 1].iter().sum::<u64>() + day - 1;
-        let seconds = ((days * 24 + hour) * 60 + minute) * 60 + second;
-        seconds.checked_mul(1_000_000_000).ok_or(Error::Bounds)
+        let month = Month::try_from(month as u8).map_err(|_| Error::Invalid)?;
+        let date =
+            Date::from_calendar_date(y as i32, month, day as u8).map_err(|_| Error::Invalid)?;
+        let hour = u8::try_from(hour).map_err(|_| Error::Invalid)?;
+        let time = Time::from_hms(hour, minute as u8, second as u8).map_err(|_| Error::Invalid)?;
+        let seconds = PrimitiveDateTime::new(date, time)
+            .assume_utc()
+            .unix_timestamp();
+        u64::try_from(seconds)
+            .ok()
+            .and_then(|s| s.checked_mul(1_000_000_000))
+            .ok_or(Error::Bounds)
     }
 }
 /// Firmware-described actual RTC. Its epoch resolution is one second, as

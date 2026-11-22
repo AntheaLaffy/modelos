@@ -84,21 +84,11 @@ fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
             role_puts(c" at ".as_ptr());
             role_puts(file.as_ptr() as *const core::ffi::c_char);
             // The line as decimal, without formatting machinery.
-            let mut digits = [0u8; 20];
-            let mut n = at.line();
-            let mut i = digits.len();
-            loop {
-                i -= 1;
-                digits[i] = b'0' + (n % 10) as u8;
-                n /= 10;
-                if n == 0 {
-                    break;
-                }
-            }
+            let mut buffer = itoa::Buffer::new();
+            let digits = buffer.format(at.line()).as_bytes();
             let mut line = [0u8; 21];
-            let len = digits.len() - i;
-            line[..len].copy_from_slice(&digits[i..]);
-            line[len] = 0;
+            line[..digits.len()].copy_from_slice(digits);
+            line[digits.len()] = 0;
             role_puts(c":".as_ptr());
             role_puts(line.as_ptr() as *const core::ffi::c_char);
         }

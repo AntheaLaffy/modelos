@@ -79,16 +79,11 @@ unsafe fn stamp() {
         outb(COM1, *byte);
     }
     let now = crate::platform::envelope::role_now_ns();
-    for shift in (0..64).step_by(4).rev() {
-        let digit = ((now >> shift) & 0xf) as u8;
-        outb(
-            COM1,
-            if digit < 10 {
-                b'0' + digit
-            } else {
-                b'a' + digit - 10
-            },
-        );
+    let mut text = [0u8; 16];
+    if hex::encode_to_slice(now.to_be_bytes(), &mut text).is_ok() {
+        for byte in text {
+            outb(COM1, byte);
+        }
     }
     outb(COM1, b' ');
 }
@@ -186,12 +181,12 @@ pub fn put(line: &mut [u8], at: usize, bytes: &[u8]) -> usize {
 
 /// Append `value` as sixteen lowercase digits, as `role_hex` writes it.
 pub fn put_hex(line: &mut [u8], at: usize, value: u64) -> usize {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = [0u8; 16];
-    for (slot, index) in text.iter_mut().zip(0..16) {
-        *slot = DIGITS[((value >> (60 - index * 4)) & 0xf) as usize];
+    match hex::encode_to_slice(value.to_be_bytes(), &mut text) {
+        Ok(()) => put(line, at, &text),
+        // `text` is exactly twice the input, so this arm is unreachable.
+        Err(_) => at,
     }
-    put(line, at, &text)
 }
 
 /// The boot log's one entry point: `role_puts`.

@@ -5,6 +5,7 @@ edition = "2021"
 license = "MIT"
 [dependencies]
 modelos-core = { path = "../os" }
+half = { version = "=2.7.1", default-features = false }
 [features]
 kernel = ["modelos-core/kernel"]
 [profile.release]

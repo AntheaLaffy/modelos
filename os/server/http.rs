@@ -174,17 +174,8 @@ fn request_line(line: &[u8]) -> Option<(&str, &str)> {
 
 /// Parse one decimal ordinal, as `/generate/<instance>` carries it.
 pub fn ordinal(text: &[u8]) -> Option<u64> {
-    if text.is_empty() || text.len() > 20 {
-        return None;
-    }
-    let mut value = 0u64;
-    for &byte in text {
-        if !byte.is_ascii_digit() {
-            return None;
-        }
-        value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
-    }
-    Some(value)
+    let (value, used) = atoi::FromRadix10Checked::from_radix_10_checked(text);
+    (used == text.len() && !text.is_empty()).then_some(value?)
 }
 
 /// The `Content-Length` a parsed head declares. A request with no such
@@ -201,15 +192,10 @@ fn framing(request: &httparse::Request<'_, '_>) -> Result<usize, ()> {
             if value.is_some() || header.value.is_empty() || header.value.len() > 19 {
                 return Err(());
             }
-            let mut held = 0usize;
-            for &byte in header.value {
-                if !byte.is_ascii_digit() {
-                    return Err(());
-                }
-                held = held
-                    .checked_mul(10)
-                    .and_then(|n| n.checked_add(usize::from(byte - b'0')))
-                    .ok_or(())?;
+            let (held, used) = atoi::FromRadix10Checked::from_radix_10_checked(header.value);
+            let held = held.ok_or(())?;
+            if used != header.value.len() {
+                return Err(());
             }
             value = Some(held);
         }
@@ -426,18 +412,8 @@ pub const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\n";
 
 /// A complete JSON response with its `Content-Length`, under `status`.
 pub fn content_length(status: &[u8], value: usize, out: &mut [u8]) -> Option<usize> {
-    let mut text = [0u8; 20];
-    let mut at = text.len();
-    let mut value = value;
-    loop {
-        at -= 1;
-        text[at] = b'0' + (value % 10) as u8;
-        value /= 10;
-        if value == 0 {
-            break;
-        }
-    }
-    let digits = &text[at..];
+    let mut buffer = itoa::Buffer::new();
+    let digits = buffer.format(value).as_bytes();
     let capacity = out.len();
     let fixed = b"Content-Type: application/json\r\nContent-Length: ";
     let tail = b"\r\nConnection: keep-alive\r\n\r\n";
@@ -475,18 +451,10 @@ pub fn chunk_parts(parts: &[&[u8]], out: &mut [u8]) -> Option<usize> {
     let payload_bytes = parts
         .iter()
         .try_fold(0usize, |n, p| n.checked_add(p.len()))?;
-    let mut digits = [0u8; 8];
-    let mut at = digits.len();
-    let mut value = payload_bytes;
-    loop {
-        at -= 1;
-        digits[at] = b"0123456789abcdef"[(value & 0xf) as usize];
-        value >>= 4;
-        if value == 0 {
-            break;
-        }
-    }
-    let size = &digits[at..];
+    let mut text = [0u8; 2 * core::mem::size_of::<usize>()];
+    hex::encode_to_slice(payload_bytes.to_be_bytes(), &mut text).ok()?;
+    let lead = text.iter().take_while(|d| **d == b'0').count();
+    let size = &text[lead.min(text.len() - 1)..];
     if out.len() < size.len().checked_add(4)?.checked_add(payload_bytes)? {
         return None;
     }

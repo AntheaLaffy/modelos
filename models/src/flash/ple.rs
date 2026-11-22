@@ -52,27 +52,12 @@ pub fn rows(token: i32, prev: [i32; 2], out: &mut [u32; HEADS]) {
 }
 
 /// IEEE half to single, subnormals kept (the original's `f32_from_f16`).
+///
+/// All 65,536 encodings convert to the same f32 bits the original's
+/// `f32_from_f16` computes, except a signaling NaN, which `half` returns
+/// quieted: the same payload with the f32 quiet bit set.
 pub fn f32_from_f16(h: u16) -> f32 {
-    let sign = u32::from(h & 0x8000) << 16;
-    let exponent = u32::from(h >> 10) & 0x1f;
-    let mantissa = u32::from(h) & 0x3ff;
-    let bits = if exponent == 0 {
-        if mantissa == 0 {
-            sign
-        } else {
-            let (mut m, mut s) = (mantissa, 0u32);
-            while m & 0x400 == 0 {
-                m <<= 1;
-                s += 1;
-            }
-            sign | (113 - s) << 23 | (m & 0x3ff) << 13
-        }
-    } else if exponent == 31 {
-        sign | 0x7f80_0000 | mantissa << 13
-    } else {
-        sign | (exponent + 112) << 23 | mantissa << 13
-    };
-    f32::from_bits(bits)
+    half::f16::from_bits(h).to_f32()
 }
 
 const IQ4_NL: [i8; 16] = [
