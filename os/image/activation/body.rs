@@ -262,7 +262,7 @@ impl Body {
     /// source/target is private and pinned through all accepted DMA and later
     /// GPU readers. Non-reused Step IDs continue from that metadata owner.
     unsafe fn from_extents(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
-        let next = parts.next_step;
+        let _next = parts.next_step;
         let (header, directory) = match parts.directory.header() {
             Some(native) => native,
             None => {
@@ -1229,17 +1229,6 @@ impl Body {
     pub fn is_native(&self) -> bool {
         self.bag_header.is_some()
     }
-    /// The exact failed backing admission, before any new DMA was posted.
-    /// No parked backing can satisfy admission. Preserve any accepted Step
-    /// for drainage/reset rather than fabricating a read or freeing its target.
-    pub(crate) fn refuse_ram(&mut self) {
-        self.failed = Some(Error::Capacity);
-        if let Some(step) = self.step.as_mut() {
-            if !step.is_drained() {
-                step.quarantine();
-            }
-        }
-    }
     /// Waiting for another Image's captured aliases is still within the same
     /// original body admission deadline; no mapping or completion is invented.
     pub(crate) fn wait_for_aliases(&mut self, now: u64) {
@@ -2122,36 +2111,6 @@ impl Body {
             .as_ref()
             .is_some_and(|step| step.completed_node(node).is_ok())
     }
-    /// Seal this Step after Upload's last Move and, once every node fenced
-    /// and every load finished, retire it and hand the channel's device
-    /// back. `None` while that is still pending.
-    pub(crate) unsafe fn release_gpu(
-        &mut self,
-    ) -> Result<Option<crate::gpu::execution::GpuDevice<'static, 'static>>> {
-        let step = self.step.as_mut().ok_or(Error::State)?;
-        if !self.sealed {
-            step.seal().map_err(|e| {
-                self.site = 26;
-                self.diagnostic = e as u64;
-                Error::State
-            })?;
-            self.sealed = true;
-        }
-        if step.status() != Status::Complete || self.current != self.count {
-            return Ok(None);
-        }
-        let gpu = self.gpu.take().ok_or(Error::State)?;
-        match gpu.into_device() {
-            Ok(device) => {
-                self.step = None;
-                Ok(Some(device))
-            }
-            Err(gpu) => {
-                self.gpu = Some(gpu);
-                Ok(None)
-            }
-        }
-    }
     /// Finish every load whose node fenced: restore the bytes its rounding
     /// overwrote around it and count it landed. `current`, the prefix of
     /// finished loads, is what a reader of the body's payload asks.
@@ -2627,7 +2586,7 @@ mod tests {
         ));
         extern crate std;
     }
-    use super::{touches, Plan, PlanError, FRONT, MODULE_BASE};
+    use super::{touches, Plan, PlanError, FRONT};
     use crate::image::FileRange;
 
     #[test]

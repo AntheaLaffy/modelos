@@ -11,7 +11,7 @@ use crate::engine::{EngineEvent as Event, EnginePort as Engine, Handle, PortInst
 pub use crate::net::Transport;
 use crate::server::body::{self, Request};
 use crate::server::event;
-use crate::server::http::{self, Progress, Route};
+use crate::server::http::{self, Progress};
 use crate::server::stage::{Connection, Phase};
 use crate::{Error, Result};
 

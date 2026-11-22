@@ -5,7 +5,7 @@
 //! direct-map alias a guest sees.
 use super::*;
 extern crate std;
-use self::std::{boxed::Box, sync::Mutex};
+use self::std::boxed::Box;
 /// The registry is one process-wide list and `NEXT`, so a test that publishes
 /// an Entry and a test that asserts the list is empty cannot interleave. It is
 /// the pool's lock too: both hold live objects in the same table.
@@ -279,7 +279,7 @@ fn workspace_charge_survives_a_refused_free() {
             Ok((1, img))
         })
         .unwrap();
-        let p = find(id).unwrap();
+        let _p = find(id).unwrap();
         get(id).unwrap().quiesce().unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).unwrap();

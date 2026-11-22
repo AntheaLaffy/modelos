@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! C++ Itanium ABI from the unchanged production headers built by build_math.py.
+#[cfg(not(test))]
 use core::ffi::c_void;
-/// The vendor object is linked into the role runtime and the host example,
-/// never into a lib test, so a test that monomorphises `ProductionKernels::run`
-/// would fail to link. `#[cfg(test)]` supplies the same names; none of them
-/// runs, because a test's ring is empty unless it posts a kernel Op, and a
-/// test that does post one links with the example instead.
+// The vendor object is linked into the role runtime and the host example,
+// never into a lib test, so a test that monomorphises `ProductionKernels::run`
+// would fail to link. `#[cfg(test)]` supplies the same names; none of them
+// runs, because a test's ring is empty unless it posts a kernel Op, and a
+// test that does post one links with the example instead.
 #[cfg(not(test))]
 extern "C" {
     #[link_name = "_ZN6strata7kernels3cpu14nvfp4_256_fitsEi"]

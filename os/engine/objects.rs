@@ -2215,13 +2215,13 @@ impl<E: Engine> Instance<E> {
             match self.engine.poll_batch(&mut self.output[..n]) {
                 Ok(false) => return Ok(None),
                 Ok(true) => {}
-                Err(error) => {
+                Err(_error) => {
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
                         use crate::log::{put, put_hex};
                         let mut line = [0u8; 160];
                         let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_BATCH code=");
-                        at = put_hex(&mut line, at, error as u64);
+                        at = put_hex(&mut line, at, _error as u64);
                         at = put(&mut line, at, b" outlen=");
                         at = put_hex(&mut line, at, self.output.len() as u64);
                         at = put(&mut line, at, b" n=");

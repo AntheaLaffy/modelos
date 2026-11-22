@@ -84,7 +84,7 @@ fn decoder_ids_are_not_bounded_by_the_bodys_row_capacity() {
 
 #[test]
 fn a_bad_magic_or_version_is_refused() {
-    let mut slots = buffers();
+    let _slots = buffers();
     let mut raw = body(&[(1, 1, &[1])]);
     raw[..4].copy_from_slice(&0xdead_beefu32.to_le_bytes());
     let mut b2 = buffers();
@@ -97,7 +97,7 @@ fn a_bad_magic_or_version_is_refused() {
 
 #[test]
 fn a_payload_length_that_disagrees_with_the_body_is_refused() {
-    let mut slots = buffers();
+    let _slots = buffers();
     let mut raw = body(&[(1, 1, &[1])]);
     raw[8..12].copy_from_slice(&4u32.to_le_bytes());
     let mut b4 = buffers();
@@ -106,7 +106,7 @@ fn a_payload_length_that_disagrees_with_the_body_is_refused() {
 
 #[test]
 fn a_body_whose_length_is_not_whole_words_is_refused() {
-    let mut slots = buffers();
+    let _slots = buffers();
     let raw = body(&[(1, 1, &[1])]);
     let mut b5 = buffers();
     assert_eq!(
@@ -119,7 +119,7 @@ fn a_body_whose_length_is_not_whole_words_is_refused() {
 
 #[test]
 fn a_count_of_zero_or_over_capacity_is_refused() {
-    let mut slots = buffers();
+    let _slots = buffers();
     let mut b7 = buffers();
     assert_eq!(decode(&body(&[]), 16, &mut b7), Err(Error::Invalid));
     let two = body(&[(1, 1, &[1]), (2, 1, &[2])]);
@@ -157,7 +157,7 @@ fn a_repeated_nonzero_request_id_is_refused() {
 
 #[test]
 fn a_request_with_no_tokens_is_refused() {
-    let mut slots = buffers();
+    let _slots = buffers();
     let mut words: Vec<u32> = vec![MAGIC, VERSION, 8, 1, 1, 0, 1];
     words[2] = 8;
     let mut raw = Vec::new();
@@ -170,7 +170,7 @@ fn a_request_with_no_tokens_is_refused() {
 
 #[test]
 fn a_prompt_that_runs_past_the_body_is_refused() {
-    let mut slots = buffers();
+    let _slots = buffers();
     let mut raw = body(&[(1, 1, &[1])]);
     // Claim four prompt tokens when only one is present.
     raw[20..24].copy_from_slice(&4u32.to_le_bytes());
@@ -190,7 +190,7 @@ fn trailing_words_are_refused() {
 
 #[test]
 fn a_prompt_of_the_exact_batch_width_decodes() {
-    let mut slots = buffers();
+    let _slots = buffers();
     let prompt: Vec<u32> = (0..16).collect();
     let raw = body(&[(1, 16, &prompt)]);
     let mut b14 = buffers();

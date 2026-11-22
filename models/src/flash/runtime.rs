@@ -21,7 +21,7 @@ use modelos_core::{
     memory::Version,
     model::{self as os_model, DrainedStep, ProgramInfo, Runtime},
     step::ROUND_NODES,
-    step::{self, Node, Op},
+    step::{Node, Op},
     ActivationStep, Error, Image, Phase, Result, Work,
 };
 
@@ -1856,7 +1856,7 @@ impl<'a> FlashSlot<'a> {
                     Ok(range) => range,
                     Err(_) => {
                         refuse(10, Error::Invalid as u64);
-                        self.storage = Some(unsafe { keep.restore() });
+                        self.storage = Some(keep.restore());
                         return Err(Error::Invalid);
                     }
                 },
@@ -1878,7 +1878,7 @@ impl<'a> FlashSlot<'a> {
                     Ok(range) => range,
                     Err(_) => {
                         refuse(11, Error::Invalid as u64);
-                        self.storage = Some(unsafe { keep.restore() });
+                        self.storage = Some(keep.restore());
                         return Err(Error::Invalid);
                     }
                 },
@@ -2692,10 +2692,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 let cells = self
                     .port(self.output_address, MAX_SLOTS as u64 * 4)?
                     .cast::<i32>();
-                let mut picks = 0u64;
                 for (k, bank) in round.banks.iter().enumerate() {
                     let pick = unsafe { cells.add(k).read_volatile() };
-                    picks |= u64::from(pick as u32 & 0xffff) << (16 * k);
                     if let Some((r, at, _)) = bank {
                         if pick < 0 || pick as u64 >= u64::from(vocab) {
                             return Err(Error::Invalid);

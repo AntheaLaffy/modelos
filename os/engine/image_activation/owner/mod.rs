@@ -1073,7 +1073,6 @@ impl Owner {
                 self.gpu_space.as_mut(),
                 self.native_channels.as_mut(),
             ) {
-                let body = body else { return };
                 if !body.is_native() {
                     if !self.graph_residency_done || !self.body_done {
                         return;
@@ -1145,7 +1144,6 @@ impl Owner {
                 self.body.as_mut(),
                 self.gpu_space.as_mut(),
             ) {
-                let body = body else { return };
                 match upload {
                     Ok(upload) => match if body.is_native() {
                         upload.poll(body, space, envelope::role_now_ns())
@@ -1277,7 +1275,6 @@ impl Owner {
                 self.native_upload.as_mut(),
                 self.gpu_space.as_mut(),
             ) {
-                let body = body else { return };
                 if !body.is_native() {
                     return;
                 };

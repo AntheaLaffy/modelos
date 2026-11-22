@@ -332,7 +332,7 @@ mod overlap_tests {
                 pending: [Pending::FREE; 7],
             }
         }
-        unsafe fn channel(&mut self) -> Channel {
+        unsafe fn channel(&mut self) -> Channel<'_> {
             Channel::inherit_fenced(
                 Aliases {
                     fifo: self.fifo.as_mut_ptr(),

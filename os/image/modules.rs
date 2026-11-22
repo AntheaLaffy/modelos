@@ -183,7 +183,7 @@ impl<'a> Function<'a> {
         source: Program<'a>,
         payload: ProgramPayload<'a>,
         code: &'a Mapping,
-        offset: u64,
+        _offset: u64,
     ) -> Result<Self> {
         if !source.function_only {
             return Err(gpu::Error::Unsupported);

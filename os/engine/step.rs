@@ -738,13 +738,13 @@ impl<'a> Gpu<'a> {
             }
         };
         // Owner-pass work the round depends on, before its devices.
-        if let Err(error) = native.service() {
+        if let Err(_error) = native.service() {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
                 use crate::log::{put, put_hex};
                 let mut line = [0u8; 96];
                 let mut at = put(&mut line, 0, b"ROLE_ENGINE_SERVICE code=");
-                at = put_hex(&mut line, at, error as u64);
+                at = put_hex(&mut line, at, _error as u64);
                 at = put(&mut line, at, b"\n");
                 unsafe { crate::log::write_bytes(&line[..at]) };
             }
@@ -776,13 +776,13 @@ impl<'a> Gpu<'a> {
                     }
                 }
                 Ok(None) => {}
-                Err(error) => {
+                Err(_error) => {
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
                         use crate::log::{put, put_hex};
                         let mut line = [0u8; 96];
                         let mut at = put(&mut line, 0, b"ROLE_ENGINE_GPU_POLL code=");
-                        at = put_hex(&mut line, at, error as u64);
+                        at = put_hex(&mut line, at, _error as u64);
                         at = put(&mut line, at, b"\n");
                         unsafe { crate::log::write_bytes(&line[..at]) };
                     }
@@ -812,13 +812,13 @@ impl<'a> Gpu<'a> {
                         }
                     }
                     Ok(None) => {}
-                    Err(error) => {
+                    Err(_error) => {
                         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                         {
                             use crate::log::{put, put_hex};
                             let mut line = [0u8; 96];
                             let mut at = put(&mut line, 0, b"ROLE_ENGINE_CPU_POLL code=");
-                            at = put_hex(&mut line, at, error as u64);
+                            at = put_hex(&mut line, at, _error as u64);
                             at = put(&mut line, at, b"\n");
                             unsafe { crate::log::write_bytes(&line[..at]) };
                         }

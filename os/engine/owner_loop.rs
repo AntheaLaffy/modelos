@@ -826,7 +826,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             ..Pass::default()
         });
     }
-    let mut result = pass(
+    let result = pass(
         &mut candidates[..count],
         &mut live.training,
         |training, id| {
@@ -845,13 +845,13 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut live.post_cursor,
         now,
     );
-    if let Err(error) = result.as_ref() {
+    if let Err(_error) = result.as_ref() {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         {
             use crate::log::{put, put_hex};
             let mut line = [0u8; 160];
             let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_SITE code=");
-            at = put_hex(&mut line, at, *error as u64);
+            at = put_hex(&mut line, at, *_error as u64);
             at = put(&mut line, at, b" count=");
             at = put_hex(&mut line, at, count as u64);
             at = put(&mut line, at, b" act=");

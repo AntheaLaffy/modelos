@@ -15,7 +15,6 @@ use std::{
     path::{Path, PathBuf},
     string::{String, ToString},
     sync::LazyLock,
-    vec::Vec,
 };
 
 type Table = BTreeMap<String, String>;

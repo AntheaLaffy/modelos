@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Serialized Instance ports over the one runtime registry.
+use crate::engine::objects::*;
 /// The step engine a registered Instance drives.
 pub use crate::step::Gpu as ModelGpu;
-use crate::{engine::objects::*, image, memory};
 pub(crate) type RoleGpu = ModelGpu<'static>;
 type Gpu = RoleGpu;
 impl Engine for ModelGpu<'_> {

@@ -81,8 +81,8 @@ impl Wave<'_, '_> {
         let k = f.kv_heads.checked_mul(h).ok_or(Error::Bounds)?;
         let packed = 2 * q + 2 * k;
         let table = m.compiled()?;
-        let t = self.inputs.tables;
-        let summary = self.inputs.summary;
+        let _t = self.inputs.tables;
+        let _summary = self.inputs.summary;
         layers::fp8(m, s, &w.qkv, s.get(B::Hidden)?, s.get(B::Packed)?, sink)?;
         #[cfg(modelos_observe_stages)]
         if layer == 3 {
@@ -176,7 +176,7 @@ impl Wave<'_, '_> {
         value_stride: u32,
         scales: [MappedRange<'_>; 2],
         cache: [MappedRange<'_>; 2],
-        observed_layer: Option<u32>,
+        _observed_layer: Option<u32>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;

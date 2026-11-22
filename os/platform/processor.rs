@@ -145,6 +145,7 @@ use super::host_stubs::{
 #[cfg(all(feature = "kernel", test))]
 static mut PML4: [u64; 512] = [0; 512];
 #[cfg(all(feature = "kernel", test))]
+#[allow(non_upper_case_globals)] // the test stand-in for the linker's `role_pml4`
 static role_pml4: &[u64; 512] = unsafe { &*core::ptr::addr_of!(PML4) };
 #[cfg(all(feature = "kernel", test))]
 use super::host_stubs::{role_fault_stubs, role_spurious_isr, role_wake_isr};
@@ -255,17 +256,21 @@ pub unsafe fn role_core_init(slot: u32) {
         for vector in 0..256 {
             // The C gave every vector the general stub, then replaced the
             // first 32 with the vector-specific ones.
-            gate(vector, role_fault_stubs as usize as u64 + 13 * 16, 1);
+            gate(
+                vector,
+                role_fault_stubs as *const () as usize as u64 + 13 * 16,
+                1,
+            );
         }
         for vector in 0..32 {
             gate(
                 vector,
-                role_fault_stubs as usize as u64 + vector as u64 * 16,
+                role_fault_stubs as *const () as usize as u64 + vector as u64 * 16,
                 1,
             );
         }
-        gate(0xf1, role_wake_isr as usize as u64, 0);
-        gate(0xff, role_spurious_isr as usize as u64, 0);
+        gate(0xf1, role_wake_isr as *const () as usize as u64, 0);
+        gate(0xff, role_spurious_isr as *const () as usize as u64, 0);
     }
     let idt = TableRegister {
         limit: (core::mem::size_of_val(&*core::ptr::addr_of!(IDT)) - 1) as u16,
@@ -337,7 +342,7 @@ pub unsafe fn role_start_aps() {
             );
             core::ptr::write_volatile(
                 (DIRECT + HANDOFF_ENTRY) as *mut u64,
-                role_ap_entry as usize as u64,
+                role_ap_entry as *const () as usize as u64,
             );
             core::ptr::write_volatile((DIRECT + HANDOFF_SLOT) as *mut u32, slot);
             core::arch::asm!("mfence", options(nostack, preserves_flags));

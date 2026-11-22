@@ -1306,7 +1306,7 @@ impl Walk {
                         );
                         self.start.add(groups).write_volatile(entries as i32);
                         for i in 0..n {
-                            if unsafe { self.ids.add(i).read_volatile() } == expert as i32 {
+                            if self.ids.add(i).read_volatile() == expert as i32 {
                                 self.dst.add(entries).write_volatile(i as i32);
                                 self.tok
                                     .add(entries)

@@ -8,7 +8,6 @@
 extern crate std;
 
 use super::*;
-use crate::engine::policy::{Costs, Observation, SELECT_GPU};
 use crate::engine::{EngineEvent as Event, Handle};
 
 fn waiting(instance: u64, arrival: u64) -> Connection {

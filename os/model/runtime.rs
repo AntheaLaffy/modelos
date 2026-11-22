@@ -7,7 +7,7 @@ use crate::{
     memory::SchemaWorkspace,
     memory::Version,
     resources::Status,
-    step::{Node, Step},
+    step::Node,
     ActivationStep, Error, Image, Phase, Result, Work,
 };
 use core::{any::TypeId, marker::PhantomData, ptr::NonNull};

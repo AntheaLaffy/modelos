@@ -23,7 +23,7 @@ use crate::{
     memory::{
         self,
         state::kv::{KvBacking, KvPool, PoolSource},
-        Kind, ObjectId, Tier,
+        Kind, Tier,
     },
     model::activation::Model,
     platform::objects::{self, RamBuffer},

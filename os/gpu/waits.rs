@@ -370,7 +370,7 @@ mod tests {
     /// The edge's target is `word12 << 8`, so only addresses that are a
     /// multiple of 256 are expressible: with 384-byte records that is every
     /// even index, and with 512-byte records every index.
-    fn qmds(stride: usize, count: usize, wait: usize, target: usize) -> [u8; 2048] {
+    fn qmds(stride: usize, _count: usize, wait: usize, target: usize) -> [u8; 2048] {
         let mut q = [0u8; 2048];
         put(&mut q, stride, wait, 10, 0x0001_0000 | (1 << 17));
         put(&mut q, stride, wait, 12, ((target * stride) as u32) >> 8);

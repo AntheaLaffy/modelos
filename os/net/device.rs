@@ -40,7 +40,6 @@ pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
         ipv4: ADDRESS,
         gateway: GATEWAY,
         prefix_len: PREFIX,
-        reserved: 0,
         port: PORT,
         slots,
         // A seed only has to differ from another boot's; the clock is one.

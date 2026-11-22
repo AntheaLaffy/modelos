@@ -87,7 +87,6 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         ipv4: [10, 0, 2, 15],
         gateway: [0; 4],
         prefix_len: 24,
-        reserved: 0,
         port: 8000,
         slots: SLOTS as u32,
         random_seed: 1,

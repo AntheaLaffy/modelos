@@ -12,7 +12,7 @@ use crate::{
         page_tables::Mapping,
         program::{StagingLayout, Storage},
     },
-    memory::{Kind, ObjectId, Tier},
+    memory::{Kind, Tier},
     model::activation::{BindFailure, ExecutionLayout},
     model::runtime::Binding,
     platform::objects::RamBuffer,

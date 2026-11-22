@@ -13,7 +13,7 @@ use smoltcp::{
     iface::{Config, Interface, SocketHandle, SocketSet, SocketStorage},
     phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken},
     socket::tcp,
-    time::{Duration, Instant},
+    time::Instant,
     wire::{
         EthernetAddress, EthernetFrame, EthernetProtocol, HardwareAddress, IpCidr, IpProtocol,
         Ipv4Address, Ipv4Packet, TcpPacket,
@@ -34,7 +34,7 @@ const RESET: i32 = -104;
 mod device {
     // Re-exports, not wrappers: a wrapper body is one more place to write the
     // wrong path, and a self-call there is legal Rust with no warning.
-    pub use crate::nic::{flush, poll, receive, tx_acquire, tx_commit, tx_ready};
+    pub use crate::nic::{poll, receive, tx_acquire, tx_commit, tx_ready};
 }
 #[cfg(test)]
 mod device {
@@ -161,7 +161,6 @@ pub struct NetConfig {
     pub(crate) ipv4: [u8; 4],
     pub(crate) gateway: [u8; 4],
     pub(crate) prefix_len: u8,
-    pub(crate) reserved: u8,
     pub(crate) port: u16,
     // Connection count chosen by the owner; storage comes from the owner too.
     pub(crate) slots: u32,

@@ -280,13 +280,13 @@ impl Device for GpuDevice<'_, '_> {
         } {
             Ok(ticket) => ticket,
             Err(super::Error::Busy) => return Ok(Posted::Busy),
-            Err(error) => {
+            Err(_error) => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
                     use crate::log::{put, put_hex};
                     let mut line = [0u8; 128];
                     let mut at = put(&mut line, 0, b"ROLE_GPU_POST code=");
-                    at = put_hex(&mut line, at, error as u64);
+                    at = put_hex(&mut line, at, _error as u64);
                     at = put(&mut line, at, b" push=");
                     at = put_hex(&mut line, at, submission.push);
                     at = put(&mut line, at, b" words=");

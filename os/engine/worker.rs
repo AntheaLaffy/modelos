@@ -564,8 +564,8 @@ mod tests {
         // worker has room: a busy first ring is not a busy pool.
         let mut a = CpuQueue::<1>::new();
         let mut b = CpuQueue::<1>::new();
-        let (mut device_a, _) = a.split().unwrap();
-        let (mut device_b, _) = b.split().unwrap();
+        let (device_a, _) = a.split().unwrap();
+        let (device_b, _) = b.split().unwrap();
         let mut workers = [device_a, device_b];
         let mut pool = CpuPool::new(&mut workers).unwrap();
         let op = |i| Op::Cpu {

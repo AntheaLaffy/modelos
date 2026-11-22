@@ -4,7 +4,7 @@
 //! unfinished. No owner loop, allocator, transport, GPU arithmetic or Commit.
 use super::{
     decision::{self, ChoiceInput, ChoiceOp, RowsInput},
-    Model, Prompt,
+    Model,
 };
 use modelos_core::image::GraphTemplate as Template;
 use modelos_core::memory::state::transfer::MappedRange;
@@ -12,10 +12,9 @@ use modelos_core::{
     engine::{Node, Op, Step},
     gpu::{
         self,
-        entry::{DriverWindows, Prepared},
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::{overlap, CoherentFlag, KernelBinding, Recording, Sequence, Storage},
+        program::{overlap, CoherentFlag, Recording, Sequence, Storage},
     },
     Work,
 };
@@ -764,7 +763,7 @@ impl<'image> Model<'image> {
         let publishing = template.kind() == modelos_core::image::TEMPLATE_PREFILL;
         // A slot template needs its captured base relocated; a window
         // template already publishes into the Live port.
-        let slot_window = template.kind() == modelos_core::image::TEMPLATE_WINDOW_SLOTS;
+        let _slot_window = template.kind() == modelos_core::image::TEMPLATE_WINDOW_SLOTS;
         // The progress cell is the descriptor staging's last 64 bytes, which
         // a recording that reaches them is refused for.
         let storage = storage;

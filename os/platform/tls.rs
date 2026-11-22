@@ -109,7 +109,9 @@ mod kernel {
     }
 }
 #[cfg(all(feature = "kernel", not(test)))]
-pub(crate) use kernel::{address, initialize};
+pub(crate) use kernel::address;
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+pub(crate) use kernel::initialize;
 
 #[cfg(test)]
 mod tests {

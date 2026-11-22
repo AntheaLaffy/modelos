@@ -169,12 +169,12 @@ fn a_completion_for_a_chain_nobody_posted_is_uncertain_state() {
 #[test]
 fn a_read_only_disk_refuses_a_write_before_any_dma() {
     let mut wire = Wire::new();
-    let mut read_only = disk(&mut wire, 8, 512, false);
+    let read_only = disk(&mut wire, 8, 512, false);
     assert_eq!(read_only.validate_write(0, 512), Err(Error::Invalid));
     assert!(!read_only.busy());
 
     let mut wire = Wire::new();
-    let mut writable = disk(&mut wire, 8, 512, true);
+    let writable = disk(&mut wire, 8, 512, true);
     assert_eq!(writable.validate_write(0, 512), Ok(()));
     // A write of a whole block is admitted; a partial one is not.
     assert_eq!(writable.validate_write(0x100, 512), Err(Error::Invalid));

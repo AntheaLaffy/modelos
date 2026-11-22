@@ -200,7 +200,7 @@ fn encode_captured(
         }
         Some(offset)
     };
-    let mut words = launch::captured_at(
+    let words = launch::captured_at(
         captured,
         release_address,
         release_value,
@@ -1456,7 +1456,7 @@ mod encoding_tests {
     fn invalid_abi_or_chain_never_advances_or_rewrites_existing_entries() {
         let mut stage = Stage([0; 8192]);
         let mut list = Run::default();
-        let mut op = op();
+        let op = op();
         let prototype = prototype();
         let template = [0; 0x380 + 1144];
         let parameters = [0; 1144];

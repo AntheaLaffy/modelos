@@ -6,7 +6,7 @@ use crate::{
     disk::{virtio_blk::ModelDisk, weights::SourceDisk, Reader},
     engine::{Device, Node, Op, Status, Step},
     image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
-    memory::{Kind, Lease, Move, ObjectId, Range, Tier},
+    memory::{Lease, Move, ObjectId},
     platform::objects::{self, RamBuffer},
     resources::SourceExtent,
     Error, Result,
@@ -681,11 +681,6 @@ impl Activation {
             next_step: state.next,
             instance,
         })
-    }
-
-    /// The executable-supplied model factory retained with this Image.
-    pub(crate) fn factory(&self) -> &'static dyn crate::model::Factory {
-        self.factory
     }
 
     /// Canonical charged metadata identity, for accounting only.

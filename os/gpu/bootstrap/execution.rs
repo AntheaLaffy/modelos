@@ -1009,7 +1009,7 @@ mod schedule_tests {
     use super::*;
     use crate::gpu::bootstrap::domain::Domain;
     use crate::gpu::rm;
-    use crate::gpu::runlist::{Runlist, Runlists};
+    use crate::gpu::runlist::Runlists;
     use std::boxed::Box;
     use std::vec::Vec;
 
@@ -1111,7 +1111,7 @@ mod schedule_tests {
 
     #[test]
     fn a_provisioned_set_posts_one_frame_per_control_with_the_clients_identity() {
-        let mut scratch = [[0u8; 8192]; 3];
+        let scratch = [[0u8; 8192]; 3];
         // Leaked so the Booted can borrow it for the whole test.
         let scratch: &'static mut [[u8; 8192]; 3] = Box::leak(Box::new(scratch));
         let mut booted = booted(Recorder::default(), scratch);

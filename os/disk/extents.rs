@@ -583,7 +583,7 @@ mod tests {
             });
         }
         let capacity = u64_at(at + 24);
-        let mut queue = ExtentQueue::new(Queue::new(), &extents, capacity).unwrap();
+        let queue = ExtentQueue::new(Queue::new(), &extents, capacity).unwrap();
         // Every extent at its first byte, its 12th, its middle, and its
         // last: two of the shipped extents end mid-sector, so a read that
         // reaches the end is where a command's length stops being whole.
