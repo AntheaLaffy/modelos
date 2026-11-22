@@ -106,7 +106,7 @@ struct Writer {
     facts: [u32; fact::COUNT],
     buffers: [BufferSpec; 48],
     buffer_count: usize,
-    stages: [StageSpec; 16],
+    stages: [StageSpec; 17],
     stage_count: usize,
     names: [u8; 2048],
     name_bytes: usize,
@@ -227,7 +227,7 @@ pub mod segment {
     pub const ROUTE: u32 = 1;
     /// Independent of routing; can run while the host groups Experts.
     pub const SHARED: u32 = 2;
-    /// Routed groups, followed by the routed/shared sum and HC write.
+    /// Routed/shared sum and HC write, after every group has fenced.
     pub const EXPERTS: u32 = 3;
     /// Embedding and PLE, once before layer 0.
     pub const PRELUDE: u32 = 4;
@@ -236,6 +236,10 @@ pub mod segment {
     pub const HEAD: u32 = 5;
     /// Draft prompt K/V from raw final residuals and known next-token rows.
     pub const MTP: u32 = 6;
+    /// One or more routed groups, separately recordable for bounded sources.
+    pub const GROUPS: u32 = 7;
+    /// CPU input mirror, selected by an owner that may run CPU Experts.
+    pub const INPUT: u32 = 8;
 }
 
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
@@ -288,7 +292,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         ],
         buffers: [BufferSpec::default(); 48],
         buffer_count: 0,
-        stages: [StageSpec::default(); 16],
+        stages: [StageSpec::default(); 17],
         stage_count: 0,
         names: [0; 2048],
         name_bytes: 0,
@@ -410,7 +414,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     };
     // Layer 0 reads the embedding unnormalized; every later attention half
     // reads the norm the previous layer's feed-forward write fused in.
-    use segment::{ATTENTION, EXPERTS, PRELUDE, ROUTE, SHARED};
+    use segment::{ATTENTION, EXPERTS, GROUPS, INPUT, PRELUDE, ROUTE, SHARED};
     w.stage(
         "embedding",
         0,
@@ -552,6 +556,21 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         ],
     )?;
     w.stage(
+        "expert_input_readback",
+        0,
+        last,
+        1,
+        1,
+        INPUT,
+        &[
+            b(B::MIXED),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::EXPERT_INPUT,
+            },
+        ],
+    )?;
+    w.stage(
         "shared",
         0,
         last,
@@ -575,7 +594,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         last,
         1,
         1,
-        EXPERTS,
+        GROUPS,
         &[Operand {
             kind: Operand::LIVE,
             index: super::vocabulary::GROUP_PLAN,

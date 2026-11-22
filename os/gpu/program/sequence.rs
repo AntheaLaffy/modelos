@@ -929,11 +929,11 @@ impl<'a> Sequence<'a> {
         }
         result
     }
-    /// The source plan must end in compute. On any prior failure, no Recording
+    /// A nonempty source plan ends in compute or an acquired copy. On any prior failure, no Recording
     /// is returned even if a caller ignored the earlier error. Unused private
     /// staging may be dirty; it is never a ready Program.
     pub fn finish(mut self) -> Result<Recording> {
-        if self.failed || (self.kernels == 0 && self.packets == 0) {
+        if self.failed || (self.kernels == 0 && self.packets == 0 && self.copies == 0) {
             return Err(Error::Invalid);
         }
         if let Some((source, value)) = self.descriptor_upload {
@@ -1338,89 +1338,105 @@ mod encoding_tests {
     }
     #[test]
     fn compute_readback_completes_after_the_copy_acquire() {
-        for uploaded in [false, true] {
-            for timed in [false, true] {
-                let mut stage = Stage([0; 8192]);
-                let mut push = [0; 128];
-                let op = op();
-                let p = prototype();
-                let mut sequence = Sequence::new(
-                    &mut stage.0,
-                    0x500000000,
-                    &mut push,
-                    &op.windows,
-                    &op.local,
-                    op.release_address,
-                    91,
-                    true,
-                )
-                .unwrap();
-                if uploaded {
-                    sequence.upload_descriptors(0x720000000).unwrap();
-                }
-                if timed {
-                    sequence.time_interval(0x730000000).unwrap();
-                }
-                sequence
-                    .kernel(&p, &[0; 0x380 + 1144], &[0; 1144], op.grid, op.block, 0)
+        for compute in [false, true] {
+            for uploaded in [false, true] {
+                for timed in [false, true] {
+                    let mut stage = Stage([0; 8192]);
+                    let mut push = [0; 128];
+                    let op = op();
+                    let p = prototype();
+                    let mut sequence = Sequence::new(
+                        &mut stage.0,
+                        0x500000000,
+                        &mut push,
+                        &op.windows,
+                        &op.local,
+                        op.release_address,
+                        91,
+                        true,
+                    )
                     .unwrap();
-                sequence.copy(0x600020000, 0x600030000, 4096).unwrap();
-                let done = sequence.finish().unwrap();
-                assert_eq!(
-                    (done.kernels, done.roots, done.copies),
-                    (1, 1, if uploaded { 2 } else { 1 })
-                );
-                let words = &push[..done.words];
-                assert_eq!(
-                    &words[words.len() - 8..],
-                    &dma::semaphore(op.release_address, 91, false).unwrap()
-                );
-                let tail = words.len() - 8 - if timed { 8 } else { 0 };
-                if timed {
-                    assert_eq!(
-                        &words[tail..tail + 8],
-                        &dma::semaphore(0x730000010, 0, true).unwrap()
-                    );
-                }
-                let at = tail - 23;
-                let release = (u64::from(words[at + 12]) << 32) | u64::from(words[at + 13]);
-                let value = words[at + 14];
-                assert_ne!(value, 91, "readback release precedes Program completion");
-                assert_eq!(
-                    &words[at..at + 17],
-                    &DmaCopy {
-                        source: 0x600020000,
-                        destination: 0x600030000,
-                        bytes: 4096,
-                        release,
-                        value,
+                    if uploaded {
+                        sequence.upload_descriptors(0x720000000).unwrap();
                     }
-                    .build()
-                    .unwrap()
-                );
-                assert_eq!(
-                    &words[at + 17..at + 23],
-                    &launch::acquire_pushbuffer(release, value).unwrap()
-                );
-                if uploaded {
+                    if timed {
+                        sequence.time_interval(0x730000000).unwrap();
+                    }
+                    if compute {
+                        sequence
+                            .kernel(&p, &[0; 0x380 + 1144], &[0; 1144], op.grid, op.block, 0)
+                            .unwrap();
+                    }
+                    sequence.copy(0x600020000, 0x600030000, 4096).unwrap();
+                    let done = sequence.finish();
+                    if !compute && uploaded {
+                        // No descriptor bytes exist for this requested upload.
+                        assert_eq!(done.err(), Some(Error::Invalid));
+                        continue;
+                    }
+                    let done = done.unwrap();
                     assert_eq!(
-                        &words[..17],
+                        (done.kernels, done.roots, done.copies),
+                        (
+                            u32::from(compute),
+                            u32::from(compute),
+                            if uploaded { 2 } else { 1 }
+                        )
+                    );
+                    let words = &push[..done.words];
+                    assert_eq!(
+                        &words[words.len() - 8..],
+                        &dma::semaphore(op.release_address, 91, false).unwrap()
+                    );
+                    let tail = words.len() - 8 - if timed { 8 } else { 0 };
+                    if timed {
+                        assert_eq!(
+                            &words[tail..tail + 8],
+                            &dma::semaphore(0x730000010, 0, true).unwrap()
+                        );
+                    }
+                    let at = tail - 23;
+                    let release = (u64::from(words[at + 12]) << 32) | u64::from(words[at + 13]);
+                    let value = words[at + 14];
+                    assert_ne!(value, 91, "readback release precedes Program completion");
+                    assert_eq!(
+                        &words[at..at + 17],
                         &DmaCopy {
-                            source: 0x720000000,
-                            destination: 0x500000000,
-                            bytes: done.bytes as u32,
-                            release: op.release_address,
-                            value: 1,
+                            source: 0x600020000,
+                            destination: 0x600030000,
+                            bytes: 4096,
+                            release,
+                            value,
                         }
                         .build()
                         .unwrap()
                     );
+                    assert_eq!(
+                        &words[at + 17..at + 23],
+                        &launch::acquire_pushbuffer(release, value).unwrap()
+                    );
+                    if uploaded {
+                        assert_eq!(
+                            &words[..17],
+                            &DmaCopy {
+                                source: 0x720000000,
+                                destination: 0x500000000,
+                                bytes: done.bytes as u32,
+                                release: op.release_address,
+                                value: 1,
+                            }
+                            .build()
+                            .unwrap()
+                        );
+                    }
+                    if compute {
+                        let q = read_qmd(&stage.0[2048..2432]);
+                        assert_ne!(
+                            q[17], 91,
+                            "compute alone cannot complete the readback Program"
+                        );
+                    }
                 }
-                let q = read_qmd(&stage.0[2048..2432]);
-                assert_ne!(
-                    q[17], 91,
-                    "compute alone cannot complete the readback Program"
-                );
             }
         }
     }

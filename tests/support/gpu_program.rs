@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 //! Shared actual ObjectMemory/PageTables CPU fixture; no hardware evidence.
+extern crate std;
+use self::std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+    vec,
+    vec::Vec,
+};
 use modelos_core::{
     gpu::page_tables::{Hardware, Mapping, PageTables, Quiescent},
     image::NativeHeader,
     memory::{self, Kind, Location, ObjectMemory, Range, Tier},
-};
-use std::{
-    collections::BTreeMap,
-    fs::File,
-    io::{Read, Seek, SeekFrom},
 };
 #[derive(Default)]
 struct Mmu {

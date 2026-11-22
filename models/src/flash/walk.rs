@@ -777,25 +777,33 @@ impl Filler {
         if self.tier.slot_of(request.layer, expert) != Some(slot) {
             return Err(Error::State);
         }
-        let format = model.cpu_format(request.layer)?;
-        let top_k = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?
-            .top_k;
-        self.fills.compute.stage(compute::Descriptor {
-            format,
-            blob: self.slot_address(slot).ok_or(Error::State)? as usize,
-            bytes: format.layout()?.blob_bytes,
-            expert: expert as i32,
-            ids: rows.ids as usize,
-            slots: rows.slots as usize,
-            input: rows.input as usize,
-            output: rows.output as usize,
-            rows: rows.rows,
-            top_k,
-        })
+        #[cfg(not(all(feature = "kernel", target_os = "none")))]
+        return {
+            let _ = (model, slot, expert, rows);
+            Err(Error::Engine)
+        };
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        {
+            let format = model.cpu_format(request.layer)?;
+            let top_k = model
+                .prompt()
+                .weights()
+                .geometry()
+                .map_err(|_| Error::Invalid)?
+                .top_k;
+            self.fills.compute.stage(compute::Descriptor {
+                format,
+                blob: self.slot_address(slot).ok_or(Error::State)? as usize,
+                bytes: format.layout()?.blob_bytes,
+                expert: expert as i32,
+                ids: rows.ids as usize,
+                slots: rows.slots as usize,
+                input: rows.input as usize,
+                output: rows.output as usize,
+                rows: rows.rows,
+                top_k,
+            })
+        }
     }
     /// # Safety
     /// Same Step's accepted CPU Op has drained (including failure/cancel),
@@ -915,6 +923,35 @@ impl Filler {
         self.fills
             .tail_skip
             .store(u32::from(table.tail_skip), Ordering::Relaxed);
+    }
+    /// The placement table's prompt share (the adaptive share is for lone
+    /// decode windows). Used when choosing a supported Program producer.
+    pub fn prompt_pcie_setting(&self) -> u32 {
+        match self.fills.pcie_num.load(Ordering::Relaxed) {
+            PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed).min(256),
+            share => share.min(256),
+        }
+    }
+    /// The current round's table-written PCIe share, with its Image default.
+    pub fn prompt_pcie(&self) -> u32 {
+        match self.fills.round_pcie.load(Ordering::Relaxed) {
+            PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed).min(256),
+            share => share.min(256),
+        }
+    }
+    /// A warm tier source already has an MMU-fenced GPU alias. This is only
+    /// eligibility: the subsequent source Op pins/claims the actual slot.
+    pub fn prompt_gpu_source(&self, layer: u32, expert: u32) -> bool {
+        self.tier.slot_of(layer, expert).is_some_and(|slot| {
+            self.fills.gpu_chunks[slot as usize / POOL_CHUNK].load(Ordering::Acquire) != 0
+        })
+    }
+    /// Execute the accepted source Op on its provisioned CPU worker.
+    /// # Safety
+    /// Called for this retained Filler's staged descriptor in the same Step;
+    /// its buffers and reader stay owned until the real CPU completion drains.
+    pub unsafe fn run_prompt_source(&self, args: u64) -> Result<()> {
+        self.fills.source.run(&self.fills, args)
     }
     /// The pool's chunk `index`: its Object and bytes (`RamTier::chunk`).
     #[cfg(feature = "kernel")]

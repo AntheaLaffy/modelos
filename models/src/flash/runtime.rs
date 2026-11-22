@@ -26,6 +26,7 @@ use modelos_core::{
 };
 
 mod composition;
+mod prompt;
 mod resident;
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, GroupBuffers, HostBuffer,
@@ -258,6 +259,7 @@ pub struct FlashSlot<'a> {
     /// Whether a round has run since the activation: the first keeps the
     /// captured slot tables (`round_copies`) and clears the round flags.
     uploaded: core::cell::Cell<bool>,
+    native: Option<prompt::PromptRound<'a>>,
     /// The round in flight, from `prepare_template` to `retire`.
     round: Option<Round>,
     /// The draft table (`policy::DraftTable`): the last one-Request
@@ -508,6 +510,24 @@ struct Keep<'a> {
     initialize_context: bool,
 }
 impl<'a> Keep<'a> {
+    fn snapshot(storage: &mut Storage<'a>) -> Self {
+        Self {
+            timing: storage.timing,
+            descriptors: storage.descriptors,
+            descriptor_source: storage.descriptor_source,
+            descriptor_bytes: storage.descriptor_bytes.as_mut_ptr(),
+            descriptor_len: storage.descriptor_bytes.len(),
+            push: storage.push,
+            push_words: storage.push_words.as_mut_ptr(),
+            push_len: storage.push_words.len(),
+            signal: storage.signal,
+            signal_cpu: storage.signal_cpu,
+            value: storage.value,
+            windows: (storage.windows.shared, storage.windows.local),
+            local: storage.local,
+            initialize_context: storage.initialize_context,
+        }
+    }
     /// The same borrows the moved `Storage` held. Safety: the slot owns this
     /// storage for its whole life and no other borrow of it outlived the
     /// compile, so rebuilding from the recorded pointers restores exactly it.
@@ -580,6 +600,7 @@ impl<'a> FlashSlot<'a> {
             passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
+            native: None,
             draft_outcome: None,
             lookup: None,
             planned: modelos_core::engine::policy::StepRound::Window,
@@ -1654,7 +1675,7 @@ impl<'a> FlashSlot<'a> {
         if batch.is_empty() || batch.len() > MAX_SLOTS {
             return Err(Error::Invalid);
         }
-        if self.program.is_some() || self.round.is_some() {
+        if self.program.is_some() || self.round.is_some() || self.native.is_some() {
             note(
                 b"ROLE_GRAPH_BUSY serial=",
                 &[
@@ -1944,7 +1965,7 @@ impl<'a> FlashSlot<'a> {
             .registry
             .ok_or(Error::State)
             .inspect_err(|e| refuse(2, *e as u64))?;
-        let storage = self
+        let mut storage = self
             .storage
             .take()
             .ok_or(Error::State)
@@ -1954,22 +1975,7 @@ impl<'a> FlashSlot<'a> {
         // answer `State` at this same check (site 3) for the rest of its life,
         // not for one round. Every non-`Copy` member is a borrowed slice, so
         // the parts below are enough to hand it back.
-        let keep = Keep {
-            timing: storage.timing,
-            descriptors: storage.descriptors,
-            descriptor_source: storage.descriptor_source,
-            descriptor_bytes: storage.descriptor_bytes.as_mut_ptr(),
-            descriptor_len: storage.descriptor_bytes.len(),
-            push: storage.push,
-            push_words: storage.push_words.as_mut_ptr(),
-            push_len: storage.push_words.len(),
-            signal: storage.signal,
-            signal_cpu: storage.signal_cpu,
-            value: storage.value,
-            windows: (storage.windows.shared, storage.windows.local),
-            local: storage.local,
-            initialize_context: storage.initialize_context,
-        };
+        let keep = Keep::snapshot(&mut storage);
         // A prefill template's own packet set is replayed in submission-sized
         // runs: one `Submission` takes fewer than 2^21 words, and the
         // 505-row template's 6,804 publications are 2,746,487. Each
@@ -2351,6 +2357,7 @@ impl<'a> FlashSlot<'a> {
             passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
+            native: None,
             draft_outcome: None,
             lookup: None,
             planned: modelos_core::engine::policy::StepRound::Window,
@@ -2773,6 +2780,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         for work in batch.iter_mut() {
             work.count = rows(work)?;
         }
+        if batch.len() == 1 {
+            let mut candidate = batch[0];
+            let request = self.requests[self.slot(candidate)?]
+                .as_ref()
+                .ok_or(Error::State)?;
+            let known = (request.count as u32)
+                .saturating_sub(request.frontier)
+                .saturating_sub(1);
+            candidate.count = candidate.count.min(known);
+            if self.composed_prefix(&[candidate])? {
+                batch[0] = candidate;
+            }
+        }
         Ok(())
     }
     /// Flash's Expert walks run on worker cores after their layer's device
@@ -2799,6 +2819,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // A slot bound at activation runs the captured template; one with
         // no device (the host tests') still plans the stage list.
         if self.registry.is_some() {
+            if self.composed_prefix(batch)? {
+                return self.prepare_prompt(batch, serial, nodes);
+            }
             return self.prepare_template(batch, serial, nodes);
         }
         let forward = match self.prepared.take() {
@@ -2867,6 +2890,21 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             (Err(_), None) => Err(Error::Invalid),
         }
     }
+    fn round_open(&self) -> bool {
+        self.native.is_some()
+    }
+    fn continue_round(
+        &mut self,
+        serial: u64,
+        _completed: usize,
+        nodes: &mut [Node<'static>],
+    ) -> Result<os_model::RoundStage> {
+        if self.native.is_some() {
+            self.continue_prompt(serial, nodes)
+        } else {
+            Ok(os_model::RoundStage::COMPLETE)
+        }
+    }
     /// Drain the round, and when the caller publishes, read the tokens the
     /// graph left in the `out` role's cells.
     ///
@@ -2878,6 +2916,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if !step.is_drained() {
             note(b"ROLE_GRAPH_UNDRAINED serial=", &[(b"", self.serial)]);
             return Err(Error::State);
+        }
+        if self.native.is_some() {
+            return self.retire_prompt(step, out, publish);
         }
         // The drained round's Program gives its staging back for the next.
         if self.program.is_some() {
@@ -3247,7 +3288,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
     }
     fn is_idle(&self) -> bool {
-        self.prepared.is_none() && self.program.is_none()
+        self.prepared.is_none() && self.program.is_none() && self.native.is_none()
     }
 }
 

@@ -605,6 +605,7 @@ impl modelos_core::model::graph::Places for Composition<'_> {
             vocabulary::PLE_INPUT => HostBuffer::Ple,
             vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,
+            vocabulary::EXPERT_INPUT => HostBuffer::Input,
             _ => return Err(Error::Invalid),
         };
         let range = self.host(id)?;

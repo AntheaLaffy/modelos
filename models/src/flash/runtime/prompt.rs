@@ -1,0 +1,681 @@
+// SPDX-License-Identifier: MIT
+//! Routing-dependent prompt continuation on the owner's existing open Step.
+//! Only recording plans live here: every GPU Program uses the OS composer,
+//! and sources/CPU Experts use the existing accepted walk Ops.
+use super::*;
+use crate::flash::{
+    arch::segment as S,
+    expert::{ExpertBlob, GroupInput, MixedGroup, StreamInput},
+    mmq,
+    vocabulary::{ExpertOp, GroupPlan},
+    walk::{
+        prompt::{GroupRows, Summary, GROUP},
+        PromptCompute, PromptFill, PromptRows, PromptSource,
+    },
+};
+use core::mem::MaybeUninit;
+use modelos_core::{memory::state::transfer::MappedRange, model::RoundStage};
+const EXPERTS: usize = super::super::walk::MAX_MISSES;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Inputs,
+    Route,
+    GroupSource,
+    GroupGpu,
+    CpuSource,
+    CpuCompute,
+    Tail,
+    Mtp,
+    Done,
+}
+pub(super) struct PromptRound<'a> {
+    batch: &'a [Work],
+    request: usize,
+    bank: usize,
+    rows: u32,
+    position: u32,
+    tokens: [u32; MAX_PREFILL],
+    inputs: PromptInputs<'a>,
+    phase: Phase,
+    layer: u32,
+    summary: Summary,
+    on_cpu: [bool; EXPERTS],
+    group: usize,
+    cpu: usize,
+    members: [u32; GROUP],
+    misses: [u32; GROUP],
+    missing: usize,
+    group_rows: Option<GroupRows>,
+    source: Option<PromptSource>,
+    fill: Option<PromptFill>,
+    compute: Option<PromptCompute>,
+    sequence: u32,
+}
+fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
+    *nodes.first_mut().ok_or(Error::Capacity)? = Node {
+        device,
+        op,
+        after: &[],
+    };
+    Ok(RoundStage {
+        nodes: 1,
+        sealed: false,
+    })
+}
+fn view<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
+    MappedRange::new(
+        range.mapping(),
+        range.address() - range.mapping().virtual_address() + offset,
+        bytes,
+    )
+    .map_err(|_| Error::Invalid)
+}
+/// Current walk split: first occurrence orders missed Experts; only warm
+/// mapped members of the table-selected final PCIe share go to the GPU.
+fn cpu_assignment(
+    ids: &[i32],
+    on_cpu: &mut [bool],
+    pcie: u32,
+    room: usize,
+    mut resident: impl FnMut(u32) -> Result<bool>,
+    mut warm: impl FnMut(u32) -> bool,
+) -> Result<()> {
+    if on_cpu.len() > EXPERTS || pcie > 256 {
+        return Err(Error::Invalid);
+    }
+    let mut seen = [false; EXPERTS];
+    let mut misses = [0u32; EXPERTS];
+    let mut count = 0;
+    on_cpu.fill(false);
+    for &id in ids {
+        let e = usize::try_from(id).map_err(|_| Error::Invalid)?;
+        if e >= on_cpu.len() {
+            return Err(Error::Invalid);
+        }
+        if seen[e] {
+            continue;
+        }
+        seen[e] = true;
+        if !resident(e as u32)? {
+            misses[count] = e as u32;
+            count += 1;
+            on_cpu[e] = true;
+        }
+    }
+    let share = count * pcie as usize >> 8;
+    let mut chosen = 0;
+    for &expert in &misses[count - share..count] {
+        if chosen == room {
+            break;
+        }
+        if warm(expert) {
+            on_cpu[expert as usize] = false;
+            chosen += 1;
+        }
+    }
+    Ok(())
+}
+impl<'a> FlashSlot<'a> {
+    /// A first composed prefix resumes a bank already committed by the
+    /// captured path. Final prompt sampling and initial reset stay there.
+    pub(super) fn composed_prefix(&self, batch: &[Work]) -> Result<bool> {
+        if self.native.is_some()
+            || self.round.is_some()
+            || batch.len() != 1
+            || self.requests.iter().flatten().count() != 1
+            || self.planned != modelos_core::engine::policy::StepRound::Prefill
+            || self.composition.is_none()
+            || self.resident.is_none()
+            || self.cpu.is_none()
+            || !self.uploaded.get()
+        {
+            return Ok(false);
+        }
+        let Some(filler) = self.filler else {
+            return Ok(false);
+        };
+        // One original sixteen-Expert group must fit while held. Smaller
+        // tiers retain the supported captured path rather than lose a source.
+        // Late pool aliases currently publish addresses, not retained
+        // Mapping references into this Program operand list. Keep nonzero
+        // PCIe shares captured until that binding is supplied. MTP's captured
+        // K/V bindings below likewise still name bank 0.
+        if filler.state().slots < GROUP as u32
+            || filler.prompt_pcie_setting() != 0
+            || !filler.ready()
+            || self.model().draft_input()?.is_none()
+        {
+            return Ok(false);
+        }
+        let work = batch[0];
+        let r = self.requests[self.slot(work)?]
+            .as_ref()
+            .ok_or(Error::State)?;
+        let Some(bank) = r.bank else {
+            return Ok(false);
+        };
+        Ok(bank == 0
+            && self.state_bank(bank).is_some()
+            && r.packet_cursor == 0
+            && work.position == r.frontier
+            && work.count != 0
+            && work.count <= self.composition.as_ref().unwrap().layout().rows
+            && (r.frontier as usize)
+                .checked_add(work.count as usize)
+                .is_some_and(|end| end < r.count))
+    }
+    pub(super) fn prepare_prompt(
+        &mut self,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        if nodes.is_empty()
+            || self.program.is_some()
+            || self.native.is_some()
+            || self.round.is_some()
+        {
+            return Err(Error::State);
+        }
+        let work = *batch.first().ok_or(Error::Invalid)?;
+        let request = self.slot(work)?;
+        let r = self.requests[request].as_ref().ok_or(Error::State)?;
+        let bank = r.bank.ok_or(Error::State)?;
+        if bank != 0 {
+            return Err(Error::Invalid);
+        }
+        self.state_bank(bank).ok_or(Error::State)?;
+        let end = work
+            .position
+            .checked_add(work.count)
+            .ok_or(Error::Capacity)? as usize;
+        if work.position != r.frontier || end >= r.count || work.count as usize > MAX_PREFILL {
+            return Err(Error::Invalid);
+        }
+        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let inputs = unsafe {
+            c.prompt_inputs(
+                self.model(),
+                &r.prompt[..r.count],
+                work.position,
+                work.count,
+            )
+        }?;
+        let filler = self.filler.ok_or(Error::State)?;
+        filler.open_round(false, false);
+        let source = unsafe {
+            filler.prepare_prompt_inputs(self.model(), inputs.ple_rows, inputs.ple_output)
+        }?;
+        let mut tokens = [0; MAX_PREFILL];
+        tokens[..work.count as usize].copy_from_slice(&r.prompt[work.position as usize..end]);
+        self.native = Some(PromptRound {
+            batch,
+            request,
+            bank,
+            rows: work.count,
+            position: work.position,
+            tokens,
+            inputs,
+            phase: Phase::Inputs,
+            layer: 0,
+            summary: Summary {
+                experts: 0,
+                gpu_rows: 0,
+                cpu_rows: 0,
+            },
+            on_cpu: [false; EXPERTS],
+            group: 0,
+            cpu: 0,
+            members: [0; GROUP],
+            misses: [0; GROUP],
+            missing: 0,
+            group_rows: None,
+            source: Some(source),
+            fill: None,
+            compute: None,
+            sequence: 0,
+        });
+        self.serial = serial;
+        note(
+            b"ROLE_GRAPH_COMPOSED prepared serial=",
+            &[
+                (b"", serial),
+                (b" position=", u64::from(work.position)),
+                (b" rows=", u64::from(work.count)),
+            ],
+        );
+        node(nodes, 1, source.op())?;
+        Ok(1)
+    }
+    /// Called only after the actual GPU prefix fenced (or whole Step drained).
+    fn reclaim_prompt_program(&mut self) -> Result<()> {
+        if self.program.is_some() {
+            self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
+            self.storage = self.program.take().map(Compiled::into_storage);
+        }
+        Ok(())
+    }
+    fn prompt_program(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        segments: u32,
+        plans: &[GroupPlan<'_, 'a, 'a>],
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        let c = self.composition.as_ref().ok_or(Error::State)?;
+        round.sequence = round.sequence.checked_add(1).ok_or(Error::Capacity)?;
+        let key = Key {
+            program: self.serial.max(1),
+            segment: round.sequence,
+            bindings: self.activation_id,
+        };
+        let bank = self.state_bank(round.bank).ok_or(Error::State)?;
+        let registry = self.registry.ok_or(Error::State)?;
+        let mut storage = self.storage.take().ok_or(Error::State)?;
+        let keep = Keep::snapshot(&mut storage);
+        let compiled = self.model().compile_graph(
+            &c.graph,
+            round.layer..round.layer + 1,
+            segments,
+            round.rows,
+            c.arena.address(),
+            c,
+            plans,
+            &round.tokens[..round.rows as usize],
+            bank,
+            Some(round.inputs.positions),
+            registry,
+            storage,
+            key,
+            round.batch,
+            self.mappings,
+        );
+        let compiled = match compiled {
+            Ok(p) => p,
+            Err(_) => {
+                self.storage = Some(unsafe { keep.restore() });
+                return Err(Error::Invalid);
+            }
+        };
+        let op = compiled.op();
+        self.program = Some(compiled);
+        let prepared = (|| {
+            let submission = unsafe {
+                self.program
+                    .as_ref()
+                    .unwrap()
+                    .owner_submission(self.mappings)
+            }
+            .map_err(|_| Error::Invalid)?;
+            self.device
+                .as_mut()
+                .ok_or(Error::State)?
+                .prepare(submission)
+        })();
+        if let Err(error) = prepared {
+            self.storage = self.program.take().map(Compiled::into_storage);
+            return Err(error);
+        }
+        node(nodes, 0, op)
+    }
+    fn prompt_plan(&mut self, round: &mut PromptRound<'a>) -> Result<()> {
+        let model = self.model();
+        let g = model
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        if g.experts as usize > EXPERTS {
+            return Err(Error::Capacity);
+        }
+        let cache = self.resident.as_ref().ok_or(Error::State)?;
+        let filler = self.filler.ok_or(Error::State)?;
+        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let (ids, mut tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+        cpu_assignment(
+            ids,
+            &mut round.on_cpu[..g.experts as usize],
+            filler.prompt_pcie(),
+            (model.live().plan.staging_cap as usize).min(64),
+            |e| cache.slot(round.layer, e).map(|slot| slot.is_some()),
+            |e| filler.prompt_gpu_source(round.layer, e),
+        )?;
+        round.summary = tables.build(ids, g.top_k, &round.on_cpu[..g.experts as usize])?;
+        round.group = 0;
+        round.cpu = 0;
+        Ok(())
+    }
+    fn prompt_next(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        let model = self.model();
+        let g = model
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let filler = self.filler.ok_or(Error::State)?;
+        if round.group < round.summary.groups() {
+            let c = self.composition.as_mut().ok_or(Error::State)?;
+            let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+            let rows = round.summary.group(&tables, round.group)?;
+            round.members[..rows.experts]
+                .copy_from_slice(&tables.order[rows.first..rows.first + rows.experts]);
+            round.group_rows = Some(rows);
+            round.missing = 0;
+            for &e in &round.members[..rows.experts] {
+                if self
+                    .resident
+                    .as_ref()
+                    .ok_or(Error::State)?
+                    .slot(round.layer, e)?
+                    .is_none()
+                {
+                    round.misses[round.missing] = e;
+                    round.missing += 1;
+                }
+            }
+            let source = unsafe {
+                filler.prepare_prompt_source(
+                    model,
+                    round.layer,
+                    &round.misses[..round.missing],
+                    round.rows,
+                )
+            }?;
+            round.source = Some(source);
+            round.phase = Phase::GroupSource;
+            return node(nodes, 1, source.op());
+        }
+        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+        while round.cpu < g.experts as usize {
+            let e = round.cpu;
+            round.cpu += 1;
+            if !round.on_cpu[e] || tables.counts[e] == 0 {
+                continue;
+            }
+            let source = unsafe {
+                filler.prepare_prompt_source(model, round.layer, &[e as u32], round.rows)
+            }?;
+            round.source = Some(source);
+            round.phase = Phase::CpuSource;
+            return node(nodes, 1, source.op());
+        }
+        round.phase = Phase::Tail;
+        let plan = GroupPlan {
+            layer: round.layer,
+            table: c.host(HostBuffer::Bounds)?,
+            routed: c.host(HostBuffer::Routed)?,
+            slots: c.host(HostBuffer::Slots)?,
+            ops: &[],
+            exchange: None,
+        };
+        self.prompt_program(round, 1 << S::EXPERTS, &[plan], nodes)
+    }
+    fn prompt_gpu_group(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let model = self.model();
+        let filler = self.filler.ok_or(Error::State)?;
+        let fill = round.fill.ok_or(Error::State)?;
+        let rows = round.group_rows.ok_or(Error::State)?;
+        let mut blobs: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
+            [const { MaybeUninit::uninit() }; GROUP];
+        for (i, &expert) in round.members[..rows.experts].iter().enumerate() {
+            let blob = match unsafe {
+                self.resident
+                    .as_ref()
+                    .ok_or(Error::State)?
+                    .blob(round.layer, expert)
+            }? {
+                Some(blob) => blob,
+                None => {
+                    let index = round.misses[..round.missing]
+                        .iter()
+                        .position(|&e| e == expert)
+                        .ok_or(Error::State)?;
+                    unsafe { filler.prompt_blob(model, fill, index, self.mappings) }?.weights
+                }
+            };
+            blobs[i].write(blob);
+        }
+        // These plan records own no resources; every element of the exposed
+        // prefix is initialized, and only its retained Mapping escapes record.
+        let blobs = unsafe {
+            core::slice::from_raw_parts(blobs.as_ptr().cast::<ExpertBlob<'a, 'a>>(), rows.experts)
+        };
+        let mut inputs: [MaybeUninit<GroupInput<'_, 'a, 'a>>; GROUP] =
+            [const { MaybeUninit::uninit() }; GROUP];
+        let f = model
+            .experts()
+            .format(round.layer)
+            .map_err(|_| Error::Invalid)?;
+        let ring = c.device(DeviceBuffer::StreamRing)?;
+        for (i, blob) in blobs.iter().enumerate() {
+            let input = if round.misses[..round.missing].contains(&blob.expert()) {
+                GroupInput::Streamed(StreamInput {
+                    source: blob,
+                    destination: view(ring, i as u64 * f.bytes, f.bytes)?,
+                })
+            } else {
+                GroupInput::Resident(blob)
+            };
+            inputs[i].write(input);
+        }
+        let inputs = unsafe {
+            core::slice::from_raw_parts(
+                inputs.as_ptr().cast::<GroupInput<'_, 'a, 'a>>(),
+                rows.experts,
+            )
+        };
+        let buffers = c.expert_group(model, round.layer, round.rows, rows)?;
+        let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
+        let down = c.device(DeviceBuffer::DownWeights)?;
+        let mixed = |phase, product| MixedGroup {
+            layer: round.layer,
+            phase,
+            inputs,
+            gate_up,
+            down,
+            product,
+        };
+        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; 4] = [const { MaybeUninit::uninit() }; 4];
+        let mut count = 0;
+        if round.group == 0 {
+            ops[count].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
+            count += 1;
+        }
+        ops[count].write(ExpertOp::Mixed(mixed(mmq::Phase::GateUp, buffers.gate_up)));
+        count += 1;
+        ops[count].write(ExpertOp::Hidden(buffers.hidden));
+        count += 1;
+        ops[count].write(ExpertOp::Mixed(mixed(mmq::Phase::Down, buffers.down)));
+        count += 1;
+        let ops = unsafe {
+            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), count)
+        };
+        let plan = GroupPlan {
+            layer: round.layer,
+            table: c.host(HostBuffer::Bounds)?,
+            routed: c.host(HostBuffer::Routed)?,
+            slots: c.host(HostBuffer::Slots)?,
+            ops,
+            exchange: None,
+        };
+        round.phase = Phase::GroupGpu;
+        self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
+    }
+    pub(super) fn continue_prompt(
+        &mut self,
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        if serial != self.serial {
+            return Err(Error::Stale);
+        }
+        self.reclaim_prompt_program()?;
+        let mut r = self.native.take().ok_or(Error::State)?;
+        let result = (|| {
+            let filler = self.filler.ok_or(Error::State)?;
+            match r.phase {
+                Phase::Inputs => {
+                    unsafe { filler.finish_prompt_inputs(r.source.ok_or(Error::State)?) }?;
+                    r.source = None;
+                    r.phase = Phase::Route;
+                    self.prompt_program(
+                        &mut r,
+                        (1 << S::PRELUDE)
+                            | (1 << S::ATTENTION)
+                            | (1 << S::ROUTE)
+                            | (1 << S::INPUT)
+                            | (1 << S::SHARED),
+                        &[],
+                        nodes,
+                    )
+                }
+                Phase::Route => {
+                    self.prompt_plan(&mut r)?;
+                    self.prompt_next(&mut r, nodes)
+                }
+                Phase::GroupSource => {
+                    r.fill =
+                        Some(unsafe { filler.claim_prompt_source(r.source.ok_or(Error::State)?) }?);
+                    r.source = None;
+                    self.prompt_gpu_group(&mut r, nodes)
+                }
+                Phase::GroupGpu => {
+                    unsafe { filler.end_prompt(r.fill.ok_or(Error::State)?) }?;
+                    r.fill = None;
+                    r.group += 1;
+                    self.prompt_next(&mut r, nodes)
+                }
+                Phase::CpuSource => {
+                    r.fill =
+                        Some(unsafe { filler.claim_prompt_source(r.source.ok_or(Error::State)?) }?);
+                    r.source = None;
+                    let c = self.composition.as_ref().ok_or(Error::State)?;
+                    let task = unsafe {
+                        filler.prepare_prompt_compute(
+                            self.model(),
+                            r.fill.unwrap(),
+                            0,
+                            PromptRows {
+                                ids: c.host_pointer(HostBuffer::RouteIds).cast(),
+                                slots: c.host_pointer(HostBuffer::Slots).cast(),
+                                input: c.host_pointer(HostBuffer::Input).cast(),
+                                output: c.host_pointer(HostBuffer::Routed).cast(),
+                                rows: r.rows,
+                            },
+                        )
+                    }?;
+                    r.compute = Some(task);
+                    r.phase = Phase::CpuCompute;
+                    node(nodes, 1, task.op())
+                }
+                Phase::CpuCompute => {
+                    unsafe { filler.retire_prompt_compute(r.compute.ok_or(Error::State)?) }?;
+                    r.compute = None;
+                    unsafe { filler.end_prompt(r.fill.ok_or(Error::State)?) }?;
+                    r.fill = None;
+                    self.prompt_next(&mut r, nodes)
+                }
+                Phase::Tail => {
+                    let layers = self
+                        .model()
+                        .prompt()
+                        .weights()
+                        .geometry()
+                        .map_err(|_| Error::Invalid)?
+                        .layers;
+                    if r.layer + 1 < layers {
+                        r.layer += 1;
+                        r.phase = Phase::Route;
+                        self.prompt_program(
+                            &mut r,
+                            (1 << S::ATTENTION)
+                                | (1 << S::ROUTE)
+                                | (1 << S::INPUT)
+                                | (1 << S::SHARED),
+                            &[],
+                            nodes,
+                        )
+                    } else {
+                        r.phase = Phase::Mtp;
+                        self.prompt_program(&mut r, 1 << S::MTP, &[], nodes)
+                    }
+                }
+                Phase::Mtp => {
+                    r.phase = Phase::Done;
+                    Ok(RoundStage::COMPLETE)
+                }
+                Phase::Done => Ok(RoundStage::COMPLETE),
+            }
+        })();
+        self.native = Some(r);
+        result
+    }
+    pub(super) fn retire_prompt(
+        &mut self,
+        step: &dyn DrainedStep,
+        out: &mut [u32],
+        publish: bool,
+    ) -> Result<()> {
+        if !step.is_drained() {
+            return Err(Error::State);
+        }
+        if step.step_id() != self.serial
+            || step.batch() != self.native.as_ref().ok_or(Error::State)?.batch
+        {
+            return Err(Error::Stale);
+        }
+        self.reclaim_prompt_program()?;
+        let r = self.native.as_mut().ok_or(Error::State)?;
+        let filler = self.filler.ok_or(Error::State)?;
+        if let Some(task) = r.compute {
+            unsafe { filler.retire_prompt_compute(task) }?;
+            r.compute = None;
+        }
+        if let Some(source) = r.source {
+            unsafe { filler.abandon_prompt_source(source) }?;
+            r.source = None;
+        }
+        if let Some(fill) = r.fill {
+            unsafe { filler.end_prompt(fill) }?;
+            r.fill = None;
+        }
+        if out.len() != r.batch.len() || publish && r.phase != Phase::Done {
+            return Err(Error::State);
+        }
+        if publish {
+            let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
+            let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)?;
+            if end as usize >= request.count {
+                return Err(Error::State);
+            }
+            request.frontier = end;
+            request.draft_count = 0;
+            request.drafts_at = end;
+            out[0] = request.prompt[end as usize];
+        }
+        self.native = None;
+        note(
+            b"ROLE_GRAPH_COMPOSED retired serial=",
+            &[(b"", self.serial), (b" published=", u64::from(publish))],
+        );
+        if let Some(filler) = self.filler {
+            unsafe { filler.grow() };
+            filler.land_swaps(false);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "prompt_tests.rs"]
+mod tests;

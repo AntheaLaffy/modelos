@@ -84,7 +84,8 @@ agree (quotes 395, 396).
     builders for both state slots and 1, 64, 65, 127, 128 and 512 rows. The
     final-layer tail is checked too; each composed Program posts and drains
     on the emulated GPU device. No GPU run or performance measurement.
-  - EXPERTS now resolves a LIVE group plan for its own layer. Its quantize,
+  - GROUPS now resolves a LIVE group plan for its own layer; the fixed
+    EXPERTS tail uses that layer's routed output and inverse slots. Its quantize,
     resident gather/MMQ, streamed CE copies plus gather/MMQ, and hidden stages
     use the existing builders inside the graph's sequence recorder. Host
     checks compare full resident and streamed groups plus combine with the
@@ -127,16 +128,16 @@ agree (quotes 395, 396).
     same Step or seal it. Static runtimes use sealed Steps by default. Host
     tests drive the actual owner with delayed completions and pending work,
     then check final publication, cancellation, prefix failure and a failed
-    continuation. Flash still needs its per-layer continuation
-    implementation before this path is enabled there.
+    continuation. Flash's per-layer continuation now supports the prefix subset below;
+    the other rounds keep their captured Programs.
   - Activation now charges Flash's composition workspace and coherent argument
     frame. The same frame's RAM Object gets an MMU-fenced GPU alias, retained
     with the normal mappings and unmapped before its backing is freed. Scratch
     uses the Image's row/Expert geometry, production Q8 sizes, registered MMQ
     tiles and actual compute-unit count. The bound FlashSlot retains these
     views. Host checks exercise the factory callbacks, exact CPU/GPU backing,
-    buffer separation and MMQ capacities across layers. The captured runtime
-    remains in use until the per-layer continuation/plans are wired.
+    buffer separation and MMQ capacities across layers. The shipped v4 Image still selects captured Programs; the supported v5
+    prefix controller is described below.
   - The routed-output rows and inverse slots are now explicit LIVE operands
     of combine, supplied by the per-layer plan. Their unused VRAM buffers
     are removed from the graph. Host checks bind both to coherent RAM and
@@ -156,7 +157,7 @@ agree (quotes 395, 396).
     retained. Composition resolves the frame's prepared PLE, MTP records and
     route-readback views. Required host checks now pass, including the final
     copy/acquire/SYS-release ordering, descriptor upload and timestamp cases.
-    Flash's per-layer runtime continuation remains below.
+    The per-layer runtime continuation is described below.
   - The captured MTP protocol already declares `Rin_` as field 16
     (`capture_frames.input_views`); field 15 is `window_R_`. Packaging now
     preserves field 16 in an optional v5 Live extension, leaving existing
@@ -180,8 +181,7 @@ agree (quotes 395, 396).
     requests remain distinct. Tier fill indexes now use `usize`, preserving
     ordinals above 255. Host checks cover the channel and all 512 assignment
     ordinals, failed-fill cleanup, and existing window behavior; freestanding
-    passes with no warning. The per-layer continuation still needs to call
-    this port.
+    passes with no warning. The per-layer continuation below calls this port.
   - One Expert group can now mix retained cache blobs with streamed misses
     in its original membership order. The same recorder serves all-streamed
     groups and emits phase copies only for misses before the original gather
@@ -241,18 +241,37 @@ agree (quotes 395, 396).
     abandoning an unposted descriptor clears pending rows before service resumes.
     Host checks drive the real CPU queue/Step for success/failure/cancel and
     stage the coherent input adapter's rows without changing its output.
+  - Flash now implements `round_open`/`continue_round` for a composed prompt
+    prefix on the same owner Step: accepted PLE input Op; graph PRELUDE once;
+    each layer's ATTENTION/ROUTE/INPUT/SHARED; actual route grouping; bounded
+    source Ops and GROUPS; original CPU Expert Ops; EXPERTS combine; then MTP.
+    Only real successful prefix fences recycle Program staging or source slots.
+    The initial supported selection follows the batch hook's Prefill choice,
+    resumes a committed slot-0 bank, has a known next token, requires v5 Rin_
+    and placement share 0. Initial resets, other-bank captured MTP bindings,
+    the sampled final prompt cell and nonzero PCIe placement remain captured.
+    Later RAM-tier aliases currently publish addresses without adding their
+    Mapping references to the retained composer operands; binding those is
+    still required before selecting streamed misses here. The current parts
+    disk remains v4, so no served composed request or GPU result is claimed.
+    Host tests cover real input-Op/Step drainage, unposted/accepted cancellation,
+    foreign-Step refusal and a failed continuation with no frontier publication.
+    Groups recorded without combine match original arguments/copies on both
+    slots/all six shapes. The CPU input-copy segment checks exact copy/acquire
+    words and posts/drains; copy-only sequences now finish at the final SYS
+    release, with the empty-recording refusal retained.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and
-     SHARED ahead; EXPERTS after the routing lands) and runs that Program.
-     The walk supplies each layer's LIVE group plan (resident and streamed
-     groups, CPU exchange); the `compile_*` entry points nothing calls go, or
-     are called from there. Resolve the captured MTP `Rin_` binding and stage
-     the known next-token records; its last prompt cell waits for the decode
-     window's first token. The prompt pass has no LM head or sampler (no
+  1. Finish Flash's runtime coverage beyond the supported v5 resumed prefix:
+     bind late RAM-tier Mapping references for streamed sources, compose the
+     initial state reset, handle the final prompt cell at the decode boundary,
+     and package the original v5 Rin_ role. Check the complete continuation on
+     host-owned devices; retain actual cancellation/source fences. Remove the
+     remaining unused `compile_*` entry points or call them from the vocabulary.
+     Other-bank MTP needs its captured state bindings projected as well. The prompt pass has no LM head or sampler (no
      `output.weight` in the globals), and keeps raw multi-stream residuals.
   2. The 27B's round as a graph over Qwen's native launches.
   3. Its GPU check is part of step 3's verification run.
@@ -284,12 +303,14 @@ agree (quotes 395, 396).
     no allocation; a head carries at most 64 headers). Routes, limits
     (`HEAD_BYTES`, `BODY_BYTES`) and its tests are unchanged, and `head`
     parses a head once and reads its framing from that parse.
-  - The cubin ELF reader `os/gpu/cubin.rs`: `object` (no `std`) in place of
-    its own section and symbol parsing; the `.nv.info` attribute records stay
-    ours (no crate reads them). Next.
+  - The cubin ELF reader: done, `object` 0.37.3 (`read_core`, `elf`,
+    `unaligned`; no `std`) in `os/gpu/cubin.rs` reads the file header, section
+    names, symbol tables and relocations. Only CUDA's own `.nv.info`
+    attribute records, section placement and the relocation kinds stay
+    ours. Every public name and field is unchanged.
   - An audit of `os/` and `models/` for other hand-written computation or
     parsing that a `no_std` crate does the same way (bf16 conversion, hashing,
-    JSON, argument parsing), each replaced. Not started.
+    JSON, argument parsing), each replaced. Next.
 - Not adopted: the Rust engines mistral.rs, vLLM-lite, ferrum, kyro and
   spec-stream (`std`, async runtimes, Candle; their schedulers and caches are
   their own algorithms, and ours must be Strata's, vLLM's and SGLang's,

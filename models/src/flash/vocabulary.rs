@@ -33,7 +33,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 13] = [
+pub const OPERATIONS: [&str; 14] = [
     "embedding",
     "ple",
     "hc_read",
@@ -44,6 +44,7 @@ pub const OPERATIONS: [&str; 13] = [
     "mtp_prompt",
     "router",
     "route_readback",
+    "expert_input_readback",
     "shared",
     "expert_groups",
     "combine",
@@ -69,6 +70,8 @@ pub const ROUTED_OUTPUT: u32 = 4;
 pub const EXPERT_SLOTS: u32 = 5;
 /// CPU-visible route ids, published by the route Program's completion fence.
 pub const ROUTE_READBACK: u32 = 6;
+/// Coherent CPU mirror of this layer's MoE input.
+pub const EXPERT_INPUT: u32 = 7;
 
 /// The captured draft prompt consumes raw final multi-stream residuals.
 /// Its metadata records and actual Rin_ mapping are supplied by the owner.
@@ -406,7 +409,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 a.wide(u64::from(rows));
                 sink(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
             }
-            "route_readback" => {
+            "route_readback" | "expert_input_readback" => {
                 let source = range(0)?;
                 let destination = range(1)?;
                 if source.bytes() > destination.bytes() {

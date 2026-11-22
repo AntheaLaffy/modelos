@@ -678,6 +678,74 @@ fn composition_binding(
         bindings: 1,
     };
     {
+        // The CPU mirror is its own graph segment and needs no arithmetic
+        // launch. Its final GPU completion must follow the real CE acquire.
+        let bank =
+            modelos_core::image::BankBinding::new(modelos_core::memory::Bank::identity(), &[])
+                .unwrap();
+        for rows in [1, 64, 65, 127, 128, 512] {
+            let work = [Work {
+                handle: Handle {
+                    slot: 0,
+                    generation: 1,
+                },
+                request: 1,
+                position: 7,
+                token: 7,
+                count: rows,
+            }];
+            let program = model
+                .compile_graph(
+                    &graph,
+                    0..1,
+                    1 << flash::arch::segment::INPUT,
+                    rows,
+                    arena.virtual_address(),
+                    &composition,
+                    &[],
+                    &[],
+                    &bank,
+                    None,
+                    registry,
+                    staging(
+                        &command_frame,
+                        &mut command_bytes,
+                        &mut push,
+                        &signal,
+                        local,
+                    ),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap();
+            assert_eq!(program.recording().kernels, 0);
+            assert_eq!(program.recording().copies, 1);
+            let words = program.push_words();
+            let at = words.len() - 8 - 23;
+            let release = (u64::from(words[at + 12]) << 32) | u64::from(words[at + 13]);
+            let value = words[at + 14];
+            let expected = gpu::dma::DmaCopy {
+                source: composition
+                    .buffer(flash::arch::buffer::MIXED, rows)
+                    .unwrap()
+                    .address(),
+                destination: composition.host(H::Input).unwrap().address(),
+                bytes: rows * g.n * 4,
+                release,
+                value,
+            }
+            .build()
+            .unwrap();
+            assert_eq!(&words[at..at + 17], &expected);
+            assert_eq!(
+                &words[at + 17..at + 23],
+                &gpu::launch::acquire_pushbuffer(release, value).unwrap()
+            );
+            drain_program(&program, &operands, &signal);
+        }
+    }
+    {
         use flash::expert::{Gather, Group};
         use flash::runtime::ResidentSources;
         let f = model.experts().format(0).unwrap();
@@ -3410,7 +3478,8 @@ fn actual() {
                             &graph,
                             0..1,
                             (1 << flash::arch::segment::SHARED)
-                                | (1 << flash::arch::segment::EXPERTS),
+                                | ((1 << flash::arch::segment::EXPERTS)
+                                    | (1 << flash::arch::segment::GROUPS)),
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
@@ -3484,7 +3553,8 @@ fn actual() {
                         .compile_graph(
                             &graph,
                             last..last + 1,
-                            1 << flash::arch::segment::EXPERTS,
+                            (1 << flash::arch::segment::EXPERTS)
+                                | (1 << flash::arch::segment::GROUPS),
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
@@ -3588,7 +3658,8 @@ fn actual() {
                                     &graph,
                                     0..1,
                                     (1 << flash::arch::segment::SHARED)
-                                        | (1 << flash::arch::segment::EXPERTS),
+                                        | ((1 << flash::arch::segment::EXPERTS)
+                                            | (1 << flash::arch::segment::GROUPS)),
                                     m,
                                     composed_arena.virtual_address(),
                                     &Nowhere,
@@ -3875,6 +3946,51 @@ fn actual() {
                                 );
                                 copies += p.recording().copies;
                             }
+                            {
+                                // A bounded source group records/fences without
+                                // consuming routed rows from later groups.
+                                let plans = [GroupPlan {
+                                    layer: 0,
+                                    table,
+                                    routed: coherent_routed,
+                                    slots: coherent_slots,
+                                    ops: &ops,
+                                    exchange: None,
+                                }];
+                                let p = model
+                                    .compile_graph(
+                                        &graph,
+                                        0..1,
+                                        1 << flash::arch::segment::GROUPS,
+                                        m,
+                                        composed_arena.virtual_address(),
+                                        &Nowhere,
+                                        &plans,
+                                        &[],
+                                        &binding,
+                                        None,
+                                        registry,
+                                        staging(&frame, &mut stage, &mut push, &signal, local),
+                                        key,
+                                        &work,
+                                        &group_operands,
+                                    )
+                                    .unwrap();
+                                let args = active_arguments(&model, &p, &frame, &entries);
+                                assert_eq!(args.len(), expected.len());
+                                for ((kernel, args), (expected_kernel, expected_args)) in
+                                    args.iter().zip(&expected)
+                                {
+                                    assert_eq!(
+                                        (kernel, *args),
+                                        (expected_kernel, expected_args.as_slice())
+                                    );
+                                }
+                                assert_eq!(p.recording().copies, copies);
+                                let mut retained = composed_retained.clone();
+                                retained.extend([&source, &ram, &ring, &group_map]);
+                                drain_program(&p, &retained, &signal);
+                            }
                             // The regular (non-final) combine follows the groups.
                             let combine = flash::expert::Combine {
                                 layer: 0,
@@ -3961,7 +4077,8 @@ fn actual() {
                                     .compile_graph(
                                         &graph,
                                         0..1,
-                                        1 << flash::arch::segment::EXPERTS,
+                                        (1 << flash::arch::segment::EXPERTS)
+                                            | (1 << flash::arch::segment::GROUPS),
                                         m,
                                         composed_arena.virtual_address(),
                                         &Nowhere,

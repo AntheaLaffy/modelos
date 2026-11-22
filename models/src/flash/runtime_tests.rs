@@ -86,6 +86,7 @@ fn slot() -> FlashSlot<'static> {
         passes: 0,
         uploaded: core::cell::Cell::new(false),
         round: None,
+        native: None,
         draft_outcome: None,
         lookup: None,
         planned: modelos_core::engine::policy::StepRound::Window,
@@ -327,7 +328,7 @@ mod paths {
     extern crate std;
 }
 
-fn physical_parts() -> Option<std::vec::Vec<u8>> {
+pub(super) fn physical_parts() -> Option<std::vec::Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     // `MODELOS_FLASH_PARTS` selects another disk, as the integration tests
     // do; the default is the one `paths.toml` names.
