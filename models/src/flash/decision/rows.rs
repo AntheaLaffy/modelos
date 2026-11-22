@@ -281,13 +281,8 @@ impl Composer<'_, '_> {
         )
     }
 }
-pub fn compose_rows(
-    input: &ChoiceInput,
-    rows: &RowsInput,
-    mut emit: impl FnMut(&ChoiceOp) -> Result<()>,
-) -> Result<()> {
+fn validate_rows(input: &ChoiceInput, rows: &RowsInput) -> Result<Rows> {
     let r = Rows::new(input.experts, input.entries)?;
-    let layout = Layout::new(input.experts, input.entries)?;
     if input.host == 0
         || input.host % 16 != 0
         || input.device == 0
@@ -309,10 +304,46 @@ pub fn compose_rows(
     {
         return Err(Error::Invalid);
     }
+    Ok(r)
+}
+pub fn compose_rows(
+    input: &ChoiceInput,
+    rows: &RowsInput,
+    mut emit: impl FnMut(&ChoiceOp) -> Result<()>,
+) -> Result<()> {
+    let r = validate_rows(input, rows)?;
+    let layout = Layout::new(input.experts, input.entries)?;
     Composer {
         input,
         layout,
         emit: &mut emit,
     }
     .rows(&r, rows)
+}
+
+/// Count this Join's routed keys with the original count/copy operators.
+/// Counts are device outputs; policy targets are supplied in the Rows seed.
+pub fn compose_join_rows(
+    input: &ChoiceInput,
+    rows: &RowsInput,
+    mut emit: impl FnMut(&ChoiceOp) -> Result<()>,
+) -> Result<()> {
+    if rows.choice != 0 {
+        return Err(Error::Invalid);
+    }
+    // Validate the complete recipe before emitting the count prelude.
+    let r = validate_rows(input, rows)?;
+    let layout = Layout::new(input.experts, input.entries)?;
+    let mut composer = Composer {
+        input,
+        layout,
+        emit: &mut emit,
+    };
+    composer.count(
+        rows.ids,
+        rows.rows * rows.top_k,
+        input.experts,
+        input.counts,
+    )?;
+    composer.rows(&r, rows)
 }

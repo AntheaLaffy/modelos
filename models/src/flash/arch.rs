@@ -102,7 +102,7 @@ const SCRATCH_BYTES: u32 = 64 << 20;
 /// A GDN chunk's workspace a head: two 32x32 blocks and 32 values.
 const CHUNK_WORDS: u32 = 2 * 32 * 32 + 32;
 
-type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 18, 2048>;
+type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 19, 2048>;
 /// The routed Expert group, with its layer supplied by the stage instance.
 pub const EXPERT_GROUP: u32 = 0;
 
@@ -142,6 +142,8 @@ pub mod segment {
     pub const INPUT: u32 = 8;
     /// Host-readable Join declaration after route readback, before groups.
     pub const JOIN: u32 = 9;
+    /// Original device count/order/place and fenced integer metadata readback.
+    pub const JOIN_ROWS: u32 = 10;
 }
 
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
@@ -590,5 +592,35 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             },
         ],
     )?;
+    {
+        use super::vocabulary as V;
+        let live = |index| Operand {
+            kind: Operand::LIVE,
+            index,
+        };
+        w.stage(
+            "join_rows",
+            0,
+            last,
+            1,
+            1,
+            segment::JOIN_ROWS,
+            &[
+                b(B::ROUTE_IDS),
+                live(V::JOIN_SEED),
+                live(V::JOIN_WORKSPACE),
+                live(V::JOIN_DEVICE_COUNTS),
+                live(V::JOIN_DEVICE_SLOTS),
+                live(V::JOIN_DEVICE_SOURCE),
+                live(V::JOIN_DEVICE_BOUNDS),
+                live(V::JOIN_COUNTS),
+                live(V::JOIN_SLOTS),
+                live(V::JOIN_SOURCE),
+                live(V::JOIN_BOUNDS),
+                live(V::JOIN_ORDER),
+                live(V::JOIN_TABLE),
+            ],
+        )?;
+    }
     w.finish(out)
 }

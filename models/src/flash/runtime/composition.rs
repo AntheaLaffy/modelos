@@ -26,6 +26,11 @@ pub enum DeviceBuffer {
     QuantizedHidden,
     Fixup,
     StreamRing,
+    JoinWorkspace,
+    JoinCounts,
+    JoinSlots,
+    JoinSource,
+    JoinBounds,
 }
 #[derive(Clone, Copy)]
 #[repr(usize)]
@@ -48,16 +53,19 @@ pub enum HostBuffer {
     OperandMappings,
     JoinStrategy,
     JoinTable,
+    JoinSeed,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
     pub rows: u32,
+    pub experts: u32,
+    pub top_k: u32,
     pub units: u32,
     pub arena_bytes: u64,
     pub frame: Layout,
     pub staging: StagingLayout,
-    device: [Span; 8],
-    host: [Span; 18],
+    device: [Span; 13],
+    host: [Span; 19],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -114,7 +122,8 @@ impl CompositionLayout {
         }
         // The original gather kernel accepts sixteen Experts. The MMQ
         // stream-k fixup, when needed, has one tile per actual compute unit.
-        let mut device = [Span::default(); 8];
+        let join = super::super::decision::rows_layout(g.experts, entries)?;
+        let mut device = [Span::default(); 13];
         for (slot, size) in device.iter_mut().zip([
             gate_up
                 .checked_mul(16)
@@ -129,11 +138,16 @@ impl CompositionLayout {
             mmq::q8_bytes(entries, g.ff).map_err(|_| Error::Capacity)?,
             fixup,
             blob.checked_mul(16).ok_or(Error::Capacity)?,
+            join.device_bytes,
+            u64::from(g.experts) * 4,
+            u64::from(entries) * 4,
+            u64::from(entries) * 4,
+            (u64::from(g.experts) + 1) * 4,
         ]) {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 18];
+        let mut host = [Span::default(); 19];
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([
@@ -150,7 +164,7 @@ impl CompositionLayout {
             pairs * 4,
             u64::from(g.experts) * 4,
             (u64::from(g.experts) + 1) * 4,
-            u64::from(g.experts) * 4,
+            (u64::from(g.experts) + 3) * 4,
             row * super::super::ple::HEADS as u64 * 4,
             // Declared aliases, the existing cache-chunk bound and the five
             // execution views, plus all RAM-tier aliases. No extra mappings.
@@ -165,6 +179,7 @@ impl CompositionLayout {
             ])?,
             4,
             u64::from(g.experts) * 4,
+            join.host_bytes,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -194,6 +209,8 @@ impl CompositionLayout {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             rows,
+            experts: g.experts,
+            top_k: g.top_k,
             units,
             arena_bytes: device_layout.pad_to_align().size() as u64,
             frame: frame.pad_to_align(),
@@ -226,6 +243,18 @@ impl<'a> CompositionFrame<'a> {
             return Err(Error::Invalid);
         }
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        let seed = layout.host(HostBuffer::JoinSeed);
+        let words = core::slice::from_raw_parts_mut(
+            cpu.as_mut_ptr().add(seed.offset as usize).cast::<u32>(),
+            seed.bytes as usize / 4,
+        );
+        super::super::decision::seed_choice(
+            layout.experts,
+            layout.rows * layout.top_k,
+            layout.rows,
+            words,
+        )?;
+        super::super::decision::seed_rows(layout.experts, layout.rows * layout.top_k, words)?;
         let cpu = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u8>>(), cpu.len());
         Ok(Self {
             layout,
@@ -741,7 +770,25 @@ impl modelos_core::model::graph::Places for Composition<'_> {
     }
     fn live(&self, _: u32, role: u32) -> Result<(u64, u64)> {
         use super::super::vocabulary;
+        let device = match role {
+            vocabulary::JOIN_WORKSPACE => Some(DeviceBuffer::JoinWorkspace),
+            vocabulary::JOIN_DEVICE_COUNTS => Some(DeviceBuffer::JoinCounts),
+            vocabulary::JOIN_DEVICE_SLOTS => Some(DeviceBuffer::JoinSlots),
+            vocabulary::JOIN_DEVICE_SOURCE => Some(DeviceBuffer::JoinSource),
+            vocabulary::JOIN_DEVICE_BOUNDS => Some(DeviceBuffer::JoinBounds),
+            _ => None,
+        };
+        if let Some(id) = device {
+            let range = self.device(id)?;
+            return Ok((range.address(), range.bytes()));
+        }
         let id = match role {
+            vocabulary::JOIN_SEED => HostBuffer::JoinSeed,
+            vocabulary::JOIN_COUNTS => HostBuffer::Counts,
+            vocabulary::JOIN_SLOTS => HostBuffer::Slots,
+            vocabulary::JOIN_SOURCE => HostBuffer::Source,
+            vocabulary::JOIN_BOUNDS => HostBuffer::Bounds,
+            vocabulary::JOIN_ORDER => HostBuffer::Order,
             vocabulary::PLE_INPUT => HostBuffer::Ple,
             vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,

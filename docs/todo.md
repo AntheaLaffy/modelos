@@ -508,6 +508,18 @@ agree (quotes 395, 396).
   publication at each layer. Resident-on-device, whole-layer Scan and the
   captured walk's table transport are still open; no GPU arithmetic is claimed.
 
+- Resident's device-row mechanism is now a separate `join_rows` graph segment.
+  It copies the published policy destinations into the original tier vector,
+  then runs the registered count/order/place operators and reads back counts,
+  inverse slots, source rows, bounds and Expert order behind CE acquires. The
+  seed, device scratch and output tables are charged through Composition.
+  Standalone and graph recording use the same lowerer; host checks compare
+  every kernel argument and launch geometry at all six prompt shapes, and
+  exercise the Program's normal post/cancel/drain. The existing integer
+  operator emulator checks explicit resident/probe/CPU targets with repeated
+  keys. Runtime Resident selection and whole-layer Scan remain next; no
+  hardware result is claimed.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

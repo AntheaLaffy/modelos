@@ -482,4 +482,4 @@ mod tests;
 
 mod rows;
 
-pub use rows::{compose_rows, rows_layout, seed_rows, RowsInput, RowsLayout};
+pub use rows::{compose_join_rows, compose_rows, rows_layout, seed_rows, RowsInput, RowsLayout};

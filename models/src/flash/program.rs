@@ -554,6 +554,65 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> Result<Route<'a, 'image>> {
+        self.compile_route_mode(input, rows, false, registry, storage, key, batch, operands)
+    }
+    /// The declared Join path counts routed keys before the original device
+    /// Rows recipe. Its already-published policy targets occupy the seeded tiers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_join_rows<'a>(
+        &'a self,
+        input: &ChoiceInput,
+        rows: &RowsInput,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Route<'a, 'image>> {
+        self.compile_route_mode(input, rows, true, registry, storage, key, batch, operands)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn compile_route_mode<'a>(
+        &'a self,
+        input: &ChoiceInput,
+        rows: &RowsInput,
+        count_routes: bool,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Route<'a, 'image>> {
+        storage.validate()?;
+        let private = [storage.descriptors, storage.push, storage.signal];
+        let program = self.record(registry, storage, key, batch, operands, |sink| {
+            self.route_calls(input, rows, count_routes, &private, batch, operands, sink)
+        })?;
+        let layout =
+            decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
+        let choice = decision::choice_layout(input.experts, input.entries)
+            .map_err(|_| gpu::Error::Invalid)?;
+        Ok(Route {
+            program,
+            order: input.device + layout.order,
+            flags: input.device + choice.device_flags,
+            bounds: rows.bounds,
+            slot: rows.slot,
+            source_rows: rows.src,
+        })
+    }
+    /// Existing route lowerer, shared by standalone Programs and vocabulary.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn route_calls(
+        &self,
+        input: &ChoiceInput,
+        rows: &RowsInput,
+        count_routes: bool,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
         let g = self
             .prompt()
             .weights()
@@ -589,8 +648,6 @@ impl<'image> Model<'image> {
         }
         let layout =
             decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
-        let choice = decision::choice_layout(input.experts, input.entries)
-            .map_err(|_| gpu::Error::Invalid)?;
         let entries = u64::from(rows.rows)
             .checked_mul(u64::from(rows.top_k))
             .ok_or(gpu::Error::Bounds)?;
@@ -603,50 +660,41 @@ impl<'image> Model<'image> {
             locate(operands, rows.src, entries * 4)?,
             locate(operands, rows.bounds, (u64::from(input.experts) + 1) * 4)?,
         ];
-        storage.validate()?;
         for (i, &range) in ranges.iter().enumerate() {
             if ranges[..i].iter().any(|&old| overlap(old, range))
-                || [storage.descriptors, storage.push, storage.signal]
-                    .iter()
-                    .any(|&private| overlap(private, range))
+                || private.iter().any(|&private| overlap(private, range))
             {
                 return Err(gpu::Error::Invalid);
             }
         }
         let mut failure = None;
-        let program = self.record(registry, storage, key, batch, operands, |sink| {
-            let mut emit = |op: &ChoiceOp| {
-                sink(Call {
-                    index: op.role,
-                    parameters: &op.args[..op.used as usize],
-                    grid: [op.grid, 1, 1],
-                    block: [op.block, 1, 1],
-                    shared: op.shared,
-                })
-                .map_err(|e| {
-                    failure = Some(e);
-                    modelos_core::Error::Invalid
-                })
-            };
-            let result = (|| {
+        let mut emit = |op: &ChoiceOp| {
+            sink(Call {
+                index: op.role,
+                parameters: &op.args[..op.used as usize],
+                grid: [op.grid, 1, 1],
+                block: [op.block, 1, 1],
+                shared: op.shared,
+            })
+            .map_err(|e| {
+                failure = Some(e);
+                modelos_core::Error::Invalid
+            })
+        };
+        let result = if count_routes {
+            decision::compose_join_rows(input, rows, &mut emit)
+        } else {
+            (|| {
                 if rows.choice != 0 {
                     decision::compose_choice(input, &mut emit)?;
                 }
                 decision::compose_rows(input, rows, &mut emit)
-            })();
-            if let Some(error) = failure {
-                return Err(error);
-            }
-            result.map_err(|_| gpu::Error::Invalid)
-        })?;
-        Ok(Route {
-            program,
-            order: input.device + layout.order,
-            flags: input.device + choice.device_flags,
-            bounds: rows.bounds,
-            slot: rows.slot,
-            source_rows: rows.src,
-        })
+            })()
+        };
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        result.map_err(|_| gpu::Error::Invalid)
     }
     pub(super) fn validate_work(&self, batch: &[Work]) -> Result<u32> {
         if batch.is_empty() {

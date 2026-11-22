@@ -33,7 +33,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 14] = [
+pub const OPERATIONS: [&str; 15] = [
     "embedding",
     "ple",
     "hc_read",
@@ -44,6 +44,7 @@ pub const OPERATIONS: [&str; 14] = [
     "mtp_prompt",
     "router",
     "route_readback",
+    "join_rows",
     "expert_input_readback",
     "shared",
     "expert_groups",
@@ -75,6 +76,17 @@ pub const EXPERT_INPUT: u32 = 7;
 /// Policy-owned Join strategy and per-Expert destination table.
 pub const JOIN_STRATEGY: u32 = 8;
 pub const JOIN_TABLE: u32 = 9;
+pub const JOIN_SEED: u32 = 10;
+pub const JOIN_WORKSPACE: u32 = 11;
+pub const JOIN_DEVICE_COUNTS: u32 = 12;
+pub const JOIN_DEVICE_SLOTS: u32 = 13;
+pub const JOIN_DEVICE_SOURCE: u32 = 14;
+pub const JOIN_DEVICE_BOUNDS: u32 = 15;
+pub const JOIN_COUNTS: u32 = 16;
+pub const JOIN_SLOTS: u32 = 17;
+pub const JOIN_SOURCE: u32 = 18;
+pub const JOIN_BOUNDS: u32 = 19;
+pub const JOIN_ORDER: u32 = 20;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -206,7 +218,13 @@ impl Places for PlanPlaces<'_, '_, '_> {
             return self.places.live(layer, role);
         }
         let mut plans = self.plans.iter().filter(|p| p.layer == layer);
-        let p = plans.next().ok_or(modelos_core::Error::Invalid)?;
+        let p = match plans.next() {
+            Some(plan) => plan,
+            None if matches!(role, JOIN_STRATEGY | JOIN_TABLE) => {
+                return self.places.live(layer, role)
+            }
+            None => return Err(modelos_core::Error::Invalid),
+        };
         if plans.next().is_some() {
             return Err(modelos_core::Error::Invalid);
         }
@@ -496,6 +514,93 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 a.wide(weights.address());
                 a.wide(u64::from(rows));
                 sink(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
+            }
+            "join_rows" => {
+                use super::decision::{self, ChoiceInput, RowsInput};
+                let g = self
+                    .model
+                    .prompt()
+                    .weights()
+                    .geometry()
+                    .map_err(|_| gpu::Error::Invalid)?;
+                let entries = self
+                    .model
+                    .prompt()
+                    .chunk()
+                    .checked_mul(g.top_k)
+                    .ok_or(gpu::Error::Bounds)?;
+                let layout =
+                    decision::rows_layout(g.experts, entries).map_err(|_| gpu::Error::Invalid)?;
+                let (roles, place_role) = self
+                    .model
+                    .prompt()
+                    .routing_roles()
+                    .map_err(|_| gpu::Error::Invalid)?;
+                let seed = range(1)?;
+                let targets = range(12)?;
+                // Publish the policy's first tier vector before any integer
+                // operator reads it. The immutable seed suffix is unchanged.
+                copy_range(
+                    program::locate(self.operands, targets.address(), u64::from(g.experts) * 4)?,
+                    program::locate(
+                        self.operands,
+                        seed.address() + layout.tiers,
+                        u64::from(g.experts) * 4,
+                    )?,
+                    self.registry,
+                    private,
+                    self.operands,
+                    &mut sequence,
+                )?;
+                let input = ChoiceInput {
+                    experts: g.experts,
+                    entries,
+                    cpu_patches: 0,
+                    gpu_patches: 0,
+                    host: value(1)?,
+                    device: value(2)?,
+                    counts: value(3)?,
+                    roles,
+                };
+                let route = RowsInput {
+                    ids: value(0)?,
+                    slot: value(4)?,
+                    src: value(5)?,
+                    bounds: value(6)?,
+                    rows,
+                    top_k: g.top_k,
+                    place_role,
+                    choice: 0,
+                };
+                self.model.route_calls(
+                    &input,
+                    &route,
+                    true,
+                    private,
+                    self.batch,
+                    self.operands,
+                    &mut |call| self.model.record_call(self.registry, &mut sequence, call),
+                )?;
+                let pairs = u64::from(rows) * u64::from(g.top_k);
+                // Only integer metadata is read back. The Program's tail fence
+                // follows all five CE acquires; launch planning sees no partial rows.
+                for (source, bytes, destination) in [
+                    (value(3)?, u64::from(g.experts) * 4, 7),
+                    (value(4)?, pairs * 4, 8),
+                    (value(5)?, pairs * 4, 9),
+                    (value(6)?, (u64::from(g.experts) + 1) * 4, 10),
+                    (value(2)? + layout.order, (u64::from(g.experts) + 3) * 4, 11),
+                ] {
+                    copy_range(
+                        program::locate(self.operands, source, bytes)?,
+                        range(destination)?,
+                        self.registry,
+                        private,
+                        self.operands,
+                        &mut sequence,
+                    )?;
+                }
+                Ok(())
             }
             "route_readback" | "expert_input_readback" => copy_range(
                 range(0)?,

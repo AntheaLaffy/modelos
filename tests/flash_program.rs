@@ -582,6 +582,11 @@ fn composition_binding(
         D::QuantizedHidden,
         D::Fixup,
         D::StreamRing,
+        D::JoinWorkspace,
+        D::JoinCounts,
+        D::JoinSlots,
+        D::JoinSource,
+        D::JoinBounds,
     ] {
         let span = layout.device(id);
         let range = composition.device(id).unwrap();
@@ -612,6 +617,9 @@ fn composition_binding(
         H::Order,
         H::PleRows,
         H::OperandMappings,
+        H::JoinStrategy,
+        H::JoinTable,
+        H::JoinSeed,
     ] {
         let span = layout.host(id);
         let range = composition.host(id).unwrap();
@@ -628,6 +636,7 @@ fn composition_binding(
             physical.address + span.offset,
             "exact coherent CPU/GPU backing"
         );
+        let original = unsafe { pointer.read_volatile() };
         unsafe {
             pointer.write_volatile(123);
         }
@@ -635,6 +644,9 @@ fn composition_binding(
             unsafe { cpu.add(span.offset as usize).read_volatile() },
             123
         );
+        unsafe {
+            pointer.write_volatile(original);
+        }
         last = span.offset + span.bytes;
     }
     assert!(last <= layout.frame.size() as u64);
@@ -751,6 +763,138 @@ fn composition_binding(
         segment: 0,
         bindings: 1,
     };
+    {
+        let bank =
+            modelos_core::image::BankBinding::new(modelos_core::memory::Bank::identity(), &[])
+                .unwrap();
+        let (roles, place_role) = model.prompt().routing_roles().unwrap();
+        let entries = layout.rows * g.top_k;
+        let route_layout = decision::rows_layout(g.experts, entries).unwrap();
+        let seed = unsafe {
+            std::slice::from_raw_parts(
+                composition.host_pointer(H::JoinSeed).cast::<u32>(),
+                route_layout.host_bytes as usize / 4,
+            )
+        };
+        let mut expected_seed = vec![0; seed.len()];
+        decision::seed_choice(g.experts, entries, layout.rows, &mut expected_seed).unwrap();
+        decision::seed_rows(g.experts, entries, &mut expected_seed).unwrap();
+        assert_eq!(
+            seed, expected_seed,
+            "original seed in charged coherent frame"
+        );
+        for rows in [1, 64, 65, 127, 128, 512] {
+            let work = [Work {
+                handle: Handle {
+                    slot: 0,
+                    generation: 1,
+                },
+                request: 1,
+                position: 7,
+                token: 7,
+                count: rows,
+            }];
+            let input = ChoiceInput {
+                experts: g.experts,
+                entries,
+                cpu_patches: 0,
+                gpu_patches: 0,
+                host: composition.host(H::JoinSeed).unwrap().address(),
+                device: composition.device(D::JoinWorkspace).unwrap().address(),
+                counts: composition.device(D::JoinCounts).unwrap().address(),
+                roles,
+            };
+            let route = RowsInput {
+                ids: composition
+                    .buffer(flash::arch::buffer::ROUTE_IDS, rows)
+                    .unwrap()
+                    .address(),
+                slot: composition.device(D::JoinSlots).unwrap().address(),
+                src: composition.device(D::JoinSource).unwrap().address(),
+                bounds: composition.device(D::JoinBounds).unwrap().address(),
+                rows,
+                top_k: g.top_k,
+                place_role,
+                choice: 0,
+            };
+            let reference = model
+                .compile_join_rows(
+                    &input,
+                    &route,
+                    registry,
+                    staging(
+                        &command_frame,
+                        &mut command_bytes,
+                        &mut push,
+                        &signal,
+                        local,
+                    ),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap();
+            let expected: Vec<_> =
+                active_arguments(model, &reference, &command_frame, registry.entries)
+                    .into_iter()
+                    .map(|(role, args)| (role, args.to_vec()))
+                    .collect();
+            let geometry: Vec<_> = active_qmds(&reference, &command_frame)
+                .into_iter()
+                .map(|q| (q[32..34].to_vec(), q[39..42].to_vec(), q[7]))
+                .collect();
+            drop(reference);
+            let program = model
+                .compile_graph(
+                    &graph,
+                    0..1,
+                    1 << flash::arch::segment::JOIN_ROWS,
+                    rows,
+                    arena.virtual_address(),
+                    &composition,
+                    &[],
+                    &[],
+                    &bank,
+                    None,
+                    registry,
+                    staging(
+                        &command_frame,
+                        &mut command_bytes,
+                        &mut push,
+                        &signal,
+                        local,
+                    ),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap();
+            assert_eq!(
+                active_arguments(model, &program, &command_frame, registry.entries)
+                    .into_iter()
+                    .map(|(role, args)| (role, args.to_vec()))
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert_eq!(
+                active_qmds(&program, &command_frame)
+                    .into_iter()
+                    .map(|q| (q[32..34].to_vec(), q[39..42].to_vec(), q[7]))
+                    .collect::<Vec<_>>(),
+                geometry
+            );
+            assert_eq!(
+                program.recording().copies,
+                6,
+                "policy tier publication + five integer readbacks"
+            );
+            assert!(program
+                .push_words()
+                .ends_with(&gpu::dma::semaphore(program.release(), 91, false).unwrap()));
+            drain_program(&program, &operands, &signal);
+            println!("composed Flash Join rows{rows}: original count/order/place arguments and geometry; policy copy + five fenced readbacks; CPU only");
+        }
+    }
     {
         // The CPU mirror is its own graph segment and needs no arithmetic
         // launch. Its final GPU completion must follow the real CE acquire.
@@ -1902,7 +2046,7 @@ fn actual() {
             assert_eq!(w.qmds(), 1948);
         }
     }
-    for sharing in [false, true] {
+    for (sharing, join) in [(false, false), (true, false), (false, true)] {
         rows.choice = u32::from(sharing);
         let operands = [&host, &device, &io];
         let registry = Registry {
@@ -1957,7 +2101,11 @@ fn actual() {
         if sharing {
             decision::compose_choice(&input, &mut sink).unwrap();
         }
-        decision::compose_rows(&input, &rows, &mut sink).unwrap();
+        if join {
+            decision::compose_join_rows(&input, &rows, &mut sink).unwrap();
+        } else {
+            decision::compose_rows(&input, &rows, &mut sink).unwrap();
+        }
         let mut wrong_roles = input.roles;
         wrong_roles.swap(2, 3);
         let wrong = ChoiceInput {
@@ -1989,17 +2137,22 @@ fn actual() {
                 &operands
             )
             .is_err());
-        let route = model
-            .compile_route(
-                &input,
-                &rows,
-                registry,
-                staging(&frame, &mut stage, &mut push, &signal, local),
-                key,
-                &work,
-                &operands,
-            )
-            .unwrap();
+        let compile = if join {
+            flash::Model::compile_join_rows
+        } else {
+            flash::Model::compile_route
+        };
+        let route = compile(
+            &model,
+            &input,
+            &rows,
+            registry,
+            staging(&frame, &mut stage, &mut push, &signal, local),
+            key,
+            &work,
+            &operands,
+        )
+        .unwrap();
         let record = route.recording();
         assert_eq!(record.kernels, count);
         assert_eq!((record.roots, record.copies, record.words), (1, 0, 23));
@@ -2041,7 +2194,7 @@ fn actual() {
         step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
         assert_eq!(step.status(), Status::Cancelled);
         assert!(gpu.into_channel().is_ok());
-        println!("actual Flash sharing={sharing} {}Experts/topk{}: {count} original kernels/{} modules/one root/Step/post; route only, CPU only",g.experts,g.top_k,modules.len());
+        println!("actual Flash sharing={sharing} {}Experts/topk{}: {count} original kernels/{} modules/one root/Step/post; Join count={join}; route only, CPU only",g.experts,g.top_k,modules.len());
         drop(submissions);
         drop(route);
         let alias = owner.alias(&io, 0xa000000000);

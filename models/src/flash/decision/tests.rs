@@ -422,3 +422,83 @@ fn device_rows_stable_tiers_bounds_and_guarded_placement() {
     long[0] = 8192;
     compare_rows(&long, &[0; 512], |_| 0, true, false);
 }
+
+#[test]
+fn published_join_targets_drive_original_count_and_rows() {
+    let e = 8;
+    let ids = [7, 1, 4, 7, 2, 1, 0, 7, 4, 2, 7, 0];
+    let l = rows_layout(e, ids.len() as u32).unwrap();
+    let mut m = Machine {
+        host: vec![0; l.host_bytes as usize / 4 + ids.len() * 2],
+        device: vec![99; l.device_bytes as usize / 4 + ids.len() + e as usize + 1],
+        counts: vec![99; e as usize],
+        calls: 0,
+        fail: 0,
+    };
+    seed_choice(e, ids.len() as u32, 6, &mut m.host).unwrap();
+    seed_rows(e, ids.len() as u32, &mut m.host).unwrap();
+    // All three policy targets, including unused Experts. No host recount.
+    m.host[l.tiers as usize / 4..l.tiers as usize / 4 + e as usize]
+        .copy_from_slice(&[0, 2, 1, 2, 0, 1, 2, 1]);
+    let input = ChoiceInput {
+        experts: e,
+        entries: ids.len() as u32,
+        cpu_patches: 0,
+        gpu_patches: 0,
+        host: HOST,
+        device: DEVICE,
+        counts: COUNTS,
+        roles: [0, 1, 2, 3, 4, 5, 6],
+    };
+    let rows = RowsInput {
+        ids: HOST + l.host_bytes,
+        src: HOST + l.host_bytes + ids.len() as u64 * 4,
+        slot: DEVICE + l.device_bytes,
+        bounds: DEVICE + l.device_bytes + ids.len() as u64 * 4,
+        rows: 6,
+        top_k: 2,
+        place_role: 7,
+        choice: 0,
+    };
+    for (i, &key) in ids.iter().enumerate() {
+        m.put(rows.ids + i as u64 * 4, key);
+    }
+    compose_join_rows(&input, &rows, |op| emit(&mut m, op)).unwrap();
+    assert_eq!(m.counts, [2, 2, 2, 0, 2, 0, 0, 4]);
+    let order = DEVICE + l.order;
+    assert_eq!(
+        (0..e + 3)
+            .map(|i| m.get(order + i as u64 * 4))
+            .collect::<Vec<_>>(),
+        [0, 4, 2, 7, 1, 8, 8, 8, 5, 4, 10]
+    );
+    assert_eq!(
+        (0..e + 1)
+            .map(|i| m.get(rows.bounds + i as u64 * 4))
+            .collect::<Vec<_>>(),
+        [0, 2, 4, 6, 10, 12, 12, 12, 12]
+    );
+    let mut seen = [false; 12];
+    for (pair, &key) in ids.iter().enumerate() {
+        let slot = m.get(rows.slot + pair as u64 * 4) as usize;
+        assert!(!seen[slot]);
+        seen[slot] = true;
+        assert_eq!(m.get(rows.src + slot as u64 * 4), (pair / 2) as u32);
+        let (first, end) = match key {
+            0 => (0, 2),
+            4 => (2, 4),
+            2 => (4, 6),
+            7 => (6, 10),
+            1 => (10, 12),
+            _ => unreachable!(),
+        };
+        assert!((first..end).contains(&slot));
+    }
+    m.calls = 0;
+    m.fail = 2;
+    assert_eq!(
+        compose_join_rows(&input, &rows, |op| emit(&mut m, op)),
+        Err(Error::Engine)
+    );
+    assert_eq!(m.calls, 2);
+}
