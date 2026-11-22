@@ -42,7 +42,7 @@ Each item says what is there now, what changes, and when it is done.
   - The host tests and the freestanding build pass.
   - The F2 and F4 rows of `docs/algorithms.md` name the new place.
 
-### 2. The draft policy into the `observe` hook (part 7)
+### 2. The draft policy into the `observe` hook (part 7). Done in `af442f77`.
 
 - Now: `models/src/flash/spec.rs` `DraftPolicy` chooses each round's draft in
   `prepare` and learns from it in `retire`.
