@@ -460,6 +460,10 @@ agree (quotes 395, 396).
   `__cxa_finalize` remain undefined and relocation fails). `os/policy-sample`
   is that shape; the host test builds it with `cargo` in the test and loads
   it. Exit code zero and zero warnings in the freestanding check.
+- Progress (2026-11-22): item 5's policy writer is
+  `engine::policy::join_split` (the destinations `prompt.rs`'s
+  `cpu_assignment` chose, as `join::Target` values, returning
+  `Strategy::Probe`), handed to codex through its `resume-msg.md`.
 
 ### 4b. Libraries for what is not ours (quotes 400, 403). Lane `flash`.
 

@@ -780,6 +780,77 @@ fn adapt_round(t: &dyn SwapTable, round: u32) {
     adapt::decay(usage);
 }
 
+/// The per-key split the composed prompt's planner publishes for one layer
+/// (`JoinWriter`'s adapter): which routed Experts run on the CPU, as
+/// `join::Target` values, and the strategy that dispatch follows.
+///
+/// The destinations are the ones `models/src/flash/runtime/prompt.rs`'s
+/// `cpu_assignment` chose, kept exactly: a resident Expert stays `Resident`;
+/// the misses keep the order their keys first routed them in; the last
+/// `misses * pcie_num / 256` of that order may go to the GPU when the probe
+/// source is warm, up to `room` of them; every other miss is `Cpu`. The
+/// mechanism is the same mixed one, which is `join::Strategy::Probe`.
+///
+/// `keys` are the layer's routed Expert ids (repeats allowed and ignored
+/// after the first), `resident`/`probe` are the policy's own per-key facts
+/// (`join::Eligibility`: in VRAM, and a warm RAM-tier copy with a retained
+/// GPU alias), `pcie_num` is the placement table's captured share (0 to 256;
+/// 256 keeps every miss's chance at the GPU), `room` bounds how many misses
+/// may actually take it, and `out` is one destination per Expert, which is
+/// the split table's own length.
+pub fn join_split(
+    keys: &[i32],
+    resident: &[bool],
+    probe: &[bool],
+    pcie_num: u32,
+    room: usize,
+    out: &mut [u32],
+) -> crate::Result<crate::model::join::Strategy> {
+    let entries = out.len();
+    if entries > adapt::MAX_EXPERTS
+        || pcie_num > 256
+        || resident.len() < entries
+        || probe.len() < entries
+    {
+        return Err(crate::Error::Invalid);
+    }
+    // First occurrence orders the misses; duplicates keep the first one's
+    // place and never count twice.
+    let mut seen = [false; adapt::MAX_EXPERTS];
+    let mut misses = [0u32; adapt::MAX_EXPERTS];
+    let mut count = 0usize;
+    out.fill(crate::model::join::Target::Resident as u32);
+    for &key in keys {
+        let expert = usize::try_from(key).map_err(|_| crate::Error::Invalid)?;
+        if expert >= entries {
+            return Err(crate::Error::Invalid);
+        }
+        if seen[expert] {
+            continue;
+        }
+        seen[expert] = true;
+        if !resident[expert] {
+            misses[count] = expert as u32;
+            count += 1;
+            out[expert] = crate::model::join::Target::Cpu as u32;
+        }
+    }
+    // The table's share of the misses, in the order they first routed, is
+    // the set a warm probe source may take; `room` caps how many do.
+    let share = count * pcie_num as usize >> 8;
+    let mut chosen = 0usize;
+    for &expert in &misses[count - share..count] {
+        if chosen == room {
+            break;
+        }
+        if probe[expert as usize] {
+            out[expert as usize] = crate::model::join::Target::Probe as u32;
+            chosen += 1;
+        }
+    }
+    Ok(crate::model::join::Strategy::Probe)
+}
+
 /// What one decode window of a lone Request did, for the draft policy: its
 /// drafts were the lookup's or the MTP's, its rows (one and its drafts), the
 /// drafts accepted, the lookup's match length, and the round's time.
@@ -827,6 +898,95 @@ pub fn draft_round(policy: &mut draft::DraftPolicy, table: &mut dyn DraftTable) 
     let pick = policy.choose(1 + mtp.len(), k, matched);
     if pick.lookup {
         table.set_lookup(&proposal[..pick.t - 1], matched);
+    }
+}
+
+#[cfg(test)]
+mod join_tests {
+    extern crate std;
+    use super::*;
+    use crate::model::join::{Strategy, Target};
+
+    /// The same keys, facts and share the prompt planner is handed.
+    fn split(
+        keys: &[i32],
+        resident: &[bool],
+        probe: &[bool],
+        pcie: u32,
+        room: usize,
+    ) -> (Strategy, std::vec::Vec<u32>) {
+        let mut out = std::vec![0u32; resident.len()];
+        let strategy = join_split(keys, resident, probe, pcie, room, &mut out).unwrap();
+        (strategy, out)
+    }
+
+    #[test]
+    fn a_resident_expert_stays_resident_and_a_miss_goes_to_the_cpu() {
+        let resident = [true, false, true, false];
+        let (strategy, out) = split(&[0, 1, 2, 3], &resident, &[false; 4], 0, 0);
+        assert_eq!(strategy, Strategy::Probe, "the mechanism is the mixed one");
+        assert_eq!(out[0], Target::Resident as u32);
+        assert_eq!(out[1], Target::Cpu as u32);
+        assert_eq!(out[2], Target::Resident as u32);
+        assert_eq!(out[3], Target::Cpu as u32);
+    }
+
+    #[test]
+    fn the_lantern_share_takes_the_last_misses_and_only_a_warm_one() {
+        // Four misses, share 256 (all four), but only the third and fourth
+        // are warm: the share is walked in first-routed order, so the first
+        // warm miss takes the one place `room` allows.
+        let resident = [false; 4];
+        let probe = [false, false, true, true];
+        let (_, out) = split(&[0, 1, 2, 3], &resident, &probe, 256, 1);
+        assert_eq!(out[2], Target::Probe as u32, "the first warm miss");
+        assert_eq!(out[3], Target::Cpu as u32, "room is one");
+        // Share 64 is a quarter of four misses: the last one, expert 3.
+        let (_, out) = split(&[0, 1, 2, 3], &resident, &probe, 64, 4);
+        assert_eq!(out[3], Target::Probe as u32);
+        assert_eq!(out[2], Target::Cpu as u32, "outside the share");
+        // The share is over the misses only: a resident Expert never takes a
+        // place in it, and a share of 0 leaves every miss on the CPU.
+        let resident = [true, false, false, false];
+        let (_, out) = split(&[0, 1, 2, 3], &resident, &probe, 0, 4);
+        assert_eq!(out, std::vec![0, 2, 2, 2]);
+    }
+
+    #[test]
+    fn the_first_route_of_a_key_orders_its_miss_and_a_repeat_does_not() {
+        let resident = [true, true, false];
+        // Keys 0, 1 are residents; 2 repeats. Its one miss is the one entry
+        // the share can take, however often it is named.
+        let (_, out) = split(&[2, 0, 2, 1, 2], &resident, &[false, false, true], 256, 1);
+        assert_eq!(out[2], Target::Probe as u32);
+        // A second miss after the first keeps the later place, so with room
+        // for one the later one is not taken.
+        let resident = [false, false];
+        let (_, out) = split(&[1, 0], &resident, &[true, true], 256, 1);
+        assert_eq!(out[0], Target::Cpu as u32, "the last-routed miss");
+        assert_eq!(out[1], Target::Probe as u32);
+    }
+
+    #[test]
+    fn a_key_outside_the_table_and_a_share_above_256_are_refused() {
+        let mut out = [0u32; 2];
+        assert_eq!(
+            join_split(&[2], &[false; 2], &[false; 2], 0, 0, &mut out).err(),
+            Some(crate::Error::Invalid)
+        );
+        assert_eq!(
+            join_split(&[-1], &[false; 2], &[false; 2], 0, 0, &mut out).err(),
+            Some(crate::Error::Invalid)
+        );
+        assert_eq!(
+            join_split(&[0], &[false; 2], &[false; 2], 257, 0, &mut out).err(),
+            Some(crate::Error::Invalid)
+        );
+        // Facts shorter than the table cannot answer for its last key.
+        assert_eq!(
+            join_split(&[1], &[false; 1], &[false; 2], 0, 0, &mut out).err(),
+            Some(crate::Error::Invalid)
+        );
     }
 }
 
