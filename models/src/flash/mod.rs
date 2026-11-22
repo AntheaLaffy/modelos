@@ -126,7 +126,7 @@ impl<'a> Model<'a> {
             .part(Part::Live)
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
-        let live = live::parse(slot_data)?;
+        let live = Live::parse(slot_data)?;
         let experts = Experts::parse(
             image
                 .part(Part::Experts)
@@ -278,6 +278,9 @@ impl<'a> Model<'a> {
     }
     pub fn live(&self) -> &Live {
         &self.live
+    }
+    pub fn draft_input(&self) -> Result<Option<Role>> {
+        self.live.draft_input(self.slot_data)
     }
     pub fn sources(&self) -> &modelos_core::image::Sources<'a> {
         &self.sources

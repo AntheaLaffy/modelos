@@ -178,7 +178,7 @@ def prepare(args):
         if kind in ('draft-prompt', 'draft'):
             info = p['protocol']
             head = dict(max_rows=info[3], heads=info[7], tokens=info[8], steps=info[9], positions=info[10],
-                        row=info[11], drafts=info[12], probabilities=info[13], window=info[15],
+                        row=info[11], drafts=info[12], probabilities=info[13], window=info[15], input=info[16],
                         hc=info[19], embedding=info[20], max_drafts=info[21], context=info[22], min_p=min_p)
             # Each port's extent is the engine's own host allocation for it.
             head['bytes'] = {port: next(r['bytes'] for r in state['host_roles'] if r['cpu'] == head[port])

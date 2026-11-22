@@ -623,6 +623,45 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
 fn actual() {
     let data = current();
     let model = flash::Model::parse(&data).unwrap();
+    {
+        let raw = model
+            .image()
+            .part(modelos_core::image::Part::Live)
+            .unwrap()
+            .unwrap();
+        let original = flash::Live::parse(raw).unwrap();
+        let mut legacy = raw.to_vec();
+        if original.draft_input(raw).unwrap().is_some() {
+            legacy.truncate(legacy.len() - 16);
+        }
+        legacy[8..12].copy_from_slice(&4u32.to_le_bytes());
+        let length = legacy.len() as u64;
+        legacy[16..24].copy_from_slice(&length.to_le_bytes());
+        assert!(flash::Live::parse(&legacy)
+            .unwrap()
+            .draft_input(&legacy)
+            .unwrap()
+            .is_none());
+        let mut extended = legacy;
+        extended[8..12].copy_from_slice(&5u32.to_le_bytes());
+        let d = original.draft;
+        let input = 0xed00000000u64; // emulated binding; no upload or GPU run
+        let bytes = u64::from(d.max_rows) * u64::from(d.hc) * u64::from(d.embedding) * 4;
+        extended.extend_from_slice(&input.to_le_bytes());
+        extended.extend_from_slice(&bytes.to_le_bytes());
+        let length = extended.len() as u64;
+        extended[16..24].copy_from_slice(&length.to_le_bytes());
+        let parsed = flash::Live::parse(&extended).unwrap();
+        let role = parsed.draft_input(&extended).unwrap().unwrap();
+        assert_eq!((role.va, role.bytes), (input, bytes));
+        assert_ne!(role.va, parsed.draft.window);
+        // The v5 extension does not move any existing role/slot row.
+        assert_eq!(parsed.slots.rows, original.slots.rows);
+        assert_eq!(parsed.slots.ranges, original.slots.ranges);
+        let end = extended.len();
+        extended[end - 8..].copy_from_slice(&(bytes - 4).to_le_bytes());
+        assert!(flash::Live::parse(&extended).is_err());
+    }
     // Packaging may reorder catalogue rows. Resolve the operator from the
     // Image's original symbol, retaining rejection of a wrong-role call below.
     let directory = modelos_core::image::Directory::parse(&data).unwrap();

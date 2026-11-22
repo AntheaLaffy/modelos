@@ -124,7 +124,7 @@ pub fn parse(data: &[u8]) -> Result<Live> {
     }
     let l: Live = record(data, 0)?;
     if l.magic != *b"MOSLIV01"
-        || l.version != 4
+        || !matches!(l.version, 4 | 5)
         || l.header != 32
         || l.bytes != data.len() as u64
         || l.max_tokens == 0
@@ -254,5 +254,46 @@ pub fn parse(data: &[u8]) -> Result<Live> {
             .ok_or(Error::Invalid)?;
         interval(d.window, rows)?;
     }
+    l.draft_input(data)?;
     Ok(l)
+}
+
+impl Live {
+    /// Parse the Image's immutable live roles, including v5's captured Rin_.
+    pub fn parse(data: &[u8]) -> Result<Self> {
+        parse(data)
+    }
+    pub(super) fn extension_bytes(&self) -> usize {
+        if self.version == 5 {
+            core::mem::size_of::<Role>()
+        } else {
+            0
+        }
+    }
+    /// The original MTP protocol's input allocation. A v4 Image declares no
+    /// such role; the captured window residual is never used as a substitute.
+    pub fn draft_input(&self, data: &[u8]) -> Result<Option<Role>> {
+        if self.version == 4 {
+            return Ok(None);
+        }
+        if self.version != 5 || data.len() as u64 != self.bytes {
+            return Err(Error::Invalid);
+        }
+        let at = data
+            .len()
+            .checked_sub(self.extension_bytes())
+            .ok_or(Error::Invalid)?;
+        let role: Role = record(data, at as u64)?;
+        interval(role.va, role.bytes)?;
+        let d = self.draft;
+        let bytes = u64::from(d.max_rows)
+            .checked_mul(u64::from(d.hc))
+            .and_then(|n| n.checked_mul(u64::from(d.embedding)))
+            .and_then(|n| n.checked_mul(4))
+            .ok_or(Error::Invalid)?;
+        if bytes == 0 || role.bytes != bytes {
+            return Err(Error::Invalid);
+        }
+        Ok(Some(role))
+    }
 }

@@ -35,4 +35,10 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None):
         raise ValueError('Slot view count differs from the Image slot geometry')
     body += struct.pack('<IIQQII',count,len(rows),slots['port_va'],slots['port_bytes'],752,0)
     body += b''.join(struct.pack('<'+'Q'*(count+1),size,base,*dest) for base,size,dest in rows)
-    return HEADER.pack(b'MOSLIV01', 4, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body
+    # Protocol field 16 is MtpDrafter::Rin_, retained separately from
+    # window_R_ (field 15). Old captures keep their v4 roles unchanged.
+    version = 4
+    if draft is not None and 'input' in draft:
+        version = 5
+        body += ROLE.pack(draft['input'], draft['max_rows']*draft['hc']*draft['embedding']*4)
+    return HEADER.pack(b'MOSLIV01', version, HEADER.size, HEADER.size+len(body), max_tokens, top_k)+body

@@ -142,6 +142,7 @@ pub struct GroupPlan<'plan, 'a, 'image> {
 }
 
 struct PlanPlaces<'p, 'a, 'image> {
+    model: &'p Model<'image>,
     places: &'p dyn Places,
     plans: &'p [GroupPlan<'p, 'a, 'image>],
 }
@@ -153,6 +154,11 @@ impl Places for PlanPlaces<'_, '_, '_> {
         self.places.state(group)
     }
     fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        if role == MTP_INPUT {
+            if let Some(input) = self.model.draft_input()? {
+                return Ok((input.va, input.bytes));
+            }
+        }
         if !matches!(role, GROUP_PLAN | ROUTED_OUTPUT | EXPERT_SLOTS) {
             return self.places.live(layer, role);
         }
@@ -799,7 +805,11 @@ impl<'image> Model<'image> {
                 match compose(
                     graph,
                     &vocabulary,
-                    &PlanPlaces { places, plans },
+                    &PlanPlaces {
+                        model: self,
+                        places,
+                        plans,
+                    },
                     layers,
                     segments,
                     rows,

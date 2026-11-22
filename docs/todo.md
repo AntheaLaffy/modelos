@@ -159,6 +159,13 @@ agree (quotes 395, 396).
     item 4b's HTTP rewrite has unresolved `httparse` and removed helpers.
     Rerun the required checks when that owned file is complete; no GPU result
     or completed runtime integration is claimed here.
+  - The captured MTP protocol already declares `Rin_` as field 16
+    (`capture_frames.input_views`); field 15 is `window_R_`. Packaging now
+    preserves field 16 in an optional v5 Live extension, leaving existing
+    roles and slot rows in place. The graph resolves MTP_INPUT from that
+    declared role; v4 remains readable with no declared input. The current
+    parts disk has not been rebuilt for this extension. Python parts checks
+    pass; Rust checks are still blocked by item 4b's in-progress HTTP file.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
