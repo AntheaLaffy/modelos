@@ -60,8 +60,19 @@ Done: 1. PcieAuto and the adaptive tier in the `observe` hook (`75ab6430`).
 2. The draft policy in the `observe` hook (`af442f77`). 3. Step shape in the
 `batch` hook, cancel on disconnect (`609aea1a`, `c83d8ce0`).
 4. Flash/hybrid/dense composition is wired through the one OS composer
-(host command/ownership checks; hardware verification stays below). 8. The documents
+(host command/ownership checks; hardware verification stays below).
+4a/4b. The runtime policy loader and library adoption have host coverage.
+5. Declared Join publication/consumption, 6. the unified tier and 7. the remaining
+hardware mechanisms have runtime callers and host checks. 8. The documents
 agree (quotes 395, 396).
+
+Step 1's implementation wiring is closed on host evidence (2026-11-22,
+`step1-closure` receipts in the codex lane directory; freestanding rc=0,
+warnings=0, `/tmp/freestanding-C91O4h.log`). Step 2 starts at item 9. This
+does not qualify GPU arithmetic, notification DMA, MMU visibility or served
+text; those checks remain in their ordered steps below. The coordinator's
+older implementation assessment in `docs/design-status.md` needs its targeted
+update from these commits; no design thesis or claim changes here.
 
 ### 4. An architecture graph and one generic composer (part 3; design.md §5 "Per-model code"). Lane `codex`. Done.
 
@@ -522,7 +533,7 @@ agree (quotes 395, 396).
 - Done when: the audit's list is empty and every replacement passes the host
   checks.
 
-### 5. The Image declares its Join (part 4). Lane `codex`.
+### 5. The Image declares its Join (part 4). Lane `codex`. Done (host wiring).
 
 - Progress: the OS now has a data-only Join declaration and borrowed policy
   split-table reader (`os/model/join.rs`). Flash's architecture declares its
@@ -670,7 +681,18 @@ agree (quotes 395, 396).
   reports rc=0, warnings=0 (`/tmp/freestanding-3mu3rW.log`). The counter ABI's
   eight-row truncation is recorded with the policy lane for correction.
 
-- Now: the strategy for each group is the walk's own code.
+- Closure (2026-11-22): `5d4653df` adds the actual between-Step Join hook.
+  The retained Instance supplies its original bank and per-key source facts;
+  the loaded policy writes strategies/destinations, and `Bank::publish` makes
+  one version visible before accepted readers. No publication leaves existing
+  behavior unchanged. Together with the Core writer binding (`5e145f22`) and
+  the prepared Probe/Resident/Scan consumers above, the declared table now has
+  both its runtime producer and consumers. The actual loaded-object/Instance
+  hook tests and full model controller checks pass in the fresh closure run.
+  Default compatibility materialization remains for a bank a policy has not
+  published; no ELF entry runs inside its accepted Step.
+
+- Original gap: the strategy for each group was the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's
   EXPERTS segment reads that table.
@@ -714,7 +736,7 @@ agree (quotes 395, 396).
   tier and `Move`.
 - Done when: tier logic lives only under `os/memory/tier*`.
 
-### 7. The remaining hardware mechanisms (part 8). Lane `codex`.
+### 7. The remaining hardware mechanisms (part 8). Lane `codex`. Done (host wiring).
 
 - Progress (2026-11-22): the original bootstrap already posts both compute
   channels' CTA controls. Executor now observes those accepted requests and
@@ -854,6 +876,16 @@ agree (quotes 395, 396).
   producer and these/native KV inputs. Those peer-owned changes remain open.
   All mandatory host checks pass; freestanding reports rc=0, warnings=0
   (`/tmp/freestanding-2DdGCj.log`). No physical counter or GPU math is claimed.
+
+- Closure (2026-11-22): `02972d3d`/`5d4653df` carry the native KV input and
+  every observed state-view row through the actual between-Step policy hook.
+  ABI v3 uses model-sized owned staging and a read-only pointer/length, removing
+  the earlier eight-row truncation. A loaded-object test carries twelve rows;
+  actual model tests cover independent interleaved view counts and the native
+  mapping/version/epoch path. With acknowledged runtime preemption modes and
+  the existing large-page callers, all three mechanisms have runtime callers
+  and host checks. Fresh mandatory suites pass; freestanding rc=0, warnings=0
+  (`/tmp/freestanding-C91O4h.log`). Hardware qualification remains below.
 
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
