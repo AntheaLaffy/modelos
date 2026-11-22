@@ -537,6 +537,21 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         ],
     )?;
     w.stage(
+        "route_readback",
+        0,
+        last,
+        1,
+        1,
+        ROUTE,
+        &[
+            b(B::ROUTE_IDS),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::ROUTE_READBACK,
+            },
+        ],
+    )?;
+    w.stage(
         "shared",
         0,
         last,

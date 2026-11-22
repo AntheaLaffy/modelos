@@ -33,7 +33,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 12] = [
+pub const OPERATIONS: [&str; 13] = [
     "embedding",
     "ple",
     "hc_read",
@@ -43,6 +43,7 @@ pub const OPERATIONS: [&str; 12] = [
     "hc_output",
     "mtp_prompt",
     "router",
+    "route_readback",
     "shared",
     "expert_groups",
     "combine",
@@ -66,6 +67,8 @@ pub const MTP_RECORDS: u32 = 3;
 pub const ROUTED_OUTPUT: u32 = 4;
 /// The inverse map from routed token pairs to grouped output rows.
 pub const EXPERT_SLOTS: u32 = 5;
+/// CPU-visible route ids, published by the route Program's completion fence.
+pub const ROUTE_READBACK: u32 = 6;
 
 /// The captured draft prompt consumes raw final multi-stream residuals.
 /// Its metadata records and actual Rin_ mapping are supplied by the owner.
@@ -396,6 +399,39 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 a.wide(u64::from(rows));
                 sink(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
             }
+            "route_readback" => {
+                let source = range(0)?;
+                let destination = range(1)?;
+                if source.bytes() > destination.bytes() {
+                    return Err(gpu::Error::Bounds);
+                }
+                let destination = MappedRange::new(
+                    destination.mapping(),
+                    destination.address() - destination.mapping().virtual_address(),
+                    source.bytes(),
+                )?;
+                mmq::aliases(&[source], &[destination], private, self.operands)?;
+                if self
+                    .registry
+                    .entries
+                    .iter()
+                    .map(|e| e.code())
+                    .chain(self.registry.functions.iter().map(|f| f.code()))
+                    .any(|code| {
+                        gpu::program::overlap(
+                            destination,
+                            MappedRange::new(code, 0, code.bytes()).unwrap(),
+                        )
+                    })
+                {
+                    return Err(gpu::Error::Invalid);
+                }
+                sequence.copy(
+                    source.address(),
+                    destination.address(),
+                    u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
+                )
+            }
             "expert_groups" => {
                 let live = o
                     .first()
@@ -723,7 +759,8 @@ impl<'image> Model<'image> {
     /// `plans` are the walk's layer plans; EXPERTS requires one, even when
     /// there are no GPU groups (all routed rows came from CPU Experts).
     /// PRELUDE takes the exact `tokens` for these rows and the prepared PLE
-    /// input through `Places::live` role PLE_INPUT.
+    /// input through `Places::live` role PLE_INPUT. ROUTE copies ids to
+    /// ROUTE_READBACK after the router, before its completion is published.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_graph<'a>(
         &'a self,

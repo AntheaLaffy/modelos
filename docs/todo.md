@@ -150,6 +150,15 @@ agree (quotes 395, 396).
     count and can record exact-sized output/Q8 subviews. Host checks cover
     a second partial group, empty GPU groups, frame-backed row maps for all
     six shapes, and the original down/quantize argument strides.
+  - ROUTE now declares a readback into its LIVE coherent id buffer after
+    top-k. The generic recorder can end after a copy: its final SYS release
+    follows the copy acquire, with descriptor upload and optional timestamps
+    retained. Composition resolves the frame's prepared PLE, MTP records and
+    route-readback views. The initial compute/readback regression passed;
+    final host checks for this increment were run but cannot compile while
+    item 4b's HTTP rewrite has unresolved `httparse` and removed helpers.
+    Rerun the required checks when that owned file is complete; no GPU result
+    or completed runtime integration is claimed here.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

@@ -338,3 +338,23 @@ impl<'a> Composition<'a> {
         [self.arena.mapping(), self.mapped.mapping()]
     }
 }
+
+impl modelos_core::model::graph::Places for Composition<'_> {
+    fn weight(&self, _: u32, _: u32) -> Result<(u64, u64)> {
+        Err(Error::Invalid)
+    }
+    fn state(&self, _: u32) -> Result<(u64, u64)> {
+        Err(Error::Invalid)
+    }
+    fn live(&self, _: u32, role: u32) -> Result<(u64, u64)> {
+        use super::super::vocabulary;
+        let id = match role {
+            vocabulary::PLE_INPUT => HostBuffer::Ple,
+            vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
+            vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,
+            _ => return Err(Error::Invalid),
+        };
+        let range = self.host(id)?;
+        Ok((range.address(), range.bytes()))
+    }
+}

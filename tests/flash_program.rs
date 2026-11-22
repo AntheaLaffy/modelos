@@ -127,6 +127,9 @@ fn active_arguments<'a>(
             .unwrap()
     };
     let bytes = compiled.descriptor_bytes();
+    let final_on_ce = compiled
+        .push_words()
+        .ends_with(&gpu::dma::semaphore(compiled.release(), 91, false).unwrap());
     let mut roots = Vec::new();
     let mut cursor = 0;
     while cursor < compiled.push_words().len() {
@@ -167,7 +170,7 @@ fn active_arguments<'a>(
             result.push((kernel_index(entry), &bytes[start..end]));
             if words[10] & (1 << 16) == 0 {
                 assert_eq!(words[9] & 1, 1);
-                if index + 1 == roots.len() {
+                if index + 1 == roots.len() && !final_on_ce {
                     assert_eq!(
                         words[17], 91,
                         "only the true tail releases the native ticket"
@@ -456,6 +459,19 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
     .unwrap();
     unsafe { frame.bind_mapping(frame_range) }.unwrap();
     let mut composition = frame.finish(graph, arena_range).unwrap();
+    use modelos_core::model::graph::Places;
+    for layer in [0, model.prompt().weights().geometry().unwrap().layers - 1] {
+        let readback = composition.host(H::RouteIds).unwrap();
+        assert_eq!(
+            composition
+                .live(layer, flash::vocabulary::ROUTE_READBACK)
+                .unwrap(),
+            (readback.address(), readback.bytes())
+        );
+        assert!(composition
+            .live(layer, flash::vocabulary::MTP_INPUT)
+            .is_err());
+    }
     let mut offsets = [0; MAX_BUFFERS];
     let end = graph.layout(layout.rows, &mut offsets).unwrap();
     assert!(layout.device(D::GateUpWeights).offset >= end);
@@ -2132,6 +2148,26 @@ fn actual() {
                 // by the owner after the route fence. Both are explicit LIVE
                 // operands in coherent RAM, outside the graph's VRAM arena.
                 let pairs = u64::from(m) * u64::from(g.top_k);
+                let readback_map = owner.map_in(Tier::Ram, 0xf300000000, pairs * 4);
+                struct RoutePlaces<'a>(MappedRange<'a>);
+                impl Places for RoutePlaces<'_> {
+                    fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+                        Err(modelos_core::Error::Invalid)
+                    }
+                    fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                        Err(modelos_core::Error::Invalid)
+                    }
+                    fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+                        if role == flash::vocabulary::ROUTE_READBACK {
+                            Ok((self.0.address(), self.0.bytes()))
+                        } else {
+                            Err(modelos_core::Error::Invalid)
+                        }
+                    }
+                }
+                let route_places =
+                    RoutePlaces(MappedRange::new(&readback_map, 0, pairs * 4).unwrap());
+
                 let routed_map = owner.map_in(Tier::Ram, 0xf200000000, pairs * u64::from(g.n) * 4);
                 let slots_map = owner.map_in(Tier::Ram, 0xf100000000, pairs * 4);
                 let coherent_routed =
@@ -2139,7 +2175,12 @@ fn actual() {
                 let coherent_slots = MappedRange::new(&slots_map, 0, pairs * 4).unwrap();
                 {
                     let mut composed_operands = operands.clone();
-                    composed_operands.extend([&composed_arena, &routed_map, &slots_map]);
+                    composed_operands.extend([
+                        &composed_arena,
+                        &routed_map,
+                        &slots_map,
+                        &readback_map,
+                    ]);
                     {
                         use flash::arch::buffer as B;
                         use flash::prelude::{Embedding, Ple, PleBuffers};
@@ -2326,7 +2367,7 @@ fn actual() {
                             1 << flash::arch::segment::ROUTE,
                             m,
                             composed_arena.virtual_address(),
-                            &Nowhere,
+                            &route_places,
                             &[],
                             &[],
                             &binding,
@@ -2339,6 +2380,42 @@ fn actual() {
                         )
                         .unwrap_or_else(|e| panic!("composed route slot{slot} rows{m}: {e:?}"));
                     let routed_kernels = routed.recording().kernels;
+                    assert_eq!(
+                        active_arguments(&model, &routed, &frame, &entries).len(),
+                        routed_kernels as usize
+                    );
+                    assert_eq!(routed.recording().copies, 1);
+                    let words = routed.push_words();
+                    let at = words.len() - 8 - 23;
+                    let release = (u64::from(words[at + 12]) << 32) | u64::from(words[at + 13]);
+                    let value = words[at + 14];
+                    let copy = gpu::dma::DmaCopy {
+                        source: composed_arena.virtual_address()
+                            + offsets[flash::arch::buffer::ROUTE_IDS as usize],
+                        destination: route_places.0.address(),
+                        bytes: (pairs * 4) as u32,
+                        release,
+                        value,
+                    }
+                    .build()
+                    .unwrap();
+                    assert_eq!(&words[at..at + 17], &copy);
+                    assert_eq!(
+                        &words[at + 17..at + 23],
+                        &gpu::launch::acquire_pushbuffer(release, value).unwrap()
+                    );
+                    assert_eq!(
+                        &words[at + 23..],
+                        &gpu::dma::semaphore(routed.release(), 91, false).unwrap()
+                    );
+                    let mut route_retained = retained.clone();
+                    route_retained.extend([
+                        &composed_arena,
+                        &readback_map,
+                        &routed_map,
+                        &slots_map,
+                    ]);
+                    drain_program(&routed, &route_retained, &signal);
                     drop(routed);
                     let at = |i: u32| {
                         MappedRange::new(
@@ -2897,7 +2974,12 @@ fn actual() {
                         (shared_kernels + combine_kernels, 1)
                     );
                     let mut composed_retained = retained.clone();
-                    composed_retained.extend([&composed_arena, &routed_map, &slots_map]);
+                    composed_retained.extend([
+                        &composed_arena,
+                        &routed_map,
+                        &slots_map,
+                        &readback_map,
+                    ]);
                     drain_program(&compiled, &composed_retained, &signal);
                     println!("composed Flash Experts slot{slot} rows{m}: shared {shared_kernels} + combine {combine_kernels}; identical kernels and arguments, one root/Step/post; CPU only");
                     drop(compiled);
@@ -3427,6 +3509,7 @@ fn actual() {
                         }
                     }
                 }
+                owner.retire(readback_map);
                 owner.retire(slots_map);
                 owner.retire(routed_map);
                 owner.retire(composed_arena);
