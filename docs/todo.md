@@ -100,10 +100,20 @@ Each item says what is there now, what changes, and when it is done.
     GDN or QSA, fused write (`0fced235`, `a05e9af1`). Host checks show the
     same launches as the stage builders compiled one by one, for 1 to 512 rows.
     QSA had no host check before this.
-  - Next, the feed-forward half. Its expert groups need the routing the same
-    pass computes on the device, so it is item 5's Join. The route groups rows
-    by Expert on the device, resident Experts run grouped MMQ from those
-    tables, and the CPU walk takes the rest through the exchange. Then the
+  - Next, the feed-forward half, which is item 5's Join. Strata's prompt pass
+    reads the routing back to the host after every layer ("Only the router
+    needs to finish before readback", `src/prefill/prefill.cpp`). The host then
+    plans the Expert groups (resident, streamed through the ring, or on the
+    CPU) and launches each group's MMQ. The expert stage builders take frozen
+    group membership for the same reason.
+  - So a composed prompt pass runs each layer as two segments:
+    - the first segment (attention half, feed-forward read, route) is composed
+      ahead;
+    - after the routing lands, the CPU walk decides the groups (the `probe`
+      Join), and the owner composes the second segment: shared Expert,
+      resident and streamed groups, the CPU Experts' exchange, and the combine
+      with the next layer's norm.
+    `compose` over a range of layers is how each segment is composed. Then the
     embedding, PLE and the head.
 
 ### 4a. Policies and kernels added at run time (quote 399)
