@@ -2235,6 +2235,19 @@ impl Body {
     pub(crate) fn cache_stream(&self, resident: bool) -> crate::memory::tier::resident::Stream {
         self.resident.stream(resident)
     }
+    /// Lend the model's cache alias and the activation's retained mappings to
+    /// the tier's original Memory Move planner.
+    pub(crate) unsafe fn cache_movement(
+        &self,
+        chunk: usize,
+        mappings: &[&crate::gpu::page_tables::Mapping],
+    ) -> Result<crate::memory::Move> {
+        self.resident.movement(
+            chunk,
+            self.model().cache().ok_or(Error::State)?.va,
+            mappings,
+        )
+    }
     pub(crate) fn cache_wanted_chunks(&self) -> usize {
         self.resident.wanted_chunks()
     }

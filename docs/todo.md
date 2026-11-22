@@ -629,8 +629,15 @@ agree (quotes 395, 396).
   successful copy node must fence before the next chunk can refill staging;
   failure or cancellation retains the transfer owners for drainage. Host
   tests use actual Memory Move plans and Step completion, with emulated device
-  completions. Upload still resolves resident copy mappings; moving that
-  planning into the tier is next. Item 5's policy-hook handoff stays open.
+  completions.
+- Progress (2026-11-22): resident chunk copy planning also lives under the
+  tier. It resolves the layout's cache alias and whole staging map, then
+  borrows both actual Mapping pins for the original Memory `copy_range`.
+  Activation only lends mappings and appends the returned Move to its Step.
+  Host coverage uses real page-table map/unmap owners, nonzero destination
+  Object offsets, bounds failures and unchanged allocation/pin accounting.
+  The owner's VRAM chunk selection and mapping-part assembly remain to move
+  behind the tier port. Item 5's policy-hook handoff stays open.
 
 - Now: the expert cache has its own chunk layout and fill
   (`os/image/activation/body.rs`) and upload (`upload.rs`), beside

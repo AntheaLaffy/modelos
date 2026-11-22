@@ -40,6 +40,9 @@ pub struct CachePart {
 }
 
 #[cfg(feature = "kernel")]
+#[path = "resident/copy.rs"]
+mod copy;
+#[cfg(feature = "kernel")]
 #[path = "resident/stream.rs"]
 mod stream;
 #[cfg(feature = "kernel")]
@@ -180,6 +183,25 @@ mod tier {
         /// skips its already-resident payload, without another fill or upload.
         pub fn stream(&self, resident: bool) -> super::Stream {
             super::Stream::new(self.active, self.vram, resident)
+        }
+        /// One resident VRAM chunk's initialization on the original memory
+        /// table. The mappings supply actual current-generation Object pins.
+        /// # Safety
+        /// The staging reads fenced. Retain these exact mappings/backings and
+        /// exclude staging writes/target readers until the Move drains.
+        pub unsafe fn movement(
+            &self,
+            index: usize,
+            cache_va: u64,
+            mappings: &[&crate::gpu::page_tables::Mapping],
+        ) -> Result<crate::memory::Move> {
+            if index >= self.active || index >= self.vram {
+                return Err(Error::State);
+            }
+            let stage = self.staging().ok_or(Error::State)?;
+            objects::with_memory(|memory| {
+                super::copy::plan(memory, stage, self.layout[index], cache_va, mappings)
+            })
         }
         /// The chunks placed: the VRAM ones and the RAM ones that fit.
         pub fn active(&self) -> usize {

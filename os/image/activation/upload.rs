@@ -57,9 +57,7 @@ impl crate::memory::tier::resident::StreamIo for ResidentTransfer<'_> {
         self.body.fill_cache_chunk(chunk, cursor, landed)
     }
     unsafe fn copy(&mut self, chunk: usize) -> Result<u16> {
-        let movement = self
-            .upload
-            .va_move(self.upload.chunk_copy(self.body, chunk)?)?;
+        let movement = self.body.cache_movement(chunk, self.upload.maps()?)?;
         let node = self.upload.append_move(self.body, movement)?;
         self.body.step_pass()?;
         Ok(node)
@@ -644,36 +642,6 @@ impl<'c> Upload<'c> {
         Ok(core::slice::from_raw_parts(
             self.refs,
             self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1,
-        ))
-    }
-    /// One cache chunk's copy: from the reused staging chunk to its VRAM
-    /// chunk at the cache's VA.
-    unsafe fn chunk_copy(&self, body: &Placed, chunk: usize) -> Result<(u64, u64, u64)> {
-        let maps = self.maps()?;
-        let stage = body.cache_staging().ok_or(Error::State)?;
-        let source = maps
-            .iter()
-            .find(|m| m.object() == stage)
-            .ok_or(Error::State)?;
-        let (bytes, offset) = body.cache_target_chunk(chunk).ok_or(Error::State)?;
-        let va = body
-            .model()
-            .cache()
-            .ok_or(Error::State)?
-            .va
-            .checked_add(offset)
-            .ok_or(Error::Capacity)?;
-        let destination = maps
-            .iter()
-            .find(|m| m.virtual_address() == va && m.bytes() >= bytes)
-            .ok_or(Error::State)?;
-        if bytes > source.bytes() {
-            return Err(Error::Invalid);
-        }
-        Ok((
-            source.virtual_address(),
-            destination.virtual_address(),
-            bytes,
         ))
     }
     pub(crate) fn cache_mappings(&self) -> Result<&'static [&'static Mapping]> {
