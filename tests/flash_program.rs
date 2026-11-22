@@ -1583,6 +1583,12 @@ fn actual() {
             }));
             views.push((address & !4095, (address + bytes + 4095) & !4095));
         }
+        for role in 1..=3 {
+            let w = prompt.weights().global(role).unwrap();
+            let bytes =
+                u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if w.kind == 0 { 4 } else { 2 };
+            views.push((w.data & !4095, (w.data + bytes + 4095) & !4095));
+        }
         let embedding = prompt.weights().global(0).unwrap();
         let block = (0..prompt.weights().blocks())
             .map(|i| prompt.weights().block(i).unwrap())
@@ -2135,6 +2141,73 @@ fn actual() {
                         "the graph composes the feed-forward read, the router's projection and its top-k"
                     );
                     println!("composed Flash route slot{slot} rows{m}: {routed_kernels} kernels = FFN read {read_kernels} + projection {projection_kernels} + top-k");
+                    // Strata's output mixer belongs to the decode head. It is
+                    // a separately selected graph segment; the prompt/MTP's
+                    // raw multi-stream residual is never replaced by MIXED.
+                    {
+                        let output = flash::hc::Output {
+                            rows: m,
+                            buffers: read.buffers,
+                        };
+                        let p = model
+                            .compile_hc_output(
+                                &output,
+                                registry,
+                                staging(&frame, &mut stage, &mut push, &signal, local),
+                                key,
+                                &work,
+                                &composed_operands,
+                            )
+                            .unwrap_or_else(|e| panic!("output HC slot{slot} rows{m}: {e:?}"));
+                        let expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                            .into_iter()
+                            .map(|(kernel, args)| (kernel, args.to_vec()))
+                            .collect();
+                        assert_eq!(
+                            expected.len(),
+                            if m < 33 { 5 } else { 4 },
+                            "no injection projection"
+                        );
+                        assert_eq!(expected[0].0, 1, "unfused output norm");
+                        assert_eq!(
+                            u64::from_le_bytes(expected[0].1[8..16].try_into().unwrap()),
+                            prompt.weights().global(1).unwrap().data,
+                            "global output norm, not a layer norm"
+                        );
+                        drop(p);
+                        let last = g.layers - 1;
+                        let p = model
+                            .compile_graph(
+                                &graph,
+                                last..last + 1,
+                                1 << flash::arch::segment::HEAD,
+                                m,
+                                composed_arena.virtual_address(),
+                                &Nowhere,
+                                &[],
+                                &[],
+                                &binding,
+                                None,
+                                registry,
+                                staging(&frame, &mut stage, &mut push, &signal, local),
+                                key,
+                                &work,
+                                &composed_operands,
+                            )
+                            .unwrap_or_else(|e| {
+                                panic!("composed output HC slot{slot} rows{m}: {e:?}")
+                            });
+                        let actual: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                            .into_iter()
+                            .map(|(kernel, args)| (kernel, args.to_vec()))
+                            .collect();
+                        assert_eq!(actual, expected, "output HC kernels and arguments");
+                        let mut retained = composed_operands.clone();
+                        retained.extend(code.iter());
+                        retained.extend([&frame, &local_map]);
+                        drain_program(&p, &retained, &signal);
+                        println!("composed Flash output HC slot{slot} rows{m}: identical global mixer, no injection, separate HEAD segment; CPU only");
+                    }
                     // The independent shared Expert and fixed EXPERTS tail,
                     // with exactly the same buffers as the individual builders.
                     let shared = flash::expert::Shared {

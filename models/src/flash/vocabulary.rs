@@ -10,7 +10,7 @@
 use super::{
     expert::{Combine, CpuExchange, Group, Hidden, Shared, StreamGroup},
     gdn::{Buffers as GdnBuffers, Gdn},
-    hc::{Buffers as HcBuffers, Half, Next, Read, Write},
+    hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
     mmq::Quantize,
     prelude::{Embedding, Ple, PleBuffers},
@@ -33,13 +33,14 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 10] = [
+pub const OPERATIONS: [&str; 11] = [
     "embedding",
     "ple",
     "hc_read",
     "gdn",
     "qsa",
     "hc_write",
+    "hc_output",
     "router",
     "shared",
     "expert_groups",
@@ -180,6 +181,26 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 };
                 self.model
                     .ple_calls(&p, private, self.batch, self.operands, &mut sink)
+            }
+            "hc_output" => {
+                let p = Output {
+                    rows,
+                    buffers: HcBuffers {
+                        residual: range(0)?,
+                        scales: range(1)?,
+                        normalized: range(2)?,
+                        low_rank: range(3)?,
+                        low_rank_bf16: range(4)?,
+                        gated: Some(range(5)?),
+                        mixed: range(6)?,
+                        mixed_bf16: range(7)?,
+                        mixed_f16: range(8)?,
+                        mixed_low: range(9)?,
+                        injection: range(10)?,
+                    },
+                };
+                self.model
+                    .hc_output_calls(&p, private, self.batch, self.operands, &mut sink)
             }
             "hc_read" => {
                 let p = Read {

@@ -4,6 +4,7 @@
 use super::{
     linear::{Matrix, Precision},
     program::{self, Arguments as Args, Program, Registry},
+    weights::Weight,
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -41,6 +42,18 @@ pub struct Read<'a> {
     pub rows: u32,
     pub normalized: bool,
     pub buffers: Buffers<'a>,
+}
+/// The output hyper-connection's mixed input for the decode head. It has
+/// no injection projection and leaves the multi-stream residual unchanged.
+pub struct Output<'a> {
+    pub rows: u32,
+    pub buffers: Buffers<'a>,
+}
+struct ReadWeights {
+    norm: Weight,
+    down: Weight,
+    up: Weight,
+    injection: Option<Weight>,
 }
 /// Optional fusion writes the following half's normalized input as well.
 pub struct Next<'a> {
@@ -128,26 +141,6 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
-        if p.rows == 0
-            || p.rows > self.prompt().chunk()
-            || self.validate_work(batch)? != p.rows
-            || g.n % 32 != 0
-            || g.hc != 4
-        {
-            return Err(gpu::Error::Unsupported);
-        }
-        let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let row = u64::from(p.rows);
-        let extent = |a: u64, b: u64, bytes: u64| {
-            a.checked_mul(b)
-                .and_then(|v| v.checked_mul(bytes))
-                .ok_or(gpu::Error::Bounds)
-        };
         let role = match p.half {
             Half::Attention => 0,
             Half::Ffn => 4,
@@ -165,14 +158,103 @@ impl<'image> Model<'image> {
         let wi = weights
             .tensor(p.layer, role + 3)
             .map_err(|_| gpu::Error::Invalid)?;
+        self.read_calls(
+            p.rows,
+            p.normalized,
+            &p.buffers,
+            &ReadWeights {
+                norm: wn,
+                down: wd,
+                up: wu,
+                injection: Some(wi),
+            },
+            private,
+            batch,
+            operands,
+            sink,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_hc_output<'a>(
+        &'a self,
+        p: &Output<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.hc_output_calls(p, &private, batch, operands, sink)
+        })
+    }
+    pub(super) fn hc_output_calls(
+        &self,
+        p: &Output<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let weights = self.prompt().weights();
+        let [norm, down, up] = [1, 2, 3].map(|role| weights.global(role));
+        let w = ReadWeights {
+            norm: norm.map_err(|_| gpu::Error::Invalid)?,
+            down: down.map_err(|_| gpu::Error::Invalid)?,
+            up: up.map_err(|_| gpu::Error::Invalid)?,
+            injection: None,
+        };
+        // Strata's lm_head_mix reads these three engine forms, without an
+        // injection weight (src/core/layer.cpp).
+        if (w.norm.kind, w.down.kind, w.up.kind) != (0, 30, 30) {
+            return Err(gpu::Error::Invalid);
+        }
+        self.read_calls(
+            p.rows, false, &p.buffers, &w, private, batch, operands, sink,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn read_calls(
+        &self,
+        rows: u32,
+        is_normalized: bool,
+        buffers: &Buffers<'_>,
+        weights: &ReadWeights,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        if rows == 0
+            || rows > self.prompt().chunk()
+            || self.validate_work(batch)? != rows
+            || g.n % 32 != 0
+            || g.hc != 4
+        {
+            return Err(gpu::Error::Unsupported);
+        }
+        let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
+        let row = u64::from(rows);
+        let extent = |a: u64, b: u64, bytes: u64| {
+            a.checked_mul(b)
+                .and_then(|v| v.checked_mul(bytes))
+                .ok_or(gpu::Error::Bounds)
+        };
+        let (wn, wd, wu, wi) = (weights.norm, weights.down, weights.up, weights.injection);
         if (wn.ne0, wn.ne1.max(1)) != (d, 1)
             || (wd.ne0, wd.ne1) != (d, g.lr)
             || (wu.ne0, wu.ne1) != (g.lr, d)
-            || (wi.ne0, wi.ne1) != (d, g.hc)
+            || wi.is_some_and(|w| (w.ne0, w.ne1) != (d, g.hc))
         {
             return Err(gpu::Error::Invalid);
         }
-        let b = &p.buffers;
+        let b = buffers;
         let residual = view(b.residual, extent(row, u64::from(d), 4)?)?;
         let scales = view(b.scales, extent(row, u64::from(g.hc), 4)?)?;
         let normalized = view(b.normalized, extent(row, u64::from(d), 2)?)?;
@@ -182,13 +264,16 @@ impl<'image> Model<'image> {
         let bf = view(b.mixed_bf16, extent(row, u64::from(g.n), 2)?)?;
         let f16 = view(b.mixed_f16, extent(row, u64::from(g.n), 2)?)?;
         let low = view(b.mixed_low, extent(row, u64::from(g.n), 2)?)?;
-        let inject = view(b.injection, extent(row, 8, 4)?)?;
+        let inject = wi
+            .map(|_| view(b.injection, extent(row, 8, 4)?))
+            .transpose()?;
         let norm = program::locate(operands, wn.data, extent(1, u64::from(d), 4)?)?;
         let down = program::locate(operands, wd.data, extent(u64::from(d), u64::from(g.lr), 2)?)?;
         let up = program::locate(operands, wu.data, extent(u64::from(g.lr), u64::from(d), 2)?)?;
-        let injection =
-            program::locate(operands, wi.data, extent(u64::from(d), u64::from(g.hc), 2)?)?;
-        let gated = if p.rows < 33 {
+        let injection = wi
+            .map(|w| program::locate(operands, w.data, extent(u64::from(d), u64::from(g.hc), 2)?))
+            .transpose()?;
+        let gated = if rows < 33 {
             Some(view(
                 b.gated.ok_or(gpu::Error::Missing)?,
                 extent(row, u64::from(d), 4)?,
@@ -203,12 +288,12 @@ impl<'image> Model<'image> {
             Some(bf),
             Some(f16),
             Some(low),
-            Some(inject),
+            inject,
             gated,
             None,
             None,
         ];
-        if !p.normalized {
+        if !is_normalized {
             writes[8] = Some(scales);
             writes[9] = Some(normalized);
         }
@@ -217,9 +302,13 @@ impl<'image> Model<'image> {
             Some(norm),
             Some(down),
             Some(up),
-            Some(injection),
-            if p.normalized { Some(scales) } else { None },
-            if p.normalized { Some(normalized) } else { None },
+            injection,
+            if is_normalized { Some(scales) } else { None },
+            if is_normalized {
+                Some(normalized)
+            } else {
+                None
+            },
         ];
         for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
             if !operands.iter().any(|&m| core::ptr::eq(m, range.mapping()))
@@ -245,7 +334,7 @@ impl<'image> Model<'image> {
         let matrix = |input, stride, weight, columns, depth, output, out_stride| {
             Matrix {
                 precision: Precision::Bf16,
-                rows: p.rows,
+                rows: rows,
                 columns,
                 depth,
                 input,
@@ -266,15 +355,18 @@ impl<'image> Model<'image> {
             low_rank.address(),
             g.lr,
         )?;
-        let inject_gemm = matrix(
-            normalized.address(),
-            d,
-            wi.data,
-            g.hc,
-            d,
-            inject.address(),
-            8,
-        )?;
+        let inject_gemm = match (wi, inject) {
+            (Some(wi), Some(inject)) => Some(matrix(
+                normalized.address(),
+                d,
+                wi.data,
+                g.hc,
+                d,
+                inject.address(),
+                8,
+            )?),
+            _ => None,
+        };
         let up = if let Some(gated) = gated {
             Some(matrix(
                 low_bf.address(),
@@ -307,7 +399,7 @@ impl<'image> Model<'image> {
             silu.wide(v);
         }
         let mut mix = Args::new();
-        if p.rows >= 33 {
+        if rows >= 33 {
             for v in [
                 low_bf.address(),
                 wu.data,
@@ -338,11 +430,8 @@ impl<'image> Model<'image> {
             }
         }
         {
-            if !p.normalized {
-                sink(norm.call(
-                    1,
-                    [p.rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1],
-                ))?;
+            if !is_normalized {
+                sink(norm.call(1, [rows.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?, 1, 1]))?;
             }
             sink(down.call())?;
             sink(
@@ -370,9 +459,12 @@ impl<'image> Model<'image> {
                     ),
                 )?;
             } else {
-                sink(mix.call(14, [g.n / 32, p.rows.div_ceil(128), 1]))?;
+                sink(mix.call(14, [g.n / 32, rows.div_ceil(128), 1]))?;
             }
-            sink(inject_gemm.call())
+            if let Some(injection) = inject_gemm {
+                sink(injection.call())?;
+            }
+            Ok(())
         }
     }
     /// Original write or write+next-normalization. The same Step must order

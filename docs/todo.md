@@ -72,7 +72,7 @@ agree (quotes 395, 396).
   - `models/src/flash/arch.rs` builds Flash's prompt pass from the Image's
     geometry; `models/src/flash/vocabulary.rs` registers Flash's stage
     builders (`hc_read`, `gdn`, `qsa`, `hc_write`, `router`, `shared`,
-    `expert_groups`, `combine`, `embedding`, `ple`) by name.
+    `expert_groups`, `combine`, `embedding`, `ple`, `hc_output`) by name.
   - Composed so far, checked in `tests/flash_program.rs` against the builders
     compiled one by one for 1 to 512 rows: every layer's attention half
     (segment ATTENTION) and the feed-forward read with the router (segment
@@ -104,14 +104,19 @@ agree (quotes 395, 396).
     then compare every kernel and argument with `compile_embedding` plus
     `compile_ple` for both slots/all six row shapes; one root posts and drains.
     Preparing the PLE rows remains the existing CPU work, outside this Program.
+  - The output hyper-connection is registered in the separate HEAD segment,
+    after the final layer: global norm/down/up weights, no injection. It
+    shares the layer-read recorder and is checked against its builder for both
+    slots/all six row shapes. Strata's `Prefill::run_impl` ends with raw R;
+    `draft_kv`/`MtpDrafter::prefill` read those residuals directly. HEAD is for
+    the decode head (`lm_head_mix`), and is not selected by the prompt/MTP path.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. The output hyper-connection after the last layer, then the MTP draft
-     prompt. The
-     prompt pass has no LM head or sampler: the globals hold no
+  1. The MTP draft prompt from the final multi-stream residuals. The prompt
+     pass has no LM head or sampler: the globals hold no
      `output.weight`; the decode window produces the first token.
   2. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and
      SHARED ahead; EXPERTS after the routing lands) and runs that Program.

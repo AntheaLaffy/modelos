@@ -233,6 +233,9 @@ pub mod segment {
     pub const EXPERTS: u32 = 3;
     /// Embedding and PLE, once before layer 0.
     pub const PRELUDE: u32 = 4;
+    /// The decode head's output mixer. Prefill/MTP consume RESIDUAL directly
+    /// and do not select this segment (Strata Prefill::run_impl/draft_kv).
+    pub const HEAD: u32 = 5;
 }
 
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
@@ -591,5 +594,14 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         w.stage("combine", 0, last - 1, 1, 1, EXPERTS, &combine(1))?;
     }
     w.stage("combine", last, last, 0, 0, EXPERTS, &combine(0))?;
+    w.stage(
+        "hc_output",
+        last,
+        last,
+        0,
+        0,
+        segment::HEAD,
+        &read(0, 0)[2..],
+    )?;
     w.finish(out)
 }
