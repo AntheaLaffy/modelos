@@ -103,6 +103,9 @@ def run(job, config, activation, *, harness):
             replay=str(reference),
             model_map=mapping,
             replay_time_scale=config.get("replay_time_scale", 1),
+            # Recorded agents: each client's next turn waits for its last answer.
+            closed_clients=bool(config.get("closed_clients", False)),
+            think_s=float(config.get("think_s", 0)),
             replay_smoke=bool(smoke),
             diagnostic=True,
             capture_reference=True,

@@ -1,0 +1,68 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/agent-swesmith-27b.jsonl",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "vllm",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "oracle_provenance": {
+  "engine": "vllm-native-mtp",
+  "diagnostic": true,
+  "boundary": "One documented MTP setting, not a sweep or best-of claim. Same original NVFP4 checkpoint,8192context,0.85memory fraction,three closed shapes/five repeats. Original non-MTP scene retained; numerical differences report-only. Qwen3.5-27B model card recommends NEXTN steps3/topk1/drafttokens4 for SGLang,2 speculative tokens for vLLM. vLLM canonical method=mtp selects installed Qwen3_5MTP (config/speculative.py). Quantized MTP loader/memory feasibility requires actual run; no success claim from config."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agent-swesmith-27b.jsonl"
+  }
+ ],
+ "server_script": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 1800,
+ "request_timeout_ms": 180000,
+ "replay": "bench/corpora/agent-swesmith-27b.jsonl",
+ "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
+ "replay_time_scale": 1.0,
+ "closed_clients": true,
+ "think_s": 2
+}
