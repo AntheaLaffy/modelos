@@ -61,7 +61,7 @@ Each item says what is there now, what changes, and when it is done.
 - Change:
   - The `batch` hook writes the row and chunk plan from the model's declared bounds
     (window rows, prefill rows, slots). Flash runs that plan.
-  - The server cancels the Request of a client that disconnects.
+  - The server cancels the Request of a client that disconnects (done in `c83d8ce0`).
 - Done when: Flash has no rule that changes a Step's rows, and a disconnect frees its
   Request.
 
