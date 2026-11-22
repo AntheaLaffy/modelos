@@ -113,21 +113,7 @@ fn staging_layout<'a>(
 }
 // Inspect what the actual QMD chain consumes, not stale alignment holes
 // in a private staging object reused after a previous Program drained.
-fn active_arguments<'a>(
-    model: &flash::Model<'_>,
-    compiled: &'a flash::program::Program<'_, '_>,
-    frame: &Mapping,
-    entries: &[Entry<'_>],
-) -> Vec<(u32, &'a [u8])> {
-    // The prompt kernel an entry binds: the one whose binding record is its
-    // source.
-    let kernel_index = |entry: &Entry<'_>| {
-        (0..model.prompt().kernels())
-            .find(|&i| {
-                model.kernel_binding(i).unwrap().map(|b| b.program()) == Some(entry.source())
-            })
-            .unwrap()
-    };
+fn active_qmds(compiled: &flash::program::Program<'_, '_>, frame: &Mapping) -> Vec<Vec<u32>> {
     let bytes = compiled.descriptor_bytes();
     let final_on_ce = compiled
         .push_words()
@@ -155,21 +141,8 @@ fn active_arguments<'a>(
                 .chunks_exact(4)
                 .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
                 .collect();
-            let program = (u64::from(words[32]) << 4) | (u64::from(words[33] & 0x1fffff) << 36);
-            let entry = entries
-                .iter()
-                .find(|e| e.resources().program == program)
-                .unwrap();
-            let bank = (u64::from(words[42]) << 6) | (u64::from(words[43] & 0x7ffff) << 38);
-            let start = (bank - frame.virtual_address()) as usize
-                + entry.resources().parameter_base as usize;
-            let end = start + entry.resources().parameter_bytes as usize;
-            let header = (bank - frame.virtual_address()) as usize;
-            assert_eq!(
-                u64::from_le_bytes(bytes[header + 0x348..header + 0x350].try_into().unwrap()),
-                frame.virtual_address() + start as u64
-            );
-            result.push((kernel_index(entry), &bytes[start..end]));
+            result.push(words);
+            let words = result.last().unwrap();
             if words[10] & (1 << 16) == 0 {
                 assert_eq!(words[9] & 1, 1);
                 if index + 1 == roots.len() && !final_on_ce {
@@ -196,6 +169,43 @@ fn active_arguments<'a>(
     }
     assert_eq!(result.len(), compiled.recording().kernels as usize);
     result
+}
+fn active_arguments<'a>(
+    model: &flash::Model<'_>,
+    compiled: &'a flash::program::Program<'_, '_>,
+    frame: &Mapping,
+    entries: &[Entry<'_>],
+) -> Vec<(u32, &'a [u8])> {
+    // The prompt kernel an entry binds: the one whose binding record is its
+    // source.
+    let kernel_index = |entry: &Entry<'_>| {
+        (0..model.prompt().kernels())
+            .find(|&i| {
+                model.kernel_binding(i).unwrap().map(|b| b.program()) == Some(entry.source())
+            })
+            .unwrap()
+    };
+    let bytes = compiled.descriptor_bytes();
+    active_qmds(compiled, frame)
+        .into_iter()
+        .map(|words| {
+            let program = (u64::from(words[32]) << 4) | (u64::from(words[33] & 0x1fffff) << 36);
+            let entry = entries
+                .iter()
+                .find(|e| e.resources().program == program)
+                .unwrap();
+            let bank = (u64::from(words[42]) << 6) | (u64::from(words[43] & 0x7ffff) << 38);
+            let start = (bank - frame.virtual_address()) as usize
+                + entry.resources().parameter_base as usize;
+            let end = start + entry.resources().parameter_bytes as usize;
+            let header = (bank - frame.virtual_address()) as usize;
+            assert_eq!(
+                u64::from_le_bytes(bytes[header + 0x348..header + 0x350].try_into().unwrap()),
+                frame.virtual_address() + start as u64
+            );
+            (kernel_index(entry), &bytes[start..end])
+        })
+        .collect()
 }
 fn drain_program(
     compiled: &flash::program::Program<'_, '_>,
@@ -3145,9 +3155,9 @@ fn actual() {
                     }
                     // Draft prompt: the recorded production kernels over
                     // declared Rin_ and prepared next-token records. Current
-                    // v5 Images supply the original protocol16 view; legacy
+                    // v5/v6 Images supply the original protocol16 view; legacy
                     // v4 fixtures use an explicit emulated view.
-                    if slot == 0 {
+                    if slot == 0 || model.draft_appends().unwrap().next().is_some() {
                         use flash::vocabulary::{MtpPrompt, MTP_INPUT, MTP_RECORDS};
                         struct DraftPlaces<'a> {
                             input: MappedRange<'a>,
@@ -3180,20 +3190,21 @@ fn actual() {
                             .expect("the fixture carries a one-row draft prompt");
                         let template = graphs.get(one).unwrap();
                         let mut source = Vec::new();
+                        let mut sites = Vec::new();
                         let mut groups = 0;
                         // List captured widths largest first and cover the
                         // rows without padding. This Image has no width-7
                         // draft prompt, so that suffix uses smaller shapes.
                         let mut shapes: Vec<_> = (0..graphs.count())
-                            .map(|i| graphs.get(i).unwrap())
-                            .filter(|t| {
+                            .map(|i| (i, graphs.get(i).unwrap()))
+                            .filter(|(_, t)| {
                                 t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
                                     && t.rows() <= d.max_rows
                             })
                             .collect();
-                        shapes.sort_by_key(|t| std::cmp::Reverse(t.rows()));
+                        shapes.sort_by_key(|(_, t)| std::cmp::Reverse(t.rows()));
                         let mut remaining = m;
-                        for t in shapes {
+                        for (index, t) in shapes {
                             while remaining >= t.rows() {
                                 for rank in 0..t.qmds() {
                                     let q = (0..t.qmds())
@@ -3202,6 +3213,13 @@ fn actual() {
                                     let w = t.qmd(q).unwrap().words;
                                     if w[39] != 0 && w[40] & 0xffff != 0 && w[41] & 0xffff != 0 {
                                         source.push(w);
+                                        sites.push(
+                                            model
+                                                .draft_appends()
+                                                .unwrap()
+                                                .map(Result::unwrap)
+                                                .find(|s| s.template == index && s.qmd == q),
+                                        );
                                     }
                                 }
                                 remaining -= t.rows();
@@ -3218,7 +3236,22 @@ fn actual() {
                             bytes: u64::from(d.max_rows) * u64::from(g.n) * u64::from(g.hc) * 4,
                         });
                         let input_base = input.va & !4095;
-                        let retained_input = composed_operands.iter().find_map(|&mapping| {
+                        // Captured front scratch/Rin_ remain canonical. Only
+                        // the independent persistent draft cache is projected.
+                        let canonical = model.slot_schema(0).unwrap();
+                        let canonical_maps: Vec<_> = if slot == 0 {
+                            Vec::new()
+                        } else {
+                            (0..canonical.ranges())
+                                .map(|i| {
+                                    let r = canonical.range(i).unwrap();
+                                    owner.map(r.selected, r.bytes)
+                                })
+                                .collect()
+                        };
+                        let mut draft_operands = composed_operands.clone();
+                        draft_operands.extend(canonical_maps.iter());
+                        let retained_input = draft_operands.iter().find_map(|&mapping| {
                             let offset = input.va.checked_sub(mapping.virtual_address())?;
                             MappedRange::new(mapping, offset, input.bytes).ok()
                         });
@@ -3277,12 +3310,13 @@ fn actual() {
                         };
                         let p = MtpPrompt {
                             rows: m,
+                            bank: &binding,
                             residual: at(B::RESIDUAL),
                             input: places.input,
                             records: places.records,
                         };
                         assert_eq!(p.residual.bytes(), residual_bytes);
-                        let mut operands = composed_operands.clone();
+                        let mut operands = draft_operands;
                         operands.extend([&records_map, &ports]);
                         operands.extend(input_map.iter());
                         // Retain the original captured code and CB0 mappings
@@ -3331,7 +3365,7 @@ fn actual() {
                         }
                         // For a one-row group, the exact reference is the
                         // existing captured-template recorder with four copies.
-                        let reference = if m == 1 {
+                        let reference = if m == 1 && slot == 0 {
                             let copies = [
                                 (p.records.address(), d.ports[0].va, 4),
                                 (p.records.address() + 4, d.ports[1].va, 16),
@@ -3446,15 +3480,52 @@ fn actual() {
                             ),
                             (source.len() as u32, groups, groups * 4)
                         );
-                        for (i, w) in source.iter().enumerate() {
-                            let qmd = &t.descriptor_bytes()[i * 512..i * 512 + 384];
-                            for word in [32usize, 33, 42, 43] {
+                        let active = active_qmds(&t, &frame_mtp);
+                        for (i, ((w, site), qmd)) in
+                            source.iter().zip(&sites).zip(active).enumerate()
+                        {
+                            for word in (32..42).chain(44..62) {
+                                assert_eq!(qmd[word], w[word], "captured launch {i} field {word}");
+                            }
+                            if let Some(site) = site.as_ref().filter(|_| slot != 0) {
+                                let address = (u64::from(qmd[42])
+                                    | (u64::from(qmd[43] & 0x7ffff) << 32))
+                                    << 6;
+                                let at = (address - frame_mtp.virtual_address()) as usize;
+                                let bytes = &t.descriptor_bytes()[at..at + site.constants.len()];
+                                let mut expected = site.constants.to_vec();
+                                let raw = model
+                                    .image()
+                                    .part(modelos_core::image::Part::State)
+                                    .unwrap()
+                                    .unwrap();
+                                let pool = flash::state::draft_pool(raw).unwrap();
+                                for (j, canonical) in [
+                                    pool.key,
+                                    pool.value,
+                                    pool.key_scale,
+                                    pool.value_scale,
+                                    pool.page_table_va,
+                                ]
+                                .into_iter()
+                                .enumerate()
+                                {
+                                    let value = schema.address(canonical, 1).unwrap();
+                                    assert_ne!(value, canonical, "selected persistent cache moves");
+                                    let offset = site.parameters as usize + j * 8;
+                                    expected[offset..offset + 8]
+                                        .copy_from_slice(&value.to_le_bytes());
+                                }
                                 assert_eq!(
-                                    u32::from_le_bytes(
-                                        qmd[word * 4..word * 4 + 4].try_into().unwrap()
-                                    ),
-                                    w[word],
-                                    "captured code and CB0 unchanged for launch {i}, word {word}"
+                                    bytes, expected,
+                                    "only five declared pointer fields change"
+                                );
+                                assert_eq!(qmd[43] >> 19, w[43] >> 19);
+                            } else {
+                                assert_eq!(
+                                    (qmd[42], qmd[43]),
+                                    (w[42], w[43]),
+                                    "other CB0 remains captured"
                                 );
                             }
                         }
@@ -3462,15 +3533,16 @@ fn actual() {
                         retained.extend(code.iter());
                         retained.extend([&frame_mtp, &local_map]);
                         drain_program(&t, &retained, &signal);
-                        println!("composed Flash MTP prompt rows{m}: original captured kernels, raw residual + metadata copies, one Step; declared Rin retained; upload and GPU values emulated");
+                        println!("composed Flash MTP slot{slot} rows{m}: original captured kernels, five declared cache pointers projected, raw residual/records, same Program/Step; canonical Rin/front scratch retained; GPU values emulated");
                         drop(t);
                         drop(retained);
                         drop(operands);
-                        for mapping in captured_maps.into_iter().chain(input_map).chain([
-                            records_map,
-                            ports,
-                            frame_mtp,
-                        ]) {
+                        for mapping in captured_maps
+                            .into_iter()
+                            .chain(input_map)
+                            .chain(canonical_maps)
+                            .chain([records_map, ports, frame_mtp])
+                        {
                             owner.retire(mapping);
                         }
                     }

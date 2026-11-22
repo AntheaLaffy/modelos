@@ -163,7 +163,6 @@ impl<'a> FlashSlot<'a> {
         };
         // One original sixteen-Expert group must fit while held. Smaller
         // tiers retain the supported captured path rather than lose a source.
-        // MTP's captured K/V bindings below still name bank 0.
         if filler.state().slots < GROUP as u32
             || !filler.ready()
             || self.model().draft_input()?.is_none()
@@ -179,8 +178,10 @@ impl<'a> FlashSlot<'a> {
             None if r.frontier == 0 => 0,
             _ => return Ok(false),
         };
-        Ok(bank == 0
-            && self.state_bank(bank).is_some()
+        let Some(binding) = self.state_bank(bank) else {
+            return Ok(false);
+        };
+        Ok(self.model().mtp_bank_supported(binding)?
             && r.packet_cursor == 0
             && work.position == r.frontier
             && work.count != 0
@@ -210,7 +211,10 @@ impl<'a> FlashSlot<'a> {
         if reset && r.frontier != 0 {
             return Err(Error::State);
         }
-        if bank != 0 {
+        if !self
+            .model()
+            .mtp_bank_supported(self.state_bank(bank).ok_or(Error::State)?)?
+        {
             return Err(Error::Invalid);
         }
         self.state_bank(bank).ok_or(Error::State)?;

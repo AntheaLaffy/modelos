@@ -177,6 +177,7 @@ fn encode_captured(
     progress: Option<(u64, u32)>,
     captured_base: u64,
     constant0: Option<&[u8]>,
+    rebind: impl FnOnce(&mut [u8]) -> Result<()>,
 ) -> Result<()> {
     if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
         return Err(Error::Invalid);
@@ -227,6 +228,7 @@ fn encode_captured(
         words[42] = (address >> 6) as u32;
         words[43] = (words[43] & !0x7ffff) | (address >> 38) as u32;
         stage[bank..end].copy_from_slice(bytes);
+        rebind(&mut stage[bank..end])?;
     }
     if let Some(offset) = previous {
         let mut parent = read_qmd(&stage[offset..offset + 384]);
@@ -607,30 +609,33 @@ impl<'a> Sequence<'a> {
         self.captured_base = delta;
     }
     pub fn captured(&mut self, words: &[u32; 96], progress: Option<(u64, u32)>) -> Result<()> {
-        self.captured_constants(words, progress, None)
+        self.captured_constants(words, progress, None, |_| Ok(()))
     }
     /// Record the original launch with a complete caller-rebound CB0. The
-    /// architecture resolves declared operands before calling; this recorder
-    /// neither discovers nor interprets pointers. The bank is copied now and
-    /// lives with this Program's descriptors until its accepted Step drains.
+    /// architecture resolves declared operands in `rebind`; this recorder
+    /// neither discovers nor interprets pointers. The callback edits the copied
+    /// bank directly, without another scratch allocation. It lives with this
+    /// Program's descriptors until its accepted Step drains.
     pub fn captured_with_constant0(
         &mut self,
         words: &[u32; 96],
         progress: Option<(u64, u32)>,
         constant0: &[u8],
+        rebind: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<()> {
-        self.captured_constants(words, progress, Some(constant0))
+        self.captured_constants(words, progress, Some(constant0), rebind)
     }
     fn captured_constants(
         &mut self,
         words: &[u32; 96],
         progress: Option<(u64, u32)>,
         constant0: Option<&[u8]>,
+        rebind: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<()> {
         if self.failed {
             return Err(Error::Invalid);
         }
-        let result = self.captured_inner(words, progress, constant0);
+        let result = self.captured_inner(words, progress, constant0, rebind);
         if result.is_err() {
             self.failed = true;
         }
@@ -641,6 +646,7 @@ impl<'a> Sequence<'a> {
         words: &[u32; 96],
         progress: Option<(u64, u32)>,
         constant0: Option<&[u8]>,
+        rebind: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<()> {
         self.start_timing()?;
         if self.run_value == 0 {
@@ -657,6 +663,7 @@ impl<'a> Sequence<'a> {
             progress,
             self.captured_base,
             constant0,
+            rebind,
         )?;
         self.kernels = count;
         Ok(())
@@ -1319,7 +1326,7 @@ mod encoding_tests {
         let mut constants = [0xa5; 2048];
         constants[0x380..0x388].copy_from_slice(&0x740000200u64.to_le_bytes());
         sequence
-            .captured_with_constant0(&original, None, &constants)
+            .captured_with_constant0(&original, None, &constants, |_| Ok(()))
             .unwrap();
         constants.fill(0);
         sequence.captured(&original, None).unwrap();
@@ -1360,6 +1367,7 @@ mod encoding_tests {
             None,
             0,
             None,
+            |_| Ok(()),
         )
         .unwrap();
         let kept = list;
@@ -1374,7 +1382,8 @@ mod encoding_tests {
                 1,
                 None,
                 0,
-                Some(&constants[..2047])
+                Some(&constants[..2047]),
+                |_| Ok(())
             ),
             Err(Error::Invalid)
         );
@@ -1390,12 +1399,30 @@ mod encoding_tests {
                 1,
                 None,
                 0,
-                Some(&constants)
+                Some(&constants),
+                |_| Ok(())
             ),
             Err(Error::Bounds)
         );
         assert_eq!(list, kept);
         assert_eq!(scratch.0, parent);
+        assert_eq!(
+            encode_captured(
+                &mut list,
+                &mut scratch.0,
+                base,
+                &original,
+                op.release_address,
+                1,
+                None,
+                0,
+                Some(&constants),
+                |_| Err(Error::Unsupported),
+            ),
+            Err(Error::Unsupported)
+        );
+        assert_eq!(list, kept);
+        assert_eq!(&scratch.0[..384], &parent[..384]);
     }
     #[test]
     fn captured_qmds_keep_their_code_and_take_this_programs_chain_and_release() {

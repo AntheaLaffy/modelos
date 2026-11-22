@@ -77,6 +77,7 @@ pub const EXPERT_INPUT: u32 = 7;
 /// Its metadata records and actual Rin_ mapping are supplied by the owner.
 pub struct MtpPrompt<'a> {
     pub rows: u32,
+    pub bank: &'a BankBinding<'a>,
     pub residual: MappedRange<'a>,
     pub input: MappedRange<'a>,
     pub records: MappedRange<'a>,
@@ -305,6 +306,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
             "mtp_prompt" => self.model.mtp_prompt_sequence(
                 &MtpPrompt {
                     rows,
+                    bank: self.bank,
                     residual: range(0)?,
                     input: range(1)?,
                     records: range(2)?,
@@ -642,6 +644,61 @@ impl<'image> Model<'image> {
         self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
             self.mtp_prompt_sequence(p, registry, &private, batch, operands, sequence)
         })
+        .map(|program| program.with_bank(p.bank))
+    }
+
+    fn mtp_bank_ranges<'a>(&self, bank: &'a BankBinding<'a>) -> gpu::Result<[MappedRange<'a>; 5]> {
+        let raw = self
+            .image()
+            .part(modelos_core::image::Part::State)
+            .map_err(|_| gpu::Error::Invalid)?
+            .ok_or(gpu::Error::Missing)?;
+        let pool = super::state::draft_pool(raw).map_err(|_| gpu::Error::Invalid)?;
+        let bytes = [
+            pool.physical_slots,
+            pool.page_size,
+            pool.kv_heads,
+            pool.head_dim,
+        ]
+        .into_iter()
+        .try_fold(1u64, |v, n| {
+            v.checked_mul(u64::from(n)).ok_or(gpu::Error::Bounds)
+        })?;
+        Ok([
+            self.bank_operand(bank, pool.key, bytes)?,
+            self.bank_operand(bank, pool.value, bytes)?,
+            self.bank_operand(bank, pool.key_scale, bytes / 32)?,
+            self.bank_operand(bank, pool.value_scale, bytes / 32)?,
+            self.bank_operand(bank, pool.page_table_va, u64::from(pool.logical_pages) * 4)?,
+        ])
+    }
+
+    /// Source metadata and actual full-span bank assignment are both needed
+    /// before a prefix mutates state. Older Images retain captured bank0.
+    pub(crate) fn mtp_bank_supported(&self, bank: &BankBinding<'_>) -> modelos_core::Result<bool> {
+        if self.mtp_bank_ranges(bank).is_err() {
+            return Ok(false);
+        }
+        let graphs = self.image().graphs;
+        let mut found = false;
+        for index in 0..graphs.count() {
+            let template = graphs
+                .get(index)
+                .map_err(|_| modelos_core::Error::Invalid)?;
+            if template.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
+                && template.rows() <= self.live().draft.max_rows
+            {
+                found = true;
+                if bank.selected() != 0
+                    && !self
+                        .draft_appends()?
+                        .any(|site| site.is_ok_and(|site| site.template == index))
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(found)
     }
 
     fn mtp_prompt_sequence(
@@ -668,6 +725,13 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
+        if !self
+            .mtp_bank_supported(p.bank)
+            .map_err(|_| gpu::Error::Invalid)?
+        {
+            return Err(gpu::Error::Unsupported);
+        }
+        let pool = self.mtp_bank_ranges(p.bank)?;
         let row_bytes = u64::from(g.hc)
             .checked_mul(u64::from(g.n))
             .and_then(|n| n.checked_mul(4))
@@ -698,7 +762,8 @@ impl<'image> Model<'image> {
             p.input,
         ];
         mmq::aliases(&[residual, records], &destinations, private, operands)?;
-        for range in destinations {
+        mmq::aliases(&[residual, records, p.input], &pool, private, operands)?;
+        for range in destinations.into_iter().chain(pool) {
             if registry
                 .entries
                 .iter()
@@ -776,7 +841,33 @@ impl<'image> Model<'image> {
                 };
                 let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
                 if words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0 {
-                    sequence.captured(&words, None)?;
+                    let append = if p.bank.selected() == 0 {
+                        None
+                    } else {
+                        self.draft_appends()
+                            .map_err(|_| gpu::Error::Invalid)?
+                            .find_map(|site| {
+                                site.ok()
+                                    .filter(|site| site.template == index && site.qmd == q)
+                            })
+                    };
+                    if let Some(append) = append {
+                        sequence.captured_with_constant0(
+                            &words,
+                            None,
+                            append.constants,
+                            |bytes| {
+                                for (i, range) in pool.iter().enumerate() {
+                                    let at = append.parameters as usize + i * 8;
+                                    bytes[at..at + 8]
+                                        .copy_from_slice(&range.address().to_le_bytes());
+                                }
+                                Ok(())
+                            },
+                        )?;
+                    } else {
+                        sequence.captured(&words, None)?;
+                    }
                 }
             }
             first += rows;

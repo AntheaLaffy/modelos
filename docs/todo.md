@@ -70,9 +70,9 @@ agree (quotes 395, 396).
     stages with layer ranges, residues and a segment) and `compose`, which
     records the stages of a range of layers and a set of segments.
     Its bounded `Writer` now also owns graph serialization, moved from
-    Flash's private writer without changing the wire format. Flash supplies
-    only its geometry, buffers and stages; the 27B can use the same writer
-    and composer. Existing full host command comparisons still pass.
+    Flash's private writer without changing the wire format. Flash and the
+    27B supply their geometry, buffers and stages to the same writer and
+    composer. Existing full host command comparisons still pass.
   - `models/src/flash/arch.rs` builds Flash's prompt pass from the Image's
     geometry; `models/src/flash/vocabulary.rs` registers Flash's stage
     builders (`hc_read`, `gdn`, `qsa`, `hc_write`, `router`, `shared`,
@@ -365,7 +365,7 @@ agree (quotes 395, 396).
     caller's scratch after recording, mixes original and rebound launches in
     one run, and checks failed extents leave the preceding chain unchanged.
     This is the recording primitive for projecting Flash's declared MTP
-    append operands; selection still keeps other-bank rounds captured.
+    append operands, now used by the selected-bank stage below.
   - The sole Flash parts disk now carries Live v6 declarations for the
     original MTP Q8 append in each prompt template (widths 1/6/8). The existing
     source decoder retains the exact QMD identity, argument layout and full
@@ -378,16 +378,28 @@ agree (quotes 395, 396).
     suffix byte-for-byte before replacing the same initializer/disk. Receipt:
     `results/flash-composer/v6-parts.json`. Runtime use of the projected
     append is next; other-bank selection is still captured.
+  - MTP now binds its five persistent draft-cache ranges through the actual
+    selected BankBinding, retained by the Program. For v6 other-bank prompts,
+    only the declared append's CB0 is cloned into the same recorder; its five
+    cache pointers change to the selected owner, with original code, geometry,
+    scalar arguments and other constants preserved. Canonical Rin_/front
+    scratch remain separate. Eligibility checks the declared append coverage
+    and full bank assignment before a prefix writes state; older Images keep
+    their supported captured selection. Host checks compare all bytes against
+    the original CB0 with those five explicit pointer edits for banks 0/3 and
+    rows 1/64/65/127/128/512. The complete prefix controller also runs on a
+    resumed bank, through all layers and MTP, including route/group/MTP
+    cancellation; only known-prefix commits are claimed, with GPU arithmetic
+    and prior initialized values emulated.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. Flash's other-bank MTP captured state bindings still need projection
-     before composed selection extends there; those rounds currently keep the
-     supported captured producer. The prompt pass has no LM head or sampler
-     (no `output.weight` in the globals), and keeps raw multi-stream residuals.
-  2. Its GPU check is part of step 3's verification run.
+  1. Replace the remaining dense Qwen private `forward::compose` layer walk
+     with the same OS graph composer and its existing original lowerers. The
+     Flash and hybrid graph paths above are wired and host checked.
+  2. GPU arithmetic/text checks stay in steps 2/3 in the operator's order.
 
 ### 4a. Policies added at run time (quote 399; quotes 401, 402). Lane `flash`.
 

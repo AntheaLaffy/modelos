@@ -139,6 +139,27 @@ impl<'a> Model<'a> {
             {
                 return Err(Error::Invalid);
             }
+            let pool = state::draft_pool(
+                image
+                    .part(Part::State)
+                    .map_err(|_| Error::Invalid)?
+                    .ok_or(Error::Invalid)?,
+            )?;
+            for (i, pointer) in [
+                pool.key,
+                pool.value,
+                pool.key_scale,
+                pool.value_scale,
+                pool.page_table_va,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let at = site.parameters as usize + i * 8;
+                if u64::from_le_bytes(site.constants[at..at + 8].try_into().unwrap()) != pointer {
+                    return Err(Error::Invalid);
+                }
+            }
         }
         let experts = Experts::parse(
             image
