@@ -91,6 +91,28 @@ def cold_first_token(root):
     return dict(samples=found, median_s=median, count=len(values))
 
 
+def agent_summary(rows):
+    """An agent replay's turns, one cell each: the first token and the time a
+    token as medians over the turns, and the prompt tokens Strata's
+    conversation cache reused."""
+    import statistics
+    def q(values, f):
+        values = sorted(values)
+        return values[min(len(values) - 1, int(f * len(values)))] if values else None
+    requests = [x for r in rows for x in r["requests"]]
+    ttft = [r["ttft_p50_s"] * 1000 for r in rows if r.get("ttft_p50_s") is not None]
+    tpot = [1000 / r["decode_cohort_output_tok_s"] for r in rows if r.get("decode_cohort_output_tok_s")]
+    prompt = sum(x["native"].get("prompt_tokens", 0) for x in requests)
+    reused = sum(x["native"].get("reused", 0) for x in requests)
+    return dict(turns=len(rows), requests=len(requests),
+                ttft_p50_ms=statistics.median(ttft) if ttft else None, ttft_p99_ms=q(ttft, 0.99),
+                tpot_p50_ms=statistics.median(tpot) if tpot else None, tpot_p99_ms=q(tpot, 0.99),
+                prompt_tokens=prompt, reused_tokens=reused, reused_fraction=reused / prompt if prompt else None,
+                output_tokens=sum(len(x["output_ids"]) for x in requests),
+                boundary="first token from the engine's first output ID after the request reached it; "
+                         "time a token from its decode rate; each turn once, in session order")
+
+
 def execute(job, config):
     bundle, disk = Path(config["bundle"]), Path(config["disk"])
     root = job / "strata-baseline"
@@ -215,6 +237,7 @@ def execute(job, config):
                 else:
                     rows = json.loads((root / "http-matrix.json").read_text())
                     result.update(pass_=True, rows=rows,
+                                  agent=agent_summary(rows) if config.get("agent_corpus") else None,
                                   first_occurrence_s=cold_first_token(root),
                                   quality="not_run; separate BF16/integer observations")
     except BaseException as error:

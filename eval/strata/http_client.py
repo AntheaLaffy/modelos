@@ -93,7 +93,9 @@ async def cohort(inputs, model, url, out):
     elapsed = max(x['ended'] for x in records)-min(x['started'] for x in records)
     first=min((x['engine_token_ns'][0] for x in records if x['engine_token_ns']), default=0)
     last=max((x['engine_token_ns'][-1] for x in records if x['engine_token_ns']), default=0)
-    ttfts=[x['engine_ttft_s'] for x in records if x['engine_ttft_s'] is not None] if all(x['agent'] for x in records) \n        else [x['ttft_s'] for x in records]
+    agent_cell = all(x['agent'] for x in records)
+    ttfts = ([x['engine_ttft_s'] for x in records if x['engine_ttft_s'] is not None] if agent_cell
+             else [x['ttft_s'] for x in records])
     decode_tokens=sum(max(0,len(x['output_ids'])-1) for x in records)
     delta = account['counters_delta']
     config=json.loads((out/'config.json').read_text())
