@@ -6,8 +6,8 @@
 //! So far the graph holds, for every layer, the attention half (the
 //! hyper-connection read, the GDN recurrence or the QSA attention, and the
 //! write fused with the feed-forward half's norm) and the feed-forward read
-//! with the router (`docs/todo.md` item 4). The Experts' segment and the
-//! embedding join it as their operations are registered in
+//! with the router, the shared Expert and the routed/shared combine
+//! (`docs/todo.md` item 4). The routed groups and embedding join these in
 //! `flash::vocabulary`.
 use super::Model;
 use modelos_core::image::Part;
@@ -43,7 +43,9 @@ pub mod fact {
     /// The router: Experts a layer and those each row takes.
     pub const EXPERTS: u32 = 16;
     pub const TOP_K: u32 = 17;
-    pub const COUNT: usize = 18;
+    /// The shared Expert's intermediate width.
+    pub const FF: u32 = 18;
+    pub const COUNT: usize = 19;
 }
 
 /// The graph's buffers, in order.
@@ -85,6 +87,13 @@ pub mod buffer {
     pub const LOGITS: u32 = 32;
     pub const ROUTE_IDS: u32 = 33;
     pub const ROUTE_WEIGHTS: u32 = 34;
+    pub const SHARED_GATE: u32 = 35;
+    pub const SHARED_UP: u32 = 36;
+    pub const SHARED_HIDDEN: u32 = 37;
+    pub const SHARED_OUTPUT: u32 = 38;
+    pub const SHARED_SCALAR: u32 = 39;
+    pub const ROUTED: u32 = 40;
+    pub const SLOTS: u32 = 41;
 }
 
 /// The recurrence and attention scratch, which Strata sizes once (64 MiB).
@@ -215,6 +224,10 @@ const fn c(value: u32) -> Operand {
 pub mod segment {
     pub const ATTENTION: u32 = 0;
     pub const ROUTE: u32 = 1;
+    /// Independent of routing; can run while the host groups Experts.
+    pub const SHARED: u32 = 2;
+    /// Routed groups, followed by the routed/shared sum and HC write.
+    pub const EXPERTS: u32 = 3;
 }
 
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
@@ -263,6 +276,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             g.idx_top_k.checked_add(3).ok_or(Error::Invalid)?,
             g.experts,
             g.top_k,
+            g.ff,
         ],
         buffers: [BufferSpec::default(); 48],
         buffer_count: 0,
@@ -344,6 +358,28 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         4,
         [rows, f(fact::TOP_K), one],
     )?;
+    w.buffer(B::SHARED_GATE, "shared_gate", 4, [rows, f(fact::FF), one])?;
+    w.buffer(B::SHARED_UP, "shared_up", 4, [rows, f(fact::FF), one])?;
+    w.buffer(
+        B::SHARED_HIDDEN,
+        "shared_hidden",
+        2,
+        [rows, f(fact::FF), one],
+    )?;
+    w.buffer(
+        B::SHARED_OUTPUT,
+        "shared_output",
+        4,
+        [rows, f(fact::HIDDEN), one],
+    )?;
+    w.buffer(B::SHARED_SCALAR, "shared_scalar", 4, [rows, one, one])?;
+    w.buffer(
+        B::ROUTED,
+        "routed",
+        4,
+        [rows, f(fact::TOP_K), f(fact::HIDDEN)],
+    )?;
+    w.buffer(B::SLOTS, "slots", 4, [rows, f(fact::TOP_K), one])?;
     let last = g.layers - 1;
     let every = g.attention_interval;
     // A GDN layer is every layer but the last of each interval; that last one
@@ -370,7 +406,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     };
     // Layer 0 reads the embedding unnormalized; every later attention half
     // reads the norm the previous layer's feed-forward write fused in.
-    use segment::{ATTENTION, ROUTE};
+    use segment::{ATTENTION, EXPERTS, ROUTE, SHARED};
     w.stage("hc_read", 0, 0, 0, 0, ATTENTION, &read(0, 0))?;
     if last > 0 {
         w.stage("hc_read", 1, last, 1, 1, ATTENTION, &read(0, 1))?;
@@ -465,5 +501,44 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             b(B::ROUTE_WEIGHTS),
         ],
     )?;
+    w.stage(
+        "shared",
+        0,
+        last,
+        1,
+        1,
+        SHARED,
+        &[
+            b(B::MIXED),
+            b(B::MIXED_F16),
+            b(B::SHARED_GATE),
+            b(B::SHARED_UP),
+            b(B::SHARED_HIDDEN),
+            b(B::SHARED_OUTPUT),
+            b(B::SHARED_SCALAR),
+            b(B::SCRATCH),
+        ],
+    )?;
+    let combine = |next: u32| {
+        [
+            b(B::ROUTED),
+            b(B::SLOTS),
+            b(B::ROUTE_WEIGHTS),
+            b(B::SHARED_OUTPUT),
+            b(B::SHARED_SCALAR),
+            b(B::RESIDUAL),
+            b(B::INJECTION),
+            b(B::OUTPUT),
+            c(next),
+            b(B::SCALES),
+            b(B::NORMALIZED),
+        ]
+    };
+    // Every non-final layer fuses the next attention half's norm. The last
+    // one sums into OUTPUT and writes back through the original hc_write.
+    if last > 0 {
+        w.stage("combine", 0, last - 1, 1, 1, EXPERTS, &combine(1))?;
+    }
+    w.stage("combine", last, last, 0, 0, EXPERTS, &combine(0))?;
     w.finish(out)
 }

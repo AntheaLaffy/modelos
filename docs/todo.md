@@ -71,35 +71,39 @@ agree (quotes 395, 396).
     records the stages of a range of layers and a set of segments.
   - `models/src/flash/arch.rs` builds Flash's prompt pass from the Image's
     geometry; `models/src/flash/vocabulary.rs` registers Flash's stage
-    builders (`hc_read`, `gdn`, `qsa`, `hc_write`, `router`) by name.
+    builders (`hc_read`, `gdn`, `qsa`, `hc_write`, `router`, `shared`,
+    `combine`) by name.
   - Composed so far, checked in `tests/flash_program.rs` against the builders
     compiled one by one for 1 to 512 rows: every layer's attention half
     (segment ATTENTION) and the feed-forward read with the router (segment
     ROUTE), `a1b4439a`, `0fced235`, `a05e9af1`, `3ad8daeb`.
+  - SHARED now runs `shared_calls`; EXPERTS's fixed tail runs `combine_calls`,
+    fusing the next attention norm except at the final layer, which sums and
+    writes through `hc_write`. The host check maps shared roles 28 to 31 and
+    layer 1's norm, and compares every kernel and argument with the individual
+    builders for both state slots and 1, 64, 65, 127, 128 and 512 rows. The
+    final-layer tail is checked too; each composed Program posts and drains
+    on the emulated GPU device. No GPU run or performance measurement.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. Segment SHARED (`shared_calls`) and segment EXPERTS's fixed part
-     (`combine_calls`, with the next layer's norm fused; the last layer writes
-     through `hc_write`). New buffers: shared gate, up, hidden, output and
-     scalar, routed rows, slots.
-  2. The routed groups in segment EXPERTS: a LIVE operand names the walk's
+  1. The routed groups in segment EXPERTS: a LIVE operand names the walk's
      group plan for the layer (resident groups: `gather_calls` + MMQ; streamed
      groups: CE copies + gather + MMQ; the CPU Experts' exchange:
      `compile_expert_exchange`). Streamed groups and the exchange record copies
      and waits, so the vocabulary records into a sequence (`record_sequence`),
      not only a call sink.
-  3. Embedding and PLE (`prelude.rs`) before layer 0, the output
+  2. Embedding and PLE (`prelude.rs`) before layer 0, the output
      hyper-connection after the last layer, then the MTP draft prompt. The
      prompt pass has no LM head or sampler: the globals hold no
      `output.weight`; the decode window produces the first token.
-  4. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and
+  3. The owner composes each layer's segments for a Step (ATTENTION, ROUTE and
      SHARED ahead; EXPERTS after the routing lands) and runs that Program.
      The `compile_*` entry points nothing calls go, or are called from there.
-  5. The 27B's round as a graph over Qwen's native launches.
-  6. Its GPU check is part of step 3's verification run.
+  4. The 27B's round as a graph over Qwen's native launches.
+  5. Its GPU check is part of step 3's verification run.
 
 ### 4a. Policies added at run time (quote 399; quotes 401, 402). Lane `flash`.
 

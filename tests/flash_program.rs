@@ -1553,8 +1553,14 @@ fn actual() {
             .collect();
         let binding = model.bind_slot(slot, &objects).unwrap();
         let mut views = Vec::new();
-        for role in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 27] {
-            let w = prompt.weights().tensor(0, role).unwrap();
+        for (layer, role) in [
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 27, 28, 29, 30, 31,
+        ]
+        .into_iter()
+        .map(|role| (0, role))
+        .chain([(1, 0)])
+        {
+            let w = prompt.weights().tensor(layer, role).unwrap();
             let n = u64::from(w.ne1.max(1));
             let k = u64::from(w.ne0);
             let (address, bytes) = if w.kind == 30 {
@@ -1959,6 +1965,158 @@ fn actual() {
                         "the graph composes the feed-forward read, the router's projection and its top-k"
                     );
                     println!("composed Flash route slot{slot} rows{m}: {routed_kernels} kernels = FFN read {read_kernels} + projection {projection_kernels} + top-k");
+                    // The independent shared Expert and fixed EXPERTS tail,
+                    // with exactly the same buffers as the individual builders.
+                    let shared = flash::expert::Shared {
+                        layer: 0,
+                        rows: m,
+                        input: at(B::MIXED),
+                        input_f16: at(B::MIXED_F16),
+                        gate: at(B::SHARED_GATE),
+                        up: at(B::SHARED_UP),
+                        hidden_f16: at(B::SHARED_HIDDEN),
+                        output: at(B::SHARED_OUTPUT),
+                        scalar: at(B::SHARED_SCALAR),
+                        scratch: at(B::SCRATCH),
+                    };
+                    let combine = flash::expert::Combine {
+                        layer: 0,
+                        rows: m,
+                        routed: at(B::ROUTED),
+                        slots: at(B::SLOTS),
+                        weights: at(B::ROUTE_WEIGHTS),
+                        shared: at(B::SHARED_OUTPUT),
+                        scalar: at(B::SHARED_SCALAR),
+                        residual: at(B::RESIDUAL),
+                        injection: at(B::INJECTION),
+                        intermediate: None,
+                        next: Some(flash::hc::Next {
+                            layer: 1,
+                            half: Half::Attention,
+                            scales: at(B::SCALES),
+                            normalized: at(B::NORMALIZED),
+                        }),
+                    };
+                    let compiled = model
+                        .compile_shared_expert(
+                            &shared,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| panic!("shared Expert slot{slot} rows{m}: {e:?}"));
+                    let mut expected: Vec<_> =
+                        active_arguments(&model, &compiled, &frame, &entries)
+                            .into_iter()
+                            .map(|(kernel, args)| (kernel, args.to_vec()))
+                            .collect();
+                    let shared_kernels = compiled.recording().kernels;
+                    drop(compiled);
+                    let compiled = model
+                        .compile_expert_combine(
+                            &combine,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| panic!("Expert combine slot{slot} rows{m}: {e:?}"));
+                    expected.extend(
+                        active_arguments(&model, &compiled, &frame, &entries)
+                            .into_iter()
+                            .map(|(kernel, args)| (kernel, args.to_vec())),
+                    );
+                    let combine_kernels = compiled.recording().kernels;
+                    drop(compiled);
+                    let compiled = model
+                        .compile_graph(
+                            &graph,
+                            0..1,
+                            (1 << flash::arch::segment::SHARED)
+                                | (1 << flash::arch::segment::EXPERTS),
+                            m,
+                            composed_arena.virtual_address(),
+                            &Nowhere,
+                            &binding,
+                            None,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| panic!("composed Experts slot{slot} rows{m}: {e:?}"));
+                    let actual: Vec<_> = active_arguments(&model, &compiled, &frame, &entries)
+                        .into_iter()
+                        .map(|(kernel, args)| (kernel, args.to_vec()))
+                        .collect();
+                    assert_eq!(
+                        actual, expected,
+                        "composed shared/combine kernels and every argument"
+                    );
+                    assert_eq!(
+                        (compiled.recording().kernels, compiled.recording().roots),
+                        (shared_kernels + combine_kernels, 1)
+                    );
+                    let mut composed_retained = retained.clone();
+                    composed_retained.push(&composed_arena);
+                    drain_program(&compiled, &composed_retained, &signal);
+                    println!("composed Flash Experts slot{slot} rows{m}: shared {shared_kernels} + combine {combine_kernels}; identical kernels and arguments, one root/Step/post; CPU only");
+                    drop(compiled);
+                    let last = g.layers - 1;
+                    let final_combine = flash::expert::Combine {
+                        layer: last,
+                        intermediate: Some(at(B::OUTPUT)),
+                        next: None,
+                        ..combine
+                    };
+                    let compiled = model
+                        .compile_expert_combine(
+                            &final_combine,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| {
+                            panic!("last Expert combine slot{slot} rows{m}: {e:?}")
+                        });
+                    let expected: Vec<_> = active_arguments(&model, &compiled, &frame, &entries)
+                        .into_iter()
+                        .map(|(kernel, args)| (kernel, args.to_vec()))
+                        .collect();
+                    assert_eq!(expected.len(), 2, "last layer's sum then hc_write");
+                    drop(compiled);
+                    let compiled = model
+                        .compile_graph(
+                            &graph,
+                            last..last + 1,
+                            1 << flash::arch::segment::EXPERTS,
+                            m,
+                            composed_arena.virtual_address(),
+                            &Nowhere,
+                            &binding,
+                            None,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| {
+                            panic!("composed last Experts slot{slot} rows{m}: {e:?}")
+                        });
+                    let actual: Vec<_> = active_arguments(&model, &compiled, &frame, &entries)
+                        .into_iter()
+                        .map(|(kernel, args)| (kernel, args.to_vec()))
+                        .collect();
+                    assert_eq!(actual, expected, "final-layer combine and unfused HC write");
+                    drain_program(&compiled, &composed_retained, &signal);
+                    println!("composed Flash final Experts slot{slot} rows{m}: identical sum + HC write, one root/Step/post; CPU only");
                 }
                 owner.retire(composed_arena);
             }

@@ -8,6 +8,7 @@
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
 use super::{
+    expert::{Combine, Shared},
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Read, Write},
     linear::{Input, Projection, WeightId},
@@ -25,7 +26,9 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 5] = ["hc_read", "gdn", "qsa", "hc_write", "router"];
+pub const OPERATIONS: [&str; 7] = [
+    "hc_read", "gdn", "qsa", "hc_write", "router", "shared", "combine",
+];
 /// The router's weight role (`ffn_gate_inp`, `models/flash/weights.py`) and
 /// its top-k kernel (`route_kernel<16>`, Strata's prompt pass for 512 Experts).
 const ROUTER_ROLE: u32 = 27;
@@ -174,6 +177,53 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 a.wide(weights.address());
                 a.wide(u64::from(rows));
                 (**sink)(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
+            }
+            "shared" => {
+                let p = Shared {
+                    layer,
+                    rows,
+                    input: range(0)?,
+                    input_f16: range(1)?,
+                    gate: range(2)?,
+                    up: range(3)?,
+                    hidden_f16: range(4)?,
+                    output: range(5)?,
+                    scalar: range(6)?,
+                    scratch: range(7)?,
+                };
+                self.model
+                    .shared_calls(&p, &self.private, self.batch, self.operands, &mut **sink)
+            }
+            "combine" => {
+                let next = if value(8)? != 0 {
+                    Some(Next {
+                        layer: layer.checked_add(1).ok_or(gpu::Error::Invalid)?,
+                        half: Half::Attention,
+                        scales: range(9)?,
+                        normalized: range(10)?,
+                    })
+                } else {
+                    None
+                };
+                let p = Combine {
+                    layer,
+                    rows,
+                    routed: range(0)?,
+                    slots: range(1)?,
+                    weights: range(2)?,
+                    shared: range(3)?,
+                    scalar: range(4)?,
+                    residual: range(5)?,
+                    injection: range(6)?,
+                    intermediate: if next.is_none() {
+                        Some(range(7)?)
+                    } else {
+                        None
+                    },
+                    next,
+                };
+                self.model
+                    .combine_calls(&p, &self.private, self.batch, self.operands, &mut **sink)
             }
             "hc_write" => {
                 let next = if value(4)? != 0 {
