@@ -59,6 +59,9 @@ impl Engine for ModelGpu<'_> {
     fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
         self.native.as_ref().and_then(|native| native.swap_table())
     }
+    fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
+        self.native.as_mut().and_then(|native| native.draft_table())
+    }
     fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
         // per Request; divide the remaining rows among the prompt Requests.

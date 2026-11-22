@@ -484,6 +484,10 @@ pub trait Engine {
     fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
         None
     }
+    /// The draft table the draft policy reads and writes between Steps.
+    fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
+        None
+    }
     /// Actual/reserved provider host storage, included in admission accounting.
     fn prefix_host_bytes(&self) -> u64 {
         0
@@ -836,6 +840,9 @@ pub struct Instance<E: Engine> {
     /// The placement policy's state between Steps and the table it last
     /// wrote (`policy::PlacementState`).
     placement: crate::engine::policy::PlacementState,
+    /// Strata's draft policy for this Instance's decode windows
+    /// (`policy::draft_round`).
+    draft: crate::engine::policy::draft::DraftPolicy,
     requests: Table<Option<Request>>,
     generations: Table<u32>,
     cursor: usize,
@@ -911,6 +918,9 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).costs).write(crate::engine::policy::Costs::default());
         core::ptr::addr_of_mut!((*storage).placement).write(
             crate::engine::policy::PlacementState::new(policy.placement()),
+        );
+        core::ptr::addr_of_mut!((*storage).draft).write(
+            crate::engine::policy::draft::DraftPolicy::new(crate::engine::policy::draft::MAX_T),
         );
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
         core::ptr::addr_of_mut!((*storage).generations).write(workspace.generations);
@@ -1219,6 +1229,11 @@ impl<E: Engine> Instance<E> {
     /// `activate` can route by it.
     pub fn observe(&mut self, seen: &crate::engine::policy::Observation) {
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
+        // The draft policy, between Steps: it learns from the window that
+        // ran and writes the next window's drafts.
+        if let Some(table) = self.engine.draft_table() {
+            crate::engine::policy::draft_round(&mut self.draft, table);
+        }
         // The placement policy, between Steps: it reads what the model's
         // mechanism counted and writes the tables the mechanism reads.
         let Some(counters) = self.engine.placement_counters() else {
@@ -1243,10 +1258,12 @@ impl<E: Engine> Instance<E> {
             }
         }
     }
-    /// A newly bound model counts from zero, so the placement policy starts
-    /// over from the Instance's policy's table.
+    /// A newly bound model counts from zero, so the placement and draft
+    /// policies start over, placement from the Instance's policy's table.
     pub(crate) fn restart_placement(&mut self) -> crate::engine::policy::Placement {
         self.placement = crate::engine::policy::PlacementState::new(self.policy.placement());
+        self.draft =
+            crate::engine::policy::draft::DraftPolicy::new(crate::engine::policy::draft::MAX_T);
         self.placement.table()
     }
     /// The tier this Instance routes to, or `None` while nothing is measured.

@@ -16,9 +16,12 @@
 //! half: after every Step it reads what the model's mechanism counted and
 //! writes the placement table and the adaptive tier's swap table. Strata's
 //! two run-time placement rules run there: `PcieAuto` (`pcie`) and the
-//! adaptive tier's choice (`adapt`).
+//! adaptive tier's choice (`adapt`). The draft policy (`draft`,
+//! `draft_round`) is a third: after a Step it learns from the window that
+//! ran and writes the next window's drafts into the model's draft table.
 
 pub mod adapt;
+pub mod draft;
 pub mod pcie;
 
 /// One tier's measured cost. `latency_ns` is indexed by
@@ -688,6 +691,56 @@ fn adapt_round(t: &dyn SwapTable, round: u32) {
     adapt::decay(usage);
 }
 
+/// What one decode window of a lone Request did, for the draft policy: its
+/// drafts were the lookup's or the MTP's, its rows (one and its drafts), the
+/// drafts accepted, the lookup's match length, and the round's time.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DraftOutcome {
+    pub lookup: bool,
+    pub rows: usize,
+    pub accepted: usize,
+    pub matched: usize,
+    pub ms: f64,
+}
+
+/// A model's draft table (design part 7): after a Step the draft policy
+/// reads what the last one-Request window did and what the next one feeds,
+/// and writes the next window's drafts, which the model's next round reads.
+pub trait DraftTable {
+    /// The last one-Request decode window's outcome, once.
+    fn take_outcome(&mut self) -> Option<DraftOutcome>;
+    /// The next one-Request decode window: the Request's history through the
+    /// token it feeds, the MTP's drafts for it (empty: none), and the most
+    /// drafts it carries.
+    fn next_window(&self) -> Option<(&[u32], &[u32], usize)>;
+    /// The next window carries these lookup drafts, of this match length.
+    fn set_lookup(&mut self, tokens: &[u32], matched: usize);
+}
+
+/// The draft policy between Steps (Strata's `DraftPolicy` and
+/// `SuffixDrafter`, `docs/algorithms.md` F6): it learns from the last
+/// window, then proposes the next window's lookup from the Request's
+/// history; where the MTP's own first guess agrees (or the window has no
+/// MTP drafts) and the lookup is expected to give more tokens a millisecond,
+/// it writes the lookup's drafts.
+pub fn draft_round(policy: &mut draft::DraftPolicy, table: &mut dyn DraftTable) {
+    if let Some(o) = table.take_outcome() {
+        policy.observe(o.lookup, o.rows, o.accepted, o.matched, o.ms);
+    }
+    let mut proposal = [0u32; draft::MAX_T];
+    let Some((history, mtp, widest)) = table.next_window() else {
+        return;
+    };
+    let (k, matched) = draft::propose(history, widest.min(draft::MAX_T - 1), &mut proposal);
+    if k == 0 || mtp.first().is_some_and(|&first| first != proposal[0]) {
+        return;
+    }
+    let pick = policy.choose(1 + mtp.len(), k, matched);
+    if pick.lookup {
+        table.set_lookup(&proposal[..pick.t - 1], matched);
+    }
+}
+
 #[cfg(test)]
 mod placement_tests {
     use super::*;
@@ -722,6 +775,63 @@ mod placement_tests {
             self.entries.borrow_mut()[i] = Some((swap, round));
             true
         }
+    }
+
+    /// A lone Request whose text repeats, with or without MTP drafts.
+    struct Drafts {
+        history: [u32; 15],
+        mtp: [u32; 1],
+        with_mtp: bool,
+        outcome: Option<DraftOutcome>,
+        written: Option<(u32, usize, usize)>,
+    }
+    impl DraftTable for Drafts {
+        fn take_outcome(&mut self) -> Option<DraftOutcome> {
+            self.outcome.take()
+        }
+        fn next_window(&self) -> Option<(&[u32], &[u32], usize)> {
+            let mtp: &[u32] = if self.with_mtp { &self.mtp } else { &[] };
+            Some((&self.history[..], mtp, 7))
+        }
+        fn set_lookup(&mut self, tokens: &[u32], matched: usize) {
+            self.written = Some((tokens[0], tokens.len(), matched));
+        }
+    }
+
+    #[test]
+    fn the_draft_policy_learns_and_writes_the_next_windows_lookup() {
+        let mut t = Drafts {
+            history: [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3],
+            mtp: [4],
+            with_mtp: true,
+            outcome: Some(DraftOutcome {
+                lookup: true,
+                rows: 3,
+                accepted: 2,
+                matched: 8,
+                ms: 0.0,
+            }),
+            written: None,
+        };
+        let mut policy = draft::DraftPolicy::new(draft::MAX_T);
+        let before = policy.lookup_rate(8);
+        draft_round(&mut policy, &mut t);
+        assert!(
+            policy.lookup_rate(8) > before,
+            "an accepted lookup raises its bucket's rate"
+        );
+        let (first, _, matched) = t.written.expect("the repeat's continuation is drafted");
+        assert_eq!(first, 4, "what followed the earlier 1, 2, 3");
+        assert!(matched >= 3);
+        // The MTP's first guess disagrees: no lookup is written.
+        t.mtp = [9];
+        t.written = None;
+        draft_round(&mut policy, &mut t);
+        assert_eq!(t.written, None);
+        // A window with no MTP drafts needs no agreement.
+        t.with_mtp = false;
+        draft_round(&mut policy, &mut t);
+        assert!(t.written.is_some());
     }
 
     #[test]

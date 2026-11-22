@@ -331,6 +331,4 @@ pub mod gdn;
 pub mod cpu_layer;
 /// The window's PLE rows: n-gram row numbers and the IQ4_NL table rows.
 pub mod ple;
-/// Strata's draft choice: prompt lookup and the draft policy (`docs/algorithms.md` F6).
-pub mod spec;
 pub mod walk;

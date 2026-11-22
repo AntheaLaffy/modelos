@@ -148,7 +148,7 @@ struct Round {
     final_run: bool,
     /// A decode window whose drafts are the prompt lookup's, its match
     /// length, and when the round was built: the draft policy learns from
-    /// each window's accepted drafts and its time (`flash::spec`).
+    /// each window's accepted drafts and its time (`policy::draft`).
     lookup: bool,
     lookup_match: usize,
     started: u64,
@@ -156,6 +156,17 @@ struct Round {
 
 /// State slots a slot window runs (the Image's `Live::slots`).
 const MAX_SLOTS: usize = 4;
+
+/// Lookup drafts the draft policy wrote for a Request's next window, at
+/// the position that window feeds.
+#[derive(Clone, Copy, Debug)]
+struct Lookup {
+    request: usize,
+    at: u32,
+    tokens: [u32; MAX_WINDOW],
+    count: usize,
+    matched: usize,
+}
 
 /// The state slot that holds the conversation checkpoint: a whole slot (its
 /// recurrent states, indexer tails, PLE history and its own K/V cells), the
@@ -238,8 +249,11 @@ pub struct FlashSlot<'a> {
     uploaded: core::cell::Cell<bool>,
     /// The round in flight, from `prepare_template` to `retire`.
     round: Option<Round>,
-    /// Strata's draft policy for this Instance's decode windows.
-    draft_policy: super::spec::DraftPolicy,
+    /// The draft table (`policy::DraftTable`): the last one-Request
+    /// window's outcome for the draft policy, and the lookup drafts it
+    /// wrote for the next window.
+    draft_outcome: Option<modelos_core::engine::policy::DraftOutcome>,
+    lookup: Option<Lookup>,
     /// One-Request windows retired, over which the placement policy's
     /// `PcieAuto` reads the CPU pool's rate.
     alone_windows: u64,
@@ -550,7 +564,8 @@ impl<'a> FlashSlot<'a> {
             passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
-            draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
+            draft_outcome: None,
+            lookup: None,
             alone_windows: 0,
             checkpoint: None,
             cpu: cpu.map(CpuRings::new),
@@ -1748,24 +1763,23 @@ impl<'a> FlashSlot<'a> {
                 round.rows = 1;
             }
             // Prompt lookup (Strata's serve default, `--suffix-draft 3`):
-            // where the text repeats an earlier stretch of the Request's
-            // history and the MTP's own first guess agrees, the window may
-            // carry what followed it there instead, when the draft policy
-            // expects more tokens a millisecond from it. A window with no
-            // MTP drafts is Strata's window without `--mtp`: the lookup
-            // needs no agreement there.
-            if !round.prompt && u64::from(start) + 2 * MAX_WINDOW as u64 <= context {
-                let mut proposal = [0u32; MAX_WINDOW];
-                let history = &request.prompt[..=start as usize];
-                let (k, matched) = super::spec::propose(history, MAX_WINDOW - 1, &mut proposal);
-                if k > 0 && (round.rows == 1 || proposal[0] == round.tokens[1]) {
-                    let pick = self.draft_policy.choose(round.rows, k, matched);
-                    if pick.lookup {
-                        round.tokens[1..pick.t].copy_from_slice(&proposal[..pick.t - 1]);
-                        round.rows = pick.t;
-                        round.lookup = true;
-                        round.lookup_match = matched;
-                    }
+            // the draft policy, between Steps, wrote this window's drafts
+            // where the text repeats an earlier stretch and the lookup pays
+            // (`policy::draft_round`); the window carries them instead of
+            // the MTP's.
+            if let Some(l) = self
+                .lookup
+                .take()
+                .filter(|l| l.request == r && l.at == start)
+            {
+                if !round.prompt
+                    && u64::from(start) + 2 * MAX_WINDOW as u64 <= context
+                    && l.count + 1 <= MAX_WINDOW
+                {
+                    round.tokens[1..=l.count].copy_from_slice(&l.tokens[..l.count]);
+                    round.rows = 1 + l.count;
+                    round.lookup = true;
+                    round.lookup_match = l.matched;
                 }
             }
             index = self
@@ -2288,7 +2302,8 @@ impl<'a> FlashSlot<'a> {
             passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
-            draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
+            draft_outcome: None,
+            lookup: None,
             alone_windows: 0,
             checkpoint: None,
             cpu: None,
@@ -2350,6 +2365,60 @@ impl<'a> FlashSlot<'a> {
                     .is_some_and(|r| r.work.handle == work.handle && r.work.request == work.request)
             })
             .ok_or(Error::Stale)
+    }
+}
+
+/// The draft table the draft policy reads and writes between Steps
+/// (`policy::draft_round`): the next window is a lone Request's decode window
+/// with room for a full window before the context's end.
+impl modelos_core::engine::policy::DraftTable for FlashSlot<'_> {
+    fn take_outcome(&mut self) -> Option<modelos_core::engine::policy::DraftOutcome> {
+        self.draft_outcome.take()
+    }
+    fn next_window(&self) -> Option<(&[u32], &[u32], usize)> {
+        let mut live = self.requests.iter().flatten();
+        let request = live.next()?;
+        if live.next().is_some() {
+            return None;
+        }
+        let start = request.frontier as usize;
+        let context = self.model().image().description().context;
+        if start < request.count
+            || start >= MAX_PROMPT
+            || start as u64 + 2 * MAX_WINDOW as u64 > context
+        {
+            return None;
+        }
+        let max_drafts = self.model().live().draft.max_drafts as usize;
+        let mtp: &[u32] = if request.draft_count == max_drafts
+            && request.drafts_at == request.frontier
+            && max_drafts < MAX_WINDOW
+        {
+            &request.drafts[..max_drafts]
+        } else {
+            &[]
+        };
+        Some((&request.prompt[..=start], mtp, MAX_WINDOW - 1))
+    }
+    fn set_lookup(&mut self, tokens: &[u32], matched: usize) {
+        let Some((index, request)) = self
+            .requests
+            .iter()
+            .enumerate()
+            .find_map(|(i, r)| r.as_ref().map(|r| (i, r)))
+        else {
+            return;
+        };
+        let count = tokens.len().min(MAX_WINDOW - 1);
+        let mut l = Lookup {
+            request: index,
+            at: request.frontier,
+            tokens: [0; MAX_WINDOW],
+            count,
+            matched,
+        };
+        l.tokens[..count].copy_from_slice(&tokens[..count]);
+        self.lookup = Some(l);
     }
 }
 
@@ -2592,6 +2661,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             blob_bytes: filler.blob_bytes(),
             pcie_image: filler.pcie_image(),
         })
+    }
+    fn draft_table(&mut self) -> Option<&mut dyn modelos_core::engine::policy::DraftTable> {
+        Some(self as &mut dyn modelos_core::engine::policy::DraftTable)
     }
     fn swap_table(&self) -> Option<&dyn modelos_core::engine::policy::SwapTable> {
         self.filler
@@ -2995,13 +3067,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     request.frontier = round.position + round.emitted_count as u32;
                     if !round.slots && round.emitted_count > 0 {
                         let ms = now_ns().saturating_sub(round.started) as f64 / 1e6;
-                        self.draft_policy.observe(
-                            round.lookup,
-                            round.rows,
-                            round.emitted_count - 1,
-                            round.lookup_match,
+                        self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
+                            lookup: round.lookup,
+                            rows: round.rows,
+                            accepted: round.emitted_count - 1,
+                            matched: round.lookup_match,
                             ms,
-                        );
+                        });
                         // A one-Request window: the placement policy reads
                         // the CPU pool's rate over these (`PcieAuto`).
                         self.alone_windows += 1;

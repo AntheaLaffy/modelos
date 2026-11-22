@@ -188,6 +188,10 @@ pub trait Runtime<'a> {
     fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
         None
     }
+    /// The draft table the draft policy reads and writes between Steps.
+    fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
+        None
+    }
     /// Preferred consumed prefix for a cache split, not a validity limit on
     /// existing Snapshots. None leaves the ordinary prompt budget intact.
     fn preferred_prefix_tokens(&self, _position: u32, maximum: u32) -> Result<Option<u32>> {
@@ -341,6 +345,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
         self.port.swap_table()
+    }
+    pub(crate) fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
+        self.port.draft_table()
     }
     pub(crate) fn preferred_prefix_tokens(
         &self,
