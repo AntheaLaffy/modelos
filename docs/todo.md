@@ -92,6 +92,10 @@ agree (quotes 395, 396).
     streamed phase copies, on the same slots and row shapes above. Empty GPU
     plans are explicit; a missing plan is not an empty plan. Runtime creation
     of these plans remains below.
+    Plan arrays, membership and blob-proof records now borrow only through
+    recording; mappings and CPU flags have the independent Program lifetime.
+    The host test drops those temporary arrays before posting/draining both
+    resident and streamed Programs, with unchanged arguments and copies.
   - A plan's optional CPU exchange now records the input download/H before
     SHARED and the X wait before combine, through the same exchange helpers
     as `compile_expert_exchange`. Host checks compare every push word, kernel

@@ -2939,12 +2939,7 @@ fn actual() {
                                 }),
                                 group(Phase::Down, down_product),
                             ];
-                            let plans = [GroupPlan {
-                                layer: 0,
-                                table,
-                                ops: &ops,
-                                exchange: None,
-                            }];
+
                             let mut expected = Vec::new();
                             let mut copies = 0;
                             for op in &ops {
@@ -3029,36 +3024,77 @@ fn actual() {
                                     .map(|(kernel, args)| (kernel, args.to_vec())),
                             );
                             drop(p);
-                            let p = model
-                                .compile_graph(
-                                    &graph,
-                                    0..1,
-                                    1 << flash::arch::segment::EXPERTS,
-                                    m,
-                                    composed_arena.virtual_address(),
-                                    &Nowhere,
-                                    &plans,
-                                    &[],
-                                    &binding,
-                                    None,
-                                    registry,
-                                    staging(&frame, &mut stage, &mut push, &signal, local),
-                                    key,
-                                    &work,
-                                    &group_operands,
-                                )
-                                .unwrap_or_else(|e| {
-                                    panic!(
+                            let p = {
+                                // Membership, blob proofs and plan nodes are
+                                // temporary owner scratch. Only mappings and
+                                // flags stay borrowed through GPU drainage.
+                                let local_resident = [unsafe {
+                                    ExpertBlob::after_transfer(
+                                        &model,
+                                        0,
+                                        0,
+                                        MappedRange::new(&source, 0, f.bytes).unwrap(),
+                                    )
+                                }
+                                .unwrap()];
+                                let local_streamed = unsafe {
+                                    ExpertBlob::after_transfer(
+                                        &model,
+                                        0,
+                                        0,
+                                        MappedRange::new(&ram, 0, f.bytes).unwrap(),
+                                    )
+                                }
+                                .unwrap();
+                                let local_inputs = [StreamInput {
+                                    source: &local_streamed,
+                                    destination: MappedRange::new(&ring, 0, f.bytes).unwrap(),
+                                }];
+                                let mut local_ops = ops;
+                                for op in &mut local_ops {
+                                    match op {
+                                        ExpertOp::Resident(p) => p.gather.blobs = &local_resident,
+                                        ExpertOp::Streamed(p) => p.inputs = &local_inputs,
+                                        _ => {}
+                                    }
+                                }
+                                let plans = [GroupPlan {
+                                    layer: 0,
+                                    table,
+                                    ops: &local_ops,
+                                    exchange: None,
+                                }];
+                                model
+                                    .compile_graph(
+                                        &graph,
+                                        0..1,
+                                        1 << flash::arch::segment::EXPERTS,
+                                        m,
+                                        composed_arena.virtual_address(),
+                                        &Nowhere,
+                                        &plans,
+                                        &[],
+                                        &binding,
+                                        None,
+                                        registry,
+                                        staging(&frame, &mut stage, &mut push, &signal, local),
+                                        key,
+                                        &work,
+                                        &group_operands,
+                                    )
+                                    .unwrap_or_else(|e| {
+                                        panic!(
                                         "composed groups stream{stream} slot{slot} rows{m}: {e:?}"
                                     )
-                                });
+                                    })
+                            };
                             let actual: Vec<_> = active_arguments(&model, &p, &frame, &entries)
                                 .into_iter()
                                 .map(|(kernel, args)| (kernel, args.to_vec()))
                                 .collect();
                             assert_eq!(
                                 actual, expected,
-                                "group kernels and arguments, stream={stream}"
+                                "group kernels and arguments after temporary plans drop, stream={stream}"
                             );
                             assert_eq!(p.recording().copies, copies);
                             assert_eq!(copies, if stream { 3 } else { 0 });

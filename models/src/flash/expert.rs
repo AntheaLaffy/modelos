@@ -70,30 +70,32 @@ impl<'a, 'image> ExpertBlob<'a, 'image> {
         self.data
     }
 }
-pub struct Gather<'a, 'image> {
+/// Group membership is borrowed only while recording; blob mappings remain
+/// borrowed by the Program through its retained operands.
+pub struct Gather<'plan, 'a, 'image> {
     pub layer: u32,
     pub phase: Phase,
-    pub blobs: &'a [ExpertBlob<'a, 'image>],
+    pub blobs: &'plan [ExpertBlob<'a, 'image>],
     pub gate_up: MappedRange<'a>,
     pub down: MappedRange<'a>,
 }
-pub struct Group<'a, 'image> {
-    pub gather: Gather<'a, 'image>,
+pub struct Group<'plan, 'a, 'image> {
+    pub gather: Gather<'plan, 'a, 'image>,
     pub product: Product<'a>,
 }
 /// One already-fenced source and one owner-selected ring extent. The source
 /// may reside in RAM; these are actual mappings, never initial-residency VAs.
-pub struct StreamInput<'a, 'image> {
-    pub source: &'a ExpertBlob<'a, 'image>,
+pub struct StreamInput<'plan, 'a, 'image> {
+    pub source: &'plan ExpertBlob<'a, 'image>,
     pub destination: MappedRange<'a>,
 }
 /// Original group gather/MMQ after ordered CE transfers in the SAME Program.
 /// Only the selected phase's source bytes are copied; the other phase is not
 /// declared initialized. Pending disk Moves must fence before source admission.
-pub struct StreamGroup<'a, 'image> {
+pub struct StreamGroup<'plan, 'a, 'image> {
     pub layer: u32,
     pub phase: Phase,
-    pub inputs: &'a [StreamInput<'a, 'image>],
+    pub inputs: &'plan [StreamInput<'plan, 'a, 'image>],
     pub gate_up: MappedRange<'a>,
     pub down: MappedRange<'a>,
     pub product: Product<'a>,
@@ -542,7 +544,7 @@ impl<'image> Model<'image> {
     #[allow(clippy::too_many_arguments)]
     pub fn compile_expert_group<'a>(
         &'a self,
-        p: &'a Group<'a, 'image>,
+        p: &Group<'_, 'a, 'image>,
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
@@ -556,7 +558,7 @@ impl<'image> Model<'image> {
     }
     pub(super) fn group_calls(
         &self,
-        p: &Group<'_, 'image>,
+        p: &Group<'_, '_, 'image>,
         private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
@@ -583,7 +585,7 @@ impl<'image> Model<'image> {
     #[allow(clippy::too_many_arguments)]
     pub fn compile_streamed_expert_group<'a>(
         &'a self,
-        p: &'a StreamGroup<'a, 'image>,
+        p: &StreamGroup<'_, 'a, 'image>,
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
@@ -597,7 +599,7 @@ impl<'image> Model<'image> {
     }
     pub(super) fn streamed_group_sequence(
         &self,
-        p: &StreamGroup<'_, 'image>,
+        p: &StreamGroup<'_, '_, 'image>,
         registry: Registry<'_>,
         private: &[MappedRange<'_>],
         batch: &[Work],
@@ -726,7 +728,7 @@ impl<'image> Model<'image> {
     }
     pub(super) fn gather_calls(
         &self,
-        p: &Gather<'_, 'image>,
+        p: &Gather<'_, '_, 'image>,
         private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,

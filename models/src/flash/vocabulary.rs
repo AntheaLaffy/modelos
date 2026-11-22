@@ -114,25 +114,27 @@ pub fn write_mtp_records(
 /// Existing builders in the order the walk planned. The vocabulary does no
 /// routing or placement: membership, tables, buffers and transfers are the
 /// owner's, retained until the Program drains.
-pub enum ExpertOp<'a, 'image> {
+pub enum ExpertOp<'plan, 'a, 'image> {
     Quantize(Quantize<'a>),
-    Resident(Group<'a, 'image>),
-    Streamed(StreamGroup<'a, 'image>),
+    Resident(Group<'plan, 'a, 'image>),
+    Streamed(StreamGroup<'plan, 'a, 'image>),
     Hidden(Hidden<'a>),
 }
 
-pub struct GroupPlan<'a, 'image> {
+/// The plan and its membership arrays may be discarded after recording.
+/// Mappings and exchange flags retain their independent Program lifetime.
+pub struct GroupPlan<'plan, 'a, 'image> {
     pub layer: u32,
     /// The retained Live table this plan names, not a host pointer in the graph.
     pub table: MappedRange<'a>,
-    pub ops: &'a [ExpertOp<'a, 'image>],
+    pub ops: &'plan [ExpertOp<'plan, 'a, 'image>],
     /// Input download/H before SHARED; X wait before combine.
     pub exchange: Option<CpuExchange<'a>>,
 }
 
 struct PlanPlaces<'p, 'a, 'image> {
     places: &'p dyn Places,
-    plans: &'p [GroupPlan<'a, 'image>],
+    plans: &'p [GroupPlan<'p, 'a, 'image>],
 }
 impl Places for PlanPlaces<'_, '_, '_> {
     fn weight(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
@@ -162,7 +164,7 @@ struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
     private: [MappedRange<'a>; 3],
     sequence: RefCell<&'s mut Sequence<'record>>,
     registry: Registry<'a>,
-    plans: &'plan [GroupPlan<'a, 'image>],
+    plans: &'plan [GroupPlan<'plan, 'a, 'image>],
     tokens: &'plan [u32],
     /// The round's QSA position records, published by the caller.
     positions: Option<PositionRows<'a>>,
@@ -719,7 +721,7 @@ impl<'image> Model<'image> {
         rows: u32,
         arena: u64,
         places: &dyn Places,
-        plans: &[GroupPlan<'a, 'image>],
+        plans: &[GroupPlan<'_, 'a, 'image>],
         tokens: &[u32],
         bank: &'a BankBinding<'a>,
         positions: Option<PositionRows<'a>>,
