@@ -369,7 +369,14 @@ fn drain_exchange(
 }
 // The activation callback retains a real CPU allocation mapped through the
 // same ObjectMemory/PageTables fixture. No GPU computation is performed.
-fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry<'_>) {
+fn composition_binding(
+    model: &flash::Model<'_>,
+    data: &[u8],
+    registry: Registry<'_>,
+    owner: &mut Owner,
+    local: LocalStorage,
+    local_map: &Mapping,
+) -> impl Drop {
     use flash::runtime::{CompositionFrame, CompositionLayout, DeviceBuffer as D, HostBuffer as H};
     use modelos_core::{
         image::Directory,
@@ -419,7 +426,6 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
     assert_eq!(execution.workspace_bytes, layout.arena_bytes);
     assert!(execution.staging.descriptors >= layout.staging.descriptors);
     assert!(execution.staging.push_words >= layout.staging.push_words);
-    let mut owner = Owner::new();
     let allocation_layout =
         Layout::from_size_align((layout.frame.size() + 4095) & !4095, 4096).unwrap();
     let cpu = unsafe { alloc_zeroed(allocation_layout) };
@@ -541,6 +547,19 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
     assert!(last <= layout.frame.size() as u64);
     let g = model.prompt().weights().geometry().unwrap();
     let cpu_experts: Vec<_> = (0..g.experts).map(|e| e % 3 == 1).collect();
+    let command_frame = owner.map_in(Tier::Ram, 0xf400000000, (1 << 20) + 8192);
+    let mut command_bytes = vec![0; 1 << 20];
+    let mut push = [0; 1024];
+    let signal = UnsafeCell::new(0);
+    let mut operands = vec![&command_frame, &arena, &host, local_map];
+    operands.extend(registry.entries.iter().map(|e| e.code()));
+    operands.extend(registry.functions.iter().map(|f| f.code()));
+    let key = Key {
+        program: 31,
+        segment: 0,
+        bindings: 1,
+    };
+
     for rows in [1, 64, 65, 127, 128, 512] {
         let ids: Vec<_> = (0..rows * g.top_k)
             .map(|p| ((p % g.top_k * 7 + p / g.top_k) % g.experts) as i32)
@@ -575,8 +594,10 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
             assert_eq!(tables.identity[row], row as i32);
         }
         assert_eq!(summary.gpu_rows + summary.cpu_rows, rows * g.top_k);
-        for group in 0..summary.groups() {
-            let group = summary.group(&tables, group).unwrap();
+        let groups: Vec<_> = (0..summary.groups())
+            .map(|i| summary.group(&tables, i).unwrap())
+            .collect();
+        for group in &groups {
             let absolute = &tables.bounds[group.gate_up_bounds..][..group.experts + 1];
             let relative = &tables.bounds[group.down_bounds..][..group.experts + 1];
             assert_eq!(absolute[0] as u32, group.row);
@@ -586,7 +607,126 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
                 assert_eq!(a as u32, group.row + r as u32);
             }
         }
+        drop(tables);
+        let work = [Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 0,
+            token: 7,
+            count: rows,
+        }];
+        let input = composition.expert_input(0, rows).unwrap();
+        let compiled = model
+            .compile_expert_quantize(
+                &input,
+                registry,
+                staging(
+                    &command_frame,
+                    &mut command_bytes,
+                    &mut push,
+                    &signal,
+                    local,
+                ),
+                key,
+                &work,
+                &operands,
+            )
+            .unwrap();
+        let args = active_arguments(model, &compiled, &command_frame, registry.entries);
+        assert_eq!(
+            u64::from_le_bytes(args[0].1[8..16].try_into().unwrap()),
+            composition.host(H::Slots).unwrap().address()
+        );
+        assert_eq!(
+            u32::from_le_bytes(args[0].1[64..68].try_into().unwrap()),
+            rows * g.top_k
+        );
+        drain_program(&compiled, &operands, &signal);
+        drop(compiled);
+        for group in groups {
+            let p = composition.expert_group(model, 0, rows, group).unwrap();
+            assert_eq!(p.gate_up.total_rows, rows * g.top_k);
+            assert_eq!(p.down.total_rows, group.rows);
+            assert_eq!(p.hidden.active_rows, group.rows);
+            let compiled = model
+                .compile_expert_hidden(
+                    &p.hidden,
+                    registry,
+                    staging(
+                        &command_frame,
+                        &mut command_bytes,
+                        &mut push,
+                        &signal,
+                        local,
+                    ),
+                    key,
+                    &work,
+                    &operands,
+                )
+                .unwrap();
+            let args = active_arguments(model, &compiled, &command_frame, registry.entries);
+            assert_eq!(
+                u32::from_le_bytes(args.last().unwrap().1[64..68].try_into().unwrap()),
+                group.rows
+            );
+            drain_program(&compiled, &operands, &signal);
+            drop(compiled);
+            for product in [p.gate_up, p.down] {
+                let compiled = model
+                    .compile_expert_product(
+                        &product,
+                        registry,
+                        staging(
+                            &command_frame,
+                            &mut command_bytes,
+                            &mut push,
+                            &signal,
+                            local,
+                        ),
+                        key,
+                        &work,
+                        &operands,
+                    )
+                    .unwrap();
+                let args = active_arguments(model, &compiled, &command_frame, registry.entries);
+                let (_, args) = &args[0];
+                assert_eq!(
+                    u32::from_le_bytes(args[72..76].try_into().unwrap()),
+                    product.total_rows
+                );
+                assert_eq!(
+                    u64::from_le_bytes(args[24..32].try_into().unwrap()),
+                    host.virtual_address()
+                        + layout.host(H::Bounds).offset
+                        + if product.phase == flash::mmq::Phase::GateUp {
+                            group.gate_up_bounds as u64 * 4
+                        } else {
+                            group.down_bounds as u64 * 4
+                        }
+                );
+                if product.phase == flash::mmq::Phase::Down {
+                    let expected = host.virtual_address()
+                        + layout.host(H::Routed).offset
+                        + u64::from(group.row) * u64::from(g.n) * 4;
+                    assert_eq!(
+                        u64::from_le_bytes(args[32..40].try_into().unwrap()),
+                        expected
+                    );
+                    assert_eq!(product.buffers.output.mapping().object(), object);
+                    assert_eq!(
+                        product.buffers.output.bytes(),
+                        u64::from(group.rows) * u64::from(g.n) * 4
+                    );
+                }
+                drain_program(&compiled, &operands, &signal);
+            }
+        }
     }
+    drop(operands);
+    owner.retire(command_frame);
 
     let g = model.prompt().weights().geometry().unwrap();
     for layer in 0..g.layers {
@@ -613,14 +753,24 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
     drop(composition);
     owner.retire(host);
     owner.retire(arena);
-    drop(owner);
     unsafe {
-        dealloc(cpu, allocation_layout);
         dealloc(context_pointer, context_layout);
     }
     println!("Flash composition activation: device-shaped arena, coherent mapped frame, original MMQ capacities and retained CPU/GPU aliases; CPU only");
+    // The allocator may reuse the imported range after its Object retired.
+    // Retain its backing until the entire fixture Owner is gone.
+    struct Backing(*mut u8, Layout);
+    impl Drop for Backing {
+        fn drop(&mut self) {
+            unsafe {
+                dealloc(self.0, self.1);
+            }
+        }
+    }
+    Backing(cpu, allocation_layout)
 }
 fn actual() {
+    let _composition_backing;
     let data = current();
     let model = flash::Model::parse(&data).unwrap();
     {
@@ -1048,13 +1198,16 @@ fn actual() {
         bytes_per_thread: max_local,
         tpc_slots: 512,
     };
-    composition_binding(
+    _composition_backing = composition_binding(
         &model,
         &data,
         Registry {
             entries: &entries,
             functions: &functions,
         },
+        &mut owner,
+        local,
+        &local_map,
     );
     let n = 8u32;
     let total = n * g.top_k;

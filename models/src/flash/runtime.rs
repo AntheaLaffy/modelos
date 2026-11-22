@@ -26,7 +26,9 @@ use modelos_core::{
 };
 
 mod composition;
-pub use composition::{Composition, CompositionFrame, CompositionLayout, DeviceBuffer, HostBuffer};
+pub use composition::{
+    Composition, CompositionFrame, CompositionLayout, DeviceBuffer, GroupBuffers, HostBuffer,
+};
 
 /// What a Flash request needs across a round: its prompt and output budget.
 ///

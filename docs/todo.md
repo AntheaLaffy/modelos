@@ -166,6 +166,13 @@ agree (quotes 395, 396).
     declared role; v4 remains readable with no declared input. The current
     parts disk has not been rebuilt for this extension. Python parts checks
     pass; Rust checks are still blocked by item 4b's in-progress HTTP file.
+  - Composition now binds each planned group's operands from its charged
+    buffers: global gate/up rows, that group's GU/hidden interval, local Q8
+    hidden rows and relative down bounds, and its exact coherent output
+    interval. Input quantization uses the prepared inverse slots once per
+    layer. The host fixture records/posts the registered quantize, hidden
+    and MMQ builders on these views, including partial groups and CPU-tail
+    layouts; these additions still await compilation after the HTTP fix.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
