@@ -429,6 +429,7 @@ impl<'a> Gpu<'a> {
                 lru: false,
                 pcie_share: 0,
                 prefill: false,
+                tail_skip: 0,
             },
             pending: None,
             released: None,

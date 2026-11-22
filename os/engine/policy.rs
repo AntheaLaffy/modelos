@@ -456,12 +456,16 @@ mod hook_tests {
 /// Join's share over PCIe, in eighths of a round's misses whose blob the GPU
 /// maps (0 keeps every miss on the CPU workers); `prefill` lets the owner
 /// run a Step's prompt rows as the model's prefill template instead of its
-/// window (`prompt_round`).
+/// window (`prompt_round`); `tail_skip` is the route tail skip's rank
+/// (Strata's `STRATA_ROUTE_TAIL_SKIP`, 7 by default on one CUDA GPU): in a
+/// decode window of one Request, a missed Expert that every row routes at
+/// that rank or lower is neither read nor computed (0 turns it off).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     pub lru: bool,
     pub pcie_share: u8,
     pub prefill: bool,
+    pub tail_skip: u8,
 }
 
 /// The round a Step's prompt rows run as.

@@ -2117,7 +2117,7 @@ impl<'a> FlashSlot<'a> {
                 .cast::<core::sync::atomic::AtomicU32>()
         };
         if let Some(filler) = self.filler {
-            filler.open_round();
+            filler.open_round(!round.slots && !round.prompt);
         }
         self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
         let round = u64::from(self.walk_round) << 16;
@@ -2783,6 +2783,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                             (b" gpu_us=", f.spent_gpu / 1000),
                             (b" first_us=", f.spent_first / 1000),
                             (b" gpu_share=", filler.gpu_shared()),
+                            (b" tail_skipped=", filler.tail_skipped()),
                         ],
                     );
                 }

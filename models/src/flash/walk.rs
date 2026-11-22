@@ -115,6 +115,12 @@ pub struct Fills {
     gpu_shared: AtomicU32,
     /// The placement table's `probe` share over PCIe, in eighths.
     pcie_share: AtomicU32,
+    /// The placement table's route tail skip rank (0: off), this round's
+    /// rank (the table's in a decode window of one Request, else 0), and
+    /// how many missed Experts it skipped since the Instance started.
+    tail_skip: AtomicU32,
+    round_tail: AtomicU32,
+    tail_skipped: AtomicU64,
     /// Each pool chunk's CPU address (0: none), `POOL_CHUNK` slots of
     /// `stride` bytes.
     chunks: [AtomicU64; POOL_CHUNKS],
@@ -251,6 +257,9 @@ impl Filler {
                 gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 gpu_shared: AtomicU32::new(0),
                 pcie_share: AtomicU32::new(0),
+                tail_skip: AtomicU32::new(0),
+                round_tail: AtomicU32::new(0),
+                tail_skipped: AtomicU64::new(0),
                 filled: AtomicU32::new(0),
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
@@ -416,8 +425,24 @@ impl Filler {
     /// walk raised for its own round's helpers. Raised once and never
     /// cleared, it made every later round's helpers return at once, so the
     /// walk computed every miss alone for the rest of the boot.
-    pub fn open_round(&self) {
+    ///
+    /// `alone` is whether the round is a decode window of one Request: the
+    /// route tail skip applies only there, as Strata applies it only to a
+    /// verify window without `--batch` slots (a slot window mixes Requests,
+    /// and one's skip would follow another's tokens; prompt rows are read
+    /// in full).
+    pub fn open_round(&self, alone: bool) {
         self.fills.abort.store(0, Ordering::Release);
+        let rank = if alone {
+            self.fills.tail_skip.load(Ordering::Relaxed)
+        } else {
+            0
+        };
+        self.fills.round_tail.store(rank, Ordering::Relaxed);
+    }
+    /// Missed Experts the route tail skip left unread and uncomputed.
+    pub fn tail_skipped(&self) -> u64 {
+        self.fills.tail_skipped.load(Ordering::Relaxed)
     }
     /// Whether the cache's RAM copies are the tier's already.
     /// The misses the last round ran on the GPU over PCIe.
@@ -435,6 +460,9 @@ impl Filler {
         self.fills
             .pcie_share
             .store(u32::from(table.pcie_share.min(8)), Ordering::Relaxed);
+        self.fills
+            .tail_skip
+            .store(u32::from(table.tail_skip), Ordering::Relaxed);
     }
     /// The CPU address of pool slot `slot`.
     fn slot_address(&self, slot: u32) -> Option<*mut u8> {
@@ -817,6 +845,11 @@ pub struct Walk {
     /// Helpers that compute the CPU share beside this walk (0: it computes
     /// every missed Expert itself).
     helpers: u32,
+    /// Whether the route tail skip may apply: some Expert is not in VRAM
+    /// and fewer than 90% are (Strata's `STRATA_TAIL_SKIP_MAX_CACHED`
+    /// line: with nearly every Expert cached the skip costs more draft
+    /// acceptance than it saves).
+    tail_eligible: bool,
 }
 
 /// Mark the residency table's entries past the cache's `filled` slots as
@@ -907,7 +940,7 @@ impl Walk {
         // copied it up.
         let view = |va: u64, bytes: u64| super::runtime::host_view(model, mappings, va, bytes);
         let array = |i: usize| view(plan.arrays[i], plan.sizes[i]);
-        Ok(Self {
+        let mut walk = Self {
             ids: view(roles.ids.va, u64::from(cap) * 4)?.cast(),
             residency: view(residency.va, residency.bytes)?.cast(),
             counts: array(0)?.cast(),
@@ -937,7 +970,17 @@ impl Walk {
             scratch,
             ticket: filler.fills.requested.load(Ordering::Relaxed),
             helpers: 0,
-        })
+            tail_eligible: false,
+        };
+        let total = u64::from(walk.layers) * u64::from(walk.experts);
+        let resident = (0..total as usize)
+            .filter(|&at| {
+                let slot = unsafe { walk.residency.add(at).read_volatile() };
+                slot >= 0 && (slot as u32) < walk.cache_slots
+            })
+            .count() as u64;
+        walk.tail_eligible = resident < total && resident * 10 < total * 9;
+        Ok(walk)
     }
     /// A helper's walk: the same views, its own scratch.
     pub fn helper(&self, scratch: *mut Scratch) -> Self {
@@ -1263,6 +1306,32 @@ impl Walk {
             }
             groups += 1;
         }
+        // The route tail skip (Strata's `expert_pool_dispatch_multi`,
+        // `STRATA_ROUTE_TAIL_SKIP`): a missed Expert that every row of a
+        // one-Request decode window routes at rank `tail` or lower is
+        // neither read nor computed. Its rows stay zero, so it adds nothing,
+        // and the other Experts keep the weights the router gave them (no
+        // renormalisation).
+        let tail = fills.round_tail.load(Ordering::Relaxed) as usize;
+        if tail != 0 && self.tail_eligible && missed != 0 {
+            let top_k = self.top_k as usize;
+            let mut kept = 0usize;
+            for k in 0..missed {
+                let expert = misses[k] as i32;
+                if routes_only_at_tail(id, n, top_k, expert, tail) {
+                    for i in (0..n).filter(|&i| id(i) == expert) {
+                        unsafe {
+                            core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width)
+                        };
+                    }
+                    fills.tail_skipped.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    misses[kept] = misses[k];
+                    kept += 1;
+                }
+            }
+            missed = kept;
+        }
         if step == 0 {
             fills.gpu_shared.store(0, Ordering::Relaxed);
         }
@@ -1399,5 +1468,46 @@ impl Walk {
         self.mark(step, 5, missed);
         fence(Ordering::SeqCst);
         Ok(())
+    }
+}
+
+/// Whether every row routes `expert` at rank `tail` or lower: a rank is the
+/// position in a row's `top_k` IDs, in the router's order (largest weight
+/// first), as Strata ranks them (`i % k`).
+fn routes_only_at_tail(
+    ids: impl Fn(usize) -> i32,
+    n: usize,
+    top_k: usize,
+    expert: i32,
+    tail: usize,
+) -> bool {
+    (0..n)
+        .filter(|&i| ids(i) == expert)
+        .all(|i| i % top_k >= tail)
+}
+
+#[cfg(test)]
+mod tail_tests {
+    use super::routes_only_at_tail;
+
+    #[test]
+    fn an_expert_every_row_ranks_low_is_a_tail() {
+        // Two rows of top-10: Expert 50 at rank 8 then rank 7.
+        let ids = [
+            1, 2, 3, 4, 5, 6, 7, 8, 50, 9, 11, 12, 13, 14, 15, 16, 17, 50, 18, 19,
+        ];
+        assert!(routes_only_at_tail(|i| ids[i], 20, 10, 50, 7));
+        assert!(
+            !routes_only_at_tail(|i| ids[i], 20, 10, 50, 8),
+            "rank 7 is above rank 8's line"
+        );
+    }
+
+    #[test]
+    fn one_row_ranking_it_high_keeps_it() {
+        let ids = [
+            1, 2, 3, 4, 5, 6, 7, 8, 50, 9, 50, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        ];
+        assert!(!routes_only_at_tail(|i| ids[i], 20, 10, 50, 7));
     }
 }
