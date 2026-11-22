@@ -122,6 +122,13 @@ agree (quotes 395, 396).
     `compile_template`, code and CB0 stay captured, and graph/builder bytes
     match before a Step posts and drains. Upload values and `Rin_` are emulated
     in this fixture; the runtime must resolve its actual captured binding.
+  - The owner's runtime port now supports an open round: after its current
+    nodes successfully fence, `continue_round` can append more Ops to that
+    same Step or seal it. Static runtimes use sealed Steps by default. Host
+    tests drive the actual owner with delayed completions and pending work,
+    then check final publication, cancellation, prefix failure and a failed
+    continuation. Flash still needs its composition arena and continuation
+    implementation before this path is enabled there.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

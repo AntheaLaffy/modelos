@@ -8,7 +8,7 @@
 //! An open Step can grow after a routing completion; seal it when this round
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
-use crate::model::runtime::{Binding, Native, ProgramInfo, Round};
+use crate::model::runtime::{Binding, Native, ProgramInfo, Round, RoundStage};
 pub use crate::resources::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket,
 };
@@ -227,6 +227,45 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         }
         self.sealed = true;
         Ok(())
+    }
+    /// Ask the model for more work only at a successful frontier of an open
+    /// Step. Failed/cancelled Steps drain their existing readers without
+    /// building another Program. The callback has no device-posting role.
+    fn continue_round(
+        &mut self,
+        next: impl FnOnce(u64, usize, &mut [Node<'static>]) -> Result<RoundStage>,
+    ) -> Result<()> {
+        if self.sealed || self.done != self.count || self.status() != Status::Ready {
+            return Ok(());
+        }
+        let mut nodes = [Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 0,
+                segment: 0,
+                bindings: 0,
+            },
+            after: &[],
+        }; N];
+        let result = (|| {
+            let stage = next(self.id, self.count, &mut nodes)?;
+            if stage.nodes > N - self.count {
+                return Err(Error::Capacity);
+            }
+            for node in &nodes[..stage.nodes] {
+                self.append(*node)?;
+            }
+            if stage.sealed {
+                self.seal()?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            // Every prior Op already fenced. Newly discovered nodes have
+            // not posted; fail this same Step and let the runtime abort it.
+            self.failure = Some(error);
+        }
+        result
     }
     /// The owner-issued Step ID this graph was opened with; every ticket of
     /// this round carries it.
@@ -672,7 +711,14 @@ impl<'a> Gpu<'a> {
         // This Step's occupancy, not the previous one's: every node that
         // completes below adds its own device's report.
         self.device_busy_ns = 0;
-        self.task = Some(Step::new(self.serial, nodes, batch)?);
+        let mut task = Step::open(self.serial, batch)?;
+        for node in nodes {
+            task.append(*node)?;
+        }
+        if !native.round_open() {
+            task.seal()?;
+        }
+        self.task = Some(task);
         let task = self.task.as_mut().unwrap();
         match native.devices_mut() {
             (gpu, Some(cpu)) => {
@@ -832,15 +878,18 @@ impl<'a> Gpu<'a> {
                     }
                 }
             }
-            if !task.is_drained() {
-                return Ok(false);
-            }
         }
+        // A route fence finishes its current nodes, not the round. The
+        // runtime builds the next part after devices have returned the exact
+        // completions, and the next owner pass posts those new nodes.
+        let continued = task.continue_round(|serial, completed, nodes| {
+            native.continue_round(serial, completed, nodes)
+        });
         if !task.is_drained() {
             return Ok(false);
         }
         let publish = task.status() == Status::Complete;
-        let result = native.retire(task, output, publish);
+        let result = native.retire(task, output, publish).and(continued);
         if !native.is_idle() {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {

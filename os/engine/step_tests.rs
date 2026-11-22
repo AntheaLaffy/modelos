@@ -603,3 +603,376 @@ fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
         "unload keeps the detached channel for the rebuild a later load performs"
     );
 }
+
+mod continuation {
+    use super::*;
+    use crate::{
+        gpu::{
+            channel::{Aliases, Channel, Pending},
+            execution::{Flight, GpuDevice},
+        },
+        model::{Binding, DrainedStep, ProgramInfo, Round, RoundStage, Runtime},
+        resources::table::Table,
+    };
+    use core::cell::Cell;
+    extern crate std;
+    use std::boxed::Box;
+
+    #[derive(Default)]
+    struct Counts {
+        ready: Cell<bool>,
+        pending: Cell<bool>,
+        fail_route: Cell<bool>,
+        fail_continue: Cell<bool>,
+        oversized: Cell<bool>,
+        posts: Cell<usize>,
+        advances: Cell<usize>,
+        retired: Cell<usize>,
+        published: Cell<bool>,
+        status: Cell<Option<Status>>,
+    }
+    struct Cpu {
+        ticket: Option<Ticket>,
+        counts: &'static Counts,
+    }
+    impl Device for Cpu {
+        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+            if self.ticket.is_some() {
+                return Ok(Posted::Busy);
+            }
+            self.counts.posts.set(self.counts.posts.get() + 1);
+            self.ticket = Some(ticket);
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            if !self.counts.ready.get() {
+                return Ok(None);
+            }
+            Ok(self.ticket.take().map(|ticket| Completion {
+                ticket,
+                result: if self.counts.fail_route.get() {
+                    Err(Error::Engine)
+                } else {
+                    Ok(())
+                },
+                busy_ns: 0,
+            }))
+        }
+    }
+    struct Port {
+        device: GpuDevice<'static, 'static>,
+        cpu: Cpu,
+        dynamic: bool,
+        serial: u64,
+        idle: bool,
+    }
+    fn node(after: &'static [u16]) -> Node<'static> {
+        Node {
+            device: 1,
+            op: Op::Cpu {
+                kernel: 1,
+                args: 0,
+                rows: Rows { first: 0, count: 1 },
+                producer: Producer::NONE,
+                release: Release::NONE,
+            },
+            after,
+        }
+    }
+    impl Runtime<'static> for Port {
+        fn activation_id(&self) -> u64 {
+            1
+        }
+        fn load(&mut self, _: &crate::Image) -> Result<()> {
+            Ok(())
+        }
+        fn retain_binding(&mut self, _: u64) {}
+        fn queue_id(&self) -> u32 {
+            7
+        }
+        fn device_mut(&mut self) -> &mut GpuDevice<'static, 'static> {
+            &mut self.device
+        }
+        fn devices_mut(&mut self) -> (&mut GpuDevice<'static, 'static>, Option<&mut dyn Device>) {
+            (&mut self.device, Some(&mut self.cpu))
+        }
+        unsafe fn queue(&mut self, _: Round<'_, 'static>) -> Result<()> {
+            Err(Error::State)
+        }
+        fn validate_image(&self, _: &crate::Image) -> Result<()> {
+            Ok(())
+        }
+        fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
+            Err(Error::State)
+        }
+        fn prompt(&self, _: Work) -> Result<&[u32]> {
+            Err(Error::State)
+        }
+        fn release(&mut self, _: Work) -> Result<()> {
+            Err(Error::State)
+        }
+        fn normalize(&self, _: &mut [Work], _: u32) -> Result<()> {
+            Ok(())
+        }
+        fn mixed(&self) -> bool {
+            false
+        }
+        fn prepare(
+            &mut self,
+            _: Phase,
+            _: &'static [Work],
+            serial: u64,
+            nodes: &mut [Node<'static>],
+        ) -> Result<usize> {
+            self.serial = serial;
+            self.idle = false;
+            nodes[0] = node(&[]);
+            Ok(1)
+        }
+        fn round_open(&self) -> bool {
+            self.dynamic
+        }
+        fn continue_round(
+            &mut self,
+            serial: u64,
+            completed: usize,
+            nodes: &mut [Node<'static>],
+        ) -> Result<RoundStage> {
+            assert_eq!(serial, self.serial, "one round keeps its Step identity");
+            assert_eq!(completed, 1, "the route node fenced before continuation");
+            assert!(self.cpu.ticket.is_none());
+            assert_eq!(self.device.in_flight(), 0);
+            let c = self.cpu.counts;
+            c.advances.set(c.advances.get() + 1);
+            if c.pending.get() {
+                return Ok(RoundStage::PENDING);
+            }
+            if c.fail_continue.get() {
+                return Err(Error::Invalid);
+            }
+            nodes[0] = node(&[0]);
+            Ok(RoundStage {
+                nodes: if c.oversized.get() { ROUND_NODES } else { 1 },
+                sealed: true,
+            })
+        }
+        fn retire(&mut self, step: &dyn DrainedStep, _: &mut [u32], publish: bool) -> Result<()> {
+            assert!(step.is_drained());
+            assert_eq!(step.step_id(), self.serial);
+            assert!(
+                self.cpu.ticket.is_none(),
+                "accepted readers drain even on cancel/failure"
+            );
+            self.idle = true;
+            let c = self.cpu.counts;
+            c.retired.set(c.retired.get() + 1);
+            c.published.set(publish);
+            c.status.set(Some(step.status()));
+            // Continuation errors must also reach the owner if abort itself
+            // succeeds, rather than being swallowed by retire's Ok.
+            Ok(())
+        }
+        unsafe fn restore(
+            &self,
+            _: Work,
+            _: &crate::memory::Version,
+            _: &dyn ActivationStep,
+        ) -> Result<()> {
+            Err(Error::State)
+        }
+        fn version(&self, _: Work) -> Result<crate::memory::Version> {
+            Err(Error::State)
+        }
+        fn info(&self) -> Option<ProgramInfo> {
+            None
+        }
+        fn descriptors(&self) -> Option<&[u8]> {
+            None
+        }
+        fn detach(&mut self) -> Result<Channel<'static>> {
+            Err(Error::State)
+        }
+        fn is_idle(&self) -> bool {
+            self.idle
+        }
+    }
+    fn work() -> Work {
+        Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position: 0,
+            token: 3,
+            count: 1,
+        }
+    }
+    fn fixture(dynamic: bool) -> (Gpu<'static>, &'static Counts) {
+        struct Registers {
+            fifo: [u64; 8],
+            userd: [u32; 36],
+            bell: [u32; 37],
+            pending: [Pending; 7],
+        }
+        let r = Box::leak(Box::new(Registers {
+            fifo: [0; 8],
+            userd: [0; 36],
+            bell: [0; 37],
+            pending: [Pending::FREE; 7],
+        }));
+        let channel = unsafe {
+            Channel::inherit_fenced(
+                Aliases {
+                    fifo: r.fifo.as_mut_ptr(),
+                    entries: 8,
+                    userd: r.userd.as_mut_ptr(),
+                    userd_bytes: 144,
+                    doorbell: r.bell.as_mut_ptr(),
+                    doorbell_bytes: 148,
+                    token: 7,
+                },
+                Table::from_raw_parts(r.pending.as_mut_ptr(), 7),
+            )
+        }
+        .unwrap();
+        let flights = Box::leak(Box::new([Flight::FREE; 7]));
+        let device = GpuDevice::new(channel, &[], flights).ok().unwrap();
+        let counts = Box::leak(Box::new(Counts::default()));
+        let port = Box::leak(Box::new(Port {
+            device,
+            cpu: Cpu {
+                ticket: None,
+                counts,
+            },
+            dynamic,
+            serial: 0,
+            idle: true,
+        }));
+        let image = crate::Image::candidate(
+            crate::Identity {
+                weights: [1; 32],
+                code: [2; 32],
+                layout: 1,
+                platform: 120,
+                adapter: 0,
+            },
+            crate::Envelope {
+                host: 60,
+                device: 60,
+                weights_host: 20,
+                weights_device: 20,
+                request_host: 10,
+                request_device: 10,
+                max_prompt: 16,
+                max_output: 16,
+                max_sequence: 32,
+                vocab: 100,
+                max_batch: 1,
+                prefill_quantum: 16,
+            },
+        );
+        let mut gpu = Gpu::new();
+        gpu.native = Some(
+            Binding::after_retention(port)
+                .unwrap()
+                .load(&image)
+                .ok()
+                .unwrap(),
+        );
+        let batch = Box::leak(Box::new([work()]));
+        unsafe { gpu.bind_batch_storage(batch.as_mut_ptr(), 1) };
+        (gpu, counts)
+    }
+
+    #[test]
+    fn owner_keeps_the_step_open_until_route_dependent_work_fences() {
+        let (mut gpu, c) = fixture(true);
+        assert_eq!(gpu.post_gpu(Phase::Prefill, &[work()]), Ok(false));
+        assert_eq!(c.posts.get(), 1);
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+        assert_eq!(c.advances.get(), 0, "an in-flight route cannot be consumed");
+        c.ready.set(true);
+        c.pending.set(true);
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+        assert_eq!(c.advances.get(), 1);
+        assert_eq!(
+            c.retired.get(),
+            0,
+            "a fenced prefix is not a complete round"
+        );
+        c.pending.set(false);
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+        assert_eq!(c.advances.get(), 2);
+        assert_eq!(c.posts.get(), 1, "new work posts on the next pass");
+        assert_eq!(gpu.task.as_ref().unwrap().id(), 1);
+        assert_eq!(gpu.task.as_ref().unwrap().count, 2);
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
+        assert_eq!(c.posts.get(), 2);
+        assert_eq!(c.retired.get(), 1);
+        assert!(c.published.get());
+        assert_eq!(c.status.get(), Some(Status::Complete));
+        assert!(gpu.task.is_none());
+    }
+    #[test]
+    fn owner_does_not_continue_a_cancelled_or_failed_prefix() {
+        for cancelled in [true, false] {
+            let (mut gpu, c) = fixture(true);
+            gpu.post_gpu(Phase::Prefill, &[work()]).unwrap();
+            if cancelled {
+                gpu.cancel_step().unwrap()
+            } else {
+                c.fail_route.set(true)
+            }
+            assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+            assert_eq!(c.retired.get(), 0);
+            c.ready.set(true);
+            assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
+            assert_eq!(c.advances.get(), 0);
+            assert_eq!(c.posts.get(), 1);
+            assert_eq!(c.retired.get(), 1);
+            assert!(!c.published.get());
+            assert_eq!(
+                c.status.get(),
+                Some(if cancelled {
+                    Status::Cancelled
+                } else {
+                    Status::Failed(Error::Engine)
+                })
+            );
+        }
+    }
+    #[test]
+    fn continuation_failure_aborts_without_posting_and_preserves_its_error() {
+        for oversized in [false, true] {
+            let (mut gpu, c) = fixture(true);
+            gpu.post_gpu(Phase::Prefill, &[work()]).unwrap();
+            c.ready.set(true);
+            c.oversized.set(oversized);
+            c.fail_continue.set(!oversized);
+            let error = if oversized {
+                Error::Capacity
+            } else {
+                Error::Invalid
+            };
+            assert_eq!(gpu.poll_gpu(&mut [0]), Err(error));
+            assert_eq!(c.advances.get(), 1);
+            assert_eq!(c.posts.get(), 1);
+            assert_eq!(c.retired.get(), 1);
+            assert_eq!(c.status.get(), Some(Status::Failed(error)));
+            assert!(!c.published.get());
+            assert!(gpu.task.is_none());
+        }
+    }
+    #[test]
+    fn a_static_runtime_keeps_its_existing_sealed_step() {
+        let (mut gpu, c) = fixture(false);
+        gpu.post_gpu(Phase::Prefill, &[work()]).unwrap();
+        c.ready.set(true);
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
+        assert_eq!(c.posts.get(), 1);
+        assert_eq!(c.advances.get(), 0);
+        assert_eq!(c.retired.get(), 1);
+        assert!(c.published.get());
+    }
+}

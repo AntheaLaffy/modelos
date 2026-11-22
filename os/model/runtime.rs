@@ -86,6 +86,25 @@ pub struct ProgramInfo {
     pub encoding_reused: bool,
 }
 
+/// The next part of a routing-dependent Step. Nodes are copied from the
+/// caller's buffer. `sealed` says the round has no more work to discover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoundStage {
+    pub nodes: usize,
+    pub sealed: bool,
+}
+impl RoundStage {
+    /// The owner will call again on a later pass (for example after a fill).
+    pub const PENDING: Self = Self {
+        nodes: 0,
+        sealed: false,
+    };
+    pub const COMPLETE: Self = Self {
+        nodes: 0,
+        sealed: true,
+    };
+}
+
 /// The caller's state-copy intent. Restore carries the exact saved Version;
 /// it does not publish it or grant a data/mapping fence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,10 +210,11 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
-    /// Prepare this round's complete original Programs for immutable
+    /// Prepare the round's initial original Programs for immutable
     /// retained Work, into the caller's buffer, and return how many nodes it
     /// filled. A native round is one node; a graph round is every Op its
     /// stages emit. The buffer is sized from the model's own `staging`.
+    /// Unless `round_open` says otherwise, these nodes are the whole Step.
     fn prepare(
         &mut self,
         phase: Phase,
@@ -202,6 +222,26 @@ pub trait Runtime<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize>;
+    /// Whether the just-prepared round has more stages to discover from
+    /// its results. Ordinary complete prepared graphs use the default.
+    fn round_open(&self) -> bool {
+        false
+    }
+    /// Continue the same Step after every node currently appended completed
+    /// successfully. The owner alone calls this, once per pass, with no device
+    /// readers left in flight. The runtime may rebuild its drained Program,
+    /// append nodes or seal the round; it never posts or polls a device here.
+    /// `completed` is the next global node index, so dependencies name nodes
+    /// in this same Step. Mappings and producer flags remain retained until
+    /// the whole Step drains, also when this method fails.
+    fn continue_round(
+        &mut self,
+        _serial: u64,
+        _completed: usize,
+        _nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        Ok(RoundStage::COMPLETE)
+    }
     /// Complete readback and Commit, or abort after real Step drainage.
     fn retire(&mut self, step: &dyn DrainedStep, out: &mut [u32], publish: bool) -> Result<()>;
     /// # Safety
@@ -356,6 +396,17 @@ impl<'a> Native<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
         self.port.prepare(p, b, s, nodes)
+    }
+    pub(crate) fn round_open(&self) -> bool {
+        self.port.round_open()
+    }
+    pub(crate) fn continue_round(
+        &mut self,
+        serial: u64,
+        completed: usize,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        self.port.continue_round(serial, completed, nodes)
     }
     pub(crate) fn retire(&mut self, s: &dyn DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
         self.port.retire(s, o, p)
