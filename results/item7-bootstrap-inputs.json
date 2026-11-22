@@ -1,0 +1,227 @@
+{
+  "scope": "offline mechanism input inspection; no GPU execution or performance measurement",
+  "boot": "/workspaces/core/mtp-build/boot/named-boot.bin",
+  "tapes": [
+    "/local-nvme/assets/native-capacity-boot-r3/input/tape-0.bin",
+    "/local-nvme/assets/native-capacity-boot-r3/input/tape-1.bin"
+  ],
+  "operations": {
+    "33": 1,
+    "2": 284,
+    "11": 13,
+    "1": 19313,
+    "3": 1852,
+    "6": 1,
+    "7": 16,
+    "20": 219,
+    "10": 219,
+    "5": 235,
+    "13": 662,
+    "17": 41,
+    "23": 9408,
+    "24": 1,
+    "14": 16,
+    "16": 4,
+    "18": 2,
+    "19": 1,
+    "29": 1,
+    "27": 1,
+    "31": 1,
+    "30": 4,
+    "28": 1,
+    "0": 1
+  },
+  "native_contexts": [
+    {
+      "channel": 3404726282,
+      "compute_class": 52928,
+      "fault_binding": null
+    },
+    {
+      "channel": 3404726290,
+      "compute_class": 52928,
+      "fault_binding": null
+    },
+    {
+      "channel": 3404726297,
+      "compute_class": 0,
+      "fault_binding": null
+    }
+  ],
+  "schedule_controls": [
+    {
+      "index": 32082,
+      "sequence": 212,
+      "command": 545263893,
+      "name": "runlist_policy",
+      "status": 0,
+      "client": 3251634188,
+      "object": 3404726273,
+      "parameter_bytes": 8,
+      "parameters": [
+        0,
+        1
+      ],
+      "recorded_replies": [
+        {
+          "index": 32084,
+          "sequence": 212,
+          "command": 545263893,
+          "name": "runlist_policy",
+          "status": 0,
+          "client": 3251634188,
+          "object": 3404726273,
+          "parameter_bytes": 8,
+          "parameters": [
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "index": 32095,
+      "sequence": 213,
+      "command": 2691432711,
+      "name": "interleave",
+      "status": 0,
+      "client": 3251634188,
+      "object": 3404726276,
+      "parameter_bytes": 4,
+      "parameters": [
+        0
+      ],
+      "recorded_replies": [
+        {
+          "index": 32097,
+          "sequence": 213,
+          "command": 2691432711,
+          "name": "interleave",
+          "status": 0,
+          "client": 3251634188,
+          "object": 3404726276,
+          "parameter_bytes": 4,
+          "parameters": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "index": 32108,
+      "sequence": 214,
+      "command": 545264144,
+      "name": "compute_preemption",
+      "status": 0,
+      "client": 3251634188,
+      "object": 3404726273,
+      "parameter_bytes": 32,
+      "parameters": [
+        1,
+        3404726282,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "recorded_replies": [
+        {
+          "index": 32110,
+          "sequence": 214,
+          "command": 545264144,
+          "name": "compute_preemption",
+          "status": 0,
+          "client": 3251634188,
+          "object": 3404726273,
+          "parameter_bytes": 32,
+          "parameters": [
+            1,
+            3404726282,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "index": 32121,
+      "sequence": 215,
+      "command": 2691432711,
+      "name": "interleave",
+      "status": 0,
+      "client": 3251634188,
+      "object": 3404726285,
+      "parameter_bytes": 4,
+      "parameters": [
+        2
+      ],
+      "recorded_replies": [
+        {
+          "index": 32123,
+          "sequence": 215,
+          "command": 2691432711,
+          "name": "interleave",
+          "status": 0,
+          "client": 3251634188,
+          "object": 3404726285,
+          "parameter_bytes": 4,
+          "parameters": [
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "index": 32134,
+      "sequence": 216,
+      "command": 545264144,
+      "name": "compute_preemption",
+      "status": 0,
+      "client": 3251634188,
+      "object": 3404726273,
+      "parameter_bytes": 32,
+      "parameters": [
+        1,
+        3404726290,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "recorded_replies": [
+        {
+          "index": 32136,
+          "sequence": 216,
+          "command": 545264144,
+          "name": "compute_preemption",
+          "status": 0,
+          "client": 3251634188,
+          "object": 3404726273,
+          "parameter_bytes": 32,
+          "parameters": [
+            1,
+            3404726290,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "counter_config_operations": [],
+  "unresolved": "A recorded bootstrap control is not a runtime hardware acknowledgement; no KV observation attribution is enabled by this receipt.",
+  "input_scope_note": "native_contexts come from the retained raw input pair; the current named program has four op30 contexts. Runtime uses its own Contexts and live acknowledgements, not this legacy input-pair list.",
+  "source_fact": "The original named program already contains the five schedule controls and recorded replies. Their existence does not substitute for live replies. CONFIG and fault binding are absent in these inspected inputs."
+}

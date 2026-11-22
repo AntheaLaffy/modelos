@@ -51,8 +51,8 @@ pub const COMPUTE_WFI: u32 = 0x0;
 pub const COMPUTE_CTA: u32 = 0x1;
 pub const COMPUTE_CILP: u32 = 0x2;
 
-/// `NV2080_CTRL_FIFO_RUNLIST_SET_SCHED_POLICY_PARAMS`: one word.
-pub const SCHED_POLICY_BYTES: usize = 4;
+/// `NV2080_CTRL_FIFO_RUNLIST_SET_SCHED_POLICY_PARAMS`: flags, then policy.
+pub const SCHED_POLICY_BYTES: usize = 8;
 
 /// `NVA06C_CTRL_INTERLEAVE_LEVEL_PARAMS`: one word.
 pub const INTERLEAVE_LEVEL_BYTES: usize = 4;
@@ -73,7 +73,8 @@ pub unsafe fn runlist_schedule_policy(out: &mut [u8]) -> Result<()> {
     if out.len() < SCHED_POLICY_BYTES {
         return Err(Error::Bounds);
     }
-    out[..4].copy_from_slice(&RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED.to_le_bytes());
+    out[..4].copy_from_slice(&0u32.to_le_bytes());
+    out[4..8].copy_from_slice(&RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED.to_le_bytes());
     Ok(())
 }
 
@@ -114,11 +115,7 @@ pub unsafe fn compute_preemption(
     if out.len() < PREEMPTION_MODE_BYTES {
         return Err(Error::Bounds);
     }
-    let flags = if mode == COMPUTE_WFI {
-        0
-    } else {
-        PREEMPTION_FLAGS_CILP_SET
-    };
+    let flags = PREEMPTION_FLAGS_CILP_SET;
     out[..4].copy_from_slice(&flags.to_le_bytes());
     out[4..8].copy_from_slice(&channel.to_le_bytes());
     // `gfxpPreemptMode` stays zero: this context is compute, not graphics.

@@ -334,6 +334,11 @@ fn actual_step_requires_live_acks_handles_overlap_and_keeps_cancelled_owner() {
     wrong.cancel();
     ex = ex.finish(&wrong, 0, 0).err().unwrap();
     let boot = ex.finish(&s, 0, 0).ok().unwrap();
+    assert_eq!(
+        boot.runlists().get(0).unwrap().preemption,
+        modelos_core::gpu::runlist::Preemption::Fence,
+        "a completed bootstrap without an acknowledged mode supplies no CTA claim"
+    );
     assert_eq!(boot.domain().root(), (0x40000, 1));
     assert_eq!(boot.next_sequence(), 3);
     assert_eq!(boot.contexts().len(), 1);
@@ -763,6 +768,14 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
     assert_eq!(s.status(), Status::Complete);
     let boot = ex.finish(&s, 0, 0).ok().unwrap();
     assert_eq!(boot.contexts().len(), 4);
+    let runlists = boot.runlists();
+    use modelos_core::gpu::runlist::{Engine, Preemption};
+    assert_eq!(runlists.get(0).unwrap().preemption, Preemption::Cta);
+    assert_eq!(runlists.get(1).unwrap().preemption, Preemption::Cta);
+    assert!(runlists.get(1).unwrap().preempts(&runlists.get(0).unwrap()));
+    assert_eq!(runlists.get(2).unwrap().engine, Engine::Copy(0));
+    assert_eq!(runlists.get(3).unwrap().engine, Engine::Copy(1));
+    assert!(runlists.get(4).is_none());
     // Values of THIS retained capture's static-GR reply, not a live GPU claim.
     let geometry = boot.compute().unwrap();
     assert_eq!(

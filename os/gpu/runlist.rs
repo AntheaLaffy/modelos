@@ -91,6 +91,19 @@ impl Runlists {
             lists: [None; Self::MAX],
         }
     }
+    /// Apply observed compute modes in the same channel-index namespace.
+    /// Absence means no interruption claim; copy engines keep their own mode.
+    pub(crate) fn with_preemption(
+        mut self,
+        mut mode: impl FnMut(usize) -> Option<Preemption>,
+    ) -> Self {
+        for (at, list) in self.lists.iter_mut().enumerate() {
+            if let Some(list) = list.as_mut().filter(|list| list.engine == Engine::Compute) {
+                list.preemption = mode(at).unwrap_or(Preemption::Fence);
+            }
+        }
+        self
+    }
     /// Add a runlist. A second list with the same engine and priority is
     /// refused: two runlists of one engine at one priority are one runlist
     /// with a longer queue, and pretending otherwise would make `next` pick

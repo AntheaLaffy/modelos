@@ -31,7 +31,7 @@ fn the_command_numbers_are_the_headers_own() {
 
 #[test]
 fn each_control_states_the_payload_length_the_rpc_will_carry() {
-    assert_eq!(payload_bytes(Control::RunlistPolicy), 4);
+    assert_eq!(payload_bytes(Control::RunlistPolicy), 8);
     assert_eq!(
         payload_bytes(Control::Interleave {
             at: 1,
@@ -51,9 +51,10 @@ fn each_control_states_the_payload_length_the_rpc_will_carry() {
 
 #[test]
 fn the_runlist_interleaves_rather_than_draining_one_channel() {
-    let mut out = [0u8; 4];
+    let mut out = [0u8; 8];
     unsafe { runlist_schedule_policy(&mut out) }.unwrap();
-    assert_eq!(word(&out, 0), RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED);
+    assert_eq!(word(&out, 0), 0, "flags: do not restore a previous policy");
+    assert_eq!(word(&out, 4), RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED);
 }
 
 #[test]
@@ -201,4 +202,12 @@ fn a_buffer_too_small_for_the_whole_rpc_writes_nothing() {
         Err(Error::Bounds)
     );
     assert!(out.iter().all(|b| *b == 0xaa));
+}
+
+#[test]
+fn wait_for_idle_also_sets_the_compute_mode_instead_of_ignoring_it() {
+    let mut out = [0xff; 32];
+    unsafe { compute_preemption(7, COMPUTE_WFI, 0, &mut out) }.unwrap();
+    assert_eq!(word(&out, 0), PREEMPTION_FLAGS_CILP_SET);
+    assert_eq!(word(&out, 12), COMPUTE_WFI);
 }

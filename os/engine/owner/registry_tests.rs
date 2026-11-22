@@ -103,8 +103,20 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         get(id).unwrap().complete_activation(&Fenced).unwrap();
         let turns = Rc::new(RefCell::new(Vec::new()));
         let mut live = crate::engine::OwnerLive::new();
+        let mut turn = activation(id, turns.clone());
+        let actual = crate::gpu::runlist::Runlists::of(
+            [
+                crate::gpu::channel::Engine::Compute,
+                crate::gpu::channel::Engine::Copy,
+            ]
+            .into_iter(),
+        )
+        .with_preemption(|_| Some(crate::gpu::runlist::Preemption::Fence));
         assert!(live
-            .install_activation(activation(id, turns.clone()))
+            .install_activation_with_runlists(Box::new(move |now, runlists| {
+                *runlists = actual;
+                turn(now)
+            }))
             .is_ok());
         // A replacement cannot discard the owner of an accepted activation.
         let rejected = live
@@ -114,6 +126,18 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         drop(rejected);
         let first = crate::engine::pass_once(&mut live, 10).unwrap();
         assert!(first.activation && first.active());
+        assert_eq!(
+            live.runlists.get(0).unwrap().preemption,
+            crate::gpu::runlist::Preemption::Fence
+        );
+        assert_eq!(
+            live.runlists.get(1).unwrap().engine,
+            crate::gpu::runlist::Engine::Copy(0)
+        );
+        assert!(
+            live.runlists.get(2).is_none(),
+            "same activation supplies actual channel count before dispatch"
+        );
         assert_eq!((first.events, first.posted, first.lost), (0, 0, 0));
         assert!(live.published(&first).is_empty());
         let next = crate::engine::pass_once(&mut live, 20).unwrap();

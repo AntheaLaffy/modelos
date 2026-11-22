@@ -168,7 +168,13 @@ mod kernel_entry {
         // only a real fenced Step implements the activation completion proof.
         if stage
             .engine
-            .install_activation(alloc::boxed::Box::new(move |_now| activation.poll()))
+            .install_activation_with_runlists(alloc::boxed::Box::new(move |_now, runlists| {
+                let moved = activation.poll();
+                if let Some(actual) = activation.runlists() {
+                    *runlists = actual;
+                }
+                moved
+            }))
             .is_err()
         {
             unreachable!("one activation owner at startup");

@@ -95,6 +95,15 @@ impl Owner {
         let placed = self.images.finish_pass();
         moved(placed || requested || publication, before, self.progress())
     }
+    /// Schedule observed from this same completed bootstrap's live replies.
+    pub fn runlists(&self) -> Option<crate::gpu::runlist::Runlists> {
+        self.restore
+            .as_ref()?
+            .as_ref()
+            .ok()?
+            .booted()
+            .map(|booted| booted.runlists())
+    }
     fn progress(&self) -> u32 {
         positions(&[self.disk_done, self.payloads_done, self.restore_done])
             | (self.images.progress() << STAGES.len())

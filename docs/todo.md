@@ -660,6 +660,23 @@ agree (quotes 395, 396).
 
 ### 7. The remaining hardware mechanisms (part 8). Lane `codex`.
 
+- Progress (2026-11-22): the original bootstrap already posts both compute
+  channels' CTA controls. Executor now observes those accepted requests and
+  their matching live acknowledgements, retaining modes by actual RM channel
+  identity. Booted projects them onto the same context order/engine roles;
+  the activation turn supplies that table to the owner before dispatch.
+  Missing acknowledgements supply no CTA claim and do not add a boot gate.
+  The full original bootstrap corpus test checks both CTA compute channels
+  and both copy roles, with explicit simulated GSP/MMIO replies. Tests also
+  cover absent, failed, mismatched and changing modes and the owner-table
+  handoff. The control encoder now emits the original flags/policy words and
+  sets CILP_SET even when selecting WFI. The offline input receipt is in
+  `results/item7-bootstrap-inputs.json`; it qualifies no live hardware.
+  Access-count policy publication remains open: these inspected inputs carry
+  neither a fault/INST binding nor a counter CONFIG observation. Runtime must
+  obtain actual identity/granularity and preserve notification epochs before
+  attributing a count to a current KV Object. Item 7 is not complete.
+
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
   mappings use 2 MiB GPU pages.

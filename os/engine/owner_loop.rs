@@ -701,7 +701,8 @@ pub struct Live {
     pub posted_at: [u64; MAX_INSTANCES],
     pub runlists: crate::gpu::runlist::Runlists,
     post_cursor: u64,
-    activation: Option<alloc::boxed::Box<dyn FnMut(u64) -> bool>>,
+    activation:
+        Option<alloc::boxed::Box<dyn FnMut(u64, &mut crate::gpu::runlist::Runlists) -> bool>>,
     /// The training Job this pass drives beside the registry's serving
     /// Instances (`engine::training::Training`), under the id `TRAINING`.
     training: Option<alloc::boxed::Box<dyn Instance>>,
@@ -755,6 +756,22 @@ impl Live {
         if self.activation.is_some() {
             return Err(turn);
         }
+        let mut turn = turn;
+        self.activation = Some(alloc::boxed::Box::new(move |now, _| turn(now)));
+        Ok(())
+    }
+    /// The boot owner supplies the same acknowledged channel schedule to this
+    /// pass before it dispatches any Instance. No second device loop or grant.
+    pub fn install_activation_with_runlists(
+        &mut self,
+        turn: alloc::boxed::Box<dyn FnMut(u64, &mut crate::gpu::runlist::Runlists) -> bool>,
+    ) -> core::result::Result<
+        (),
+        alloc::boxed::Box<dyn FnMut(u64, &mut crate::gpu::runlist::Runlists) -> bool>,
+    > {
+        if self.activation.is_some() {
+            return Err(turn);
+        }
         self.activation = Some(turn);
         Ok(())
     }
@@ -779,7 +796,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
     let activation = match live.activation.as_mut() {
-        Some(turn) => turn(now),
+        Some(turn) => turn(now, &mut live.runlists),
         None => false,
     };
     let mut candidates = [Candidate {

@@ -486,6 +486,7 @@ pub struct Executor<'a, H: Hardware> {
     clock_pair: Option<(u64, u64)>,
     domain: Trace,
     topology: super::topology::Trace,
+    preemption: super::preemption::Trace,
     next_sequence: u32,
 }
 impl<'a, H: Hardware> Executor<'a, H> {
@@ -543,6 +544,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             clock_pair: None,
             domain: Trace::default(),
             topology: super::topology::Trace::default(),
+            preemption: super::preemption::Trace::default(),
             next_sequence: 1,
         })
     }
@@ -647,6 +649,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 if a == 0x25 {
                     self.domain.request(frame);
                     self.topology.request(frame)?;
+                    self.preemption.request(frame);
                     if payload_len >= 32 {
                         self.next_sequence = self.next_sequence.max(
                             w32(frame.payload(), 24)
@@ -680,6 +683,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 }
                 self.domain.reply(&self.rx[..received.bytes]);
                 self.topology.reply(&self.rx[..received.bytes])?;
+                self.preemption.reply(&self.rx[..received.bytes]);
                 self.reply = None;
                 true
             }
@@ -838,6 +842,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             ring: self.ring,
             next_sequence: self.next_sequence,
             compute: self.topology.compute(),
+            preemption: self.preemption,
         })
     }
     /// Recover original resources only after actual firmware/GPU DMA quiescence.
@@ -903,6 +908,7 @@ impl<H: Hardware> Device for Executor<'_, H> {
 /// Completed original bootstrap, retaining all actual hardware and scratch.
 /// It gives no model Ready or Version grant and does not release the GSP ring.
 pub struct Booted<'a, H: Hardware> {
+    preemption: super::preemption::Trace,
     compute: Option<super::topology::Compute>,
     hardware: H,
     program: Program<'a>,
@@ -916,6 +922,22 @@ impl<'a, H: Hardware> Booted<'a, H> {
     /// Exact geometry from the already acknowledged static-GR control, if present.
     pub fn compute(&self) -> Result<super::topology::Compute> {
         self.compute.ok_or(Error::Missing)
+    }
+
+    /// The original channel order/roles and live acknowledged compute modes.
+    /// An absent mode stays fence-only; no RPC is issued by reading this table.
+    pub fn runlists(&self) -> crate::gpu::runlist::Runlists {
+        crate::gpu::runlist::Runlists::of(
+            (0..self.program.contexts.len())
+                .filter_map(|at| self.program.contexts.get(at).ok().map(|c| c.role())),
+        )
+        .with_preemption(|at| {
+            self.program
+                .contexts
+                .get(at)
+                .ok()
+                .and_then(|c| self.preemption.mode(c.channel()))
+        })
     }
 
     /// Live acknowledged private domain that matched the original expectation.
@@ -1088,6 +1110,7 @@ mod schedule_tests {
         Booted {
             hardware,
             compute: None,
+            preemption: super::super::preemption::Trace::default(),
             program: Program {
                 tape: &[],
                 contexts: Contexts {
