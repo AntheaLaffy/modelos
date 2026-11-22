@@ -446,7 +446,7 @@ impl RamTier {
         layer: u32,
         entries: &[u32],
         slots: &mut [u32],
-        need: &mut [u8],
+        need: &mut [usize],
     ) -> Result<usize, crate::Error> {
         let (map, keys, clock) = self.tier().ok_or(crate::Error::State)?;
         let mut needed = 0usize;
@@ -473,7 +473,7 @@ impl RamTier {
                 }
                 keys[slot as usize] = key + 1;
                 map[key] = slot + 1;
-                need[needed] = k as u8;
+                need[needed] = k;
                 needed += 1;
                 slot
             };
@@ -486,7 +486,7 @@ impl RamTier {
     }
     /// The request is served: its slots stay as referenced, or, after a
     /// failed read, the slots it was reading hold nothing.
-    pub fn release(&self, slots: &[u32], need: &[u8], failed: bool) {
+    pub fn release(&self, slots: &[u32], need: &[usize], failed: bool) {
         let Some((map, keys, clock)) = self.tier() else {
             return;
         };
@@ -592,6 +592,31 @@ mod retirement_tests {
             tier.release(&slots, &need, false);
             tier.retire().unwrap();
             assert_eq!(tier.evictions(), 0);
+            assert_eq!(objects::free_bytes(), free);
+            // A prompt can miss all 512 Experts. In particular entry 511
+            // must identify its own slot on failure, without u8 truncation.
+            assert!(
+                tier.adopt(
+                    Sizing {
+                        minimum_slots: 512,
+                        ..sizing
+                    },
+                    &addresses
+                )
+                .unwrap()
+                    >= 512
+            );
+            let entries = core::array::from_fn::<_, 512, _>(|i| i as u32);
+            let mut slots = [0; 512];
+            let mut need = [0usize; 512];
+            assert_eq!(tier.assign(128, &entries, &mut slots, &mut need), Ok(512));
+            assert_eq!(need[255], 255);
+            assert_eq!(need[256], 256);
+            assert_eq!(need[511], 511);
+            assert_eq!(tier.retire(), Err(crate::Error::State));
+            tier.release(&slots, &need, true);
+            assert!(entries.iter().all(|&e| tier.slot_of(128, e).is_none()));
+            tier.retire().unwrap();
             assert_eq!(objects::free_bytes(), free);
         }
     }

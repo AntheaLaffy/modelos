@@ -65,8 +65,9 @@ pub const MAX_HELPERS: usize = 15;
 const TAG_PLE: u32 = 1;
 const TAG_PART: u32 = 2;
 const TAG_PROBE: u32 = 3;
-/// Distinct Experts one layer's window can miss: its pairs (`plan.cap`).
-pub const MAX_MISSES: usize = 80;
+/// Distinct Experts a Flash prompt layer can miss. Window lists still
+/// contain only their own routed pairs (`plan.cap`).
+pub const MAX_MISSES: usize = 512;
 /// A pending swap of the adaptive tier, packed in one word: valid, landed
 /// (its fetch is in a published round), layer, incoming and outgoing
 /// Experts, and the VRAM slot the incoming one takes.
@@ -204,6 +205,61 @@ pub struct Fills {
     bad_y: AtomicU32,
 }
 
+/// One source request, not a Step completion. Its generation distinguishes
+/// successive requests for the same layer and Expert set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PromptFill {
+    generation: u32,
+    layer: u32,
+    count: u32,
+}
+/// The exact initialized pool blob, with its existing coherent CPU view.
+pub struct PromptBlob<'a, 'image> {
+    pub weights: super::expert::ExpertBlob<'a, 'image>,
+    pub cpu: *const u8,
+}
+impl Fills {
+    fn begin(&self, layer: u32, experts: &[u32]) -> Result<PromptFill> {
+        if experts.len() > MAX_MISSES {
+            return Err(Error::Capacity);
+        }
+        if self.failed.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        let previous = self.requested.load(Ordering::Acquire);
+        if self.filled.load(Ordering::Acquire) != previous {
+            return Err(Error::State);
+        }
+        let generation = previous.wrapping_add(1).max(1);
+        for (cell, &expert) in self.entries.iter().zip(experts) {
+            cell.store(expert, Ordering::Relaxed);
+        }
+        self.layer.store(layer, Ordering::Relaxed);
+        self.count.store(experts.len() as u32, Ordering::Relaxed);
+        self.requested.store(generation, Ordering::Release);
+        if experts.is_empty() {
+            self.filled.store(generation, Ordering::Release);
+        }
+        Ok(PromptFill {
+            generation,
+            layer,
+            count: experts.len() as u32,
+        })
+    }
+    fn complete(&self, request: PromptFill) -> Result<bool> {
+        if self.requested.load(Ordering::Acquire) != request.generation {
+            return Err(Error::State);
+        }
+        if self.filled.load(Ordering::Acquire) != request.generation {
+            return Ok(false);
+        }
+        if self.failed.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        Ok(true)
+    }
+}
+
 /// What the owner's waiting line prints about the walk and the fills.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FillState {
@@ -246,6 +302,9 @@ struct FillTiming {
 
 pub struct Filler {
     fills: Fills,
+    /// A composed prompt keeps this source request until its CPU/GPU readers
+    /// drain. The captured walk uses the same channel between those rounds.
+    prompt: Cell<Option<PromptFill>>,
     #[cfg(feature = "kernel")]
     reader: UnsafeCell<Option<WeightReader>>,
     /// The reused reader's immutable activation preload is outside service.
@@ -254,7 +313,7 @@ pub struct Filler {
     /// The RAM tier: its pool, tables and eviction policy.
     tier: modelos_core::memory::tier::RamTier,
     /// The entries of the request being served that need a read.
-    need: UnsafeCell<[u8; MAX_MISSES]>,
+    need: UnsafeCell<[usize; MAX_MISSES]>,
     need_count: Cell<u32>,
     /// The request being served (step + 1), and the next part of it.
     serving: Cell<u32>,
@@ -342,6 +401,7 @@ impl Filler {
                 bad_x: AtomicU32::new(0),
                 bad_y: AtomicU32::new(0),
             },
+            prompt: Cell::new(None),
             #[cfg(feature = "kernel")]
             reader: UnsafeCell::new(None),
             #[cfg(feature = "kernel")]
@@ -407,6 +467,9 @@ impl Filler {
     /// Owner core; nothing reads the pool before this returns.
     #[cfg(feature = "kernel")]
     pub unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
+        if self.prompt.get().is_some() {
+            return Err(Error::State);
+        }
         if (*self.reader.get())
             .as_ref()
             .is_some_and(|reader| reader.busy())
@@ -467,6 +530,118 @@ impl Filler {
     }
     pub fn ready(&self) -> bool {
         self.tier.ready()
+    }
+    /// Start one prompt source request without waiting in the owner. The
+    /// existing `serve` pass assigns slots, posts disk Moves and publishes
+    /// completion. An empty request needs no source disk.
+    ///
+    /// # Safety
+    /// Owner core, with no captured walk or earlier pool reader in flight.
+    /// Do not move or rewrite these pool slots before `end_prompt`.
+    pub unsafe fn begin_prompt(
+        &self,
+        model: &super::Model<'_>,
+        layer: u32,
+        experts: &[u32],
+    ) -> Result<PromptFill> {
+        if self.prompt.get().is_some() {
+            return Err(Error::State);
+        }
+        if layer >= model.experts().layers()
+            || experts.iter().any(|&e| e >= model.experts().experts())
+        {
+            return Err(Error::Invalid);
+        }
+        if !experts.is_empty() && !self.ready() {
+            return Err(Error::State);
+        }
+        // Assignment pins the whole requested set. Refuse insufficient
+        // pool space before publishing, rather than leave a partial fill.
+        if experts.len() > self.tier.slots() as usize {
+            return Err(Error::Capacity);
+        }
+        if self.fills.failed.load(Ordering::Acquire) != 0 {
+            // A failure may publish before the other disk lanes drain.
+            // Never reuse their pool destinations while a late write exists.
+            #[cfg(feature = "kernel")]
+            if (*self.reader.get())
+                .as_ref()
+                .is_some_and(|reader| reader.busy())
+            {
+                return Err(Error::State);
+            }
+            self.fills.failed.store(0, Ordering::Relaxed);
+        }
+        let request = self.fills.begin(layer, experts)?;
+        self.prompt.set(Some(request));
+        Ok(request)
+    }
+    pub fn prompt_ready(&self, request: PromptFill) -> Result<bool> {
+        if self.prompt.get() != Some(request) {
+            return Err(Error::State);
+        }
+        self.fills.complete(request)
+    }
+    /// Freeze one completed source through the Program's mapping lifetime.
+    /// The pool's GPU alias was published by activation's real MMU fence.
+    ///
+    /// # Safety
+    /// No pool writer or assignment until every accepted reader of this
+    /// blob has drained. `end_prompt` follows those fences, including failure.
+    pub unsafe fn prompt_blob<'a, 'image>(
+        &'a self,
+        model: &'a super::Model<'image>,
+        request: PromptFill,
+        index: usize,
+        mappings: &[&'a Mapping],
+    ) -> Result<PromptBlob<'a, 'image>> {
+        if !self.prompt_ready(request)? || index >= request.count as usize {
+            return Err(Error::State);
+        }
+        let expert = self.fills.entries[index].load(Ordering::Relaxed);
+        let slot = self.fills.slots[index].load(Ordering::Relaxed);
+        if self.tier.slot_of(request.layer, expert) != Some(slot) {
+            return Err(Error::State);
+        }
+        let bytes = model
+            .experts()
+            .format(request.layer)
+            .map_err(|_| Error::Invalid)?
+            .bytes;
+        if bytes > self.tier.stride() {
+            return Err(Error::Invalid);
+        }
+        let base = self.fills.gpu_chunks[slot as usize / POOL_CHUNK].load(Ordering::Acquire);
+        if base == 0 {
+            return Err(Error::State);
+        }
+        let address = base + (slot as u64 % POOL_CHUNK as u64) * self.tier.stride();
+        let range = super::program::locate(mappings, address, bytes).map_err(|_| Error::Invalid)?;
+        Ok(PromptBlob {
+            weights: super::expert::ExpertBlob::after_transfer(model, request.layer, expert, range)
+                .map_err(|_| Error::Invalid)?,
+            cpu: self.slot_address(slot).ok_or(Error::State)?.cast_const(),
+        })
+    }
+    /// Release the source request after its readers and disk operations drain.
+    ///
+    /// # Safety
+    /// Every CPU/GPU reader has fenced, even for cancellation or failure.
+    pub unsafe fn end_prompt(&self, request: PromptFill) -> Result<()> {
+        if self.prompt.get() != Some(request)
+            || self.fills.filled.load(Ordering::Acquire) != request.generation
+        {
+            return Err(Error::State);
+        }
+        #[cfg(feature = "kernel")]
+        if (*self.reader.get())
+            .as_ref()
+            .is_some_and(|reader| reader.busy())
+        {
+            return Err(Error::State);
+        }
+        self.prompt.set(None);
+        Ok(())
     }
     /// Take more of the RAM that has become free since adoption: the pool
     /// was sized when the other Instances still held theirs, so a model
@@ -1019,7 +1194,6 @@ pub struct Walk {
     stride: u64,
     scratch: *mut Scratch,
     /// This walk's last fill request number.
-    ticket: u32,
     /// Helpers that compute the CPU share beside this walk (0: it computes
     /// every missed Expert itself).
     helpers: u32,
@@ -1153,7 +1327,6 @@ impl Walk {
             tier: &filler.tier,
             stride: filler.tier.stride(),
             scratch,
-            ticket: filler.fills.requested.load(Ordering::Relaxed),
             helpers: 0,
             tail_eligible: false,
             pcie_num: plan.pcie_num.min(256),
@@ -1330,19 +1503,10 @@ impl Walk {
     /// Ask the owner for the missed blobs and wait until they are in the pool.
     fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
         let fills = unsafe { &*self.fills };
-        for (cell, &expert) in fills.entries.iter().zip(misses) {
-            cell.store(expert, Ordering::Relaxed);
-        }
-        fills.layer.store(step, Ordering::Relaxed);
-        fills.count.store(misses.len() as u32, Ordering::Relaxed);
-        self.ticket = self.ticket.wrapping_add(1);
         self.mark(step, 3, misses.len());
-        fills.requested.store(self.ticket, Ordering::Release);
-        while fills.filled.load(Ordering::Acquire) != self.ticket {
+        let request = fills.begin(step, misses)?;
+        while !fills.complete(request)? {
             core::hint::spin_loop();
-        }
-        if fills.failed.load(Ordering::Acquire) != 0 {
-            return Err(Error::Engine);
         }
         Ok(())
     }
@@ -1882,5 +2046,48 @@ mod pending_tests {
         let landed = Pending { landed: true, ..p };
         assert_eq!(Pending::unpack(landed.pack()), Some(landed));
         assert_eq!(Pending::unpack(0), None);
+    }
+}
+
+#[cfg(test)]
+mod prompt_fill_tests {
+    use super::*;
+    #[test]
+    fn source_channel_distinguishes_pending_stale_failed_and_empty_requests() {
+        let filler = Filler::new();
+        let f = &filler.fills;
+        let ids = core::array::from_fn::<_, MAX_MISSES, _>(|i| i as u32);
+        let first = f.begin(47, &ids).unwrap();
+        assert_eq!(first.count, 512);
+        assert_eq!(f.entries[511].load(Ordering::Relaxed), 511);
+        assert_eq!(f.complete(first), Ok(false));
+        assert_eq!(f.begin(47, &ids), Err(Error::State));
+        filler.prompt.set(Some(first));
+        assert_eq!(filler.prompt_ready(first), Ok(false));
+        assert_eq!(unsafe { filler.end_prompt(first) }, Err(Error::State));
+        // Emulate the existing disk reader's successful completion, not
+        // any GPU/CPU computation or source payload.
+        f.filled.store(first.generation, Ordering::Release);
+        assert_eq!(filler.prompt_ready(first), Ok(true));
+        unsafe { filler.end_prompt(first) }.unwrap();
+        assert_eq!(filler.prompt_ready(first), Err(Error::State));
+        let next = f.begin(47, &ids).unwrap();
+        assert_ne!(first.generation, next.generation);
+        assert_eq!(f.complete(first), Err(Error::State));
+        f.failed.store(1, Ordering::Relaxed);
+        f.filled.store(next.generation, Ordering::Release);
+        filler.prompt.set(Some(next));
+        assert_eq!(filler.prompt_ready(next), Err(Error::Engine));
+        unsafe { filler.end_prompt(next) }.unwrap();
+        assert_eq!(f.begin(47, &[]), Err(Error::Engine));
+        // The owner clears failure only after the remaining disk lanes drain.
+        f.failed.store(0, Ordering::Relaxed);
+        let empty = f.begin(47, &[]).unwrap();
+        assert_eq!(f.complete(empty), Ok(true));
+        assert_eq!(f.failed.load(Ordering::Relaxed), 0);
+        assert_eq!(f.begin(0, &[0; MAX_MISSES + 1]), Err(Error::Capacity));
+        f.requested.store(u32::MAX, Ordering::Relaxed);
+        f.filled.store(u32::MAX, Ordering::Relaxed);
+        assert_eq!(f.begin(0, &[]).unwrap().generation, 1);
     }
 }

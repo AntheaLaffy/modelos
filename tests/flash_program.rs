@@ -465,6 +465,16 @@ fn composition_binding(
     .unwrap();
     unsafe { frame.bind_mapping(frame_range) }.unwrap();
     let mut composition = frame.finish(graph, arena_range).unwrap();
+    let filler = flash::walk::Filler::new();
+    let empty = unsafe { filler.begin_prompt(model, 0, &[]) }.unwrap();
+    assert_eq!(filler.prompt_ready(empty), Ok(true));
+    assert_eq!(
+        unsafe { filler.begin_prompt(model, 0, &[]) },
+        Err(modelos_core::Error::State)
+    );
+    unsafe { filler.end_prompt(empty) }.unwrap();
+    assert_eq!(filler.prompt_ready(empty), Err(modelos_core::Error::State));
+
     use modelos_core::model::graph::Places;
     for layer in [0, model.prompt().weights().geometry().unwrap().layers - 1] {
         let readback = composition.host(H::RouteIds).unwrap();

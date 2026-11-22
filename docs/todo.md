@@ -154,25 +154,34 @@ agree (quotes 395, 396).
     top-k. The generic recorder can end after a copy: its final SYS release
     follows the copy acquire, with descriptor upload and optional timestamps
     retained. Composition resolves the frame's prepared PLE, MTP records and
-    route-readback views. The initial compute/readback regression passed;
-    final host checks for this increment were run but cannot compile while
-    item 4b's HTTP rewrite has unresolved `httparse` and removed helpers.
-    Rerun the required checks when that owned file is complete; no GPU result
-    or completed runtime integration is claimed here.
+    route-readback views. Required host checks now pass, including the final
+    copy/acquire/SYS-release ordering, descriptor upload and timestamp cases.
+    Flash's per-layer runtime continuation remains below.
   - The captured MTP protocol already declares `Rin_` as field 16
     (`capture_frames.input_views`); field 15 is `window_R_`. Packaging now
     preserves field 16 in an optional v5 Live extension, leaving existing
     roles and slot rows in place. The graph resolves MTP_INPUT from that
     declared role; v4 remains readable with no declared input. The current
-    parts disk has not been rebuilt for this extension. Python parts checks
-    pass; Rust checks are still blocked by item 4b's in-progress HTTP file.
+    parts disk has not been rebuilt for this extension. Python parts and all
+    required Rust host checks pass, including v4 absence and v5 role extents
+    with unchanged slot geometry.
   - Composition now binds each planned group's operands from its charged
     buffers: global gate/up rows, that group's GU/hidden interval, local Q8
     hidden rows and relative down bounds, and its exact coherent output
     interval. Input quantization uses the prepared inverse slots once per
     layer. The host fixture records/posts the registered quantize, hidden
     and MMQ builders on these views, including partial groups and CPU-tail
-    layouts; these additions still await compilation after the HTTP fix.
+    layouts. All required host checks pass.
+  - The composed prompt now has a nonblocking source request/status/blob
+    port on the existing Filler. It serves up to 512 missed Experts through
+    the same disk reader and RAM tier, resolves their MMU-fenced pool aliases,
+    and holds the request until its CPU/GPU readers and disk lanes drain.
+    Captured walks use the same generation channel; stale, failed and empty
+    requests remain distinct. Tier fill indexes now use `usize`, preserving
+    ordinals above 255. Host checks cover the channel and all 512 assignment
+    ordinals, failed-fill cleanup, and existing window behavior; freestanding
+    passes with no warning. The per-layer continuation still needs to call
+    this port.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
