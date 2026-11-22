@@ -41,4 +41,4 @@ Each model checks its first answer against a recorded reference before any numbe
 
 ## Order of work
 
-F9 first for agent traffic (every turn re-reads the session today), then F4, F5, F6 and Q1: each is host code beside the captured programs, small, and each has Strata's or vLLM's own rule and tests to port. Then F2 and F3 (the copy engine already moves blobs between Steps), then F7 and F8 (the recapture), then the unchecked rows. The Strata baseline is rerun at its defaults (the first bullet above) before any Flash comparison.
+The order is step 2 of `docs/todo.md`. The Strata baseline runs at its own defaults (the first bullet above) before any Flash comparison.
