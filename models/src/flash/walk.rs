@@ -31,6 +31,8 @@
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
 pub mod prompt;
+mod source;
+pub use source::PromptSource;
 
 use core::{
     cell::{Cell, UnsafeCell},
@@ -48,6 +50,8 @@ pub const WALK: u64 = 0x464c_5357;
 /// A round whose token a window already accepted: its Step's one Op, which
 /// runs nothing (`FlashSlot::prepare_template`).
 pub const HELD: u64 = 0x464c_4844;
+/// Accepted source preparation on the existing walk's CPU ring.
+pub const PROMPT_SOURCE: u64 = 0x464c_5053;
 /// A helper's Op for one round: it computes the missed Experts the walk puts
 /// on the board until the walk has run the round's last step. `args` is the
 /// helper's index (bits 48 up), the round (bits 16 to 47) and the round's
@@ -185,6 +189,9 @@ pub struct Fills {
     chunks: [AtomicU64; POOL_CHUNKS],
     /// The request number once every requested blob is in the pool.
     filled: AtomicU32,
+    /// The reader has no remaining writer for this request generation.
+    quiet: AtomicU32,
+    source: source::Task,
     /// Nonzero once the owner failed a read; `filled` is raised with it.
     failed: AtomicU32,
     /// Where the walk is (`step << 8 | phase`) and its last refusal
@@ -239,12 +246,22 @@ impl Fills {
         self.requested.store(generation, Ordering::Release);
         if experts.is_empty() {
             self.filled.store(generation, Ordering::Release);
+            self.quiet.store(generation, Ordering::Release);
         }
         Ok(PromptFill {
             generation,
             layer,
             count: experts.len() as u32,
         })
+    }
+    fn wait_quiet(&self, request: PromptFill) -> Result<()> {
+        while self.quiet.load(Ordering::Acquire) != request.generation {
+            core::hint::spin_loop();
+        }
+        if !self.complete(request)? {
+            return Err(Error::State);
+        }
+        Ok(())
     }
     fn complete(&self, request: PromptFill) -> Result<bool> {
         if self.requested.load(Ordering::Acquire) != request.generation {
@@ -392,6 +409,8 @@ impl Filler {
                 round_tail: AtomicU32::new(0),
                 tail_skipped: AtomicU64::new(0),
                 filled: AtomicU32::new(0),
+                quiet: AtomicU32::new(0),
+                source: source::Task::new(),
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
                 refused: AtomicU32::new(0),
@@ -467,7 +486,7 @@ impl Filler {
     /// Owner core; nothing reads the pool before this returns.
     #[cfg(feature = "kernel")]
     pub unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
-        if self.prompt.get().is_some() {
+        if self.prompt.get().is_some() || !self.fills.source.idle() {
             return Err(Error::State);
         }
         if (*self.reader.get())
@@ -531,20 +550,13 @@ impl Filler {
     pub fn ready(&self) -> bool {
         self.tier.ready()
     }
-    /// Start one prompt source request without waiting in the owner. The
-    /// existing `serve` pass assigns slots, posts disk Moves and publishes
-    /// completion. An empty request needs no source disk.
-    ///
-    /// # Safety
-    /// Owner core, with no captured walk or earlier pool reader in flight.
-    /// Do not move or rewrite these pool slots before `end_prompt`.
-    pub unsafe fn begin_prompt(
+    unsafe fn check_prompt_sources(
         &self,
         model: &super::Model<'_>,
         layer: u32,
         experts: &[u32],
-    ) -> Result<PromptFill> {
-        if self.prompt.get().is_some() {
+    ) -> Result<()> {
+        if self.prompt.get().is_some() || !self.fills.source.idle() {
             return Err(Error::State);
         }
         if layer >= model.experts().layers()
@@ -572,9 +584,48 @@ impl Filler {
             }
             self.fills.failed.store(0, Ordering::Relaxed);
         }
-        let request = self.fills.begin(layer, experts)?;
+        if self.fills.requested.load(Ordering::Acquire) != self.fills.filled.load(Ordering::Acquire)
+        {
+            return Err(Error::State);
+        }
+        Ok(())
+    }
+    /// Stage the descriptor only; its accepted CPU Op starts the fill.
+    /// # Safety
+    /// Owner, after prior readers drain. Keep this Filler and the descriptor
+    /// until the Step drains, including a cancelled or failed accepted Op.
+    pub unsafe fn prepare_prompt_source(
+        &self,
+        model: &super::Model<'_>,
+        layer: u32,
+        experts: &[u32],
+        rows: u32,
+    ) -> Result<PromptSource> {
+        self.check_prompt_sources(model, layer, experts)?;
+        self.fills.source.stage(layer, experts, rows)
+    }
+    /// # Safety
+    /// The source CPU Op has completed successfully in this same Step.
+    /// A task state word alone never replaces its device completion.
+    pub unsafe fn claim_prompt_source(&self, source: PromptSource) -> Result<PromptFill> {
+        if self.prompt.get().is_some() {
+            return Err(Error::State);
+        }
+        let request = self.fills.source.request(source)?;
+        if !self.fills.complete(request)?
+            || self.fills.quiet.load(Ordering::Acquire) != request.generation
+        {
+            return Err(Error::State);
+        }
         self.prompt.set(Some(request));
+        self.fills.source.clear(source)?;
         Ok(request)
+    }
+    /// # Safety
+    /// The Step drained. A staged descriptor that never posted starts no I/O;
+    /// an accepted descriptor must have completed before it is abandoned.
+    pub unsafe fn abandon_prompt_source(&self, source: PromptSource) -> Result<()> {
+        self.fills.source.clear(source)
     }
     pub fn prompt_ready(&self, request: PromptFill) -> Result<bool> {
         if self.prompt.get() != Some(request) {
@@ -1129,6 +1180,11 @@ impl Filler {
                 .ple_ready
                 .store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
         }
+        if !reader.busy() {
+            fills
+                .quiet
+                .store(fills.filled.load(Ordering::Acquire), Ordering::Release);
+        }
         result
     }
 }
@@ -1504,10 +1560,7 @@ impl Walk {
         let fills = unsafe { &*self.fills };
         self.mark(step, 3, misses.len());
         let request = fills.begin(step, misses)?;
-        while !fills.complete(request)? {
-            core::hint::spin_loop();
-        }
-        Ok(())
+        fills.wait_quiet(request)
     }
 
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
@@ -1579,7 +1632,12 @@ impl CpuKernels for Walk {
         if kernel == ASSIST {
             return self.assist(args);
         }
-        let result = self.walk(kernel, args, rows);
+        let result = if kernel == PROMPT_SOURCE {
+            let fills = unsafe { &*self.fills };
+            fills.source.run(fills, args)
+        } else {
+            self.walk(kernel, args, rows)
+        };
         if let Err(e) = result {
             let fills = unsafe { &*self.fills };
             fills.abort.store(1, Ordering::Release);

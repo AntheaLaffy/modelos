@@ -466,14 +466,22 @@ fn composition_binding(
     unsafe { frame.bind_mapping(frame_range) }.unwrap();
     let mut composition = frame.finish(graph, arena_range).unwrap();
     let filler = flash::walk::Filler::new();
-    let empty = unsafe { filler.begin_prompt(model, 0, &[]) }.unwrap();
-    assert_eq!(filler.prompt_ready(empty), Ok(true));
+    let before = filler.state().requested;
+    let source = unsafe { filler.prepare_prompt_source(model, 0, &[], 512) }.unwrap();
+    let nodes = [modelos_core::step::Node {
+        device: 0,
+        op: source.op(),
+        after: &[],
+    }];
+    let mut cancelled = modelos_core::step::Step::<1>::new(762, &nodes, &[]).unwrap();
+    cancelled.cancel();
+    assert!(cancelled.is_drained());
     assert_eq!(
-        unsafe { filler.begin_prompt(model, 0, &[]) },
-        Err(modelos_core::Error::State)
+        filler.state().requested,
+        before,
+        "staging a source descriptor starts no I/O"
     );
-    unsafe { filler.end_prompt(empty) }.unwrap();
-    assert_eq!(filler.prompt_ready(empty), Err(modelos_core::Error::State));
+    unsafe { filler.abandon_prompt_source(source) }.unwrap();
 
     use modelos_core::model::graph::Places;
     for layer in [0, model.prompt().weights().geometry().unwrap().layers - 1] {

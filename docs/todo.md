@@ -202,6 +202,14 @@ agree (quotes 395, 396).
     prefix and a post-fence table replacement; the resolved blob records and
     drains the original gather/MMQ Program. Table values and weight uploads
     remain emulated in that host fixture.
+  - Prompt source preparation is now an accepted CPU Op on the existing
+    walk ring. Staging starts no I/O; the Op publishes the existing fill
+    request and completes only at the reader's quiet generation, including
+    failed reads with other lanes still writing. The owner then claims the
+    frozen sources or abandons a drained/cancelled descriptor. Captured walks
+    share the same quiet wait. Host tests use the real CPU queue and Step for
+    success, failure and accepted cancellation, plus unposted cancellation
+    and stale descriptor generations; disk completion reports are emulated.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
