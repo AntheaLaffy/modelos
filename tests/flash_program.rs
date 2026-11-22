@@ -537,6 +537,7 @@ fn composition_binding(
         H::Counts,
         H::Offsets,
         H::Order,
+        H::PleRows,
     ] {
         let span = layout.host(id);
         let range = composition.host(id).unwrap();
@@ -563,6 +564,98 @@ fn composition_binding(
         last = span.offset + span.bytes;
     }
     assert!(last <= layout.frame.size() as u64);
+    // Stage the same request metadata at its actual coherent aliases. No
+    // PLE payload is read here and no embedding/Expert result is synthesized.
+    for rows in [1, 64, 65, 127, 128, 512] {
+        for position in [0, 3, 17] {
+            let mut sequence: Vec<_> = (0..position + rows + 1).map(|i| 100 + i).collect();
+            if position >= 3 {
+                sequence[position as usize - 2] = flash::ple::EOS as u32;
+            }
+            let ple = unsafe { composition.host_pointer(H::Ple).cast::<u32>() };
+            unsafe {
+                ple.write_volatile(0x12345678);
+            }
+            let inputs =
+                unsafe { composition.prompt_inputs(model, &sequence, position, rows) }.unwrap();
+            assert_eq!(inputs.ple_rows.len(), rows as usize * flash::ple::HEADS);
+            assert_eq!(inputs.ple_rows.as_ptr(), unsafe {
+                composition.host_pointer(H::PleRows).cast::<u32>()
+            });
+            assert_eq!(inputs.ple_output.cast::<u32>(), ple);
+            assert_eq!(
+                unsafe { ple.read_volatile() },
+                0x12345678,
+                "PLE destination still belongs to its reader"
+            );
+            for (t, hashes) in inputs.ple_rows.chunks_exact(flash::ple::HEADS).enumerate() {
+                let at = position as usize + t;
+                let prev = |d: usize| at.checked_sub(d).map_or(-1, |i| sequence[i] as i32);
+                let mut original = [0; flash::ple::HEADS];
+                flash::ple::rows(sequence[at] as i32, [prev(2), prev(1)], &mut original);
+                assert_eq!(hashes, original);
+            }
+            let actual = unsafe {
+                std::slice::from_raw_parts(
+                    composition.host_pointer(H::Positions).cast::<i32>(),
+                    rows as usize * 4,
+                )
+            };
+            let g = model.prompt().weights().geometry().unwrap();
+            let block = model.live().shape[6] as u32;
+            for (i, record) in actual.chunks_exact(4).enumerate() {
+                let at = position + i as u32;
+                assert_eq!(
+                    record,
+                    [
+                        at as i32,
+                        (at + 1) as i32,
+                        ((at + 1) / block) as i32,
+                        (at + 1).min(g.idx_top_k + block - 1) as i32
+                    ]
+                );
+            }
+            let heads = model.live().draft.heads as usize;
+            let actual = unsafe {
+                std::slice::from_raw_parts(
+                    composition.host_pointer(H::MtpRecords).cast::<i32>(),
+                    rows as usize * (heads + 5),
+                )
+            };
+            for i in 0..rows as usize {
+                let at = position as usize + i;
+                assert_eq!(
+                    actual[i],
+                    sequence[at + 1] as i32,
+                    "known next token, not current token"
+                );
+                let steps = &actual[rows as usize + i * 4..][..4];
+                assert_eq!(
+                    steps,
+                    [
+                        at as i32,
+                        (at + 1) as i32,
+                        ((at + 1) / 4) as i32,
+                        (at + 1) as i32
+                    ]
+                );
+                let positions = &actual[rows as usize * 5 + i * heads..][..heads];
+                assert!(positions.iter().all(|&p| p == at as i32));
+            }
+            assert_eq!(
+                filler.state().requested,
+                before,
+                "metadata preparation starts no source I/O"
+            );
+        }
+    }
+    assert!(
+        unsafe { composition.prompt_inputs(model, &[7, 8], 0, 2) }.is_err(),
+        "last cell has no known next token"
+    );
+    assert!(unsafe { composition.prompt_inputs(model, &[7, 8], 0, 0) }.is_err());
+    assert!(unsafe { composition.prompt_inputs(model, &[7, u32::MAX], 0, 1) }.is_err());
+
     let g = model.prompt().weights().geometry().unwrap();
     let cpu_experts: Vec<_> = (0..g.experts).map(|e| e % 3 == 1).collect();
     let command_frame = owner.map_in(Tier::Ram, 0xf400000000, (1 << 20) + 8192);

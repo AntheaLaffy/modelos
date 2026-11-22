@@ -228,6 +228,13 @@ agree (quotes 395, 396).
     mapping's own pin with no extra lease, and the composed Programs on these
     bindings for both state slots/all six shapes. No state allocation or
     second mapping is introduced.
+  - The prompt input adapter now stages QSA positions, MTP records using
+    known next tokens, and original PLE row ids in the charged coherent frame.
+    It uses the existing serializers and PLE helper, with history before the
+    chunk (including EOS), and leaves PLE output for the disk reader. Host
+    checks cover positions 0/3/17 and all six shapes through 512 rows, exact
+    frame aliases and next-token offsets, and a final cell without a known
+    next token. Preparation starts no I/O; controller submission remains below.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

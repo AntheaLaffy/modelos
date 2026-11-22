@@ -44,6 +44,7 @@ pub enum HostBuffer {
     Counts,
     Offsets,
     Order,
+    PleRows,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -53,7 +54,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 8],
-    host: [Span; 14],
+    host: [Span; 15],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -129,7 +130,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 14];
+        let mut host = [Span::default(); 15];
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([
@@ -147,6 +148,7 @@ impl CompositionLayout {
             u64::from(g.experts) * 4,
             (u64::from(g.experts) + 1) * 4,
             u64::from(g.experts) * 4,
+            row * super::super::ple::HEADS as u64 * 4,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -257,6 +259,16 @@ fn subrange<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<Mappe
     .map_err(|_| Error::Invalid)
 }
 
+/// Initialized coherent metadata for prompt cells whose next tokens are
+/// known. The PLE table reader still has to fill `ple_output` from `ple_rows`
+/// before PRELUDE; preparing these records starts no I/O.
+#[derive(Clone, Copy)]
+pub struct PromptInputs<'a> {
+    pub positions: super::super::qsa::PositionRows<'a>,
+    pub ple_rows: &'a [u32],
+    pub ple_output: *mut f32,
+}
+
 /// Borrowed buffers for one model; runtime stages retain the activation's
 /// actual mappings, not nominal addresses or another allocation.
 pub struct Composition<'a> {
@@ -295,6 +307,92 @@ impl<'a> Composition<'a> {
         self.graph.layout(rows, &mut offsets)?;
         let offset = *offsets.get(index as usize).ok_or(Error::Invalid)?;
         subrange(self.arena, offset, self.graph.buffer_bytes(index, rows)?)
+    }
+    /// Stage QSA positions, MTP next-token records and original PLE row ids
+    /// in this activation's charged coherent frame. The sequence includes
+    /// history before `position` and one known token after the selected cells.
+    ///
+    /// # Safety
+    /// Exclusive owner after all prior readers drain. Keep this frame pinned
+    /// and these metadata buffers unchanged through the next Step's drainage,
+    /// including failure/cancel. The returned PLE output is a destination,
+    /// not initialized embedding data or a disk-completion receipt.
+    pub unsafe fn prompt_inputs(
+        &self,
+        model: &Model<'_>,
+        sequence: &[u32],
+        position: u32,
+        rows: u32,
+    ) -> Result<PromptInputs<'a>> {
+        use super::super::{ple, qsa::PositionRows, vocabulary::write_mtp_records};
+        let end = position.checked_add(rows).ok_or(Error::Capacity)? as usize;
+        if rows == 0 || rows > self.frame.layout.rows || end >= sequence.len() {
+            return Err(Error::Invalid);
+        }
+        let vocab = model.image().description().vocab;
+        if sequence[position.saturating_sub(2) as usize..=end]
+            .iter()
+            .any(|&t| t >= vocab || t > i32::MAX as u32)
+        {
+            return Err(Error::Invalid);
+        }
+        let g = model
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let block = u32::try_from(model.live().shape[6]).map_err(|_| Error::Invalid)?;
+        let heads = model.live().draft.heads;
+        let records = (rows as usize)
+            .checked_mul(heads as usize + 5)
+            .ok_or(Error::Capacity)?;
+        let hashes = (rows as usize)
+            .checked_mul(ple::HEADS)
+            .ok_or(Error::Capacity)?;
+        for (id, bytes) in [
+            (HostBuffer::Positions, rows as u64 * 16),
+            (HostBuffer::MtpRecords, records as u64 * 4),
+            (HostBuffer::PleRows, hashes as u64 * 4),
+            (
+                HostBuffer::Ple,
+                rows as u64 * ple::HEADS as u64 * ple::HEAD_DIM as u64 * 4,
+            ),
+        ] {
+            if bytes > self.host(id)?.bytes() {
+                return Err(Error::Capacity);
+            }
+        }
+        let positions = core::slice::from_raw_parts_mut(
+            self.host_pointer(HostBuffer::Positions).cast::<i32>(),
+            rows as usize * 4,
+        );
+        PositionRows::write(positions, position, rows, g.idx_top_k, block)
+            .map_err(|_| Error::Invalid)?;
+        let mtp = core::slice::from_raw_parts_mut(
+            self.host_pointer(HostBuffer::MtpRecords).cast::<i32>(),
+            records,
+        );
+        write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads)
+            .map_err(|_| Error::Invalid)?;
+        let ple_rows = core::slice::from_raw_parts_mut(
+            self.host_pointer(HostBuffer::PleRows).cast::<u32>(),
+            hashes,
+        );
+        for (t, out) in ple_rows.chunks_exact_mut(ple::HEADS).enumerate() {
+            let at = position as usize + t;
+            let prev =
+                |distance: usize| at.checked_sub(distance).map_or(-1, |p| sequence[p] as i32);
+            let mut selected = [0; ple::HEADS];
+            ple::rows(sequence[at] as i32, [prev(2), prev(1)], &mut selected);
+            out.copy_from_slice(&selected);
+        }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        Ok(PromptInputs {
+            positions: PositionRows::after_upload(positions, self.host(HostBuffer::Positions)?)
+                .map_err(|_| Error::Invalid)?,
+            ple_rows,
+            ple_output: self.host_pointer(HostBuffer::Ple).cast::<f32>(),
+        })
     }
     /// Quantize each input token once and scatter its top-k rows through
     /// Strata's inverse slot map. Run once before this layer's GPU groups.
