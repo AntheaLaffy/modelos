@@ -52,7 +52,10 @@ impl<S: ImageSource> System<S> {
     /// ImageSource reads return only after DMA drainage/CPU visibility. No
     /// consumer writes this catalogue or metadata, or original boot placements,
     /// while their retained owners are live. Failure is not a reset/fence.
-    pub unsafe fn open(source: S, block_bytes: u32) -> core::result::Result<Self, (crate::Error, Self)> {
+    pub unsafe fn open(
+        source: S,
+        block_bytes: u32,
+    ) -> core::result::Result<Self, (crate::Error, Self)> {
         let mut system = Self {
             source: Some(source),
             partition: None,
@@ -82,23 +85,35 @@ impl<S: ImageSource> System<S> {
         source.read(block_bytes as u64, block)?;
         let header = Header::parse(block, capacity, block_bytes).map_err(crate::Error::from)?;
         let array = header.entry_read();
-        let owned = RamBuffer::allocate(4, array.bytes, 4096).map_err(|_| crate::Error::Capacity)?;
+        let owned =
+            RamBuffer::allocate(4, array.bytes, 4096).map_err(|_| crate::Error::Capacity)?;
         self.arrays = Some(owned);
         let target = core::slice::from_raw_parts_mut(
             self.arrays.as_ref().unwrap().pointer(),
             array.bytes as usize,
         );
         source.read(array.address, target)?;
-        let partition = header.image(&target[..header.entry_bytes()]).map_err(crate::Error::from)?;
+        let partition = header
+            .image(&target[..header.entry_bytes()])
+            .map_err(crate::Error::from)?;
         self.partition = Some(partition);
-        source.read(partition.translate(0, block_bytes as u64).map_err(partition_error)?, block)?;
-        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes).map_err(crate::Error::from)?;
-        let retained =
-            (n as u64).checked_add(block_bytes as u64 - 1).ok_or(crate::Error::Capacity)? & !(block_bytes as u64 - 1);
+        source.read(
+            partition
+                .translate(0, block_bytes as u64)
+                .map_err(partition_error)?,
+            block,
+        )?;
+        let n = BootCatalogue::header_bytes(&block[..32], partition.range().bytes)
+            .map_err(crate::Error::from)?;
+        let retained = (n as u64)
+            .checked_add(block_bytes as u64 - 1)
+            .ok_or(crate::Error::Capacity)?
+            & !(block_bytes as u64 - 1);
         if retained > partition.range().bytes || retained > isize::MAX as u64 {
             return Err(crate::Error::Capacity);
         }
-        self.header = Some(RamBuffer::allocate(4, retained, 4096).map_err(|_| crate::Error::Capacity)?);
+        self.header =
+            Some(RamBuffer::allocate(4, retained, 4096).map_err(|_| crate::Error::Capacity)?);
         let cpu = self.header.as_ref().unwrap().pointer();
         source.read(
             partition.translate(0, retained).map_err(partition_error)?,
@@ -107,9 +122,12 @@ impl<S: ImageSource> System<S> {
         // Both aliases refer to the SAME original pinned allocation, retained
         // by System for boot lifetime. No public API exports this static slice.
         let catalogue =
-            BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes).map_err(crate::Error::from)?;
+            BootCatalogue::parse(core::slice::from_raw_parts(cpu, n), partition.range().bytes)
+                .map_err(crate::Error::from)?;
         let count = catalogue.ram_count().map_err(crate::Error::from)?;
-        let slots = count.checked_mul(size_of::<Slot>()).ok_or(crate::Error::Capacity)?;
+        let slots = count
+            .checked_mul(size_of::<Slot>())
+            .ok_or(crate::Error::Capacity)?;
         let extent_at = slots
             .checked_add(align_of::<SourceExtent>() - 1)
             .ok_or(crate::Error::Capacity)?
@@ -153,7 +171,8 @@ impl<S: ImageSource> System<S> {
         })
         .map_err(|_| crate::Error::Invalid)?;
         self.source_object = Some(object);
-        self.source_pin = Some(objects::with_memory(|m| m.pin(object)).map_err(|_| crate::Error::Invalid)?);
+        self.source_pin =
+            Some(objects::with_memory(|m| m.pin(object)).map_err(|_| crate::Error::Invalid)?);
         // This metadata transfer fenced before reads returned. Only that exact
         // temporary array allocation is retired; catalogue and Scope remain.
         let arrays = self.arrays.take().unwrap();

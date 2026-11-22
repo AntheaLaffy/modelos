@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
-use modelos_models::qwen3::native as native;
+use modelos_models::qwen3::native;
 use native::{helpers::*, Error};
 fn config(kind: u32, rows: u32) -> Helper {
     Helper {
-        hidden_size:1024,intermediate_size:3072,query_heads:16,kv_heads:8,head_dim:128,
+        hidden_size: 1024,
+        intermediate_size: 3072,
+        query_heads: 16,
+        kv_heads: 8,
+        head_dim: 128,
         kind,
         rows,
         bindings: [0x4000000, 0x5000000, 0x6000000, 0x7000000, 0],
@@ -88,7 +92,8 @@ fn invalid_bindings_are_rejected_before_a_launch_is_returned() {
     c.epsilon_bits = f32::NAN.to_bits();
     assert!(c.build().is_err());
     assert!(c.build().is_err());
-    let c=config(QK_NORM,5);assert_eq!(c.build().unwrap().grid,[15,1,1]);
+    let c = config(QK_NORM, 5);
+    assert_eq!(c.build().unwrap().grid, [15, 1, 1]);
 }
 #[test]
 fn all_production_helper_calls_match_source_fields_and_compiler_argument_ranges() {
@@ -124,7 +129,11 @@ for n in json.load(open(sys.argv[1]))['nodes']:
         let f: Vec<_> = line.split_whitespace().collect();
         let v: Vec<u64> = f[..10].iter().map(|s| s.parse().unwrap()).collect();
         let c = Helper {
-        hidden_size:1024,intermediate_size:3072,query_heads:16,kv_heads:8,head_dim:128,
+            hidden_size: 1024,
+            intermediate_size: 3072,
+            query_heads: 16,
+            kv_heads: 8,
+            head_dim: 128,
             kind: v[0] as u32,
             rows: v[1] as u32,
             bindings: v[2..7].try_into().unwrap(),
@@ -164,15 +173,18 @@ for n in json.load(open(sys.argv[1]))['nodes']:
 
 #[test]
 fn image_geometry_covers_wider_hidden_and_query_rows() {
-    let mut c=config(KV_STORE,3);
-    c.hidden_size=4096;c.intermediate_size=12288;c.query_heads=32;
-    let p=c.build().unwrap();
-    let wide=|at| u64::from_le_bytes(p.data[at..at+8].try_into().unwrap());
-    assert_eq!(wide(0),c.bindings[0]+8192);
-    assert_eq!(wide(8),c.bindings[0]+10240);
-    assert_eq!(wide(40),12288);
-    c.kind=SILU_MUL;c.bindings[1]=0x5000000;
-    let p=c.build().unwrap();
-    assert_eq!(p.grid,[9,1,1]);
-    assert_eq!(&p.data[16..20],&12288u32.to_le_bytes());
+    let mut c = config(KV_STORE, 3);
+    c.hidden_size = 4096;
+    c.intermediate_size = 12288;
+    c.query_heads = 32;
+    let p = c.build().unwrap();
+    let wide = |at| u64::from_le_bytes(p.data[at..at + 8].try_into().unwrap());
+    assert_eq!(wide(0), c.bindings[0] + 8192);
+    assert_eq!(wide(8), c.bindings[0] + 10240);
+    assert_eq!(wide(40), 12288);
+    c.kind = SILU_MUL;
+    c.bindings[1] = 0x5000000;
+    let p = c.build().unwrap();
+    assert_eq!(p.grid, [9, 1, 1]);
+    assert_eq!(&p.data[16..20], &12288u32.to_le_bytes());
 }

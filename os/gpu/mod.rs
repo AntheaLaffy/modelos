@@ -10,10 +10,10 @@ pub mod rm;
 pub mod runlist;
 pub mod waits;
 
-pub mod notification;
 pub mod access;
 pub mod fault;
 pub mod fault_buffer;
+pub mod notification;
 
 pub mod mapping;
 
@@ -27,7 +27,6 @@ pub mod entry;
 pub mod program;
 
 pub use cubin::{Cubin, Kernel, Parameter, Section};
-
 
 /// Paired-producer native queue metadata and exact retained RAM/BAR handoff.
 pub mod bootstrap;

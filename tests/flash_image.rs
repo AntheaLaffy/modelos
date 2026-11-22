@@ -1,52 +1,115 @@
 // SPDX-License-Identifier: MIT
 //! Host decoder of the actual borrowed Image/model API. No C fixture, code
 //! generation, GPU work or model payload copy is involved.
-use modelos_core::{image};
-use modelos_models::{flash};
-use std::{fs::File,io::{Read,Seek,SeekFrom}};
-fn quote(s:&str)->String {
-    let mut out=String::from("\"");
-    for c in s.chars(){match c {'"'=>out.push_str("\\\""),'\\'=>out.push_str("\\\\"),
-        c if (c as u32)<32=>{use std::fmt::Write;write!(&mut out,"\\u{:04x}",c as u32).unwrap();},c=>out.push(c)}}
-    out.push('"');out
+use modelos_core::image;
+use modelos_models::flash;
+use std::{
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+};
+fn quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 32 => {
+                use std::fmt::Write;
+                write!(&mut out, "\\u{:04x}", c as u32).unwrap();
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
-fn hex(bytes:&[u8])->String {bytes.iter().map(|b|format!("{b:02x}")).collect()}
-fn prompt(p:&flash::Prompt<'_>)->Result<String,modelos_core::Error> {
-    let w=p.weights();let g=w.geometry()?;let state=w.state()?;let r=state.rotary;
-    let mut names=Vec::new();for i in 0..p.kernels(){names.push(match p.kernel(i)? {Some(e)=>quote(e.name),None=>"null".into()});}
-    let mut sizes=Vec::new();let mut prefix=Vec::new();
-    for i in 0..p.modules(){let m=p.module(i)?;sizes.push(m.len().to_string());prefix.push(quote(&hex(&m[..m.len().min(8)])));}
-    let source=if w.sources()!=0 {hex(&w.source(0)?.key)} else {String::new()};
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn prompt(p: &flash::Prompt<'_>) -> Result<String, modelos_core::Error> {
+    let w = p.weights();
+    let g = w.geometry()?;
+    let state = w.state()?;
+    let r = state.rotary;
+    let mut names = Vec::new();
+    for i in 0..p.kernels() {
+        names.push(match p.kernel(i)? {
+            Some(e) => quote(e.name),
+            None => "null".into(),
+        });
+    }
+    let mut sizes = Vec::new();
+    let mut prefix = Vec::new();
+    for i in 0..p.modules() {
+        let m = p.module(i)?;
+        sizes.push(m.len().to_string());
+        prefix.push(quote(&hex(&m[..m.len().min(8)])));
+    }
+    let source = if w.sources() != 0 {
+        hex(&w.source(0)?.key)
+    } else {
+        String::new()
+    };
     Ok(format!("{{\"chunk\":{},\"modules\":{},\"kernels\":{},\"layers\":{},\"hidden\":{},\"names\":[{}],\"module_bytes\":[{}],\"module_prefix\":[{}],\"source\":{},\"first_tensor\":{},\"global_columns\":{},\"state\":{{\"gdn_conv_offset\":{},\"ple_conv\":{},\"rotary\":{{\"theta_scale\":{},\"freq_scale\":{},\"corr_low\":{},\"corr_high\":{},\"ext_factor\":{},\"attn_factor\":{},\"max_pos\":{},\"mrope\":{},\"cos\":{},\"sin\":{}}}}}}}",
         p.chunk(),p.modules(),p.kernels(),g.layers,g.n,names.join(","),sizes.join(","),prefix.join(","),quote(&source),
         w.tensor(0,0)?.data,w.global(0)?.ne1,state.gdn_conv_offset,state.ple_conv,
         r.theta_scale,r.freq_scale,r.corr_low,r.corr_high,r.ext_factor,r.attn_factor,r.max_pos,r.mrope,r.cos,r.sin))
 }
-fn decode()->Result<(),Box<dyn std::error::Error>> {
-    let mut args=std::env::args().skip(1);let mode=args.next().ok_or("mode")?;
-    let path=args.next().ok_or("Image")?;
-    if mode=="--prompt" {
-        let bytes=std::fs::read(path)?;let p=flash::Prompt::parse(&bytes).map_err(|_|"invalid prompt")?;
-        println!("{}",prompt(&p).map_err(|_|"invalid table")?);return Ok(());
+fn decode() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(1);
+    let mode = args.next().ok_or("mode")?;
+    let path = args.next().ok_or("Image")?;
+    if mode == "--prompt" {
+        let bytes = std::fs::read(path)?;
+        let p = flash::Prompt::parse(&bytes).map_err(|_| "invalid prompt")?;
+        println!("{}", prompt(&p).map_err(|_| "invalid table")?);
+        return Ok(());
     }
-    if mode!="--parts" {return Err("mode".into());}
-    let mut file=File::open(path)?;let capacity=file.metadata()?.len();let mut header=[0u8;512];file.read_exact(&mut header)?;
-    let u64at=|at|u64::from_le_bytes(header[at..at+8].try_into().unwrap());
-    let at=u64at(48);let bytes=u64at(56);
-    if &header[..8]!=b"MOSFLC01" || u32::from_le_bytes(header[8..12].try_into().unwrap())!=2
-        || u64at(16)!=capacity || at>capacity || bytes>capacity-at {return Err("invalid parts".into());}
-    let mut input=vec![0;usize::try_from(bytes)?];file.seek(SeekFrom::Start(at))?;file.read_exact(&mut input)?;
-    let model=flash::Model::parse(&input).map_err(|_|"invalid Flash Image")?;
-    let image=model.image();let g=model.prompt().weights().geometry().map_err(|_|"weights")?;
-    for i in 0..image.graphs.count(){let t=image.graphs.get(i).map_err(|_|"template")?;
-        for j in 0..t.qmds(){t.qmd(j).map_err(|_|"qmd")?;t.rank(j).map_err(|_|"rank")?;}
-        for j in 0..t.pushes(){t.push(j).map_err(|_|"push")?;t.fence_of(j).map_err(|_|"fence")?;}
-        for j in 0..t.waits(){t.wait(j).map_err(|_|"wait")?;}
-        assert!(t.qmd(t.qmds()).is_err());assert!(t.push(t.pushes()).is_err());
+    if mode != "--parts" {
+        return Err("mode".into());
+    }
+    let mut file = File::open(path)?;
+    let capacity = file.metadata()?.len();
+    let mut header = [0u8; 512];
+    file.read_exact(&mut header)?;
+    let u64at = |at| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
+    let at = u64at(48);
+    let bytes = u64at(56);
+    if &header[..8] != b"MOSFLC01"
+        || u32::from_le_bytes(header[8..12].try_into().unwrap()) != 2
+        || u64at(16) != capacity
+        || at > capacity
+        || bytes > capacity - at
+    {
+        return Err("invalid parts".into());
+    }
+    let mut input = vec![0; usize::try_from(bytes)?];
+    file.seek(SeekFrom::Start(at))?;
+    file.read_exact(&mut input)?;
+    let model = flash::Model::parse(&input).map_err(|_| "invalid Flash Image")?;
+    let image = model.image();
+    let g = model.prompt().weights().geometry().map_err(|_| "weights")?;
+    for i in 0..image.graphs.count() {
+        let t = image.graphs.get(i).map_err(|_| "template")?;
+        for j in 0..t.qmds() {
+            t.qmd(j).map_err(|_| "qmd")?;
+            t.rank(j).map_err(|_| "rank")?;
+        }
+        for j in 0..t.pushes() {
+            t.push(j).map_err(|_| "push")?;
+            t.fence_of(j).map_err(|_| "fence")?;
+        }
+        for j in 0..t.waits() {
+            t.wait(j).map_err(|_| "wait")?;
+        }
+        assert!(t.qmd(t.qmds()).is_err());
+        assert!(t.push(t.pushes()).is_err());
     }
     assert!(image.graphs.get(image.graphs.count()).is_err());
-    for group in [&image.tensors,image.controls()] {
-        for i in 0..group.spans(){group.initialization(i).map_err(|_|"initialization")?;}
+    for group in [&image.tensors, image.controls()] {
+        for i in 0..group.spans() {
+            group.initialization(i).map_err(|_| "initialization")?;
+        }
         assert!(group.initialization(group.spans()).is_err());
     }
     println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"state_bytes\":{},\"prompt\":{}}}",
@@ -54,4 +117,9 @@ fn decode()->Result<(),Box<dyn std::error::Error>> {
         image.part(image::Part::State).map_err(|_|"state")?.ok_or("missing state")?.len(),prompt(model.prompt()).map_err(|_|"prompt")?);
     Ok(())
 }
-fn main(){if let Err(e)=decode(){eprintln!("{e}");std::process::exit(2);}}
+fn main() {
+    if let Err(e) = decode() {
+        eprintln!("{e}");
+        std::process::exit(2);
+    }
+}

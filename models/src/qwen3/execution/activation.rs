@@ -2,22 +2,22 @@
 //! Qwen activation recipes over caller-owned, charged storage.
 //! These layouts bind tensor/KV operands and live round arguments. They do not
 //! allocate, map, upload, post, poll or grant readiness to an Instance.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{InputsLayout, NativeInputs, NativeRounds};
-use modelos_core::{gpu::{ program::StagingLayout},image::modules::Registry,Error,Result};
-use crate::{qwen3::{
-        native::{
-            model::{Forward, Layer},
-            workspace::WorkspaceLayout,
-        },
-        Model,
-    }};
+use crate::qwen3::{
+    native::{
+        model::{Forward, Layer},
+        workspace::WorkspaceLayout,
+    },
+    Model,
+};
 use core::{
     alloc::Layout,
     cell::UnsafeCell,
     mem::{align_of, size_of},
     ptr,
 };
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{gpu::program::StagingLayout, image::modules::Registry, Error, Result};
 
 /// Model state extents requested from the common Image resource owner.
 /// Slot zero is the native sentinel; this reserves no Request or Version.
@@ -33,11 +33,11 @@ pub struct StateLayout {
 impl StateLayout {
     /// One contiguous BF16 state layout, sized from the selected Image.
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
-        Self::for_tokens(model,model.facts().sequence)
+        Self::for_tokens(model, model.facts().sequence)
     }
     /// Contiguous state geometry for the owner's capacity, bounded by the
     /// immutable Image ceiling rather than by one Request's sequence length.
-    pub fn for_tokens(model:&Model<'_>,tokens:u32)->Result<Self>{
+    pub fn for_tokens(model: &Model<'_>, tokens: u32) -> Result<Self> {
         let f = model.facts();
         if f.family != 0 {
             return Err(Error::Invalid);
@@ -63,8 +63,9 @@ impl StateLayout {
         let input_bytes = InputsLayout::new(f.sequence, f.batch as usize)?.bytes;
         // Active index total is bounded by the same physical token pool,
         // rather than a fabricated batch*context reservation.
-        let metadata_bytes = crate::qwen3::native::metadata::Layout::capacity(f.rows, f.batch, kv_tokens)
-            .map_err(|_| Error::Capacity)?;
+        let metadata_bytes =
+            crate::qwen3::native::metadata::Layout::capacity(f.rows, f.batch, kv_tokens)
+                .map_err(|_| Error::Capacity)?;
         Ok(Self {
             kv_tokens,
             kv_stride,

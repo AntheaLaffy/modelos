@@ -13,7 +13,10 @@ fn head(text: &str) -> (std::vec::Vec<u8>, usize) {
 #[test]
 fn a_generate_head_completes_only_at_the_blank_line() {
     let (full, have) = head("POST /generate HTTP/1.1\r\nContent-Length: 7\r\n\r\n");
-    assert_eq!(http::head(&full, have - 4, http::HEAD_BYTES), http::Progress::Pending);
+    assert_eq!(
+        http::head(&full, have - 4, http::HEAD_BYTES),
+        http::Progress::Pending
+    );
     match http::head(&full, have, http::HEAD_BYTES) {
         http::Progress::Complete { route, used, body } => {
             assert_eq!(route, http::Route::Generate(0));
@@ -68,16 +71,21 @@ fn a_control_route_needs_no_body_and_a_doubled_length_is_a_conflict() {
         }
         other => panic!("expected a complete head, got {:?}", other),
     }
-    let (bytes, have) = head(
-        "POST /generate HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n",
+    let (bytes, have) =
+        head("POST /generate HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n");
+    assert_eq!(
+        http::head(&bytes, have, http::HEAD_BYTES),
+        http::Progress::Invalid
     );
-    assert_eq!(http::head(&bytes, have, http::HEAD_BYTES), http::Progress::Invalid);
 }
 
 #[test]
 fn transfer_encoding_is_a_framing_conflict_for_the_owner() {
     let (bytes, have) = head("POST /generate HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n");
-    assert_eq!(http::head(&bytes, have, http::HEAD_BYTES), http::Progress::Invalid);
+    assert_eq!(
+        http::head(&bytes, have, http::HEAD_BYTES),
+        http::Progress::Invalid
+    );
 }
 
 #[test]
@@ -142,7 +150,11 @@ fn the_sglang_dialect_routes_parse() {
         other => panic!("expected a complete head, got {:?}", other),
     }
     for route in [http::Route::FlushCache, http::Route::ServerInfo] {
-        assert!(route.control_plane(), "{:?} is answered by the control plane", route);
+        assert!(
+            route.control_plane(),
+            "{:?} is answered by the control plane",
+            route
+        );
         assert!(route.served(), "{:?} is served", route);
     }
 }
@@ -176,53 +188,121 @@ fn an_sse_frame_is_one_chunk_with_its_size_in_hex() {
     assert!(http::chunk(b"data: x\n\n", &mut small).is_none());
 }
 #[test]
-fn lifecycle_routes_name_an_existing_nonzero_instance(){
+fn lifecycle_routes_name_an_existing_nonzero_instance() {
     use http::Name;
-    assert_eq!(http::route(b"POST /modelos/control/park/17 HTTP/1.1"),http::Route::Park(Name::Id(17)));
-    assert_eq!(http::route(b"POST /modelos/control/activate/17 HTTP/1.1"),http::Route::Activate(Name::Id(17)));
-    assert_eq!(http::route(b"GET /modelos/control/state/17 HTTP/1.1"),http::Route::Instance(Name::Id(17)));
-    assert_eq!(http::route(b"POST /modelos/control/park/0 HTTP/1.1"),http::Route::Unknown);
-    assert_eq!(http::route(b"POST /modelos/control/prefix-flush/17 HTTP/1.1"),http::Route::PrefixFlush(Name::Id(17)));
-    assert_eq!(http::route(b"POST /modelos/control/prefix-flush/0 HTTP/1.1"),http::Route::Unknown);
+    assert_eq!(
+        http::route(b"POST /modelos/control/park/17 HTTP/1.1"),
+        http::Route::Park(Name::Id(17))
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/activate/17 HTTP/1.1"),
+        http::Route::Activate(Name::Id(17))
+    );
+    assert_eq!(
+        http::route(b"GET /modelos/control/state/17 HTTP/1.1"),
+        http::Route::Instance(Name::Id(17))
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/park/0 HTTP/1.1"),
+        http::Route::Unknown
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/prefix-flush/17 HTTP/1.1"),
+        http::Route::PrefixFlush(Name::Id(17))
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/prefix-flush/0 HTTP/1.1"),
+        http::Route::Unknown
+    );
 }
 
 #[test]
 fn runtime_creation_routes_separate_source_tokens_from_operation_ids() {
-    assert_eq!(http::route(b"POST /modelos/control/copies/post HTTP/1.1"),http::Route::Copy(None));
-    assert_eq!(http::route(b"POST /modelos/control/copies/post/7 HTTP/1.1"),http::Route::Copy(Some(7)));
-    assert_eq!(http::route(b"GET /modelos/control/loads/19 HTTP/1.1"),http::Route::LoadOperation(19));
-    for line in [b"POST /modelos/control/copies/post/0 HTTP/1.1".as_slice(),
+    assert_eq!(
+        http::route(b"POST /modelos/control/copies/post HTTP/1.1"),
+        http::Route::Copy(None)
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/copies/post/7 HTTP/1.1"),
+        http::Route::Copy(Some(7))
+    );
+    assert_eq!(
+        http::route(b"GET /modelos/control/loads/19 HTTP/1.1"),
+        http::Route::LoadOperation(19)
+    );
+    for line in [
+        b"POST /modelos/control/copies/post/0 HTTP/1.1".as_slice(),
         b"POST /modelos/control/copies/post/model HTTP/1.1",
-        b"GET /modelos/control/loads/0 HTTP/1.1",b"GET /modelos/control/loads/1/2 HTTP/1.1"] {
-        assert_eq!(http::route(line),http::Route::Unknown);
+        b"GET /modelos/control/loads/0 HTTP/1.1",
+        b"GET /modelos/control/loads/1/2 HTTP/1.1",
+    ] {
+        assert_eq!(http::route(line), http::Route::Unknown);
     }
 }
 
 #[test]
-fn lifecycle_routes_take_a_model_name_or_the_one_instance(){
+fn lifecycle_routes_take_a_model_name_or_the_one_instance() {
     // A scene writes the model name (`perf.py` quotes it from the stats row)
     // because the registry's number is not the scene's to know; a single-model
     // boot writes the bare verb, which is the one Instance it created.
     use http::Name;
     for (line, want) in [
-        (b"POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1".as_slice(), http::Route::Park(Name::Key)),
-        (b"POST /modelos/control/load/Qwen3-0.6B HTTP/1.1".as_slice(), http::Route::Load(Name::Key)),
-        (b"POST /modelos/control/unload/native-copy-3 HTTP/1.1".as_slice(), http::Route::Unload(Name::Key)),
-        (b"POST /modelos/control/park HTTP/1.1".as_slice(), http::Route::Park(Name::First)),
-        (b"POST /modelos/control/load HTTP/1.1".as_slice(), http::Route::Load(Name::First)),
-        (b"POST /modelos/control/unload HTTP/1.1".as_slice(), http::Route::Unload(Name::First)),
+        (
+            b"POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1".as_slice(),
+            http::Route::Park(Name::Key),
+        ),
+        (
+            b"POST /modelos/control/load/Qwen3-0.6B HTTP/1.1".as_slice(),
+            http::Route::Load(Name::Key),
+        ),
+        (
+            b"POST /modelos/control/unload/native-copy-3 HTTP/1.1".as_slice(),
+            http::Route::Unload(Name::Key),
+        ),
+        (
+            b"POST /modelos/control/park HTTP/1.1".as_slice(),
+            http::Route::Park(Name::First),
+        ),
+        (
+            b"POST /modelos/control/load HTTP/1.1".as_slice(),
+            http::Route::Load(Name::First),
+        ),
+        (
+            b"POST /modelos/control/unload HTTP/1.1".as_slice(),
+            http::Route::Unload(Name::First),
+        ),
     ] {
-        assert_eq!(http::route(line), want, "{}", core::str::from_utf8(line).unwrap());
+        assert_eq!(
+            http::route(line),
+            want,
+            "{}",
+            core::str::from_utf8(line).unwrap()
+        );
     }
-    assert_eq!(http::named_key(b"POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1"), b"Qwen3.8-Flash-Next");
-    assert_eq!(http::named_key(b"GET /modelos/control/state/x HTTP/1.1"), b"x");
+    assert_eq!(
+        http::named_key(b"POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1"),
+        b"Qwen3.8-Flash-Next"
+    );
+    assert_eq!(
+        http::named_key(b"GET /modelos/control/state/x HTTP/1.1"),
+        b"x"
+    );
 }
 
 #[test]
-fn prefix_spill_selects_one_named_instance_and_is_not_a_flush(){
-    assert_eq!(http::route(b"POST /modelos/control/prefix-spill/17 HTTP/1.1"),http::Route::PrefixSpill(http::Name::Id(17)));
-    assert_eq!(http::route(b"POST /modelos/control/prefix-spill/Qwen3.8-27B-NVFP4 HTTP/1.1"),http::Route::PrefixSpill(http::Name::Key));
-    assert_eq!(http::route(b"POST /modelos/control/prefix-spill/0 HTTP/1.1"),http::Route::Unknown);
+fn prefix_spill_selects_one_named_instance_and_is_not_a_flush() {
+    assert_eq!(
+        http::route(b"POST /modelos/control/prefix-spill/17 HTTP/1.1"),
+        http::Route::PrefixSpill(http::Name::Id(17))
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/prefix-spill/Qwen3.8-27B-NVFP4 HTTP/1.1"),
+        http::Route::PrefixSpill(http::Name::Key)
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/prefix-spill/0 HTTP/1.1"),
+        http::Route::Unknown
+    );
     assert!(http::Route::PrefixSpill(http::Name::Id(17)).control_plane());
     assert!(http::Route::PrefixSpill(http::Name::Id(17)).served());
 }
@@ -235,11 +315,17 @@ fn policy_routes_name_a_policy_by_the_names_the_engine_runs() {
     // 1client-1795112338316796967`).
     assert_eq!(
         http::route(b"POST /modelos/control/policy/3/round-robin HTTP/1.1"),
-        http::Route::Policy { instance: 3, policy: Policy::RoundRobin }
+        http::Route::Policy {
+            instance: 3,
+            policy: Policy::RoundRobin
+        }
     );
     assert_eq!(
         http::route(b"POST /modelos/control/policy/2/lru HTTP/1.1"),
-        http::Route::Policy { instance: 2, policy: Policy::Lru }
+        http::Route::Policy {
+            instance: 2,
+            policy: Policy::Lru
+        }
     );
     for line in [
         // A name this build does not run is refused rather than accepted and
@@ -251,13 +337,24 @@ fn policy_routes_name_a_policy_by_the_names_the_engine_runs() {
         // Instance 0 is the registry's "unloaded", never a row to address.
         b"POST /modelos/control/policy/0/round-robin HTTP/1.1",
     ] {
-        assert_eq!(http::route(line), http::Route::Unknown, "{}", core::str::from_utf8(line).unwrap());
+        assert_eq!(
+            http::route(line),
+            http::Route::Unknown,
+            "{}",
+            core::str::from_utf8(line).unwrap()
+        );
     }
 }
 
 #[test]
 fn the_copy_probe_is_a_served_control_route() {
-    assert_eq!(http::route(b"POST /modelos/control/probe/copy HTTP/1.1"), http::Route::CopyProbe);
+    assert_eq!(
+        http::route(b"POST /modelos/control/probe/copy HTTP/1.1"),
+        http::Route::CopyProbe
+    );
     assert!(http::Route::CopyProbe.control_plane() && http::Route::CopyProbe.served());
-    assert_eq!(http::route(b"POST /modelos/control/probe/other HTTP/1.1"), http::Route::Control(http::ControlPath::Other));
+    assert_eq!(
+        http::route(b"POST /modelos/control/probe/other HTTP/1.1"),
+        http::Route::Control(http::ControlPath::Other)
+    );
 }

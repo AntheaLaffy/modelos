@@ -2,8 +2,8 @@
 //! Architecture-independent activation ports over the Image owner's charged
 //! storage. A factory is supplied by the executable's composition root; the OS
 //! neither selects an architecture by name nor allocates model-private views.
-use crate::memory::state::transfer::MappedRange;
 use super::runtime::Binding;
+use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::{
         channel::Channel,
@@ -58,12 +58,21 @@ pub use crate::memory::tier::resident::{CacheChunk, CachePart, MAX_CACHE_CHUNKS}
 impl Cache {
     /// Original fixed-stride placement, retained as the port's default.
     pub fn chunk(self, index: usize) -> Result<Option<CacheChunk>> {
-        if self.blob == 0 { return Err(Error::Invalid); }
+        if self.blob == 0 {
+            return Err(Error::Invalid);
+        }
         let (mut a, mut b) = (self.blob, 2 << 20);
-        while b != 0 { (a, b) = (b, a % b); }
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
         let per = (2 << 20) / a;
-        let first = u64::try_from(index).ok().and_then(|i|i.checked_mul(per)).ok_or(Error::Capacity)?;
-        if first >= u64::from(self.slots) { return Ok(None); }
+        let first = u64::try_from(index)
+            .ok()
+            .and_then(|i| i.checked_mul(per))
+            .ok_or(Error::Capacity)?;
+        if first >= u64::from(self.slots) {
+            return Ok(None);
+        }
         let slots = (u64::from(self.slots) - first).min(per);
         Ok(Some(CacheChunk {
             first: u32::try_from(first).map_err(|_| Error::Capacity)?,
@@ -132,9 +141,12 @@ pub trait Model<'a> {
     /// Layout for an owner-selected token capacity, bounded by this Image.
     /// Fixed-state models retain their declared layout; this is only a query,
     /// never allocation, readiness or permission to replace live state.
-    fn state_layout_for_tokens(&self,tokens:u32)->Result<StateLayout>{
-        let layout=self.state_layout()?;
-        if tokens>layout.kv_tokens{return Err(Error::Capacity);}Ok(layout)
+    fn state_layout_for_tokens(&self, tokens: u32) -> Result<StateLayout> {
+        let layout = self.state_layout()?;
+        if tokens > layout.kv_tokens {
+            return Err(Error::Capacity);
+        }
+        Ok(layout)
     }
     /// Exact argument and device staging requirements at this Image envelope.
     fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout>;
@@ -216,12 +228,18 @@ pub trait Model<'a> {
     /// Mapping geometry and slot addresses describe the SAME resident
     /// cache. Defaults retain the original largest-blob stride.
     fn cache_chunk(&self, index: usize) -> Result<Option<CacheChunk>> {
-        self.cache().map(|cache|cache.chunk(index)).unwrap_or(Ok(None))
+        self.cache()
+            .map(|cache| cache.chunk(index))
+            .unwrap_or(Ok(None))
     }
     fn cache_slot_offset(&self, slot: u32) -> Result<u64> {
         let cache = self.cache().ok_or(Error::Invalid)?;
-        if slot >= cache.slots { return Err(Error::Invalid); }
-        u64::from(slot).checked_mul(cache.blob).ok_or(Error::Capacity)
+        if slot >= cache.slots {
+            return Err(Error::Invalid);
+        }
+        u64::from(slot)
+            .checked_mul(cache.blob)
+            .ok_or(Error::Capacity)
     }
     /// Slot `slot`'s parts on the weight source disk; returns how many of
     /// `out` it wrote.
@@ -247,16 +265,15 @@ pub trait Model<'a> {
     /// that reads its own logical ranges later (Flash's missed Experts). A
     /// model that keeps none hands it back.
     #[cfg(feature = "kernel")]
-    fn adopt_weights(
-        &self,
-        reader: crate::WeightReader,
-    ) -> Option<crate::WeightReader> {
+    fn adopt_weights(&self, reader: crate::WeightReader) -> Option<crate::WeightReader> {
         Some(reader)
     }
     /// Return the model's original idle weight reader before pressure retires
     /// its RAM frame. All Requests, CPU workers and device users have drained.
-    #[cfg(feature="kernel")]
-    fn release_weights(&self) -> Result<Option<crate::WeightReader>> { Ok(None) }
+    #[cfg(feature = "kernel")]
+    fn release_weights(&self) -> Result<Option<crate::WeightReader>> {
+        Ok(None)
+    }
     /// Transfer the same compiler/Channel into the OS runtime interface.
     /// # Safety
     /// Original code, state and command aliases are initialized/fenced and kept

@@ -42,8 +42,7 @@ fn frame(p: &[u8]) -> Vec<u8> {
     b
 }
 fn original_context() -> (Vec<u8>, Vec<u8>) {
-    let t = std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin")))
-        .unwrap();
+    let t = std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin"))).unwrap();
     let (mut at, mut owner) = (0, None);
     while at < t.len() {
         let k = word(&t, at);
@@ -279,8 +278,7 @@ fn run(ex: &mut Executor<'_, Mock>, s: &mut Step<'_, 1>) -> bool {
 }
 #[test]
 fn original_complete_tape_has_supported_checked_operations() {
-    let t = std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin")))
-        .unwrap();
+    let t = std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin"))).unwrap();
     let p = Program::parse(&t).unwrap();
     assert_eq!(p.contexts().len(), 4);
     println!(
@@ -414,12 +412,15 @@ fn failed_or_duplicate_live_ack_read_once_and_unknown_post_never_complete() {
     s.post_ready(&mut [&mut ex]).unwrap();
     assert!(!run(&mut ex, &mut s));
     assert_eq!(mock.0.borrow().reads[&0x8f2ac4], 1);
-    let refusal=ex.refusal().unwrap();
-    assert_eq!(refusal.error,Error::Invalid);
-    assert_eq!((refusal.part,refusal.kind,refusal.address,refusal.value),(0,7,0x8f2ac4,1));
-    assert_eq!(word(&t,refusal.offset),7);
-    assert_eq!(u64at(&t,refusal.offset+8),0x8f2ac4);
-    assert_eq!(refusal.reply,None);
+    let refusal = ex.refusal().unwrap();
+    assert_eq!(refusal.error, Error::Invalid);
+    assert_eq!(
+        (refusal.part, refusal.kind, refusal.address, refusal.value),
+        (0, 7, 0x8f2ac4, 1)
+    );
+    assert_eq!(word(&t, refusal.offset), 7);
+    assert_eq!(u64at(&t, refusal.offset + 8), 0x8f2ac4);
+    assert_eq!(refusal.reply, None);
     assert!(mock.0.borrow().posts.is_empty());
     unsafe { ex.after_reset() };
     let (t, replies) = tape(&[], 0, false);
@@ -699,8 +700,7 @@ unsafe impl Hardware for Corpus {
 }
 #[test]
 fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_device() {
-    let t = std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin")))
-        .unwrap();
+    let t = std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin"))).unwrap();
     let p = Program::parse(&t).unwrap();
     let mut reads = VecDeque::new();
     let mut kinds = VecDeque::new();
@@ -765,7 +765,10 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
     assert_eq!(boot.contexts().len(), 4);
     // Values of THIS retained capture's static-GR reply, not a live GPU claim.
     let geometry = boot.compute().unwrap();
-    assert_eq!((geometry.tpcs(), geometry.sms_per_tpc(), geometry.units()), (85, 2, 170));
+    assert_eq!(
+        (geometry.tpcs(), geometry.sms_per_tpc(), geometry.units()),
+        (85, 2, 170)
+    );
     let (h, _, _, _) = boot.into_parts();
     assert!(h.reads.is_empty());
     assert!(mock.0.borrow().reply.is_empty());
@@ -977,19 +980,35 @@ fn canonical_named_program_publishes_hardware_facts_without_executing_a_device()
 
 #[test]
 fn live_reply_mismatch_keeps_its_actual_byte_and_never_completes_the_step() {
-    let (t,mut replies)=tape(&[],0,false);
-    let expected=replies.front().unwrap()[0];
-    replies.front_mut().unwrap()[0]^=0x80;
-    let program=Program::parse(&t).unwrap();
-    let mock=Mock::default();mock.0.borrow_mut().reply=replies;
-    let (mut tx,mut rx,mut copy)=(vec![0;program.scratch().0],vec![0;program.scratch().1],vec![0;4096]);
-    let mut executor=Executor::new(program,key(),mock,&mut tx,&mut rx,&mut copy).ok().unwrap();
-    let mut step=step();step.post_ready(&mut [&mut executor]).unwrap();
-    assert!(!run(&mut executor,&mut step));
-    let refusal=executor.refusal().unwrap();
-    assert_eq!(refusal.error,Error::Invalid);assert_eq!(refusal.kind,5);
-    assert_eq!(refusal.reply.unwrap().difference,Some((0,expected,expected^0x80)));
-    assert!(executor.uncertain());assert_ne!(step.status(),Status::Complete);
-    assert!(executor.poll().is_err());assert_eq!(executor.refusal(),Some(refusal));
-    unsafe { executor.after_reset(); }
+    let (t, mut replies) = tape(&[], 0, false);
+    let expected = replies.front().unwrap()[0];
+    replies.front_mut().unwrap()[0] ^= 0x80;
+    let program = Program::parse(&t).unwrap();
+    let mock = Mock::default();
+    mock.0.borrow_mut().reply = replies;
+    let (mut tx, mut rx, mut copy) = (
+        vec![0; program.scratch().0],
+        vec![0; program.scratch().1],
+        vec![0; 4096],
+    );
+    let mut executor = Executor::new(program, key(), mock, &mut tx, &mut rx, &mut copy)
+        .ok()
+        .unwrap();
+    let mut step = step();
+    step.post_ready(&mut [&mut executor]).unwrap();
+    assert!(!run(&mut executor, &mut step));
+    let refusal = executor.refusal().unwrap();
+    assert_eq!(refusal.error, Error::Invalid);
+    assert_eq!(refusal.kind, 5);
+    assert_eq!(
+        refusal.reply.unwrap().difference,
+        Some((0, expected, expected ^ 0x80))
+    );
+    assert!(executor.uncertain());
+    assert_ne!(step.status(), Status::Complete);
+    assert!(executor.poll().is_err());
+    assert_eq!(executor.refusal(), Some(refusal));
+    unsafe {
+        executor.after_reset();
+    }
 }

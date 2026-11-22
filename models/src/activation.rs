@@ -4,19 +4,24 @@
 //! distinct schema and must supply a complete binding before it can join here.
 //! Selection uses the checked Image ABI and tensor contract, never its name,
 //! disk ordinal, a captured address or a compiled model configuration.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     flash,
     qwen3::execution::Binding,
     qwen3::{self, execution as qwen},
 };
-use modelos_core::{gpu::{
+use core::{alloc::Layout, cell::UnsafeCell};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         channel::Channel,
         execution::Flight,
         page_tables::Mapping,
         program::{StagingLayout, Storage},
-    },image::{modules::Registry, Header, NativeBinding, NativeDirectory},memory::ReservationSource,ActivationState,ActivationStep,Error,Result};
-use core::{alloc::Layout, cell::UnsafeCell};
+    },
+    image::{modules::Registry, Header, NativeBinding, NativeDirectory},
+    memory::ReservationSource,
+    ActivationState, ActivationStep, Error, Result,
+};
 
 /// The words a round's push stream spends besides its own packets: the local
 /// pushbuffer and first context setup, one gather copy a bank (17 CAB5 words
@@ -34,7 +39,7 @@ pub struct Qwen<'a> {
 }
 struct Context<'a> {
     qwen: UnsafeCell<Option<Qwen<'a>>>,
-    facts:Header,
+    facts: Header,
     inputs: UnsafeCell<Option<Inputs<'a>>>,
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     output: UnsafeCell<Option<Output<'a>>>,
@@ -67,11 +72,12 @@ impl<'a> Qwen<'a> {
         qwen::activation::StateLayout::for_model(&self.model)
     }
     /// Model-owned geometry for a capacity selected and charged by the owner.
-    pub fn state_layout_for_tokens(&self,tokens:u32)->Result<StateLayout>{
-        qwen::activation::StateLayout::for_tokens(&self.model,tokens)
+    pub fn state_layout_for_tokens(&self, tokens: u32) -> Result<StateLayout> {
+        qwen::activation::StateLayout::for_tokens(&self.model, tokens)
     }
     pub fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout> {
-        qwen::activation::ExecutionLayout::for_model(&self.model, registry).map(ExecutionLayout::Qwen3)
+        qwen::activation::ExecutionLayout::for_model(&self.model, registry)
+            .map(ExecutionLayout::Qwen3)
     }
     /// # Safety
     /// Same exact coherent alias, exclusion and retention contract as the OS port.
@@ -181,7 +187,9 @@ impl ExecutionLayout {
     pub fn workspace_bytes(&self) -> u64 {
         match self {
             Self::Qwen3(p) => p.workspace_bytes,
-            Self::Flash { workspace_bytes, .. } => *workspace_bytes,
+            Self::Flash {
+                workspace_bytes, ..
+            } => *workspace_bytes,
         }
     }
     /// Initialize only model arguments in the owner's original charged frame.
@@ -225,10 +233,7 @@ impl<'a> Arguments<'a> {
             (Self::Qwen3(a), Qwen { model: m, .. }, Metadata::Qwen3(i)) => {
                 let slot = a.runtime;
                 a.rounds(m, registry, scratch, i, kv_slots, compute_units)
-                    .map(|r| Automatic {
-                        rounds: r,
-                        slot,
-                    })
+                    .map(|r| Automatic { rounds: r, slot })
             }
         }
     }
@@ -298,9 +303,12 @@ pub struct FlashContext<'a> {
     /// their scratch: they compute the CPU share with the walk.
     helper_queues: [UnsafeCell<modelos_core::engine::CpuQueue<1>>; flash::walk::MAX_HELPERS],
     helper_walks: [UnsafeCell<Option<flash::walk::Walk>>; flash::walk::MAX_HELPERS],
-    helper_assignments: [UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>; flash::walk::MAX_HELPERS],
+    helper_assignments: [UnsafeCell<
+        Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>,
+    >; flash::walk::MAX_HELPERS],
     helper_scratch: UnsafeCell<Option<modelos_core::platform::objects::RamBuffer>>,
-    helper_devices: UnsafeCell<[Option<modelos_core::engine::CpuDevice<'a, 1>>; flash::walk::MAX_HELPERS]>,
+    helper_devices:
+        UnsafeCell<[Option<modelos_core::engine::CpuDevice<'a, 1>>; flash::walk::MAX_HELPERS]>,
     /// `layer * experts + expert` per cache slot the residency table names,
     /// how many it names, and how many the activation filled.
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
@@ -347,18 +355,35 @@ impl<'a> FlashContext<'a> {
         let helpers = (core as usize - 1).min(flash::walk::MAX_HELPERS);
         let scratch_bytes = core::mem::size_of::<flash::walk::Scratch>() as u64;
         if helpers != 0 && (*self.helper_scratch.get()).is_none() {
-            if let Ok(buffer) = modelos_core::platform::objects::RamBuffer::allocate(2, scratch_bytes * helpers as u64, 4096) {
-                core::ptr::write_bytes(buffer.pointer(), 0, (scratch_bytes * helpers as u64) as usize);
+            if let Ok(buffer) = modelos_core::platform::objects::RamBuffer::allocate(
+                2,
+                scratch_bytes * helpers as u64,
+                4096,
+            ) {
+                core::ptr::write_bytes(
+                    buffer.pointer(),
+                    0,
+                    (scratch_bytes * helpers as u64) as usize,
+                );
                 *self.helper_scratch.get() = Some(buffer);
             }
         }
         let mut started = 0usize;
         if let Some(buffer) = (*self.helper_scratch.get()).as_ref() {
             for h in 0..helpers {
-                let scratch = buffer.pointer().add(h * scratch_bytes as usize).cast::<flash::walk::Scratch>();
+                let scratch = buffer
+                    .pointer()
+                    .add(h * scratch_bytes as usize)
+                    .cast::<flash::walk::Scratch>();
                 let helper = (*self.helper_walks[h].get()).insert(walk.helper(scratch));
-                let Ok((device, assignment)) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
-                    &mut *self.helper_queues[h].get(), helper) else { break };
+                let Ok((device, assignment)) =
+                    modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
+                        &mut *self.helper_queues[h].get(),
+                        helper,
+                    )
+                else {
+                    break;
+                };
                 let assignment = (*self.helper_assignments[h].get()).insert(assignment);
                 if assignment.publish(h as u32 + 2).is_err() {
                     *self.helper_assignments[h].get() = None;
@@ -373,8 +398,10 @@ impl<'a> FlashContext<'a> {
             }
         }
         walk.set_helpers(started as u32);
-        let (device, assignment) =
-            modelos_core::engine::cpu::dispatch::Assignment::with_kernels(&mut *self.queue.get(), walk)?;
+        let (device, assignment) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
+            &mut *self.queue.get(),
+            walk,
+        )?;
         let assignment = (*self.assignment.get()).insert(assignment);
         assignment.publish(1)?;
         #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -401,13 +428,20 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         })
     }
     fn cache_chunk(&self, index: usize) -> Result<Option<modelos_core::model::CacheChunk>> {
-        Ok((index < self.cache_chunks_count.get()).then(|| unsafe { (*self.cache_chunks.get())[index] }))
+        Ok((index < self.cache_chunks_count.get())
+            .then(|| unsafe { (*self.cache_chunks.get())[index] }))
     }
     fn cache_slot_offset(&self, slot: u32) -> Result<u64> {
-        if slot >= self.cache_named.get() { return Err(Error::Invalid); }
+        if slot >= self.cache_named.get() {
+            return Err(Error::Invalid);
+        }
         Ok(unsafe { (*self.cache_offsets.get())[slot as usize] })
     }
-    fn cache_parts(&self, slot: u32, out: &mut [modelos_core::model::CachePart; 3]) -> Result<usize> {
+    fn cache_parts(
+        &self,
+        slot: u32,
+        out: &mut [modelos_core::model::CachePart; 3],
+    ) -> Result<usize> {
         if slot >= self.cache_named.get() {
             return Err(Error::Invalid);
         }
@@ -416,7 +450,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         if entry == u32::MAX || experts == 0 {
             return Err(Error::Invalid);
         }
-        let parts = self.model.expert_parts(entry / experts, entry % experts).map_err(|_| Error::Invalid)?;
+        let parts = self
+            .model
+            .expert_parts(entry / experts, entry % experts)
+            .map_err(|_| Error::Invalid)?;
         for (cell, part) in out.iter_mut().zip(parts) {
             *cell = modelos_core::model::CachePart {
                 logical: part.logical,
@@ -435,11 +472,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// Keep the weight source disk: the walk's missed Experts are read
     /// through it into the pool.
     #[cfg(feature = "kernel")]
-    fn adopt_weights(&self, reader: modelos_core::image::activation::body::WeightReader) -> Option<modelos_core::image::activation::body::WeightReader> {
+    fn adopt_weights(
+        &self,
+        reader: modelos_core::image::activation::body::WeightReader,
+    ) -> Option<modelos_core::image::activation::body::WeightReader> {
         unsafe { self.filler.adopt(&self.model, reader).err() }
     }
-    #[cfg(feature="kernel")]
-    fn release_weights(&self)->Result<Option<modelos_core::WeightReader>> {
+    #[cfg(feature = "kernel")]
+    fn release_weights(&self) -> Result<Option<modelos_core::WeightReader>> {
         unsafe { self.filler.release_reader() }
     }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
@@ -456,7 +496,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let graphs = &self.model.image().graphs;
         let mut most = 0u32;
         for index in 0..graphs.count() {
-            let Ok(template) = graphs.get(index) else { continue };
+            let Ok(template) = graphs.get(index) else {
+                continue;
+            };
             for q in 0..template.qmds() {
                 if let Ok(qmd) = template.qmd(q) {
                     let words = qmd.words[37];
@@ -610,7 +652,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 // narrower one with `Bounds`.
                 let run = flash::program::packet_run(&template, flash::runtime::packet_budget())
                     .map_err(|_| Error::Capacity)?;
-                replay = replay.max(flash::program::replay_words(&template, (0, run)).map_err(|_| Error::Capacity)?);
+                replay = replay.max(
+                    flash::program::replay_words(&template, (0, run))
+                        .map_err(|_| Error::Capacity)?,
+                );
                 packets = packets.max(run as usize);
                 // One descriptor a launch, and a prefill publication launches
                 // eight of its twenty-four QMDs (all of them for a window).
@@ -653,15 +698,25 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     // (`PACKET_REFUSE step=packet code=2`).
                     replay
                         .checked_add(push_tail_words(flash::runtime::MAX_COPIES))
-                        .and_then(|n| n.checked_add(flash::runtime::packet_frame().checked_mul(packets)?))
+                        .and_then(|n| {
+                            n.checked_add(flash::runtime::packet_frame().checked_mul(packets)?)
+                        })
                         .ok_or(Error::Capacity)?,
                 )
                 .min((1 << 21) - 1),
             ..staging
         };
-        flash::runtime::layout_note(b"ROLE_GRAPH_LAYOUT push=", &[(b"", staging.push_words as u64),
-            (b" replay=", replay as u64), (b" launch_rule=", 0), (b" round=", round as u64),
-            (b" kernels=", kernels as u64), (b" desc=", staging.descriptors as u64)]);
+        flash::runtime::layout_note(
+            b"ROLE_GRAPH_LAYOUT push=",
+            &[
+                (b"", staging.push_words as u64),
+                (b" replay=", replay as u64),
+                (b" launch_rule=", 0),
+                (b" round=", round as u64),
+                (b" kernels=", kernels as u64),
+                (b" desc=", staging.descriptors as u64),
+            ],
+        );
         Ok(modelos_core::model::ExecutionLayout {
             // A round's copies: the activation's upload of every VRAM-tier
             // bank, or a Request's slot state (`FlashSlot::round_copies`).
@@ -766,10 +821,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         _: MappedRange<'a>,
         _: u32,
         _: u32,
-    ) -> core::result::Result<
-        modelos_core::model::Binding<'a>,
-        modelos_core::model::BindFailure<'a>,
-    > {
+    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
+    {
         use modelos_core::model::BindFailure;
         let admitted = (|| {
             if queue_id > i32::MAX as u32
@@ -875,8 +928,14 @@ pub struct Models;
 pub static FACTORY: Models = Models;
 impl modelos_core::model::Factory for Models {
     fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout> {
-        if matches!(directory.tensor_inline_named(b"modelos.qwen3_5"), Ok(Some(_))) {
-            return modelos_core::model::Factory::native_layout(&crate::qwen3_5::activation::FACTORY, directory);
+        if matches!(
+            directory.tensor_inline_named(b"modelos.qwen3_5"),
+            Ok(Some(_))
+        ) {
+            return modelos_core::model::Factory::native_layout(
+                &crate::qwen3_5::activation::FACTORY,
+                directory,
+            );
         }
         Qwen::validate_native(directory)?;
         Ok(Layout::new::<Context<'static>>())
@@ -898,8 +957,7 @@ impl modelos_core::model::Factory for Models {
         directory: &modelos_core::image::Directory<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-        let layout =
-            <Self as modelos_core::model::Factory>::graph_layout(self, directory)?;
+        let layout = <Self as modelos_core::model::Factory>::graph_layout(self, directory)?;
         if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
             return Err(Error::Invalid);
         }
@@ -911,7 +969,8 @@ impl modelos_core::model::Factory for Models {
             queue: UnsafeCell::new(modelos_core::engine::CpuQueue::new()),
             walk: UnsafeCell::new(None),
             assignment: UnsafeCell::new(None),
-            helper_queues: [const { UnsafeCell::new(modelos_core::engine::CpuQueue::new()) }; flash::walk::MAX_HELPERS],
+            helper_queues: [const { UnsafeCell::new(modelos_core::engine::CpuQueue::new()) };
+                flash::walk::MAX_HELPERS],
             helper_walks: [const { UnsafeCell::new(None) }; flash::walk::MAX_HELPERS],
             helper_assignments: [const { UnsafeCell::new(None) }; flash::walk::MAX_HELPERS],
             helper_scratch: UnsafeCell::new(None),
@@ -919,19 +978,24 @@ impl modelos_core::model::Factory for Models {
             cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
             cache_named: core::cell::Cell::new(0),
             cache_offsets: UnsafeCell::new([0; MAX_CACHE_SLOTS]),
-            cache_chunks: UnsafeCell::new([modelos_core::model::CacheChunk::EMPTY; MAX_CACHE_CHUNKS]),
+            cache_chunks: UnsafeCell::new(
+                [modelos_core::model::CacheChunk::EMPTY; MAX_CACHE_CHUNKS],
+            ),
             cache_chunks_count: core::cell::Cell::new(0),
             cache_filled: core::cell::Cell::new(0),
             filler: flash::walk::Filler::new(),
             scratch: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
         });
         core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);
-        let named = (*context).model.cache_slots(&mut *(*context).cache_index.get())?;
+        let named = (*context)
+            .model
+            .cache_slots(&mut *(*context).cache_index.get())?;
         let named = named.min(MAX_CACHE_SLOTS as u32);
         (*context).cache_named.set(named);
         let chunks = (*context).model.pack_cache(
             &(&*(*context).cache_index.get())[..named as usize],
-            &mut *(*context).cache_offsets.get(), &mut *(*context).cache_chunks.get(),
+            &mut *(*context).cache_offsets.get(),
+            &mut *(*context).cache_chunks.get(),
         )?;
         (*context).cache_chunks_count.set(chunks);
         Ok(&*context)
@@ -941,8 +1005,15 @@ impl modelos_core::model::Factory for Models {
         binding: NativeBinding<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-        if matches!(binding.directory().tensor_inline_named(b"modelos.qwen3_5"), Ok(Some(_))) {
-            return modelos_core::model::Factory::bind_native(&crate::qwen3_5::activation::FACTORY, binding, storage);
+        if matches!(
+            binding.directory().tensor_inline_named(b"modelos.qwen3_5"),
+            Ok(Some(_))
+        ) {
+            return modelos_core::model::Factory::bind_native(
+                &crate::qwen3_5::activation::FACTORY,
+                binding,
+                storage,
+            );
         }
         let layout =
             <Self as modelos_core::model::Factory>::native_layout(self, binding.directory())?;
@@ -950,9 +1021,11 @@ impl modelos_core::model::Factory for Models {
             return Err(Error::Invalid);
         }
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
-        let qwen=Qwen::bind(binding)?;let facts=qwen.facts();
+        let qwen = Qwen::bind(binding)?;
+        let facts = qwen.facts();
         context.write(Context {
-            qwen:UnsafeCell::new(Some(qwen)),facts,
+            qwen: UnsafeCell::new(Some(qwen)),
+            facts,
             inputs: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
             output: UnsafeCell::new(None),
@@ -961,20 +1034,24 @@ impl modelos_core::model::Factory for Models {
         Ok(&*context)
     }
 }
-impl<'a> Context<'a>{
-    fn live(&self)->Result<&Qwen<'a>>{unsafe{(&*self.qwen.get()).as_ref().ok_or(Error::State)}}
+impl<'a> Context<'a> {
+    fn live(&self) -> Result<&Qwen<'a>> {
+        unsafe { (&*self.qwen.get()).as_ref().ok_or(Error::State) }
+    }
 }
 impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
         self.facts
     }
     fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
-        self.live().map_err(|_|modelos_core::gpu::Error::Invalid)?.validate_registry(registry)
+        self.live()
+            .map_err(|_| modelos_core::gpu::Error::Invalid)?
+            .validate_registry(registry)
     }
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
         self.state_layout_for_tokens(self.facts.sequence)
     }
-    fn state_layout_for_tokens(&self,tokens:u32)->Result<modelos_core::model::StateLayout>{
+    fn state_layout_for_tokens(&self, tokens: u32) -> Result<modelos_core::model::StateLayout> {
         let s = self.live()?.state_layout_for_tokens(tokens)?;
         Ok(modelos_core::model::StateLayout {
             kv_tokens: s.kv_tokens,
@@ -1018,7 +1095,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
-        *self.metadata.get() = Some(self.live()?.initialize_metadata(range, cpu, destination, pool)?);
+        *self.metadata.get() =
+            Some(
+                self.live()?
+                    .initialize_metadata(range, cpu, destination, pool)?,
+            );
         Ok(())
     }
     unsafe fn initialize_output(
@@ -1042,18 +1123,22 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.arguments.get()).is_some() {
             return Err(Error::State);
         }
-        *self.arguments.get() = Some(
-            self.live()?
-                .execution_layout(registry)?
-                .initialize(self.live()?, frame, kv, stride)?,
-        );
+        *self.arguments.get() = Some(self.live()?.execution_layout(registry)?.initialize(
+            self.live()?,
+            frame,
+            kv,
+            stride,
+        )?);
         Ok(())
     }
-    unsafe fn retire(&self){
+    unsafe fn retire(&self) {
         // Runtime::detach ended all compiler/round borrows. Clear these views
         // before any original CPU frame, Mapping or backing may be retired.
-        *self.arguments.get()=None;*self.inputs.get()=None;
-        *self.metadata.get()=None;*self.output.get()=None;*self.qwen.get()=None;
+        *self.arguments.get() = None;
+        *self.inputs.get() = None;
+        *self.metadata.get() = None;
+        *self.output.get() = None;
+        *self.qwen.get() = None;
     }
     unsafe fn bind_execution(
         &'a self,
@@ -1067,12 +1152,13 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         scratch: MappedRange<'a>,
         kv_slots: u32,
         compute_units: u32,
-    ) -> core::result::Result<
-        modelos_core::model::Binding<'a>,
-        modelos_core::model::BindFailure<'a>,
-    > {
+    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
+    {
         use modelos_core::model::BindFailure;
-        let qwen=match self.live(){Ok(q)=>q,Err(e)=>return Err(BindFailure::Channel(e,channel))};
+        let qwen = match self.live() {
+            Ok(q) => q,
+            Err(e) => return Err(BindFailure::Channel(e, channel)),
+        };
         let rounds = (|| {
             let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;
             (&mut *self.arguments.get())
@@ -1098,7 +1184,8 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             (Some(i), Some(o)) => (i, o),
             _ => return Err(BindFailure::Channel(Error::State, channel)),
         };
-        let binding = qwen.bind_execution(
+        let binding = qwen
+            .bind_execution(
                 activation, channel, queue_id, flights, registry, storage, mappings, pair.1, pair.0,
             )
             .map_err(|(e, c)| BindFailure::Channel(e, c))?;

@@ -10,26 +10,34 @@ fn allocate(heap: &mut Heap, bytes: usize, align: usize, value: u8) -> *mut u8 {
     let pointer = heap.allocate(Layout::from_size_align(bytes, align).unwrap());
     assert!(!pointer.is_null());
     assert_eq!(pointer as usize % align, 0);
-    unsafe { pointer.write_bytes(value, bytes); }
+    unsafe {
+        pointer.write_bytes(value, bytes);
+    }
     pointer
 }
 fn disjoint(a: *mut u8, an: usize, b: *mut u8, bn: usize) -> bool {
     a as usize + an <= b as usize || b as usize + bn <= a as usize
 }
 unsafe fn unchanged(pointer: *mut u8, bytes: usize, value: u8) {
-    assert!(std::slice::from_raw_parts(pointer, bytes).iter().all(|x| *x == value));
+    assert!(std::slice::from_raw_parts(pointer, bytes)
+        .iter()
+        .all(|x| *x == value));
 }
 
 #[test]
 fn reusing_an_interior_free_block_keeps_both_live_neighbours() {
     let mut ram = Box::new(Region([0; 16 * 1024]));
     let mut heap = Heap::new();
-    unsafe { heap.add_region(&mut ram.0).unwrap(); }
+    unsafe {
+        heap.add_region(&mut ram.0).unwrap();
+    }
     let baseline = heap.stats();
     let a = allocate(&mut heap, 128, 16, 0xa1);
     let middle = allocate(&mut heap, 128, 16, 0xb2);
     let c = allocate(&mut heap, 128, 16, 0xc3);
-    unsafe { heap.release(middle); }
+    unsafe {
+        heap.release(middle);
+    }
     let small = allocate(&mut heap, 64, 16, 0xd4);
     let later = heap.allocate(Layout::from_size_align(128, 16).unwrap());
     assert!(!later.is_null());
@@ -55,7 +63,9 @@ fn reusing_an_interior_free_block_keeps_both_live_neighbours() {
 fn growing_into_a_free_neighbour_stops_before_the_next_live_block() {
     let mut ram = Box::new(Region([0; 16 * 1024]));
     let mut heap = Heap::new();
-    unsafe { heap.add_region(&mut ram.0).unwrap(); }
+    unsafe {
+        heap.add_region(&mut ram.0).unwrap();
+    }
     let baseline = heap.stats();
     let a = allocate(&mut heap, 128, 16, 0x31);
     let b = allocate(&mut heap, 128, 16, 0x42);

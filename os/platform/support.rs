@@ -388,7 +388,11 @@ pub unsafe extern "C" fn realpath(_path: *const c_char, resolved: *mut c_char) -
 /// # Safety
 /// `buffer` is writable for `bytes` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn __xpg_strerror_r(_code: c_int, buffer: *mut c_char, bytes: usize) -> c_int {
+pub unsafe extern "C" fn __xpg_strerror_r(
+    _code: c_int,
+    buffer: *mut c_char,
+    bytes: usize,
+) -> c_int {
     if buffer.is_null() || bytes == 0 {
         return 22;
     }
@@ -591,7 +595,9 @@ pub struct TlsIndex {
 /// `index` is readable for this serialized std call, after TLS installation.
 #[no_mangle]
 pub unsafe extern "C" fn __tls_get_addr(index: *mut TlsIndex) -> *mut u8 {
-    if (*index).module!=1 {return core::ptr::null_mut();}
+    if (*index).module != 1 {
+        return core::ptr::null_mut();
+    }
     crate::platform::tls::address((*index).offset)
 }
 

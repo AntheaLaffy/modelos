@@ -12,7 +12,6 @@
 //! That is why they are here rather than in the C policy object, and why the
 //! C that held them was deleted (quote 268: the runtime core in Rust).
 
-
 /// One tier's measured cost. `latency_ns` is indexed by
 /// `mos_select_variant`, one slot per variant, so a reader never has to learn
 /// a second order.
@@ -114,7 +113,11 @@ pub struct Queue {
 /// rest for the next Step. Capacity zero is treated as one row, because a Step
 /// that takes nothing makes no progress.
 pub fn fill(queue: &Queue) -> (u32, u64) {
-    let capacity = if queue.capacity == 0 { 1 } else { queue.capacity };
+    let capacity = if queue.capacity == 0 {
+        1
+    } else {
+        queue.capacity
+    };
     if queue.waiting == 0 || queue.rows == 0 {
         return (0, 0);
     }
@@ -278,11 +281,18 @@ mod hook_tests {
     use super::*;
 
     fn queue(waiting: u32, rows: u64, capacity: u64) -> Queue {
-        Queue { waiting, rows, capacity }
+        Queue {
+            waiting,
+            rows,
+            capacity,
+        }
     }
 
     fn costs(latencies: [u64; 4]) -> Costs {
-        Costs { latency_ns: latencies, ..Costs::default() }
+        Costs {
+            latency_ns: latencies,
+            ..Costs::default()
+        }
     }
     #[test]
     fn fill_takes_what_fits_and_leaves_the_rest() {
@@ -306,7 +316,14 @@ mod hook_tests {
     #[test]
     fn observe_stores_the_latency_route_compares() {
         let mut costs = Costs::default();
-        costs.observe(&Observation { tokens: 4, elapsed_ns: 1000, busy_ns: 700 }, SELECT_GPU);
+        costs.observe(
+            &Observation {
+                tokens: 4,
+                elapsed_ns: 1000,
+                busy_ns: 700,
+            },
+            SELECT_GPU,
+        );
         assert_eq!(costs.latency_ns[SELECT_GPU], 250);
         assert_eq!(route_cheapest(Some(&costs)), Some(SELECT_GPU));
     }
@@ -316,34 +333,68 @@ mod hook_tests {
         // Zero means "unknown" to `route`; a division by zero must not look
         // like an unmeasured tier, and must not be stored as free.
         let mut costs = Costs::default();
-        costs.observe(&Observation { tokens: 0, elapsed_ns: 5000, busy_ns: 900 }, SELECT_GPU);
+        costs.observe(
+            &Observation {
+                tokens: 0,
+                elapsed_ns: 5000,
+                busy_ns: 900,
+            },
+            SELECT_GPU,
+        );
         assert_eq!(costs.latency_ns[SELECT_GPU], 0);
         assert_eq!(route_cheapest(Some(&costs)), None, "still unmeasured");
-        assert_eq!(costs.bytes_per_second[SELECT_GPU], 900, "busy time was kept");
+        assert_eq!(
+            costs.bytes_per_second[SELECT_GPU], 900,
+            "busy time was kept"
+        );
     }
 
     #[test]
     fn a_measured_tier_is_never_free() {
         let mut costs = Costs::default();
-        costs.observe(&Observation { tokens: 1000, elapsed_ns: 100, busy_ns: 0 }, SELECT_CPU);
+        costs.observe(
+            &Observation {
+                tokens: 1000,
+                elapsed_ns: 100,
+                busy_ns: 0,
+            },
+            SELECT_CPU,
+        );
         assert_eq!(costs.latency_ns[SELECT_CPU], 1, "sub-nanosecond is one");
     }
 
     #[test]
     fn an_out_of_range_slot_changes_nothing() {
         let mut costs = Costs::default();
-        costs.observe(&Observation { tokens: 1, elapsed_ns: 10, busy_ns: 5 }, 9);
+        costs.observe(
+            &Observation {
+                tokens: 1,
+                elapsed_ns: 10,
+                busy_ns: 5,
+            },
+            9,
+        );
         assert_eq!(costs.latency_ns, [0; 4]);
     }
 
     #[test]
     fn plan_composes_fill_and_batch() {
         let queue = queue(4, 8, 8);
-        let request = Request { work: 8, ..Default::default() };
+        let request = Request {
+            work: 8,
+            ..Default::default()
+        };
         // Four Requests want two rows each and all four fit, so `fill` offers
         // four; the budget then bounds the Step to two rows' worth of work.
         assert_eq!(fill(&queue), (4, 8));
-        assert_eq!(plan(&queue, &request, 2, 512), Plan { rows: 2, chunk: 2, tokens: 0 });
+        assert_eq!(
+            plan(&queue, &request, 2, 512),
+            Plan {
+                rows: 2,
+                chunk: 2,
+                tokens: 0
+            }
+        );
         // Given the whole budget the Step still takes only what the queue has.
         let wide = plan(&queue, &request, 512, 512);
         assert_eq!(wide.chunk, 8);
@@ -352,18 +403,43 @@ mod hook_tests {
 
     #[test]
     fn a_long_lone_prompt_takes_the_prefill_when_the_table_allows_it() {
-        let on = Placement { prefill: true, ..Placement::default() };
+        let on = Placement {
+            prefill: true,
+            ..Placement::default()
+        };
         assert_eq!(prompt_round(on, 8, 505, 1, 0, 158), PromptRound::Prefill);
-        assert_eq!(prompt_round(Placement::default(), 8, 505, 1, 0, 158), PromptRound::Window);
+        assert_eq!(
+            prompt_round(Placement::default(), 8, 505, 1, 0, 158),
+            PromptRound::Window
+        );
     }
 
     #[test]
     fn a_short_shared_or_mixed_step_stays_on_the_window() {
-        let on = Placement { prefill: true, ..Placement::default() };
-        assert_eq!(prompt_round(on, 8, 505, 1, 0, 8), PromptRound::Window, "fits the window");
-        assert_eq!(prompt_round(on, 8, 505, 2, 0, 158), PromptRound::Window, "two prompts");
-        assert_eq!(prompt_round(on, 8, 505, 1, 1, 158), PromptRound::Window, "a decode row");
-        assert_eq!(prompt_round(on, 8, 0, 1, 0, 158), PromptRound::Window, "no prefill template");
+        let on = Placement {
+            prefill: true,
+            ..Placement::default()
+        };
+        assert_eq!(
+            prompt_round(on, 8, 505, 1, 0, 8),
+            PromptRound::Window,
+            "fits the window"
+        );
+        assert_eq!(
+            prompt_round(on, 8, 505, 2, 0, 158),
+            PromptRound::Window,
+            "two prompts"
+        );
+        assert_eq!(
+            prompt_round(on, 8, 505, 1, 1, 158),
+            PromptRound::Window,
+            "a decode row"
+        );
+        assert_eq!(
+            prompt_round(on, 8, 0, 1, 0, 158),
+            PromptRound::Window,
+            "no prefill template"
+        );
     }
 
     #[test]
@@ -371,8 +447,6 @@ mod hook_tests {
         let plan = plan(&queue(0, 0, 8), &Request::default(), 512, 512);
         assert_eq!(plan, Plan::default());
     }
-
-
 }
 
 /// The placement table a policy writes between Steps and a model's
@@ -406,7 +480,14 @@ pub enum PromptRound {
 /// with more left than that window holds; the window otherwise. A prefill
 /// runs one Request's own rows, so a Step with decode rows or several
 /// prompts stays on the window.
-pub fn prompt_round(table: Placement, window: u32, prefill: u32, prompts: u32, decodes: u32, left: u32) -> PromptRound {
+pub fn prompt_round(
+    table: Placement,
+    window: u32,
+    prefill: u32,
+    prompts: u32,
+    decodes: u32,
+    left: u32,
+) -> PromptRound {
     if table.prefill && prefill > window && prompts == 1 && decodes == 0 && left > window {
         PromptRound::Prefill
     } else {

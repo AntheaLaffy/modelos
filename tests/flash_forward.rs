@@ -31,21 +31,46 @@ fn walks(count: usize) -> Vec<Expert> {
 #[test]
 fn the_forward_emits_one_op_per_stage_in_the_planned_order() {
     let g = geometry(4, 4);
-    let mut buffer = vec![Stage { layer: 0, kind: Layer::Embed, program: 0 }; stages_capacity(&g)];
+    let mut buffer = vec![
+        Stage {
+            layer: 0,
+            kind: Layer::Embed,
+            program: 0
+        };
+        stages_capacity(&g)
+    ];
     let count = stages(&g, 1, &mut buffer).unwrap();
-    let planned: Vec<(u32, Layer, u64)> =
-        buffer[..count].iter().map(|s| (s.layer, s.kind, s.program)).collect();
-    let experts = walks(planned.iter().filter(|(_, k, _)| *k == Layer::Expert).count());
-    let (_, f) = forward(g, &mut buffer, &experts, Phase::Prefill, Rows { first: 0, count: 8 }).unwrap();
+    let planned: Vec<(u32, Layer, u64)> = buffer[..count]
+        .iter()
+        .map(|s| (s.layer, s.kind, s.program))
+        .collect();
+    let experts = walks(
+        planned
+            .iter()
+            .filter(|(_, k, _)| *k == Layer::Expert)
+            .count(),
+    );
+    let (_, f) = forward(
+        g,
+        &mut buffer,
+        &experts,
+        Phase::Prefill,
+        Rows { first: 0, count: 8 },
+    )
+    .unwrap();
     // `Op<'_>` borrows the round, so the sink records what each op names.
     let mut ops: Vec<(u64, u64, u32, u32)> = Vec::new();
     let emitted = f
         .build(|op| {
             match op {
-                Op::Gpu { program, segment, bindings } => {
-                    ops.push((program, u64::MAX, segment, bindings as u32))
-                }
-                Op::Cpu { kernel, args, rows, .. } => ops.push((kernel, args, rows.first, rows.count)),
+                Op::Gpu {
+                    program,
+                    segment,
+                    bindings,
+                } => ops.push((program, u64::MAX, segment, bindings as u32)),
+                Op::Cpu {
+                    kernel, args, rows, ..
+                } => ops.push((kernel, args, rows.first, rows.count)),
                 _ => panic!("a Flash round emits only GPU and CPU ops"),
             }
             Ok(())
@@ -72,17 +97,37 @@ fn the_forward_emits_one_op_per_stage_in_the_planned_order() {
         }
     }
     assert_eq!(gpu + cpu, planned.len());
-    assert_eq!(cpu, planned.iter().filter(|(_, k, _)| *k == Layer::Expert).count());
+    assert_eq!(
+        cpu,
+        planned
+            .iter()
+            .filter(|(_, k, _)| *k == Layer::Expert)
+            .count()
+    );
 }
 
 #[test]
 fn each_expert_walk_follows_its_own_layers_recurrence() {
     let g = geometry(6, 3);
-    let mut buffer = vec![Stage { layer: 0, kind: Layer::Embed, program: 0 }; stages_capacity(&g)];
+    let mut buffer = vec![
+        Stage {
+            layer: 0,
+            kind: Layer::Embed,
+            program: 0
+        };
+        stages_capacity(&g)
+    ];
     let count = stages(&g, 1, &mut buffer).unwrap();
     let plan: Vec<(u32, Layer)> = buffer[..count].iter().map(|s| (s.layer, s.kind)).collect();
     let experts = walks(plan.iter().filter(|(_, k)| *k == Layer::Expert).count());
-    let (_, f) = forward(g, &mut buffer, &experts, Phase::Decode, Rows { first: 5, count: 1 }).unwrap();
+    let (_, f) = forward(
+        g,
+        &mut buffer,
+        &experts,
+        Phase::Decode,
+        Rows { first: 5, count: 1 },
+    )
+    .unwrap();
     let mut seen: Vec<(u32, Layer)> = Vec::new();
     let mut walks_seen = 0;
     f.build(|op| {
@@ -96,7 +141,11 @@ fn each_expert_walk_follows_its_own_layers_recurrence() {
                 seen.push(*stage);
             }
             Op::Cpu { rows, kernel, .. } => {
-                assert_eq!(rows, Rows { first: 5, count: 1 }, "a decode round advances the owner's rows");
+                assert_eq!(
+                    rows,
+                    Rows { first: 5, count: 1 },
+                    "a decode round advances the owner's rows"
+                );
                 assert_eq!(kernel, 100 + walks_seen as u64);
                 walks_seen += 1;
                 // The walk's layer is the one whose recurrence just ran.
@@ -113,25 +162,70 @@ fn each_expert_walk_follows_its_own_layers_recurrence() {
 }
 
 fn stage_layer_of_walk(plan: &[(u32, Layer)], walk: usize) -> u32 {
-    plan.iter().filter(|(_, kind)| *kind == Layer::Expert).nth(walk).unwrap().0
+    plan.iter()
+        .filter(|(_, kind)| *kind == Layer::Expert)
+        .nth(walk)
+        .unwrap()
+        .0
 }
 
 #[test]
 fn a_forward_needs_one_walk_per_expert_stage_and_nonempty_rows() {
     let g = geometry(2, 2);
-    let mut buffer = vec![Stage { layer: 0, kind: Layer::Embed, program: 0 }; stages_capacity(&g)];
+    let mut buffer = vec![
+        Stage {
+            layer: 0,
+            kind: Layer::Embed,
+            program: 0
+        };
+        stages_capacity(&g)
+    ];
     let count = stages(&g, 1, &mut buffer).unwrap();
-    let walks_needed = buffer[..count].iter().filter(|s| s.kind == Layer::Expert).count();
+    let walks_needed = buffer[..count]
+        .iter()
+        .filter(|s| s.kind == Layer::Expert)
+        .count();
     let rows = Rows { first: 0, count: 1 };
-    assert!(forward(g, &mut buffer, &walks(walks_needed + 1), Phase::Prefill, rows).is_err());
-    assert!(forward(g, &mut buffer, &walks(walks_needed - 1), Phase::Prefill, rows).is_err());
-    assert!(forward(g, &mut buffer, &walks(walks_needed), Phase::Prefill, Rows { first: 0, count: 0 }).is_err());
+    assert!(forward(
+        g,
+        &mut buffer,
+        &walks(walks_needed + 1),
+        Phase::Prefill,
+        rows
+    )
+    .is_err());
+    assert!(forward(
+        g,
+        &mut buffer,
+        &walks(walks_needed - 1),
+        Phase::Prefill,
+        rows
+    )
+    .is_err());
+    assert!(forward(
+        g,
+        &mut buffer,
+        &walks(walks_needed),
+        Phase::Prefill,
+        Rows { first: 0, count: 0 }
+    )
+    .is_err());
     assert!(forward(g, &mut buffer, &walks(walks_needed), Phase::Prefill, rows).is_ok());
 }
 
 #[test]
 fn a_stage_list_too_small_for_its_geometry_is_refused() {
     let g = geometry(8, 4);
-    let mut small = vec![Stage { layer: 0, kind: Layer::Embed, program: 0 }; 4];
-    assert_eq!(stages(&g, 1, &mut small), Err(modelos_core::Error::Capacity));
+    let mut small = vec![
+        Stage {
+            layer: 0,
+            kind: Layer::Embed,
+            program: 0
+        };
+        4
+    ];
+    assert_eq!(
+        stages(&g, 1, &mut small),
+        Err(modelos_core::Error::Capacity)
+    );
 }

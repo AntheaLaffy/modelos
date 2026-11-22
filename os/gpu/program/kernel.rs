@@ -35,9 +35,7 @@ impl<'a> KernelBinding<'a> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Self> {
-        unsafe {
-            Self::at_offset(module, name, code, 0, template, template_va, windows)
-        }
+        unsafe { Self::at_offset(module, name, code, 0, template, template_va, windows) }
     }
     /// The same admission for a module that sits at `offset` inside `code`.
     ///
@@ -61,7 +59,13 @@ impl<'a> KernelBinding<'a> {
         windows: &DriverWindows,
     ) -> Result<Self> {
         Self::at_offset_described(
-            module, name, code, offset, template, template_va, windows,
+            module,
+            name,
+            code,
+            offset,
+            template,
+            template_va,
+            windows,
             entry::template,
         )
     }
@@ -81,7 +85,13 @@ impl<'a> KernelBinding<'a> {
         windows: &DriverWindows,
     ) -> Result<Self> {
         Self::at_offset_described(
-            module, name, code, offset, template, template_va, windows,
+            module,
+            name,
+            code,
+            offset,
+            template,
+            template_va,
+            windows,
             entry::template_in_place,
         )
     }
@@ -94,7 +104,12 @@ impl<'a> KernelBinding<'a> {
         template_va: u64,
         windows: &DriverWindows,
         describe: fn(
-            crate::gpu::Cubin<'_>, &str, u64, u64, &mut [u8], &DriverWindows,
+            crate::gpu::Cubin<'_>,
+            &str,
+            u64,
+            u64,
+            &mut [u8],
+            &DriverWindows,
         ) -> Result<entry::Prepared>,
     ) -> Result<Self> {
         let cubin = Cubin::parse(module)?;

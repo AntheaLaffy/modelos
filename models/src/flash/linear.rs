@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash CUTLASS BF16/F16 projection and GGUF dequant launch data.
 //! No GPU implementation, allocation, upload, host wait, policy or Commit.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     program::{self, Call, Program, Registry},
     Model,
 };
-use modelos_core::{gpu::{
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},
-    },Work};
+    },
+    Work,
+};
 type Result<T> = gpu::Result<T>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeightId {

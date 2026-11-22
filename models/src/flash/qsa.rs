@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash QSA projection, append, index selection and attention recipe.
 //! Same recorder/Step; live page maps stay on the device in the selected bank.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{
-    state,
     linear::{Input, Projection, WeightId},
     program::{self, Arguments as Args, Call, Program, Registry},
-    Model, Rotary,
+    state, Model, Rotary,
 };
-use modelos_core::{gpu::{
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},
-    },image::{BankBinding, Part},Work};
+    },
+    image::{BankBinding, Part},
+    Work,
+};
 type Result<T> = gpu::Result<T>;
 /// CPU-owned metadata after its exact upload/coherent publication. This is
 /// unrelated to the Image's INITIAL page maps and retains no live-map copy.

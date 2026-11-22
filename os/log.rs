@@ -81,12 +81,17 @@ unsafe fn stamp() {
     let now = crate::platform::envelope::role_now_ns();
     for shift in (0..64).step_by(4).rev() {
         let digit = ((now >> shift) & 0xf) as u8;
-        outb(COM1, if digit < 10 { b'0' + digit } else { b'a' + digit - 10 });
+        outb(
+            COM1,
+            if digit < 10 {
+                b'0' + digit
+            } else {
+                b'a' + digit - 10
+            },
+        );
     }
     outb(COM1, b' ');
 }
-
-
 
 /// A memory ring for lines the production path would otherwise print.
 ///
@@ -212,7 +217,6 @@ pub unsafe fn role_hex(value: u64) {
     put_hex(&mut text, 0, value);
     write_str(text.as_ptr());
 }
-
 
 #[cfg(test)]
 mod tests;

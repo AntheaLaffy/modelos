@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-use modelos_models::qwen3::native as native;
+use modelos_models::qwen3::native;
 use native::{attention::*, Error};
 fn config(rows: u32) -> DecodeAttention {
     DecodeAttention {
-        query_heads:16,kv_heads:8,head_dim:128,
+        query_heads: 16,
+        kv_heads: 8,
+        head_dim: 128,
         rows,
         reserved: 0,
         qkv: 0x4000000,
@@ -81,7 +83,9 @@ for n in s['nodes']:
         let f: Vec<_> = line.split_whitespace().collect();
         let v: Vec<u64> = f[..16].iter().map(|s| s.parse().unwrap()).collect();
         let c = DecodeAttention {
-        query_heads:16,kv_heads:8,head_dim:128,
+            query_heads: 16,
+            kv_heads: 8,
+            head_dim: 128,
             rows: v[1] as u32,
             reserved: 0,
             qkv: v[2],
@@ -122,7 +126,9 @@ for n in s['nodes']:
 
 #[test]
 fn metadata_requires_a_sufficient_program_capacity_and_packs_live_batch() {
-    let mut c = Metadata {query_heads:16,kv_heads:8,
+    let mut c = Metadata {
+        query_heads: 16,
+        kv_heads: 8,
         rows: 5,
         max_sequences: 64,
         device_cores: 170,
@@ -168,7 +174,9 @@ fn offline_max64_engine_cubin_loads_and_accepts_the_fresh_b5_parameters() {
         ranges.iter().map(|p| p.1).collect::<Vec<_>>(),
         METADATA_RANGES
     );
-    let p = Metadata {query_heads:16,kv_heads:8,
+    let p = Metadata {
+        query_heads: 16,
+        kv_heads: 8,
         rows: 5,
         max_sequences: 64,
         device_cores: 170,
@@ -219,7 +227,9 @@ for n in json.load(open(sys.argv[1]))['nodes']:
         .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
         .collect();
     let q = |at| u64::from_le_bytes(expected[at..at + 8].try_into().unwrap());
-    let p = Metadata {query_heads:16,kv_heads:8,
+    let p = Metadata {
+        query_heads: 16,
+        kv_heads: 8,
         rows: word(&expected, 16),
         max_sequences: 64,
         device_cores: word(&expected, 32),
@@ -236,7 +246,9 @@ for n in json.load(open(sys.argv[1]))['nodes']:
 #[test]
 fn explicit_model_partition_cap_stays_within_the_admitted_kernel_capacity() {
     use native::{attention::Metadata, Error};
-    let m = Metadata {query_heads:16,kv_heads:8,
+    let m = Metadata {
+        query_heads: 16,
+        kv_heads: 8,
         rows: 64,
         max_sequences: 8192,
         device_cores: 170,
@@ -255,18 +267,29 @@ fn explicit_model_partition_cap_stays_within_the_admitted_kernel_capacity() {
 
 #[test]
 fn active_split_ceiling_changes_only_stage1_grid_not_tensor_layout() {
-    for rows in [1,3,64] {
-        let c=config(rows);
-        for stage in [1,2] {
-            let capacity=c.build(stage).unwrap();
-            for maximum in [1,2,3,8] {
-                let active=c.build_with_maximum(stage,maximum).unwrap();
-                assert_eq!(active.grid,if stage==1 {[rows,8,maximum]} else {[rows,16,1]});
-                assert_eq!(active.data,capacity.data);assert_eq!(active.ranges,capacity.ranges);
-                assert_eq!(active.count,capacity.count);assert_eq!(active.block,capacity.block);
-                assert_eq!(active.dynamic_shared,capacity.dynamic_shared);
+    for rows in [1, 3, 64] {
+        let c = config(rows);
+        for stage in [1, 2] {
+            let capacity = c.build(stage).unwrap();
+            for maximum in [1, 2, 3, 8] {
+                let active = c.build_with_maximum(stage, maximum).unwrap();
+                assert_eq!(
+                    active.grid,
+                    if stage == 1 {
+                        [rows, 8, maximum]
+                    } else {
+                        [rows, 16, 1]
+                    }
+                );
+                assert_eq!(active.data, capacity.data);
+                assert_eq!(active.ranges, capacity.ranges);
+                assert_eq!(active.count, capacity.count);
+                assert_eq!(active.block, capacity.block);
+                assert_eq!(active.dynamic_shared, capacity.dynamic_shared);
             }
-            for maximum in [0,9] {assert!(c.build_with_maximum(stage,maximum).is_err());}
+            for maximum in [0, 9] {
+                assert!(c.build_with_maximum(stage, maximum).is_err());
+            }
         }
     }
 }

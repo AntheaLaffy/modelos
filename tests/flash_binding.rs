@@ -1,79 +1,248 @@
 // SPDX-License-Identifier: MIT
 //! The actual Flash slot schema + real Object/lease/PTE owners. CPU fences only.
-use modelos_core::{image::{BankObject,BankBinding},gpu::page_tables::{Hardware,Mapping,PageTables,Quiescent},memory::{self,
-    ObjectMemory,Kind,Tier,Location,Range,state::Region}};
-use modelos_models::{flash};
-use std::{collections::BTreeMap,fs::File,io::{Read,Seek,SeekFrom}};
+use modelos_core::{
+    gpu::page_tables::{Hardware, Mapping, PageTables, Quiescent},
+    image::{BankBinding, BankObject},
+    memory::{self, state::Region, Kind, Location, ObjectMemory, Range, Tier},
+};
+use modelos_models::flash;
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{Read, Seek, SeekFrom},
+};
 #[path = "support/paths.rs"]
 mod paths;
 /// The Flash parts disk to read: `MODELOS_FLASH_PARTS` when set, else the
 /// one this Workspace's build writes, as `paths.toml` names it.
-fn parts_path()->std::path::PathBuf{paths::flash_parts()}
-fn current()->Vec<u8>{
-    let mut f=File::open(parts_path()).unwrap();let mut h=[0;512];f.read_exact(&mut h).unwrap();
-    let n=|at|u64::from_le_bytes(h[at..at+8].try_into().unwrap());let at=n(48);let bytes=n(56);
-    let mut data=vec![0;bytes as usize];f.seek(SeekFrom::Start(at)).unwrap();f.read_exact(&mut data).unwrap();data
+fn parts_path() -> std::path::PathBuf {
+    paths::flash_parts()
 }
-#[derive(Default)]struct Mmu{words:BTreeMap<(u32,u64),u64>,fenced:bool}
-impl Hardware for Mmu{
-    type Fence=u64;
-    fn read(&mut self,p:Location)->memory::Result<u64>{Ok(*self.words.get(&(p.tier as u32,p.address)).unwrap_or(&0))}
-    fn write(&mut self,p:Location,v:u64)->memory::Result<()>{self.words.insert((p.tier as u32,p.address),v);Ok(())}
-    fn flush(&mut self)->memory::Result<()>{Ok(())}
-    fn invalidate(&mut self,_:Location)->memory::Result<u64>{Ok(1)}
-    fn completed(&mut self,_:&u64)->memory::Result<bool>{Ok(self.fenced)}
+fn current() -> Vec<u8> {
+    let mut f = File::open(parts_path()).unwrap();
+    let mut h = [0; 512];
+    f.read_exact(&mut h).unwrap();
+    let n = |at| u64::from_le_bytes(h[at..at + 8].try_into().unwrap());
+    let at = n(48);
+    let bytes = n(56);
+    let mut data = vec![0; bytes as usize];
+    f.seek(SeekFrom::Start(at)).unwrap();
+    f.read_exact(&mut data).unwrap();
+    data
 }
-struct Owner{memory:ObjectMemory<1024,2048>,tables:PageTables<1024>,hw:Mmu,q:Quiescent}
-impl Owner{
-    fn new()->Self{
-        let mut memory=ObjectMemory::new(17);memory.add_range(Tier::Ram,Range{address:0x100000,bytes:512<<20}).unwrap();
-        memory.add_range(Tier::Vram,Range{address:2<<20,bytes:64<<30}).unwrap();
-        Self{memory,tables:PageTables::new_in(Location{tier:Tier::Ram,address:0x1000},Range{address:4096,bytes:(1<<47)-4096},Tier::Ram).unwrap(),hw:Mmu::default(),q:unsafe{Quiescent::after_work_fence()}}
+#[derive(Default)]
+struct Mmu {
+    words: BTreeMap<(u32, u64), u64>,
+    fenced: bool,
+}
+impl Hardware for Mmu {
+    type Fence = u64;
+    fn read(&mut self, p: Location) -> memory::Result<u64> {
+        Ok(*self.words.get(&(p.tier as u32, p.address)).unwrap_or(&0))
     }
-    fn map(&mut self,id:memory::ObjectId,va:u64)->Mapping{
-        self.hw.fenced=false;let p=self.tables.map(&mut self.memory,&mut self.hw,id,va,&self.q).unwrap();
-        let(e,p)=p.finish(&mut self.tables,&mut self.hw).err().unwrap();assert_eq!(e,memory::Error::Busy);self.hw.fenced=true;
-        p.finish(&mut self.tables,&mut self.hw).ok().unwrap()
+    fn write(&mut self, p: Location, v: u64) -> memory::Result<()> {
+        self.words.insert((p.tier as u32, p.address), v);
+        Ok(())
     }
-    fn unmap(&mut self,m:Mapping){let p=self.tables.unmap(&mut self.memory,&mut self.hw,m,&self.q).ok().unwrap();p.finish(&mut self.memory,&mut self.tables,&mut self.hw).ok().unwrap();}
+    fn flush(&mut self) -> memory::Result<()> {
+        Ok(())
+    }
+    fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
+        Ok(1)
+    }
+    fn completed(&mut self, _: &u64) -> memory::Result<bool> {
+        Ok(self.fenced)
+    }
 }
-fn actual(){
-    let data=current();let model=flash::Model::parse(&data).unwrap();let slots=model.live().slots.count;assert!(slots>1);
-    for slot in [0,slots-1]{
-        let schema=model.slot_schema(slot).unwrap();assert!(schema.ranges()>1);
-        let mut owner=Owner::new();let mut leases=Vec::new();let mut maps=Vec::new();
-        for i in 0..schema.ranges(){let r=schema.range(i).unwrap();
-            let id=owner.memory.allocate(Kind::KvBlock,Tier::Vram,r.bytes,2<<20).unwrap();
-            leases.push(owner.memory.pin(id).unwrap());maps.push(Some(owner.map(id,r.selected)));
+struct Owner {
+    memory: ObjectMemory<1024, 2048>,
+    tables: PageTables<1024>,
+    hw: Mmu,
+    q: Quiescent,
+}
+impl Owner {
+    fn new() -> Self {
+        let mut memory = ObjectMemory::new(17);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 0x100000,
+                    bytes: 512 << 20,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 2 << 20,
+                    bytes: 64 << 30,
+                },
+            )
+            .unwrap();
+        Self {
+            memory,
+            tables: PageTables::new_in(
+                Location {
+                    tier: Tier::Ram,
+                    address: 0x1000,
+                },
+                Range {
+                    address: 4096,
+                    bytes: (1 << 47) - 4096,
+                },
+                Tier::Ram,
+            )
+            .unwrap(),
+            hw: Mmu::default(),
+            q: unsafe { Quiescent::after_work_fence() },
+        }
+    }
+    fn map(&mut self, id: memory::ObjectId, va: u64) -> Mapping {
+        self.hw.fenced = false;
+        let p = self
+            .tables
+            .map(&mut self.memory, &mut self.hw, id, va, &self.q)
+            .unwrap();
+        let (e, p) = p.finish(&mut self.tables, &mut self.hw).err().unwrap();
+        assert_eq!(e, memory::Error::Busy);
+        self.hw.fenced = true;
+        p.finish(&mut self.tables, &mut self.hw).ok().unwrap()
+    }
+    fn unmap(&mut self, m: Mapping) {
+        let p = self
+            .tables
+            .unmap(&mut self.memory, &mut self.hw, m, &self.q)
+            .ok()
+            .unwrap();
+        p.finish(&mut self.memory, &mut self.tables, &mut self.hw)
+            .ok()
+            .unwrap();
+    }
+}
+fn actual() {
+    let data = current();
+    let model = flash::Model::parse(&data).unwrap();
+    let slots = model.live().slots.count;
+    assert!(slots > 1);
+    for slot in [0, slots - 1] {
+        let schema = model.slot_schema(slot).unwrap();
+        assert!(schema.ranges() > 1);
+        let mut owner = Owner::new();
+        let mut leases = Vec::new();
+        let mut maps = Vec::new();
+        for i in 0..schema.ranges() {
+            let r = schema.range(i).unwrap();
+            let id = owner
+                .memory
+                .allocate(Kind::KvBlock, Tier::Vram, r.bytes, 2 << 20)
+                .unwrap();
+            leases.push(owner.memory.pin(id).unwrap());
+            maps.push(Some(owner.map(id, r.selected)));
         }
         {
-            let objects:Vec<_>=maps.iter().enumerate().map(|(i,m)|BankObject{range:i as u32,owner:&leases[i],mapping:m.as_ref().unwrap()}).collect();
-            let binding=model.bind_slot(slot,&objects).unwrap();assert_eq!(binding.selected(),slot);
-            for i in 0..schema.ranges(){let r=schema.range(i).unwrap();let bound=binding.range(r.canonical+4,8).unwrap();
-                assert_eq!(bound.address(),r.selected+4);assert_eq!(bound.object(),leases[i as usize].object());
-                assert_eq!(bound.mapping().object(),bound.object());assert_eq!(bound.offset(),4);assert_eq!(bound.bytes(),8);
-                assert_eq!(owner.memory.free(bound.object()),Err(memory::Error::Busy));
+            let objects: Vec<_> = maps
+                .iter()
+                .enumerate()
+                .map(|(i, m)| BankObject {
+                    range: i as u32,
+                    owner: &leases[i],
+                    mapping: m.as_ref().unwrap(),
+                })
+                .collect();
+            let binding = model.bind_slot(slot, &objects).unwrap();
+            assert_eq!(binding.selected(), slot);
+            for i in 0..schema.ranges() {
+                let r = schema.range(i).unwrap();
+                let bound = binding.range(r.canonical + 4, 8).unwrap();
+                assert_eq!(bound.address(), r.selected + 4);
+                assert_eq!(bound.object(), leases[i as usize].object());
+                assert_eq!(bound.mapping().object(), bound.object());
+                assert_eq!(bound.offset(), 4);
+                assert_eq!(bound.bytes(), 8);
+                assert_eq!(owner.memory.free(bound.object()), Err(memory::Error::Busy));
             }
-            let(a,b)=(schema.range(0).unwrap(),schema.range(1).unwrap());
-            let mut regions=[Region{address:a.canonical+8,mirror:b.canonical+4,bytes:8,offset:0,role:6,layer:7}];
-            binding.project(&mut regions).unwrap();assert_eq!((regions[0].address,regions[0].mirror),(a.selected+8,b.selected+4));
-            assert_eq!((regions[0].role,regions[0].layer),(6,7));
-            let mut bad=[Region{address:a.canonical+4,bytes:4,..Region::default()},Region{address:b.canonical+b.bytes-4,bytes:8,..Region::default()}];
-            let before=bad;assert!(binding.project(&mut bad).is_err());assert_eq!(bad,before);
-            assert!(model.bind_slot(slots,&objects).is_err());assert!(model.bind_slot(slot,&objects[..objects.len()-1]).is_err());
+            let (a, b) = (schema.range(0).unwrap(), schema.range(1).unwrap());
+            let mut regions = [Region {
+                address: a.canonical + 8,
+                mirror: b.canonical + 4,
+                bytes: 8,
+                offset: 0,
+                role: 6,
+                layer: 7,
+            }];
+            binding.project(&mut regions).unwrap();
+            assert_eq!(
+                (regions[0].address, regions[0].mirror),
+                (a.selected + 8, b.selected + 4)
+            );
+            assert_eq!((regions[0].role, regions[0].layer), (6, 7));
+            let mut bad = [
+                Region {
+                    address: a.canonical + 4,
+                    bytes: 4,
+                    ..Region::default()
+                },
+                Region {
+                    address: b.canonical + b.bytes - 4,
+                    bytes: 8,
+                    ..Region::default()
+                },
+            ];
+            let before = bad;
+            assert!(binding.project(&mut bad).is_err());
+            assert_eq!(bad, before);
+            assert!(model.bind_slot(slots, &objects).is_err());
+            assert!(model
+                .bind_slot(slot, &objects[..objects.len() - 1])
+                .is_err());
         }
         // The same nominal selected VA now maps a different Object. The retained
         // bank lease still names the old generation, so rebinding must fail.
-        let first=schema.range(0).unwrap();owner.unmap(maps[0].take().unwrap());
-        let foreign=owner.memory.allocate(Kind::KvBlock,Tier::Vram,first.bytes,2<<20).unwrap();maps[0]=Some(owner.map(foreign,first.selected));
-        let objects:Vec<_>=maps.iter().enumerate().map(|(i,m)|BankObject{range:i as u32,owner:&leases[i],mapping:m.as_ref().unwrap()}).collect();
-        assert!(matches!(BankBinding::new(schema,&objects),Err(modelos_core::image::Error::Stale)));
-        assert!(matches!(model.bind_slot(slot,&objects),Err(modelos_core::Error::Stale)));drop(objects);
-        for m in maps{owner.unmap(m.unwrap());}owner.memory.free(foreign).unwrap();
-        for lease in leases{let id=lease.object();owner.memory.unpin(lease).unwrap();owner.memory.free(id).unwrap();}
+        let first = schema.range(0).unwrap();
+        owner.unmap(maps[0].take().unwrap());
+        let foreign = owner
+            .memory
+            .allocate(Kind::KvBlock, Tier::Vram, first.bytes, 2 << 20)
+            .unwrap();
+        maps[0] = Some(owner.map(foreign, first.selected));
+        let objects: Vec<_> = maps
+            .iter()
+            .enumerate()
+            .map(|(i, m)| BankObject {
+                range: i as u32,
+                owner: &leases[i],
+                mapping: m.as_ref().unwrap(),
+            })
+            .collect();
+        assert!(matches!(
+            BankBinding::new(schema, &objects),
+            Err(modelos_core::image::Error::Stale)
+        ));
+        assert!(matches!(
+            model.bind_slot(slot, &objects),
+            Err(modelos_core::Error::Stale)
+        ));
+        drop(objects);
+        for m in maps {
+            owner.unmap(m.unwrap());
+        }
+        owner.memory.free(foreign).unwrap();
+        for lease in leases {
+            let id = lease.object();
+            owner.memory.unpin(lease).unwrap();
+            owner.memory.free(id).unwrap();
+        }
         println!("actual Flash slot {slot}/{slots}: {} ranges, retained identities/main+mirror/late-error/rebound-alias refusal; CPU only",schema.ranges());
     }
 }
-#[test]fn actual_flash_slots_borrow_retained_objects_and_refuse_rebound_aliases(){
-    std::thread::Builder::new().stack_size(8<<20).spawn(actual).unwrap().join().unwrap();
+#[test]
+fn actual_flash_slots_borrow_retained_objects_and_refuse_rebound_aliases() {
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(actual)
+        .unwrap()
+        .join()
+        .unwrap();
 }

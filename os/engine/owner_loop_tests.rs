@@ -4,12 +4,12 @@
 extern crate std;
 
 use super::*;
-use crate::engine::policy::{Costs, Observation, SELECT_GPU};
-use crate::engine::owner_loop::Ready;
-use crate::gpu::runlist::Runlists;
 use crate::engine::objects::Handle;
-use std::collections::BTreeMap;
+use crate::engine::owner_loop::Ready;
+use crate::engine::policy::{Costs, Observation, SELECT_GPU};
+use crate::gpu::runlist::Runlists;
 use crate::server::stage::{Connection, Phase};
+use std::collections::BTreeMap;
 
 struct Fake {
     /// What the owner measured of this fake's Steps, as the real Instance
@@ -22,7 +22,7 @@ struct Fake {
     /// Sequences this fake emits, in the order it emits them. Empty means the
     /// plain one-event answer.
     sequences: [u32; 4],
-    trace: Option<(u64,std::rc::Rc<std::cell::RefCell<std::vec::Vec<u64>>>)>,
+    trace: Option<(u64, std::rc::Rc<std::cell::RefCell<std::vec::Vec<u64>>>)>,
     submit_error: Option<Error>,
     /// What the device reported for the Step that just fenced, as a real
     /// Instance's `Gpu` holds it.
@@ -66,8 +66,12 @@ impl Instance for Fake {
         Ok(())
     }
     fn submit(&mut self) -> Result<bool> {
-        if let Some(error)=self.submit_error {return Err(error);}
-        if let Some((id,trace))=&self.trace {trace.borrow_mut().push(*id);}
+        if let Some(error) = self.submit_error {
+            return Err(error);
+        }
+        if let Some((id, trace)) = &self.trace {
+            trace.borrow_mut().push(*id);
+        }
         self.posted += 1;
         self.in_flight = true;
         Ok(true)
@@ -116,7 +120,8 @@ impl Instance for Fake {
 }
 
 fn lookup<'a>(all: &'a mut BTreeMap<u64, Fake>, id: u64) -> Option<&'a mut (dyn Instance + 'a)> {
-    all.get_mut(&id).map(|fake| fake as &mut (dyn Instance + 'a))
+    all.get_mut(&id)
+        .map(|fake| fake as &mut (dyn Instance + 'a))
 }
 
 fn instance(id: u64, channel: i32, in_flight: u32) -> Candidate {
@@ -137,7 +142,17 @@ fn a_pass_polls_every_instance_with_a_step_in_flight() {
     ]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1), instance(3, 2, 0)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], &mut 0, 0).unwrap();
+    let done = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        0,
+    )
+    .unwrap();
     assert_eq!(done.polled, 3, "one event from each in-flight Step");
     assert_eq!(done.events, 3);
     assert_eq!(fakes[&1].acks, 1);
@@ -150,18 +165,45 @@ fn an_instance_the_pass_cannot_find_is_reported_not_skipped() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1))]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], &mut 0, 0).unwrap();
+    let done = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        0,
+    )
+    .unwrap();
     assert_eq!(done.lost(), [2]);
-    assert!(!done.may_dispatch(), "the driver cannot see instance 2's channel");
-    assert_eq!(fakes[&1].posted,0,"unknown owner prevents actual dispatch");
+    assert!(
+        !done.may_dispatch(),
+        "the driver cannot see instance 2's channel"
+    );
+    assert_eq!(
+        fakes[&1].posted, 0,
+        "unknown owner prevents actual dispatch"
+    );
 }
 
 #[test]
 fn a_pass_with_every_instance_found_may_dispatch() {
-    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1)), (2, Fake::new(false, 0))]);
+    let mut fakes: BTreeMap<u64, Fake> =
+        BTreeMap::from([(1, Fake::new(true, 1)), (2, Fake::new(false, 0))]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 0)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], &mut 0, 0).unwrap();
+    let done = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        0,
+    )
+    .unwrap();
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
     // Both channels are free after the fences, so both are dispatchable.
@@ -175,7 +217,17 @@ fn a_pass_polls_before_it_counts_a_dispatch() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 1))]);
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], &mut 0, 0).unwrap();
+    let done = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        0,
+    )
+    .unwrap();
     assert_eq!(done.polled, 1);
     assert_eq!(fakes[&1].posted, 1, "the turn posted after its poll");
     assert!(done.active());
@@ -186,7 +238,17 @@ fn an_empty_set_does_nothing() {
     let mut candidates: [Candidate; 0] = [];
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::new();
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], &mut 0, 0).unwrap();
+    let done = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        0,
+    )
+    .unwrap();
     assert!(!done.active());
     assert_eq!(done.lost(), []);
     assert!(done.may_dispatch());
@@ -207,7 +269,17 @@ fn the_events_a_pass_collected_reach_the_caller() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, Fake::new(true, 2))]);
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], &mut 0, 0).unwrap();
+    let done = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        0,
+    )
+    .unwrap();
     assert_eq!(done.events, 2);
     assert!(events[0].is_some() && events[1].is_some());
     assert!(events[2].is_none(), "nothing past the collected events");
@@ -224,7 +296,17 @@ fn a_pass_hands_out_events_in_sequence_order() {
     let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, first), (2, second)]);
     let mut candidates = [instance(1, 0, 1), instance(2, 1, 1)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &Runlists::empty(), &mut [0; MAX_INSTANCES], &mut 0, 0).unwrap();
+    let done = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        0,
+    )
+    .unwrap();
     assert_eq!(done.events, 4);
     let got: [u32; 4] = [0, 1, 2, 3].map(|at| events[at].unwrap().sequence);
     assert_eq!(got, [0, 1, 2, 3]);
@@ -236,30 +318,51 @@ fn a_runlist_set_makes_a_pass_post_the_high_channel_first() {
     let mut runlists = Runlists::empty();
     // Channel 0 is a low compute runlist, channel 1 a high one.
     runlists
-        .add(Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta))
+        .add(Runlist::new(
+            Engine::Compute,
+            Priority::Low,
+            Preemption::Cta,
+        ))
         .unwrap();
     runlists
-        .add(Runlist::new(Engine::Compute, Priority::High, Preemption::Cta))
+        .add(Runlist::new(
+            Engine::Compute,
+            Priority::High,
+            Preemption::Cta,
+        ))
         .unwrap();
     // Instance 1 is on channel 0 (low), instance 2 on channel 1 (high), and
     // neither has anything in flight, so both may post.
-    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([
-        (1, Fake::new(false, 0)),
-        (2, Fake::new(false, 0)),
-    ]);
-    let trace=std::rc::Rc::new(std::cell::RefCell::new(std::vec::Vec::new()));
-    for(&id,fake)in &mut fakes {fake.trace=Some((id,trace.clone()));}
+    let mut fakes: BTreeMap<u64, Fake> =
+        BTreeMap::from([(1, Fake::new(false, 0)), (2, Fake::new(false, 0))]);
+    let trace = std::rc::Rc::new(std::cell::RefCell::new(std::vec::Vec::new()));
+    for (&id, fake) in &mut fakes {
+        fake.trace = Some((id, trace.clone()));
+    }
     let mut candidates = [instance(1, 0, 0), instance(2, 1, 0)];
     let mut events = [None; EVENTS];
-    let done = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events, &runlists, &mut [0; MAX_INSTANCES], &mut 0, 0)
-        .unwrap();
+    let done = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &runlists,
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        0,
+    )
+    .unwrap();
     // Both channels are free, so both are dispatchable; what the runlist set
     // changes is the order the pass visits them in, which `post_ranked` fixes
     // at the high list first. A pass that could not rank them would still
     // report two, so this checks the ranking is wired, not just the count.
     assert_eq!(done.posted, 2);
-    assert_eq!(*trace.borrow(),[2,1],"actual high-priority submit precedes low");
-    assert_eq!((fakes[&1].posted,fakes[&2].posted),(1,1));
+    assert_eq!(
+        *trace.borrow(),
+        [2, 1],
+        "actual high-priority submit precedes low"
+    );
+    assert_eq!((fakes[&1].posted, fakes[&2].posted), (1, 1));
     assert_eq!(runlist_of(&runlists, candidates[1].channel), Some(1));
     assert_eq!(runlist_of(&runlists, candidates[0].channel), Some(0));
     assert!(
@@ -276,19 +379,44 @@ fn a_completed_step_feeds_its_latency_into_the_cost_table() {
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
     let mut posted_at = [0u64; MAX_INSTANCES];
-    let first = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &Runlists::empty(), &mut posted_at, &mut 0, 1_000).unwrap();
+    let first = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted_at,
+        &mut 0,
+        1_000,
+    )
+    .unwrap();
     assert_eq!(first.posted, 1, "the first pass posts");
     assert_eq!(posted_at[0], 1_000, "the post time is recorded");
-    assert_eq!(fakes[&1].costs.latency_ns[SELECT_GPU], 0, "nothing fenced yet");
-    let second = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &Runlists::empty(), &mut posted_at, &mut 0, 1_500).unwrap();
+    assert_eq!(
+        fakes[&1].costs.latency_ns[SELECT_GPU], 0,
+        "nothing fenced yet"
+    );
+    let second = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted_at,
+        &mut 0,
+        1_500,
+    )
+    .unwrap();
     assert_eq!(second.polled, 1, "the second pass observes the fence");
     // 500 ns for one token, recorded on the Instance that routes with it.
     assert_eq!(fakes[&1].costs.latency_ns[SELECT_GPU], 500);
-    assert_eq!(fakes[&1].route(), Some(SELECT_GPU), "a measured Step routes");
-    assert_eq!(second.posted,1,"this fake still has a ready next Step");
-    assert_eq!(posted_at[0],1_500,"a next Step records its own post time");
+    assert_eq!(
+        fakes[&1].route(),
+        Some(SELECT_GPU),
+        "a measured Step routes"
+    );
+    assert_eq!(second.posted, 1, "this fake still has a ready next Step");
+    assert_eq!(posted_at[0], 1_500, "a next Step records its own post time");
 }
 
 #[test]
@@ -304,13 +432,33 @@ fn the_device_busy_time_the_step_reported_reaches_the_policy() {
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
     let mut posted_at = [0u64; MAX_INSTANCES];
-    pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &Runlists::empty(), &mut posted_at, &mut 0, 1_000).unwrap();
-    pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &Runlists::empty(), &mut posted_at, &mut 0, 1_500).unwrap();
+    pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted_at,
+        &mut 0,
+        1_000,
+    )
+    .unwrap();
+    pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted_at,
+        &mut 0,
+        1_500,
+    )
+    .unwrap();
     assert_eq!(fakes[&1].observed_busy_ns, 300, "the device's own figure");
-    assert_eq!(fakes[&1].costs.latency_ns[SELECT_GPU], 500,
-        "elapsed stays the owner's separate measurement");
+    assert_eq!(
+        fakes[&1].costs.latency_ns[SELECT_GPU], 500,
+        "elapsed stays the owner's separate measurement"
+    );
 }
 
 #[test]
@@ -321,10 +469,28 @@ fn a_device_that_reports_no_clock_leaves_busy_time_unknown() {
     let mut candidates = [instance(1, 0, 1)];
     let mut events = [None; EVENTS];
     let mut posted_at = [0u64; MAX_INSTANCES];
-    pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &Runlists::empty(), &mut posted_at, &mut 0, 1_000).unwrap();
-    pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &Runlists::empty(), &mut posted_at, &mut 0, 1_500).unwrap();
+    pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted_at,
+        &mut 0,
+        1_000,
+    )
+    .unwrap();
+    pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted_at,
+        &mut 0,
+        1_500,
+    )
+    .unwrap();
     assert_eq!(fakes[&1].observed_busy_ns, 0);
 }
 
@@ -336,8 +502,17 @@ fn a_pass_names_a_free_copy_engine_so_a_copy_can_start_beside_compute() {
     let mut candidates = [instance(1, 0, 0)];
     let mut events = [None; EVENTS];
     let runlists = Runlists::provisioned();
-    let pass = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &runlists, &mut [0; MAX_INSTANCES], &mut 0, 1).unwrap();
+    let pass = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &runlists,
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        1,
+    )
+    .unwrap();
     assert_eq!(pass.free_copy, Some(2), "COPY4 is free");
 }
 
@@ -349,8 +524,17 @@ fn a_busy_copy_engine_is_skipped_for_the_other() {
     let mut candidates = [instance(1, 2, 1)];
     let mut events = [None; EVENTS];
     let runlists = Runlists::provisioned();
-    let pass = pass(&mut candidates, &mut fakes, |all, id| lookup(all, id), &mut events,
-        &runlists, &mut [0; MAX_INSTANCES], &mut 0, 1).unwrap();
+    let pass = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &runlists,
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        1,
+    )
+    .unwrap();
     assert_eq!(pass.free_copy, Some(3), "COPY5, not the busy COPY4");
 }
 
@@ -370,9 +554,9 @@ fn a_pass_with_no_registered_instance_moves_nothing() {
 fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     // The live serving path, minus transport and registry: a buffered head and
     // body admit their Requests, and the Instance has them.
-    use crate::server::stage::{Connection, Phase};
     use crate::server::body::{MAGIC, VERSION};
     use crate::server::http::Route;
+    use crate::server::stage::{Connection, Phase};
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
     // A body with one Request: magic, version, payload, count, then
     // id, tokens, budget, and the prompt word.
@@ -391,461 +575,529 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     connections[0].length = head.len();
     connections[0].body = body_words.len() * 4;
     connections[0].session = 5;
-    let mut requests: [crate::server::body::Request<'static>; 2] =
-        [crate::server::body::Request { id: 0, tokens: 0, budget: 0, prompt: &[] }; 2];
+    let mut requests: [crate::server::body::Request<'static>; 2] = [crate::server::body::Request {
+        id: 0,
+        tokens: 0,
+        budget: 0,
+        prompt: &[],
+    }; 2];
     let mut words = [0u32; crate::server::http::BODY_BYTES / 4];
-    let mut handles = [Handle { slot: 0, generation: 0 }; 2];
+    let mut handles = [Handle {
+        slot: 0,
+        generation: 0,
+    }; 2];
     let (admitted, refused) = crate::server::serve::admit_body(
-        (19, &mut instance), 5, 10, &mut connections[0], &mut input, &mut requests, &mut words, &mut handles,
+        (19, &mut instance),
+        5,
+        10,
+        &mut connections[0],
+        &mut input,
+        &mut requests,
+        &mut words,
+        &mut handles,
     )
     .unwrap();
-    assert_eq!((admitted, refused), (1, 0), "the body's one Request was admitted");
+    assert_eq!(
+        (admitted, refused),
+        (1, 0),
+        "the body's one Request was admitted"
+    );
     assert_eq!(connections[0].phase, Phase::Stream);
     assert_eq!(instance.request_counts().0, 1);
 }
 
 // ---- turn ----
 mod turn {
-extern crate std;
-use super::*;
+    extern crate std;
+    use super::*;
 
-use crate::engine::objects::Handle;
+    use crate::engine::objects::Handle;
 
-/// A plain Instance: records what the loop asked for and answers yes or no,
-/// so a test can state a rule without a device.
-struct Fake {
-    in_flight: bool,
-    ready: Ready,
-    window_open: bool,
-    budget: std::vec::Vec<(u32, u32, u32)>,
-    submitted: std::vec::Vec<bool>,
-    /// The result each `submit` returns, consumed in order.
-    submissions: std::vec::Vec<Result<bool>>,
-    pending_events: usize,
-    acks: usize,
-    /// Whether a failed submit leaves the Instance in flight.
-    fail_in_flight: bool,
-}
+    /// A plain Instance: records what the loop asked for and answers yes or no,
+    /// so a test can state a rule without a device.
+    struct Fake {
+        in_flight: bool,
+        ready: Ready,
+        window_open: bool,
+        budget: std::vec::Vec<(u32, u32, u32)>,
+        submitted: std::vec::Vec<bool>,
+        /// The result each `submit` returns, consumed in order.
+        submissions: std::vec::Vec<Result<bool>>,
+        pending_events: usize,
+        acks: usize,
+        /// Whether a failed submit leaves the Instance in flight.
+        fail_in_flight: bool,
+    }
 
-impl Fake {
-    fn new(ready: Ready) -> Self {
-        Self {
-            in_flight: false,
-            ready,
-            window_open: true,
-            budget: std::vec::Vec::new(),
-            submitted: std::vec::Vec::new(),
-            submissions: std::vec::Vec::new(),
-            pending_events: 0,
-            acks: 0,
-            fail_in_flight: false,
-        }
-    }
-    fn answering(mut self, results: std::vec::Vec<Result<bool>>) -> Self {
-        self.submissions = results;
-        self
-    }
-}
-
-impl Instance for Fake {
-    fn in_flight(&self) -> bool {
-        self.in_flight
-    }
-    fn ready(&self) -> Result<Ready> {
-        Ok(self.ready)
-    }
-    fn gather(&mut self, _: Ready, _: u64) -> bool {
-        self.window_open
-    }
-    fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()> {
-        self.budget.push((tokens, prefill, decode));
-        Ok(())
-    }
-    fn submit(&mut self) -> Result<bool> {
-        let next = if self.submissions.is_empty() {
-            Ok(true)
-        } else {
-            self.submissions.remove(0)
-        };
-        self.submitted.push(next.is_ok());
-        match next {
-            Ok(accepted) => {
-                self.in_flight = accepted;
-                Ok(accepted)
-            }
-            Err(error) => {
-                self.in_flight = self.fail_in_flight;
-                Err(error)
+    impl Fake {
+        fn new(ready: Ready) -> Self {
+            Self {
+                in_flight: false,
+                ready,
+                window_open: true,
+                budget: std::vec::Vec::new(),
+                submitted: std::vec::Vec::new(),
+                submissions: std::vec::Vec::new(),
+                pending_events: 0,
+                acks: 0,
+                fail_in_flight: false,
             }
         }
-    }
-    fn poll(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
-        if self.pending_events == 0 {
-            return Ok(None);
+        fn answering(mut self, results: std::vec::Vec<Result<bool>>) -> Self {
+            self.submissions = results;
+            self
         }
-        let count = self.pending_events.min(events.len());
-        for (index, slot) in events[..count].iter_mut().enumerate() {
-            *slot = Some(Event {
-                handle: Handle {
-                    slot: index as u32,
-                    generation: 1,
-                },
-                request: 1,
-                session: 1,
-                token: 7,
-                sequence: index as u32,
-                terminal: false,
-                cancelled: false,
-            });
+    }
+
+    impl Instance for Fake {
+        fn in_flight(&self) -> bool {
+            self.in_flight
         }
-        self.pending_events -= count;
-        // Publishing events is the fence: the Step has ended, so the
-        // Instance's channel is free for the next post.
-        self.in_flight = false;
-        Ok(Some(count))
+        fn ready(&self) -> Result<Ready> {
+            Ok(self.ready)
+        }
+        fn gather(&mut self, _: Ready, _: u64) -> bool {
+            self.window_open
+        }
+        fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()> {
+            self.budget.push((tokens, prefill, decode));
+            Ok(())
+        }
+        fn submit(&mut self) -> Result<bool> {
+            let next = if self.submissions.is_empty() {
+                Ok(true)
+            } else {
+                self.submissions.remove(0)
+            };
+            self.submitted.push(next.is_ok());
+            match next {
+                Ok(accepted) => {
+                    self.in_flight = accepted;
+                    Ok(accepted)
+                }
+                Err(error) => {
+                    self.in_flight = self.fail_in_flight;
+                    Err(error)
+                }
+            }
+        }
+        fn poll(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
+            if self.pending_events == 0 {
+                return Ok(None);
+            }
+            let count = self.pending_events.min(events.len());
+            for (index, slot) in events[..count].iter_mut().enumerate() {
+                *slot = Some(Event {
+                    handle: Handle {
+                        slot: index as u32,
+                        generation: 1,
+                    },
+                    request: 1,
+                    session: 1,
+                    token: 7,
+                    sequence: index as u32,
+                    terminal: false,
+                    cancelled: false,
+                });
+            }
+            self.pending_events -= count;
+            // Publishing events is the fence: the Step has ended, so the
+            // Instance's channel is free for the next post.
+            self.in_flight = false;
+            Ok(Some(count))
+        }
+        fn ack(&mut self, _: &Event, _: u64) -> Result<()> {
+            self.acks += 1;
+            Ok(())
+        }
     }
-    fn ack(&mut self, _: &Event, _: u64) -> Result<()> {
-        self.acks += 1;
-        Ok(())
+
+    #[test]
+    fn a_step_in_flight_blocks_the_next_post() {
+        let mut fake = Fake::new(Ready {
+            prefill: 0,
+            decode: 1,
+        });
+        fake.in_flight = true;
+        assert_eq!(post(&mut fake, 0), Ok(0));
+        assert!(fake.submitted.is_empty(), "nothing posted over a live Step");
+        assert!(fake.budget.is_empty());
     }
-}
 
-#[test]
-fn a_step_in_flight_blocks_the_next_post() {
-    let mut fake = Fake::new(Ready {
-        prefill: 0,
-        decode: 1,
-    });
-    fake.in_flight = true;
-    assert_eq!(post(&mut fake, 0), Ok(0));
-    assert!(fake.submitted.is_empty(), "nothing posted over a live Step");
-    assert!(fake.budget.is_empty());
-}
-
-#[test]
-fn an_idle_instance_posts_nothing() {
-    let mut fake = Fake::new(Ready::default());
-    assert_eq!(post(&mut fake, 0), Ok(0));
-    assert!(fake.submitted.is_empty());
-}
-
-#[test]
-fn a_prompt_inside_its_window_waits() {
-    let mut fake = Fake::new(Ready {
-        prefill: 3,
-        decode: 0,
-    });
-    fake.window_open = false;
-    assert_eq!(post(&mut fake, 10), Ok(0));
-    assert!(fake.submitted.is_empty(), "the window has not passed");
-}
-
-#[test]
-fn ready_counts_above_sixteen_reach_the_instance_budget() {
-    let mut fake=Fake::new(Ready{prefill:128,decode:79});
-    assert_eq!(post(&mut fake,0),Ok(1));
-    assert_eq!(fake.budget,[(u32::MAX,128,79)]);
-}
-
-#[test]
-fn a_ready_step_is_bounded_then_submitted() {
-    let mut fake = Fake::new(Ready {
-        prefill: 1,
-        decode: 2,
-    });
-    assert_eq!(post(&mut fake, 0), Ok(1));
-    assert_eq!(fake.budget, [(u32::MAX, 1, 2)]);
-    assert_eq!(fake.submitted.len(), 1);
-}
-
-#[test]
-fn a_refused_frame_returns_its_error_without_a_guessed_shape_retry() {
-    let mut fake = Fake::new(Ready{prefill:0,decode:2})
-        .answering(std::vec![Err(Error::Invalid),Ok(true)]);
-    assert_eq!(post(&mut fake,0),Err(Error::Invalid));
-    assert_eq!(fake.submitted.len(),1);
-    assert_eq!(fake.budget,[(u32::MAX,1,2)]);
-    assert_eq!(fake.submissions,[Ok(true)],"the second result was never requested");
-}
-
-#[test]
-fn a_refused_frame_with_no_decode_work_is_not_retried() {
-    let mut fake = Fake::new(Ready {
-        prefill: 2,
-        decode: 0,
-    })
-    .answering(std::vec![Err(Error::Invalid)]);
-    assert_eq!(post(&mut fake, 0), Err(Error::Invalid));
-    assert_eq!(fake.submitted.len(), 1, "one attempt, not two");
-}
-
-#[test]
-fn an_uncertain_submission_is_never_retried() {
-    // The retry needs proof that no Op was accepted; a live Step is that
-    // proof's absence, so the failure is reported instead.
-    let mut fake = Fake::new(Ready {
-        prefill: 0,
-        decode: 1,
-    })
-    .answering(std::vec![Err(Error::Invalid)]);
-    fake.fail_in_flight = true;
-    assert_eq!(post(&mut fake, 0), Err(Error::Invalid));
-    assert_eq!(fake.submitted.len(), 1);
-}
-
-#[test]
-fn a_poll_with_no_events_accounts_nothing() {
-    let mut fake = Fake::new(Ready::default());
-    let mut events = [None, None];
-    assert_eq!(poll(&mut fake, &mut events, 0), Ok(0));
-    assert_eq!(fake.acks, 0);
-}
-
-#[test]
-fn every_polled_event_is_acknowledged_in_order() {
-    let mut fake = Fake::new(Ready::default());
-    fake.pending_events = 2;
-    let mut events = [None, None];
-    assert_eq!(poll(&mut fake, &mut events, 0), Ok(2));
-    assert_eq!(fake.acks, 2, "each event is acknowledged after its token");
-}
-
-#[test]
-fn a_turn_polls_before_it_posts() {
-    // The fence that says a Step finished is what frees the channel its next
-    // Step needs. Posting first would cost every Instance a turn per token.
-    let mut fake = Fake::new(Ready {
-        prefill: 0,
-        decode: 1,
-    });
-    fake.in_flight = true;
-    fake.pending_events = 1;
-    let mut events = [None];
-    let turn = turn(&mut fake, &mut events, 0).unwrap();
-    assert_eq!(turn.polled, 1);
-    assert_eq!(turn.posted, 1, "the polled Step freed the channel");
-    assert_eq!(turn, Turn { polled: 1, posted: 1 });
-}
-
-}
-// ---- drive ----
-mod drive {
-extern crate std;
-use super::*;
-
-
-fn instance(id: u64, channel: i32, in_flight: u32) -> Candidate {
-    Candidate {
-        id,
-        state: 1,
-        channel,
-        in_flight,
+    #[test]
+    fn an_idle_instance_posts_nothing() {
+        let mut fake = Fake::new(Ready::default());
+        assert_eq!(post(&mut fake, 0), Ok(0));
+        assert!(fake.submitted.is_empty());
     }
-}
 
-#[test]
-fn two_instances_on_separate_channels_post_independently() {
-    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
-    let mut cursor = 0;
-    let mut posted = std::vec::Vec::new();
-    let count = post_rotating(&mut all, &mut cursor, |id| {
-        posted.push(id);
-        Ok(1)
-    })
-    .unwrap();
-    assert_eq!(count, 2, "both Steps start; the device time-slices them");
-    assert_eq!(posted, [1, 2]);
-    assert_eq!(cursor, 2, "the next pass starts after the last to post");
-}
+    #[test]
+    fn a_prompt_inside_its_window_waits() {
+        let mut fake = Fake::new(Ready {
+            prefill: 3,
+            decode: 0,
+        });
+        fake.window_open = false;
+        assert_eq!(post(&mut fake, 10), Ok(0));
+        assert!(fake.submitted.is_empty(), "the window has not passed");
+    }
 
-#[test]
-fn a_step_whose_channel_another_instance_holds_waits() {
-    // Instance 2's Step occupies channel 0, which is also instance 1's channel.
-    let all = [instance(1, 0, 0), instance(2, 0, 2)];
-    assert!(!all[0].channel_free(&all), "channel 0 is taken");
-    assert!(all[1].channel_free(&all), "an Instance's own Step does not block it");
-}
+    #[test]
+    fn ready_counts_above_sixteen_reach_the_instance_budget() {
+        let mut fake = Fake::new(Ready {
+            prefill: 128,
+            decode: 79,
+        });
+        assert_eq!(post(&mut fake, 0), Ok(1));
+        assert_eq!(fake.budget, [(u32::MAX, 128, 79)]);
+    }
 
-#[test]
-fn the_captured_path_channel_collides_with_every_channel() {
-    // Instance 2 already runs a Step on channel 0. Instance 1's Step may take
-    // the captured path, which every path reaches, so it must wait.
-    let all = [instance(1, -1, 0), instance(2, 0, 1)];
-    assert!(!all[0].channel_free(&all), "-1 reaches every path");
-    // And with the captured-path Step in flight, a channel-0 Step waits too.
-    let mut busy = all;
-    busy[0].in_flight = 1;
-    busy[1].in_flight = 0;
-    assert!(!busy[1].channel_free(&busy), "channel 0 reaches the captured path");
-}
+    #[test]
+    fn a_ready_step_is_bounded_then_submitted() {
+        let mut fake = Fake::new(Ready {
+            prefill: 1,
+            decode: 2,
+        });
+        assert_eq!(post(&mut fake, 0), Ok(1));
+        assert_eq!(fake.budget, [(u32::MAX, 1, 2)]);
+        assert_eq!(fake.submitted.len(), 1);
+    }
 
-#[test]
-fn a_captured_path_step_posts_alone() {
-    let all = [instance(1, -1, 0), instance(2, 0, 0)];
-    assert!(all[0].channel_free(&all));
-    assert!(all[1].channel_free(&all));
-    // Once either is in flight, the other waits.
-    let mut busy = all;
-    busy[0].in_flight = 1;
-    assert!(!busy[1].channel_free(&busy));
-}
-
-#[test]
-fn only_postable_states_may_start_a_step() {
-    for state in 0..5u8 {
-        let all = [instance(1, 0, 0)];
-        let mut candidate = all[0];
-        candidate.state = state;
+    #[test]
+    fn a_refused_frame_returns_its_error_without_a_guessed_shape_retry() {
+        let mut fake = Fake::new(Ready {
+            prefill: 0,
+            decode: 2,
+        })
+        .answering(std::vec![Err(Error::Invalid), Ok(true)]);
+        assert_eq!(post(&mut fake, 0), Err(Error::Invalid));
+        assert_eq!(fake.submitted.len(), 1);
+        assert_eq!(fake.budget, [(u32::MAX, 1, 2)]);
         assert_eq!(
-            candidate.may_post(&all),
-            state == 1 || state == 2,
-            "state {state}"
+            fake.submissions,
+            [Ok(true)],
+            "the second result was never requested"
+        );
+    }
+
+    #[test]
+    fn a_refused_frame_with_no_decode_work_is_not_retried() {
+        let mut fake = Fake::new(Ready {
+            prefill: 2,
+            decode: 0,
+        })
+        .answering(std::vec![Err(Error::Invalid)]);
+        assert_eq!(post(&mut fake, 0), Err(Error::Invalid));
+        assert_eq!(fake.submitted.len(), 1, "one attempt, not two");
+    }
+
+    #[test]
+    fn an_uncertain_submission_is_never_retried() {
+        // The retry needs proof that no Op was accepted; a live Step is that
+        // proof's absence, so the failure is reported instead.
+        let mut fake = Fake::new(Ready {
+            prefill: 0,
+            decode: 1,
+        })
+        .answering(std::vec![Err(Error::Invalid)]);
+        fake.fail_in_flight = true;
+        assert_eq!(post(&mut fake, 0), Err(Error::Invalid));
+        assert_eq!(fake.submitted.len(), 1);
+    }
+
+    #[test]
+    fn a_poll_with_no_events_accounts_nothing() {
+        let mut fake = Fake::new(Ready::default());
+        let mut events = [None, None];
+        assert_eq!(poll(&mut fake, &mut events, 0), Ok(0));
+        assert_eq!(fake.acks, 0);
+    }
+
+    #[test]
+    fn every_polled_event_is_acknowledged_in_order() {
+        let mut fake = Fake::new(Ready::default());
+        fake.pending_events = 2;
+        let mut events = [None, None];
+        assert_eq!(poll(&mut fake, &mut events, 0), Ok(2));
+        assert_eq!(fake.acks, 2, "each event is acknowledged after its token");
+    }
+
+    #[test]
+    fn a_turn_polls_before_it_posts() {
+        // The fence that says a Step finished is what frees the channel its next
+        // Step needs. Posting first would cost every Instance a turn per token.
+        let mut fake = Fake::new(Ready {
+            prefill: 0,
+            decode: 1,
+        });
+        fake.in_flight = true;
+        fake.pending_events = 1;
+        let mut events = [None];
+        let turn = turn(&mut fake, &mut events, 0).unwrap();
+        assert_eq!(turn.polled, 1);
+        assert_eq!(turn.posted, 1, "the polled Step freed the channel");
+        assert_eq!(
+            turn,
+            Turn {
+                polled: 1,
+                posted: 1
+            }
         );
     }
 }
+// ---- drive ----
+mod drive {
+    extern crate std;
+    use super::*;
 
-#[test]
-fn the_rotation_starts_after_the_last_instance_that_posted() {
-    let mut all = [instance(1, 0, 0), instance(2, 1, 0), instance(3, 2, 0)];
-    let mut cursor = 1;
-    let mut posted = std::vec::Vec::new();
-    post_rotating(&mut all, &mut cursor, |id| {
-        posted.push(id);
-        Ok(1)
-    })
-    .unwrap();
-    // Cursor 1 means start at 2, then wrap to 1.
-    assert_eq!(posted, [2, 3, 1]);
-}
+    fn instance(id: u64, channel: i32, in_flight: u32) -> Candidate {
+        Candidate {
+            id,
+            state: 1,
+            channel,
+            in_flight,
+        }
+    }
 
-#[test]
-fn a_step_that_posts_nothing_does_not_move_the_cursor() {
-    let mut all = [instance(1, 0, 1)];
-    let mut cursor = 1;
-    post_rotating(&mut all, &mut cursor, |_| Ok(1)).unwrap();
-    assert_eq!(cursor, 1, "nothing posted, nothing to rotate past");
-}
-
-#[test]
-fn a_set_that_all_collides_posts_once_and_stops() {
-    // Three Instances, one channel, none in flight: the first takes it, the
-    // other two see it taken and stop. The pass must not spin.
-    let mut all = [instance(1, 0, 0), instance(2, 0, 0), instance(3, 0, 0)];
-    let mut cursor = 0;
-    let mut posted = std::vec::Vec::new();
-    let count = post_rotating(&mut all, &mut cursor, |id| {
-        posted.push(id);
-        Ok(1)
-    })
-    .unwrap();
-    assert_eq!(count, 1);
-    assert_eq!(posted, [1]);
-    assert_eq!(all[0].in_flight, 1);
-}
-
-#[test]
-fn a_failed_post_ends_the_pass() {
-    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
-    let mut cursor = 0;
-    let result = post_rotating(&mut all, &mut cursor, |_| Err(crate::Error::Invalid));
-    assert_eq!(result, Err(crate::Error::Invalid));
-}
-
-#[test]
-fn every_live_instance_and_every_one_with_a_step_in_flight_is_polled() {
-    let all = [instance(1, 0, 2), instance(2, 1, 0), instance(3, 2, 0)];
-    let polled: std::vec::Vec<u64> = poll_set(&all, &[2]).collect();
-    assert_eq!(polled, [1, 2], "1 is in flight, 2 is live, 3 is idle");
-}
-#[test]
-fn a_ranked_post_takes_the_high_priority_channel_first() {
-    // Two Instances on separate channels, both free. The rotation would visit
-    // whichever comes first in the array; the ranking must visit the one on
-    // the high runlist first instead.
-    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
-    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
-    let mut cursor = 0;
-    // Channel 0 is runlist 0 (low), channel 1 is runlist 1 (high).
-    let rank = |c: &Candidate| Some(c.channel as usize);
-    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
-    let posted = post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
-        order.push(id);
-        Ok(1)
-    })
-    .unwrap();
-    assert_eq!(posted, 2);
-    assert_eq!(order, [2, 1], "the high runlist asked first");
-}
-
-#[test]
-fn a_ranked_post_keeps_the_rotation_within_one_priority() {
-    // Both Instances are on the same runlist, so the order must be the
-    // rotation's, not the array's: a fixed order would starve the second.
-    let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
-    let rank = |_: &Candidate| Some(0usize);
-    let priority = |_: usize| 0u8;
-    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
-    let mut cursor = 1;
-    post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
-        order.push(id);
-        Ok(1)
-    })
-    .unwrap();
-    // The rotation starts after the Instance that posted last, so id 2 comes
-    // first and id 1 second; the point is that both posted in one pass, which
-    // a fixed order would not do.
-    assert_eq!(order, [2, 1], "starts after the Instance that posted last");
-}
-
-#[test]
-fn a_higher_runlist_posts_into_a_channel_a_lower_one_holds() {
-    // Instance 1 holds channel 0 with a Step in flight; instance 2 wants the
-    // same channel and is on a runlist that preempts it. Without preemption
-    // the channel rule would keep 2 waiting for the whole Step.
-    let mut all = [instance(1, 0, 1), instance(2, 0, 0)];
-    let rank = |c: &Candidate| Some(usize::from(c.id == 2));
-    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
-    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
-    let mut cursor = 1;
-    let posted = post_ranked(
-        &mut all,
-        &mut cursor,
-        rank,
-        priority,
-        // Runlist 1 preempts runlist 0; nothing preempts runlist 1.
-        |mine, theirs| mine == 1 && theirs == 0,
-        |id| {
-            order.push(id);
+    #[test]
+    fn two_instances_on_separate_channels_post_independently() {
+        let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+        let mut cursor = 0;
+        let mut posted = std::vec::Vec::new();
+        let count = post_rotating(&mut all, &mut cursor, |id| {
+            posted.push(id);
             Ok(1)
-        },
-    )
-    .unwrap();
-    assert_eq!(posted, 1, "only the preempting Step posts");
-    assert_eq!(order, [2], "the preempting Instance posted into the held channel");
-}
+        })
+        .unwrap();
+        assert_eq!(count, 2, "both Steps start; the device time-slices them");
+        assert_eq!(posted, [1, 2]);
+        assert_eq!(cursor, 2, "the next pass starts after the last to post");
+    }
 
-#[test]
-fn without_preemption_a_held_channel_keeps_the_second_step_waiting() {
-    let mut all = [instance(1, 0, 1), instance(2, 0, 0)];
-    let rank = |c: &Candidate| Some(usize::from(c.id == 2));
-    let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
-    let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
-    let mut cursor = 1;
-    let posted = post_ranked(&mut all, &mut cursor, rank, priority, |_, _| false, |id| {
-        order.push(id);
-        Ok(1)
-    })
-    .unwrap();
-    assert_eq!(posted, 1, "the holder posts again; its own engine refuses or not");
-    assert_eq!(order, [1], "the second Step waited for the held channel");
-}
+    #[test]
+    fn a_step_whose_channel_another_instance_holds_waits() {
+        // Instance 2's Step occupies channel 0, which is also instance 1's channel.
+        let all = [instance(1, 0, 0), instance(2, 0, 2)];
+        assert!(!all[0].channel_free(&all), "channel 0 is taken");
+        assert!(
+            all[1].channel_free(&all),
+            "an Instance's own Step does not block it"
+        );
+    }
 
+    #[test]
+    fn the_captured_path_channel_collides_with_every_channel() {
+        // Instance 2 already runs a Step on channel 0. Instance 1's Step may take
+        // the captured path, which every path reaches, so it must wait.
+        let all = [instance(1, -1, 0), instance(2, 0, 1)];
+        assert!(!all[0].channel_free(&all), "-1 reaches every path");
+        // And with the captured-path Step in flight, a channel-0 Step waits too.
+        let mut busy = all;
+        busy[0].in_flight = 1;
+        busy[1].in_flight = 0;
+        assert!(
+            !busy[1].channel_free(&busy),
+            "channel 0 reaches the captured path"
+        );
+    }
+
+    #[test]
+    fn a_captured_path_step_posts_alone() {
+        let all = [instance(1, -1, 0), instance(2, 0, 0)];
+        assert!(all[0].channel_free(&all));
+        assert!(all[1].channel_free(&all));
+        // Once either is in flight, the other waits.
+        let mut busy = all;
+        busy[0].in_flight = 1;
+        assert!(!busy[1].channel_free(&busy));
+    }
+
+    #[test]
+    fn only_postable_states_may_start_a_step() {
+        for state in 0..5u8 {
+            let all = [instance(1, 0, 0)];
+            let mut candidate = all[0];
+            candidate.state = state;
+            assert_eq!(
+                candidate.may_post(&all),
+                state == 1 || state == 2,
+                "state {state}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_rotation_starts_after_the_last_instance_that_posted() {
+        let mut all = [instance(1, 0, 0), instance(2, 1, 0), instance(3, 2, 0)];
+        let mut cursor = 1;
+        let mut posted = std::vec::Vec::new();
+        post_rotating(&mut all, &mut cursor, |id| {
+            posted.push(id);
+            Ok(1)
+        })
+        .unwrap();
+        // Cursor 1 means start at 2, then wrap to 1.
+        assert_eq!(posted, [2, 3, 1]);
+    }
+
+    #[test]
+    fn a_step_that_posts_nothing_does_not_move_the_cursor() {
+        let mut all = [instance(1, 0, 1)];
+        let mut cursor = 1;
+        post_rotating(&mut all, &mut cursor, |_| Ok(1)).unwrap();
+        assert_eq!(cursor, 1, "nothing posted, nothing to rotate past");
+    }
+
+    #[test]
+    fn a_set_that_all_collides_posts_once_and_stops() {
+        // Three Instances, one channel, none in flight: the first takes it, the
+        // other two see it taken and stop. The pass must not spin.
+        let mut all = [instance(1, 0, 0), instance(2, 0, 0), instance(3, 0, 0)];
+        let mut cursor = 0;
+        let mut posted = std::vec::Vec::new();
+        let count = post_rotating(&mut all, &mut cursor, |id| {
+            posted.push(id);
+            Ok(1)
+        })
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(posted, [1]);
+        assert_eq!(all[0].in_flight, 1);
+    }
+
+    #[test]
+    fn a_failed_post_ends_the_pass() {
+        let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+        let mut cursor = 0;
+        let result = post_rotating(&mut all, &mut cursor, |_| Err(crate::Error::Invalid));
+        assert_eq!(result, Err(crate::Error::Invalid));
+    }
+
+    #[test]
+    fn every_live_instance_and_every_one_with_a_step_in_flight_is_polled() {
+        let all = [instance(1, 0, 2), instance(2, 1, 0), instance(3, 2, 0)];
+        let polled: std::vec::Vec<u64> = poll_set(&all, &[2]).collect();
+        assert_eq!(polled, [1, 2], "1 is in flight, 2 is live, 3 is idle");
+    }
+    #[test]
+    fn a_ranked_post_takes_the_high_priority_channel_first() {
+        // Two Instances on separate channels, both free. The rotation would visit
+        // whichever comes first in the array; the ranking must visit the one on
+        // the high runlist first instead.
+        let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+        let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+        let mut cursor = 0;
+        // Channel 0 is runlist 0 (low), channel 1 is runlist 1 (high).
+        let rank = |c: &Candidate| Some(c.channel as usize);
+        let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+        let posted = post_ranked(
+            &mut all,
+            &mut cursor,
+            rank,
+            priority,
+            |_, _| false,
+            |id| {
+                order.push(id);
+                Ok(1)
+            },
+        )
+        .unwrap();
+        assert_eq!(posted, 2);
+        assert_eq!(order, [2, 1], "the high runlist asked first");
+    }
+
+    #[test]
+    fn a_ranked_post_keeps_the_rotation_within_one_priority() {
+        // Both Instances are on the same runlist, so the order must be the
+        // rotation's, not the array's: a fixed order would starve the second.
+        let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
+        let rank = |_: &Candidate| Some(0usize);
+        let priority = |_: usize| 0u8;
+        let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+        let mut cursor = 1;
+        post_ranked(
+            &mut all,
+            &mut cursor,
+            rank,
+            priority,
+            |_, _| false,
+            |id| {
+                order.push(id);
+                Ok(1)
+            },
+        )
+        .unwrap();
+        // The rotation starts after the Instance that posted last, so id 2 comes
+        // first and id 1 second; the point is that both posted in one pass, which
+        // a fixed order would not do.
+        assert_eq!(order, [2, 1], "starts after the Instance that posted last");
+    }
+
+    #[test]
+    fn a_higher_runlist_posts_into_a_channel_a_lower_one_holds() {
+        // Instance 1 holds channel 0 with a Step in flight; instance 2 wants the
+        // same channel and is on a runlist that preempts it. Without preemption
+        // the channel rule would keep 2 waiting for the whole Step.
+        let mut all = [instance(1, 0, 1), instance(2, 0, 0)];
+        let rank = |c: &Candidate| Some(usize::from(c.id == 2));
+        let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+        let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+        let mut cursor = 1;
+        let posted = post_ranked(
+            &mut all,
+            &mut cursor,
+            rank,
+            priority,
+            // Runlist 1 preempts runlist 0; nothing preempts runlist 1.
+            |mine, theirs| mine == 1 && theirs == 0,
+            |id| {
+                order.push(id);
+                Ok(1)
+            },
+        )
+        .unwrap();
+        assert_eq!(posted, 1, "only the preempting Step posts");
+        assert_eq!(
+            order,
+            [2],
+            "the preempting Instance posted into the held channel"
+        );
+    }
+
+    #[test]
+    fn without_preemption_a_held_channel_keeps_the_second_step_waiting() {
+        let mut all = [instance(1, 0, 1), instance(2, 0, 0)];
+        let rank = |c: &Candidate| Some(usize::from(c.id == 2));
+        let priority = |list: usize| if list == 1 { 0u8 } else { 1 };
+        let mut order: std::vec::Vec<u64> = std::vec::Vec::new();
+        let mut cursor = 1;
+        let posted = post_ranked(
+            &mut all,
+            &mut cursor,
+            rank,
+            priority,
+            |_, _| false,
+            |id| {
+                order.push(id);
+                Ok(1)
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            posted, 1,
+            "the holder posts again; its own engine refuses or not"
+        );
+        assert_eq!(order, [1], "the second Step waited for the held channel");
+    }
 }
 
 #[test]
 fn events_are_ordered_by_request_then_sequence() {
     let event = |request: u32, sequence: u32, terminal: bool| Event {
-        handle: Handle { slot: 0, generation: 0 },
+        handle: Handle {
+            slot: 0,
+            generation: 0,
+        },
         request,
         session: 1,
         token: request,
@@ -853,11 +1105,7 @@ fn events_are_ordered_by_request_then_sequence() {
         terminal,
         cancelled: false,
     };
-    let mut events = [
-        event(2, 0, false),
-        event(1, 1, false),
-        event(1, 0, false),
-    ];
+    let mut events = [event(2, 0, false), event(1, 1, false), event(1, 0, false)];
     order(&mut events);
     assert_eq!(
         events.map(|event| (event.request, event.sequence)),
@@ -868,13 +1116,27 @@ fn events_are_ordered_by_request_then_sequence() {
 #[test]
 fn an_admission_is_sized_by_the_policy_not_a_constant() {
     use crate::engine::policy::{Queue, Request};
-    let queue = Queue { waiting: 1, rows: 4, capacity: 8 };
+    let queue = Queue {
+        waiting: 1,
+        rows: 4,
+        capacity: 8,
+    };
     // The request's own work is four, so the plan gives four even though the
     // budget allows sixteen: the policy narrowed it.
-    let small = Request { request: 1, instance: 1, deadline: 0, work: 4 };
+    let small = Request {
+        request: 1,
+        instance: 1,
+        deadline: 0,
+        work: 4,
+    };
     assert_eq!(admitted_output(&queue, &small, 16), 4);
     // Work larger than the budget: the budget is the bound.
-    let large = Request { request: 1, instance: 1, deadline: 0, work: 4096 };
+    let large = Request {
+        request: 1,
+        instance: 1,
+        deadline: 0,
+        work: 4096,
+    };
     assert_eq!(admitted_output(&queue, &large, 16), 16);
     assert_eq!(admitted_output(&queue, &large, 2), 2);
     // A queue with nothing in it plans nothing, so the request's own budget
@@ -884,57 +1146,130 @@ fn an_admission_is_sized_by_the_policy_not_a_constant() {
 
 #[test]
 fn the_first_ready_instance_posts_without_a_preexisting_step() {
-    let mut fakes=BTreeMap::from([(7,Fake::new(false,1))]);
-    let mut candidates=[instance(7,0,0)];let mut events=[None;EVENTS];
-    let mut posted=[0;MAX_INSTANCES];
-    let first=pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
-        &mut events,&Runlists::empty(),&mut posted, &mut 0,100).unwrap();
-    assert_eq!((first.posted,first.polled,first.events),(1,0,0));
-    assert_eq!(fakes[&7].posted,1);assert!(fakes[&7].in_flight);
-    assert_eq!(candidates[0].in_flight,1);assert_eq!(posted[0],100);
-    let second=pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
-        &mut events,&Runlists::empty(),&mut posted, &mut 0,130).unwrap();
-    assert_eq!((second.polled,second.events),(1,1));assert!(events[0].is_some());
+    let mut fakes = BTreeMap::from([(7, Fake::new(false, 1))]);
+    let mut candidates = [instance(7, 0, 0)];
+    let mut events = [None; EVENTS];
+    let mut posted = [0; MAX_INSTANCES];
+    let first = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted,
+        &mut 0,
+        100,
+    )
+    .unwrap();
+    assert_eq!((first.posted, first.polled, first.events), (1, 0, 0));
+    assert_eq!(fakes[&7].posted, 1);
+    assert!(fakes[&7].in_flight);
+    assert_eq!(candidates[0].in_flight, 1);
+    assert_eq!(posted[0], 100);
+    let second = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted,
+        &mut 0,
+        130,
+    )
+    .unwrap();
+    assert_eq!((second.polled, second.events), (1, 1));
+    assert!(events[0].is_some());
 }
 
 #[test]
 fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
-    let mut fake=Fake::new(true,1);fake.submit_error=Some(Error::Engine);
-    let mut fakes=BTreeMap::from([(1,fake)]);
-    let mut candidates=[instance(1,0,1)];let mut events=[None;EVENTS];
-    let first=pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
-        &mut events,&Runlists::empty(),&mut [0;MAX_INSTANCES], &mut 0,1);
-    assert_eq!(first.err(),Some(Error::Engine));
-    assert_eq!(events[0].unwrap().token,7);
-    assert_eq!(fakes[&1].acks,1);assert_eq!(fakes[&1].posted,0);
+    let mut fake = Fake::new(true, 1);
+    fake.submit_error = Some(Error::Engine);
+    let mut fakes = BTreeMap::from([(1, fake)]);
+    let mut candidates = [instance(1, 0, 1)];
+    let mut events = [None; EVENTS];
+    let first = pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        1,
+    );
+    assert_eq!(first.err(), Some(Error::Engine));
+    assert_eq!(events[0].unwrap().token, 7);
+    assert_eq!(fakes[&1].acks, 1);
+    assert_eq!(fakes[&1].posted, 0);
     // A fresh invocation cannot redrain that previous publication.
-    assert!(pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
-        &mut events,&Runlists::empty(),&mut [0;MAX_INSTANCES], &mut 0,2).is_err());
+    assert!(pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        2
+    )
+    .is_err());
     assert!(events.iter().all(Option::is_none));
 }
 
 #[test]
 fn event_ordering_preserves_every_publication_above_thirty_two() {
-    let mut slots=std::vec![None;260];
-    for i in 0..129 {slots[i*2]=Some(Event{handle:Handle{slot:i as u32,generation:1},
-        request:129-i as u32,session:1,token:i as u32,sequence:1,terminal:true,cancelled:false});}
-    assert_eq!(order_events(&mut slots),129);
-    for(i,event)in slots[..129].iter().enumerate(){assert_eq!(event.unwrap().request,i as u32+1);}
+    let mut slots = std::vec![None;260];
+    for i in 0..129 {
+        slots[i * 2] = Some(Event {
+            handle: Handle {
+                slot: i as u32,
+                generation: 1,
+            },
+            request: 129 - i as u32,
+            session: 1,
+            token: i as u32,
+            sequence: 1,
+            terminal: true,
+            cancelled: false,
+        });
+    }
+    assert_eq!(order_events(&mut slots), 129);
+    for (i, event) in slots[..129].iter().enumerate() {
+        assert_eq!(event.unwrap().request, i as u32 + 1);
+    }
     assert!(slots[129..].iter().all(Option::is_none));
 }
 
 #[test]
 fn repeated_passes_rotate_the_same_compute_channel_after_each_fence() {
-    let trace=std::rc::Rc::new(std::cell::RefCell::new(std::vec::Vec::new()));
-    let mut fakes=BTreeMap::from([(6,Fake::new(false,1)),(1,Fake::new(false,1))]);
-    for (&id,fake) in &mut fakes {fake.trace=Some((id,trace.clone()));}
-    let mut candidates=[instance(6,0,0),instance(1,0,0)];
-    let mut events=[None;EVENTS];let mut posted=[0;MAX_INSTANCES];let mut cursor=0;
-    for now in 1..=4 {
-        for fake in fakes.values_mut(){fake.pending=1;}
-        pass(&mut candidates,&mut fakes,|all,id|lookup(all,id),
-            &mut events,&Runlists::empty(),&mut posted, &mut cursor,now).unwrap();
-        if now==2 {candidates.swap(0,1);}
+    let trace = std::rc::Rc::new(std::cell::RefCell::new(std::vec::Vec::new()));
+    let mut fakes = BTreeMap::from([(6, Fake::new(false, 1)), (1, Fake::new(false, 1))]);
+    for (&id, fake) in &mut fakes {
+        fake.trace = Some((id, trace.clone()));
     }
-    assert_eq!(*trace.borrow(),[6,1,6,1]);
+    let mut candidates = [instance(6, 0, 0), instance(1, 0, 0)];
+    let mut events = [None; EVENTS];
+    let mut posted = [0; MAX_INSTANCES];
+    let mut cursor = 0;
+    for now in 1..=4 {
+        for fake in fakes.values_mut() {
+            fake.pending = 1;
+        }
+        pass(
+            &mut candidates,
+            &mut fakes,
+            |all, id| lookup(all, id),
+            &mut events,
+            &Runlists::empty(),
+            &mut posted,
+            &mut cursor,
+            now,
+        )
+        .unwrap();
+        if now == 2 {
+            candidates.swap(0, 1);
+        }
+    }
+    assert_eq!(*trace.borrow(), [6, 1, 6, 1]);
 }

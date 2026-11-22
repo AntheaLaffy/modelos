@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Original native Qwen token/causal metadata from known prompts and reserved
 //! KV token assignments. No allocator, slot policy, transfer or owner loop.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{Error, Result};
-use modelos_core::{gpu::{ page_tables::Mapping},Handle,Work};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{gpu::page_tables::Mapping, Handle, Work};
 
 /// Memory's already-reserved logical tokens in one actual mapped KV pool.
 /// The borrowed table and Mapping remain held through every reader's fence.

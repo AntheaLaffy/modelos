@@ -72,35 +72,78 @@ fn pointer(address: u64, alignment: u64) -> Result<()> {
 }
 /// The shared 52-byte CuTe argument ABI. Launch tiling/shared storage belongs
 /// to the selected original specialization, not this tensor serializer.
-pub fn cute_norm_arguments(kind:u32,rows:u32,epsilon_bits:u32,bindings:[u64;3])->Result<HelperLaunch> {
-    let fused=match kind {RMS_NORM=>false,ADD_RMS_NORM=>true,_=>return Err(Error::Unsupported)};
-    let eps=f32::from_bits(epsilon_bits);
-    if rows==0 || !eps.is_finite() || eps<=0.0 {return Err(Error::Invalid);}
-    for (i,&address) in bindings.iter().enumerate() {
-        let writable=i==0 || (fused && i==1) || (!fused && i==2);
-        let alignment=if writable {128}else {16};
-        pointer(address,alignment)?;
+pub fn cute_norm_arguments(
+    kind: u32,
+    rows: u32,
+    epsilon_bits: u32,
+    bindings: [u64; 3],
+) -> Result<HelperLaunch> {
+    let fused = match kind {
+        RMS_NORM => false,
+        ADD_RMS_NORM => true,
+        _ => return Err(Error::Unsupported),
+    };
+    let eps = f32::from_bits(epsilon_bits);
+    if rows == 0 || !eps.is_finite() || eps <= 0.0 {
+        return Err(Error::Invalid);
     }
-    let [a,b,c]=bindings;
-    let mut l=HelperLaunch {data:[0;104],ranges:[[0;2];5],count:5,grid:[rows,1,1],block:[128,1,1],dynamic_shared:0};
-    l.wide(0,a);l.wide(8,rows as u64);
+    for (i, &address) in bindings.iter().enumerate() {
+        let writable = i == 0 || (fused && i == 1) || (!fused && i == 2);
+        let alignment = if writable { 128 } else { 16 };
+        pointer(address, alignment)?;
+    }
+    let [a, b, c] = bindings;
+    let mut l = HelperLaunch {
+        data: [0; 104],
+        ranges: [[0; 2]; 5],
+        count: 5,
+        grid: [rows, 1, 1],
+        block: [128, 1, 1],
+        dynamic_shared: 0,
+    };
+    l.wide(0, a);
+    l.wide(8, rows as u64);
     if fused {
-        l.ranges=[[0,16],[16,16],[32,8],[40,8],[48,4]];
-        l.wide(16,b);l.wide(24,rows as u64);l.wide(32,c);
-    }else {
-        l.ranges=[[0,16],[16,8],[24,16],[40,8],[48,4]];
-        l.wide(16,b);l.wide(24,c);l.wide(32,rows as u64);
+        l.ranges = [[0, 16], [16, 16], [32, 8], [40, 8], [48, 4]];
+        l.wide(16, b);
+        l.wide(24, rows as u64);
+        l.wide(32, c);
+    } else {
+        l.ranges = [[0, 16], [16, 8], [24, 16], [40, 8], [48, 4]];
+        l.wide(16, b);
+        l.wide(24, c);
+        l.wide(32, rows as u64);
     }
-    l.wide(40,rows as u64);l.word(48,epsilon_bits);Ok(l)
+    l.wide(40, rows as u64);
+    l.word(48, epsilon_bits);
+    Ok(l)
 }
 /// Original BF16 ActivationParams, SiLU/mul, no routing/clamp/reuse flags.
-pub fn silu_arguments(rows:u32,columns:u32,input:u64,output:u64)->Result<HelperLaunch> {
-    if rows==0 || columns==0 || columns%16!=0 {return Err(Error::Bounds);}
-    let vectors=rows as u64*(columns as u64/16);
-    if vectors.checked_mul(2).is_none_or(|n|n>u32::MAX as u64) {return Err(Error::Bounds);}
-    pointer(input,32)?;pointer(output,32)?;
-    let mut l=HelperLaunch {data:[0;104],ranges:[[0;2];5],count:1,grid:[vectors.div_ceil(256) as u32,1,1],block:[256,1,1],dynamic_shared:0};
-    l.ranges[0]=[0,64];l.wide(0,input);l.wide(8,output);l.word(16,columns);l.word(20,rows);l.word(32,1);Ok(l)
+pub fn silu_arguments(rows: u32, columns: u32, input: u64, output: u64) -> Result<HelperLaunch> {
+    if rows == 0 || columns == 0 || columns % 16 != 0 {
+        return Err(Error::Bounds);
+    }
+    let vectors = rows as u64 * (columns as u64 / 16);
+    if vectors.checked_mul(2).is_none_or(|n| n > u32::MAX as u64) {
+        return Err(Error::Bounds);
+    }
+    pointer(input, 32)?;
+    pointer(output, 32)?;
+    let mut l = HelperLaunch {
+        data: [0; 104],
+        ranges: [[0; 2]; 5],
+        count: 1,
+        grid: [vectors.div_ceil(256) as u32, 1, 1],
+        block: [256, 1, 1],
+        dynamic_shared: 0,
+    };
+    l.ranges[0] = [0, 64];
+    l.wide(0, input);
+    l.wide(8, output);
+    l.word(16, columns);
+    l.word(20, rows);
+    l.word(32, 1);
+    Ok(l)
 }
 impl Helper {
     /// Retained Images carry FlashInfer's CuTe norm kernels; a source-compiled
@@ -110,12 +153,27 @@ impl Helper {
     }
     pub fn build(&self) -> Result<HelperLaunch> {
         let r = self.rows;
-        let query=self.query_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
-        let kv=self.kv_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
-        let qkv=query.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
+        let query = self
+            .query_heads
+            .checked_mul(self.head_dim)
+            .ok_or(Error::Bounds)?;
+        let kv = self
+            .kv_heads
+            .checked_mul(self.head_dim)
+            .ok_or(Error::Bounds)?;
+        let qkv = query
+            .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
+            .ok_or(Error::Bounds)?;
         // QK/RoPE source uses u32 num_heads*num_tokens, activation uses
         // u32 row*192 vector indexing; constrain arithmetic, not batch buckets.
-        if r == 0 || self.head_dim==0 || self.kv_heads==0 || self.hidden_size==0 || self.intermediate_size==0 || r as u64*qkv as u64*2>i32::MAX as u64 || self.reserved > NORM_ABI_UPSTREAM {
+        if r == 0
+            || self.head_dim == 0
+            || self.kv_heads == 0
+            || self.hidden_size == 0
+            || self.intermediate_size == 0
+            || r as u64 * qkv as u64 * 2 > i32::MAX as u64
+            || self.reserved > NORM_ABI_UPSTREAM
+        {
             return Err(Error::Invalid);
         }
         if self.kind > SILU_MUL {
@@ -146,8 +204,10 @@ impl Helper {
         }
         // sglang::RMSNormKernel kDim support and the fused add's 16-value
         // vector width both stop at 8192 for a 256-multiple hidden size.
-        if self.kind <= ADD_RMS_NORM && self.upstream_norm()
-            && (self.hidden_size % 256 != 0 || self.hidden_size > 8192) {
+        if self.kind <= ADD_RMS_NORM
+            && self.upstream_norm()
+            && (self.hidden_size % 256 != 0 || self.hidden_size > 8192)
+        {
             return Err(Error::Unsupported);
         }
         let [a, b, c, d, _] = self.bindings;
@@ -188,13 +248,16 @@ impl Helper {
                 l.word(28, self.epsilon_bits);
             }
             RMS_NORM | ADD_RMS_NORM => {
-                let args=cute_norm_arguments(self.kind,r,self.epsilon_bits,[a,b,c])?;
-                l.data=args.data;l.ranges=args.ranges;l.count=args.count;
-                l.dynamic_shared = self.hidden_size * (if self.kind==RMS_NORM {8}else {16}) + 16;
+                let args = cute_norm_arguments(self.kind, r, self.epsilon_bits, [a, b, c])?;
+                l.data = args.data;
+                l.ranges = args.ranges;
+                l.count = args.count;
+                l.dynamic_shared =
+                    self.hidden_size * (if self.kind == RMS_NORM { 8 } else { 16 }) + 16;
             }
             QK_NORM => {
                 l.ranges[0] = [0, 72];
-                l.grid[0] = (self.query_heads+self.kv_heads)*r*self.head_dim/1024;
+                l.grid[0] = (self.query_heads + self.kv_heads) * r * self.head_dim / 1024;
                 // k is pre-offset by -Q_heads*head_dim in engine source.
                 l.wide(0, a);
                 l.wide(8, a);
@@ -209,14 +272,14 @@ impl Helper {
             }
             ROPE => {
                 l.ranges[0] = [0, 72];
-                l.grid[0] = (self.query_heads+self.kv_heads)*r*self.head_dim/1024;
+                l.grid[0] = (self.query_heads + self.kv_heads) * r * self.head_dim / 1024;
                 l.wide(0, a);
                 l.wide(8, a);
                 l.wide(16, b);
                 l.wide(24, c);
-                l.wide(32, qkv as u64*2);
-                l.wide(40, qkv as u64*2);
-                l.wide(48, self.head_dim as u64*2);
+                l.wide(32, qkv as u64 * 2);
+                l.wide(40, qkv as u64 * 2);
+                l.wide(48, self.head_dim as u64 * 2);
                 l.word(56, self.query_heads);
                 l.word(60, self.kv_heads);
                 l.word(64, r);
@@ -226,28 +289,30 @@ impl Helper {
                     return Err(Error::Invalid);
                 }
                 // Adding packed Q/K offsets must retain a valid global VA.
-                let v = a.checked_add((query+kv) as u64*2).ok_or(Error::Bounds)?;
+                let v = a
+                    .checked_add((query + kv) as u64 * 2)
+                    .ok_or(Error::Bounds)?;
                 if v >= 1 << 57 {
                     return Err(Error::Bounds);
                 }
                 l.ranges[0] = [0, 104];
                 l.block = [32, 4, 1];
-                l.wide(0, a + query as u64*2);
+                l.wide(0, a + query as u64 * 2);
                 l.wide(8, v);
                 l.wide(16, b);
                 l.wide(24, c);
                 l.wide(32, d);
-                l.wide(40, qkv as u64*2);
-                l.wide(48, qkv as u64*2);
-                l.wide(56, kv as u64*2);
-                l.wide(64, kv as u64*2);
+                l.wide(40, qkv as u64 * 2);
+                l.wide(48, qkv as u64 * 2);
+                l.wide(56, kv as u64 * 2);
+                l.wide(64, kv as u64 * 2);
                 l.wide(72, 1);
                 l.word(80, r);
                 l.wide(88, self.kv_slots);
                 // reserved_skip_index=0; kernel asserts 0<=slot<kv_slots.
             }
             SILU_MUL => {
-                l=silu_arguments(r,self.intermediate_size,a,b)?;
+                l = silu_arguments(r, self.intermediate_size, a, b)?;
             }
             _ => return Err(Error::Unsupported),
         }

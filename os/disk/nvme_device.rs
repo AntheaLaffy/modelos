@@ -17,9 +17,9 @@ use crate::disk::nvme::{
     self, Access, Controller, ControllerRegisters, DmaRegion, Mmio, PrpLists, Queue,
 };
 use crate::disk::{BlockQueue, DmaTransfer, NvmeBlockQueue};
+use crate::pci;
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
 use crate::platform::objects;
-use crate::pci;
 use crate::{disk::DmaAddress, memory::Location, memory::Tier, step::Posted, Error, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.
@@ -321,12 +321,12 @@ impl Disk {
         // region: every one an object, and every one retained to the end.
         let admin_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(Refusal::Capacity)?;
         let admin_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(Refusal::Capacity)?;
-        let admin_slots =
-            Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(Refusal::Capacity)?;
+        let admin_slots = Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
+            .ok_or(Refusal::Capacity)?;
         let io_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(Refusal::Capacity)?;
         let io_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(Refusal::Capacity)?;
-        let io_slots =
-            Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64).ok_or(Refusal::Capacity)?;
+        let io_slots = Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
+            .ok_or(Refusal::Capacity)?;
         let identify = Buffer::new(4096, page_bytes).ok_or(Refusal::Capacity)?;
         let prp_bytes = PrpLists::storage_bytes(page_bytes, DEPTH).map_err(|_| Refusal::Invalid)?;
         let prps = Buffer::new(prp_bytes, page_bytes).ok_or(Refusal::Capacity)?;
@@ -462,8 +462,8 @@ impl Disk {
                 Ok(None) => {}
                 Err(_) => return Err(Refusal::Io),
             }
-            let elapsed = unsafe { crate::platform::envelope::role_now_ns() }
-                .saturating_sub(started);
+            let elapsed =
+                unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
             if elapsed >= BOOT_IO_TIMEOUT_NS {
                 // Accepted DMA and its original buffer remain owned on this
                 // error. Diagnostics describe the failed command, not a retry.
@@ -471,9 +471,12 @@ impl Disk {
                     use crate::platform::envelope::{role_hex, write_str};
                     write_str(c"ROLE_METADATA_READ_ERROR code=".as_ptr().cast());
                     role_hex((-110i64) as u64);
-                    write_str(c" offset=".as_ptr().cast());role_hex(offset);
-                    write_str(c" bytes=".as_ptr().cast());role_hex(bytes);
-                    write_str(c" elapsed_ns=".as_ptr().cast());role_hex(elapsed);
+                    write_str(c" offset=".as_ptr().cast());
+                    role_hex(offset);
+                    write_str(c" bytes=".as_ptr().cast());
+                    role_hex(bytes);
+                    write_str(c" elapsed_ns=".as_ptr().cast());
+                    role_hex(elapsed);
                     write_str(c"; accepted_dma_retained\n".as_ptr().cast());
                 }
                 return Err(Refusal::Timeout);

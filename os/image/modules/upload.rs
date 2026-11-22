@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original Image modules -> ONE relocated upload Program -> the SAME Engine
 //! Step. No allocator, device polling, CUDA compiler or second transport.
-use crate::memory::state::transfer::MappedRange;
 use super::{Entry, Function};
+use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::{
         self,
@@ -65,9 +65,13 @@ pub struct ModuleInfo<'a> {
 /// is staged, uploaded and mapped once; every entry of it binds against that
 /// one copy.
 pub fn owner(programs: &Programs<'_>, index: usize) -> Result<usize> {
-    let p = programs.program(index as u32).map_err(|_| gpu::Error::Invalid)?;
+    let p = programs
+        .program(index as u32)
+        .map_err(|_| gpu::Error::Invalid)?;
     for j in 0..index {
-        let q = programs.program(j as u32).map_err(|_| gpu::Error::Invalid)?;
+        let q = programs
+            .program(j as u32)
+            .map_err(|_| gpu::Error::Invalid)?;
         if q.offset == p.offset && q.bytes == p.bytes {
             return Ok(j);
         }
@@ -503,8 +507,19 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         }
         let node = step.completed_node(index)?;
         match node.op {
-            Op::Gpu { program, segment, bindings }
-                if node.device == device && Key { program, segment, bindings } == self.key => Ok(()),
+            Op::Gpu {
+                program,
+                segment,
+                bindings,
+            } if node.device == device
+                && Key {
+                    program,
+                    segment,
+                    bindings,
+                } == self.key =>
+            {
+                Ok(())
+            }
             _ => Err(crate::Error::Stale),
         }
     }
@@ -536,7 +551,10 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         device: usize,
     ) -> core::result::Result<(Uploaded<'a, 'image>, UploadStorage<'s>), (crate::Error, Self)> {
         let failed = step.failure().is_some()
-            || matches!(step.status(), Status::Cancelled | Status::Failed(_) | Status::Quarantined);
+            || matches!(
+                step.status(),
+                Status::Cancelled | Status::Failed(_) | Status::Quarantined
+            );
         let valid = if failed {
             Err(crate::Error::State)
         } else {

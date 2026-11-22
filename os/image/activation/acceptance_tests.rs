@@ -13,32 +13,68 @@ extern crate std;
 use std::{boxed::Box, cell::Cell, vec};
 
 #[test]
-fn fragmented_acceptance_workspace_waits_for_idle_reclamation_before_any_owner_is_created(){
+fn fragmented_acceptance_workspace_waits_for_idle_reclamation_before_any_owner_is_created() {
     // The runtime copy reached Acceptance with enough total free VRAM but
     // no contiguous workspace extent. Use its actual requested geometry;
     // all physical Objects below are canonical Memory, not a GPU Ready proof.
-    let execution=ExecutionLayout{staging:StagingLayout{descriptors:0x12de00,push_words:0x2668,kernels:0},
-        frame:core::alloc::Layout::new::<()>(),workspace_bytes:0x28798800};
-    let mut memory=crate::memory::ObjectMemory::<16,16>::new(94);
-    memory.add_range(Tier::Vram,crate::memory::Range{address:2<<20,bytes:2<<30}).unwrap();
-    let mut blocks=[None;4];
-    for block in &mut blocks{*block=Some(memory.allocate(Kind::Tensor,Tier::Vram,512<<20,2<<20).unwrap());}
-    memory.free(blocks[0].take().unwrap()).unwrap();memory.free(blocks[2].take().unwrap()).unwrap();
-    let requests=Acceptance::device_bytes(execution).unwrap();
-    assert_eq!(requests[0],(0x28800000,2<<20));
-    assert!(memory.stats(Tier::Vram).free_bytes>=requests[0].0+requests[1].0);
-    assert_eq!(memory.allocate(Kind::Tensor,Tier::Vram,requests[0].0,requests[0].1),Err(crate::memory::Error::NoSpace));
-    let before=memory.stats(Tier::Vram);
-    assert!(Acceptance::needs_room_in(execution,&memory).unwrap());
-    assert_eq!(memory.stats(Tier::Vram),before,"preflight allocates no command backing or mapping");
+    let execution = ExecutionLayout {
+        staging: StagingLayout {
+            descriptors: 0x12de00,
+            push_words: 0x2668,
+            kernels: 0,
+        },
+        frame: core::alloc::Layout::new::<()>(),
+        workspace_bytes: 0x28798800,
+    };
+    let mut memory = crate::memory::ObjectMemory::<16, 16>::new(94);
+    memory
+        .add_range(
+            Tier::Vram,
+            crate::memory::Range {
+                address: 2 << 20,
+                bytes: 2 << 30,
+            },
+        )
+        .unwrap();
+    let mut blocks = [None; 4];
+    for block in &mut blocks {
+        *block = Some(
+            memory
+                .allocate(Kind::Tensor, Tier::Vram, 512 << 20, 2 << 20)
+                .unwrap(),
+        );
+    }
+    memory.free(blocks[0].take().unwrap()).unwrap();
+    memory.free(blocks[2].take().unwrap()).unwrap();
+    let requests = Acceptance::device_bytes(execution).unwrap();
+    assert_eq!(requests[0], (0x28800000, 2 << 20));
+    assert!(memory.stats(Tier::Vram).free_bytes >= requests[0].0 + requests[1].0);
+    assert_eq!(
+        memory.allocate(Kind::Tensor, Tier::Vram, requests[0].0, requests[0].1),
+        Err(crate::memory::Error::NoSpace)
+    );
+    let before = memory.stats(Tier::Vram);
+    assert!(Acceptance::needs_room_in(execution, &memory).unwrap());
+    assert_eq!(
+        memory.stats(Tier::Vram),
+        before,
+        "preflight allocates no command backing or mapping"
+    );
     // An actually retired idle victim returns its SAME original Object.
     memory.free(blocks[1].take().unwrap()).unwrap();
-    assert!(!Acceptance::needs_room_in(execution,&memory).unwrap());
-    let workspace=memory.allocate(Kind::Tensor,Tier::Vram,requests[0].0,requests[0].1).unwrap();
-    let descriptors=memory.allocate(Kind::Program,Tier::Vram,requests[1].0,requests[1].1).unwrap();
-    memory.free(descriptors).unwrap();memory.free(workspace).unwrap();
-    for block in blocks.into_iter().flatten(){memory.free(block).unwrap();}
-    assert_eq!(memory.stats(Tier::Vram).free_bytes,2<<30);
+    assert!(!Acceptance::needs_room_in(execution, &memory).unwrap());
+    let workspace = memory
+        .allocate(Kind::Tensor, Tier::Vram, requests[0].0, requests[0].1)
+        .unwrap();
+    let descriptors = memory
+        .allocate(Kind::Program, Tier::Vram, requests[1].0, requests[1].1)
+        .unwrap();
+    memory.free(descriptors).unwrap();
+    memory.free(workspace).unwrap();
+    for block in blocks.into_iter().flatten() {
+        memory.free(block).unwrap();
+    }
+    assert_eq!(memory.stats(Tier::Vram).free_bytes, 2 << 30);
 }
 
 struct Fenced(u64);
@@ -129,13 +165,34 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     let loads = Box::leak(Box::new(Cell::new(0)));
     // The inherited idle channel has real ownership, but no device post is
     // made: all lifecycle activation/unmap fences below are emulated.
-    struct ChannelMemory {fifo:[u64;8],userd:[u32;36],doorbell:[u32;37],pending:[crate::gpu::channel::Pending;7]}
-    let memory=Box::leak(Box::new(ChannelMemory{fifo:[0;8],userd:[0;36],doorbell:[0;37],pending:[crate::gpu::channel::Pending::FREE;7]}));
-    let channel=unsafe{crate::Channel::inherit_fenced(crate::gpu::channel::Aliases{
-        fifo:memory.fifo.as_mut_ptr(),entries:8,userd:memory.userd.as_mut_ptr(),userd_bytes:144,
-        doorbell:memory.doorbell.as_mut_ptr(),doorbell_bytes:148,token:7},
-        crate::resources::table::Table::from_raw_parts(memory.pending.as_mut_ptr(),7)).unwrap()};
-    let port = Box::leak(Box::new(Port(loads,1,Some(channel))));
+    struct ChannelMemory {
+        fifo: [u64; 8],
+        userd: [u32; 36],
+        doorbell: [u32; 37],
+        pending: [crate::gpu::channel::Pending; 7],
+    }
+    let memory = Box::leak(Box::new(ChannelMemory {
+        fifo: [0; 8],
+        userd: [0; 36],
+        doorbell: [0; 37],
+        pending: [crate::gpu::channel::Pending::FREE; 7],
+    }));
+    let channel = unsafe {
+        crate::Channel::inherit_fenced(
+            crate::gpu::channel::Aliases {
+                fifo: memory.fifo.as_mut_ptr(),
+                entries: 8,
+                userd: memory.userd.as_mut_ptr(),
+                userd_bytes: 144,
+                doorbell: memory.doorbell.as_mut_ptr(),
+                doorbell_bytes: 148,
+                token: 7,
+            },
+            crate::resources::table::Table::from_raw_parts(memory.pending.as_mut_ptr(), 7),
+        )
+        .unwrap()
+    };
+    let port = Box::leak(Box::new(Port(loads, 1, Some(channel))));
     let binding = ModelBinding::after_retention(port).unwrap();
     let layout = StagingLayout {
         descriptors: 0,
@@ -210,10 +267,15 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         .unwrap();
         slot.assume_init()
     };
-    crate::engine::image_activation::bind_to(&mut instance,
-        crate::image::activation::registration::PreparedBinding{
-            acceptance:&mut stage,step:&Fenced(1),reactivation:None,
-        }).unwrap_or_else(|_|panic!("Engine consumes original prepared binding"));
+    crate::engine::image_activation::bind_to(
+        &mut instance,
+        crate::image::activation::registration::PreparedBinding {
+            acceptance: &mut stage,
+            step: &Fenced(1),
+            reactivation: None,
+        },
+    )
+    .unwrap_or_else(|_| panic!("Engine consumes original prepared binding"));
     assert_eq!(instance.state(), InstanceState::Ready);
     assert_eq!(loads.get(), 1);
     assert!(stage.is_prepared());
@@ -224,7 +286,10 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     );
     for _ in 0..3 {
         assert!(
-            !crate::engine::image_activation::Completed::recycled_acceptance(&stage, &instance.engine),
+            !crate::engine::image_activation::Completed::recycled_acceptance(
+                &stage,
+                &instance.engine
+            ),
             "normal owner passes must keep the Ready Instance's stages"
         );
     }
@@ -237,31 +302,49 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     // Buffered growth demand drives the SAME park/reactivate handshake as
     // Completed::poll. No new Instance or copied Binding is substituted.
     instance.set_pending_state_tokens(0x8000);
-    assert_eq!(instance.pending_state_tokens(),0x8000);
-    instance.park().unwrap();let ticket=instance.placement_request().unwrap().ticket;
-    let channel=instance.detach_placement_channel(ticket).unwrap();
-    assert!(crate::engine::image_activation::Completed::recycled_acceptance(&stage,&instance.engine));
-    instance.complete_model_park(ticket,&Fenced(ticket+1)).unwrap();
-    assert_eq!(instance.state(),InstanceState::Retained);
-    instance.activate().unwrap();let ticket=instance.placement_request().unwrap().ticket;
-    assert_eq!(instance.state(),InstanceState::Restoring);
-    let port=Box::leak(Box::new(Port(loads,ticket+1,Some(channel))));
-    stage.binding=Some(ModelBinding::after_retention(port).unwrap());
-    crate::engine::image_activation::bind_to(&mut instance,
-        crate::image::activation::registration::PreparedBinding{
-            acceptance:&mut stage,step:&Fenced(ticket+1),reactivation:Some(ticket),
-        }).unwrap_or_else(|_|panic!("Engine consumes same Instance rebuilt binding"));
-    assert_eq!(instance.state(),InstanceState::Ready);assert_eq!(loads.get(),2);
-    for _ in 0..3{assert!(!crate::engine::image_activation::Completed::recycled_acceptance(&stage,&instance.engine),
-        "a completed growth reactivation must keep its newly mapped command stages");}
+    assert_eq!(instance.pending_state_tokens(), 0x8000);
+    instance.park().unwrap();
+    let ticket = instance.placement_request().unwrap().ticket;
+    let channel = instance.detach_placement_channel(ticket).unwrap();
+    assert!(
+        crate::engine::image_activation::Completed::recycled_acceptance(&stage, &instance.engine)
+    );
+    instance
+        .complete_model_park(ticket, &Fenced(ticket + 1))
+        .unwrap();
+    assert_eq!(instance.state(), InstanceState::Retained);
+    instance.activate().unwrap();
+    let ticket = instance.placement_request().unwrap().ticket;
+    assert_eq!(instance.state(), InstanceState::Restoring);
+    let port = Box::leak(Box::new(Port(loads, ticket + 1, Some(channel))));
+    stage.binding = Some(ModelBinding::after_retention(port).unwrap());
+    crate::engine::image_activation::bind_to(
+        &mut instance,
+        crate::image::activation::registration::PreparedBinding {
+            acceptance: &mut stage,
+            step: &Fenced(ticket + 1),
+            reactivation: Some(ticket),
+        },
+    )
+    .unwrap_or_else(|_| panic!("Engine consumes same Instance rebuilt binding"));
+    assert_eq!(instance.state(), InstanceState::Ready);
+    assert_eq!(loads.get(), 2);
+    for _ in 0..3 {
+        assert!(
+            !crate::engine::image_activation::Completed::recycled_acceptance(
+                &stage,
+                &instance.engine
+            ),
+            "a completed growth reactivation must keep its newly mapped command stages"
+        );
+    }
     instance.quiesce().unwrap();
     instance.retire().unwrap();
     assert_eq!(instance.state(), InstanceState::Retired);
     assert!(instance.engine.native.is_none());
-    assert!(crate::engine::image_activation::Completed::recycled_acceptance(
-        &stage,
-        &instance.engine
-    ));
+    assert!(
+        crate::engine::image_activation::Completed::recycled_acceptance(&stage, &instance.engine)
+    );
     instance.activate().unwrap();
     assert_eq!(instance.state(), InstanceState::Restoring);
     assert!(instance.placement_request().unwrap().resident);
@@ -271,20 +354,31 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     );
     // A stale placement reply must return the SAME original Binding and its
     // channel to Acceptance; no extra runtime load or Ready transition occurs.
-    let ticket=instance.placement_request().unwrap().ticket;
-    let channel=instance.engine.released.take().unwrap();
-    let port=Box::leak(Box::new(Port(loads,ticket+1,Some(channel))));
-    stage.binding=Some(ModelBinding::after_retention(port).unwrap());
-    let error=crate::engine::image_activation::bind_to(&mut instance,
-        crate::image::activation::registration::PreparedBinding{
-            acceptance:&mut stage,step:&Fenced(ticket+1),reactivation:Some(ticket+1),
-        });
-    assert_eq!(error,Err(Error::State));
-    assert!(stage.has_binding(),"refusal retains original runtime/channel owner");
-    assert!(!stage.is_prepared(),"refused stage cannot emit another Ready result");
-    assert_eq!(stage.binding.as_ref().unwrap().activation_id(),ticket+1);
-    assert_eq!(instance.state(),InstanceState::Restoring);
-    assert!(instance.engine.native.is_none());assert_eq!(loads.get(),2);
+    let ticket = instance.placement_request().unwrap().ticket;
+    let channel = instance.engine.released.take().unwrap();
+    let port = Box::leak(Box::new(Port(loads, ticket + 1, Some(channel))));
+    stage.binding = Some(ModelBinding::after_retention(port).unwrap());
+    let error = crate::engine::image_activation::bind_to(
+        &mut instance,
+        crate::image::activation::registration::PreparedBinding {
+            acceptance: &mut stage,
+            step: &Fenced(ticket + 1),
+            reactivation: Some(ticket + 1),
+        },
+    );
+    assert_eq!(error, Err(Error::State));
+    assert!(
+        stage.has_binding(),
+        "refusal retains original runtime/channel owner"
+    );
+    assert!(
+        !stage.is_prepared(),
+        "refused stage cannot emit another Ready result"
+    );
+    assert_eq!(stage.binding.as_ref().unwrap().activation_id(), ticket + 1);
+    assert_eq!(instance.state(), InstanceState::Restoring);
+    assert!(instance.engine.native.is_none());
+    assert_eq!(loads.get(), 2);
 }
 
 // The prefill Image carries a 515,178,496-byte descriptor Object. A whole
@@ -296,45 +390,90 @@ fn prefill_descriptor_backing_maps_without_one_table_object_per_two_mib() {
     use crate::gpu::page_tables::{Hardware, PageTables, Quiescent};
     use crate::memory::{self, Location, ObjectMemory, Range};
     use std::collections::BTreeMap;
-    struct Mmu { words:BTreeMap<(u32,u64),u64>, ready:bool }
-    impl Hardware for Mmu {
-        type Fence=u64;
-        fn read(&mut self,p:Location)->memory::Result<u64>{Ok(*self.words.get(&(p.tier as u32,p.address)).unwrap_or(&0))}
-        fn write(&mut self,p:Location,v:u64)->memory::Result<()>{self.words.insert((p.tier as u32,p.address),v);Ok(())}
-        fn flush(&mut self)->memory::Result<()>{Ok(())}
-        fn invalidate(&mut self,_:Location)->memory::Result<u64>{Ok(1)}
-        fn completed(&mut self,_:&u64)->memory::Result<bool>{Ok(self.ready)}
+    struct Mmu {
+        words: BTreeMap<(u32, u64), u64>,
+        ready: bool,
     }
-    let descriptor_bytes=pages(515_177_472).unwrap();
-    assert_eq!(descriptor_bytes,515_178_496);
-    let alignment=descriptor_alignment(descriptor_bytes) as u64;
-    let mut memory=ObjectMemory::<64,128>::new(19);
+    impl Hardware for Mmu {
+        type Fence = u64;
+        fn read(&mut self, p: Location) -> memory::Result<u64> {
+            Ok(*self.words.get(&(p.tier as u32, p.address)).unwrap_or(&0))
+        }
+        fn write(&mut self, p: Location, v: u64) -> memory::Result<()> {
+            self.words.insert((p.tier as u32, p.address), v);
+            Ok(())
+        }
+        fn flush(&mut self) -> memory::Result<()> {
+            Ok(())
+        }
+        fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
+            Ok(1)
+        }
+        fn completed(&mut self, _: &u64) -> memory::Result<bool> {
+            Ok(self.ready)
+        }
+    }
+    let descriptor_bytes = pages(515_177_472).unwrap();
+    assert_eq!(descriptor_bytes, 515_178_496);
+    let alignment = descriptor_alignment(descriptor_bytes) as u64;
+    let mut memory = ObjectMemory::<64, 128>::new(19);
     // Deliberately start after a small allocation's page so old PAGE
     // alignment cannot accidentally receive an aligned 2 MiB allocation.
-    for (tier,address) in [(Tier::Ram,0x1_0000_1000),(Tier::Vram,0x20_1000)] {
-        memory.add_range(tier,Range{address,bytes:2<<30}).unwrap();
+    for (tier, address) in [(Tier::Ram, 0x1_0000_1000), (Tier::Vram, 0x20_1000)] {
+        memory
+            .add_range(
+                tier,
+                Range {
+                    address,
+                    bytes: 2 << 30,
+                },
+            )
+            .unwrap();
     }
-    let mut tables=PageTables::<32>::new(Location{tier:Tier::Vram,address:0x80000},
-        Range{address:0x40_0000_0000,bytes:4<<30}).unwrap();
-    let mut mmu=Mmu{words:BTreeMap::new(),ready:false};
-    let quiet=unsafe{Quiescent::after_work_fence()};
-    let before=memory.objects().count();
-    for (tier,base) in [(Tier::Ram,0x40_0000_1000u64),(Tier::Vram,0x40_8000_1000)] {
-        let id=memory.allocate(Kind::Program,tier,descriptor_bytes as u64,alignment).unwrap();
-        let va=(base+alignment-1)&!(alignment-1);
-        let pending=tables.map(&mut memory,&mut mmu,id,va,&quiet).unwrap_or_else(|e|panic!("descriptor map must fit original table records: {e:?}"));
-        let pending=match pending.finish(&mut tables,&mut mmu) {
-            Err((memory::Error::Busy,pending))=>pending,
-            _=>panic!("a submitted MMU update grants no Mapping before its fence"),
+    let mut tables = PageTables::<32>::new(
+        Location {
+            tier: Tier::Vram,
+            address: 0x80000,
+        },
+        Range {
+            address: 0x40_0000_0000,
+            bytes: 4 << 30,
+        },
+    )
+    .unwrap();
+    let mut mmu = Mmu {
+        words: BTreeMap::new(),
+        ready: false,
+    };
+    let quiet = unsafe { Quiescent::after_work_fence() };
+    let before = memory.objects().count();
+    for (tier, base) in [(Tier::Ram, 0x40_0000_1000u64), (Tier::Vram, 0x40_8000_1000)] {
+        let id = memory
+            .allocate(Kind::Program, tier, descriptor_bytes as u64, alignment)
+            .unwrap();
+        let va = (base + alignment - 1) & !(alignment - 1);
+        let pending = tables
+            .map(&mut memory, &mut mmu, id, va, &quiet)
+            .unwrap_or_else(|e| panic!("descriptor map must fit original table records: {e:?}"));
+        let pending = match pending.finish(&mut tables, &mut mmu) {
+            Err((memory::Error::Busy, pending)) => pending,
+            _ => panic!("a submitted MMU update grants no Mapping before its fence"),
         };
-        mmu.ready=true;
-        let mapping=pending.finish(&mut tables,&mut mmu).ok().unwrap();
-        assert_eq!(mapping.bytes(),descriptor_bytes as u64);
-        assert_eq!(mapping.virtual_address(),va);
-        mmu.ready=false;
+        mmu.ready = true;
+        let mapping = pending.finish(&mut tables, &mut mmu).ok().unwrap();
+        assert_eq!(mapping.bytes(), descriptor_bytes as u64);
+        assert_eq!(mapping.virtual_address(), va);
+        mmu.ready = false;
         // Keep both mappings pinned, as Acceptance does until model drainage.
     }
-    assert!(memory.objects().count()-before<=12,"mapping metadata must follow aligned body plus tail");
+    assert!(
+        memory.objects().count() - before <= 12,
+        "mapping metadata must follow aligned body plus tail"
+    );
     assert!(!tables.uncertain());
-    assert_eq!(descriptor_alignment(4096),4096,"small native descriptors keep page alignment");
+    assert_eq!(
+        descriptor_alignment(4096),
+        4096,
+        "small native descriptors keep page alignment"
+    );
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Serialized Instance ports over the one runtime registry.
-use crate::{engine::objects::*, image, memory};
 /// The step engine a registered Instance drives.
 pub use crate::step::Gpu as ModelGpu;
+use crate::{engine::objects::*, image, memory};
 pub(crate) type RoleGpu = ModelGpu<'static>;
 type Gpu = RoleGpu;
 impl Engine for ModelGpu<'_> {
@@ -44,7 +44,9 @@ impl Engine for ModelGpu<'_> {
     }
     fn set_placement(&mut self, table: crate::engine::policy::Placement) {
         self.table = table;
-        if let Some(native) = self.native.as_mut() { native.set_placement(table) }
+        if let Some(native) = self.native.as_mut() {
+            native.set_placement(table)
+        }
     }
     fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
@@ -55,21 +57,38 @@ impl Engine for ModelGpu<'_> {
         // Step from the policy's table (`policy::prompt_round`).
         let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
         let decodes = work.len() as u32 - prompts;
-        let left = work.iter().filter(|w| w.position < w.count)
-            .map(|w| w.count - w.position).max().unwrap_or(0);
-        let (window, each, prefill) = self.native.as_ref()
-            .map_or((u32::MAX, u32::MAX, 0), |n| (n.round_rows(), n.prompt_rows(), n.prefill_rows()));
-        let (round, each) = match crate::engine::policy::prompt_round(self.table, window, prefill, prompts, decodes, left) {
+        let left = work
+            .iter()
+            .filter(|w| w.position < w.count)
+            .map(|w| w.count - w.position)
+            .max()
+            .unwrap_or(0);
+        let (window, each, prefill) = self.native.as_ref().map_or((u32::MAX, u32::MAX, 0), |n| {
+            (n.round_rows(), n.prompt_rows(), n.prefill_rows())
+        });
+        let (round, each) = match crate::engine::policy::prompt_round(
+            self.table, window, prefill, prompts, decodes, left,
+        ) {
             crate::engine::policy::PromptRound::Window => (window, each),
             crate::engine::policy::PromptRound::Prefill => (prefill, prefill),
         };
-        let rows = self.bounds.map(|b| b.prefill_quantum).unwrap_or(0).min(round);
+        let rows = self
+            .bounds
+            .map(|b| b.prefill_quantum)
+            .unwrap_or(0)
+            .min(round);
         let available = rows.checked_sub(decodes).ok_or(Error::Invalid)?;
-        let quantum = if prompts == 0 { available } else { available / prompts };
+        let quantum = if prompts == 0 {
+            available
+        } else {
+            available / prompts
+        };
         // A model may take fewer of each Request's prompt tokens a round
         // than the rows divide to (one a Request in a slot window).
         let quantum = quantum.min(each);
-        if requested == 0 || quantum == 0 { return Err(Error::Invalid); }
+        if requested == 0 || quantum == 0 {
+            return Err(Error::Invalid);
+        }
         self.quantum = requested.min(quantum);
         Ok(self.quantum)
     }
@@ -98,49 +117,91 @@ impl Engine for ModelGpu<'_> {
     fn device_busy_ns(&self) -> u64 {
         self.device_busy_ns
     }
-    fn dynamic_prefix(&self)->bool{self.prefix.enabled()}
-    fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>>{
-        match self.native.as_ref(){Some(native)=>native.preferred_prefix_tokens(position,maximum),None=>Ok(Some(maximum))}
+    fn dynamic_prefix(&self) -> bool {
+        self.prefix.enabled()
     }
-    fn prefix_host_bytes(&self)->u64{self.prefix.bytes()}
-    fn set_prefix_budget(&mut self,bytes:u64){self.prefix.budget(bytes);}
-    fn start_prefix_publish(&mut self,w:Work,scope:u64)->Result<PrefixPublish>{
-        let ticket=self.serial.checked_add(1).ok_or(Error::Capacity)?;
-        let native=match self.native.as_ref(){
-            Some(native)=>native,
-            None=>{
-                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+    fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
+        match self.native.as_ref() {
+            Some(native) => native.preferred_prefix_tokens(position, maximum),
+            None => Ok(Some(maximum)),
+        }
+    }
+    fn prefix_host_bytes(&self) -> u64 {
+        self.prefix.bytes()
+    }
+    fn set_prefix_budget(&mut self, bytes: u64) {
+        self.prefix.budget(bytes);
+    }
+    fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
+        let ticket = self.serial.checked_add(1).ok_or(Error::Capacity)?;
+        let native = match self.native.as_ref() {
+            Some(native) => native,
+            None => {
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
-                    use crate::log::{put,put_hex};
-                    let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_PUBLISH_NONATIVE ticket=");
-                    at=put_hex(&mut line,at,ticket);at=put(&mut line,at,b"\n");
+                    use crate::log::{put, put_hex};
+                    let mut line = [0u8; 96];
+                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_PUBLISH_NONATIVE ticket=");
+                    at = put_hex(&mut line, at, ticket);
+                    at = put(&mut line, at, b"\n");
                     unsafe { crate::log::write_bytes(&line[..at]) };
                 }
                 return Err(Error::State);
             }
         };
-        let result=match self.prefix.start_save(native,w,scope,ticket){
-            Ok(result)=>result,Err(Error::Capacity)=>PrefixPublish::Skipped,Err(error)=>return Err(error),
+        let result = match self.prefix.start_save(native, w, scope, ticket) {
+            Ok(result) => result,
+            Err(Error::Capacity) => PrefixPublish::Skipped,
+            Err(error) => return Err(error),
         };
-        if matches!(result,PrefixPublish::Pending(_)){self.serial=ticket;}Ok(result)
+        if matches!(result, PrefixPublish::Pending(_)) {
+            self.serial = ticket;
+        }
+        Ok(result)
     }
-    fn poll_prefix_publish(&mut self,ticket:u64)->Result<PrefixPublish>{self.prefix.poll_save(ticket)}
-    fn cancel_prefix_publish(&mut self,ticket:u64)->Result<()>{self.prefix.cancel(ticket)}
-    fn invalidate_prefix(&mut self)->Result<()>{self.prefix.invalidate()}
-    fn prefix_publications(&self)->u64{0}
-    fn prefix_restore_serializes_steps(&self)->bool{self.prefix.enabled()||!self.publishes_prefix}
-    fn cancel_prefix_restore(&mut self,ticket:u64)->Result<()>{self.prefix.cancel(ticket)}
-    fn start_prefix_restore(&mut self,w:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore>{
-        let ticket=self.serial.checked_add(1).ok_or(Error::Capacity)?;
-        let result=self.prefix.start_restore(w,prompt,scope,ticket)?;
-        if matches!(result,PrefixRestore::Pending(_)){self.serial=ticket;}Ok(result)
+    fn poll_prefix_publish(&mut self, ticket: u64) -> Result<PrefixPublish> {
+        self.prefix.poll_save(ticket)
     }
-    fn poll_prefix_restore(&mut self,ticket:u64)->Result<PrefixRestore>{self.prefix.poll_restore(ticket)}
+    fn cancel_prefix_publish(&mut self, ticket: u64) -> Result<()> {
+        self.prefix.cancel(ticket)
+    }
+    fn invalidate_prefix(&mut self) -> Result<()> {
+        self.prefix.invalidate()
+    }
+    fn prefix_publications(&self) -> u64 {
+        0
+    }
+    fn prefix_restore_serializes_steps(&self) -> bool {
+        self.prefix.enabled() || !self.publishes_prefix
+    }
+    fn cancel_prefix_restore(&mut self, ticket: u64) -> Result<()> {
+        self.prefix.cancel(ticket)
+    }
+    fn start_prefix_restore(
+        &mut self,
+        w: Work,
+        prompt: &[u32],
+        scope: u64,
+    ) -> Result<PrefixRestore> {
+        let ticket = self.serial.checked_add(1).ok_or(Error::Capacity)?;
+        let result = self.prefix.start_restore(w, prompt, scope, ticket)?;
+        if matches!(result, PrefixRestore::Pending(_)) {
+            self.serial = ticket;
+        }
+        Ok(result)
+    }
+    fn poll_prefix_restore(&mut self, ticket: u64) -> Result<PrefixRestore> {
+        self.prefix.poll_restore(ticket)
+    }
     fn prefix(&mut self, _op: PrefixOp, _w: Work) -> Result<()> {
         Ok(())
     }
-    fn post_placement(&mut self,resident:bool)->Result<u64>{self.post_placement(resident)}
-    fn poll_placement(&mut self,ticket:u64)->Result<bool>{self.poll_placement(ticket)}
+    fn post_placement(&mut self, resident: bool) -> Result<u64> {
+        self.post_placement(resident)
+    }
+    fn poll_placement(&mut self, ticket: u64) -> Result<bool> {
+        self.poll_placement(ticket)
+    }
     fn unload(&mut self) -> Result<()> {
         self.prefix.invalidate()?;
         self.release_model()?;
@@ -150,9 +211,9 @@ impl Engine for ModelGpu<'_> {
         Ok(())
     }
 }
+pub(crate) mod loading;
 /// Instance-lifetime registry, serialized by the model owner.
 pub(crate) mod registry;
-pub(crate) mod loading;
 
 /// The first live Instance, or `None` while none is registered.
 ///
@@ -171,7 +232,9 @@ pub unsafe fn first_instance() -> Option<u64> {
 /// # Safety
 /// The borrow is `'static` and the registry is the one `pass` drives; the
 /// caller must not hold it across an owner-loop pass that may retire it.
-pub unsafe fn instance_by_id(id: u64) -> crate::Result<&'static mut crate::Instance<ModelGpu<'static>>> {
+pub unsafe fn instance_by_id(
+    id: u64,
+) -> crate::Result<&'static mut crate::Instance<ModelGpu<'static>>> {
     registry::get(id)
 }
 
@@ -219,10 +282,14 @@ pub unsafe fn create_from_image(
     weights: u64,
     policy: Policy,
 ) -> Result<u64> {
-    create_from_image_kind(header,name,weights,policy,false)
+    create_from_image_kind(header, name, weights, policy, false)
 }
 unsafe fn create_from_image_kind(
-    header:Header<'_>,name:&[u8],weights:u64,policy:Policy,copy:bool,
+    header: Header<'_>,
+    name: &[u8],
+    weights: u64,
+    policy: Policy,
+    copy: bool,
 ) -> Result<u64> {
     let mut image = match header {
         Header::Native(envelope) => Image::declared(envelope, weights, true)?,
@@ -231,13 +298,16 @@ unsafe fn create_from_image_kind(
     .named(name)?;
     let identity = image.identity();
     image.validate(identity)?;
-    let prepare = move |engine:&mut ModelGpu<'static>| {
+    let prepare = move |engine: &mut ModelGpu<'static>| {
         // The typed engine holds the Image it was loaded from, and no context.
         engine.load(&image)?;
         Ok((identity.layout, image))
     };
-    if copy { registry::copy_instance(identity.layout,policy,prepare) }
-    else { registry::prepare(identity.layout,policy,prepare) }
+    if copy {
+        registry::copy_instance(identity.layout, policy, prepare)
+    } else {
+        registry::prepare(identity.layout, policy, prepare)
+    }
 }
 /// The same name as a `&str`, for a caller that writes it into a reply
 /// rather than handing a C pointer on. Borrowed from the registry entry's
@@ -248,7 +318,9 @@ unsafe fn create_from_image_kind(
 pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
     let p = registry::model_name(id)?;
     let mut bytes = 0;
-    while *p.add(bytes) != 0 && bytes < 256 { bytes += 1; }
+    while *p.add(bytes) != 0 && bytes < 256 {
+        bytes += 1;
+    }
     let raw = core::slice::from_raw_parts(p.cast::<u8>(), bytes);
     core::str::from_utf8(raw).map_err(|_| crate::Error::State)
 }
@@ -317,17 +389,31 @@ pub unsafe fn flush_all_prefixes() -> Result<()> {
 /// the catalogue, which lives behind the boot's own system pointer.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct SourceRow { pub slot: u64, pub device: u64, pub bytes: u64 }
+pub struct SourceRow {
+    pub slot: u64,
+    pub device: u64,
+    pub bytes: u64,
+}
 
 pub const SOURCE_ROWS: usize = 8;
-static mut SOURCES: [SourceRow; SOURCE_ROWS] = [SourceRow { slot: 0, device: 0, bytes: 0 }; SOURCE_ROWS];
+static mut SOURCES: [SourceRow; SOURCE_ROWS] = [SourceRow {
+    slot: 0,
+    device: 0,
+    bytes: 0,
+}; SOURCE_ROWS];
 static mut SOURCE_COUNT: usize = 0;
 
 /// Record one enumerated source. Called once per Image, in catalogue order.
 pub unsafe fn publish_source(slot: u64, device: u64, bytes: u64) {
     let at = SOURCE_COUNT;
-    if at >= SOURCE_ROWS { return }
-    SOURCES[at] = SourceRow { slot, device, bytes };
+    if at >= SOURCE_ROWS {
+        return;
+    }
+    SOURCES[at] = SourceRow {
+        slot,
+        device,
+        bytes,
+    };
     SOURCE_COUNT = at + 1;
 }
 
@@ -337,38 +423,54 @@ pub fn sources() -> &'static [SourceRow] {
 }
 
 /// Existing Instance lifecycle commands, serialized by the serving owner.
-#[derive(Clone,Copy)]
-pub enum Management{State,Park,Activate,FlushPrefix}
+#[derive(Clone, Copy)]
+pub enum Management {
+    State,
+    Park,
+    Activate,
+    FlushPrefix,
+}
 /// Issue or inspect a placement operation. Success reports its CURRENT state;
 /// accepting a command never reports an outstanding MMU/disk copy as complete.
-pub fn manage(id:u64,action:Management)->Result<registry::Info>{unsafe{
-    let instance=registry::get(id)?;
-    match action{
-        Management::State=>(),
-        Management::FlushPrefix=>instance.flush_prefix()?,
-        Management::Park=>match instance.state(){
-            InstanceState::Ready=>{
-                if instance.accounting().live!=0||instance.step_in_flight(){return Err(Error::State)}
-                instance.quiesce()?;instance.park()?;
+pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
+    unsafe {
+        let instance = registry::get(id)?;
+        match action {
+            Management::State => (),
+            Management::FlushPrefix => instance.flush_prefix()?,
+            Management::Park => match instance.state() {
+                InstanceState::Ready => {
+                    if instance.accounting().live != 0 || instance.step_in_flight() {
+                        return Err(Error::State);
+                    }
+                    instance.quiesce()?;
+                    instance.park()?;
+                }
+                InstanceState::Drained => instance.park()?,
+                InstanceState::Parking | InstanceState::Retained => (),
+                _ => return Err(Error::State),
             },
-            InstanceState::Drained=>instance.park()?,
-            InstanceState::Parking|InstanceState::Retained=>(),
-            _=>return Err(Error::State),
-        },
-        Management::Activate=>match instance.state(){
-            InstanceState::Retained=>instance.activate()?,
-            InstanceState::Restoring|InstanceState::Ready=>(),
-            // An unloaded Instance keeps its entry, as the C's single
-            // service did: its `0` state is "unloaded", not "gone", and the
-            // scene reads that row before it loads again. `activate`
-            // reloads it and posts the same resident placement a parked
-            // model uses.
-            InstanceState::Retired=>instance.activate()?,
-            _=>return Err(Error::State),
-        },
+            Management::Activate => match instance.state() {
+                InstanceState::Retained => instance.activate()?,
+                InstanceState::Restoring | InstanceState::Ready => (),
+                // An unloaded Instance keeps its entry, as the C's single
+                // service did: its `0` state is "unloaded", not "gone", and the
+                // scene reads that row before it loads again. `activate`
+                // reloads it and posts the same resident placement a parked
+                // model uses.
+                InstanceState::Retired => instance.activate()?,
+                _ => return Err(Error::State),
+            },
+        }
+        Ok(registry::Info {
+            id,
+            image: registry::image_key(id)?,
+            state: registry::state_code(instance.state()),
+            live: instance.accounting().live,
+            copy: registry::is_copy(id),
+        })
     }
-    Ok(registry::Info{id,image:registry::image_key(id)?,state:registry::state_code(instance.state()),live:instance.accounting().live,copy:registry::is_copy(id)})
-}}
+}
 
 #[cfg(test)]
 #[path = "budget_tests.rs"]

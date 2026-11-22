@@ -118,7 +118,9 @@ pub fn rows_layout(e: u32, entries: u32) -> Result<RowsLayout> {
 /// Preserve the preceding choice seed, then initialize only the Rows suffix.
 pub fn seed_rows(e: u32, entries: u32, ram: &mut [u32]) -> Result<()> {
     let r = Rows::new(e, entries)?;
-    let ram = ram.get_mut(..r.out.host_bytes as usize / 4).ok_or(Error::Capacity)?;
+    let ram = ram
+        .get_mut(..r.out.host_bytes as usize / 4)
+        .ok_or(Error::Capacity)?;
     let start = Layout::new(e, entries)?.out.host_bytes as usize / 4;
     ram[start..].fill(0);
     for i in 0..u64::from(e) {

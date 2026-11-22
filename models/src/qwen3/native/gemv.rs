@@ -34,7 +34,9 @@ impl Gemv {
     /// Original 128-thread, 32-lane cuBLAS entry (including hybrid-model
     /// gates). The default 64-thread dispatch retains its existing geometry.
     pub fn build_128(&self) -> Result<GemvLaunch> {
-        if self.lanes != 32 {return Err(Error::Invalid);}
+        if self.lanes != 32 {
+            return Err(Error::Invalid);
+        }
         self.build_geometry(4)
     }
 

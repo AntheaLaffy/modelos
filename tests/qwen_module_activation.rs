@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT
 //! Full original modules and actual Rust allocation/MMU transactions. No
 //! physical alias/copy/init/device-completion or numerical qualification.
-use modelos_core::{image::{MappedPart, NativeBinding, ProgramPayload},memory,image::modules::upload::{Layout, Modules}};
-use modelos_models::{qwen3::Model};
+use modelos_core::{
+    image::modules::upload::{Layout, Modules},
+    image::{MappedPart, NativeBinding, ProgramPayload},
+    memory,
+};
+use modelos_models::qwen3::Model;
 #[path = "support/model_modules.rs"]
 mod model_modules;
-#[path = "support/gpu_program.rs"]
-mod support;
 #[path = "support/paths.rs"]
 mod paths;
+#[path = "support/gpu_program.rs"]
+mod support;
 fn actual() {
     for path in [paths::native_image("0.6b"), paths::native_image("8b")] {
         let (h, data, payload_bytes) = support::current(&paths::present(path));
@@ -28,7 +32,8 @@ fn actual() {
         ];
         let model = Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
-        let layout = Layout::for_image(&modelos_core::image::Programs::Native(directory), payload).unwrap();
+        let layout =
+            Layout::for_image(&modelos_core::image::Programs::Native(directory), payload).unwrap();
         assert!(layout.entries > 0);
         assert_eq!(layout.modules, layout.entries + layout.functions);
         // A module named by several programs is mapped once, by its first

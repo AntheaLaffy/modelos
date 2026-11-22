@@ -38,8 +38,11 @@ struct Entry {
     module: u32,
     name: u32,
 }
-#[derive(Clone,Copy,Debug)]
-pub struct PromptEntry<'a> { pub module: u32, pub name: &'a str }
+#[derive(Clone, Copy, Debug)]
+pub struct PromptEntry<'a> {
+    pub module: u32,
+    pub name: &'a str,
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PromptMmq {
@@ -54,7 +57,11 @@ pub struct PromptMmq {
     pub kernel: u32,
     pub fixup: u32,
 }
-pub struct Prompt<'a> { data: &'a [u8], header: Header, weights: super::weights::Weights<'a> }
+pub struct Prompt<'a> {
+    data: &'a [u8],
+    header: Header,
+    weights: super::weights::Weights<'a>,
+}
 fn parse(data: &[u8]) -> Result<Prompt<'_>> {
     let h: Header = read(data, 0)?;
     if h.magic != *b"MOSPRM01"
@@ -84,7 +91,9 @@ fn parse(data: &[u8]) -> Result<Prompt<'_>> {
         if u64::from(at) != cursor {
             return Err(Error::Invalid);
         }
-        cursor = cursor.checked_add(u64::from(count) * stride).ok_or(Error::Invalid)?;
+        cursor = cursor
+            .checked_add(u64::from(count) * stride)
+            .ok_or(Error::Invalid)?;
     }
     if cursor != u64::from(h.names)
         || cursor > h.weights
@@ -165,64 +174,128 @@ fn parse(data: &[u8]) -> Result<Prompt<'_>> {
     if cursor != h.bytes {
         return Err(Error::Invalid);
     }
-    Ok(Prompt { data, header:h, weights })
+    Ok(Prompt {
+        data,
+        header: h,
+        weights,
+    })
 }
 impl<'a> Prompt<'a> {
-    pub fn parse(data:&'a [u8])->Result<Self> {parse(data)}
-    pub fn modules(&self)->u32 {self.header.modules}
-    pub fn kernels(&self)->u32 {self.header.kernels}
-    pub fn mmq_rows(&self)->u32 {self.header.mmq}
-    pub fn quantize_rows(&self)->u32 {self.header.quantize}
-    pub fn chunk(&self)->u32 {self.header.chunk}
-    pub fn flags(&self)->u32 {self.header.flags}
-    pub fn symbol_modules(&self)->(u32,u32) {(self.header.nv_module,self.header.nv_asm)}
-    pub fn weights(&self)->&super::weights::Weights<'a> {&self.weights}
-    pub fn module_source(&self,index:u32)->Result<PromptModule> {
-        if index>=self.modules(){return Err(Error::Invalid);}
-        read(self.data,u64::from(self.header.module_at)+u64::from(index)*16)
+    pub fn parse(data: &'a [u8]) -> Result<Self> {
+        parse(data)
     }
-    pub fn module(&self,index:u32)->Result<&'a [u8]> {
-        let m=self.module_source(index)?;
-        let end=m.offset.checked_add(m.bytes).ok_or(Error::Invalid)?;
-        self.data.get(usize::try_from(m.offset).map_err(|_|Error::Invalid)?..usize::try_from(end).map_err(|_|Error::Invalid)?).ok_or(Error::Invalid)
+    pub fn modules(&self) -> u32 {
+        self.header.modules
     }
-    pub fn kernel(&self,index:u32)->Result<Option<PromptEntry<'a>>> {
-        if index>=self.kernels(){return Err(Error::Invalid);}
-        let e:Entry=read(self.data,u64::from(self.header.entry_at)+u64::from(index)*8)?;
-        if e.module==u32::MAX {return Ok(None);}
-        let tail=self.data.get(e.name as usize..self.header.weights as usize).ok_or(Error::Invalid)?;
-        let n=tail.iter().position(|&b|b==0).ok_or(Error::Invalid)?;
-        let name=core::str::from_utf8(&tail[..n]).map_err(|_|Error::Invalid)?;
-        Ok(Some(PromptEntry {module:e.module,name}))
+    pub fn kernels(&self) -> u32 {
+        self.header.kernels
+    }
+    pub fn mmq_rows(&self) -> u32 {
+        self.header.mmq
+    }
+    pub fn quantize_rows(&self) -> u32 {
+        self.header.quantize
+    }
+    pub fn chunk(&self) -> u32 {
+        self.header.chunk
+    }
+    pub fn flags(&self) -> u32 {
+        self.header.flags
+    }
+    pub fn symbol_modules(&self) -> (u32, u32) {
+        (self.header.nv_module, self.header.nv_asm)
+    }
+    pub fn weights(&self) -> &super::weights::Weights<'a> {
+        &self.weights
+    }
+    pub fn module_source(&self, index: u32) -> Result<PromptModule> {
+        if index >= self.modules() {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            u64::from(self.header.module_at) + u64::from(index) * 16,
+        )
+    }
+    pub fn module(&self, index: u32) -> Result<&'a [u8]> {
+        let m = self.module_source(index)?;
+        let end = m.offset.checked_add(m.bytes).ok_or(Error::Invalid)?;
+        self.data
+            .get(
+                usize::try_from(m.offset).map_err(|_| Error::Invalid)?
+                    ..usize::try_from(end).map_err(|_| Error::Invalid)?,
+            )
+            .ok_or(Error::Invalid)
+    }
+    pub fn kernel(&self, index: u32) -> Result<Option<PromptEntry<'a>>> {
+        if index >= self.kernels() {
+            return Err(Error::Invalid);
+        }
+        let e: Entry = read(
+            self.data,
+            u64::from(self.header.entry_at) + u64::from(index) * 8,
+        )?;
+        if e.module == u32::MAX {
+            return Ok(None);
+        }
+        let tail = self
+            .data
+            .get(e.name as usize..self.header.weights as usize)
+            .ok_or(Error::Invalid)?;
+        let n = tail.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
+        let name = core::str::from_utf8(&tail[..n]).map_err(|_| Error::Invalid)?;
+        Ok(Some(PromptEntry {
+            module: e.module,
+            name,
+        }))
     }
     /// Resolve the original operator vocabulary from this Image's symbols.
     /// Catalogue row numbers are packaging facts, not operation identifiers.
     pub fn routing_roles(&self) -> Result<([u32; 7], u32)> {
         let symbols = [
-            "12count_kernelE", "11scan_kernelE", "14map_ids_kernelE",
-            "16res_patch_kernelE", "18gather_rows_kernelI5uint4E",
-            "24copy_rows_strided_kernelE", "27copy_i32_from_mapped_kernelE",
+            "12count_kernelE",
+            "11scan_kernelE",
+            "14map_ids_kernelE",
+            "16res_patch_kernelE",
+            "18gather_rows_kernelI5uint4E",
+            "24copy_rows_strided_kernelE",
+            "27copy_i32_from_mapped_kernelE",
             "12place_kernelE",
         ];
         let mut roles = [0; 8];
         for (slot, symbol) in symbols.iter().enumerate() {
             let mut found = None;
             for index in 0..self.kernels() {
-                if self.kernel(index)?.is_some_and(|entry| entry.name.contains(symbol)) {
-                    if found.replace(index).is_some() { return Err(Error::Invalid); }
+                if self
+                    .kernel(index)?
+                    .is_some_and(|entry| entry.name.contains(symbol))
+                {
+                    if found.replace(index).is_some() {
+                        return Err(Error::Invalid);
+                    }
                 }
             }
             roles[slot] = found.ok_or(Error::Invalid)?;
         }
         Ok((roles[..7].try_into().map_err(|_| Error::Invalid)?, roles[7]))
     }
-    pub fn mmq(&self,index:u32)->Result<PromptMmq> {
-        if index>=self.mmq_rows(){return Err(Error::Invalid);}
-        read(self.data,u64::from(self.header.mmq_at)+u64::from(index)*40)
+    pub fn mmq(&self, index: u32) -> Result<PromptMmq> {
+        if index >= self.mmq_rows() {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            u64::from(self.header.mmq_at) + u64::from(index) * 40,
+        )
     }
-    pub fn quantize(&self,index:u32)->Result<[Option<u32>;2]> {
-        if index>=self.quantize_rows(){return Err(Error::Invalid);}
-        let row:[u32;2]=read(self.data,u64::from(self.header.quantize_at)+u64::from(index)*8)?;
-        Ok(row.map(|k|if k==self.kernels(){None}else{Some(k)}))
+    pub fn quantize(&self, index: u32) -> Result<[Option<u32>; 2]> {
+        if index >= self.quantize_rows() {
+            return Err(Error::Invalid);
+        }
+        let row: [u32; 2] = read(
+            self.data,
+            u64::from(self.header.quantize_at) + u64::from(index) * 8,
+        )?;
+        Ok(row.map(|k| if k == self.kernels() { None } else { Some(k) }))
     }
 }

@@ -10,7 +10,11 @@
 //! pairs run on CPU; the owner registers exclusive per-Expert output/scratch
 //! with ProductionKernels and retains all original Object leases through exact
 //! completion. This module neither recomputes routing nor combines arithmetic.
-use modelos_core::{engine::cpu::Kernel,step::{Node, Op, Producer, Release, Rows},Error,Result};
+use modelos_core::{
+    engine::cpu::Kernel,
+    step::{Node, Op, Producer, Release, Rows},
+    Error, Result,
+};
 
 /// Actual admitted execution placement for an Expert, indexed by original ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,7 +40,11 @@ pub struct Route {
 impl Route {
     /// Join the same owner-issued Step as the GPU and disk Ops.
     pub fn node(&self, device: usize) -> Node<'static> {
-        Node { device, op: self.op(), after: &[] }
+        Node {
+            device,
+            op: self.op(),
+            after: &[],
+        }
     }
     /// Exactly one token row in the registered Expert's full-window buffers.
     /// The owner has already observed the routing/input producer fence.
@@ -142,11 +150,14 @@ impl<'a> Layer<'a> {
     pub fn prepare(&self, experts: &mut [modelos_core::engine::cpu::Expert<'_>]) -> Result<()> {
         // Validate every registration before the first accepted Op.
         for binding in self.bindings {
-            let expert = experts.get_mut(usize::try_from(binding.argument).map_err(|_| Error::Invalid)?)
+            let expert = experts
+                .get_mut(usize::try_from(binding.argument).map_err(|_| Error::Invalid)?)
                 .ok_or(Error::Invalid)?;
             let count = self.routed_tokens(binding.expert)?;
             if count != 0 {
-                if expert.tokens() < self.rows as usize { return Err(Error::Invalid); }
+                if expert.tokens() < self.rows as usize {
+                    return Err(Error::Invalid);
+                }
                 expert.set_routed_tokens(count)?;
             }
         }
@@ -163,7 +174,10 @@ impl<'a> Layer<'a> {
     /// the cores the caller provisioned and no wider. Each completion is
     /// checked against the ticket it belongs to, so a ring that reports
     /// another pair's work is a stale completion rather than a silent pass.
-    pub fn run_workers(&self, devices: &mut [modelos_core::engine::CpuDevice<'_, 1>]) -> Result<()> {
+    pub fn run_workers(
+        &self,
+        devices: &mut [modelos_core::engine::CpuDevice<'_, 1>],
+    ) -> Result<()> {
         use modelos_core::engine::CpuPool;
         use modelos_core::step::{Device, Posted, Ticket};
         let mut port = CpuPool::new(devices)?;
@@ -219,12 +233,16 @@ impl<'a> Layer<'a> {
         let mut queue = CpuQueue::<1>::new();
         let mut kernels = ProductionKernels::new(experts);
         for index in 0..self.pairs() {
-            let Some(route) = self.route(index)? else { continue; };
+            let Some(route) = self.route(index)? else {
+                continue;
+            };
             // Each call drains its sole slot before the next post, so the same
             // ticket cannot coexist with an older accepted publication.
             let ticket = Ticket { step: 1, op: 0 };
             let completed = queue.run_once(&mut kernels, ticket, &route.op(), &[])?;
-            if completed.ticket != ticket { return Err(Error::Stale); }
+            if completed.ticket != ticket {
+                return Err(Error::Stale);
+            }
             completed.result?;
         }
         Ok(())
@@ -283,8 +301,11 @@ pub(crate) unsafe fn gathered(
     window: &Window,
     scratch: &mut super::walk::Scratch,
 ) -> Result<()> {
-    use modelos_core::engine::{cpu::{Expert, ProductionKernels}, CpuKernels};
     use super::walk::MAX_ROWS;
+    use modelos_core::engine::{
+        cpu::{Expert, ProductionKernels},
+        CpuKernels,
+    };
     if window.width > 4096 || window.top_k == 0 {
         return Err(Error::Invalid);
     }
@@ -324,7 +345,14 @@ pub(crate) unsafe fn gathered(
     )?
     .with_routed_tokens(k)?;
     let mut jobs = [job];
-    ProductionKernels::new(&mut jobs).run(Kernel::Expert as u64, 0, Rows { first: 0, count: k as u32 })?;
+    ProductionKernels::new(&mut jobs).run(
+        Kernel::Expert as u64,
+        0,
+        Rows {
+            first: 0,
+            count: k as u32,
+        },
+    )?;
     for (r, &i) in rows[..k].iter().enumerate() {
         unsafe {
             core::ptr::copy_nonoverlapping(
@@ -343,27 +371,45 @@ impl super::Model<'_> {
     pub fn cpu_format(&self, layer: u32) -> Result<modelos_core::engine::cpu::Format> {
         let f = self.experts().format(layer).map_err(|_| Error::Invalid)?;
         let format = modelos_core::engine::cpu::Format {
-            input: f.n as usize, hidden: f.ff as usize,
-            gate_up: f.gu_type, down: f.down_type,
+            input: f.n as usize,
+            hidden: f.ff as usize,
+            gate_up: f.gu_type,
+            down: f.down_type,
         };
         let layout = format.layout()?;
-        if f.hadamard != 0 { return Err(Error::Engine); }
+        if f.hadamard != 0 {
+            return Err(Error::Engine);
+        }
         if f.gu_row != layout.gate_up_row_bytes as u64
             || f.down_row != layout.down_row_bytes as u64
             || f.bytes != layout.blob_bytes as u64
             || f.act != layout.activation_bytes as u64
-            || f.hidden != layout.hidden_bytes as u64 {
+            || f.hidden != layout.hidden_bytes as u64
+        {
             return Err(Error::Invalid);
         }
         Ok(format)
     }
     /// Bind fenced routing to this Image's top-k and Expert count. Placement
     /// is the owner's current table, not the Image's initial residency.
-    pub fn cpu_layer<'a>(&self, layer: u32, rows: u32, ids: &'a [u32], weights: &'a [f32],
-        placements: &'a [Placement], bindings: &'a [Binding]) -> Result<Layer<'a>> {
+    pub fn cpu_layer<'a>(
+        &self,
+        layer: u32,
+        rows: u32,
+        ids: &'a [u32],
+        weights: &'a [f32],
+        placements: &'a [Placement],
+        bindings: &'a [Binding],
+    ) -> Result<Layer<'a>> {
         self.cpu_format(layer)?;
-        let geometry = self.prompt().weights().geometry().map_err(|_| Error::Invalid)?;
-        if placements.len() != self.experts().experts() as usize { return Err(Error::Invalid); }
+        let geometry = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        if placements.len() != self.experts().experts() as usize {
+            return Err(Error::Invalid);
+        }
         Layer::new(rows, geometry.top_k, ids, weights, placements, bindings)
     }
 }
@@ -372,7 +418,10 @@ impl super::Model<'_> {
 mod tests {
     extern crate std;
     use super::*;
-    use modelos_core::{engine::{CpuKernels, CpuQueue},step::{Device, Posted, Ticket}};
+    use modelos_core::{
+        engine::{CpuKernels, CpuQueue},
+        step::{Device, Posted, Ticket},
+    };
     struct Recorder {
         calls: std::vec::Vec<(u64, u32)>,
     }

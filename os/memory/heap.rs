@@ -14,11 +14,7 @@
 //! in the guest and 54.9 s on the host for 876k allocations, against 0.18 s
 //! on one host core for the same bytes with the host allocator.
 use super::{Error, Result};
-use core::{
-    alloc::Layout,
-    mem::size_of,
-    ptr,
-};
+use core::{alloc::Layout, mem::size_of, ptr};
 /// A block's header. `size` counts PAYLOAD bytes only, with the low bit set
 /// while the block is free (payloads are 16-byte aligned, so the bit is
 /// spare). `start`/`end` bound the region, which is what stops two adjacent
@@ -106,7 +102,10 @@ pub struct Heap {
 }
 impl Heap {
     pub const fn new() -> Self {
-        Self { bins: [0; BINS], total: 0 }
+        Self {
+            bins: [0; BINS],
+            total: 0,
+        }
     }
     /// Minimum region extent that can serve this layout, including alignment
     /// and headers. A region provider may add more capacity for later reuse.
@@ -125,19 +124,26 @@ impl Heap {
     pub unsafe fn add_region(&mut self, region: &mut [u8]) -> Result<()> {
         let start = region.as_mut_ptr() as usize;
         let bytes = region.len() & !(ALIGN - 1);
-        if start == 0 || start % ALIGN != 0 || bytes < MIN_BLOCK || start.checked_add(bytes).is_none() {
+        if start == 0
+            || start % ALIGN != 0
+            || bytes < MIN_BLOCK
+            || start.checked_add(bytes).is_none()
+        {
             return Err(Error::Invalid);
         }
         let total = self.total.checked_add(bytes).ok_or(Error::Invalid)?;
         self.total = total;
         let end = start + bytes;
-        set_header(start, Header {
-            size: (bytes - HEADER - FOOTER) | FREE,
+        set_header(
             start,
-            end,
-            previous: 0,
-            next: 0,
-        });
+            Header {
+                size: (bytes - HEADER - FOOTER) | FREE,
+                start,
+                end,
+                previous: 0,
+                next: 0,
+            },
+        );
         footer_write(start, bytes - HEADER - FOOTER);
         self.link(start);
         Ok(())
@@ -234,7 +240,16 @@ impl Heap {
         }
         self.unlink(block);
         if front != 0 {
-            set_header(block, Header { size: front | FREE, start, end, previous: 0, next: 0 });
+            set_header(
+                block,
+                Header {
+                    size: front | FREE,
+                    start,
+                    end,
+                    previous: 0,
+                    next: 0,
+                },
+            );
             footer_write(block, front);
             self.link(block);
         }
@@ -244,19 +259,40 @@ impl Heap {
         if rest >= MIN_BLOCK {
             let tail = served + HEADER + payload + FOOTER;
             let tail_payload = rest - HEADER - FOOTER;
-            set_header(tail, Header {
-                size: tail_payload | FREE,
-                start,
-                end,
-                previous: 0,
-                next: 0,
-            });
+            set_header(
+                tail,
+                Header {
+                    size: tail_payload | FREE,
+                    start,
+                    end,
+                    previous: 0,
+                    next: 0,
+                },
+            );
             footer_write(tail, tail_payload);
             self.link(tail);
-            set_header(served, Header { size: payload, start, end, previous: 0, next: 0 });
+            set_header(
+                served,
+                Header {
+                    size: payload,
+                    start,
+                    end,
+                    previous: 0,
+                    next: 0,
+                },
+            );
             footer_write(served, payload);
         } else {
-            set_header(served, Header { size: available, start, end, previous: 0, next: 0 });
+            set_header(
+                served,
+                Header {
+                    size: available,
+                    start,
+                    end,
+                    previous: 0,
+                    next: 0,
+                },
+            );
             footer_write(served, available);
         }
         Some((served + HEADER) as *mut u8)
@@ -298,13 +334,16 @@ impl Heap {
         if rest >= MIN_BLOCK {
             let remainder = block + HEADER + want + FOOTER;
             let remainder_payload = rest - HEADER - FOOTER;
-            set_header(remainder, Header {
-                size: remainder_payload | FREE,
-                start,
-                end,
-                previous: 0,
-                next: 0,
-            });
+            set_header(
+                remainder,
+                Header {
+                    size: remainder_payload | FREE,
+                    start,
+                    end,
+                    previous: 0,
+                    next: 0,
+                },
+            );
             footer_write(remainder, remainder_payload);
             self.link(remainder);
             header_of(block).size = want;
@@ -344,7 +383,9 @@ impl Heap {
             let before = (block - FOOTER) as *const usize;
             let previous_size = before.read();
             let previous = before.add(1).read();
-            if previous_size & FREE != 0 && previous + HEADER <= block && header_of(previous).start == start
+            if previous_size & FREE != 0
+                && previous + HEADER <= block
+                && header_of(previous).start == start
                 && header_of(previous).end == end
                 && payload_at(previous) + (previous_size & !FREE) + FOOTER == block
             {
@@ -373,7 +414,8 @@ impl Heap {
         }
         (self.total, free)
     }
-}#[cfg(test)]
+}
+#[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;

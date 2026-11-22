@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
-pub use crate::memory::prefix::{PrefixOp, PrefixStats, PrefixSource, PrefixReceipt, PrefixRestore, PrefixPublish};
+use crate::memory::prefix::Reservation as PrefixReservation;
+pub use crate::memory::prefix::{
+    PrefixOp, PrefixPublish, PrefixReceipt, PrefixRestore, PrefixSource, PrefixStats,
+};
 use crate::memory::table::Table;
 pub use crate::resources::{ExecutionError as Error, ExecutionResult as Result, Work};
-use crate::memory::prefix::Reservation as PrefixReservation;
 /// Image lifecycle, published by the call that proves each stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageState {
@@ -140,7 +142,11 @@ impl Policy {
     /// bit for each Step (quote 377: "走 prefill 还是 window，由 owner 每个
     /// Step 选").
     pub const fn placement(self) -> crate::engine::policy::Placement {
-        crate::engine::policy::Placement { lru: matches!(self, Self::Lru), pcie_share: 0, prefill: true }
+        crate::engine::policy::Placement {
+            lru: matches!(self, Self::Lru),
+            pcie_share: 0,
+            prefill: true,
+        }
     }
     /// Whether any policy this build runs lets the owner pick a model's
     /// prefill template for a Step. A model sizes that template's arena
@@ -203,9 +209,18 @@ impl Envelope {
     /// The C engine read exactly these words from the loaded source; here they
     /// come from the Image header, so no context has to be asked.
     pub fn declared(image: &crate::image::Envelope, weights: u64) -> Result<Self> {
-        let request = align(u64::from(image.sequence).checked_mul(8).ok_or(Error::Capacity)?, REQUEST_BYTES)?;
+        let request = align(
+            u64::from(image.sequence)
+                .checked_mul(8)
+                .ok_or(Error::Capacity)?,
+            REQUEST_BYTES,
+        )?;
         let host = weights
-            .checked_add(request.checked_mul(u64::from(image.batch)).ok_or(Error::Capacity)?)
+            .checked_add(
+                request
+                    .checked_mul(u64::from(image.batch))
+                    .ok_or(Error::Capacity)?,
+            )
             .ok_or(Error::Capacity)?;
         Ok(Self {
             host,
@@ -217,7 +232,11 @@ impl Envelope {
             // A prompt may span fenced Steps; rows bound each Step, not
             // admission, so the declared prompt is one short of the sequence.
             max_prompt: image.sequence.saturating_sub(1),
-            max_output: if image.output != 0 { image.output } else { image.sequence.saturating_sub(1) },
+            max_output: if image.output != 0 {
+                image.output
+            } else {
+                image.sequence.saturating_sub(1)
+            },
             max_sequence: image.sequence,
             vocab: image.vocab,
             max_batch: image.batch as usize,
@@ -227,7 +246,10 @@ impl Envelope {
 }
 /// Round up to a power-of-two alignment.
 fn align(value: u64, to: u64) -> Result<u64> {
-    value.checked_add(to - 1).map(|n| n & !(to - 1)).ok_or(Error::Capacity)
+    value
+        .checked_add(to - 1)
+        .map(|n| n & !(to - 1))
+        .ok_or(Error::Capacity)
 }
 /// One model generation: what it claims to be, the envelope it may use, its
 /// representation and its directory name. One loaded Instance owns it.
@@ -265,7 +287,11 @@ impl Image {
     /// program banks, sequence and rows in the code word - so they differ
     /// only in `publishes_prefix`, and a native and a graph Image can never
     /// satisfy each other's expected identity.
-    pub fn from_header(header: &crate::image::Header, weights: u64, publishes_prefix: bool) -> Result<Self> {
+    pub fn from_header(
+        header: &crate::image::Header,
+        weights: u64,
+        publishes_prefix: bool,
+    ) -> Result<Self> {
         let envelope = crate::image::Envelope {
             key: header.key,
             bytes: header.bytes,
@@ -292,31 +318,52 @@ impl Image {
     }
     /// The same Image from an envelope already held: a native Image's
     /// decoded header, before its directory is parsed.
-    pub fn declared(envelope: &crate::image::Envelope, weights: u64, publishes_prefix: bool) -> Result<Self> {
-        let bounds=Envelope::declared(envelope,weights)?;
+    pub fn declared(
+        envelope: &crate::image::Envelope,
+        weights: u64,
+        publishes_prefix: bool,
+    ) -> Result<Self> {
+        let bounds = Envelope::declared(envelope, weights)?;
         // The catalogue key names the Image. Disk length and geometry are
         // additional admitted fields, never a size-based substitute for it.
-        if envelope.key==0||envelope.bytes==0{return Err(Error::Invalid);}
-        let mut layout=[0u8;32];
-        for (i,word) in [envelope.key,envelope.bytes,u64::from(envelope.layers),u64::from(envelope.vocab)]
-            .iter().enumerate()
-        {
-            layout[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
+        if envelope.key == 0 || envelope.bytes == 0 {
+            return Err(Error::Invalid);
         }
-        let mut code=[0u8;32];
-        for (i,word) in [u64::from(envelope.family), u64::from(envelope.programs),
-            u64::from(envelope.sequence), u64::from(envelope.rows)].iter().enumerate()
+        let mut layout = [0u8; 32];
+        for (i, word) in [
+            envelope.key,
+            envelope.bytes,
+            u64::from(envelope.layers),
+            u64::from(envelope.vocab),
+        ]
+        .iter()
+        .enumerate()
         {
-            code[i*8..i*8+8].copy_from_slice(&word.to_le_bytes());
+            layout[i * 8..i * 8 + 8].copy_from_slice(&word.to_le_bytes());
         }
-        let mut image=Self::candidate(Identity {
-            weights:layout,
-            code,
-            layout:envelope.key,
-            platform:120,
-            adapter:3,
-        },bounds);
-        image.publishes_prefix=publishes_prefix;
+        let mut code = [0u8; 32];
+        for (i, word) in [
+            u64::from(envelope.family),
+            u64::from(envelope.programs),
+            u64::from(envelope.sequence),
+            u64::from(envelope.rows),
+        ]
+        .iter()
+        .enumerate()
+        {
+            code[i * 8..i * 8 + 8].copy_from_slice(&word.to_le_bytes());
+        }
+        let mut image = Self::candidate(
+            Identity {
+                weights: layout,
+                code,
+                layout: envelope.key,
+                platform: 120,
+                adapter: 3,
+            },
+            bounds,
+        );
+        image.publishes_prefix = publishes_prefix;
         Ok(image)
     }
     /// Check the Image against the caller's expected identity and against its own
@@ -410,19 +457,27 @@ pub struct Event {
 pub trait Engine {
     /// Dynamic providers select model-proved committed prefixes from actual
     /// available byte budget, without a fixed captured token length.
-    fn dynamic_prefix(&self)->bool{false}
+    fn dynamic_prefix(&self) -> bool {
+        false
+    }
     /// Read-only model preference for a new cache split; existing Snapshot
     /// validity and restore support are independent of this scheduling hint.
-    fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>>{Ok(Some(maximum))}
+    fn preferred_prefix_tokens(&self, _position: u32, maximum: u32) -> Result<Option<u32>> {
+        Ok(Some(maximum))
+    }
     /// The placement table the Instance's policy writes; a mechanism that
     /// owns a cache reads it between Steps, one that does not ignores it.
     fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
     /// Actual/reserved provider host storage, included in admission accounting.
-    fn prefix_host_bytes(&self)->u64{0}
+    fn prefix_host_bytes(&self) -> u64 {
+        0
+    }
     /// Total storage headroom after ordinary live Request/weight charges.
-    fn set_prefix_budget(&mut self,_bytes:u64){}
+    fn set_prefix_budget(&mut self, _bytes: u64) {}
     /// Cancel publication, then poll its original transfer through drainage.
-    fn cancel_prefix_publish(&mut self,_ticket:u64)->Result<()>{Ok(())}
+    fn cancel_prefix_publish(&mut self, _ticket: u64) -> Result<()> {
+        Ok(())
+    }
     /// Legacy providers keep cache metadata in the last Request backing.
     /// A provider returning false owns a dedicated cache slot after the admitted Request table;
     /// that slot is never dispatched as a Request. Byte charges still apply.
@@ -432,7 +487,7 @@ pub trait Engine {
     /// # Safety
     /// Private initialized Work storage, retained through every accepted Task,
     /// including quarantine. The adapter owns its writes until that Task fences.
-    unsafe fn bind_batch_storage(&mut self,_storage:*mut Work,_capacity:usize) {}
+    unsafe fn bind_batch_storage(&mut self, _storage: *mut Work, _capacity: usize) {}
     /// Load the Image's weights and initial state. The Instance is not ready
     /// until an activation Step fences.
     fn load(&mut self, image: &Image) -> Result<()>;
@@ -499,16 +554,26 @@ pub trait Engine {
     /// Pending tickets own the Image generation, destination and source lease.
     /// Miss guarantees a valid version-zero destination. Errors are uncertain
     /// and retain the Request; they never mean a cache miss.
-    fn start_prefix_restore(&mut self, _work: Work, _prompt: &[u32], _scope: u64)
-        -> Result<PrefixRestore> { Ok(PrefixRestore::Miss) }
+    fn start_prefix_restore(
+        &mut self,
+        _work: Work,
+        _prompt: &[u32],
+        _scope: u64,
+    ) -> Result<PrefixRestore> {
+        Ok(PrefixRestore::Miss)
+    }
     /// Pending must echo the exact nonzero ticket. Terminal receipts retire
     /// every data and mapping borrow before Core can dispatch this Request.
     /// A provider restoring its exclusive session bank also holds that bank's
     /// Step writer. Providers with independent destination banks leave this false.
-    fn prefix_restore_serializes_steps(&self)->bool { false }
+    fn prefix_restore_serializes_steps(&self) -> bool {
+        false
+    }
     /// Provider publications inside a producing Step, already fenced before
     /// it completes. Core-owned publication counters cover the other engines.
-    fn prefix_publications(&self)->u64 {0}
+    fn prefix_publications(&self) -> u64 {
+        0
+    }
     fn poll_prefix_restore(&mut self, _ticket: u64) -> Result<PrefixRestore> {
         Err(Error::State)
     }
@@ -519,7 +584,9 @@ pub trait Engine {
     }
 
     /// Hide matching keys without releasing backing borrowed by old readers.
-    fn invalidate_prefix(&mut self) -> Result<()> { Ok(()) }
+    fn invalidate_prefix(&mut self) -> Result<()> {
+        Ok(())
+    }
 
     /// Fenced, typed KV transfer. Prefix storage is private to this Instance.
     /// Reserve must roll back on failure; uncertain copies are quarantined.
@@ -617,66 +684,120 @@ const EMPTY_WORK: Work = Work {
 };
 /// Exact instance metadata footprint, derived from its admitted Image envelope.
 /// Queued requests use physical request capacity; max_batch limits dispatch.
-#[derive(Clone,Copy)]
+#[derive(Clone, Copy)]
 pub struct InstanceWorkspaceLayout {
-    pub bytes:usize,pub slots:usize,
-    requests:usize,generations:usize,batch:usize,output:usize,events:usize,posted:usize,
+    pub bytes: usize,
+    pub slots: usize,
+    requests: usize,
+    generations: usize,
+    batch: usize,
+    output: usize,
+    events: usize,
+    posted: usize,
 }
 impl InstanceWorkspaceLayout {
     /// The slot count and byte offsets an Instance needs for this Image. Capacity
     /// is the smaller of the two tiers' per-Request limits, or the Image's declared
     /// batch when neither tier charges per Request.
-    pub fn for_image(image:&Image)->Result<Self> {
-        let b=image.bounds();
-        let available=|bytes:u64,weights:u64,each:u64|->Result<Option<u64>> {
-            let free=bytes.checked_sub(weights).ok_or(Error::Invalid)?;
-            Ok(if each==0 {None}else{Some(free/each)})
+    pub fn for_image(image: &Image) -> Result<Self> {
+        let b = image.bounds();
+        let available = |bytes: u64, weights: u64, each: u64| -> Result<Option<u64>> {
+            let free = bytes.checked_sub(weights).ok_or(Error::Invalid)?;
+            Ok(if each == 0 { None } else { Some(free / each) })
         };
-        let count=match(available(b.host,b.weights_host,b.request_host)?,available(b.device,b.weights_device,b.request_device)?) {
-            (Some(a),Some(b))=>a.min(b),(Some(n),None)|(None,Some(n))=>n,
+        let count = match (
+            available(b.host, b.weights_host, b.request_host)?,
+            available(b.device, b.weights_device, b.request_device)?,
+        ) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(n), None) | (None, Some(n)) => n,
             // With no per-request bytes, the explicit Image batch envelope is
             // the only declared finite request capacity. No compiled default.
-            (None,None)=>b.max_batch as u64,
+            (None, None) => b.max_batch as u64,
         };
-        if count>u32::MAX as u64{return Err(Error::Capacity);}
-        let slots=usize::try_from(count).map_err(|_|Error::Capacity)?;
-        let mut bytes=0;
-        fn array<T>(end:&mut usize,count:usize)->Result<usize> {
-            let align=core::mem::align_of::<T>();
-            let start=end.checked_add(align-1).ok_or(Error::Capacity)?&!(align-1);
-            *end=start.checked_add(count.checked_mul(core::mem::size_of::<T>()).ok_or(Error::Capacity)?).ok_or(Error::Capacity)?;
-            if *end>isize::MAX as usize{return Err(Error::Capacity);}Ok(start)
+        if count > u32::MAX as u64 {
+            return Err(Error::Capacity);
         }
-        let requests=array::<Option<Request>>(&mut bytes,slots)?;
-        let generations=array::<u32>(&mut bytes,slots)?;
-        let batch=array::<Work>(&mut bytes,slots)?;
-        let output=array::<u32>(&mut bytes,slots)?;
-        let events=array::<Option<Event>>(&mut bytes,slots)?;
-        let posted=array::<Work>(&mut bytes,slots)?;
-        Ok(Self{bytes:bytes.max(core::mem::align_of::<Option<Request>>()),slots,requests,generations,batch,output,events,posted})
+        let slots = usize::try_from(count).map_err(|_| Error::Capacity)?;
+        let mut bytes = 0;
+        fn array<T>(end: &mut usize, count: usize) -> Result<usize> {
+            let align = core::mem::align_of::<T>();
+            let start = end.checked_add(align - 1).ok_or(Error::Capacity)? & !(align - 1);
+            *end = start
+                .checked_add(
+                    count
+                        .checked_mul(core::mem::size_of::<T>())
+                        .ok_or(Error::Capacity)?,
+                )
+                .ok_or(Error::Capacity)?;
+            if *end > isize::MAX as usize {
+                return Err(Error::Capacity);
+            }
+            Ok(start)
+        }
+        let requests = array::<Option<Request>>(&mut bytes, slots)?;
+        let generations = array::<u32>(&mut bytes, slots)?;
+        let batch = array::<Work>(&mut bytes, slots)?;
+        let output = array::<u32>(&mut bytes, slots)?;
+        let events = array::<Option<Event>>(&mut bytes, slots)?;
+        let posted = array::<Work>(&mut bytes, slots)?;
+        Ok(Self {
+            bytes: bytes.max(core::mem::align_of::<Option<Request>>()),
+            slots,
+            requests,
+            generations,
+            batch,
+            output,
+            events,
+            posted,
+        })
     }
 }
 /// Tables live in an explicitly retained Object; the registry frees that Object
 /// only after Instance retirement/destruction and every accepted Task fence.
 pub struct InstanceWorkspace {
-    requests:Table<Option<Request>>,generations:Table<u32>,batch:Table<Work>,
-    output:Table<u32>,events:Table<Option<Event>>,posted:Table<Work>,slots:usize,
+    requests: Table<Option<Request>>,
+    generations: Table<u32>,
+    batch: Table<Work>,
+    output: Table<u32>,
+    events: Table<Option<Event>>,
+    posted: Table<Work>,
+    slots: usize,
 }
 impl InstanceWorkspace {
     /// # Safety
     /// Exclusive charged storage, disjoint from Image/Instance and all operands.
     /// Keep it fixed and owned through destruction, including quarantine.
-    pub unsafe fn bind(image:&Image,raw:*mut u8,bytes:usize)->Result<Self> {
-        let l=InstanceWorkspaceLayout::for_image(image)?;
-        if raw.is_null()||(raw as usize)%core::mem::align_of::<Option<Request>>()!=0
-            ||bytes<l.bytes||(raw as usize).checked_add(bytes).is_none(){return Err(Error::Capacity);}
-        unsafe fn initialize<T:Copy>(raw:*mut u8,offset:usize,count:usize,value:T)->Table<T> {
-            let p=raw.add(offset).cast::<T>();for i in 0..count{p.add(i).write(value);}
-            Table::from_raw_parts(p,count)
+    pub unsafe fn bind(image: &Image, raw: *mut u8, bytes: usize) -> Result<Self> {
+        let l = InstanceWorkspaceLayout::for_image(image)?;
+        if raw.is_null()
+            || (raw as usize) % core::mem::align_of::<Option<Request>>() != 0
+            || bytes < l.bytes
+            || (raw as usize).checked_add(bytes).is_none()
+        {
+            return Err(Error::Capacity);
         }
-        Ok(Self{requests:initialize(raw,l.requests,l.slots,None),generations:initialize(raw,l.generations,l.slots,0),
-            batch:initialize(raw,l.batch,l.slots,EMPTY_WORK),output:initialize(raw,l.output,l.slots,u32::MAX),
-            events:initialize(raw,l.events,l.slots,None),posted:initialize(raw,l.posted,l.slots,EMPTY_WORK),slots:l.slots})
+        unsafe fn initialize<T: Copy>(
+            raw: *mut u8,
+            offset: usize,
+            count: usize,
+            value: T,
+        ) -> Table<T> {
+            let p = raw.add(offset).cast::<T>();
+            for i in 0..count {
+                p.add(i).write(value);
+            }
+            Table::from_raw_parts(p, count)
+        }
+        Ok(Self {
+            requests: initialize(raw, l.requests, l.slots, None),
+            generations: initialize(raw, l.generations, l.slots, 0),
+            batch: initialize(raw, l.batch, l.slots, EMPTY_WORK),
+            output: initialize(raw, l.output, l.slots, u32::MAX),
+            events: initialize(raw, l.events, l.slots, None),
+            posted: initialize(raw, l.posted, l.slots, EMPTY_WORK),
+            slots: l.slots,
+        })
     }
 }
 
@@ -704,10 +825,10 @@ pub struct Instance<E: Engine> {
     admission_cursor: usize,
     request_slots: usize,
     accounting: Accounting,
-    pending_state_tokens:u64,
+    pending_state_tokens: u64,
     prefix: Option<PrefixReservation>,
-    prefix_charged:u64,
-    prefix_ram_grant:Option<u64>,
+    prefix_charged: u64,
+    prefix_ram_grant: Option<u64>,
     restored: PrefixStats,
     prefix_sources: [u64; 3],
 }
@@ -727,7 +848,9 @@ impl<E: Engine> Instance<E> {
         if image.state != ImageState::Validated {
             return Err(Error::State);
         }
-        if workspace.slots!=InstanceWorkspaceLayout::for_image(&image)?.slots{return Err(Error::Invalid);}
+        if workspace.slots != InstanceWorkspaceLayout::for_image(&image)?.slots {
+            return Err(Error::Invalid);
+        }
         engine.load(&image)?;
         Self::loaded_into(storage, image, engine, policy, workspace);
         Ok(())
@@ -735,7 +858,11 @@ impl<E: Engine> Instance<E> {
     /// Initialize after the owner has loaded the engine and retained any
     /// failed load separately. Storage is exclusive and Image is validated.
     pub(crate) unsafe fn loaded_into(
-        storage: *mut Self, mut image: Image, mut engine: E, policy: Policy,mut workspace:InstanceWorkspace,
+        storage: *mut Self,
+        mut image: Image,
+        mut engine: E,
+        policy: Policy,
+        mut workspace: InstanceWorkspace,
     ) {
         debug_assert_eq!(image.state, ImageState::Validated);
         image.state = ImageState::Available;
@@ -745,8 +872,8 @@ impl<E: Engine> Instance<E> {
             ..Accounting::default()
         };
         let b = image.bounds;
-        let request_slots=workspace.slots;
-        engine.bind_batch_storage(workspace.posted.as_mut_ptr(),workspace.slots);
+        let request_slots = workspace.slots;
+        engine.bind_batch_storage(workspace.posted.as_mut_ptr(), workspace.slots);
         core::ptr::addr_of_mut!((*storage).image).write(image);
         core::ptr::addr_of_mut!((*storage).engine).write(engine);
         // Registration is not readiness. The Instance admits nothing until an
@@ -786,37 +913,74 @@ impl<E: Engine> Instance<E> {
     /// pool once this dynamic provider is bound. This is a ceiling, not a pin
     /// or allocation; every frame still reserves the same ObjectMemory bytes.
     /// Image identity, declared Request slots and tensor geometry stay intact.
-    pub(crate) fn grant_prefix_ram(&mut self,bytes:u64)->Result<bool>{
-        if self.prefix_ram_grant.is_some(){return Ok(false)}
-        if self.state!=InstanceState::Ready || self.prefix.is_some() || !self.engine.dynamic_prefix(){return Err(Error::State)}
-        self.image.bounds.host.checked_add(bytes).ok_or(Error::Capacity)?;
-        self.prefix_ram_grant=Some(bytes);Ok(true)
+    pub(crate) fn grant_prefix_ram(&mut self, bytes: u64) -> Result<bool> {
+        if self.prefix_ram_grant.is_some() {
+            return Ok(false);
+        }
+        if self.state != InstanceState::Ready
+            || self.prefix.is_some()
+            || !self.engine.dynamic_prefix()
+        {
+            return Err(Error::State);
+        }
+        self.image
+            .bounds
+            .host
+            .checked_add(bytes)
+            .ok_or(Error::Capacity)?;
+        self.prefix_ram_grant = Some(bytes);
+        Ok(true)
     }
-    pub(crate) fn prefix_ram_granted(&self)->bool{self.prefix_ram_grant.is_some()}
-    fn host_limit(&self)->u64{self.image.bounds.host.saturating_add(self.prefix_ram_grant.unwrap_or(0))}
-    fn refresh_prefix_charge(&mut self)->Result<()>{
-        let bytes=self.engine.prefix_host_bytes();
-        let host=self.accounting.host.checked_sub(self.prefix_charged).and_then(|n|n.checked_add(bytes)).ok_or(Error::Capacity)?;
-        if host>self.host_limit(){return Err(Error::Capacity)}
-        self.accounting.host=host;self.prefix_charged=bytes;Ok(())
+    pub(crate) fn prefix_ram_granted(&self) -> bool {
+        self.prefix_ram_grant.is_some()
+    }
+    fn host_limit(&self) -> u64 {
+        self.image
+            .bounds
+            .host
+            .saturating_add(self.prefix_ram_grant.unwrap_or(0))
+    }
+    fn refresh_prefix_charge(&mut self) -> Result<()> {
+        let bytes = self.engine.prefix_host_bytes();
+        let host = self
+            .accounting
+            .host
+            .checked_sub(self.prefix_charged)
+            .and_then(|n| n.checked_add(bytes))
+            .ok_or(Error::Capacity)?;
+        if host > self.host_limit() {
+            return Err(Error::Capacity);
+        }
+        self.accounting.host = host;
+        self.prefix_charged = bytes;
+        Ok(())
     }
     /// Image has drained and retired this idle Instance's original prefix
     /// frames. Refresh real charges before returning its optional RAM ceiling.
-    pub(crate) fn release_prefix_ram(&mut self)->Result<()>{
-        if !matches!(self.state,InstanceState::Retained|InstanceState::Restoring|InstanceState::Retired)
-            ||self.accounting.live!=0||self.flight.is_some()||self.engine.prefix_host_bytes()!=0 {
+    pub(crate) fn release_prefix_ram(&mut self) -> Result<()> {
+        if !matches!(
+            self.state,
+            InstanceState::Retained | InstanceState::Restoring | InstanceState::Retired
+        ) || self.accounting.live != 0
+            || self.flight.is_some()
+            || self.engine.prefix_host_bytes() != 0
+        {
             return Err(Error::State);
         }
-        if let Err(error)=self.refresh_prefix_charge(){
-            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+        if let Err(error) = self.refresh_prefix_charge() {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
-                use crate::log::{put,put_hex};
-                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_PREFIX_CHARGE code=");
-                at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 96];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_PREFIX_CHARGE code=");
+                at = put_hex(&mut line, at, error as u64);
+                at = put(&mut line, at, b"\n");
                 unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(error);
-        }self.prefix_ram_grant=None;Ok(())
+        }
+        self.prefix_ram_grant = None;
+        Ok(())
     }
     /// Engine-declared cache storage. A captured in-place immutable prefix may
     /// charge zero extra bytes when its storage is already in the Image pool.
@@ -898,20 +1062,28 @@ impl<E: Engine> Instance<E> {
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
-        if self.prefix.is_some()||self.engine.dynamic_prefix() { self.engine.invalidate_prefix()?; }
+        if self.prefix.is_some() || self.engine.dynamic_prefix() {
+            self.engine.invalidate_prefix()?;
+        }
         Ok(())
     }
     /// Cache hits, publications and skipped input tokens accumulated so far,
     /// including the engine's own publication count.
     pub fn prefix_stats(&self) -> PrefixStats {
         PrefixStats {
-            publishes: self.restored.publishes.saturating_add(self.prefix.as_ref().map_or(0, |c| c.publishes)).saturating_add(self.engine.prefix_publications()),
+            publishes: self
+                .restored
+                .publishes
+                .saturating_add(self.prefix.as_ref().map_or(0, |c| c.publishes))
+                .saturating_add(self.engine.prefix_publications()),
             ..self.restored
         }
     }
     /// Skipped main input tokens by the restored checkpoint's physical tier.
     /// Candidates and pending/cancelled copies never enter these counters.
-    pub fn prefix_sources(&self) -> [u64; 3] { self.prefix_sources }
+    pub fn prefix_sources(&self) -> [u64; 3] {
+        self.prefix_sources
+    }
 
     /// The Image this Instance was loaded from. It keeps the envelope the
     /// caller validated, including through retirement.
@@ -924,20 +1096,27 @@ impl<E: Engine> Instance<E> {
     }
     /// Buffered, unadmitted token demand from the current serving pass.
     /// This grants no allocation, Request, readiness or placement completion.
-    pub fn pending_state_tokens(&self)->u64{self.pending_state_tokens}
+    pub fn pending_state_tokens(&self) -> u64 {
+        self.pending_state_tokens
+    }
     /// Logical KV demand of still-owned Requests, rounded by the model's
     /// reservation granule. Reading this ledger does not borrow a backend's
     /// exclusive reservation source or claim that any bytes are unpinned.
-    pub fn reserved_state_tokens(&self,granule:u32)->Result<u64>{
-        if !granule.is_power_of_two(){return Err(Error::Invalid);}
-        self.requests.iter().flatten().try_fold(0u64,|sum,r|{
-            let demand=u64::from(r.prompt)+u64::from(r.admission.output);
-            sum.checked_add(demand.div_ceil(u64::from(granule))*u64::from(granule)).ok_or(Error::Capacity)
+    pub fn reserved_state_tokens(&self, granule: u32) -> Result<u64> {
+        if !granule.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
+        self.requests.iter().flatten().try_fold(0u64, |sum, r| {
+            let demand = u64::from(r.prompt) + u64::from(r.admission.output);
+            sum.checked_add(demand.div_ceil(u64::from(granule)) * u64::from(granule))
+                .ok_or(Error::Capacity)
         })
     }
     /// Replace the data observation for this pass; a completed waiter is not
     /// accumulated again on each failed reservation attempt.
-    pub(crate) fn set_pending_state_tokens(&mut self,tokens:u64){self.pending_state_tokens=tokens;}
+    pub(crate) fn set_pending_state_tokens(&mut self, tokens: u64) {
+        self.pending_state_tokens = tokens;
+    }
     /// The admission policy this Instance runs under. The name is what the
     /// owner reports and what a configuration change names, so it lives with
     /// the policy rather than in a C string table.
@@ -982,8 +1161,11 @@ impl<E: Engine> Instance<E> {
     /// A refused engine placement leaves it Ready; an accepted one still
     /// needs the original empty-batch placement fence before becoming Retained.
     pub(crate) fn park_idle(&mut self) -> Result<bool> {
-        if self.state != InstanceState::Ready || self.accounting.live != 0
-            || self.flight.is_some() || self.activation.is_some() {
+        if self.state != InstanceState::Ready
+            || self.accounting.live != 0
+            || self.flight.is_some()
+            || self.activation.is_some()
+        {
             return Ok(false);
         }
         match self.post_park() {
@@ -1035,12 +1217,16 @@ impl<E: Engine> Instance<E> {
         // resident placement below rebuilds the body, resources and
         // acceptance over the same retained owner and fences the activation,
         // so the state it starts from is `Activating`.
-        if !matches!(self.state, InstanceState::Retained | InstanceState::Activating)
-            || self.activation.is_some()
+        if !matches!(
+            self.state,
+            InstanceState::Retained | InstanceState::Activating
+        ) || self.activation.is_some()
         {
             return Err(Error::State);
         }
-        if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
+        if self.prefix.is_some() {
+            self.engine.invalidate_prefix()?;
+        }
         // Cost routing: a measured CPU tier cheaper than the GPU keeps the
         // weights where the copy already put them, and `activate` restores the
         // resident program instead. Nothing measured yet means the GPU, which
@@ -1063,7 +1249,7 @@ impl<E: Engine> Instance<E> {
     /// Instance those arrive through this call, which is made only when the
     /// caller holds that proof - the device's own completion, not the fact
     /// that an Image was parsed.
-    pub fn complete_activation(&mut self, step: &(impl ActivationStep+?Sized)) -> Result<()> {
+    pub fn complete_activation(&mut self, step: &(impl ActivationStep + ?Sized)) -> Result<()> {
         if self.state != InstanceState::Activating || self.activation.is_some() {
             return Err(Error::State);
         }
@@ -1088,7 +1274,9 @@ impl<E: Engine> Instance<E> {
         }
     }
     /// The current owner-issued placement operation, without completion proof.
-    pub(crate) fn placement_ticket(&self)->Option<u64>{self.engine_activation.then_some(self.activation).flatten()}
+    pub(crate) fn placement_ticket(&self) -> Option<u64> {
+        self.engine_activation.then_some(self.activation).flatten()
+    }
     /// Poll the placement Step `activate` or `park` posted: `Ok(false)` while it is
     /// outstanding, `Ok(true)` once it fenced, publishing `Ready` for a restore and
     /// `Retained` for a park. An engine error records `Failed`.
@@ -1131,7 +1319,9 @@ impl<E: Engine> Instance<E> {
         if !step.activation_batch_empty() || step.activation_id() == 0 {
             return Err(Error::Invalid);
         }
-        if self.prefix.is_some() { self.engine.invalidate_prefix()?; }
+        if self.prefix.is_some() {
+            self.engine.invalidate_prefix()?;
+        }
         self.activation = Some(step.activation_id());
         self.state = InstanceState::Restoring;
         Ok(())
@@ -1198,7 +1388,8 @@ impl<E: Engine> Instance<E> {
             let posted = self
                 .flight
                 .is_some_and(|f| self.batch[..f.count].iter().any(|w| w.handle == r.handle));
-            if posted || r.restoring.is_some()
+            if posted
+                || r.restoring.is_some()
                 || matches!(
                     r.state,
                     RequestState::Restoring
@@ -1229,7 +1420,9 @@ impl<E: Engine> Instance<E> {
         let name = self.image.name();
         let name = &name[..name.iter().position(|b| *b == 0).unwrap_or(name.len())];
         let mut image = Image::candidate(self.image.identity, self.image.bounds);
-        if !name.is_empty() { image = image.named(name)?; }
+        if !name.is_empty() {
+            image = image.named(name)?;
+        }
         image.publishes_prefix = self.image.publishes_prefix();
         image.validate(self.image.identity)?;
         if self.engine.load(&image).is_err() {
@@ -1244,18 +1437,37 @@ impl<E: Engine> Instance<E> {
         Ok(())
     }
     /// Update weight charges only after the Image's placement has completed.
-    pub(crate) fn placement_weights(&mut self,host:u64,device:u64)->Result<()>{
-        let charged=host.checked_add(self.prefix_charged).ok_or(Error::Capacity)?;
-        if !matches!(self.state,InstanceState::Retained|InstanceState::Ready)||self.accounting.live!=0||self.flight.is_some()
-            ||charged>self.host_limit()||device>self.image.bounds.device{return Err(Error::State)}
-        self.accounting.host=charged;self.accounting.device=device;Ok(())
+    pub(crate) fn placement_weights(&mut self, host: u64, device: u64) -> Result<()> {
+        let charged = host
+            .checked_add(self.prefix_charged)
+            .ok_or(Error::Capacity)?;
+        if !matches!(self.state, InstanceState::Retained | InstanceState::Ready)
+            || self.accounting.live != 0
+            || self.flight.is_some()
+            || charged > self.host_limit()
+            || device > self.image.bounds.device
+        {
+            return Err(Error::State);
+        }
+        self.accounting.host = charged;
+        self.accounting.device = device;
+        Ok(())
     }
     /// The Request slots the workspace reserved, including any slot the prefix
     /// cache borrows.
-    pub fn request_capacity(&self)->usize {self.request_slots}
+    pub fn request_capacity(&self) -> usize {
+        self.request_slots
+    }
     /// The most events one `poll_step` can return: the batch width, doubled for a
     /// mixed-step engine, capped by the slot count.
-    pub fn event_capacity(&self)->usize {self.request_slots.min(self.image.bounds.max_batch.saturating_mul(if self.engine.mixed_steps(){2}else{1}))}
+    pub fn event_capacity(&self) -> usize {
+        self.request_slots.min(
+            self.image
+                .bounds
+                .max_batch
+                .saturating_mul(if self.engine.mixed_steps() { 2 } else { 1 }),
+        )
+    }
     /// A copy of the lifetime counters, including the bytes charged now.
     pub fn accounting(&self) -> Accounting {
         self.accounting
@@ -1263,9 +1475,11 @@ impl<E: Engine> Instance<E> {
     fn usable_request_slots(&self) -> usize {
         self.request_slots
             - usize::from(
-                self.engine.prefix_uses_request_slot() && self.prefix
-                    .as_ref()
-                    .is_some_and(|c| c.host != 0 || c.device != 0),
+                self.engine.prefix_uses_request_slot()
+                    && self
+                        .prefix
+                        .as_ref()
+                        .is_some_and(|c| c.host != 0 || c.device != 0),
             )
     }
     /// Maximum atomic HTTP batch for this Image, including prefix charges.
@@ -1367,10 +1581,11 @@ impl<E: Engine> Instance<E> {
             .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)
             .ok_or(Error::Capacity)?;
-        let cacheable = a.sharing_scope != 0 && match self.prefix.as_ref(){
-            Some(c)=>n>c.tokens&&n<=c.max_prompt,
-            None=>self.engine.dynamic_prefix(),
-        };
+        let cacheable = a.sharing_scope != 0
+            && match self.prefix.as_ref() {
+                Some(c) => n > c.tokens && n <= c.max_prompt,
+                None => self.engine.dynamic_prefix(),
+            };
         self.generations[slot] += 1; // never wrap a stale capability back into validity
         let handle = Handle {
             slot: slot as u32,
@@ -1396,8 +1611,10 @@ impl<E: Engine> Instance<E> {
         self.accounting.peak = self.accounting.peak.max(self.accounting.live);
         self.accounting.host = host;
         self.accounting.device = device;
-        if a.sharing_scope != 0 && self.prefix.as_ref().map_or(true,|c|c.enabled) {
-            let result = self.engine.start_prefix_restore(r.work(), prompt, a.sharing_scope);
+        if a.sharing_scope != 0 && self.prefix.as_ref().map_or(true, |c| c.enabled) {
+            let result = self
+                .engine
+                .start_prefix_restore(r.work(), prompt, a.sharing_scope);
             match result {
                 Ok(result) => self.accept_prefix_restore(slot, result)?,
                 Err(_) => return Err(self.quarantine_restore(slot)),
@@ -1412,8 +1629,12 @@ impl<E: Engine> Instance<E> {
     }
     fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) -> Result<()> {
         if let PrefixRestore::Pending(ticket) = result {
-            if self.requests.iter().enumerate().any(|(other, r)|
-                other != slot && r.is_some_and(|r| r.restoring == Some(ticket))) {
+            if self
+                .requests
+                .iter()
+                .enumerate()
+                .any(|(other, r)| other != slot && r.is_some_and(|r| r.restoring == Some(ticket)))
+            {
                 return Err(self.quarantine_restore(slot));
             }
         }
@@ -1424,11 +1645,15 @@ impl<E: Engine> Instance<E> {
                     return Err(self.quarantine_restore(slot));
                 }
                 r.restoring = Some(ticket);
-                if r.state != RequestState::Cancelling { r.state = RequestState::Restoring; }
+                if r.state != RequestState::Cancelling {
+                    r.state = RequestState::Restoring;
+                }
             }
             PrefixRestore::Miss => {
                 r.restoring = None;
-                if r.state != RequestState::Cancelling { r.state = RequestState::Admitted; }
+                if r.state != RequestState::Cancelling {
+                    r.state = RequestState::Admitted;
+                }
             }
             PrefixRestore::Restored(receipt) => {
                 if receipt.consumed == 0 || receipt.consumed >= r.prompt {
@@ -1441,13 +1666,17 @@ impl<E: Engine> Instance<E> {
                     r.position = receipt.consumed;
                     r.state = RequestState::Prefill;
                     self.restored.hits = self.restored.hits.saturating_add(1);
-                    self.restored.skipped_tokens = self.restored.skipped_tokens
+                    self.restored.skipped_tokens = self
+                        .restored
+                        .skipped_tokens
                         .saturating_add(receipt.consumed as u64);
                     let tier = match receipt.source {
-                        PrefixSource::Vram => 0, PrefixSource::Ram => 1, PrefixSource::Disk => 2,
+                        PrefixSource::Vram => 0,
+                        PrefixSource::Ram => 1,
+                        PrefixSource::Disk => 2,
                     };
-                    self.prefix_sources[tier] = self.prefix_sources[tier]
-                        .saturating_add(receipt.consumed as u64);
+                    self.prefix_sources[tier] =
+                        self.prefix_sources[tier].saturating_add(receipt.consumed as u64);
                 }
             }
         }
@@ -1567,7 +1796,10 @@ impl<E: Engine> Instance<E> {
     /// Host and device bytes still available for admissions, one per tier.
     pub fn request_memory_headroom(&self) -> [u64; 2] {
         let free = self.available_admissions() as u64;
-        [free * self.image.bounds.request_host, free * self.image.bounds.request_device]
+        [
+            free * self.image.bounds.request_host,
+            free * self.image.bounds.request_device,
+        ]
     }
     /// Count the Requests waiting to prefill and to decode; restoring, cancelling
     /// and finished Requests are not counted.
@@ -1621,28 +1853,40 @@ impl<E: Engine> Instance<E> {
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self) -> Result<bool> {
         if self.flight.is_some() {
-            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
-                use crate::log::{put,put_hex};
-                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_SUBMIT_FLIGHT state=");
-                at=put_hex(&mut line,at,self.state as u64);at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 96];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_SUBMIT_FLIGHT state=");
+                at = put_hex(&mut line, at, self.state as u64);
+                at = put(&mut line, at, b"\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(Error::State);
         }
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
-                use crate::log::{put,put_hex};
-                let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_ENGINE_SUBMIT_STATE state=");
-                at=put_hex(&mut line,at,self.state as u64);
-                at=put(&mut line,at,b" live=");at=put_hex(&mut line,at,self.accounting.live);
-                at=put(&mut line,at,b" act=");at=put_hex(&mut line,at,u64::from(self.activation.is_some()));
-                at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 128];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_SUBMIT_STATE state=");
+                at = put_hex(&mut line, at, self.state as u64);
+                at = put(&mut line, at, b" live=");
+                at = put_hex(&mut line, at, self.accounting.live);
+                at = put(&mut line, at, b" act=");
+                at = put_hex(&mut line, at, u64::from(self.activation.is_some()));
+                at = put(&mut line, at, b"\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(Error::State);
         }
         if self.engine.prefix_restore_serializes_steps()
-            && self.requests.iter().flatten().any(|r|r.restoring.is_some()) {
+            && self
+                .requests
+                .iter()
+                .flatten()
+                .any(|r| r.restoring.is_some())
+        {
             return Ok(false);
         }
         let eligible = |r: &Request| {
@@ -1669,7 +1913,10 @@ impl<E: Engine> Instance<E> {
         if mixed {
             for offset in 0..self.request_slots {
                 let i = (self.cursor + offset) % self.request_slots;
-                if self.requests[i].filter(eligible).is_some_and(|r| r.position < r.prompt) {
+                if self.requests[i]
+                    .filter(eligible)
+                    .is_some_and(|r| r.position < r.prompt)
+                {
                     first = Some(i);
                     break;
                 }
@@ -1730,9 +1977,14 @@ impl<E: Engine> Instance<E> {
             for offset in 0..self.request_slots {
                 let i = (first + offset) % self.request_slots;
                 if let Some(r) = self.requests[i].filter(eligible) {
-                    let p = if r.position < r.prompt { Phase::Prefill } else { Phase::Decode };
+                    let p = if r.position < r.prompt {
+                        Phase::Prefill
+                    } else {
+                        Phase::Decode
+                    };
                     let take = if mixing && class == 0 {
-                        p == Phase::Decode && decode_rows < self.budget.decode_batch
+                        p == Phase::Decode
+                            && decode_rows < self.budget.decode_batch
                             && n < combined.saturating_sub(1)
                     } else {
                         p == phase && n - decode_rows < limit && n < combined
@@ -1743,7 +1995,9 @@ impl<E: Engine> Instance<E> {
                         n += 1;
                         self.requests[i].as_mut().unwrap().state = if p == Phase::Prefill {
                             RequestState::Prefill
-                        } else { RequestState::Decode };
+                        } else {
+                            RequestState::Decode
+                        };
                     }
                 }
             }
@@ -1752,7 +2006,9 @@ impl<E: Engine> Instance<E> {
             if let Some(cache) = self.prefix.as_mut() {
                 if cache.host == 0
                     && cache.device == 0
-                    && self.batch[..n].iter().any(|w| w.position < w.count && w.position < cache.tokens)
+                    && self.batch[..n]
+                        .iter()
+                        .any(|w| w.position < w.count && w.position < cache.tokens)
                 {
                     // Even uncacheable prompts overwrite an in-place pool.
                     self.engine.invalidate_prefix()?;
@@ -1772,9 +2028,14 @@ impl<E: Engine> Instance<E> {
                     let r = self.requests[w.handle.slot as usize].as_ref().unwrap();
                     let remaining = r.prompt.saturating_sub(r.position);
                     if r.cacheable && remaining > 1 {
-                        if let Some(tokens)=self.engine.preferred_prefix_tokens(r.position,remaining-1)? {
-                            if tokens==0||tokens>=remaining{return Err(Error::Invalid);}
-                            requested=requested.min(tokens);
+                        if let Some(tokens) = self
+                            .engine
+                            .preferred_prefix_tokens(r.position, remaining - 1)?
+                        {
+                            if tokens == 0 || tokens >= remaining {
+                                return Err(Error::Invalid);
+                            }
+                            requested = requested.min(tokens);
                         }
                     }
                 }
@@ -1808,9 +2069,11 @@ impl<E: Engine> Instance<E> {
         {
             Ok(complete) => self.flight.as_mut().unwrap().complete = complete,
             Err(error) => {
-                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 unsafe {
-                    crate::platform::envelope::write_str(c"ROLE_ENGINE_SUBMIT_ERROR code=".as_ptr().cast());
+                    crate::platform::envelope::write_str(
+                        c"ROLE_ENGINE_SUBMIT_ERROR code=".as_ptr().cast(),
+                    );
                     crate::platform::envelope::role_hex(error as u64);
                     crate::platform::envelope::write_str(c"; batch_quarantined\n".as_ptr().cast());
                 }
@@ -1833,37 +2096,52 @@ impl<E: Engine> Instance<E> {
             let position = if flight.answered {
                 r.position
             } else {
-                r.position.saturating_add(flight.prefill_quantum).min(r.prompt)
+                r.position
+                    .saturating_add(flight.prefill_quantum)
+                    .min(r.prompt)
             };
             let eligible = !matches!(r.state, RequestState::Cancelling | RequestState::Cancelled)
-                && flight.phase == Phase::Prefill && w.position < w.count
+                && flight.phase == Phase::Prefill
+                && w.position < w.count
                 && r.cacheable
-                && match self.prefix.as_ref(){
-                    Some(c)=>c.enabled&&w.position<c.tokens&&position>=c.tokens,
-                    None=>self.engine.dynamic_prefix(),
+                && match self.prefix.as_ref() {
+                    Some(c) => c.enabled && w.position < c.tokens && position >= c.tokens,
+                    None => self.engine.dynamic_prefix(),
                 };
             if flight.publish_ticket.is_none() && !eligible {
                 flight.publish_cursor += 1;
                 continue;
             }
             self.refresh_prefix_charge()?;
-            self.engine.set_prefix_budget(self.host_limit().saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)));
-            if r.state==RequestState::Cancelling{
-                if let Some(ticket)=flight.publish_ticket{self.engine.cancel_prefix_publish(ticket)?;}
+            self.engine.set_prefix_budget(
+                self.host_limit()
+                    .saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)),
+            );
+            if r.state == RequestState::Cancelling {
+                if let Some(ticket) = flight.publish_ticket {
+                    self.engine.cancel_prefix_publish(ticket)?;
+                }
             }
             let result = match flight.publish_ticket {
                 Some(ticket) => self.engine.poll_prefix_publish(ticket),
-                None => self.engine.start_prefix_publish(w, r.admission.sharing_scope),
+                None => self
+                    .engine
+                    .start_prefix_publish(w, r.admission.sharing_scope),
             };
             match result {
-                Ok(PrefixPublish::Pending(ticket)) if ticket != 0
-                    && flight.publish_ticket.is_none_or(|old| old == ticket) => {
+                Ok(PrefixPublish::Pending(ticket))
+                    if ticket != 0 && flight.publish_ticket.is_none_or(|old| old == ticket) =>
+                {
                     flight.publish_ticket = Some(ticket);
                     self.flight = Some(flight);
                     return Ok(false);
                 }
                 Ok(PrefixPublish::Published) => {
-                    if let Some(cache)=self.prefix.as_mut(){cache.publishes+=1;}else{self.restored.publishes=self.restored.publishes.saturating_add(1);}
+                    if let Some(cache) = self.prefix.as_mut() {
+                        cache.publishes += 1;
+                    } else {
+                        self.restored.publishes = self.restored.publishes.saturating_add(1);
+                    }
                 }
                 Ok(PrefixPublish::Skipped) => {}
                 _ => return Err(self.quarantine_batch(flight.count)),
@@ -1876,27 +2154,39 @@ impl<E: Engine> Instance<E> {
     }
     /// Poll once, returning None while compute or snapshot copies own this Step.
     pub fn poll_step(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
-        if events.len()<self.flight.map_or(usize::from(self.request_slots!=0),|f|f.count){return Err(Error::Capacity);}
+        if events.len()
+            < self
+                .flight
+                .map_or(usize::from(self.request_slots != 0), |f| f.count)
+        {
+            return Err(Error::Capacity);
+        }
         events.fill(None);
         self.refresh_prefix_charge()?;
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
-                use crate::log::{put,put_hex};
-                let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_STATE state=");
-                at=put_hex(&mut line,at,self.state as u64);
-                at=put(&mut line,at,b" flight=");at=put_hex(&mut line,at,u64::from(self.flight.is_some()));
-                at=put(&mut line,at,b" live=");at=put_hex(&mut line,at,self.accounting.live);
-                at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 128];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_STATE state=");
+                at = put_hex(&mut line, at, self.state as u64);
+                at = put(&mut line, at, b" flight=");
+                at = put_hex(&mut line, at, u64::from(self.flight.is_some()));
+                at = put(&mut line, at, b" live=");
+                at = put_hex(&mut line, at, self.accounting.live);
+                at = put(&mut line, at, b"\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(Error::State);
         }
-        if let Err(error)=self.poll_prefix_restores(){
-            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+        if let Err(error) = self.poll_prefix_restores() {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
-                use crate::log::{put,put_hex};
-                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_RESTORES code=");
-                at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 96];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_RESTORES code=");
+                at = put_hex(&mut line, at, error as u64);
+                at = put(&mut line, at, b"\n");
                 unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(error);
@@ -1926,14 +2216,18 @@ impl<E: Engine> Instance<E> {
                 Ok(false) => return Ok(None),
                 Ok(true) => {}
                 Err(error) => {
-                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
-                        use crate::log::{put,put_hex};
-                        let mut line=[0u8;160];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_BATCH code=");
-                        at=put_hex(&mut line,at,error as u64);
-                        at=put(&mut line,at,b" outlen=");at=put_hex(&mut line,at,self.output.len() as u64);
-                        at=put(&mut line,at,b" n=");at=put_hex(&mut line,at,n as u64);
-                        at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                        use crate::log::{put, put_hex};
+                        let mut line = [0u8; 160];
+                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_BATCH code=");
+                        at = put_hex(&mut line, at, error as u64);
+                        at = put(&mut line, at, b" outlen=");
+                        at = put_hex(&mut line, at, self.output.len() as u64);
+                        at = put(&mut line, at, b" n=");
+                        at = put_hex(&mut line, at, n as u64);
+                        at = put(&mut line, at, b"\n");
+                        unsafe { crate::log::write_bytes(&line[..at]) };
                     }
                     return Err(self.quarantine_batch(n));
                 }
@@ -1962,15 +2256,17 @@ impl<E: Engine> Instance<E> {
             flight.answered = true;
             self.flight = Some(flight);
         }
-        match self.poll_prefix_publications(){
-            Ok(true)=>{}
-            Ok(false)=>return Ok((answered_now && emitted != 0).then_some(emitted)),
-            Err(error)=>{
-                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+        match self.poll_prefix_publications() {
+            Ok(true) => {}
+            Ok(false) => return Ok((answered_now && emitted != 0).then_some(emitted)),
+            Err(error) => {
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
-                    use crate::log::{put,put_hex};
-                    let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POLL_PUBLISH code=");
-                    at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                    use crate::log::{put, put_hex};
+                    let mut line = [0u8; 96];
+                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_PUBLISH code=");
+                    at = put_hex(&mut line, at, error as u64);
+                    at = put(&mut line, at, b"\n");
                     unsafe { crate::log::write_bytes(&line[..at]) };
                 }
                 return Err(error);
@@ -1990,13 +2286,17 @@ impl<E: Engine> Instance<E> {
     /// ends its Request.
     fn answers_before_publishing(&self, flight: &Flight) -> bool {
         self.batch[..flight.count].iter().all(|w| {
-            let Some(r) = self.requests[w.handle.slot as usize].as_ref() else { return false };
+            let Some(r) = self.requests[w.handle.slot as usize].as_ref() else {
+                return false;
+            };
             if r.state == RequestState::Cancelling {
                 return false;
             }
             let prefill = flight.phase == Phase::Prefill && w.position < w.count;
             let position = if prefill {
-                r.position.saturating_add(flight.prefill_quantum).min(r.prompt)
+                r.position
+                    .saturating_add(flight.prefill_quantum)
+                    .min(r.prompt)
             } else {
                 r.position + 1
             };
@@ -2005,7 +2305,12 @@ impl<E: Engine> Instance<E> {
     }
     /// Advance each row of `flight` past its Step and write its events;
     /// `cancelled_only` answers just the rows being cancelled.
-    fn answer(&mut self, flight: &Flight, events: &mut [Option<Event>], cancelled_only: bool) -> usize {
+    fn answer(
+        &mut self,
+        flight: &Flight,
+        events: &mut [Option<Event>],
+        cancelled_only: bool,
+    ) -> usize {
         let (n, phase) = (flight.count, flight.phase);
         let mut emitted = 0;
         for (j, w) in self.batch[..n].iter().enumerate() {
@@ -2058,7 +2363,9 @@ impl<E: Engine> Instance<E> {
     }
     /// Compatibility for the threaded transport: wait until this step is fenced.
     pub fn advance(&mut self, events: &mut [Option<Event>]) -> Result<usize> {
-        if events.len()<self.event_capacity(){return Err(Error::Capacity);}
+        if events.len() < self.event_capacity() {
+            return Err(Error::Capacity);
+        }
         if !self.step_in_flight() {
             if let Some(n) = self.poll_step(events)? {
                 if n != 0 {
@@ -2126,7 +2433,7 @@ impl<E: Engine> Instance<E> {
         self.state = InstanceState::Retired;
         self.image.state = ImageState::Retired;
         self.accounting.host = 0;
-        self.prefix_charged=0;
+        self.prefix_charged = 0;
         self.accounting.device = 0;
         Ok(())
     }
@@ -2141,14 +2448,18 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
     fn in_flight(&self) -> bool {
         self.step_in_flight()
     }
-    fn needs_poll(&self)->bool{
+    fn needs_poll(&self) -> bool {
         // Failed compute retains its Flight and therefore channel occupancy.
         // Only its existing recovery owner may retire those uncertain fences;
         // poll_step accepts Ready/Quiescing and cannot service that failure.
         // Repeated State errors here would stop every later Instance's turn.
         matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
-            && (self.flight.is_some()||self.requests.iter().flatten()
-                .any(|r|r.restoring.is_some()||r.state==RequestState::Cancelling))
+            && (self.flight.is_some()
+                || self
+                    .requests
+                    .iter()
+                    .flatten()
+                    .any(|r| r.restoring.is_some() || r.state == RequestState::Cancelling))
     }
     fn ready(&self) -> Result<crate::engine::owner_loop::Ready> {
         let ready = self.ready_work();

@@ -7,8 +7,10 @@
 use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
-    image::{loading::{LoadBank, ImageLoads, LoadSource, Loads, StagingRanges}, FileRange, ModelSource,
-        NativeDirectory, NativeHeader, NativePart, ProgramPayload},
+    image::{
+        loading::{ImageLoads, LoadBank, LoadSource, Loads, StagingRanges},
+        FileRange, ModelSource, NativeDirectory, NativeHeader, NativePart, ProgramPayload,
+    },
     memory::{Move, ObjectId, Tier},
     platform::objects::{self, RamBuffer},
     Error, Result,
@@ -95,16 +97,27 @@ impl Read {
     /// A private piece's transfer starts at its backing origin; an aliased
     /// arena transfer starts at the sector before its logical payload.
     fn target_offset(&self) -> Result<u64> {
-        if self.buffer.is_some() { Ok(0) }
-        else { self.destination.checked_sub(self.leading as u64).ok_or(Error::Invalid) }
+        if self.buffer.is_some() {
+            Ok(0)
+        } else {
+            self.destination
+                .checked_sub(self.leading as u64)
+                .ok_or(Error::Invalid)
+        }
     }
 
     /// Only the exact drained node permits inspection/restoration of bytes
     /// rounded outside this payload. An accepted or unrelated fence cannot
     /// release those neighbours for the next alias read.
-    unsafe fn finish(&self, step: &Step<'_, BODY_NODES, 0>,
-        target_buffer: &RamBuffer, site: &mut u8, diagnostic: &mut u64,
-        span: &mut u64, extent_bytes: &mut u64) -> Result<()> {
+    unsafe fn finish(
+        &self,
+        step: &Step<'_, BODY_NODES, 0>,
+        target_buffer: &RamBuffer,
+        site: &mut u8,
+        diagnostic: &mut u64,
+        span: &mut u64,
+        extent_bytes: &mut u64,
+    ) -> Result<()> {
         let read = self;
         // This load's own node, once its Op fenced; the rest of the Step may
         // still be in flight.
@@ -127,29 +140,49 @@ impl Read {
                 *site = 31;
                 return Err(crate::memory::Error::Stale);
             }
-            let target = plan.destination().address.checked_sub(object.location.address)
+            let target = plan
+                .destination()
+                .address
+                .checked_sub(object.location.address)
                 .ok_or(crate::memory::Error::Stale)?;
             if target != expected_offset {
-                *site = 32; *span = target; *extent_bytes = expected_offset;
+                *site = 32;
+                *span = target;
+                *extent_bytes = expected_offset;
                 return Err(crate::memory::Error::Stale);
             }
             if plan.object().bytes != read.transfer {
-                *site = 33; *span = plan.object().bytes; *extent_bytes = read.transfer;
+                *site = 33;
+                *span = plan.object().bytes;
+                *extent_bytes = read.transfer;
                 return Err(crate::memory::Error::Stale);
             }
-            if expected_offset.checked_add(read.transfer).is_none_or(|end| end > object.bytes) {
-                *site = 34; *span = read.transfer; *extent_bytes = object.bytes;
+            if expected_offset
+                .checked_add(read.transfer)
+                .is_none_or(|end| end > object.bytes)
+            {
+                *site = 34;
+                *span = read.transfer;
+                *extent_bytes = object.bytes;
                 return Err(crate::memory::Error::Stale);
             }
             Ok(())
-        }).map_err(|error| { *diagnostic = error as u64; Error::Stale })?;
+        })
+        .map_err(|error| {
+            *diagnostic = error as u64;
+            Error::Stale
+        })?;
         // The neighbours' bytes the transfer's rounding overwrote.
         {
             let base = target_buffer.pointer();
             let start = expected_offset as usize;
             let end = (read.destination + read.bytes) as usize;
             core::ptr::copy_nonoverlapping(read.saved.as_ptr(), base.add(start), read.saved_front);
-            core::ptr::copy_nonoverlapping(read.saved.as_ptr().add(512), base.add(end), read.saved_back);
+            core::ptr::copy_nonoverlapping(
+                read.saved.as_ptr().add(512),
+                base.add(end),
+                read.saved_back,
+            );
         }
         Ok(())
     }
@@ -194,7 +227,10 @@ pub(super) unsafe fn one_read(
         bytes: transfer,
         arena: PROGRAM,
         destination: 0,
-        source: FileRange { offset: 0, bytes: transfer },
+        source: FileRange {
+            offset: 0,
+            bytes: transfer,
+        },
         plan: MaybeUninit::uninit(),
         leading,
         logical,
@@ -251,10 +287,20 @@ impl Body {
         // bounds them, which the activation already admitted.
         let plan = Loads::native(self.header_of(), self.header_of().weights(), u64::MAX)
             .map_err(|_| Error::Invalid)?;
-        let mut loads = [(NativePart::Weights, FileRange { offset: 0, bytes: 0 }); 3];
-        for (index, kind) in [NativePart::Weights, NativePart::Rotary, NativePart::Programs]
-            .into_iter()
-            .enumerate()
+        let mut loads = [(
+            NativePart::Weights,
+            FileRange {
+                offset: 0,
+                bytes: 0,
+            },
+        ); 3];
+        for (index, kind) in [
+            NativePart::Weights,
+            NativePart::Rotary,
+            NativePart::Programs,
+        ]
+        .into_iter()
+        .enumerate()
         {
             loads[index] = (kind, plan.covers(index as u32).map_err(|_| Error::Invalid)?);
         }
@@ -363,13 +409,22 @@ impl Body {
     /// This is valid only after every source read has fenced.
     pub(crate) fn retained_ram(&self) -> Result<(usize, u64)> {
         if !self.is_native() {
-            if !self.done || self.step.is_some(){return Err(Error::State)}
-            let mut count=0;let mut bytes=0;
-            for buffer in self.arenas.iter().filter_map(|arena|arena.buffer.as_ref())
-                .chain(self.resident.buffers()).chain(self.metadata.iter()) {
-                count+=1;bytes+=buffer.physical().bytes;
+            if !self.done || self.step.is_some() {
+                return Err(Error::State);
             }
-            return Ok((count,bytes));
+            let mut count = 0;
+            let mut bytes = 0;
+            for buffer in self
+                .arenas
+                .iter()
+                .filter_map(|arena| arena.buffer.as_ref())
+                .chain(self.resident.buffers())
+                .chain(self.metadata.iter())
+            {
+                count += 1;
+                bytes += buffer.physical().bytes;
+            }
+            return Ok((count, bytes));
         }
         if !self.done || self.failed.is_some() || self.prepared != self.count || self.step.is_some()
         {
@@ -408,18 +463,26 @@ impl Body {
     /// read's destination is, not in how a pass is driven, so the budget,
     /// the quarantine and the failure record are one body's.
     pub fn poll(&mut self, now: u64) -> Result<bool> {
-        if let Some(error) = self.failed { return Err(error); }
-        if self.done { return Ok(true); }
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        if self.done {
+            return Ok(true);
+        }
         if now.saturating_sub(self.started) > 120_000_000_000 {
             self.failed = Some(Error::Quarantined);
-            if let Some(step) = self.step.as_mut() { step.quarantine(); }
+            if let Some(step) = self.step.as_mut() {
+                step.quarantine();
+            }
             return Err(Error::Quarantined);
         }
         let result = (|| unsafe {
             // A directory projects aliases into arenas; an extent header
             // projects bounded private pieces. Neither owns a transfer loop.
             if self.waiting_ram.is_some() {
-                if let Some(directory) = self.directory { self.prepare(&directory)?; }
+                if let Some(directory) = self.directory {
+                    self.prepare(&directory)?;
+                }
             }
             if self.step.is_some() {
                 self.first_move.get_or_insert(now);
@@ -430,7 +493,9 @@ impl Body {
         if let Err(error) = result {
             self.failed = Some(error);
             if let Some(step) = self.step.as_mut() {
-                if !step.is_drained() { step.quarantine(); }
+                if !step.is_drained() {
+                    step.quarantine();
+                }
             }
         }
         result
@@ -446,7 +511,12 @@ impl Body {
             payload
                 .validate(&self.native_directory.ok_or(Error::State)?)
                 .map_err(|_| Error::Invalid)?;
-            for index in 0..self.native_directory.ok_or(Error::State)?.metadata().program_count {
+            for index in 0..self
+                .native_directory
+                .ok_or(Error::State)?
+                .metadata()
+                .program_count
+            {
                 let program = self
                     .native_directory
                     .ok_or(Error::State)?
@@ -455,13 +525,23 @@ impl Body {
                 crate::gpu::Cubin::parse(payload.module(program).map_err(|_| Error::Invalid)?)
                     .map_err(|_| Error::Invalid)?;
             }
-            use crate::log::{write_str, role_hex};
-            write_str(c"ROLE_NATIVE_BODY disk_io_complete instance=".as_ptr().cast()); role_hex(self.instance);
-            write_str(c" logical_transfer_bytes=".as_ptr().cast()); role_hex(self.read_bytes);
-            write_str(c" first_accepted_ns=".as_ptr().cast()); role_hex(self.first_dma.ok_or(Error::State)?);
-            write_str(c" last_fenced_ns=".as_ptr().cast()); role_hex(self.last_dma);
-            write_str(c" elapsed_ns=".as_ptr().cast()); role_hex(self.last_dma.saturating_sub(self.first_dma.unwrap()));
-            write_str(c" read_steps_ns=".as_ptr().cast()); role_hex(self.read_ns);
+            use crate::log::{role_hex, write_str};
+            write_str(
+                c"ROLE_NATIVE_BODY disk_io_complete instance="
+                    .as_ptr()
+                    .cast(),
+            );
+            role_hex(self.instance);
+            write_str(c" logical_transfer_bytes=".as_ptr().cast());
+            role_hex(self.read_bytes);
+            write_str(c" first_accepted_ns=".as_ptr().cast());
+            role_hex(self.first_dma.ok_or(Error::State)?);
+            write_str(c" last_fenced_ns=".as_ptr().cast());
+            role_hex(self.last_dma);
+            write_str(c" elapsed_ns=".as_ptr().cast());
+            role_hex(self.last_dma.saturating_sub(self.first_dma.unwrap()));
+            write_str(c" read_steps_ns=".as_ptr().cast());
+            role_hex(self.read_ns);
             write_str(c"; pinned_destination_dma_no_scratch\n".as_ptr().cast());
         }
         self.done = true;
@@ -611,7 +691,11 @@ impl Body {
         // attached and every load finished, nothing else will join it: it
         // seals here so a body whose Upload never ran can still retire.
         if let Some(step) = self.step.as_mut() {
-            if !self.sealed && self.gpu.is_none() && self.current == self.count && step.seal().is_ok() {
+            if !self.sealed
+                && self.gpu.is_none()
+                && self.current == self.count
+                && step.seal().is_ok()
+            {
                 self.sealed = true;
             }
         }
@@ -659,36 +743,64 @@ impl Body {
             unsafe { self.retire_native() }
         } else {
             // A Step no GPU stage joined seals here, as a native one does.
-            if let Some(step)=self.step.as_mut() {
-                if !self.sealed&&self.gpu.is_none()&&self.current==self.count&&step.seal().is_ok() {self.sealed=true;}
+            if let Some(step) = self.step.as_mut() {
+                if !self.sealed
+                    && self.gpu.is_none()
+                    && self.current == self.count
+                    && step.seal().is_ok()
+                {
+                    self.sealed = true;
+                }
             }
-            if self.step.as_ref().is_some_and(|step|step.status()!=Status::Complete) {return Err(Error::State)}
-            self.step=None;
-            if let Some(fill)=self.fill.as_mut() {
-                if !fill.retire()? {return Ok(false)}
-                self.fill=None;
+            if self
+                .step
+                .as_ref()
+                .is_some_and(|step| step.status() != Status::Complete)
+            {
+                return Err(Error::State);
             }
-            if let Some(reader)=self.retained.as_mut() {
-                if !reader.retire()? {return Ok(false)}
-                self.retained=None;
+            self.step = None;
+            if let Some(fill) = self.fill.as_mut() {
+                if !fill.retire()? {
+                    return Ok(false);
+                }
+                self.fill = None;
             }
-            if let Some(model)=self.model {
-                self.retained=model.release_weights()?;
-                self.model=None;
-                if self.retained.is_some(){return Ok(false)}
+            if let Some(reader) = self.retained.as_mut() {
+                if !reader.retire()? {
+                    return Ok(false);
+                }
+                self.retained = None;
             }
-            if let Some(disk)=self.weight_disk.as_mut() {
-                if !disk.retire()? {return Ok(false)}
-                self.weight_disk=None;
+            if let Some(model) = self.model {
+                self.retained = model.release_weights()?;
+                self.model = None;
+                if self.retained.is_some() {
+                    return Ok(false);
+                }
+            }
+            if let Some(disk) = self.weight_disk.as_mut() {
+                if !disk.retire()? {
+                    return Ok(false);
+                }
+                self.weight_disk = None;
             }
             // No model views, source Moves or GPU aliases still borrow these
             // original class/cache buffers. Release one per owner pass.
             for arena in &mut self.arenas {
-                if arena.buffer.is_some() {super::retirement::buffer(&mut arena.buffer)?;return Ok(false)}
+                if arena.buffer.is_some() {
+                    super::retirement::buffer(&mut arena.buffer)?;
+                    return Ok(false);
+                }
             }
-            if self.resident.retire_next()? {return Ok(false)}
+            if self.resident.retire_next()? {
+                return Ok(false);
+            }
             super::retirement::buffer(&mut self.metadata)?;
-            self.reads=ptr::null_mut();self.count=0;self.current=0;self.prepared=0;
+            self.reads = ptr::null_mut();
+            self.count = 0;
+            self.current = 0;
+            self.prepared = 0;
             Ok(true)
         }
     }
@@ -697,14 +809,28 @@ impl Body {
         if self.is_native() {
             self.into_native_parts(next)
         } else {
-            if self.step.is_some()||self.metadata.is_some()||self.model.is_some()
-                ||self.retained.is_some()||self.weight_disk.is_some()||self.fill.is_some()
-                ||self.arenas.iter().any(|a|a.buffer.is_some())||!self.resident.is_empty() {
-                return Err((Error::State,self));
+            if self.step.is_some()
+                || self.metadata.is_some()
+                || self.model.is_some()
+                || self.retained.is_some()
+                || self.weight_disk.is_some()
+                || self.fill.is_some()
+                || self.arenas.iter().any(|a| a.buffer.is_some())
+                || !self.resident.is_empty()
+            {
+                return Err((Error::State, self));
             }
-            let Some(directory)=self.directory else{return Err((Error::State,self))};
-            Ok(Parts{disk:self.disk,source:self.source,directory:super::ParsedParts::Graph(directory),
-                graph:None,next_step:next,instance:self.instance})
+            let Some(directory) = self.directory else {
+                return Err((Error::State, self));
+            };
+            Ok(Parts {
+                disk: self.disk,
+                source: self.source,
+                directory: super::ParsedParts::Graph(directory),
+                graph: None,
+                next_step: next,
+                instance: self.instance,
+            })
         }
     }
     /// The program container's own bytes, which Code parses as modules.
@@ -848,7 +974,7 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
 /// with: all four are `os`'s, re-exported where this module's users look.
 #[cfg(feature = "kernel")]
 pub use crate::disk::weights::{
-    FRONT, LANES, Plan, PlanError, READER_BOUNCE, ReaderLane, SourceDisk, WeightReader,
+    Plan, PlanError, ReaderLane, SourceDisk, WeightReader, FRONT, LANES, READER_BOUNCE,
 };
 /// The same constant the model uses to name its modules, re-exported so a
 /// reader of this module finds it where the bind uses it.
@@ -883,9 +1009,14 @@ fn graph_ram_requests(arenas: [u64; 3], reads: usize) -> Result<[(u64, u64); 4]>
     for (request, bytes) in requests.iter_mut().zip(arenas) {
         request.0 = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
     }
-    requests[3] = (reads.checked_mul(size_of::<Read>()).and_then(|bytes| u64::try_from(bytes).ok())
-        .filter(|bytes| *bytes > 0 && *bytes <= isize::MAX as u64).ok_or(Error::Capacity)?,
-        align_of::<Read>() as u64);
+    requests[3] = (
+        reads
+            .checked_mul(size_of::<Read>())
+            .and_then(|bytes| u64::try_from(bytes).ok())
+            .filter(|bytes| *bytes > 0 && *bytes <= isize::MAX as u64)
+            .ok_or(Error::Capacity)?,
+        align_of::<Read>() as u64,
+    );
     Ok(requests)
 }
 
@@ -928,9 +1059,24 @@ impl Body {
             disk_object: handoff.disk_object,
             part: handoff.part,
             arenas: [
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
             ],
             resident: crate::memory::tier::resident::Resident::new(),
             weight_disk: None,
@@ -942,7 +1088,8 @@ impl Body {
             step: None,
             appended: 0,
             sealed: false,
-            weight_lane: 0, fill: None,
+            weight_lane: 0,
+            fill: None,
             gpu: None,
             prepared: 0,
             waiting_ram: None,
@@ -979,7 +1126,10 @@ impl Body {
     }
 
     /// The body a native Image starts from, before any read is planned.
-    unsafe fn with_native_plan(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+    unsafe fn with_native_plan(
+        parts: Parts,
+        now: u64,
+    ) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
         let (header, _) = match parts.directory.header() {
             Some(native) => native,
@@ -990,19 +1140,43 @@ impl Body {
             source: parts.source,
             segment: ModelSource::Native {
                 image: crate::image::BootSegment {
-                    kind: 0, device: 0, physical: 0, bytes: 0, sector: 0, crc: 0,
+                    kind: 0,
+                    device: 0,
+                    physical: 0,
+                    bytes: 0,
+                    sector: 0,
+                    crc: 0,
                     source_device: 0,
                 },
             },
             metadata: None,
-            disk_object: ObjectId { namespace: 0, slot: 0, generation: 0 },
+            disk_object: ObjectId {
+                namespace: 0,
+                slot: 0,
+                generation: 0,
+            },
             part: header.programs(),
             // One arena holds a native Image's extents: its banks are single
             // banks of TENSOR and PROGRAM, laid out by `ImageLoads`.
             arenas: [
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
             ],
             resident: crate::memory::tier::resident::Resident::new(),
             weight_disk: None,
@@ -1014,7 +1188,8 @@ impl Body {
             step: None,
             appended: 0,
             sealed: false,
-            weight_lane: 0, fill: None,
+            weight_lane: 0,
+            fill: None,
             gpu: None,
             prepared: 0,
             waiting_ram: None,
@@ -1067,8 +1242,10 @@ impl Body {
     }
     /// Waiting for another Image's captured aliases is still within the same
     /// original body admission deadline; no mapping or completion is invented.
-    pub(crate) fn wait_for_aliases(&mut self,now:u64) {
-        if now.saturating_sub(self.started)>120_000_000_000 {self.failed=Some(Error::Quarantined);}
+    pub(crate) fn wait_for_aliases(&mut self, now: u64) {
+        if now.saturating_sub(self.started) > 120_000_000_000 {
+            self.failed = Some(Error::Quarantined);
+        }
     }
     /// The body's own failure, as the enum reports it.
     pub fn failed_error(&self) -> Option<Error> {
@@ -1117,17 +1294,44 @@ impl Body {
             source: parts.source,
             segment: ModelSource::Native {
                 image: crate::image::BootSegment {
-                    kind: 0, device: 0, physical: 0, bytes: 0, sector: 0, crc: 0,
+                    kind: 0,
+                    device: 0,
+                    physical: 0,
+                    bytes: 0,
+                    sector: 0,
+                    crc: 0,
                     source_device: 0,
                 },
             },
             metadata: None,
-            disk_object: ObjectId { namespace: 0, slot: 0, generation: 0 },
-            part: FileRange { offset: 0, bytes: 0 },
+            disk_object: ObjectId {
+                namespace: 0,
+                slot: 0,
+                generation: 0,
+            },
+            part: FileRange {
+                offset: 0,
+                bytes: 0,
+            },
             arenas: [
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
-                Arena { buffer: None, bytes: 0, loads: 0, zeroed: 0 },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
+                Arena {
+                    buffer: None,
+                    bytes: 0,
+                    loads: 0,
+                    zeroed: 0,
+                },
             ],
             resident: crate::memory::tier::resident::Resident::new(),
             weight_disk: None,
@@ -1139,7 +1343,8 @@ impl Body {
             step: None,
             appended: 0,
             sealed: false,
-            weight_lane: 0, fill: None,
+            weight_lane: 0,
+            fill: None,
             gpu: None,
             prepared: 0,
             waiting_ram: None,
@@ -1182,21 +1387,29 @@ impl Body {
             .map_err(|_| Error::Stale)?;
         let catalogue = directory
             .part(crate::image::Part::Catalogue)
-            .map_err(|_| { self.site = 2; Error::Invalid })?
+            .map_err(|_| {
+                self.site = 2;
+                Error::Invalid
+            })?
             .ok_or_else(|| {
                 // Which part is missing, and from how much input: the two
                 // containers' directories differ, so this names the one the
                 // body was handed rather than assuming it is the graph's.
                 self.site = 3;
-                self.diagnostic = (directory.input().len() as u64) << 32
-                    | u64::from(directory.program_banks());
+                self.diagnostic =
+                    (directory.input().len() as u64) << 32 | u64::from(directory.program_banks());
                 Error::Invalid
             })?;
         let declared = crate::image::Sources::parse(catalogue)
-            .map_err(|_| { self.site = 4; Error::Invalid })?
+            .map_err(|_| {
+                self.site = 4;
+                Error::Invalid
+            })?
             .capacity();
-        let loads = ImageLoads::new(self.segment, directory, metadata, declared)
-            .map_err(|_| { self.site = 5; Error::Invalid })?;
+        let loads = ImageLoads::new(self.segment, directory, metadata, declared).map_err(|_| {
+            self.site = 5;
+            Error::Invalid
+        })?;
         let planned = loads.load_count();
         if planned == 0 {
             self.site = 6;
@@ -1215,7 +1428,10 @@ impl Body {
         // The plan's destinations are the Image's own layout, so this is a
         // measurement of that layout, never a guessed capacity.
         for index in 0..planned {
-            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| { self.site = 7; Error::Invalid })?;
+            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| {
+                self.site = 7;
+                Error::Invalid
+            })?;
             if let LoadSource::LogicalDisk { .. } = load.source {
                 self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
             }
@@ -1246,19 +1462,28 @@ impl Body {
         // Each tensor and control bank is mapped whole at its alias VA, so its
         // class arena covers every bank to its end, not only the bytes the
         // loads write.
-        for (class, tensors) in [(TENSOR, &directory.tensors), (CONTROL, directory.controls())] {
-            let extent = crate::image::loading::class_extent(tensors)
-                .map_err(|_| { self.site = 7; Error::Invalid })?;
+        for (class, tensors) in [
+            (TENSOR, &directory.tensors),
+            (CONTROL, directory.controls()),
+        ] {
+            let extent = crate::image::loading::class_extent(tensors).map_err(|_| {
+                self.site = 7;
+                Error::Invalid
+            })?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
         }
         // Cache backing is placed AFTER dense/program VRAM allocations. Its
         // immutable disk payload is streamed through one reused RAM chunk,
         // so retaining one RAM mirror per VRAM chunk cannot limit residency.
         const LARGE: u64 = 2 << 20;
-        let Some(model) = self.model else { return Ok(()) };
+        let Some(model) = self.model else {
+            return Ok(());
+        };
         if let Some(cache) = model.cache() {
             for c in 0..MAX_CACHE_CHUNKS {
-                let Some(chunk) = model.cache_chunk(c)? else { break; };
+                let Some(chunk) = model.cache_chunk(c)? else {
+                    break;
+                };
                 self.resident.admit(chunk, cache.slots)?;
             }
         }
@@ -1266,27 +1491,45 @@ impl Body {
         // allocator about their actual ordered extents before opening the
         // weight port or creating a partial body. Cache chunks already leave
         // CACHE_RESERVE for descriptors and later activation stages.
-        let requests = graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), planned as usize)?;
+        let requests =
+            graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), planned as usize)?;
         let order = graph_arena_order(&requests);
-        let room = objects::with_memory(|m| m.needs_room_for(Tier::Ram,
-            order.into_iter().chain(core::iter::once(3)).map(|index| Ok(requests[index]))))
-            .map_err(|error| {
-                self.site = 51;
-                self.diagnostic = error as u64;
-                Error::Capacity
-            })?;
+        let room = objects::with_memory(|m| {
+            m.needs_room_for(
+                Tier::Ram,
+                order
+                    .into_iter()
+                    .chain(core::iter::once(3))
+                    .map(|index| Ok(requests[index])),
+            )
+        })
+        .map_err(|error| {
+            self.site = 51;
+            self.diagnostic = error as u64;
+            Error::Capacity
+        })?;
         if room {
             self.site = 50;
-            let (free, largest) = objects::with_memory(|m| (
-                m.stats(Tier::Ram).free_bytes, m.largest_free_aligned(Tier::Ram, LARGE).unwrap_or(0)));
+            let (free, largest) = objects::with_memory(|m| {
+                (
+                    m.stats(Tier::Ram).free_bytes,
+                    m.largest_free_aligned(Tier::Ram, LARGE).unwrap_or(0),
+                )
+            });
             self.diagnostic = largest;
             self.span = requests.iter().map(|(bytes, _)| *bytes).max().unwrap_or(0);
             self.extent_bytes = free;
-            let bytes = requests.iter().try_fold(0u64, |sum, (bytes, _)| sum.checked_add(*bytes))
+            let bytes = requests
+                .iter()
+                .try_fold(0u64, |sum, (bytes, _)| sum.checked_add(*bytes))
                 .ok_or(Error::Capacity)?;
-            self.waiting_ram = Some(core::alloc::Layout::from_size_align(
-                usize::try_from(bytes).map_err(|_| Error::Capacity)?, LARGE as usize)
-                .map_err(|_| Error::Capacity)?);
+            self.waiting_ram = Some(
+                core::alloc::Layout::from_size_align(
+                    usize::try_from(bytes).map_err(|_| Error::Capacity)?,
+                    LARGE as usize,
+                )
+                .map_err(|_| Error::Capacity)?,
+            );
             return Ok(());
         }
         self.waiting_ram = None;
@@ -1340,14 +1583,13 @@ impl Body {
             .filter(|n| *n > 0 && *n <= isize::MAX as usize)
             .ok_or(Error::Capacity)?;
         self.metadata = Some(
-            RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64)
-                .map_err(|error| {
-                    self.site = 57;
-                    self.diagnostic = error as u64;
-                    self.span = bytes as u64;
-                    self.extent_bytes = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-                    Error::Capacity
-                })?,
+            RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64).map_err(|error| {
+                self.site = 57;
+                self.diagnostic = error as u64;
+                self.span = bytes as u64;
+                self.extent_bytes = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
+                Error::Capacity
+            })?,
         );
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         let mut count = 0usize;
@@ -1357,7 +1599,10 @@ impl Body {
         // measured 0). So the payload read is what those bytes finally hold,
         // and applying zeros during this pass would erase them.
         for index in 0..planned {
-            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| { self.site = 9; Error::Invalid })?;
+            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| {
+                self.site = 9;
+                Error::Invalid
+            })?;
             let (source, zero, weight) = match load.source {
                 LoadSource::Disk { range, .. } => (range, false, false),
                 // "Zero fill is an Op, never borrowed captured live memory":
@@ -1481,11 +1726,15 @@ impl Body {
         // earlier Step is outstanding. Arena records already came from the
         // same declared load plan. Retry accepted I/O even if the next target
         // cannot fit; never treat a RAM query as a completion.
-        if self.native_directory.is_some() && self.prepared < self.count
-            && self.prepared <= self.current.saturating_add(1) {
+        if self.native_directory.is_some()
+            && self.prepared < self.count
+            && self.prepared <= self.current.saturating_add(1)
+        {
             self.prepare_native_read_impl()?;
         }
-        if self.waiting_ram.is_some() && self.directory.is_some() { return Ok(false); }
+        if self.waiting_ram.is_some() && self.directory.is_some() {
+            return Ok(false);
+        }
         if self.current == self.prepared && self.prepared < self.count {
             return Ok(false);
         }
@@ -1496,18 +1745,17 @@ impl Body {
         // models serve; the next pass continues at `zero_at`.
         if self.current < self.count && (*self.reads.add(self.current)).zero {
             let read = &*self.reads.add(self.current);
-            let arena = self.arenas[read.arena]
-                .buffer
-                .as_ref()
-                .ok_or_else(|| {
-                    self.site = 21;
-                    Error::State
-                })?;
+            let arena = self.arenas[read.arena].buffer.as_ref().ok_or_else(|| {
+                self.site = 21;
+                Error::State
+            })?;
             let start = self.zero_at;
             let left = read.bytes.saturating_sub(start);
             let chunk = left.min(ZERO_CHUNK as u64);
             core::ptr::write_bytes(
-                arena.pointer().add(read.destination as usize + start as usize),
+                arena
+                    .pointer()
+                    .add(read.destination as usize + start as usize),
                 0,
                 chunk as usize,
             );
@@ -1520,7 +1768,9 @@ impl Body {
             }
             return Ok(false);
         }
-        if self.current == self.count { return self.finish_body(); }
+        if self.current == self.count {
+            return self.finish_body();
+        }
         if self.step.is_none() {
             let id = self.next;
             let step = Step::open_boxed(id, &[]).map_err(|e| {
@@ -1534,7 +1784,8 @@ impl Body {
         }
         self.append_ready()?;
         let answered = self.poll_lanes()?;
-        let in_flight = self.disk.in_flight() || self.weight_disk.as_ref().is_some_and(|d| d.in_flight());
+        let in_flight =
+            self.disk.in_flight() || self.weight_disk.as_ref().is_some_and(|d| d.in_flight());
         if answered || in_flight {
             self.first_dma.get_or_insert(now);
             self.read_started.get_or_insert(now);
@@ -1583,8 +1834,12 @@ impl Body {
             }
             if index > 0 {
                 let previous = &*self.reads.add(index - 1);
-                if !previous.finished && !previous.zero && previous.buffer.is_none() && read.buffer.is_none()
-                    && touches(rounded(previous)?, rounded(read)?) {
+                if !previous.finished
+                    && !previous.zero
+                    && previous.buffer.is_none()
+                    && read.buffer.is_none()
+                    && touches(rounded(previous)?, rounded(read)?)
+                {
                     break;
                 }
             }
@@ -1601,8 +1856,15 @@ impl Body {
             };
             self.plan_read(index, step_id)?;
             let plan: &'static Move = &*(*self.reads.add(index)).plan.as_ptr();
-            let node = self.step.as_mut().ok_or(Error::State)?
-                .append(Node { device, op: Op::Move { plan }, after: &[] })
+            let node = self
+                .step
+                .as_mut()
+                .ok_or(Error::State)?
+                .append(Node {
+                    device,
+                    op: Op::Move { plan },
+                    after: &[],
+                })
                 .map_err(|e| {
                     self.site = 20;
                     self.diagnostic = e as u64;
@@ -1636,7 +1898,11 @@ impl Body {
             }
         }
         for device in 0..=lanes {
-            let disk = if device == 0 { &mut self.disk } else { self.weight_disk.as_mut().ok_or(Error::State)? };
+            let disk = if device == 0 {
+                &mut self.disk
+            } else {
+                self.weight_disk.as_mut().ok_or(Error::State)?
+            };
             let capacity = disk.capacity;
             let lane = disk.lane(if device == 0 { 0 } else { device - 1 })?;
             let completion = lane.poll().map_err(|e| {
@@ -1671,15 +1937,36 @@ impl Body {
         let image = self.disk.lane(0)?;
         let posted = match (self.weight_disk.as_mut(), self.gpu.as_mut()) {
             (None, None) => step.post_ready(&mut [image]),
-            (None, Some(gpu)) => step.post_ready(&mut [image as &mut dyn Device, gpu as &mut dyn Device]),
+            (None, Some(gpu)) => {
+                step.post_ready(&mut [image as &mut dyn Device, gpu as &mut dyn Device])
+            }
             (Some(weights), Some(gpu)) => match &mut weights.devices[..weights.lanes] {
-                [Some(a)] => step.post_ready(&mut [image as &mut dyn Device, a as &mut dyn Device, gpu as &mut dyn Device]),
-                [Some(a), Some(b)] => step.post_ready(&mut [image as &mut dyn Device, a as &mut dyn Device,
-                    b as &mut dyn Device, gpu as &mut dyn Device]),
-                [Some(a), Some(b), Some(c)] => step.post_ready(&mut [image as &mut dyn Device, a as &mut dyn Device,
-                    b as &mut dyn Device, c as &mut dyn Device, gpu as &mut dyn Device]),
-                [Some(a), Some(b), Some(c), Some(d)] => step.post_ready(&mut [image as &mut dyn Device, a as &mut dyn Device,
-                    b as &mut dyn Device, c as &mut dyn Device, d as &mut dyn Device, gpu as &mut dyn Device]),
+                [Some(a)] => step.post_ready(&mut [
+                    image as &mut dyn Device,
+                    a as &mut dyn Device,
+                    gpu as &mut dyn Device,
+                ]),
+                [Some(a), Some(b)] => step.post_ready(&mut [
+                    image as &mut dyn Device,
+                    a as &mut dyn Device,
+                    b as &mut dyn Device,
+                    gpu as &mut dyn Device,
+                ]),
+                [Some(a), Some(b), Some(c)] => step.post_ready(&mut [
+                    image as &mut dyn Device,
+                    a as &mut dyn Device,
+                    b as &mut dyn Device,
+                    c as &mut dyn Device,
+                    gpu as &mut dyn Device,
+                ]),
+                [Some(a), Some(b), Some(c), Some(d)] => step.post_ready(&mut [
+                    image as &mut dyn Device,
+                    a as &mut dyn Device,
+                    b as &mut dyn Device,
+                    c as &mut dyn Device,
+                    d as &mut dyn Device,
+                    gpu as &mut dyn Device,
+                ]),
                 _ => Err(Error::State),
             },
             (Some(weights), None) => match &mut weights.devices[..weights.lanes] {
@@ -1702,15 +1989,21 @@ impl Body {
     /// The channel's copy engine joins this Step for Upload's Moves. A body
     /// whose Step already retired opens a fresh one: a wake copies from the
     /// RAM the loads left and reads nothing.
-    pub(crate) fn attach_gpu(&mut self, gpu: crate::gpu::device::mover::Mover<'static, 'static>)
-        -> core::result::Result<(), crate::gpu::device::mover::Mover<'static, 'static>> {
+    pub(crate) fn attach_gpu(
+        &mut self,
+        gpu: crate::gpu::device::mover::Mover<'static, 'static>,
+    ) -> core::result::Result<(), crate::gpu::device::mover::Mover<'static, 'static>> {
         if self.gpu.is_some() {
             return Err(gpu);
         }
         if self.step.is_none() {
             let id = self.next;
-            let Ok(step) = Step::open_boxed(id, &[]) else { return Err(gpu) };
-            let Some(next) = self.next.checked_add(1) else { return Err(gpu) };
+            let Ok(step) = Step::open_boxed(id, &[]) else {
+                return Err(gpu);
+            };
+            let Some(next) = self.next.checked_add(1) else {
+                return Err(gpu);
+            };
             self.next = next;
             self.step = Some(step);
             self.sealed = false;
@@ -1725,12 +2018,18 @@ impl Body {
         self.gpu.as_ref().is_some_and(|gpu| gpu.in_flight())
     }
     /// The mappings Upload's Moves resolve through.
-    pub(crate) fn set_gpu_live(&mut self, live: &'static [&'static crate::gpu::page_tables::Mapping]) -> Result<()> {
+    pub(crate) fn set_gpu_live(
+        &mut self,
+        live: &'static [&'static crate::gpu::page_tables::Mapping],
+    ) -> Result<()> {
         self.gpu.as_mut().ok_or(Error::State)?.set_live(live);
         Ok(())
     }
     /// A later stage's mappings its Moves resolve through.
-    pub(crate) fn set_gpu_extra(&mut self, extra: &'static [&'static crate::gpu::page_tables::Mapping]) -> Result<()> {
+    pub(crate) fn set_gpu_extra(
+        &mut self,
+        extra: &'static [&'static crate::gpu::page_tables::Mapping],
+    ) -> Result<()> {
         self.gpu.as_mut().ok_or(Error::State)?.set_extra(extra);
         Ok(())
     }
@@ -1740,7 +2039,11 @@ impl Body {
             return Err(Error::State);
         }
         let device = 1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes);
-        self.step.as_mut().ok_or(Error::State)?.append(Node { device, op: Op::Move { plan }, after: &[] })
+        self.step.as_mut().ok_or(Error::State)?.append(Node {
+            device,
+            op: Op::Move { plan },
+            after: &[],
+        })
     }
     /// Advance this Step one pass for a stage that appended to it: poll
     /// every device, file completions, post what is ready. A load's own
@@ -1761,8 +2064,14 @@ impl Body {
         self.step.as_ref().map(|step| step.id())
     }
     /// Hold a stage's prepared Program for its node on the copy engine.
-    pub(crate) fn prepare_gpu(&mut self, submission: crate::gpu::execution::Submission<'static>) -> Result<()> {
-        self.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission)
+    pub(crate) fn prepare_gpu(
+        &mut self,
+        submission: crate::gpu::execution::Submission<'static>,
+    ) -> Result<()> {
+        self.gpu
+            .as_mut()
+            .ok_or(Error::State)?
+            .prepare_gpu(submission)
     }
     /// A stage's Program as a node of this Step on the copy engine.
     pub(crate) fn append_gpu_op(&mut self, node: Node<'static>) -> Result<u16> {
@@ -1786,8 +2095,14 @@ impl Body {
     /// Once the sealed Step fenced every node and every load finished, the
     /// channel's device and the Step itself: the Step is the activation's
     /// proof, which the Instance's binding names (`Resources::completed_step`).
-    pub(crate) unsafe fn take_gpu_step(&mut self)
-        -> Result<Option<(crate::gpu::execution::GpuDevice<'static, 'static>, alloc::boxed::Box<BodyStep>)>> {
+    pub(crate) unsafe fn take_gpu_step(
+        &mut self,
+    ) -> Result<
+        Option<(
+            crate::gpu::execution::GpuDevice<'static, 'static>,
+            alloc::boxed::Box<BodyStep>,
+        )>,
+    > {
         let step = self.step.as_ref().ok_or(Error::State)?;
         if !self.sealed || step.status() != Status::Complete || self.current != self.count {
             return Ok(None);
@@ -1803,12 +2118,16 @@ impl Body {
     }
     /// Whether node `node` of this Step fenced.
     pub(crate) fn gpu_node_done(&self, node: u16) -> bool {
-        self.step.as_ref().is_some_and(|step| step.completed_node(node).is_ok())
+        self.step
+            .as_ref()
+            .is_some_and(|step| step.completed_node(node).is_ok())
     }
     /// Seal this Step after Upload's last Move and, once every node fenced
     /// and every load finished, retire it and hand the channel's device
     /// back. `None` while that is still pending.
-    pub(crate) unsafe fn release_gpu(&mut self) -> Result<Option<crate::gpu::execution::GpuDevice<'static, 'static>>> {
+    pub(crate) unsafe fn release_gpu(
+        &mut self,
+    ) -> Result<Option<crate::gpu::execution::GpuDevice<'static, 'static>>> {
         let step = self.step.as_mut().ok_or(Error::State)?;
         if !self.sealed {
             step.seal().map_err(|e| {
@@ -1837,18 +2156,36 @@ impl Body {
     /// overwrote around it and count it landed. `current`, the prefix of
     /// finished loads, is what a reader of the body's payload asks.
     unsafe fn finish_fenced(&mut self, now: u64) -> Result<()> {
-        let step: *const Step<'static, BODY_NODES, 0> = &**self.step.as_ref().ok_or(Error::State)?;
+        let step: *const Step<'static, BODY_NODES, 0> =
+            &**self.step.as_ref().ok_or(Error::State)?;
         for index in self.current..self.appended {
             let read = &mut *self.reads.add(index);
             if read.finished || read.zero || (*step).completed_node(read.node).is_err() {
                 continue;
             }
-            let target = read.buffer.as_ref().or(self.arenas[read.arena].buffer.as_ref()).ok_or(Error::State)?;
-            read.finish(&*step, target, &mut self.site, &mut self.diagnostic, &mut self.span, &mut self.extent_bytes)?;
+            let target = read
+                .buffer
+                .as_ref()
+                .or(self.arenas[read.arena].buffer.as_ref())
+                .ok_or(Error::State)?;
+            read.finish(
+                &*step,
+                target,
+                &mut self.site,
+                &mut self.diagnostic,
+                &mut self.span,
+                &mut self.extent_bytes,
+            )?;
             read.finished = true;
-            self.read_bytes = self.read_bytes.checked_add(read.transfer).ok_or(Error::Capacity)?;
+            self.read_bytes = self
+                .read_bytes
+                .checked_add(read.transfer)
+                .ok_or(Error::Capacity)?;
             if let Some(started) = self.read_started.take() {
-                self.read_ns = self.read_ns.checked_add(now.saturating_sub(started)).ok_or(Error::Capacity)?;
+                self.read_ns = self
+                    .read_ns
+                    .checked_add(now.saturating_sub(started))
+                    .ok_or(Error::Capacity)?;
             }
             self.last_dma = now;
         }
@@ -1868,13 +2205,20 @@ impl Body {
         if !self.done {
             return Err(Error::State);
         }
-        if self.retained.is_none() && self.weight_disk.is_none() { return Ok(false); }
+        if self.retained.is_none() && self.weight_disk.is_none() {
+            return Ok(false);
+        }
         // The weight lanes are devices of the activation's Step: the disk
         // goes to the model once that Step left the body.
-        if self.step.is_some() { return Err(Error::State); }
+        if self.step.is_some() {
+            return Err(Error::State);
+        }
         self.ensure_weight_reader()?;
         let reader = self.retained.take().ok_or(Error::State)?;
-        if reader.busy() { self.retained = Some(reader); return Err(Error::State); }
+        if reader.busy() {
+            self.retained = Some(reader);
+            return Err(Error::State);
+        }
         match self.model.ok_or(Error::State)?.adopt_weights(reader) {
             None => Ok(true),
             Some(back) => {
@@ -1883,21 +2227,43 @@ impl Body {
             }
         }
     }
-    pub(crate) fn cache_wanted_chunks(&self) -> usize { self.resident.wanted_chunks() }
-    pub(crate) fn cache_target_chunk(&self, index: usize) -> Option<(u64, u64)> { self.resident.target(index) }
+    pub(crate) fn cache_wanted_chunks(&self) -> usize {
+        self.resident.wanted_chunks()
+    }
+    pub(crate) fn cache_target_chunk(&self, index: usize) -> Option<(u64, u64)> {
+        self.resident.target(index)
+    }
     /// Place the resident tier's VRAM prefix and RAM suffix.
-    pub(crate) unsafe fn prepare_cache(&mut self, vram: usize) -> Result<()> { self.resident.prepare(vram, CACHE_RESERVE) }
-    pub fn cache_chunks(&self) -> usize { self.resident.active() }
-    pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> { self.resident.chunk(index) }
-    pub(crate) fn cache_staging(&self) -> Option<ObjectId> { self.resident.staging() }
-    pub(crate) fn cache_staging_bytes(&self) -> Option<u64> { self.resident.staging_bytes() }
-    pub(crate) fn cache_vram_chunks(&self) -> usize { self.resident.vram() }
-    pub(crate) unsafe fn cache_complete(&self) { self.model().cache_filled(self.resident.slots()); }
+    pub(crate) unsafe fn prepare_cache(&mut self, vram: usize) -> Result<()> {
+        self.resident.prepare(vram, CACHE_RESERVE)
+    }
+    pub fn cache_chunks(&self) -> usize {
+        self.resident.active()
+    }
+    pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> {
+        self.resident.chunk(index)
+    }
+    pub(crate) fn cache_staging(&self) -> Option<ObjectId> {
+        self.resident.staging()
+    }
+    pub(crate) fn cache_staging_bytes(&self) -> Option<u64> {
+        self.resident.staging_bytes()
+    }
+    pub(crate) fn cache_vram_chunks(&self) -> usize {
+        self.resident.vram()
+    }
+    pub(crate) unsafe fn cache_complete(&self) {
+        self.model().cache_filled(self.resident.slots());
+    }
     unsafe fn ensure_weight_reader(&mut self) -> Result<()> {
         if self.retained.is_none() {
             let lanes = self.weight_disk.as_ref().ok_or(Error::State)?.lanes;
             let disk = self.weight_disk.take().ok_or(Error::State)?;
-            self.retained = Some(WeightReader::new(disk, self.next.checked_add(1 << 32).ok_or(Error::Capacity)?, lanes)?);
+            self.retained = Some(WeightReader::new(
+                disk,
+                self.next.checked_add(1 << 32).ok_or(Error::Capacity)?,
+                lanes,
+            )?);
         }
         Ok(())
     }
@@ -1905,8 +2271,15 @@ impl Body {
     /// lanes, so the activation's reads and copies are one Step. The caller
     /// polls and posts the Step (`step_pass`) and does not reset
     /// cursor/landed, or reuse the stage, until the chunk's copy fenced.
-    pub(crate) unsafe fn fill_cache_chunk(&mut self, chunk: usize, cursor: &mut u32, landed: &mut u32) -> Result<bool> {
-        if !self.done || chunk >= self.cache_chunks() || self.sealed { return Err(Error::State); }
+    pub(crate) unsafe fn fill_cache_chunk(
+        &mut self,
+        chunk: usize,
+        cursor: &mut u32,
+        landed: &mut u32,
+    ) -> Result<bool> {
+        if !self.done || chunk >= self.cache_chunks() || self.sealed {
+            return Err(Error::State);
+        }
         if self.fill.is_none() {
             let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
             self.fill = Some(crate::disk::weights::StepReader::new(disk, 1)?);
@@ -1916,9 +2289,14 @@ impl Body {
             reader: self.fill.as_mut().ok_or(Error::State)?,
             step: self.step.as_deref_mut().ok_or(Error::State)?,
         };
-        self.resident.fill(chunk, cursor, landed, &mut reads,
+        self.resident.fill(
+            chunk,
+            cursor,
+            landed,
+            &mut reads,
             |slot, parts| model.cache_parts(slot, parts).map_err(|_| Error::Invalid),
-            |slot| model.cache_slot_offset(slot))
+            |slot| model.cache_slot_offset(slot),
+        )
     }
 
     /// Plan one read: reserve its Move into the class arena, save the
@@ -1929,10 +2307,14 @@ impl Body {
     /// Owner core, before the Step that posts this read is built.
     unsafe fn plan_read(&mut self, index: usize, step_id: u64) -> Result<()> {
         let read = &mut *self.reads.add(index);
-        let target = read.buffer.as_ref().or(self.arenas[read.arena].buffer.as_ref()).ok_or_else(|| {
-            self.site = 21;
-            Error::State
-        })?;
+        let target = read
+            .buffer
+            .as_ref()
+            .or(self.arenas[read.arena].buffer.as_ref())
+            .ok_or_else(|| {
+                self.site = 21;
+                Error::State
+            })?;
         // A fresh pin: a Move that committed onto this object moved it, and
         // the version the lease was taken at is no longer the object's.
         let (source_id, first) = if read.weight {
@@ -1940,7 +2322,10 @@ impl Body {
                 self.site = 22;
                 Error::State
             })?;
-            (disk._pin.as_ref().ok_or(Error::State)?.object(), read.source.offset & !511)
+            (
+                disk._pin.as_ref().ok_or(Error::State)?.object(),
+                read.source.offset & !511,
+            )
         } else {
             (self.source.object(), read.source.offset & !511)
         };
@@ -2132,7 +2517,10 @@ impl Body {
             return Err(Error::State);
         }
         let read = unsafe { &*self.reads.add(index) };
-        let arena = self.arenas[read.arena].buffer.as_ref().ok_or(Error::State)?;
+        let arena = self.arenas[read.arena]
+            .buffer
+            .as_ref()
+            .ok_or(Error::State)?;
         Ok(LoadedBank {
             bank: read.bank,
             object: arena.object(),
@@ -2145,9 +2533,6 @@ impl Body {
         })
     }
 }
-
-
-
 
 /// How many modules a bind has parsed in this process (fixture diagnosis).
 #[cfg(test)]
@@ -2187,7 +2572,10 @@ unsafe fn code_at(
         if offset < read.source.offset || end > source_end {
             continue;
         }
-        return Some((read.arena, read.destination.checked_add(offset - read.source.offset)?));
+        return Some((
+            read.arena,
+            read.destination.checked_add(offset - read.source.offset)?,
+        ));
     }
     None
 }
@@ -2208,7 +2596,11 @@ unsafe fn code_at(
 /// A load's sector-rounded span in its arena.
 fn rounded(read: &Read) -> Result<(usize, u64, u64)> {
     let start = read.target_offset()?;
-    Ok((read.arena, start, start.checked_add(read.transfer).ok_or(Error::Capacity)?))
+    Ok((
+        read.arena,
+        start,
+        start.checked_add(read.transfer).ok_or(Error::Capacity)?,
+    ))
 }
 /// Whether two rounded spans share bytes in one arena. Bank `n` starts a
 /// `BANK_ALIGN` base past bank `n`'s end with a `BANK_GAP` of 1024 between
@@ -2241,89 +2633,190 @@ mod tests {
     #[test]
     fn owned_pieces_and_alias_arenas_drain_only_their_exact_step_and_preserve_payload() {
         use super::*;
-        use crate::resources::{Completion, Posted, Ticket};
         use crate::memory::{ObjectMemory, Range};
+        use crate::resources::{Completion, Posted, Ticket};
         struct Pool {
-            saved: Option<ObjectMemory<{objects::OBJECTS}, {objects::RANGES}>>,
+            saved: Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>,
             _backing: std::boxed::Box<[u64]>,
             _serial: std::sync::MutexGuard<'static, ()>,
         }
         impl Drop for Pool {
-            fn drop(&mut self) { unsafe { objects::with_memory(|m| *m = self.saved.take().unwrap()); } }
+            fn drop(&mut self) {
+                unsafe {
+                    objects::with_memory(|m| *m = self.saved.take().unwrap());
+                }
+            }
         }
         let serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let mut backing = std::vec![0u64; 12288].into_boxed_slice();
-        let saved = unsafe { objects::with_memory(|m| core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))) };
-        let _pool = Pool { saved: Some(saved), _serial: serial, _backing: {
-            unsafe { objects::add_ram(Range { address: backing.as_mut_ptr() as u64,
-                bytes: (backing.len()*8) as u64 }).unwrap(); }
-            backing
-        }};
-        struct Disk { ticket: Option<Ticket> }
+        let saved = unsafe {
+            objects::with_memory(|m| core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE)))
+        };
+        let _pool = Pool {
+            saved: Some(saved),
+            _serial: serial,
+            _backing: {
+                unsafe {
+                    objects::add_ram(Range {
+                        address: backing.as_mut_ptr() as u64,
+                        bytes: (backing.len() * 8) as u64,
+                    })
+                    .unwrap();
+                }
+                backing
+            },
+        };
+        struct Disk {
+            ticket: Option<Ticket>,
+        }
         impl Device for Disk {
-            fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[crate::Work]) -> Result<Posted> {
+            fn post(
+                &mut self,
+                ticket: Ticket,
+                op: &Op<'_>,
+                batch: &[crate::Work],
+            ) -> Result<Posted> {
                 assert!(batch.is_empty());
-                let Op::Move { plan } = op else { return Err(Error::Invalid); };
-                unsafe { ptr::copy_nonoverlapping(plan.object().location.address as *const u8,
-                    plan.destination().address as *mut u8, plan.object().bytes as usize); }
-                self.ticket = Some(ticket); Ok(Posted::Accepted)
+                let Op::Move { plan } = op else {
+                    return Err(Error::Invalid);
+                };
+                unsafe {
+                    ptr::copy_nonoverlapping(
+                        plan.object().location.address as *const u8,
+                        plan.destination().address as *mut u8,
+                        plan.object().bytes as usize,
+                    );
+                }
+                self.ticket = Some(ticket);
+                Ok(Posted::Accepted)
             }
             fn poll(&mut self) -> Result<Option<Completion>> {
-                Ok(self.ticket.take().map(|ticket| Completion { ticket, result: Ok(()), busy_ns: 0 }))
+                Ok(self.ticket.take().map(|ticket| Completion {
+                    ticket,
+                    result: Ok(()),
+                    busy_ns: 0,
+                }))
             }
         }
-        for owned in [true, false] { unsafe {
-            let source = RamBuffer::allocate(4, 4096, 512).unwrap();
-            let target = RamBuffer::allocate(4, 4096, 512).unwrap();
-            for i in 0..4096 { *source.pointer().add(i) = (i%251+1) as u8; }
-            ptr::write_bytes(target.pointer(), 0x5a, 4096);
-            let mut read = one_read(target, 21, 700, 1024, 29);
-            let mut arena = None;
-            if !owned {
-                arena = read.buffer.take(); read.destination = 277; read.bytes = 700;
-                read.saved.fill(0x5a); read.saved_front = 21; read.saved_back = 303;
+        for owned in [true, false] {
+            unsafe {
+                let source = RamBuffer::allocate(4, 4096, 512).unwrap();
+                let target = RamBuffer::allocate(4, 4096, 512).unwrap();
+                for i in 0..4096 {
+                    *source.pointer().add(i) = (i % 251 + 1) as u8;
+                }
+                ptr::write_bytes(target.pointer(), 0x5a, 4096);
+                let mut read = one_read(target, 21, 700, 1024, 29);
+                let mut arena = None;
+                if !owned {
+                    arena = read.buffer.take();
+                    read.destination = 277;
+                    read.bytes = 700;
+                    read.saved.fill(0x5a);
+                    read.saved_front = 21;
+                    read.saved_back = 303;
+                }
+                let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
+                let offset = read.target_offset().unwrap();
+                let plan = objects::with_memory(|m| {
+                    m.copy_range(
+                        source.lease().unwrap(),
+                        target.lease().unwrap(),
+                        0,
+                        offset,
+                        read.transfer,
+                    )
+                })
+                .unwrap();
+                read.plan.write(plan);
+                let plan = &*read.plan.as_ptr();
+                // The load is node 0 of the body's Step; the rest may still run.
+                let mut step = Step::<BODY_NODES>::open_boxed(29, &[]).unwrap();
+                read.node = step
+                    .append(Node {
+                        device: 0,
+                        op: Op::Move { plan },
+                        after: &[],
+                    })
+                    .unwrap();
+                let mut disk = Disk { ticket: None };
+                step.post_ready(&mut [&mut disk]).unwrap();
+                assert_eq!(step.status(), Status::Running);
+                let (mut site, mut diagnostic, mut span, mut extent) = (0, 0, 0, 0);
+                assert_eq!(
+                    read.finish(
+                        &step,
+                        target,
+                        &mut site,
+                        &mut diagnostic,
+                        &mut span,
+                        &mut extent
+                    ),
+                    Err(Error::Stale)
+                );
+                if !owned {
+                    assert_ne!(
+                        *target.pointer().add(256),
+                        0x5a,
+                        "accepted data cannot restore alias neighbours before its fence"
+                    );
+                }
+                step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
+                let unrelated = Step::<BODY_NODES>::open_boxed(30, &[]).unwrap();
+                assert_eq!(
+                    read.finish(
+                        &unrelated,
+                        target,
+                        &mut site,
+                        &mut diagnostic,
+                        &mut span,
+                        &mut extent
+                    ),
+                    Err(Error::Stale)
+                );
+                read.finish(
+                    &step,
+                    target,
+                    &mut site,
+                    &mut diagnostic,
+                    &mut span,
+                    &mut extent,
+                )
+                .unwrap();
+                let payload = if owned { 21 } else { 277 };
+                assert_eq!(
+                    core::slice::from_raw_parts(target.pointer().add(payload), 700),
+                    core::slice::from_raw_parts(source.pointer().add(21), 700)
+                );
+                if !owned {
+                    assert!(core::slice::from_raw_parts(target.pointer(), 277)
+                        .iter()
+                        .all(|v| *v == 0x5a));
+                    assert!(
+                        core::slice::from_raw_parts(target.pointer().add(977), 4096 - 977)
+                            .iter()
+                            .all(|v| *v == 0x5a)
+                    );
+                }
             }
-            let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
-            let offset = read.target_offset().unwrap();
-            let plan = objects::with_memory(|m| m.copy_range(source.lease().unwrap(),
-                target.lease().unwrap(), 0, offset, read.transfer)).unwrap();
-            read.plan.write(plan);
-            let plan = &*read.plan.as_ptr();
-            // The load is node 0 of the body's Step; the rest may still run.
-            let mut step = Step::<BODY_NODES>::open_boxed(29, &[]).unwrap();
-            read.node = step.append(Node { device: 0, op: Op::Move { plan }, after: &[] }).unwrap();
-            let mut disk = Disk { ticket: None };
-            step.post_ready(&mut [&mut disk]).unwrap();
-            assert_eq!(step.status(), Status::Running);
-            let (mut site, mut diagnostic, mut span, mut extent) = (0, 0, 0, 0);
-            assert_eq!(read.finish(&step, target, &mut site, &mut diagnostic,
-                &mut span, &mut extent), Err(Error::Stale));
-            if !owned { assert_ne!(*target.pointer().add(256), 0x5a,
-                "accepted data cannot restore alias neighbours before its fence"); }
-            step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
-            let unrelated = Step::<BODY_NODES>::open_boxed(30, &[]).unwrap();
-            assert_eq!(read.finish(&unrelated, target, &mut site, &mut diagnostic,
-                &mut span, &mut extent), Err(Error::Stale));
-            read.finish(&step, target, &mut site, &mut diagnostic,
-                &mut span, &mut extent).unwrap();
-            let payload = if owned { 21 } else { 277 };
-            assert_eq!(core::slice::from_raw_parts(target.pointer().add(payload), 700),
-                core::slice::from_raw_parts(source.pointer().add(21), 700));
-            if !owned {
-                assert!(core::slice::from_raw_parts(target.pointer(), 277).iter().all(|v| *v==0x5a));
-                assert!(core::slice::from_raw_parts(target.pointer().add(977), 4096-977)
-                    .iter().all(|v| *v==0x5a));
-            }
-        }}
+        }
     }
 
     #[test]
     fn graph_ram_admission_waits_without_allocating_then_uses_the_same_plan() {
-        use crate::memory::{ObjectMemory, Range, Tier, Kind, Error};
+        use crate::memory::{Error, Kind, ObjectMemory, Range, Tier};
         const G: u64 = 1 << 30;
         const L: u64 = 2 << 20;
         let mut memory = ObjectMemory::<32, 64>::new(73);
-        memory.add_range(Tier::Ram, Range { address: L, bytes: 12 * G }).unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: L,
+                    bytes: 12 * G,
+                },
+            )
+            .unwrap();
         // Another idle Instance holds its immutable body. A graph copy's
         // three arena extents cannot fit until that backing retires.
         let victim = memory.allocate(Kind::Program, Tier::Ram, 8 * G, L).unwrap();
@@ -2334,49 +2827,110 @@ mod tests {
         assert_eq!(plan[2], (31_457_280 + L, L));
         let before = memory.stats(Tier::Ram);
         for _ in 0..3 {
-            assert!(memory.needs_room_for(Tier::Ram, plan.into_iter().map(Ok)).unwrap());
-            assert_eq!(memory.stats(Tier::Ram), before, "waiting never owns a partial arena or descriptor");
+            assert!(memory
+                .needs_room_for(Tier::Ram, plan.into_iter().map(Ok))
+                .unwrap());
+            assert_eq!(
+                memory.stats(Tier::Ram),
+                before,
+                "waiting never owns a partial arena or descriptor"
+            );
         }
-        assert_eq!(memory.allocate(Kind::Program, Tier::Ram, plan[1].0, L), Err(Error::NoSpace));
+        assert_eq!(
+            memory.allocate(Kind::Program, Tier::Ram, plan[1].0, L),
+            Err(Error::NoSpace)
+        );
         memory.free(victim).unwrap();
-        assert!(!memory.needs_room_for(Tier::Ram, plan.into_iter().map(Ok)).unwrap());
+        assert!(!memory
+            .needs_room_for(Tier::Ram, plan.into_iter().map(Ok))
+            .unwrap());
         let mut objects = alloc::vec::Vec::new();
         for (bytes, alignment) in plan {
-            if bytes != 0 { objects.push(memory.allocate(Kind::Program, Tier::Ram, bytes, alignment).unwrap()); }
+            if bytes != 0 {
+                objects.push(
+                    memory
+                        .allocate(Kind::Program, Tier::Ram, bytes, alignment)
+                        .unwrap(),
+                );
+            }
         }
-        for object in objects { memory.free(object).unwrap(); }
+        for object in objects {
+            memory.free(object).unwrap();
+        }
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 12 * G);
-        assert_eq!(super::graph_ram_requests([u64::MAX, 0, 0], 1), Err(crate::Error::Capacity));
+        assert_eq!(
+            super::graph_ram_requests([u64::MAX, 0, 0], 1),
+            Err(crate::Error::Capacity)
+        );
     }
 
     #[test]
     fn graph_small_arena_cannot_split_the_only_gap_for_its_large_arena() {
-        use crate::memory::{ObjectMemory, Range, Tier, Kind, Error};
+        use crate::memory::{Error, Kind, ObjectMemory, Range, Tier};
         const G: u64 = 1 << 30;
         const L: u64 = 2 << 20;
         let mut memory = ObjectMemory::<32, 64>::new(74);
-        memory.add_range(Tier::Ram, Range { address: L, bytes: 8 * G + G / 2 }).unwrap();
-        memory.add_range(Tier::Ram, Range { address: 16 * G, bytes: G / 2 }).unwrap();
-        let requests = super::graph_ram_requests([104 << 20, 8 * G + G / 2, 32 << 20], 2106).unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: L,
+                    bytes: 8 * G + G / 2,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 16 * G,
+                    bytes: G / 2,
+                },
+            )
+            .unwrap();
+        let requests =
+            super::graph_ram_requests([104 << 20, 8 * G + G / 2, 32 << 20], 2106).unwrap();
         // The old program-first order consumes the only tensor-sized gap,
         // although another gap can hold all of the smaller class arenas.
-        assert!(memory.needs_room_for(Tier::Ram, requests.into_iter().map(Ok)).unwrap());
-        let program = memory.allocate(Kind::Program,Tier::Ram,requests[0].0,L).unwrap();
-        assert_eq!(memory.allocate(Kind::Program,Tier::Ram,requests[1].0,L),Err(Error::NoSpace));
+        assert!(memory
+            .needs_room_for(Tier::Ram, requests.into_iter().map(Ok))
+            .unwrap());
+        let program = memory
+            .allocate(Kind::Program, Tier::Ram, requests[0].0, L)
+            .unwrap();
+        assert_eq!(
+            memory.allocate(Kind::Program, Tier::Ram, requests[1].0, L),
+            Err(Error::NoSpace)
+        );
         memory.free(program).unwrap();
         let order = super::graph_arena_order(&requests);
-        assert_eq!(order,[1,0,2]);
-        let before=memory.stats(Tier::Ram);
-        assert!(!memory.needs_room_for(Tier::Ram,
-            order.into_iter().chain(core::iter::once(3)).map(|index|Ok(requests[index]))).unwrap());
-        assert_eq!(memory.stats(Tier::Ram),before);
-        let mut held=alloc::vec::Vec::new();
+        assert_eq!(order, [1, 0, 2]);
+        let before = memory.stats(Tier::Ram);
+        assert!(!memory
+            .needs_room_for(
+                Tier::Ram,
+                order
+                    .into_iter()
+                    .chain(core::iter::once(3))
+                    .map(|index| Ok(requests[index]))
+            )
+            .unwrap());
+        assert_eq!(memory.stats(Tier::Ram), before);
+        let mut held = alloc::vec::Vec::new();
         for index in order.into_iter().chain(core::iter::once(3)) {
-            let (bytes,align)=requests[index];
-            if bytes!=0 {held.push(memory.allocate(Kind::Program,Tier::Ram,bytes,align).unwrap());}
+            let (bytes, align) = requests[index];
+            if bytes != 0 {
+                held.push(
+                    memory
+                        .allocate(Kind::Program, Tier::Ram, bytes, align)
+                        .unwrap(),
+                );
+            }
         }
-        for object in held {memory.free(object).unwrap();}
-        assert_eq!(memory.stats(Tier::Ram),before);
+        for object in held {
+            memory.free(object).unwrap();
+        }
+        assert_eq!(memory.stats(Tier::Ram), before);
     }
 
     /// Two reads share a Step only when their rounded spans are disjoint.
@@ -2403,7 +2957,10 @@ mod tests {
         assert!(touches(spans[0], spans[1]), "an overlapping read waits");
         // A different bank never touches, and read 3 starts past read 1's
         // own arena neighbour.
-        assert!(!touches(spans[1], spans[2]), "another bank may run beside it");
+        assert!(
+            !touches(spans[1], spans[2]),
+            "another bank may run beside it"
+        );
         assert!(!touches(spans[2], spans[3]));
         // Read 3 starts at read 0's end, which does not overlap it.
         assert!(!touches(spans[0], spans[3]), "adjacent spans run together");
@@ -2450,7 +3007,10 @@ mod tests {
         // so `bank index -> module` is not a division.
         let programs = directory.program_bytes() as usize;
         assert_eq!(
-            image[..programs].windows(4).filter(|w| *w == b"\x7fELF").count(),
+            image[..programs]
+                .windows(4)
+                .filter(|w| *w == b"\x7fELF")
+                .count(),
             0,
             "the programs container holds no ELF, so a bank is not a module"
         );
@@ -2486,8 +3046,6 @@ mod tests {
             "the Image that constant was measured on: the last body sits where it says"
         );
     }
-
-
 
     /// The prompt tables the bind is driven from, read here rather than
     /// through the model crate (which this feature does not depend on).
@@ -2527,9 +3085,7 @@ mod tests {
 
     /// Read the prompt's module and kernel tables.
     pub(super) fn prompt(data: &'static [u8], origin: u64) -> Prompt {
-        let u32at = |o: usize| {
-            u32::from_le_bytes(data[o..o + 4].try_into().unwrap())
-        };
+        let u32at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().unwrap());
         let header = Header {
             magic: data[0..8].try_into().unwrap(),
             version: u32at(8),
@@ -2631,14 +3187,26 @@ mod tests {
     fn a_load_names_which_bound_it_broke() {
         // A span that reaches past the disk.
         assert_eq!(
-            Plan::of(FileRange { offset: 0, bytes: 4096 }, 2048),
+            Plan::of(
+                FileRange {
+                    offset: 0,
+                    bytes: 4096
+                },
+                2048
+            ),
             Err(PlanError::Span)
         );
         // A leading offset past the arena's front pad. `FRONT` is one
         // sector, so only an aligned source cannot produce this; the check
         // is still the bound that protects the pad.
         assert_eq!(
-            Plan::of(FileRange { offset: 0, bytes: u64::MAX }, 100 << 30),
+            Plan::of(
+                FileRange {
+                    offset: 0,
+                    bytes: u64::MAX
+                },
+                100 << 30
+            ),
             Err(PlanError::Length)
         );
         assert_eq!(FRONT, 512);
@@ -2654,7 +3222,12 @@ mod tests {
     /// than restating a number.
     #[test]
     fn the_plan_destination_lies_one_leading_before_the_payload() {
-        for (offset, bytes) in [(12u64, 4096u64), (0, 512), (2_058_252, 1024), (504, 8 << 20)] {
+        for (offset, bytes) in [
+            (12u64, 4096u64),
+            (0, 512),
+            (2_058_252, 1024),
+            (504, 8 << 20),
+        ] {
             let plan = Plan::of(FileRange { offset, bytes }, 100 << 30).unwrap();
             let destination = 512u64; // FRONT, for an Image offset of zero
             let asked = destination - plan.leading as u64;
@@ -2709,10 +3282,7 @@ mod tests {
         // A body whose only read covers the range resolves to its arena
         // offset, and the arena's own front pad is part of that number.
         assert_eq!(at(1000, 128), Some((TENSOR, (2 << 20) + FRONT)));
-        assert_eq!(
-            at(1000 + 512, 128),
-            Some((TENSOR, (2 << 20) + FRONT + 512))
-        );
+        assert_eq!(at(1000 + 512, 128), Some((TENSOR, (2 << 20) + FRONT + 512)));
         assert_eq!(
             at(1000, 4096),
             Some((TENSOR, (2 << 20) + FRONT)),
@@ -2724,9 +3294,6 @@ mod tests {
         assert_eq!(at(999, 8), None);
         assert_eq!(at(1000 + 4096, 8), None);
         // An undrained read is not a destination yet.
-        assert_eq!(
-            unsafe { super::code_at(base, 1, 0, 1000, 128) },
-            None
-        );
+        assert_eq!(unsafe { super::code_at(base, 1, 0, 1000, 128) }, None);
     }
 }

@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 //! Original ggml Expert MMQ/quantize ABI, selected from this Image's table.
 //! No GPU implementation, placement policy, allocator, upload or host wait.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     program::{Arguments as Args, Call, Program, Registry},
     Model, PromptMmq,
 };
-use modelos_core::{gpu::{
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},
-    },Work};
+    },
+    Work,
+};
 type Result<T> = gpu::Result<T>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {

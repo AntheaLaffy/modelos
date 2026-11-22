@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Immutable Tensor/control initialization sources in a model directory.
 //! These are exact extents and original aliases, not captured live contents.
-use super::{Error, Result};
 use super::directory::Alias;
 use super::record;
+use super::{Error, Result};
 use core::mem::size_of;
 
 #[repr(C)]
@@ -42,9 +42,17 @@ struct Wire {
 /// Initialization reads a selected immutable Image payload or its source
 /// disk; zero fill is an Op, never borrowed captured live memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Initialization { Zero, Payload(u64), Source(u64) }
+pub enum Initialization {
+    Zero,
+    Payload(u64),
+    Source(u64),
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InitSpan { pub offset: u64, pub bytes: u64, pub source: Initialization }
+pub struct InitSpan {
+    pub offset: u64,
+    pub bytes: u64,
+    pub source: Initialization,
+}
 #[derive(Clone, Copy)]
 pub struct Tensors<'a> {
     wire: Wire,
@@ -199,16 +207,28 @@ impl<'a> Tensors<'a> {
         }
         Ok(())
     }
-    pub fn banks(&self) -> u32 { self.wire.count }
-    pub fn spans(&self) -> u32 { self.wire.parts }
-    pub fn initialized_bytes(&self) -> u64 { self.wire.initialized_bytes }
+    pub fn banks(&self) -> u32 {
+        self.wire.count
+    }
+    pub fn spans(&self) -> u32 {
+        self.wire.parts
+    }
+    pub fn initialized_bytes(&self) -> u64 {
+        self.wire.initialized_bytes
+    }
     pub fn initialization(&self, index: u32) -> Result<InitSpan> {
         let s = self.span(index)?;
         let source = match s.kind {
-            0 => Initialization::Zero, 1 => Initialization::Payload(s.source),
-            2 => Initialization::Source(s.source), _ => return Err(Error::Invalid),
+            0 => Initialization::Zero,
+            1 => Initialization::Payload(s.source),
+            2 => Initialization::Source(s.source),
+            _ => return Err(Error::Invalid),
         };
-        Ok(InitSpan { offset: s.offset, bytes: s.bytes, source })
+        Ok(InitSpan {
+            offset: s.offset,
+            bytes: s.bytes,
+            source,
+        })
     }
 }
 #[cfg(test)]
@@ -216,8 +236,8 @@ mod tests {
     use super::*;
     #[test]
     fn immutable_wire_records_keep_their_source_format() {
-        assert_eq!(size_of::<Wire>(),48);
-        assert_eq!(size_of::<Bank>(),32);
-        assert_eq!(size_of::<Span>(),32);
+        assert_eq!(size_of::<Wire>(), 48);
+        assert_eq!(size_of::<Bank>(), 32);
+        assert_eq!(size_of::<Span>(), 32);
     }
 }

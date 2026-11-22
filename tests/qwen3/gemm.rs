@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_models::qwen3::native as native;
+use modelos_models::qwen3::native;
 use native::gemm::WmmaGemm;
 fn shape() -> WmmaGemm {
     WmmaGemm {

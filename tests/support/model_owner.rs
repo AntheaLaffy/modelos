@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Actual Engine load/compiler/Step/Channel path; flags/results are emulated.
-use modelos_core::{engine::{
-        CpuKernels, CpuQueue, ModelGpu,
-    },model::runtime::Binding,step::{Device, Node, Op, Producer, Release, Rows, Step},Engine,Error,Image,Work};
-use modelos_models::{qwen3::execution::Round};
+use modelos_core::{
+    engine::{CpuKernels, CpuQueue, ModelGpu},
+    model::runtime::Binding,
+    step::{Device, Node, Op, Producer, Release, Rows, Step},
+    Engine, Error, Image, Work,
+};
+use modelos_models::qwen3::execution::Round;
 use std::cell::UnsafeCell;
 pub fn activation() -> Step<'static, 1> {
     activation_with_id(9001)
@@ -64,16 +67,32 @@ pub fn drive_with_rejected<'a>(
     tokens: &[UnsafeCell<i64>],
     rejected: &[Round<'a>],
 ) {
-    drive_observe(binding,image,round,kernels,signal,tokens,rejected,false)
+    drive_observe(
+        binding, image, round, kernels, signal, tokens, rejected, false,
+    )
 }
 /// Exercise the same bound model/Step with state projection after Commit.
 /// This changes no production mode or export and emulates device bytes only.
-pub fn drive_checkpoint<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,
-    kernels:u32,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>]){
-    drive_observe(binding,image,round,kernels,signal,tokens,&[],true)
+pub fn drive_checkpoint<'a>(
+    binding: impl Into<Binding<'a>>,
+    image: Image,
+    round: Round<'a>,
+    kernels: u32,
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+) {
+    drive_observe(binding, image, round, kernels, signal, tokens, &[], true)
 }
-fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<'a>,
-    kernels:u32,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],rejected:&[Round<'a>],project:bool){
+fn drive_observe<'a>(
+    binding: impl Into<Binding<'a>>,
+    mut image: Image,
+    round: Round<'a>,
+    kernels: u32,
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+    rejected: &[Round<'a>],
+    project: bool,
+) {
     let sampled = round.plan.sample;
     if sampled
         && round.phase == modelos_core::Phase::Prefill
@@ -104,10 +123,17 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
     // must remain usable through this same model-runtime trait.
     struct Foreign;
     impl modelos_core::model::runtime::RoundSchema for Foreign {
-        type Data<'b>=(&'b [u32],u8);
+        type Data<'b> = (&'b [u32], u8);
     }
-    let foreign=(&[7u32][..],9u8);
-    assert_eq!(unsafe{gpu.queue_round(modelos_core::model::runtime::Round::borrow::<Foreign>(&foreign))},Err(Error::Invalid));
+    let foreign = (&[7u32][..], 9u8);
+    assert_eq!(
+        unsafe {
+            gpu.queue_round(modelos_core::model::runtime::Round::borrow::<Foreign>(
+                &foreign,
+            ))
+        },
+        Err(Error::Invalid)
+    );
     assert!(gpu.current_program().is_none());
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
@@ -169,18 +195,24 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
     } else {
         modelos_core::Phase::Prefill
     };
-    assert_eq!(unsafe { gpu.queue_round(wrong_phase.borrowed()) }, Err(Error::Invalid));
+    assert_eq!(
+        unsafe { gpu.queue_round(wrong_phase.borrowed()) },
+        Err(Error::Invalid)
+    );
     if !hidden {
         let mut no_sample = round;
         no_sample.plan.sample = false;
-        assert_eq!(unsafe { gpu.queue_round(no_sample.borrowed()) }, Err(Error::Invalid));
+        assert_eq!(
+            unsafe { gpu.queue_round(no_sample.borrowed()) },
+            Err(Error::Invalid)
+        );
     }
     let mut out = vec![u32::MAX; round.work.len()];
     if !project {
-    assert_eq!(
-        gpu.submit_batch(round.phase, &scheduled, &mut out),
-        Err(Error::State)
-    );
+        assert_eq!(
+            gpu.submit_batch(round.phase, &scheduled, &mut out),
+            Err(Error::State)
+        );
     }
     for invalid in rejected {
         unsafe { gpu.queue_round(invalid.borrowed()) }.unwrap();
@@ -196,10 +228,10 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
     let mut stale = scheduled.clone();
     stale[0].count += 1;
     if !project {
-    assert_eq!(
-        gpu.submit_batch(round.phase, &stale, &mut out),
-        Err(Error::Invalid)
-    );
+        assert_eq!(
+            gpu.submit_batch(round.phase, &stale, &mut out),
+            Err(Error::Invalid)
+        );
     }
     assert!(gpu.current_program().is_none());
     let initial: Vec<_> = round
@@ -219,13 +251,18 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
             Ok(false)
         );
         if project {
-            assert_eq!(gpu.request_checkpoint_layout(round.work[0],modelos_core::model::StateCopy::Save),Err(Error::State));
+            assert_eq!(
+                gpu.request_checkpoint_layout(round.work[0], modelos_core::model::StateCopy::Save),
+                Err(Error::State)
+            );
         }
         let info = gpu.current_program().unwrap();
         assert_eq!(info.kernels, kernels);
-        assert_eq!(info.encoding_reused,
+        assert_eq!(
+            info.encoding_reused,
             round.phase == modelos_core::Phase::Decode && sampled && pass == 2,
-            "only a drained, matching decode with a separate CPU source may reuse encoding");
+            "only a drained, matching decode with a separate CPU source may reuse encoding"
+        );
         assert_eq!(info.key.program, key.layout);
         assert!(info.key.bindings > previous);
         previous = info.key.bindings;
@@ -245,7 +282,10 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
             assert_eq!(gpu.request_version(*w).unwrap(), *v);
         }
         assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
-        assert_eq!(unsafe { gpu.queue_round(round.borrowed()) }, Err(Error::State));
+        assert_eq!(
+            unsafe { gpu.queue_round(round.borrowed()) },
+            Err(Error::State)
+        );
         assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 91);
         for (i, cell) in tokens.iter().enumerate() {
             unsafe { std::ptr::write_volatile(cell.get(), (17 + i) as i64) }
@@ -300,20 +340,48 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
                 };
                 assert_eq!(committed.history, expected); // NOT sampled 17+i.
                 if project {
-                    use modelos_core::{model::StateCopy,memory::Region};
-                    let layout=gpu.request_checkpoint_layout(*w,StateCopy::Save).unwrap().unwrap();
-                    assert_eq!(layout.version,committed);
-                    let mut schema=vec![0xa5;layout.schema_bytes];
-                    let mut regions=vec![Region::default();layout.space.region_capacity as usize];
-                    let short=schema.len()-1;
-                    assert_eq!(gpu.encode_request_checkpoint(*w,StateCopy::Save,&mut schema[..short],&mut regions),Err(Error::Capacity));
-                    assert!(schema.iter().all(|&b|b==0xa5));assert!(regions.iter().all(|r|r.bytes==0));
-                    assert_eq!(gpu.encode_request_checkpoint(*w,StateCopy::Save,&mut schema,&mut regions),Ok(layout));
-                    let mut bytes=0;
-                    for region in regions{assert_eq!(region.offset,bytes);assert!(region.bytes>0&&region.address!=0);bytes+=region.bytes;}
-                    assert_eq!(bytes,layout.space.payload_bytes);
-                    assert_eq!(gpu.request_version(*w).unwrap(),committed);
-                    assert_eq!(gpu.request_checkpoint_layout(*w,StateCopy::Restore(committed)),Err(Error::State));
+                    use modelos_core::{memory::Region, model::StateCopy};
+                    let layout = gpu
+                        .request_checkpoint_layout(*w, StateCopy::Save)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(layout.version, committed);
+                    let mut schema = vec![0xa5; layout.schema_bytes];
+                    let mut regions =
+                        vec![Region::default(); layout.space.region_capacity as usize];
+                    let short = schema.len() - 1;
+                    assert_eq!(
+                        gpu.encode_request_checkpoint(
+                            *w,
+                            StateCopy::Save,
+                            &mut schema[..short],
+                            &mut regions
+                        ),
+                        Err(Error::Capacity)
+                    );
+                    assert!(schema.iter().all(|&b| b == 0xa5));
+                    assert!(regions.iter().all(|r| r.bytes == 0));
+                    assert_eq!(
+                        gpu.encode_request_checkpoint(
+                            *w,
+                            StateCopy::Save,
+                            &mut schema,
+                            &mut regions
+                        ),
+                        Ok(layout)
+                    );
+                    let mut bytes = 0;
+                    for region in regions {
+                        assert_eq!(region.offset, bytes);
+                        assert!(region.bytes > 0 && region.address != 0);
+                        bytes += region.bytes;
+                    }
+                    assert_eq!(bytes, layout.space.payload_bytes);
+                    assert_eq!(gpu.request_version(*w).unwrap(), committed);
+                    assert_eq!(
+                        gpu.request_checkpoint_layout(*w, StateCopy::Restore(committed)),
+                        Err(Error::State)
+                    );
                     println!("actual Image checkpoint port: {} regions/{} KV bytes, committed position{}; no transfer/cache publication",layout.space.region_capacity,bytes,committed.position);
                 }
             }
@@ -321,7 +389,10 @@ fn drive_observe<'a>(binding:impl Into<Binding<'a>>,mut image:Image,round:Round<
         assert!(gpu.current_program().is_none());
         println!("actual Native Memory begin/drain/abort-or-batchCommit pass{pass}: Image-key{} batch{}; simulated device fence/output",key.layout,round.work.len());
     }
-    assert_eq!(unsafe { gpu.queue_round(round.borrowed()) }, Err(Error::Stale));
+    assert_eq!(
+        unsafe { gpu.queue_round(round.borrowed()) },
+        Err(Error::Stale)
+    );
     for w in round.work {
         gpu.release(*w).unwrap();
         assert!(gpu.owned_prompt(*w).is_err());
@@ -350,7 +421,10 @@ fn drive_instance<'a>(
     output_budget: u32,
     pressure: Option<bool>,
 ) {
-    use modelos_core::{Admission,Instance,InstanceState,InstanceWorkspace,InstanceWorkspaceLayout,Policy,StepBudget};
+    use modelos_core::{
+        Admission, Instance, InstanceState, InstanceWorkspace, InstanceWorkspaceLayout, Policy,
+        StepBudget,
+    };
     let identity = image.identity();
     image.validate(identity).unwrap();
     let layout = InstanceWorkspaceLayout::for_image(&image).unwrap();
@@ -379,8 +453,16 @@ fn drive_instance<'a>(
         .ok()
         .unwrap();
     assert_eq!(instance.state(), InstanceState::Ready);
-    if let Some(expected_wait)=pressure {
-        drive_waiting_cohort(&mut instance,round.work,signal,tokens,output_budget,expected_wait);return;
+    if let Some(expected_wait) = pressure {
+        drive_waiting_cohort(
+            &mut instance,
+            round.work,
+            signal,
+            tokens,
+            output_budget,
+            expected_wait,
+        );
+        return;
     }
     if automatic && round.work.len() > 1 {
         drive_late_cohort(&mut instance, round.work, signal, tokens, output_budget);
@@ -402,75 +484,148 @@ fn drive_instance<'a>(
             .map(|i| (i + 7) % instance.image().bounds().vocab)
             .collect();
         let handle = if automatic {
-            use modelos_core::server::{body,serve,stage::Phase as WirePhase};
-            let head=b"POST /generate HTTP/1.1\r\n\r\n";
-            let mut input=head.to_vec();
-            let mut words=vec![body::MAGIC,body::VERSION,(12+prompt.len()*4)as u32,1,w.request, w.count,2];
+            use modelos_core::server::{body, serve, stage::Phase as WirePhase};
+            let head = b"POST /generate HTTP/1.1\r\n\r\n";
+            let mut input = head.to_vec();
+            let mut words = vec![
+                body::MAGIC,
+                body::VERSION,
+                (12 + prompt.len() * 4) as u32,
+                1,
+                w.request,
+                w.count,
+                2,
+            ];
             words.extend_from_slice(&prompt);
-            for word in words {input.extend_from_slice(&word.to_le_bytes());}
-            connection.used=true;connection.phase=WirePhase::Body;connection.session=41;
-            connection.length=head.len();connection.body=input.len()-head.len();connection.have=input.len();
-            assert_eq!(connection.instance,0,"start with unresolved/default route identity");
-            let mut requests=[body::Request{id:0,tokens:0,budget:0,prompt:&[]};1];
-            let mut aligned=vec![0u32;input.len().div_ceil(4)];
-            let mut admitted=[modelos_core::Handle{slot:0,generation:0}];
-            assert_eq!(serve::admit_body((9,&mut instance),41,0,&mut connection,&mut input,
-                &mut requests,&mut aligned,&mut admitted),Ok((1,0)));
-            assert_eq!(connection.instance,9,"registry owner differs from both Image key and default ordinal0");
+            for word in words {
+                input.extend_from_slice(&word.to_le_bytes());
+            }
+            connection.used = true;
+            connection.phase = WirePhase::Body;
+            connection.session = 41;
+            connection.length = head.len();
+            connection.body = input.len() - head.len();
+            connection.have = input.len();
+            assert_eq!(
+                connection.instance, 0,
+                "start with unresolved/default route identity"
+            );
+            let mut requests = [body::Request {
+                id: 0,
+                tokens: 0,
+                budget: 0,
+                prompt: &[],
+            }; 1];
+            let mut aligned = vec![0u32; input.len().div_ceil(4)];
+            let mut admitted = [modelos_core::Handle {
+                slot: 0,
+                generation: 0,
+            }];
+            assert_eq!(
+                serve::admit_body(
+                    (9, &mut instance),
+                    41,
+                    0,
+                    &mut connection,
+                    &mut input,
+                    &mut requests,
+                    &mut aligned,
+                    &mut admitted
+                ),
+                Ok((1, 0))
+            );
+            assert_eq!(
+                connection.instance, 9,
+                "registry owner differs from both Image key and default ordinal0"
+            );
             admitted[0]
-        } else { instance
-            .admit(
-                Admission {
-                    session: 41,
-                    sharing_scope: 0,
-                    request: w.request,
-                    output: if automatic {2} else {1},
-                    first_deadline: 100,
-                    token_interval: 1,
-                },
-                &prompt,
-            )
-            .unwrap() };
+        } else {
+            instance
+                .admit(
+                    Admission {
+                        session: 41,
+                        sharing_scope: 0,
+                        request: w.request,
+                        output: if automatic { 2 } else { 1 },
+                        first_deadline: 100,
+                        token_interval: 1,
+                    },
+                    &prompt,
+                )
+                .unwrap()
+        };
         assert_eq!(handle, w.handle);
         prompt.fill(0); // reserve owns the earlier known input.
         handles.push(handle);
     }
-    use modelos_core::engine::owner_loop::{self,Candidate,Instance as OwnerInstance};
-    let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
-    let mut owner_events=[None;owner_loop::EVENTS];
-    let mut posted=[0;owner_loop::MAX_INSTANCES];let mut cursor=0;
-    let mut tick=|held:&mut Instance<ModelGpu<'a>>,now| {
-        let pass=owner_loop::pass(&mut candidates,held,
-            |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
-            &mut owner_events,&modelos_core::gpu::runlist::Runlists::empty(),
-            &mut posted,&mut cursor,now).unwrap();
-        (pass,owner_events)
+    use modelos_core::engine::owner_loop::{self, Candidate, Instance as OwnerInstance};
+    let mut candidates = [Candidate {
+        id: 1,
+        state: 1,
+        channel: 37,
+        in_flight: 0,
+    }];
+    let mut owner_events = [None; owner_loop::EVENTS];
+    let mut posted = [0; owner_loop::MAX_INSTANCES];
+    let mut cursor = 0;
+    let mut tick = |held: &mut Instance<ModelGpu<'a>>, now| {
+        let pass = owner_loop::pass(
+            &mut candidates,
+            held,
+            |held, id| {
+                if id == 1 {
+                    Some(held as &mut dyn OwnerInstance)
+                } else {
+                    None
+                }
+            },
+            &mut owner_events,
+            &modelos_core::gpu::runlist::Runlists::empty(),
+            &mut posted,
+            &mut cursor,
+            now,
+        )
+        .unwrap();
+        (pass, owner_events)
     };
-    if !automatic {unsafe { instance.queue_model_round(round.borrowed()) }.unwrap();}
+    if !automatic {
+        unsafe { instance.queue_model_round(round.borrowed()) }.unwrap();
+    }
     if automatic {
-        let(first,_)=tick(&mut instance,1);
-        assert_eq!((first.posted,first.polled,first.events),(1,0,0));
+        let (first, _) = tick(&mut instance, 1);
+        assert_eq!((first.posted, first.polled, first.events), (1, 0, 0));
         assert!(instance.step_in_flight());
-    } else {assert_eq!(instance.submit_step(),Ok(true));}
+    } else {
+        assert_eq!(instance.submit_step(), Ok(true));
+    }
     assert_eq!(
         unsafe { instance.queue_model_round(round.borrowed()) },
         Err(Error::State)
     );
     let mut events = vec![None; round.work.len()];
     if automatic {
-        let(p,e)=tick(&mut instance,2);assert_eq!((p.polled,p.posted),(0,0));
+        let (p, e) = tick(&mut instance, 2);
+        assert_eq!((p.polled, p.posted), (0, 0));
         events.copy_from_slice(&e[..round.work.len()]);
-    } else {assert_eq!(instance.poll_step(&mut events),Ok(None));}
+    } else {
+        assert_eq!(instance.poll_step(&mut events), Ok(None));
+    }
     assert!(events.iter().all(Option::is_none));
     for (i, token) in tokens.iter().enumerate() {
         unsafe { std::ptr::write_volatile(token.get(), 17 + i as i64) }
     }
     unsafe { std::ptr::write_volatile(signal.get(), 91) };
     if automatic {
-        let(p,e)=tick(&mut instance,100);
-        assert_eq!((p.polled,p.posted),(1,1),"fenced prefill posts its decode through same owner");
+        let (p, e) = tick(&mut instance, 100);
+        assert_eq!(
+            (p.polled, p.posted),
+            (1, 1),
+            "fenced prefill posts its decode through same owner"
+        );
         events.copy_from_slice(&e[..round.work.len()]);
-    } else {assert_eq!(instance.poll_step(&mut events),Ok(Some(round.work.len())));}
+    } else {
+        assert_eq!(instance.poll_step(&mut events), Ok(Some(round.work.len())));
+    }
     for (i, event) in events.iter().enumerate() {
         let event = event.unwrap();
         assert_eq!(event.handle, handles[i]);
@@ -480,19 +635,30 @@ fn drive_instance<'a>(
         assert_eq!(event.sequence, 1);
     }
     if automatic {
-        assert_eq!(round.work.len(),1);
+        assert_eq!(round.work.len(), 1);
         // The pass acknowledged the canonical first publication and posted
         // decode without queue_model_round or a direct submit_step call.
         assert!(instance.step_in_flight());
-        let(p,_)=tick(&mut instance,101);assert_eq!((p.polled,p.posted),(0,0));
-        unsafe {std::ptr::write_volatile(tokens[0].get(),18);std::ptr::write_volatile(signal.get(),91);}
-        let(p,e)=tick(&mut instance,102);assert_eq!((p.polled,p.posted),(1,0));
+        let (p, _) = tick(&mut instance, 101);
+        assert_eq!((p.polled, p.posted), (0, 0));
+        unsafe {
+            std::ptr::write_volatile(tokens[0].get(), 18);
+            std::ptr::write_volatile(signal.get(), 91);
+        }
+        let (p, e) = tick(&mut instance, 102);
+        assert_eq!((p.polled, p.posted), (1, 0));
         events.copy_from_slice(&e[..1]);
-        let e=events[0].unwrap();assert_eq!((e.token,e.sequence,e.terminal,e.cancelled),(18,2,true,false));
+        let e = events[0].unwrap();
+        assert_eq!(
+            (e.token, e.sequence, e.terminal, e.cancelled),
+            (18, 2, true, false)
+        );
     }
     for i in 0..handles.len() {
-        if !automatic {instance.acknowledge(41,handles[i],101).unwrap();}
-        assert_eq!(instance.accounting().live,(handles.len()-i)as u64);
+        if !automatic {
+            instance.acknowledge(41, handles[i], 101).unwrap();
+        }
+        assert_eq!(instance.accounting().live, (handles.len() - i) as u64);
         // The owner's final publication acknowledgement precedes the
         // transport release in both paths; it is never acknowledged twice.
         if automatic {
@@ -500,41 +666,92 @@ fn drive_instance<'a>(
             // hand-written acknowledgement after the owner's publication.
             struct Transport;
             impl modelos_core::net::Transport for Transport {
-                fn accept(&mut self)->Option<u32>{None}
-                fn read(&mut self,_:u32,_:&mut[u8])->modelos_core::Result<usize>{Ok(0)}
-                fn write(&mut self,_:u32,bytes:&[u8])->modelos_core::Result<usize>{Ok(bytes.len())}
-                fn eof(&mut self,_:u32)->bool{false}
+                fn accept(&mut self) -> Option<u32> {
+                    None
+                }
+                fn read(&mut self, _: u32, _: &mut [u8]) -> modelos_core::Result<usize> {
+                    Ok(0)
+                }
+                fn write(&mut self, _: u32, bytes: &[u8]) -> modelos_core::Result<usize> {
+                    Ok(bytes.len())
+                }
+                fn eof(&mut self, _: u32) -> bool {
+                    false
+                }
             }
-            impl modelos_core::net::Flush for Transport {fn flush(&mut self)->modelos_core::Result<()>{Ok(())}}
+            impl modelos_core::net::Flush for Transport {
+                fn flush(&mut self) -> modelos_core::Result<()> {
+                    Ok(())
+                }
+            }
             use modelos_core::server::serve;
-            assert_eq!(connection.instance,9);
-            serve::drain(&mut Transport,&mut[connection],&events,&mut[0u8;1024],|_,_|Some(0),
-                |id,event|{assert_eq!(id,9);instance.acknowledge(event.session,event.handle,103)}).unwrap();
-        } else {instance.acknowledge(41,handles[i],103).unwrap();}
+            assert_eq!(connection.instance, 9);
+            serve::drain(
+                &mut Transport,
+                &mut [connection],
+                &events,
+                &mut [0u8; 1024],
+                |_, _| Some(0),
+                |id, event| {
+                    assert_eq!(id, 9);
+                    instance.acknowledge(event.session, event.handle, 103)
+                },
+            )
+            .unwrap();
+        } else {
+            instance.acknowledge(41, handles[i], 103).unwrap();
+        }
     }
     assert_eq!(instance.accounting().live, 0);
-    if automatic{
+    if automatic {
         // Actual model runtime, without an Image/MMU owner in this CPU fixture:
         // detach returns the original Channel but cannot publish a parked state.
-        assert_eq!(instance.park(),Err(Error::State));
-        instance.quiesce().unwrap();assert_eq!(instance.state(),InstanceState::Drained);
-        instance.park().unwrap();let operation=instance.placement_request().unwrap();
-        assert!(!operation.resident);assert_eq!(instance.poll_placement(),Ok(false));
-        let channel=instance.detach_placement_channel(operation.ticket).unwrap();
-        assert!(!channel.in_flight());assert_eq!(instance.state(),InstanceState::Parking);
-        assert_eq!(instance.available_admissions(),0);assert_eq!(instance.poll_placement(),Ok(false));
-    }else{
-        instance.quiesce().unwrap();instance.retire().unwrap();
-        assert_eq!(instance.state(),InstanceState::Retired);
+        assert_eq!(instance.park(), Err(Error::State));
+        instance.quiesce().unwrap();
+        assert_eq!(instance.state(), InstanceState::Drained);
+        instance.park().unwrap();
+        let operation = instance.placement_request().unwrap();
+        assert!(!operation.resident);
+        assert_eq!(instance.poll_placement(), Ok(false));
+        let channel = instance.detach_placement_channel(operation.ticket).unwrap();
+        assert!(!channel.in_flight());
+        assert_eq!(instance.state(), InstanceState::Parking);
+        assert_eq!(instance.available_admissions(), 0);
+        assert_eq!(instance.poll_placement(), Ok(false));
+    } else {
+        instance.quiesce().unwrap();
+        instance.retire().unwrap();
+        assert_eq!(instance.state(), InstanceState::Retired);
     }
-    println!("actual Instance lifecycle: Image-key{} batch{} quantum{}; CPU-emulated device",identity.layout,round.work.len(),quantum);
-    drop(instance);drop(backing);
-
+    println!(
+        "actual Instance lifecycle: Image-key{} batch{} quantum{}; CPU-emulated device",
+        identity.layout,
+        round.work.len(),
+        quantum
+    );
+    drop(instance);
+    drop(backing);
 }
 
 /// Same automatic owner, with the supplied functional completion budget.
-pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],output_budget:u32) {
-    drive_instance(binding,image,round,signal,tokens,true,output_budget,None);
+pub fn drive_automatic<'a>(
+    binding: impl Into<Binding<'a>>,
+    image: Image,
+    round: Round<'a>,
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+    output_budget: u32,
+) {
+    drive_instance(
+        binding,
+        image,
+        round,
+        signal,
+        tokens,
+        true,
+        output_budget,
+        None,
+    );
 }
 
 /// The real automatic owner handles a new prompt admitted while older rows
@@ -542,121 +759,320 @@ pub fn drive_automatic<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Roun
 /// round or guessed shape is queued after activation.
 fn drive_late_cohort<'a>(
     instance: &mut modelos_core::Instance<ModelGpu<'a>>,
-    work: &[Work], signal: &UnsafeCell<u32>, tokens: &[UnsafeCell<i64>], output_budget:u32,
+    work: &[Work],
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+    output_budget: u32,
 ) {
-    use modelos_core::{Admission, engine::owner_loop::{self, Candidate, Instance as OwnerInstance}};
+    use modelos_core::{
+        engine::owner_loop::{self, Candidate, Instance as OwnerInstance},
+        Admission,
+    };
     let mut handles = Vec::new();
     let admit = |instance: &mut modelos_core::Instance<ModelGpu<'a>>, w: &Work| {
-        let prompt: Vec<_> = (0..w.count).map(|i| (i+7)%instance.image().bounds().vocab).collect();
-        instance.admit(Admission {session:41,sharing_scope:0,request:w.request,
-            output:output_budget,first_deadline:100,token_interval:1}, &prompt).unwrap()
+        let prompt: Vec<_> = (0..w.count)
+            .map(|i| (i + 7) % instance.image().bounds().vocab)
+            .collect();
+        instance
+            .admit(
+                Admission {
+                    session: 41,
+                    sharing_scope: 0,
+                    request: w.request,
+                    output: output_budget,
+                    first_deadline: 100,
+                    token_interval: 1,
+                },
+                &prompt,
+            )
+            .unwrap()
     };
-    for w in &work[..work.len()-1] { handles.push(admit(instance,w)); }
-    let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
-    let mut events=vec![None;work.len()];
-    let mut posted=[0;owner_loop::MAX_INSTANCES];let mut cursor=0;
-    let mut tick=|instance: &mut modelos_core::Instance<ModelGpu<'a>>,now| {
-        owner_loop::pass(&mut candidates,instance,
-            |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
-            &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,&mut cursor,now)
-            .map(|pass|(pass,events.to_vec()))
+    for w in &work[..work.len() - 1] {
+        handles.push(admit(instance, w));
+    }
+    let mut candidates = [Candidate {
+        id: 1,
+        state: 1,
+        channel: 37,
+        in_flight: 0,
+    }];
+    let mut events = vec![None; work.len()];
+    let mut posted = [0; owner_loop::MAX_INSTANCES];
+    let mut cursor = 0;
+    let mut tick = |instance: &mut modelos_core::Instance<ModelGpu<'a>>, now| {
+        owner_loop::pass(
+            &mut candidates,
+            instance,
+            |held, id| {
+                if id == 1 {
+                    Some(held as &mut dyn OwnerInstance)
+                } else {
+                    None
+                }
+            },
+            &mut events,
+            &modelos_core::gpu::runlist::Runlists::empty(),
+            &mut posted,
+            &mut cursor,
+            now,
+        )
+        .map(|pass| (pass, events.to_vec()))
     };
-    let (first,_) = tick(instance,1).unwrap();
-    assert_eq!((first.posted,first.events),(1,0));
+    let (first, _) = tick(instance, 1).unwrap();
+    assert_eq!((first.posted, first.events), (1, 0));
     assert!(instance.step_in_flight());
-    handles.push(admit(instance,work.last().unwrap()));
-    let mut sequences=vec![0u32;work.len()];
-    let mut terminal=vec![false;work.len()];
-    let mut mixed=false;
-    let mut widest=0;
+    handles.push(admit(instance, work.last().unwrap()));
+    let mut sequences = vec![0u32; work.len()];
+    let mut terminal = vec![false; work.len()];
+    let mut mixed = false;
+    let mut widest = 0;
     for now in 2..100 {
-        for token in tokens { unsafe {std::ptr::write_volatile(token.get(),17);} }
-        unsafe {std::ptr::write_volatile(signal.get(),91);}
-        let (pass,events)=tick(instance,now).expect("automatic successor accepts late prefill alongside decode");
-        widest=widest.max(pass.events);
-        let mut this_terminals=Vec::new();
+        for token in tokens {
+            unsafe {
+                std::ptr::write_volatile(token.get(), 17);
+            }
+        }
+        unsafe {
+            std::ptr::write_volatile(signal.get(), 91);
+        }
+        let (pass, events) =
+            tick(instance, now).expect("automatic successor accepts late prefill alongside decode");
+        widest = widest.max(pass.events);
+        let mut this_terminals = Vec::new();
         for event in events[..pass.events].iter().flatten() {
-            let i=handles.iter().position(|h|*h==event.handle).unwrap();
-            assert!(!terminal[i]);assert!(!event.cancelled);assert_eq!(event.token,17);
-            sequences[i]+=1;assert_eq!(event.sequence,sequences[i]);
-            if event.terminal {assert_eq!(event.sequence,output_budget);terminal[i]=true;this_terminals.push(event.handle);}
+            let i = handles.iter().position(|h| *h == event.handle).unwrap();
+            assert!(!terminal[i]);
+            assert!(!event.cancelled);
+            assert_eq!(event.token, 17);
+            sequences[i] += 1;
+            assert_eq!(event.sequence, sequences[i]);
+            if event.terminal {
+                assert_eq!(event.sequence, output_budget);
+                terminal[i] = true;
+                this_terminals.push(event.handle);
+            }
         }
         // A pass that finished older requests also produced the late prompt's
         // first token: both classes shared the same actual automatic Step.
-        mixed |= sequences.last()==Some(&1) && sequences[..sequences.len()-1].iter().any(|n|*n>1);
-        for h in this_terminals {instance.acknowledge(41,h,now).unwrap();}
-        if terminal.iter().all(|done|*done) {break;}
+        mixed |=
+            sequences.last() == Some(&1) && sequences[..sequences.len() - 1].iter().any(|n| *n > 1);
+        for h in this_terminals {
+            instance.acknowledge(41, h, now).unwrap();
+        }
+        if terminal.iter().all(|done| *done) {
+            break;
+        }
     }
-    assert!(terminal.iter().all(|done|*done),"every admitted request finishes");
-    assert!(mixed,"late prefill is not serialized behind older decodes");
-    assert_eq!(widest,work.len(),"one automatic Step publishes the whole declared cohort");
-    assert_eq!(instance.accounting().live,0);
+    assert!(
+        terminal.iter().all(|done| *done),
+        "every admitted request finishes"
+    );
+    assert!(mixed, "late prefill is not serialized behind older decodes");
+    assert_eq!(
+        widest,
+        work.len(),
+        "one automatic Step publishes the whole declared cohort"
+    );
+    assert_eq!(instance.accounting().live, 0);
     assert!(!instance.step_in_flight());
-    instance.quiesce().unwrap();instance.retire().unwrap();
+    instance.quiesce().unwrap();
+    instance.retire().unwrap();
 }
-
 
 /// Use the same native factory/Instance, with the same HTTP admission below.
-pub fn drive_automatic_pressure<'a>(binding:impl Into<Binding<'a>>,image:Image,round:Round<'a>,signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],output_budget:u32,expected_wait:bool){
-    drive_instance(binding,image,round,signal,tokens,true,output_budget,Some(expected_wait));
+pub fn drive_automatic_pressure<'a>(
+    binding: impl Into<Binding<'a>>,
+    image: Image,
+    round: Round<'a>,
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+    output_budget: u32,
+    expected_wait: bool,
+) {
+    drive_instance(
+        binding,
+        image,
+        round,
+        signal,
+        tokens,
+        true,
+        output_budget,
+        Some(expected_wait),
+    );
 }
 
-fn drive_waiting_cohort<'a>(instance:&mut modelos_core::Instance<ModelGpu<'a>>,work:&[Work],signal:&UnsafeCell<u32>,tokens:&[UnsafeCell<i64>],budget:u32,expected_wait:bool){
-    use modelos_core::{engine::owner_loop::{self,Candidate,Instance as OwnerInstance},server::{serve,body,stage::{Connection,Phase}}};
+fn drive_waiting_cohort<'a>(
+    instance: &mut modelos_core::Instance<ModelGpu<'a>>,
+    work: &[Work],
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+    budget: u32,
+    expected_wait: bool,
+) {
+    use modelos_core::{
+        engine::owner_loop::{self, Candidate, Instance as OwnerInstance},
+        server::{
+            body, serve,
+            stage::{Connection, Phase},
+        },
+    };
     // The initial compiled shape only describes the first resident wave.
     // Submit the Image's full HTTP cohort through the owner, which chooses
     // every later shape from actual admitted backing, never this template.
-    let work:Vec<_>=(0..instance.image().bounds().max_batch).map(|i|Work{
-        request:i as u32+1,..work[i%work.len()]}).collect();
-    let mut connections=vec![Connection::EMPTY;work.len()];
-    let mut inputs=Vec::new();
-    for(index,w)in work.iter().enumerate(){
-        let mut words=vec![body::MAGIC,body::VERSION,(3+w.count)*4,1,w.request,w.count,budget];
-        words.extend((0..w.count).map(|i|(i+7)%instance.image().bounds().vocab));
-        let mut input=vec![0u8;1+4*words.len()];input[0]=b'H';
-        for(at,word)in words.iter().enumerate(){input[1+at*4..1+at*4+4].copy_from_slice(&word.to_le_bytes());}
-        let c=&mut connections[index];c.used=true;c.phase=Phase::Body;c.length=1;c.body=input.len()-1;c.have=input.len();
-        c.session=1000+index as u64;c.arrival=1;inputs.push(input);
-    }
-    let original=inputs.clone();
-    let mut requests=[body::Request{id:0,tokens:0,budget:0,prompt:&[]};1];
-    let mut scratch=vec![0u32;work.iter().map(|w|w.count as usize+7).max().unwrap()];
-    let mut handles=[modelos_core::Handle{slot:0,generation:0};1];
-    let mut candidates=[Candidate{id:1,state:1,channel:37,in_flight:0}];
-    let mut events=vec![None;work.len()];let mut posted=[0;owner_loop::MAX_INSTANCES];let mut cursor=0;
-    let mut sequences=vec![0u32;work.len()];let mut admitted=0;let mut completed=0;let mut waited=false;let mut widest=0;
-    let steps=work.iter().map(|w|u64::from(w.count)+u64::from(budget)).sum::<u64>()+2;
-    for now in 1..steps {
-        for index in 0..connections.len(){
-            if !matches!(connections[index].phase,Phase::Body|Phase::Adopt){continue;}
-            scratch.fill(0xdeadbeef);
-            let(n,refused)=serve::admit_body((1,instance),connections[index].session,now,
-                &mut connections[index],&mut inputs[index],&mut requests,&mut scratch,&mut handles).unwrap();
-            admitted+=n;waited|=refused!=0;
-            if n==0{assert_eq!(connections[index].phase,Phase::Adopt);}
+    let work: Vec<_> = (0..instance.image().bounds().max_batch)
+        .map(|i| Work {
+            request: i as u32 + 1,
+            ..work[i % work.len()]
+        })
+        .collect();
+    let mut connections = vec![Connection::EMPTY; work.len()];
+    let mut inputs = Vec::new();
+    for (index, w) in work.iter().enumerate() {
+        let mut words = vec![
+            body::MAGIC,
+            body::VERSION,
+            (3 + w.count) * 4,
+            1,
+            w.request,
+            w.count,
+            budget,
+        ];
+        words.extend((0..w.count).map(|i| (i + 7) % instance.image().bounds().vocab));
+        let mut input = vec![0u8; 1 + 4 * words.len()];
+        input[0] = b'H';
+        for (at, word) in words.iter().enumerate() {
+            input[1 + at * 4..1 + at * 4 + 4].copy_from_slice(&word.to_le_bytes());
         }
-        for token in tokens {unsafe{std::ptr::write_volatile(token.get(),17);}}
-        unsafe{std::ptr::write_volatile(signal.get(),91);}
-        let pass=owner_loop::pass(&mut candidates,instance,
-            |held,id|if id==1{Some(held as &mut dyn OwnerInstance)}else{None},
-            &mut events,&modelos_core::gpu::runlist::Runlists::empty(),&mut posted,&mut cursor,now).unwrap();
-        widest=widest.max(pass.events);
-        for event in events[..pass.events].iter().flatten(){
-            let index=(event.session-1000)as usize;
-            assert_eq!(connections[index].phase,Phase::Stream);assert_eq!(event.request,work[index].request);
-            sequences[index]+=1;assert_eq!(event.sequence,sequences[index]);assert!(!event.cancelled);assert_eq!(event.token,17);
-            if event.terminal{
-                assert_eq!(event.sequence,budget);instance.acknowledge(event.session,event.handle,now).unwrap();
-                connections[index].phase=Phase::Response;connections[index].live=0;completed+=1;
+        let c = &mut connections[index];
+        c.used = true;
+        c.phase = Phase::Body;
+        c.length = 1;
+        c.body = input.len() - 1;
+        c.have = input.len();
+        c.session = 1000 + index as u64;
+        c.arrival = 1;
+        inputs.push(input);
+    }
+    let original = inputs.clone();
+    let mut requests = [body::Request {
+        id: 0,
+        tokens: 0,
+        budget: 0,
+        prompt: &[],
+    }; 1];
+    let mut scratch = vec![0u32; work.iter().map(|w| w.count as usize + 7).max().unwrap()];
+    let mut handles = [modelos_core::Handle {
+        slot: 0,
+        generation: 0,
+    }; 1];
+    let mut candidates = [Candidate {
+        id: 1,
+        state: 1,
+        channel: 37,
+        in_flight: 0,
+    }];
+    let mut events = vec![None; work.len()];
+    let mut posted = [0; owner_loop::MAX_INSTANCES];
+    let mut cursor = 0;
+    let mut sequences = vec![0u32; work.len()];
+    let mut admitted = 0;
+    let mut completed = 0;
+    let mut waited = false;
+    let mut widest = 0;
+    let steps = work
+        .iter()
+        .map(|w| u64::from(w.count) + u64::from(budget))
+        .sum::<u64>()
+        + 2;
+    for now in 1..steps {
+        for index in 0..connections.len() {
+            if !matches!(connections[index].phase, Phase::Body | Phase::Adopt) {
+                continue;
+            }
+            scratch.fill(0xdeadbeef);
+            let (n, refused) = serve::admit_body(
+                (1, instance),
+                connections[index].session,
+                now,
+                &mut connections[index],
+                &mut inputs[index],
+                &mut requests,
+                &mut scratch,
+                &mut handles,
+            )
+            .unwrap();
+            admitted += n;
+            waited |= refused != 0;
+            if n == 0 {
+                assert_eq!(connections[index].phase, Phase::Adopt);
             }
         }
-        if completed==work.len(){break;}
+        for token in tokens {
+            unsafe {
+                std::ptr::write_volatile(token.get(), 17);
+            }
+        }
+        unsafe {
+            std::ptr::write_volatile(signal.get(), 91);
+        }
+        let pass = owner_loop::pass(
+            &mut candidates,
+            instance,
+            |held, id| {
+                if id == 1 {
+                    Some(held as &mut dyn OwnerInstance)
+                } else {
+                    None
+                }
+            },
+            &mut events,
+            &modelos_core::gpu::runlist::Runlists::empty(),
+            &mut posted,
+            &mut cursor,
+            now,
+        )
+        .unwrap();
+        widest = widest.max(pass.events);
+        for event in events[..pass.events].iter().flatten() {
+            let index = (event.session - 1000) as usize;
+            assert_eq!(connections[index].phase, Phase::Stream);
+            assert_eq!(event.request, work[index].request);
+            sequences[index] += 1;
+            assert_eq!(event.sequence, sequences[index]);
+            assert!(!event.cancelled);
+            assert_eq!(event.token, 17);
+            if event.terminal {
+                assert_eq!(event.sequence, budget);
+                instance
+                    .acknowledge(event.session, event.handle, now)
+                    .unwrap();
+                connections[index].phase = Phase::Response;
+                connections[index].live = 0;
+                completed += 1;
+            }
+        }
+        if completed == work.len() {
+            break;
+        }
     }
-    assert_eq!(waited,expected_wait,"reservation pressure follows selected physical capacity");
-    if !expected_wait{assert_eq!(widest,work.len(),"the actual owner publishes the full resident cohort");}
-    assert_eq!(admitted,work.len());assert_eq!(completed,work.len());
-    assert_eq!(sequences,vec![budget;work.len()]);assert_eq!(inputs,original);
-    assert_eq!(instance.accounting().live,0);assert!(!instance.step_in_flight());
+    assert_eq!(
+        waited, expected_wait,
+        "reservation pressure follows selected physical capacity"
+    );
+    if !expected_wait {
+        assert_eq!(
+            widest,
+            work.len(),
+            "the actual owner publishes the full resident cohort"
+        );
+    }
+    assert_eq!(admitted, work.len());
+    assert_eq!(completed, work.len());
+    assert_eq!(sequences, vec![budget; work.len()]);
+    assert_eq!(inputs, original);
+    assert_eq!(instance.accounting().live, 0);
+    assert!(!instance.step_in_flight());
     println!("actual Image HTTP pressure: admitted={admitted} completed={completed} outputs={} widest={widest}; math/MMU emulated",sequences.iter().sum::<u32>());
-    instance.quiesce().unwrap();instance.retire().unwrap();
+    instance.quiesce().unwrap();
+    instance.retire().unwrap();
 }

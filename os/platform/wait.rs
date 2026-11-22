@@ -9,7 +9,9 @@ mod arch {
     /// Whether this CPU has `UMONITOR`/`UMWAIT`, cached after the first probe.
     pub fn supported() -> bool {
         let cached = WAITPKG.load(Ordering::Relaxed);
-        if cached != 0 { return cached == 2; }
+        if cached != 0 {
+            return cached == 2;
+        }
         let available = {
             core::arch::x86_64::__cpuid(0).eax >= 7
                 && core::arch::x86_64::__cpuid_count(7, 0).ecx & (1 << 5) != 0
@@ -18,7 +20,9 @@ mod arch {
         available
     }
     /// The TSC, as the wait deadline's unit.
-    pub unsafe fn ticks() -> u64 { core::arch::x86_64::_rdtsc() }
+    pub unsafe fn ticks() -> u64 {
+        core::arch::x86_64::_rdtsc()
+    }
     /// Arm the monitor on `word`, so a store to it ends the next sleep.
     pub unsafe fn monitor(word: *const u32) {
         core::arch::asm!("umonitor {word}", word = in(reg) word,
@@ -45,16 +49,24 @@ mod arch {
 /// The authoritative channel poll still retires the ticket. In particular,
 /// !expected is the channel's initial poison and must never count as completion.
 pub unsafe extern "C" fn mos_role_wait_word(word: *const u32, expected: u32, cycles: u32) -> i32 {
-    if word.is_null() || word as usize & 3 != 0 { return -22; }
+    if word.is_null() || word as usize & 3 != 0 {
+        return -22;
+    }
     let release = &*word.cast::<AtomicU32>();
-    if release.load(Ordering::Acquire) == expected { return 1; }
-    if cycles == 0 { return 0; }
+    if release.load(Ordering::Acquire) == expected {
+        return 1;
+    }
+    if cycles == 0 {
+        return 0;
+    }
     if arch::supported() {
         let deadline = arch::ticks().wrapping_add(cycles as u64);
         arch::monitor(word);
         // A release between the first load and UMONITOR may not wake us. The
         // recheck after arming closes that race before entering the wait state.
-        if release.load(Ordering::Acquire) != expected { arch::sleep(deadline); }
+        if release.load(Ordering::Acquire) != expected {
+            arch::sleep(deadline);
+        }
     } else {
         arch::pause();
     }

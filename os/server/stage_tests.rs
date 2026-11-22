@@ -8,9 +8,8 @@
 extern crate std;
 
 use super::*;
-use crate::engine::{EngineEvent as Event, Handle};
 use crate::engine::policy::{Costs, Observation, SELECT_GPU};
-
+use crate::engine::{EngineEvent as Event, Handle};
 
 fn waiting(instance: u64, arrival: u64) -> Connection {
     let mut connection = Connection::EMPTY;
@@ -25,11 +24,7 @@ fn waiting(instance: u64, arrival: u64) -> Connection {
 fn a_freed_slot_goes_to_the_longest_wait_not_the_lowest_connection() {
     // Connection 0 arrived last, so it is the *shortest* wait. If the owner
     // walked the array it would serve 0; it must serve 2.
-    let mut connections = [
-        waiting(1, 300),
-        waiting(1, 100),
-        waiting(1, 200),
-    ];
+    let mut connections = [waiting(1, 300), waiting(1, 100), waiting(1, 200)];
     assert_eq!(next_adopter(&connections, 1, Some(1)), Some(1));
     connections[1].held = 1;
     assert_eq!(next_adopter(&connections, 1, Some(1)), Some(2));
@@ -44,14 +39,16 @@ fn a_waiter_that_does_not_fit_holds_its_models_younger_waiters_only() {
     // The oldest waiter of model 1 does not fit this pass. Its younger
     // waiters are held, so the entry cannot go to a shorter wait; model 2's
     // waiters are untouched.
-    let mut connections = [
-        waiting(1, 100),
-        waiting(1, 200),
-        waiting(2, 150),
-    ];
+    let mut connections = [waiting(1, 100), waiting(1, 200), waiting(2, 150)];
     hold_behind(&mut connections, 7, 1, None, 100);
-    assert_eq!(connections[0].held, 0, "the waiter that did not fit stays ready");
-    assert_eq!(connections[1].held, 7, "a younger waiter of the same model is held");
+    assert_eq!(
+        connections[0].held, 0,
+        "the waiter that did not fit stays ready"
+    );
+    assert_eq!(
+        connections[1].held, 7,
+        "a younger waiter of the same model is held"
+    );
     assert_eq!(connections[2].held, 0, "another model's waiter is free");
     assert_eq!(next_adopter(&connections, 7, Some(1)), Some(0));
     assert_eq!(next_adopter(&connections, 7, Some(2)), Some(2));
@@ -106,13 +103,23 @@ fn a_deferred_syn_grows_the_table_to_admit_the_burst() {
     // The table an Image's batch sizes is 33; an open-loop trace offers
     // hundreds of arrivals in the same second. Each deferred SYN is one
     // arrival the client had to retransmit, so the table grows past them.
-    assert_eq!(Capacity::grown_for(33,0), None, "nothing deferred, nothing to grow");
-    assert_eq!(Capacity::grown_for(33,1), Some(64));
-    assert_eq!(Capacity::grown_for(33,200), Some(256));
-    assert_eq!(Capacity::grown_for(256,200), Some(512));
-    assert_eq!(Capacity::grown_for(MAX_CONNECTIONS,1), None,
-        "a table at the ceiling admits what it can and defers the rest");
-    assert_eq!(Capacity::grown_for(MAX_CONNECTIONS-1,64), Some(MAX_CONNECTIONS));
+    assert_eq!(
+        Capacity::grown_for(33, 0),
+        None,
+        "nothing deferred, nothing to grow"
+    );
+    assert_eq!(Capacity::grown_for(33, 1), Some(64));
+    assert_eq!(Capacity::grown_for(33, 200), Some(256));
+    assert_eq!(Capacity::grown_for(256, 200), Some(512));
+    assert_eq!(
+        Capacity::grown_for(MAX_CONNECTIONS, 1),
+        None,
+        "a table at the ceiling admits what it can and defers the rest"
+    );
+    assert_eq!(
+        Capacity::grown_for(MAX_CONNECTIONS - 1, 64),
+        Some(MAX_CONNECTIONS)
+    );
 }
 
 #[test]
@@ -132,9 +139,15 @@ fn a_served_connection_keeps_its_session_and_deadline_on_restart() {
     assert_eq!(connection.arrival, 5);
     assert!(connection.served, "a keep-alive connection stays served");
     assert!(connection.used);
-    assert_eq!(connection.have, 0, "the next request starts at its first byte");
+    assert_eq!(
+        connection.have, 0,
+        "the next request starts at its first byte"
+    );
     assert_eq!(connection.phase, Phase::Head);
-    assert_eq!(connection.instance, 0, "the route is re-read, not carried over");
+    assert_eq!(
+        connection.instance, 0,
+        "the route is re-read, not carried over"
+    );
 }
 
 #[test]
@@ -146,41 +159,117 @@ fn a_request_owes_one_frame_per_token_and_one_terminal() {
 
 #[test]
 fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
-    let mut live=Live::new();
-    live.connections[3]=waiting(17,123);live.connections[3].session=55;
-    live.connections[3].have=7;live.connections[3].phase=Phase::Body;
-    let start=3*INPUT_BYTES;live.input[start..start+7].copy_from_slice(b"partial");
-    let event=Event{handle:Handle{slot:1,generation:9},request:7,session:55,token:17,sequence:2,terminal:true,cancelled:false};
-    live.connections[3].retiring=Some(event);live.engine.events[2]=Some(event);
-    let required=Capacity::from_images([(128,128),(16,16)]).unwrap();
-    assert_eq!(required,Capacity{connections:289,events:144});
-    assert_eq!(live.grow(required,|slots|{assert_eq!(slots,289);Err(crate::Error::Capacity)},
-        |_|panic!("decoder refusal must preserve network state")),Err(crate::Error::Capacity));
-    assert_eq!(live.grow(required,|slots|{assert_eq!(slots,289);Ok(())},
-        |slots|{assert_eq!(slots,289);Err(crate::Error::Capacity)}),Err(crate::Error::Capacity));
-    assert_eq!(live.connections.len(),MIN_CONNECTIONS);assert_eq!(live.engine.events.len(),32);
-    assert_eq!(&live.input[start..start+7],b"partial");
-    let mut decoder_slots=MIN_CONNECTIONS;
-    assert_eq!(live.grow(required,|slots|{decoder_slots=slots;Ok(())},
-        |slots|{assert_eq!(slots,289);Ok(())}),Ok(true));
-    assert_eq!(decoder_slots,live.connections.len());
-    assert_eq!(live.connections.len(),289);assert_eq!(live.engine.events.len(),144);
-    assert_eq!(live.connections[3].session,55);assert_eq!(live.connections[3].have,7);
-    assert_eq!(live.connections[3].retiring.unwrap().handle,event.handle);
-    assert_eq!(live.engine.events[2].unwrap().token,17);
-    assert_eq!(&live.input[start..start+7],b"partial");
-    assert_eq!(input_range(live.input.len(),live.connections.len(),3),Some(start..start+INPUT_BYTES));
-    assert_eq!(live.grow(Capacity::from_images([]).unwrap(),|_|panic!("must not shrink decoder state"),|_|panic!("must not shrink TCP state")),Ok(false));
+    let mut live = Live::new();
+    live.connections[3] = waiting(17, 123);
+    live.connections[3].session = 55;
+    live.connections[3].have = 7;
+    live.connections[3].phase = Phase::Body;
+    let start = 3 * INPUT_BYTES;
+    live.input[start..start + 7].copy_from_slice(b"partial");
+    let event = Event {
+        handle: Handle {
+            slot: 1,
+            generation: 9,
+        },
+        request: 7,
+        session: 55,
+        token: 17,
+        sequence: 2,
+        terminal: true,
+        cancelled: false,
+    };
+    live.connections[3].retiring = Some(event);
+    live.engine.events[2] = Some(event);
+    let required = Capacity::from_images([(128, 128), (16, 16)]).unwrap();
+    assert_eq!(
+        required,
+        Capacity {
+            connections: 289,
+            events: 144
+        }
+    );
+    assert_eq!(
+        live.grow(
+            required,
+            |slots| {
+                assert_eq!(slots, 289);
+                Err(crate::Error::Capacity)
+            },
+            |_| panic!("decoder refusal must preserve network state")
+        ),
+        Err(crate::Error::Capacity)
+    );
+    assert_eq!(
+        live.grow(
+            required,
+            |slots| {
+                assert_eq!(slots, 289);
+                Ok(())
+            },
+            |slots| {
+                assert_eq!(slots, 289);
+                Err(crate::Error::Capacity)
+            }
+        ),
+        Err(crate::Error::Capacity)
+    );
+    assert_eq!(live.connections.len(), MIN_CONNECTIONS);
+    assert_eq!(live.engine.events.len(), 32);
+    assert_eq!(&live.input[start..start + 7], b"partial");
+    let mut decoder_slots = MIN_CONNECTIONS;
+    assert_eq!(
+        live.grow(
+            required,
+            |slots| {
+                decoder_slots = slots;
+                Ok(())
+            },
+            |slots| {
+                assert_eq!(slots, 289);
+                Ok(())
+            }
+        ),
+        Ok(true)
+    );
+    assert_eq!(decoder_slots, live.connections.len());
+    assert_eq!(live.connections.len(), 289);
+    assert_eq!(live.engine.events.len(), 144);
+    assert_eq!(live.connections[3].session, 55);
+    assert_eq!(live.connections[3].have, 7);
+    assert_eq!(live.connections[3].retiring.unwrap().handle, event.handle);
+    assert_eq!(live.engine.events[2].unwrap().token, 17);
+    assert_eq!(&live.input[start..start + 7], b"partial");
+    assert_eq!(
+        input_range(live.input.len(), live.connections.len(), 3),
+        Some(start..start + INPUT_BYTES)
+    );
+    assert_eq!(
+        live.grow(
+            Capacity::from_images([]).unwrap(),
+            |_| panic!("must not shrink decoder state"),
+            |_| panic!("must not shrink TCP state")
+        ),
+        Ok(false)
+    );
 }
 
-
 #[test]
-fn pending_state_demand_counts_each_retained_wire_once_and_excludes_active_requests(){
-    let mut c=[Connection::EMPTY;4];
-    for slot in &mut c{slot.used=true;slot.phase=Phase::Adopt;slot.instance=7;slot.state_tokens=256;}
-    c[1].phase=Phase::Stream;c[1].live=1;
-    c[2].instance=9;c[3].used=false;
-    assert_eq!(pending_state_tokens(&c,7),256);assert_eq!(pending_state_tokens(&c,7),256);
-    assert_eq!(pending_state_tokens(&c,9),256);assert_eq!(pending_state_tokens(&c,0),0);
-    c[0].phase=Phase::Response;assert_eq!(pending_state_tokens(&c,7),0);
+fn pending_state_demand_counts_each_retained_wire_once_and_excludes_active_requests() {
+    let mut c = [Connection::EMPTY; 4];
+    for slot in &mut c {
+        slot.used = true;
+        slot.phase = Phase::Adopt;
+        slot.instance = 7;
+        slot.state_tokens = 256;
+    }
+    c[1].phase = Phase::Stream;
+    c[1].live = 1;
+    c[2].instance = 9;
+    c[3].used = false;
+    assert_eq!(pending_state_tokens(&c, 7), 256);
+    assert_eq!(pending_state_tokens(&c, 7), 256);
+    assert_eq!(pending_state_tokens(&c, 9), 256);
+    assert_eq!(pending_state_tokens(&c, 0), 0);
+    c[0].phase = Phase::Response;
+    assert_eq!(pending_state_tokens(&c, 7), 0);
 }

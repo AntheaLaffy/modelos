@@ -143,7 +143,10 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         })?;
         // The command starts `shift` bytes before the requested destination,
         // so the requested byte still lands at `read.destination`.
-        let destination = read.destination.checked_sub(u64::from(shift)).ok_or(Error::Invalid)?;
+        let destination = read
+            .destination
+            .checked_sub(u64::from(shift))
+            .ok_or(Error::Invalid)?;
         let bytes = bytes.min(self.queue.max_bytes_to(
             source,
             Location {
@@ -508,8 +511,11 @@ mod tests {
         // extent, so it posts from the extent's own first byte.
         let mut first = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
         assert_eq!(first.post(BASE, 8192, 128), Ok(Posted::Accepted));
-        assert!(first.queue.posts[0].0 >= 1024 + 320,
-            "a command must not read before its extent: {:?}", first.queue.posts[0]);
+        assert!(
+            first.queue.posts[0].0 >= 1024 + 320,
+            "a command must not read before its extent: {:?}",
+            first.queue.posts[0]
+        );
         let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
         assert_eq!(q.post(BASE + 512, 4096, 512), Ok(Posted::Accepted));
         // The command starts at the sector boundary 320 bytes before the
@@ -529,7 +535,11 @@ mod tests {
     /// post had no bytes admitted and quarantined the queue.
     #[test]
     fn an_aligned_mapping_with_an_unaligned_offset_posts_the_sector_before_it() {
-        const MAP: [Extent; 1] = [Extent { logical: BASE, physical: 0, bytes: 8192 }];
+        const MAP: [Extent; 1] = [Extent {
+            logical: BASE,
+            physical: 0,
+            bytes: 8192,
+        }];
         let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
         assert_eq!(q.post(BASE + 12, 4096, 512), Ok(Posted::Accepted));
         // From the sector boundary at or below the physical address 12.
@@ -555,10 +565,7 @@ mod tests {
         let Ok(bytes) = fs::read(part) else {
             return;
         };
-        let Some(at) = bytes
-            .windows(8)
-            .position(|w| w == b"MOSCAT02")
-        else {
+        let Some(at) = bytes.windows(8).position(|w| w == b"MOSCAT02") else {
             return;
         };
         let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
@@ -592,7 +599,10 @@ mod tests {
                     "an unaligned post at extent {:#x} offset {offset}: {start}",
                     extent.logical
                 );
-                assert!(bytes as u64 > u64::from(shift), "no progress at {source:#x}");
+                assert!(
+                    bytes as u64 > u64::from(shift),
+                    "no progress at {source:#x}"
+                );
                 assert!(u64::from(shift) <= start, "posts before its extent");
                 assert_eq!(
                     bytes % 512,
@@ -607,13 +617,21 @@ mod tests {
     /// did, forever; the queue must say so instead.
     struct Tiny;
     impl BlockQueue for Tiny {
-        fn post(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> { Ok(Posted::Accepted) }
-        fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 { 128 }
+        fn post(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> {
+            Ok(Posted::Accepted)
+        }
+        fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
+            128
+        }
         fn post_to(&mut self, _: u64, _: Location, _: u32) -> Result<Posted> {
             Ok(Posted::Accepted)
         }
-        fn poll(&mut self) -> Result<Option<Result<()>>> { Ok(Some(Ok(()))) }
-        fn max_in_flight(&self) -> usize { 1 }
+        fn poll(&mut self) -> Result<Option<Result<()>>> {
+            Ok(Some(Ok(())))
+        }
+        fn max_in_flight(&self) -> usize {
+            1
+        }
     }
     #[test]
     fn a_slice_smaller_than_the_shift_is_refused_not_reposted() {

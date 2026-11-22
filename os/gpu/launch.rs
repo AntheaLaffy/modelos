@@ -94,7 +94,9 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
         .checked_add(127)
         .ok_or(Error::Bounds)?
         & !127;
-    if shared > 100 * 1024 { return Err(Error::Unsupported); }
+    if shared > 100 * 1024 {
+        return Err(Error::Unsupported);
+    }
     // Fitting one CTA is not enough: e.g. attention's22KiB allocation in a
     // 32KiB carveout permits only one CTA despite room for four at100KiB.
     // The stock CUDA descriptors use full capacity for these large shared
@@ -174,7 +176,9 @@ pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result
     {
         return Err(Error::Invalid);
     }
-    if bank.len() < 0x380 { return Err(Error::Bounds); }
+    if bank.len() < 0x380 {
+        return Err(Error::Bounds);
+    }
     let mut words = *q;
     set(&mut words, 1375, 1344, (bank0 >> 6) as u32 as u64)?;
     set(&mut words, 1394, 1376, bank0 >> 38)?;
@@ -204,13 +208,18 @@ pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result
 /// With `progress`, release1 writes the launch's ordinal (one word, SYS
 /// membar) to that address when it completes, so a stuck Program names the
 /// last launch that finished.
-pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32,
-                progress: Option<(u64, u32)>) -> Result<[u32; 96]> {
+pub fn captured(
+    q: &[u32; 96],
+    release_address: u64,
+    release_value: u32,
+    progress: Option<(u64, u32)>,
+) -> Result<[u32; 96]> {
     if (q[14] >> 20) & 15 != 5
         || release_address == 0
         || release_address & 3 != 0
         || release_address >= 1 << 57
-        || progress.is_some_and(|(address, _)| address == 0 || address & 3 != 0 || address >= 1 << 57)
+        || progress
+            .is_some_and(|(address, _)| address == 0 || address & 3 != 0 || address >= 1 << 57)
     {
         return Err(Error::Invalid);
     }
@@ -250,8 +259,13 @@ pub fn captured(q: &[u32; 96], release_address: u64, release_value: u32,
 /// Replaying the constants verbatim made every kernel write where nothing
 /// reads and the runtime read a cell nothing wrote: `c0 = 0`, and 128 zero
 /// tokens a stream (jobs …1795211047533183114, …1795213027751199135).
-pub fn captured_at(q: &[u32; 96], release_address: u64, release_value: u32,
-                   progress: Option<(u64, u32)>, delta: u64) -> Result<[u32; 96]> {
+pub fn captured_at(
+    q: &[u32; 96],
+    release_address: u64,
+    release_value: u32,
+    progress: Option<(u64, u32)>,
+    delta: u64,
+) -> Result<[u32; 96]> {
     let mut out = captured(q, release_address, release_value, progress)?;
     if delta != 0 {
         // `reuse` writes the base as `bank0 >> 6` at bits 1344-1375 and
@@ -314,18 +328,24 @@ pub fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) -> Result<
         return Err(Error::Invalid);
     }
     qmd[14] &= !((1 << 28) | (1 << 29));
-    if !system_dependency { qmd[19] |= 2 << 16; }
+    if !system_dependency {
+        qmd[19] |= 2 << 16;
+    }
     Ok(())
 }
 
 /// Link unpublished descriptors, preserving each real completion release.
 /// Neither descriptor changes if validation fails.
-pub fn chain_dependent(parent: &mut [u32; 96], address: u64,
-                       child: &mut [u32; 96], system_dependency: bool) -> Result<()> {
-    let mut next=*child;
-    immutable_inputs(&mut next,system_dependency)?;
-    chain(parent,address)?;
-    *child=next;
+pub fn chain_dependent(
+    parent: &mut [u32; 96],
+    address: u64,
+    child: &mut [u32; 96],
+    system_dependency: bool,
+) -> Result<()> {
+    let mut next = *child;
+    immutable_inputs(&mut next, system_dependency)?;
+    chain(parent, address)?;
+    *child = next;
     Ok(())
 }
 
@@ -417,9 +437,7 @@ pub fn acquire_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
 /// Retain the flag's mapping and producer borrow until the real final fence.
 /// This packet does not supply a consumer QMD's SYS memory/cache barrier.
 pub fn acquire_external_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
-    if address == 0 || address & 3 != 0 || address >= 1 << 57
-        || value == 0 || value >= 1 << 31
-    {
+    if address == 0 || address & 3 != 0 || address >= 1 << 57 || value == 0 || value >= 1 << 31 {
         return Err(Error::Invalid);
     }
     Ok([
@@ -440,7 +458,7 @@ pub fn constant_geometry(bank: &mut [u8], config: &Launch) -> Result<()> {
     }
     write_geometry(bank, config.block, config.grid)
 }
-fn write_geometry(bank: &mut [u8], block: [u32;3], grid: [u32;3]) -> Result<()> {
+fn write_geometry(bank: &mut [u8], block: [u32; 3], grid: [u32; 3]) -> Result<()> {
     for (base, dims) in [(0x360, block), (0x370, grid)] {
         for (i, value) in dims.into_iter().enumerate() {
             bank[base + i * 4..base + i * 4 + 4].copy_from_slice(&value.to_le_bytes());
@@ -465,14 +483,18 @@ pub struct LocalStorage {
     pub tpc_slots: u32,
 }
 impl LocalStorage {
-    pub fn requirements(bytes_per_thread:u32,tpc_slots:u32)->Result<(u32,u64)> {
-        if bytes_per_thread==0 || bytes_per_thread>0xffff0 || bytes_per_thread&15!=0 || tpc_slots!=512 {
+    pub fn requirements(bytes_per_thread: u32, tpc_slots: u32) -> Result<(u32, u64)> {
+        if bytes_per_thread == 0
+            || bytes_per_thread > 0xffff0
+            || bytes_per_thread & 15 != 0
+            || tpc_slots != 512
+        {
             return Err(Error::Invalid);
         }
-        let warp=(u64::from(bytes_per_thread)*32+511)&!511;
-        let tpc=(warp*64*2+0x7fff)&!0x7fff;
-        let bytes=(tpc*u64::from(tpc_slots)+0x1ffff)&!0x1ffff;
-        Ok((u32::try_from(tpc).map_err(|_| Error::Bounds)?,bytes))
+        let warp = (u64::from(bytes_per_thread) * 32 + 511) & !511;
+        let tpc = (warp * 64 * 2 + 0x7fff) & !0x7fff;
+        let bytes = (tpc * u64::from(tpc_slots) + 0x1ffff) & !0x1ffff;
+        Ok((u32::try_from(tpc).map_err(|_| Error::Bounds)?, bytes))
     }
     pub fn layout(&self) -> Result<(u32, u64)> {
         if self.address == 0
@@ -485,8 +507,10 @@ impl LocalStorage {
         {
             return Err(Error::Invalid);
         }
-        let (tpc,bytes)=Self::requirements(self.bytes_per_thread,self.tpc_slots)?;
-        if self.bytes<bytes || self.bytes>(1<<49)-self.address {return Err(Error::Bounds);}
+        let (tpc, bytes) = Self::requirements(self.bytes_per_thread, self.tpc_slots)?;
+        if self.bytes < bytes || self.bytes > (1 << 49) - self.address {
+            return Err(Error::Bounds);
+        }
         Ok((tpc, bytes))
     }
 }
@@ -539,32 +563,58 @@ mod template_tests {
     use super::*;
     #[test]
     fn reused_descriptor_matches_fresh_addresses_geometry_and_releases() {
-        let mut l=Launch {program:0x12345678000, code_bytes:640,registers:24,barriers:8,
-            shared_bytes:21504,local_bytes:0,grid:[37,3,2],block:[64,2,1],
-            constants:[ConstantBank::default();8],release_address:0x1abcde000,release_value:73};
-        l.constants[0]=ConstantBank{address:0x543210000,bytes:916};
-        l.constants[3]=ConstantBank{address:0x643210000,bytes:128};
-        let template=qmd(&l).unwrap();
+        let mut l = Launch {
+            program: 0x12345678000,
+            code_bytes: 640,
+            registers: 24,
+            barriers: 8,
+            shared_bytes: 21504,
+            local_bytes: 0,
+            grid: [37, 3, 2],
+            block: [64, 2, 1],
+            constants: [ConstantBank::default(); 8],
+            release_address: 0x1abcde000,
+            release_value: 73,
+        };
+        l.constants[0] = ConstantBank {
+            address: 0x543210000,
+            bytes: 916,
+        };
+        l.constants[3] = ConstantBank {
+            address: 0x643210000,
+            bytes: 128,
+        };
+        let template = qmd(&l).unwrap();
         assert_eq!((template[35] >> 17) & 31, 8);
-        for address in [0x543211000,0x1abcde001000, (1u64<<57)-4096] {
-            for release in [1,73,u32::MAX] {
-                l.constants[0].address=address;l.release_value=release;
-                let mut bank=[0xa5;1024];let mut expected=bank;
-                let words=reuse(&template,address,release,&mut bank).unwrap();
-                constant_geometry(&mut expected,&l).unwrap();
-                assert_eq!(words,qmd(&l).unwrap());assert_eq!(bank,expected);
+        for address in [0x543211000, 0x1abcde001000, (1u64 << 57) - 4096] {
+            for release in [1, 73, u32::MAX] {
+                l.constants[0].address = address;
+                l.release_value = release;
+                let mut bank = [0xa5; 1024];
+                let mut expected = bank;
+                let words = reuse(&template, address, release, &mut bank).unwrap();
+                constant_geometry(&mut expected, &l).unwrap();
+                assert_eq!(words, qmd(&l).unwrap());
+                assert_eq!(bank, expected);
             }
         }
-        for (address,release) in [(0,1),(3,1),(1u64<<57,1),(0x543210000,0)] {
-            let mut bank=[0xa5;1024];assert!(reuse(&template,address,release,&mut bank).is_err());
-            assert_eq!(bank,[0xa5;1024]);
+        for (address, release) in [(0, 1), (3, 1), (1u64 << 57, 1), (0x543210000, 0)] {
+            let mut bank = [0xa5; 1024];
+            assert!(reuse(&template, address, release, &mut bank).is_err());
+            assert_eq!(bank, [0xa5; 1024]);
         }
-        for word in [9,10,14,58] {
-            let mut modified=template;
-            match word {9=>modified[9]|=1<<16,10=>modified[10]|=1<<16,14=>modified[14]&=!(15<<20),_=>modified[58]&=!1};
-            let mut bank=[0xa5;1024];assert!(reuse(&modified,0x543210000,1,&mut bank).is_err());
-            assert_eq!(bank,[0xa5;1024]);
+        for word in [9, 10, 14, 58] {
+            let mut modified = template;
+            match word {
+                9 => modified[9] |= 1 << 16,
+                10 => modified[10] |= 1 << 16,
+                14 => modified[14] &= !(15 << 20),
+                _ => modified[58] &= !1,
+            };
+            let mut bank = [0xa5; 1024];
+            assert!(reuse(&modified, 0x543210000, 1, &mut bank).is_err());
+            assert_eq!(bank, [0xa5; 1024]);
         }
-        assert!(reuse(&template,0x543210000,1,&mut [0;64]).is_err());
+        assert!(reuse(&template, 0x543210000, 1, &mut [0; 64]).is_err());
     }
 }

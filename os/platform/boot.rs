@@ -111,7 +111,6 @@ impl Boot {
     }
 }
 
-
 /// The disk the boot reads the Image from, as the `image_metadata` stage
 /// needs it: the header page, the directory it names, and the disk's own
 /// length.

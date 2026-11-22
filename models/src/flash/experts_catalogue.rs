@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Immutable Expert catalogue borrowed from the activated Image.
-use modelos_core::{Error, Result};
 use super::record;
 use core::mem::size_of;
+use modelos_core::{Error, Result};
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Header {
@@ -63,9 +63,15 @@ pub struct Experts<'a> {
 fn parse(data: &[u8]) -> Result<Experts<'_>> {
     let h: Header = record(data, 0)?;
     let layers = u64::from(h.layers);
-    let count = layers.checked_mul(u64::from(h.experts)).ok_or(Error::Invalid)?;
+    let count = layers
+        .checked_mul(u64::from(h.experts))
+        .ok_or(Error::Invalid)?;
     let pcie = u64::from(h.formats)
-        .checked_add(layers.checked_mul(size_of::<Format>() as u64).ok_or(Error::Invalid)?)
+        .checked_add(
+            layers
+                .checked_mul(size_of::<Format>() as u64)
+                .ok_or(Error::Invalid)?,
+        )
         .ok_or(Error::Invalid)?;
     let initial = pcie
         .checked_add(layers * 4)
@@ -73,7 +79,11 @@ fn parse(data: &[u8]) -> Result<Experts<'_>> {
         .ok_or(Error::Invalid)?
         & !7;
     let keys = initial
-        .checked_add(count.checked_mul(size_of::<Initial>() as u64).ok_or(Error::Invalid)?)
+        .checked_add(
+            count
+                .checked_mul(size_of::<Initial>() as u64)
+                .ok_or(Error::Invalid)?,
+        )
         .ok_or(Error::Invalid)?;
     if h.magic != *b"MOSEXPR1"
         || h.version != 1
@@ -243,24 +253,39 @@ impl super::Model<'_> {
     /// Pack the Image's named slots by their own immutable format bytes.
     /// Chunk size follows the old large-page geometry; slot IDs, source keys
     /// and each blob's internal three-part ABI stay unchanged.
-    pub fn pack_cache(&self, entries: &[u32], offsets: &mut [u64],
-        chunks: &mut [modelos_core::model::CacheChunk]) -> Result<usize> {
-        if entries.is_empty() { return Ok(0); }
-        if offsets.len() < entries.len() || chunks.is_empty() { return Err(Error::Capacity); }
+    pub fn pack_cache(
+        &self,
+        entries: &[u32],
+        offsets: &mut [u64],
+        chunks: &mut [modelos_core::model::CacheChunk],
+    ) -> Result<usize> {
+        if entries.is_empty() {
+            return Ok(0);
+        }
+        if offsets.len() < entries.len() || chunks.is_empty() {
+            return Err(Error::Capacity);
+        }
         let cache = modelos_core::model::Cache {
-            va: self.live().plan.cache_base, blob: self.live().plan.cache_blob, slots: entries.len() as u32,
+            va: self.live().plan.cache_base,
+            blob: self.live().plan.cache_blob,
+            slots: entries.len() as u32,
         };
         let limit = cache.chunk(0)?.ok_or(Error::Invalid)?.bytes;
         let experts = self.experts().experts();
-        if experts == 0 { return Err(Error::Invalid); }
+        if experts == 0 {
+            return Err(Error::Invalid);
+        }
         let (mut c, mut base, mut used) = (0usize, 0u64, 0u64);
         chunks[0] = modelos_core::model::CacheChunk::EMPTY;
         for (slot, &entry) in entries.iter().enumerate() {
             let format = self.experts().format(entry / experts)?;
             let bytes = format.bytes.checked_add(4095).ok_or(Error::Capacity)? & !4095;
-            if bytes == 0 || bytes > limit { return Err(Error::Invalid); }
+            if bytes == 0 || bytes > limit {
+                return Err(Error::Invalid);
+            }
             if used.checked_add(bytes).ok_or(Error::Capacity)? > limit {
-                chunks[c].bytes = used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
+                chunks[c].bytes =
+                    used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
                 base = base.checked_add(chunks[c].bytes).ok_or(Error::Capacity)?;
                 c += 1;
                 *chunks.get_mut(c).ok_or(Error::Capacity)? = modelos_core::model::CacheChunk::EMPTY;
@@ -274,7 +299,8 @@ impl super::Model<'_> {
             chunks[c].slots += 1;
             used += bytes;
         }
-        chunks[c].bytes = used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
+        chunks[c].bytes =
+            used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
         // The captured cache base does not grant one contiguous free VA
         // span: unrelated original banks can lie farther along it. Relocate
         // whole chunks past every original alias/window, retaining their
@@ -287,34 +313,51 @@ impl super::Model<'_> {
                 let mut after = next;
                 let mut avoid = |va: u64, bytes: u64| -> Result<()> {
                     let last = va.checked_add(bytes).ok_or(Error::Capacity)?;
-                    if next < last && va < end { after = after.max(last); }
+                    if next < last && va < end {
+                        after = after.max(last);
+                    }
                     Ok(())
                 };
                 for a in 0..image.program_aliases() {
                     let alias = image.alias(a).map_err(|_| Error::Invalid)?;
-                    avoid(alias.va, image.bank(alias.bank).map_err(|_| Error::Invalid)?.bytes)?;
+                    avoid(
+                        alias.va,
+                        image.bank(alias.bank).map_err(|_| Error::Invalid)?.bytes,
+                    )?;
                 }
                 for tensors in [&image.tensors, image.controls()] {
                     for b in 0..tensors.banks() {
                         let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
                         for a in 0..bank.aliases {
-                            let alias = tensors.alias(bank.alias + a).map_err(|_| Error::Invalid)?;
+                            let alias =
+                                tensors.alias(bank.alias + a).map_err(|_| Error::Invalid)?;
                             avoid(alias.va, bank.bytes)?;
                         }
                     }
                 }
                 let context = image.graphs.context().map_err(|_| Error::Invalid)?;
-                let local_end = context.local_window.checked_add(1 << 32).ok_or(Error::Capacity)?
-                    .min(if context.shared_window > context.local_window { context.shared_window } else { u64::MAX });
+                let local_end = context
+                    .local_window
+                    .checked_add(1 << 32)
+                    .ok_or(Error::Capacity)?
+                    .min(if context.shared_window > context.local_window {
+                        context.shared_window
+                    } else {
+                        u64::MAX
+                    });
                 avoid(context.local_window, local_end - context.local_window)?;
                 avoid(context.shared_window, 1 << 32)?;
-                if after == next { break; }
+                if after == next {
+                    break;
+                }
                 next = after.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
             }
             let offset = next.checked_sub(cache.va).ok_or(Error::Invalid)?;
             let delta = offset.checked_sub(chunk.offset).ok_or(Error::Invalid)?;
             for slot in chunk.first..chunk.first + chunk.slots {
-                offsets[slot as usize] = offsets[slot as usize].checked_add(delta).ok_or(Error::Capacity)?;
+                offsets[slot as usize] = offsets[slot as usize]
+                    .checked_add(delta)
+                    .ok_or(Error::Capacity)?;
             }
             chunk.offset = offset;
             next = next.checked_add(chunk.bytes).ok_or(Error::Capacity)?;
@@ -341,7 +384,11 @@ impl super::Model<'_> {
             destination: 0,
         }; 3];
         for (i, key) in self.experts().keys(layer)?.iter().enumerate() {
-            let object = self.sources().find(key).map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)?;
+            let object = self
+                .sources()
+                .find(key)
+                .map_err(|_| Error::Invalid)?
+                .ok_or(Error::Invalid)?;
             let (columns, rows, dtype, count, destination) = if i < 2 {
                 (f.n, f.ff, f.gu_type, f.up, i as u64 * f.up)
             } else {
@@ -373,6 +420,9 @@ impl super::Model<'_> {
     }
     /// The original typed PLE source object; hash/lookups remain worker work.
     pub fn ple_object(&self) -> Result<modelos_core::image::SourceObject> {
-        self.sources().find(&self.experts().ple_key()).map_err(|_| Error::Invalid)?.ok_or(Error::Invalid)
+        self.sources()
+            .find(&self.experts().ple_key())
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Invalid)
     }
 }

@@ -7,9 +7,10 @@ const STAGES: [unsafe fn(&mut Owner); 3] = [Owner::disk, Owner::payloads, Owner:
 
 use crate::log::puts;
 
-
 /// Progress includes serving work after startup has settled.
-pub fn moved(serving: bool, before: u32, after: u32) -> bool { serving || after != before }
+pub fn moved(serving: bool, before: u32, after: u32) -> bool {
+    serving || after != before
+}
 
 fn positions(flags: &[bool]) -> u32 {
     flags
@@ -20,17 +21,28 @@ fn positions(flags: &[bool]) -> u32 {
 
 pub struct Owner {
     system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
-    disk_startup: Option<core::result::Result<crate::disk::nvme_device::Startup, crate::disk::Refusal>>,
+    disk_startup:
+        Option<core::result::Result<crate::disk::nvme_device::Startup, crate::disk::Refusal>>,
     disk_done: bool,
-    initialization: Option<core::result::Result<
-        crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>,
-        (crate::engine::objects::Error, crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>),
-    >>,
+    initialization: Option<
+        core::result::Result<
+            crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>,
+            (
+                crate::engine::objects::Error,
+                crate::platform::system::Initialize<'static, crate::disk::nvme_device::Disk>,
+            ),
+        >,
+    >,
     payloads_done: bool,
-    restore: Option<core::result::Result<
-        crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>,
-        (crate::engine::objects::Error, crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>),
-    >>,
+    restore: Option<
+        core::result::Result<
+            crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>,
+            (
+                crate::engine::objects::Error,
+                crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>,
+            ),
+        >,
+    >,
     restore_done: bool,
     images: crate::engine::image_activation::owner::Owner,
     prefix: super::image_activation::PrefixCache,
@@ -38,14 +50,23 @@ pub struct Owner {
 
 impl Owner {
     /// One startup adapter around the Image's same activation owner.
-    pub unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>, models: &'static dyn crate::model::activation::Factory) -> Self {
+    pub unsafe fn new(
+        system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
+        models: &'static dyn crate::model::activation::Factory,
+    ) -> Self {
         let images = crate::engine::image_activation::owner::Owner::new(system_ptr, models);
         Self {
             system_ptr,
-            disk_startup: Some(crate::disk::nvme_device::Disk::begin(envelope::role_now_ns())),
-            disk_done: false, initialization: None, payloads_done: false,
-            restore: None, restore_done: false,
-            images, prefix: super::image_activation::PrefixCache::new(),
+            disk_startup: Some(crate::disk::nvme_device::Disk::begin(
+                envelope::role_now_ns(),
+            )),
+            disk_done: false,
+            initialization: None,
+            payloads_done: false,
+            restore: None,
+            restore_done: false,
+            images,
+            prefix: super::image_activation::PrefixCache::new(),
         }
     }
     /// Every stage each pass, in dependency order. A stage with nothing to
@@ -79,7 +100,6 @@ impl Owner {
             | (self.images.progress() << STAGES.len())
     }
 
-
     /// Poll the disk; open the System over it once it is ready.
     unsafe fn disk(&mut self) {
         if !self.disk_done {
@@ -107,8 +127,7 @@ impl Owner {
                     let block_bytes = disk.block_bytes();
                     match crate::platform::system::System::open(disk, block_bytes) {
                         Ok(opened) => {
-                            let catalogue =
-                                opened.catalogue().expect("admitted system catalogue");
+                            let catalogue = opened.catalogue().expect("admitted system catalogue");
                             puts(c"ROLE_SYSTEM_IMAGE segments=");
                             envelope::role_hex(catalogue.segment_count() as u64);
                             puts(c" arenas=");
@@ -161,7 +180,7 @@ impl Owner {
                     }
                 }
             }
-    }
+        }
     }
 
     /// Fence the System's own payloads and take its parts once.
@@ -172,7 +191,8 @@ impl Owner {
                     Ok(true) => {
                         self.payloads_done = true;
                         puts(c"ROLE_BOOT_PAYLOADS fenced_crc_complete\n");
-                        let initialized = self.initialization
+                        let initialized = self
+                            .initialization
                             .take()
                             .unwrap()
                             .ok()
@@ -209,51 +229,60 @@ impl Owner {
                 self.images.startup().fail(envelope::role_now_ns());
                 puts(c"ROLE_BOOT_PAYLOADS prepare_error; owners_retained\n");
             }
-    }
+        }
     }
 
     /// Restore the GPU from the Image, or record that it is absent.
     unsafe fn gpu_restore(&mut self) {
         if !self.restore_done {
             match self.restore.as_mut() {
-                Some(Ok(gpu)) => {
-                    match gpu.poll() {
-                        Ok(true) => {
-                            self.restore_done = true;
-                            puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
-                            let _ = self.images.startup().enter(
-                                crate::platform::boot::Stage::NativeAcceptance,
-                                envelope::role_now_ns(),
-                            );
-                            self.images.attach_gpu(gpu);
-                        }
-                        Ok(false) => {}
-                        Err(code) => {
-                            self.restore_done = true;
-                            self.images.startup().fail(envelope::role_now_ns());
-                            puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
-                            envelope::role_hex(code as u64);
-                            if let Some(refusal) = gpu.execution_refusal() {
-                                for (name,value) in [(c" gpu_code=",refusal.error as u64),
-                                    (c" tape_offset=",refusal.offset as u64),(c" part=",refusal.part as u64),
-                                    (c" op=",refusal.kind as u64),(c" address=",refusal.address),
-                                    (c" value=",refusal.value),(c" expected_bytes=",refusal.payload_bytes as u64)] {
-                                    puts(name);envelope::role_hex(value);
-                                }
-                                if let Some(reply) = refusal.reply {
-                                    puts(c" reply_kind=");envelope::role_hex(reply.kind as u64);
-                                    puts(c" reply_bytes=");envelope::role_hex(reply.bytes as u64);
-                                    if let Some((at,expected,actual)) = reply.difference {
-                                        puts(c" first_byte=");envelope::role_hex(at as u64);
-                                        puts(c" expected=");envelope::role_hex(expected as u64);
-                                        puts(c" actual=");envelope::role_hex(actual as u64);
-                                    }
+                Some(Ok(gpu)) => match gpu.poll() {
+                    Ok(true) => {
+                        self.restore_done = true;
+                        puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
+                        let _ = self.images.startup().enter(
+                            crate::platform::boot::Stage::NativeAcceptance,
+                            envelope::role_now_ns(),
+                        );
+                        self.images.attach_gpu(gpu);
+                    }
+                    Ok(false) => {}
+                    Err(code) => {
+                        self.restore_done = true;
+                        self.images.startup().fail(envelope::role_now_ns());
+                        puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
+                        envelope::role_hex(code as u64);
+                        if let Some(refusal) = gpu.execution_refusal() {
+                            for (name, value) in [
+                                (c" gpu_code=", refusal.error as u64),
+                                (c" tape_offset=", refusal.offset as u64),
+                                (c" part=", refusal.part as u64),
+                                (c" op=", refusal.kind as u64),
+                                (c" address=", refusal.address),
+                                (c" value=", refusal.value),
+                                (c" expected_bytes=", refusal.payload_bytes as u64),
+                            ] {
+                                puts(name);
+                                envelope::role_hex(value);
+                            }
+                            if let Some(reply) = refusal.reply {
+                                puts(c" reply_kind=");
+                                envelope::role_hex(reply.kind as u64);
+                                puts(c" reply_bytes=");
+                                envelope::role_hex(reply.bytes as u64);
+                                if let Some((at, expected, actual)) = reply.difference {
+                                    puts(c" first_byte=");
+                                    envelope::role_hex(at as u64);
+                                    puts(c" expected=");
+                                    envelope::role_hex(expected as u64);
+                                    puts(c" actual=");
+                                    envelope::role_hex(actual as u64);
                                 }
                             }
-                            puts(c"\n");
                         }
+                        puts(c"\n");
                     }
-                }
+                },
                 Some(Err((code, owner))) => {
                     self.restore_done = true;
                     puts(c"ROLE_GPU_PREPARE_ERROR core_code=");
@@ -288,7 +317,7 @@ impl Owner {
                 }
                 None => {}
             }
-    }
+        }
     }
 }
 
@@ -311,7 +340,10 @@ mod progress_tests {
         // One bit per stage and one stage per bit: a stage added to the
         // list without a flag (or the reverse) would make the driver's
         // "nothing moved" answer lie.
-        assert_eq!(STAGES.len() + crate::engine::image_activation::owner::Owner::STAGE_COUNT, flags.len());
+        assert_eq!(
+            STAGES.len() + crate::engine::image_activation::owner::Owner::STAGE_COUNT,
+            flags.len()
+        );
     }
 
     #[test]

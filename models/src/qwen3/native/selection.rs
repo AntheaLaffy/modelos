@@ -2,12 +2,7 @@
 //! Admitted Qwen matrix entry tables. Shape and Op select the original entry;
 //! argument factories retain its ABI, and the Image registry checks its actual
 //! module/entry before a Program can be posted. No model-size dispatch lives here.
-use super::{
-    gemm::WmmaVariant,
-    model::Role,
-    tensor_gemm::Variant,
-    Error, Result,
-};
+use super::{gemm::WmmaVariant, model::Role, tensor_gemm::Variant, Error, Result};
 
 /// Parameter factory of an original native matrix entry.
 #[derive(Clone, Copy)]

@@ -3,7 +3,13 @@
 //! These states own the original binding/device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
 use super::{Binding, Native, Round};
-use modelos_core::{gpu::execution::GpuDevice,memory::Version,model::{self as os_model, ProgramInfo, Runtime},step::Node,ActivationStep,Error,Image,Phase,Result,Work};
+use modelos_core::{
+    gpu::execution::GpuDevice,
+    memory::Version,
+    model::{self as os_model, ProgramInfo, Runtime},
+    step::Node,
+    ActivationStep, Error, Image, Phase, Result, Work,
+};
 
 /// The schema of copied immutable Qwen round arguments across the OS port.
 pub struct RoundType;
@@ -111,9 +117,11 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
         self.native().normalize(b, q)
     }
-    fn prompt_rows(&self)->u32 {self.native().prompt_rows()}
-    fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>>{
-        self.native().preferred_prefix_tokens(position,maximum)
+    fn prompt_rows(&self) -> u32 {
+        self.native().prompt_rows()
+    }
+    fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
+        self.native().preferred_prefix_tokens(position, maximum)
     }
     fn mixed(&self) -> bool {
         self.native().mixed()
@@ -139,11 +147,21 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn version(&self, w: Work) -> Result<Version> {
         self.native().version(w)
     }
-    fn checkpoint_layout(&self,w:Work,copy:os_model::StateCopy)->Result<Option<os_model::CheckpointLayout>>{
-        self.native().checkpoint_layout(w,copy)
+    fn checkpoint_layout(
+        &self,
+        w: Work,
+        copy: os_model::StateCopy,
+    ) -> Result<Option<os_model::CheckpointLayout>> {
+        self.native().checkpoint_layout(w, copy)
     }
-    fn checkpoint(&self,w:Work,copy:os_model::StateCopy,schema:&mut[u8],regions:&mut[modelos_core::memory::Region])->Result<os_model::CheckpointLayout>{
-        self.native().checkpoint(w,copy,schema,regions)
+    fn checkpoint(
+        &self,
+        w: Work,
+        copy: os_model::StateCopy,
+        schema: &mut [u8],
+        regions: &mut [modelos_core::memory::Region],
+    ) -> Result<os_model::CheckpointLayout> {
+        self.native().checkpoint(w, copy, schema, regions)
     }
     fn info(&self) -> Option<ProgramInfo> {
         self.native().info()
@@ -151,11 +169,20 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn descriptors(&self) -> Option<&[u8]> {
         self.native().descriptors()
     }
-    fn detach(&mut self)->Result<modelos_core::gpu::channel::Channel<'a>>{
-        let state=core::mem::replace(&mut self.state,State::Moving);
+    fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
+        let state = core::mem::replace(&mut self.state, State::Moving);
         match state {
-            State::Native(native)=>match native.detach(){Ok(channel)=>Ok(channel),Err((error,native))=>{self.state=State::Native(native);Err(error)}},
-            other=>{self.state=other;Err(Error::State)},
+            State::Native(native) => match native.detach() {
+                Ok(channel) => Ok(channel),
+                Err((error, native)) => {
+                    self.state = State::Native(native);
+                    Err(error)
+                }
+            },
+            other => {
+                self.state = other;
+                Err(Error::State)
+            }
         }
     }
     fn is_idle(&self) -> bool {

@@ -2,11 +2,11 @@
 //! Owner-held Flash checkpoint geometry. No allocation, transport or device code.
 //! Descriptors and page maps remain immutable through planning; output is
 //! published only after whole validation. A plan is not a Commit/cache receipt.
-pub use modelos_core::memory::{Region, SchemaWorkspace};
 use core::{
     mem::{align_of, size_of},
     ptr,
 };
+pub use modelos_core::memory::{Region, SchemaWorkspace};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -484,11 +484,7 @@ pub unsafe fn state_plan(
             {
                 return Err(Error::Invalid);
             }
-        } else if q.pooled != 0
-            || q.index_width != 0
-            || q.index_block != 0
-            || q.pooled_rows != 0
-        {
+        } else if q.pooled != 0 || q.index_width != 0 || q.index_block != 0 || q.pooled_rows != 0 {
             return Err(Error::Invalid);
         }
         let m = positional_meta(&q, tokens)?;
@@ -750,10 +746,12 @@ pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
 }
 /// Canonical PLE history from the SAME immutable schema decoder. Metadata
 /// only: actual selected-bank leases/mappings and data fences are still needed.
-pub fn ple_history(raw:&[u8])->Result<(u64,u64)> {
-    let (_,shape)=unsafe{schema(raw.as_ptr(),raw.len() as u64)}?;
-    if shape.ple==0 || shape.ple_bytes==0 {return Err(Error::Invalid);}
-    Ok((shape.ple,shape.ple_bytes))
+pub fn ple_history(raw: &[u8]) -> Result<(u64, u64)> {
+    let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    if shape.ple == 0 || shape.ple_bytes == 0 {
+        return Err(Error::Invalid);
+    }
+    Ok((shape.ple, shape.ple_bytes))
 }
 /// Exact canonical GDN layer extent from the SAME immutable schema decoder.
 /// This returns metadata only; a selected bank must still bind actual owners.
@@ -814,8 +812,7 @@ pub unsafe fn schema_bind(
     if h.positional_count != 0 {
         let mut count = 0;
         let mut payload = 0;
-        let rc =
-            state_plan(&layout, 1, ptr::null_mut(), 0, &mut count, &mut payload);
+        let rc = state_plan(&layout, 1, ptr::null_mut(), 0, &mut count, &mut payload);
         rc?;
     }
     ptr::write(out, layout);
@@ -942,9 +939,7 @@ pub unsafe fn map_plan(
 ) -> Result<()> {
     storage(descriptor, 1)?;
     let l = ptr::read(descriptor);
-    if l.positional_count != 0
-        && Some(l.positional_count) != l.running.qsa_layers.checked_add(1)
-    {
+    if l.positional_count != 0 && Some(l.positional_count) != l.running.qsa_layers.checked_add(1) {
         return Err(Error::Invalid);
     }
     storage(l.positional, l.positional_count as u64)?;
@@ -1059,11 +1054,12 @@ pub unsafe fn maps_bind(
     Ok(())
 }
 
-
 /// Size the model-declared metadata and payload without allocating or copying.
 /// The returned workspace is opaque to Memory; only Flash decodes these bytes.
 pub fn schema_workspace(raw: &[u8], prefix: u64, tokens: u64) -> Result<SchemaWorkspace> {
     let mut out = SchemaWorkspace::default();
-    let rc = unsafe { schema_workspace_into(raw.as_ptr(), raw.len() as u64, prefix, tokens, &mut out) };
-    rc?; Ok(out)
+    let rc =
+        unsafe { schema_workspace_into(raw.as_ptr(), raw.len() as u64, prefix, tokens, &mut out) };
+    rc?;
+    Ok(out)
 }

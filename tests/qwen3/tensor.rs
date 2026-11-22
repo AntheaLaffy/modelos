@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_models::qwen3::native as native;
+use modelos_models::qwen3::native;
 use native::tensor::*;
 #[test]
 fn bf16_argmax_extents_and_unpublished_parameter_failures() {
@@ -36,10 +36,10 @@ fn bf16_argmax_extents_and_unpublished_parameter_failures() {
     }
 }
 
-
 fn config(kind: u32, rows: u32) -> TensorKernel {
     TensorKernel {
-        hidden_size:1024,vocab_size:151936,
+        hidden_size: 1024,
+        vocab_size: 151936,
         kind,
         rows,
         device_cores: 170,
@@ -60,9 +60,19 @@ fn b1_b5_b64_follow_source_index_and_reduce_policies() {
         let e = config(EMBEDDING, rows).build().unwrap();
         assert_eq!(word(&e.data, 440), rows);
         assert_eq!(word(&e.data, 208), 2);
-        assert_eq!(e.argument(6).unwrap(), (config(EMBEDDING,rows).vocab_size as u64).to_le_bytes());
+        assert_eq!(
+            e.argument(6).unwrap(),
+            (config(EMBEDDING, rows).vocab_size as u64).to_le_bytes()
+        );
         let c = config(CAST_LOGITS, rows).build().unwrap();
-        assert_eq!(c.grid, [(rows * config(CAST_LOGITS,rows).vocab_size + 511) / 512, 1, 1]);
+        assert_eq!(
+            c.grid,
+            [
+                (rows * config(CAST_LOGITS, rows).vocab_size + 511) / 512,
+                1,
+                1
+            ]
+        );
         assert_eq!([c.data[28], c.data[36]], [15, 6]);
         let a = config(ARGMAX, rows).build().unwrap();
         assert_eq!(a.block, block);

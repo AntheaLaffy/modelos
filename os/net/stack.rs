@@ -4,17 +4,20 @@
 //!
 //! The device under it is `crate::nic`; this module owns the sockets and
 //! the TCP state, and asks the driver for frames.
+use alloc::vec::Vec;
 use core::{
     mem::MaybeUninit,
     ptr::{addr_of, addr_of_mut},
 };
-use alloc::vec::Vec;
 use smoltcp::{
     iface::{Config, Interface, SocketHandle, SocketSet, SocketStorage},
     phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken},
     socket::tcp,
     time::{Duration, Instant},
-    wire::{EthernetAddress, EthernetFrame, EthernetProtocol, HardwareAddress, IpCidr, IpProtocol, Ipv4Address, Ipv4Packet, TcpPacket},
+    wire::{
+        EthernetAddress, EthernetFrame, EthernetProtocol, HardwareAddress, IpCidr, IpProtocol,
+        Ipv4Address, Ipv4Packet, TcpPacket,
+    },
 };
 const RX: usize = 16384;
 const TX: usize = 32768;
@@ -43,12 +46,24 @@ mod device {
         pub fn mos_nic_tx_commit(bytes: usize) -> i32;
         pub fn mos_nic_receive(out: *mut u8, capacity: usize) -> i32;
     }
-    pub unsafe fn poll()  {mos_nic_poll()}
-    pub unsafe fn flush() {mos_nic_flush()}
-    pub unsafe fn tx_ready() -> i32 {mos_nic_tx_ready()}
-    pub unsafe fn tx_acquire(bytes: usize) -> *mut u8 {mos_nic_tx_acquire(bytes)}
-    pub unsafe fn tx_commit(bytes: usize) -> i32 {mos_nic_tx_commit(bytes)}
-    pub unsafe fn receive(out: &mut [u8]) -> i32 {mos_nic_receive(out.as_mut_ptr(), out.len())}
+    pub unsafe fn poll() {
+        mos_nic_poll()
+    }
+    pub unsafe fn flush() {
+        mos_nic_flush()
+    }
+    pub unsafe fn tx_ready() -> i32 {
+        mos_nic_tx_ready()
+    }
+    pub unsafe fn tx_acquire(bytes: usize) -> *mut u8 {
+        mos_nic_tx_acquire(bytes)
+    }
+    pub unsafe fn tx_commit(bytes: usize) -> i32 {
+        mos_nic_tx_commit(bytes)
+    }
+    pub unsafe fn receive(out: &mut [u8]) -> i32 {
+        mos_nic_receive(out.as_mut_ptr(), out.len())
+    }
 }
 struct Nic {
     frame: [u8; FRAME],
@@ -60,11 +75,21 @@ struct Nic {
     snapshot_due: bool,
 }
 fn deferred_open(frame: &[u8], port: u16) -> bool {
-    let Ok(ethernet) = EthernetFrame::new_checked(frame) else {return false;};
-    if ethernet.ethertype() != EthernetProtocol::Ipv4 {return false;}
-    let Ok(ip) = Ipv4Packet::new_checked(ethernet.payload()) else {return false;};
-    if ip.next_header() != IpProtocol::Tcp {return false;}
-    let Ok(tcp) = TcpPacket::new_checked(ip.payload()) else {return false;};
+    let Ok(ethernet) = EthernetFrame::new_checked(frame) else {
+        return false;
+    };
+    if ethernet.ethertype() != EthernetProtocol::Ipv4 {
+        return false;
+    }
+    let Ok(ip) = Ipv4Packet::new_checked(ethernet.payload()) else {
+        return false;
+    };
+    if ip.next_header() != IpProtocol::Tcp {
+        return false;
+    }
+    let Ok(tcp) = TcpPacket::new_checked(ip.payload()) else {
+        return false;
+    };
     tcp.dst_port() == port && tcp.syn() && !tcp.ack()
 }
 struct Receive<'a>(&'a mut [u8]);
@@ -101,7 +126,10 @@ impl Device for Nic {
         let n = unsafe { device::receive(&mut self.frame) };
         if n <= 0 || n as usize > FRAME {
             None
-        } else if self.blocked_port.is_some_and(|port| deferred_open(&self.frame[..n as usize], port)) {
+        } else if self
+            .blocked_port
+            .is_some_and(|port| deferred_open(&self.frame[..n as usize], port))
+        {
             // A full accept queue normally drops SYNs for TCP retransmission.
             // Existing data, ACKs and FINs still progress and release storage.
             self.deferred_syns += 1;
@@ -139,10 +167,10 @@ pub struct NetConfig {
     pub(crate) slots: u32,
     pub(crate) random_seed: u64,
 }
-fn filled<T>(count:usize, make:impl FnMut()->T)->Option<Vec<T>> {
-    let mut storage=Vec::new();
+fn filled<T>(count: usize, make: impl FnMut() -> T) -> Option<Vec<T>> {
+    let mut storage = Vec::new();
     storage.try_reserve_exact(count).ok()?;
-    storage.resize_with(count,make);
+    storage.resize_with(count, make);
     Some(storage)
 }
 struct Stack {
@@ -187,18 +215,41 @@ fn instant(ns: u64) -> Instant {
     Instant::from_micros((ns / 1000).min(i64::MAX as u64) as i64)
 }
 /// Current socket capacity, zero before the one stack is initialized.
-pub unsafe fn capacity()->usize {if *addr_of!(READY){stack().handles.len()}else{0}}
+pub unsafe fn capacity() -> usize {
+    if *addr_of!(READY) {
+        stack().handles.len()
+    } else {
+        0
+    }
+}
 /// Initialize the sole interface and owned socket tables.
 pub unsafe fn init(c: *const NetConfig, now: u64) -> i32 {
-    if *addr_of!(READY) {return -16;}
-    if c.is_null() {return INVALID;}
-    let c=&*c;
-    if c.prefix_len>32 || c.port==0 || c.mac[0]&1!=0 || c.slots==0 {return INVALID;}
-    let slots=c.slots as usize;
-    let Some(entries)=filled(slots,||SocketStorage::EMPTY) else{return -12;};
-    let Some(handles)=filled(slots,||None) else{return -12;};
-    let Some(phase)=filled(slots,||0u8) else{return -12;};
-    let mut nic = Nic { frame: [0; FRAME], blocked_port: None, deferred_syns: 0, snapshot_due: false };
+    if *addr_of!(READY) {
+        return -16;
+    }
+    if c.is_null() {
+        return INVALID;
+    }
+    let c = &*c;
+    if c.prefix_len > 32 || c.port == 0 || c.mac[0] & 1 != 0 || c.slots == 0 {
+        return INVALID;
+    }
+    let slots = c.slots as usize;
+    let Some(entries) = filled(slots, || SocketStorage::EMPTY) else {
+        return -12;
+    };
+    let Some(handles) = filled(slots, || None) else {
+        return -12;
+    };
+    let Some(phase) = filled(slots, || 0u8) else {
+        return -12;
+    };
+    let mut nic = Nic {
+        frame: [0; FRAME],
+        blocked_port: None,
+        deferred_syns: 0,
+        snapshot_due: false,
+    };
     let mut config = Config::new(HardwareAddress::Ethernet(EthernetAddress(c.mac)));
     config.random_seed = c.random_seed;
     let mut iface = Interface::new(config, &mut nic, instant(now));
@@ -236,22 +287,35 @@ pub unsafe fn init(c: *const NetConfig, now: u64) -> i32 {
 /// Enlarge the existing stack without resetting its interface or TCP states.
 /// Owned RX/TX buffers move with each Socket; unread and unacknowledged bytes
 /// retain their original allocations. Only handle-table entries are rebound.
-pub unsafe fn grow(slots:u32)->i32 {
-    if !*addr_of!(READY) {return 0;}
-    let s=stack();let slots=slots as usize;let old=s.handles.len();
-    if slots<=old {return 0;}
-    let Some(entries)=filled(slots,||SocketStorage::EMPTY) else{return -12;};
-    if s.handles.try_reserve_exact(slots-old).is_err() || s.phase.try_reserve_exact(slots-old).is_err(){return -12;}
-    let mut replacement=SocketSet::new(entries);
+pub unsafe fn grow(slots: u32) -> i32 {
+    if !*addr_of!(READY) {
+        return 0;
+    }
+    let s = stack();
+    let slots = slots as usize;
+    let old = s.handles.len();
+    if slots <= old {
+        return 0;
+    }
+    let Some(entries) = filled(slots, || SocketStorage::EMPTY) else {
+        return -12;
+    };
+    if s.handles.try_reserve_exact(slots - old).is_err()
+        || s.phase.try_reserve_exact(slots - old).is_err()
+    {
+        return -12;
+    }
+    let mut replacement = SocketSet::new(entries);
     for i in 0..old {
-        if let Some(handle)=s.handles[i] {
-            let smoltcp::socket::Socket::Tcp(socket)=s.sockets.remove(handle);
-            s.handles[i]=Some(replacement.add(socket));
+        if let Some(handle) = s.handles[i] {
+            let smoltcp::socket::Socket::Tcp(socket) = s.sockets.remove(handle);
+            s.handles[i] = Some(replacement.add(socket));
         }
     }
-    s.sockets=replacement;
-    s.handles.resize(slots,None);s.phase.resize(slots,0);
-    s.empty+=slots-old;
+    s.sockets = replacement;
+    s.handles.resize(slots, None);
+    s.phase.resize(slots, 0);
+    s.empty += slots - old;
     ensure_listener(s);
     0
 }
@@ -274,8 +338,14 @@ unsafe fn ensure_listener(s: &mut Stack) {
     };
     s.nic.blocked_port = None;
     // Each TCP state owns its buffers, so table growth cannot invalidate them.
-    let Some(rx)=filled(RX,||0u8) else{s.nic.blocked_port=Some(s.port);return;};
-    let Some(tx)=filled(TX,||0u8) else{s.nic.blocked_port=Some(s.port);return;};
+    let Some(rx) = filled(RX, || 0u8) else {
+        s.nic.blocked_port = Some(s.port);
+        return;
+    };
+    let Some(tx) = filled(TX, || 0u8) else {
+        s.nic.blocked_port = Some(s.port);
+        return;
+    };
     let mut socket = tcp::Socket::new(tcp::SocketBuffer::new(rx), tcp::SocketBuffer::new(tx));
     socket.set_congestion_control(tcp::CongestionControl::Reno);
     socket.set_nagle_enabled(false);
@@ -448,48 +518,75 @@ unsafe fn release(index: u32, abort: bool) -> i32 {
 /// listener and storage to rearm into at once instead of waiting for SYN
 /// retransmissions.
 pub unsafe fn reclaim_idle(index: u32) -> i32 {
-    if !*addr_of!(READY) {return -19;}
+    if !*addr_of!(READY) {
+        return -19;
+    }
     let s = stack();
     let spare = (s.handles.len() / 32).clamp(1, 4);
-    if s.empty >= spare || s.handles.iter().enumerate().any(|(i,h)| {
-        s.phase[i] == 2 && h.is_some_and(|h| s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed)
-    }) {return 0;}
-    let Some(socket) = owned(index) else {return INVALID;};
-    if socket.recv_queue() != 0 || socket.send_queue() != 0 {return 0;}
+    if s.empty >= spare
+        || s.handles.iter().enumerate().any(|(i, h)| {
+            s.phase[i] == 2
+                && h.is_some_and(|h| s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed)
+        })
+    {
+        return 0;
+    }
+    let Some(socket) = owned(index) else {
+        return INVALID;
+    };
+    if socket.recv_queue() != 0 || socket.send_queue() != 0 {
+        return 0;
+    }
     let rc = release(index, true);
-    if rc == 0 {1} else {rc}
+    if rc == 0 {
+        1
+    } else {
+        rc
+    }
 }
 
 /// Passive opens deferred so far because the table had no slot. The SYNs are
 /// retransmitted, so this count is the only record that an arrival waited on
 /// storage rather than on the served rate.
 pub unsafe fn deferred_syns() -> u64 {
-    if !*addr_of!(READY) {return 0;}
+    if !*addr_of!(READY) {
+        return 0;
+    }
     stack().nic.deferred_syns
 }
 /// Take the deferred count, so one observation is answered once.
 pub unsafe fn take_deferred_syns() -> u64 {
-    if !*addr_of!(READY) {return 0;}
+    if !*addr_of!(READY) {
+        return 0;
+    }
     let s = stack();
     core::mem::take(&mut s.nic.deferred_syns)
 }
 /// Deferrals described so far, so the owner can describe its own side of one.
 pub unsafe fn full_snapshots() -> u64 {
-    if !*addr_of!(READY) {return 0;}
+    if !*addr_of!(READY) {
+        return 0;
+    }
     stack().full_snapshots
 }
 /// Counters for the owner's profile: deferred SYNs, described deferrals,
 /// then slots by phase (0..3) x TCP state (smoltcp order) at the latest one.
 /// Writes at most `n` values and returns how many it wrote; `reset` clears.
 pub unsafe fn diagnostics(out: *mut u64, n: u32, reset: i32) -> i32 {
-    if !*addr_of!(READY) {return -19;}
+    if !*addr_of!(READY) {
+        return -19;
+    }
     let s = stack();
     let mut values = [0u64; 2 + 3 * STATES];
     values[0] = s.nic.deferred_syns;
     values[1] = s.full_snapshots;
-    for (v, c) in values[2..].iter_mut().zip(s.full_states.iter()) {*v = *c as u64;}
+    for (v, c) in values[2..].iter_mut().zip(s.full_states.iter()) {
+        *v = *c as u64;
+    }
     let count = values.len().min(n as usize);
-    if !out.is_null() {core::ptr::copy_nonoverlapping(values.as_ptr(), out, count);}
+    if !out.is_null() {
+        core::ptr::copy_nonoverlapping(values.as_ptr(), out, count);
+    }
     if reset != 0 {
         s.nic.deferred_syns = 0;
         s.full_snapshots = 0;

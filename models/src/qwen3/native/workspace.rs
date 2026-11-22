@@ -9,8 +9,8 @@ use super::{
 /// The original forward permits up to eight split-K down-projection partials.
 /// This is the retained library recipe bound, not the Image attention split cap.
 pub const DOWN_SPLITS: u32 = 8;
-use modelos_core::{image::modules::Registry,Work};
-use crate::{qwen3::Model};
+use crate::qwen3::Model;
+use modelos_core::{image::modules::Registry, Work};
 
 /// Offsets within one owner-held scratch Mapping. Attention's compiled stride
 /// is eight even when the Image's numerical split maximum is smaller.
@@ -215,7 +215,9 @@ impl WorkspaceLayout {
                 // decode batch and the single-request prefill tail.
                 selected: if last.windows(2).all(|rows| rows[1] == rows[0] + 1) {
                     base + self.hidden + u64::from(last[0]) * u64::from(f.hidden) * 2
-                } else { base + self.selected },
+                } else {
+                    base + self.selected
+                },
                 logits: base + self.logits,
                 tokens,
                 embedding: model.embedding().map_err(|_| Error::Missing)?.address,

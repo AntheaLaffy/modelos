@@ -232,16 +232,16 @@ pub enum Op<'a> {
     /// initialization uses copy_range with both existing object leases held.
     /// Keep the plan/leases through every copy, mapping and TLB fence. Drop
     /// the Step before committing a relocation or returning copy leases.
-    Move {
-        plan: &'a Move,
-    },
+    Move { plan: &'a Move },
     /// Remove one drained object's translations. The mapping device retains
     /// the original pin until PTE publication and its actual MMU fence finish.
-    Unmap {object:ObjectId,virtual_address:u64,bytes:u64},
-    /// Transmit or receive work, as the selected device queue defines it.
-    Network {
-        frames: &'a [Frame],
+    Unmap {
+        object: ObjectId,
+        virtual_address: u64,
+        bytes: u64,
     },
+    /// Transmit or receive work, as the selected device queue defines it.
+    Network { frames: &'a [Frame] },
 }
 /// Nonzero owner-issued Step ID, never reused while an old completion can arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -70,11 +70,23 @@ impl<'a> NativeRounds<'a> {
             norm_abi: workspace::norm_abi(registry).map_err(|_| Error::Invalid)?,
         })
     }
-    pub(super) fn checkpoint<'r>(&'r self,reservation:&'r modelos_core::memory::KvReservation,
-        live:&'r[&'r Mapping],copy:modelos_core::model::runtime::StateCopy,prompt:&[u32])->Result<qwen3::checkpoint::KvCheckpoint<'r>>{
-        let facts=self.model.facts();
-        qwen3::checkpoint::KvCheckpoint::new(qwen3::checkpoint::mapping(live,reservation)?,
-            self.layers,facts.kv_heads,facts.head_dim,reservation,copy,prompt)
+    pub(super) fn checkpoint<'r>(
+        &'r self,
+        reservation: &'r modelos_core::memory::KvReservation,
+        live: &'r [&'r Mapping],
+        copy: modelos_core::model::runtime::StateCopy,
+        prompt: &[u32],
+    ) -> Result<qwen3::checkpoint::KvCheckpoint<'r>> {
+        let facts = self.model.facts();
+        qwen3::checkpoint::KvCheckpoint::new(
+            qwen3::checkpoint::mapping(live, reservation)?,
+            self.layers,
+            facts.kv_heads,
+            facts.head_dim,
+            reservation,
+            copy,
+            prompt,
+        )
     }
     // No public round callback. Only the same idle Native owner may update
     // these records after its previous current Program has actually drained.
@@ -145,14 +157,16 @@ impl<'a> Binding<'a> {
         rounds: NativeRounds<'a>,
     ) -> core::result::Result<Self, (Error, Self)> {
         let result = (|| {
-            if self.compiler.automatic.is_some() || self.compiler.hybrid.is_some()
+            if self.compiler.automatic.is_some()
+                || self.compiler.hybrid.is_some()
                 || !self.compiler.model.same_qwen(rounds.model)
             {
                 return Err(Error::State);
             }
             self.compiler.validate_input_range(rounds.workspace)?;
             self.compiler.validate_input_range(rounds.inputs.range())?;
-            self.compiler.validate_input_range(rounds.inputs.source_range())?;
+            self.compiler
+                .validate_input_range(rounds.inputs.source_range())?;
             Ok(())
         })();
         if let Err(e) = result {

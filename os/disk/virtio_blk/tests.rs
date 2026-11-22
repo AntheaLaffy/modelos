@@ -49,7 +49,17 @@ fn disk(wire: &mut Wire, num: u16, block: u32, writable: bool) -> VirtioBlockQue
     let queue = wire.queue(num);
     let staging = wire.staging();
     // Safety: the wire keeps both regions live for the queue's life.
-    unsafe { VirtioBlockQueue::new(queue, staging, num as usize / CHAIN, 1 << 20, block, writable).unwrap() }
+    unsafe {
+        VirtioBlockQueue::new(
+            queue,
+            staging,
+            num as usize / CHAIN,
+            1 << 20,
+            block,
+            writable,
+        )
+        .unwrap()
+    }
 }
 
 /// The device's half: publish a used entry for `head` with `status`.
@@ -146,7 +156,10 @@ fn a_completion_for_a_chain_nobody_posted_is_uncertain_state() {
     assert_eq!(queue.post(0, 0x40, 512), Ok(Posted::Accepted));
     // Safety: the test is the device, and it returns a head at no chain start.
     unsafe { complete(&ring, 1, STATUS_OK, staging) };
-    assert!(matches!(queue.poll().unwrap(), Some(Err(Error::Quarantined))));
+    assert!(matches!(
+        queue.poll().unwrap(),
+        Some(Err(Error::Quarantined))
+    ));
     assert!(queue.uncertain());
     // Nothing starts on top of an owner nobody can name.
     assert_eq!(queue.post(0, 0x40, 512), Err(Error::Quarantined));
@@ -178,7 +191,8 @@ fn a_queue_too_short_for_its_requests_is_refused() {
     assert_eq!(refused.err(), Some(Error::Capacity));
     let queue = wire.queue(8);
     // Safety: as above.
-    let mut queue = unsafe { VirtioBlockQueue::new(queue, staging, 2, 1 << 20, 512, false) }.unwrap();
+    let mut queue =
+        unsafe { VirtioBlockQueue::new(queue, staging, 2, 1 << 20, 512, false) }.unwrap();
     assert_eq!(queue.post(0, 0x40, 512), Ok(Posted::Accepted));
     assert_eq!(queue.post(0x200, 0x50, 512), Ok(Posted::Accepted));
     // Two chains are in flight and the queue is full.
@@ -240,12 +254,17 @@ fn the_selected_ring_can_retain_forty_two_reads_and_fence_them_in_reverse_order(
     let mut queue = disk(&mut wire, 128, 512, false);
     assert_eq!(queue.max_in_flight(), 42);
     for index in 0..42 {
-        assert_eq!(queue.post(index * 512, 0x100000 + index * 512, 512), Ok(Posted::Accepted));
+        assert_eq!(
+            queue.post(index * 512, 0x100000 + index * 512, 512),
+            Ok(Posted::Accepted)
+        );
     }
     assert_eq!(queue.post(0, 0x200000, 512), Ok(Posted::Busy));
     assert_eq!(queue.active(), 42);
     for index in (0..42).rev() {
-        unsafe { complete(&queue.queue, index * CHAIN as u32, STATUS_OK, queue.staging); }
+        unsafe {
+            complete(&queue.queue, index * CHAIN as u32, STATUS_OK, queue.staging);
+        }
         assert_eq!(queue.poll(), Ok(Some(Ok(()))));
     }
     assert_eq!(queue.active(), 0);
@@ -260,11 +279,23 @@ fn physical_requests_are_bounded_without_splitting_the_logical_namespace() {
     let queue = unsafe { VirtioBlockQueue::new(raw, staging, 42, 64 << 20, 512, false).unwrap() };
     assert_eq!(queue.validate(0, 32 << 20), Ok(()));
     assert_eq!(queue.max_bytes(0, 0x100000, 32 << 20), 4 << 20);
-    let mut wire=Wire::new();let raw=wire.queue(128);let staging=wire.staging();
-    let writer=unsafe{VirtioBlockQueue::new(raw,staging,42,64<<20,512,true).unwrap()};
-    assert_eq!(writer.max_write_bytes(0x100000,0,32<<20),4<<20);
-    assert_eq!(writer.max_bytes_from(Location{tier:Tier::Vram,address:0x100000},0,512),0);
-    assert_eq!(writer.max_write_bytes(0,0,512),0);
+    let mut wire = Wire::new();
+    let raw = wire.queue(128);
+    let staging = wire.staging();
+    let writer = unsafe { VirtioBlockQueue::new(raw, staging, 42, 64 << 20, 512, true).unwrap() };
+    assert_eq!(writer.max_write_bytes(0x100000, 0, 32 << 20), 4 << 20);
+    assert_eq!(
+        writer.max_bytes_from(
+            Location {
+                tier: Tier::Vram,
+                address: 0x100000
+            },
+            0,
+            512
+        ),
+        0
+    );
+    assert_eq!(writer.max_write_bytes(0, 0, 512), 0);
 }
 
 #[test]
@@ -274,166 +305,277 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
     assert_eq!(negotiated_queues(FEATURE_MQ, 0, 8), Err(Error::Invalid));
     assert_eq!(negotiated_queues(FEATURE_MQ, 9, 8), Err(Error::Invalid));
     let (mut a, mut b) = (Wire::new(), Wire::new());
-    let mut queues = [disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
+    let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
     let mut reader = Queues::new(&mut queues).unwrap();
-    assert_eq!(reader.max_in_flight(),4);
+    assert_eq!(reader.max_in_flight(), 4);
     for i in 0..4 {
-        assert_eq!(reader.post(0x1000+i*512,0x10000+i*512,512),Ok(Posted::Accepted));
+        assert_eq!(
+            reader.post(0x1000 + i * 512, 0x10000 + i * 512, 512),
+            Ok(Posted::Accepted)
+        );
     }
-    assert_eq!(reader.post(0x2000,0x20000,512),Ok(Posted::Busy));
+    assert_eq!(reader.post(0x2000, 0x20000, 512), Ok(Posted::Busy));
     // Queue1 completes its second command first. These are the exact final
     // RAM addresses in each wire descriptor, without a payload scratch copy.
     unsafe {
-        for (q,wire) in [(0,&mut a),(1,&mut b)] {
+        for (q, wire) in [(0, &mut a), (1, &mut b)] {
             for slot in 0..2 {
-                let data = wire.base().add((slot*CHAIN+1)*16);
-                assert_eq!(core::ptr::read_unaligned(data.cast::<u64>()),0x10000+(slot*2+q) as u64*512);
+                let data = wire.base().add((slot * CHAIN + 1) * 16);
+                assert_eq!(
+                    core::ptr::read_unaligned(data.cast::<u64>()),
+                    0x10000 + (slot * 2 + q) as u64 * 512
+                );
             }
         }
-        complete(&reader.queues[1].queue,3,STATUS_OK,b.staging());
-        complete(&reader.queues[0].queue,0,1,a.staging());
-        complete(&reader.queues[1].queue,0,STATUS_OK,b.staging());
-        complete(&reader.queues[0].queue,3,STATUS_OK,a.staging());
+        complete(&reader.queues[1].queue, 3, STATUS_OK, b.staging());
+        complete(&reader.queues[0].queue, 0, 1, a.staging());
+        complete(&reader.queues[1].queue, 0, STATUS_OK, b.staging());
+        complete(&reader.queues[0].queue, 3, STATUS_OK, a.staging());
     }
-    let mut success=0;let mut failure=0;
+    let mut success = 0;
+    let mut failure = 0;
     for _ in 0..4 {
-        match reader.poll().unwrap().unwrap() { Ok(())=>success+=1,Err(Error::Engine)=>failure+=1,r=>panic!("{r:?}") }
+        match reader.poll().unwrap().unwrap() {
+            Ok(()) => success += 1,
+            Err(Error::Engine) => failure += 1,
+            r => panic!("{r:?}"),
+        }
     }
-    assert_eq!((success,failure),(3,1));
-    assert_eq!(reader.poll(),Ok(None));
-    assert_eq!(reader.post(0x2000,0x20000,512),Ok(Posted::Accepted));
+    assert_eq!((success, failure), (3, 1));
+    assert_eq!(reader.poll(), Ok(None));
+    assert_eq!(reader.post(0x2000, 0x20000, 512), Ok(Posted::Accepted));
 }
 
 #[test]
 fn foreign_head_in_any_ring_retains_every_accepted_destination() {
-    let (mut a,mut b)=(Wire::new(),Wire::new());
-    let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
-    let mut reader=Queues::new(&mut queues).unwrap();
-    assert_eq!(reader.post(0,0x10000,512),Ok(Posted::Accepted));
-    unsafe { complete(&reader.queues[1].queue,0,STATUS_OK,b.staging()); }
-    assert_eq!(reader.poll(),Err(Error::Quarantined));
-    assert_eq!(reader.post(512,0x20000,512),Err(Error::Quarantined));
+    let (mut a, mut b) = (Wire::new(), Wire::new());
+    let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
+    let mut reader = Queues::new(&mut queues).unwrap();
+    assert_eq!(reader.post(0, 0x10000, 512), Ok(Posted::Accepted));
+    unsafe {
+        complete(&reader.queues[1].queue, 0, STATUS_OK, b.staging());
+    }
+    assert_eq!(reader.poll(), Err(Error::Quarantined));
+    assert_eq!(reader.post(512, 0x20000, 512), Err(Error::Quarantined));
     assert!(reader.queues[0].live[0].is_some());
-    assert_eq!(reader.site(),2);
+    assert_eq!(reader.site(), 2);
 }
 
 #[test]
-fn writable_cache_features_are_explicit_and_share_the_reader_negotiation(){
-    assert_eq!(accepted_features(FEATURE_MQ|FEATURE_FLUSH|FEATURE_RO,false),Ok(FEATURE_MQ));
-    assert_eq!(accepted_features(FEATURE_MQ|FEATURE_FLUSH,true),Ok(FEATURE_MQ|FEATURE_FLUSH));
-    assert_eq!(accepted_features(FEATURE_FLUSH,true),Ok(FEATURE_FLUSH));
-    assert_eq!(accepted_features(FEATURE_MQ|FEATURE_FLUSH|FEATURE_RO,true),Err(Error::Invalid));
-    assert_eq!(accepted_features(FEATURE_MQ,true),Err(Error::Invalid));
-    let(mut a,mut b)=(Wire::new(),Wire::new());
-    let mut mixed=[disk(&mut a,8,512,false),disk(&mut b,8,512,true)];
-    assert!(matches!(Queues::new(&mut mixed),Err(Error::Invalid)));
+fn writable_cache_features_are_explicit_and_share_the_reader_negotiation() {
+    assert_eq!(
+        accepted_features(FEATURE_MQ | FEATURE_FLUSH | FEATURE_RO, false),
+        Ok(FEATURE_MQ)
+    );
+    assert_eq!(
+        accepted_features(FEATURE_MQ | FEATURE_FLUSH, true),
+        Ok(FEATURE_MQ | FEATURE_FLUSH)
+    );
+    assert_eq!(accepted_features(FEATURE_FLUSH, true), Ok(FEATURE_FLUSH));
+    assert_eq!(
+        accepted_features(FEATURE_MQ | FEATURE_FLUSH | FEATURE_RO, true),
+        Err(Error::Invalid)
+    );
+    assert_eq!(accepted_features(FEATURE_MQ, true), Err(Error::Invalid));
+    let (mut a, mut b) = (Wire::new(), Wire::new());
+    let mut mixed = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, true)];
+    assert!(matches!(Queues::new(&mut mixed), Err(Error::Invalid)));
 }
 #[test]
-fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_fence(){
-    let(mut a,mut b)=(Wire::new(),Wire::new());
-    let mut queues=[disk(&mut a,8,512,true),disk(&mut b,8,512,true)];
-    let mut writer=Queues::new(&mut queues).unwrap();assert_eq!(writer.max_in_flight(),4);
-    for i in 0..4{assert_eq!(writer.post_write(0x10000+i*512,0x1000+i*512,512),Ok(Posted::Accepted));}
-    assert_eq!(writer.post_write(0x20000,0x2000,512),Ok(Posted::Busy));
-    assert_eq!(writer.post_flush(),Ok(Posted::Busy));
-    unsafe{
-        for(q,wire)in[(0,&mut a),(1,&mut b)]{
-            for slot in 0..2{
-                let header=wire.staging().cpu.add(slot*SLOT_BYTES);
-                assert_eq!(core::ptr::read_unaligned(header.cast::<u32>()),TYPE_OUT);
-                assert_eq!(core::ptr::read_unaligned(header.add(8).cast::<u64>()),8+(slot*2+q)as u64);
-                let data=wire.base().add((slot*CHAIN+1)*16);
-                assert_eq!(core::ptr::read_unaligned(data.cast::<u64>()),0x10000+(slot*2+q)as u64*512);
-                assert_eq!(core::ptr::read_unaligned(data.add(12).cast::<u16>())&virtio::DESC_WRITE,0);
+fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_fence() {
+    let (mut a, mut b) = (Wire::new(), Wire::new());
+    let mut queues = [disk(&mut a, 8, 512, true), disk(&mut b, 8, 512, true)];
+    let mut writer = Queues::new(&mut queues).unwrap();
+    assert_eq!(writer.max_in_flight(), 4);
+    for i in 0..4 {
+        assert_eq!(
+            writer.post_write(0x10000 + i * 512, 0x1000 + i * 512, 512),
+            Ok(Posted::Accepted)
+        );
+    }
+    assert_eq!(writer.post_write(0x20000, 0x2000, 512), Ok(Posted::Busy));
+    assert_eq!(writer.post_flush(), Ok(Posted::Busy));
+    unsafe {
+        for (q, wire) in [(0, &mut a), (1, &mut b)] {
+            for slot in 0..2 {
+                let header = wire.staging().cpu.add(slot * SLOT_BYTES);
+                assert_eq!(core::ptr::read_unaligned(header.cast::<u32>()), TYPE_OUT);
+                assert_eq!(
+                    core::ptr::read_unaligned(header.add(8).cast::<u64>()),
+                    8 + (slot * 2 + q) as u64
+                );
+                let data = wire.base().add((slot * CHAIN + 1) * 16);
+                assert_eq!(
+                    core::ptr::read_unaligned(data.cast::<u64>()),
+                    0x10000 + (slot * 2 + q) as u64 * 512
+                );
+                assert_eq!(
+                    core::ptr::read_unaligned(data.add(12).cast::<u16>()) & virtio::DESC_WRITE,
+                    0
+                );
             }
         }
-        complete(&writer.queues[1].queue,3,STATUS_OK,b.staging());
-        complete(&writer.queues[0].queue,0,STATUS_OK,a.staging());
-        complete(&writer.queues[1].queue,0,STATUS_OK,b.staging());
+        complete(&writer.queues[1].queue, 3, STATUS_OK, b.staging());
+        complete(&writer.queues[0].queue, 0, STATUS_OK, a.staging());
+        complete(&writer.queues[1].queue, 0, STATUS_OK, b.staging());
     }
-    for _ in 0..3{assert_eq!(writer.poll(),Ok(Some(Ok(()))));}
-    assert_eq!(writer.post_flush(),Ok(Posted::Busy),"the fourth data buffer is still owned");
-    unsafe{complete(&writer.queues[0].queue,3,STATUS_OK,a.staging());}
-    assert_eq!(writer.poll(),Ok(Some(Ok(()))));
-    assert_eq!(writer.post_flush(),Ok(Posted::Accepted));
-    let index=writer.queues.iter().position(|q|q.active()!=0).unwrap();
-    let queue=&writer.queues[index];
-    let header=if index==0{a.staging()}else{b.staging()};
-    unsafe{
-        assert_eq!(core::ptr::read_unaligned(header.cpu.cast::<u32>()),TYPE_FLUSH);
-        let desc=if index==0{a.base()}else{b.base()};
-        let status=desc.add(16);assert_eq!(core::ptr::read_unaligned(status.cast::<u64>()),header.bus+STATUS_AT as u64);
-        assert_eq!(core::ptr::read_unaligned(status.add(8).cast::<u32>()),1);
-        assert_eq!(core::ptr::read_unaligned(status.add(12).cast::<u16>())&virtio::DESC_WRITE,virtio::DESC_WRITE);
-        complete(&queue.queue,0,STATUS_OK,header);
+    for _ in 0..3 {
+        assert_eq!(writer.poll(), Ok(Some(Ok(()))));
     }
-    assert_eq!(writer.poll(),Ok(Some(Ok(()))));assert_eq!(writer.poll(),Ok(None));
+    assert_eq!(
+        writer.post_flush(),
+        Ok(Posted::Busy),
+        "the fourth data buffer is still owned"
+    );
+    unsafe {
+        complete(&writer.queues[0].queue, 3, STATUS_OK, a.staging());
+    }
+    assert_eq!(writer.poll(), Ok(Some(Ok(()))));
+    assert_eq!(writer.post_flush(), Ok(Posted::Accepted));
+    let index = writer.queues.iter().position(|q| q.active() != 0).unwrap();
+    let queue = &writer.queues[index];
+    let header = if index == 0 { a.staging() } else { b.staging() };
+    unsafe {
+        assert_eq!(
+            core::ptr::read_unaligned(header.cpu.cast::<u32>()),
+            TYPE_FLUSH
+        );
+        let desc = if index == 0 { a.base() } else { b.base() };
+        let status = desc.add(16);
+        assert_eq!(
+            core::ptr::read_unaligned(status.cast::<u64>()),
+            header.bus + STATUS_AT as u64
+        );
+        assert_eq!(core::ptr::read_unaligned(status.add(8).cast::<u32>()), 1);
+        assert_eq!(
+            core::ptr::read_unaligned(status.add(12).cast::<u16>()) & virtio::DESC_WRITE,
+            virtio::DESC_WRITE
+        );
+        complete(&queue.queue, 0, STATUS_OK, header);
+    }
+    assert_eq!(writer.poll(), Ok(Some(Ok(()))));
+    assert_eq!(writer.poll(), Ok(None));
 }
 #[test]
-fn readonly_or_uncertain_multiqueue_accepts_no_cache_write_or_flush(){
-    let(mut a,mut b)=(Wire::new(),Wire::new());
-    let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];let mut reader=Queues::new(&mut queues).unwrap();
-    assert_eq!(reader.post_write(0x10000,0,512),Err(Error::Invalid));assert_eq!(reader.post_flush(),Err(Error::Invalid));
+fn readonly_or_uncertain_multiqueue_accepts_no_cache_write_or_flush() {
+    let (mut a, mut b) = (Wire::new(), Wire::new());
+    let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
+    let mut reader = Queues::new(&mut queues).unwrap();
+    assert_eq!(reader.post_write(0x10000, 0, 512), Err(Error::Invalid));
+    assert_eq!(reader.post_flush(), Err(Error::Invalid));
     drop(reader);
-    let(mut a,mut b)=(Wire::new(),Wire::new());let mut queues=[disk(&mut a,8,512,true),disk(&mut b,8,512,true)];
-    let mut writer=Queues::new(&mut queues).unwrap();assert_eq!(writer.post_write(0x10000,0,512),Ok(Posted::Accepted));
-    unsafe{complete(&writer.queues[1].queue,0,STATUS_OK,b.staging());}
-    assert_eq!(writer.poll(),Err(Error::Quarantined));
-    assert_eq!(writer.post_write(0x20000,512,512),Err(Error::Quarantined));assert_eq!(writer.post_flush(),Err(Error::Quarantined));
+    let (mut a, mut b) = (Wire::new(), Wire::new());
+    let mut queues = [disk(&mut a, 8, 512, true), disk(&mut b, 8, 512, true)];
+    let mut writer = Queues::new(&mut queues).unwrap();
+    assert_eq!(writer.post_write(0x10000, 0, 512), Ok(Posted::Accepted));
+    unsafe {
+        complete(&writer.queues[1].queue, 0, STATUS_OK, b.staging());
+    }
+    assert_eq!(writer.poll(), Err(Error::Quarantined));
+    assert_eq!(
+        writer.post_write(0x20000, 512, 512),
+        Err(Error::Quarantined)
+    );
+    assert_eq!(writer.post_flush(), Err(Error::Quarantined));
     assert!(writer.queues[0].live[0].is_some());
 }
 
 #[test]
 fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
-    let (mut a,mut b)=(Wire::new(),Wire::new());
-    let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
-    let root=crate::disk::Reader::new(Queues::new(&mut queues).unwrap());
-    let mut whole=root.fork().unwrap();
-    let mut first=root.fork_lane(0).unwrap();
-    let mut second=root.fork_lane(1).unwrap();
-    let mut same=first.fork().unwrap();
-    assert!(matches!(root.fork_lane(2),Err(Error::Invalid)));
-    assert!(matches!(first.fork_lane(1),Err(Error::Invalid)),"lane authority cannot widen");
-    assert_eq!(first.max_in_flight(),2);
-    assert_eq!(whole.max_in_flight(),4);
-    assert_eq!(first.post(0,0x10000,512),Ok(Posted::Accepted));
+    let (mut a, mut b) = (Wire::new(), Wire::new());
+    let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
+    let root = crate::disk::Reader::new(Queues::new(&mut queues).unwrap());
+    let mut whole = root.fork().unwrap();
+    let mut first = root.fork_lane(0).unwrap();
+    let mut second = root.fork_lane(1).unwrap();
+    let mut same = first.fork().unwrap();
+    assert!(matches!(root.fork_lane(2), Err(Error::Invalid)));
+    assert!(
+        matches!(first.fork_lane(1), Err(Error::Invalid)),
+        "lane authority cannot widen"
+    );
+    assert_eq!(first.max_in_flight(), 2);
+    assert_eq!(whole.max_in_flight(), 4);
+    assert_eq!(first.post(0, 0x10000, 512), Ok(Posted::Accepted));
     // This was Busy with four whole-source forks, serializing the device.
-    assert_eq!(second.post(512,0x20000,512),Ok(Posted::Accepted));
-    assert_eq!(same.post(1024,0x30000,512),Ok(Posted::Busy));
-    assert_eq!(whole.post(1024,0x40000,512),Ok(Posted::Busy));
-    assert_eq!(whole.poll(),Ok(None));
-    unsafe {root.facts(|q|{complete(&q.queues[1].queue,0,STATUS_OK,b.staging());Ok(())}).unwrap();}
-    assert_eq!(first.poll(),Ok(None));
-    assert_eq!(same.poll(),Ok(None));
-    assert_eq!(second.poll(),Ok(Some(Ok(()))));
-    assert_eq!(second.post(1024,0x20000,512),Ok(Posted::Accepted));
-    unsafe {root.facts(|q|{complete(&q.queues[1].queue,0,1,b.staging());Ok(())}).unwrap();}
-    assert_eq!(second.poll(),Ok(Some(Err(Error::Engine))),"a fenced status is not source quarantine");
-    assert_eq!(whole.post(1024,0x40000,512),Ok(Posted::Busy));
-    unsafe {root.facts(|q|{complete(&q.queues[0].queue,0,STATUS_OK,a.staging());Ok(())}).unwrap();}
-    assert_eq!(first.poll(),Ok(Some(Ok(()))));
-    assert_eq!(whole.post(1024,0x40000,512),Ok(Posted::Accepted));
-    assert_eq!(second.post(0,0x20000,512),Ok(Posted::Busy),"whole-source DMA excludes every lane");
-    unsafe {root.facts(|q|{complete(&q.queues[0].queue,0,STATUS_OK,a.staging());Ok(())}).unwrap();}
-    assert_eq!(whole.poll(),Ok(Some(Ok(()))));
-    assert_eq!(second.post_write(0,0,512),Err(Error::Invalid));
-    assert_eq!(second.post_flush(),Err(Error::Invalid));
+    assert_eq!(second.post(512, 0x20000, 512), Ok(Posted::Accepted));
+    assert_eq!(same.post(1024, 0x30000, 512), Ok(Posted::Busy));
+    assert_eq!(whole.post(1024, 0x40000, 512), Ok(Posted::Busy));
+    assert_eq!(whole.poll(), Ok(None));
+    unsafe {
+        root.facts(|q| {
+            complete(&q.queues[1].queue, 0, STATUS_OK, b.staging());
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(first.poll(), Ok(None));
+    assert_eq!(same.poll(), Ok(None));
+    assert_eq!(second.poll(), Ok(Some(Ok(()))));
+    assert_eq!(second.post(1024, 0x20000, 512), Ok(Posted::Accepted));
+    unsafe {
+        root.facts(|q| {
+            complete(&q.queues[1].queue, 0, 1, b.staging());
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(
+        second.poll(),
+        Ok(Some(Err(Error::Engine))),
+        "a fenced status is not source quarantine"
+    );
+    assert_eq!(whole.post(1024, 0x40000, 512), Ok(Posted::Busy));
+    unsafe {
+        root.facts(|q| {
+            complete(&q.queues[0].queue, 0, STATUS_OK, a.staging());
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(first.poll(), Ok(Some(Ok(()))));
+    assert_eq!(whole.post(1024, 0x40000, 512), Ok(Posted::Accepted));
+    assert_eq!(
+        second.post(0, 0x20000, 512),
+        Ok(Posted::Busy),
+        "whole-source DMA excludes every lane"
+    );
+    unsafe {
+        root.facts(|q| {
+            complete(&q.queues[0].queue, 0, STATUS_OK, a.staging());
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(whole.poll(), Ok(Some(Ok(()))));
+    assert_eq!(second.post_write(0, 0, 512), Err(Error::Invalid));
+    assert_eq!(second.post_flush(), Err(Error::Invalid));
 }
 
 #[test]
 fn uncertain_lane_keeps_every_original_source_destination_owned() {
-    let (mut a,mut b)=(Wire::new(),Wire::new());
-    let mut queues=[disk(&mut a,8,512,false),disk(&mut b,8,512,false)];
-    let root=crate::disk::Reader::new(Queues::new(&mut queues).unwrap());
-    let mut first=root.fork_lane(0).unwrap();let mut second=root.fork_lane(1).unwrap();
-    assert_eq!(first.post(0,0x10000,512),Ok(Posted::Accepted));
-    assert_eq!(second.post(512,0x20000,512),Ok(Posted::Accepted));
-    unsafe {root.facts(|q|{complete(&q.queues[1].queue,3,STATUS_OK,b.staging());Ok(())}).unwrap();}
-    assert_eq!(second.poll(),Err(Error::Quarantined));
-    assert!(matches!(root.fork_lane(0),Err(Error::Quarantined)));
-    assert_eq!(first.post(1024,0x30000,512),Err(Error::Quarantined));
-    assert_eq!(first.poll(),Err(Error::Quarantined));
-    root.facts(|q|{
-        assert!(q.queues[0].live[0].is_some());assert!(q.queues[1].live[0].is_some());Ok(())
-    }).unwrap();
+    let (mut a, mut b) = (Wire::new(), Wire::new());
+    let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
+    let root = crate::disk::Reader::new(Queues::new(&mut queues).unwrap());
+    let mut first = root.fork_lane(0).unwrap();
+    let mut second = root.fork_lane(1).unwrap();
+    assert_eq!(first.post(0, 0x10000, 512), Ok(Posted::Accepted));
+    assert_eq!(second.post(512, 0x20000, 512), Ok(Posted::Accepted));
+    unsafe {
+        root.facts(|q| {
+            complete(&q.queues[1].queue, 3, STATUS_OK, b.staging());
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert_eq!(second.poll(), Err(Error::Quarantined));
+    assert!(matches!(root.fork_lane(0), Err(Error::Quarantined)));
+    assert_eq!(first.post(1024, 0x30000, 512), Err(Error::Quarantined));
+    assert_eq!(first.poll(), Err(Error::Quarantined));
+    root.facts(|q| {
+        assert!(q.queues[0].live[0].is_some());
+        assert!(q.queues[1].live[0].is_some());
+        Ok(())
+    })
+    .unwrap();
 }

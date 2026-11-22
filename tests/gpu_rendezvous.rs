@@ -266,34 +266,56 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
     owner.retire(collision);
 }
 
-
 #[test]
 fn resident_descriptors_publish_before_one_dependent_root() {
     let mut stage = Stage([0; 8192]);
     let mut push = [0u32; 128];
     let (w, local, p) = (windows(), local(), entry());
-    let mut seq = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-        &w, &local, 0x60000a000, 91, true).unwrap();
+    let mut seq = Sequence::new(
+        &mut stage.0,
+        0x500000000,
+        &mut push,
+        &w,
+        &local,
+        0x60000a000,
+        91,
+        true,
+    )
+    .unwrap();
     seq.upload_descriptors(0x400000000).unwrap();
     for _ in 0..2 {
-        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0).unwrap();
+        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+            .unwrap();
     }
     let done = seq.finish().unwrap();
-    assert_eq!((done.kernels, done.roots, done.copies, done.words), (2, 1, 1, 46));
+    assert_eq!(
+        (done.kernels, done.roots, done.copies, done.words),
+        (2, 1, 1, 46)
+    );
     let copy = modelos_core::gpu::dma::DmaCopy {
-        source: 0x400000000, destination: 0x500000000,
-        bytes: done.bytes as u32, release: 0x60000a000, value: 1,
-    }.build().unwrap();
+        source: 0x400000000,
+        destination: 0x500000000,
+        bytes: done.bytes as u32,
+        release: 0x60000a000,
+        value: 1,
+    }
+    .build()
+    .unwrap();
     assert_eq!(&push[..17], &copy);
-    assert_eq!(&push[17..23], &launch::acquire_pushbuffer(0x60000a000, 1).unwrap());
+    assert_eq!(
+        &push[17..23],
+        &launch::acquire_pushbuffer(0x60000a000, 1).unwrap()
+    );
     // One original root follows the CE's device-side dependency, not a CPU
     // completion. The dependent tail alone publishes the Step's value91.
     let first = qmd(&stage, 1024);
     let tail = qmd(&stage, 2560);
     assert_eq!(first[17], 2);
     assert_eq!(tail[17], 91);
-    assert_eq!(&push[30..46], &launch::pushbuffer_with_windows(done.first_root,
-        w.local, w.shared).unwrap());
+    assert_eq!(
+        &push[30..46],
+        &launch::pushbuffer_with_windows(done.first_root, w.local, w.shared).unwrap()
+    );
 }
 
 #[test]
@@ -301,17 +323,29 @@ fn descriptor_upload_refusal_cannot_publish_a_partial_program() {
     let mut stage = Stage([0; 8192]);
     let mut push = [0u32; 128];
     let (w, local, p) = (windows(), local(), entry());
-    let mut seq = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-        &w, &local, 0x60000a000, 91, true).unwrap();
+    let mut seq = Sequence::new(
+        &mut stage.0,
+        0x500000000,
+        &mut push,
+        &w,
+        &local,
+        0x60000a000,
+        91,
+        true,
+    )
+    .unwrap();
     assert_eq!(seq.upload_descriptors(0x500000100), Err(Error::Invalid));
-    assert_eq!(seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0), Err(Error::Invalid));
+    assert_eq!(
+        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0),
+        Err(Error::Invalid)
+    );
     assert_eq!(seq.finish(), Err(Error::Invalid));
 }
 
 #[test]
 fn descriptor_source_checks_actual_object_alias_and_extent() {
-    use modelos_core::gpu::program::Storage;
     use core::cell::UnsafeCell;
+    use modelos_core::gpu::program::Storage;
     let mut owner = support::Owner::new();
     let source = owner.map_in(Tier::Ram, 0x400000000, 8192);
     let alias = owner.alias(&source, 0x500000000);
@@ -324,9 +358,15 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
         descriptors: MappedRange::new(&target, 0, 8192).unwrap(),
         descriptor_source: Some(MappedRange::new(&source, 0, 8192).unwrap()),
         descriptor_bytes: &mut stage.0,
-        push: MappedRange::new(&command, 0, 512).unwrap(), push_words: &mut push,
-        signal: MappedRange::new(&command, 512, 4).unwrap(), signal_cpu: &signal,
-        value: 91, windows: windows(), local: local(), timing: None, initialize_context: true,
+        push: MappedRange::new(&command, 0, 512).unwrap(),
+        push_words: &mut push,
+        signal: MappedRange::new(&command, 512, 4).unwrap(),
+        signal_cpu: &signal,
+        value: 91,
+        windows: windows(),
+        local: local(),
+        timing: None,
+        initialize_context: true,
     };
     assert_eq!(storage.validate(), Ok(44));
     storage.descriptors = MappedRange::new(&alias, 0, 8192).unwrap();
@@ -334,78 +374,169 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
     storage.descriptors = MappedRange::new(&target, 0, 8192).unwrap();
     storage.descriptor_source = Some(MappedRange::new(&source, 0, 4096).unwrap());
     assert_eq!(storage.validate(), Err(Error::Invalid));
-    storage.descriptor_source = Some(MappedRange::new(&source,0,8192).unwrap());
-    #[repr(align(16))]struct Reports([UnsafeCell<u64>;4]);
-    let reports=Reports(std::array::from_fn(|_|UnsafeCell::new(0)));
-    storage.timing=Some(unsafe{modelos_core::gpu::program::Timing::after_mapping(
-        MappedRange::new(&command,512,32).unwrap(),&reports.0)}.unwrap());
-    assert_eq!(storage.validate(),Err(Error::Invalid),"reports may not overwrite the actual signal");
-    storage.timing=Some(unsafe{modelos_core::gpu::program::Timing::after_mapping(
-        MappedRange::new(&command,528,32).unwrap(),&reports.0)}.unwrap());
-    assert_eq!(storage.validate(),Ok(44+modelos_core::gpu::program::Timing::PUSH_WORDS));
+    storage.descriptor_source = Some(MappedRange::new(&source, 0, 8192).unwrap());
+    #[repr(align(16))]
+    struct Reports([UnsafeCell<u64>; 4]);
+    let reports = Reports(std::array::from_fn(|_| UnsafeCell::new(0)));
+    storage.timing = Some(
+        unsafe {
+            modelos_core::gpu::program::Timing::after_mapping(
+                MappedRange::new(&command, 512, 32).unwrap(),
+                &reports.0,
+            )
+        }
+        .unwrap(),
+    );
+    assert_eq!(
+        storage.validate(),
+        Err(Error::Invalid),
+        "reports may not overwrite the actual signal"
+    );
+    storage.timing = Some(
+        unsafe {
+            modelos_core::gpu::program::Timing::after_mapping(
+                MappedRange::new(&command, 528, 32).unwrap(),
+                &reports.0,
+            )
+        }
+        .unwrap(),
+    );
+    assert_eq!(
+        storage.validate(),
+        Ok(44 + modelos_core::gpu::program::Timing::PUSH_WORDS)
+    );
 }
-
 
 #[test]
 fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     let mut stage = Stage([0; 8192]);
     let mut push = [0u32; 128];
     let (w, local, p) = (windows(), local(), entry());
-    let mut seq = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-        &w, &local, 0x60000a000, 91, true).unwrap();
+    let mut seq = Sequence::new(
+        &mut stage.0,
+        0x500000000,
+        &mut push,
+        &w,
+        &local,
+        0x60000a000,
+        91,
+        true,
+    )
+    .unwrap();
     let slot = seq.copy_slot(0x400000000, 0x700000000, 4096).unwrap();
-    seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0).unwrap();
+    seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+        .unwrap();
     let done = seq.finish().unwrap();
     let commands = push;
     let descriptors = stage.0;
-    slot.refresh(0x400001000, 0x700002000, 8192, &mut push).unwrap();
+    slot.refresh(0x400001000, 0x700002000, 8192, &mut push)
+        .unwrap();
     let expected = modelos_core::gpu::dma::DmaCopy {
-        source: 0x400001000, destination: 0x700002000, bytes: 8192,
-        release: 0x60000a000, value: 1,
-    }.build().unwrap();
+        source: 0x400001000,
+        destination: 0x700002000,
+        bytes: 8192,
+        release: 0x60000a000,
+        value: 1,
+    }
+    .build()
+    .unwrap();
     assert_eq!(&push[..17], &expected);
     assert_eq!(&push[17..done.words], &commands[17..done.words]);
     assert_eq!(stage.0, descriptors);
     assert_eq!((done.roots, done.copies), (1, 1));
     let updated = push;
-    assert_eq!(slot.refresh(0x400001000, 0x400001010, 8192, &mut push), Err(Error::Invalid));
+    assert_eq!(
+        slot.refresh(0x400001000, 0x400001010, 8192, &mut push),
+        Err(Error::Invalid)
+    );
     assert_eq!(push, updated, "a refused update changes no command");
-    assert_eq!(slot.refresh(0x400001000, 0x700002000, 8192, &mut push[..22]), Err(Error::Bounds));
+    assert_eq!(
+        slot.refresh(0x400001000, 0x700002000, 8192, &mut push[..22]),
+        Err(Error::Bounds)
+    );
     assert_eq!(push, updated);
 }
 
 #[test]
 fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
-    let mut stage=Stage([0;8192]);let mut push=[0u32;256];
-    let (w,l,e)=(windows(),local(),entry());
-    let signal=0x60000a000;let reports=0x60000b000;
-    let mut seq=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&l,signal,91,false).unwrap();
+    let mut stage = Stage([0; 8192]);
+    let mut push = [0u32; 256];
+    let (w, l, e) = (windows(), local(), entry());
+    let signal = 0x60000a000;
+    let reports = 0x60000b000;
+    let mut seq = Sequence::new(
+        &mut stage.0,
+        0x500000000,
+        &mut push,
+        &w,
+        &l,
+        signal,
+        91,
+        false,
+    )
+    .unwrap();
     seq.time_interval(reports).unwrap();
-    seq.kernel(&e,&[0;0x388],&[0;8],[1,1,1],[256,1,1],0).unwrap();
-    let done=seq.finish().unwrap();
-    assert_eq!((done.roots,done.kernels,done.copies),(1,1,0));
-    assert_eq!(done.words,10+modelos_core::gpu::program::Timing::PUSH_WORDS);
-    let tail=qmd(&stage,(done.first_root-0x500000000) as usize);
-    assert_ne!(tail[17],91,"QMD is an intermediate dependency, not the ticket release");
-    assert_eq!(&push[..8],&modelos_core::gpu::dma::semaphore(reports,0,true).unwrap());
-    assert_eq!(&push[16..22],&launch::acquire_pushbuffer(signal,1).unwrap());
-    assert_eq!(&push[done.words-22..done.words-16],&launch::acquire_pushbuffer(signal,tail[17]).unwrap());
-    assert_eq!(&push[done.words-16..done.words-8],&modelos_core::gpu::dma::semaphore(reports+16,0,true).unwrap());
-    assert_eq!(&push[done.words-8..done.words],&modelos_core::gpu::dma::semaphore(signal,91,false).unwrap());
+    seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+        .unwrap();
+    let done = seq.finish().unwrap();
+    assert_eq!((done.roots, done.kernels, done.copies), (1, 1, 0));
+    assert_eq!(
+        done.words,
+        10 + modelos_core::gpu::program::Timing::PUSH_WORDS
+    );
+    let tail = qmd(&stage, (done.first_root - 0x500000000) as usize);
+    assert_ne!(
+        tail[17], 91,
+        "QMD is an intermediate dependency, not the ticket release"
+    );
+    assert_eq!(
+        &push[..8],
+        &modelos_core::gpu::dma::semaphore(reports, 0, true).unwrap()
+    );
+    assert_eq!(
+        &push[16..22],
+        &launch::acquire_pushbuffer(signal, 1).unwrap()
+    );
+    assert_eq!(
+        &push[done.words - 22..done.words - 16],
+        &launch::acquire_pushbuffer(signal, tail[17]).unwrap()
+    );
+    assert_eq!(
+        &push[done.words - 16..done.words - 8],
+        &modelos_core::gpu::dma::semaphore(reports + 16, 0, true).unwrap()
+    );
+    assert_eq!(
+        &push[done.words - 8..done.words],
+        &modelos_core::gpu::dma::semaphore(signal, 91, false).unwrap()
+    );
     // Original CAB5 fields: SYS flush, timestamp report versus one-word
     // release; no transfer or replacement code. Misalignment is refused.
-    assert_eq!(push[7],(1<<26)|(1<<2)|(2<<3));
-    assert_eq!(push[done.words-1],(1<<26)|(1<<2)|(1<<3));
-    assert!(modelos_core::gpu::dma::semaphore(reports+4,0,true).is_err());
+    assert_eq!(push[7], (1 << 26) | (1 << 2) | (2 << 3));
+    assert_eq!(push[done.words - 1], (1 << 26) | (1 << 2) | (1 << 3));
+    assert!(modelos_core::gpu::dma::semaphore(reports + 4, 0, true).is_err());
 }
 
 #[test]
 fn a_refused_timestamp_range_cannot_leave_an_untimed_recording() {
-    let mut stage=Stage([0;8192]);let mut push=[0u32;256];
-    let (w,l,e)=(windows(),local(),entry());
-    let mut seq=Sequence::new(&mut stage.0,0x500000000,&mut push,&w,&l,0x60000a000,91,false).unwrap();
-    assert_eq!(seq.time_interval(0),Err(Error::Invalid));
-    assert_eq!(seq.kernel(&e,&[0;0x388],&[0;8],[1,1,1],[256,1,1],0),Err(Error::Invalid));
+    let mut stage = Stage([0; 8192]);
+    let mut push = [0u32; 256];
+    let (w, l, e) = (windows(), local(), entry());
+    let mut seq = Sequence::new(
+        &mut stage.0,
+        0x500000000,
+        &mut push,
+        &w,
+        &l,
+        0x60000a000,
+        91,
+        false,
+    )
+    .unwrap();
+    assert_eq!(seq.time_interval(0), Err(Error::Invalid));
+    assert_eq!(
+        seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0),
+        Err(Error::Invalid)
+    );
     assert!(seq.finish().is_err());
 }
 
@@ -413,22 +544,44 @@ fn a_refused_timestamp_range_cannot_leave_an_untimed_recording() {
 #[ignore = "retained original CUTLASS CUBIN; host descriptor construction only"]
 fn original_cutlass_entry_keeps_all_eight_named_barriers_in_the_sequence() {
     use modelos_core::gpu::{entry, Cubin};
-    let (path, name) = include_str!("fixtures/qwen35-fp4-module.txt").trim().split_once('\t').unwrap();
+    let (path, name) = include_str!("fixtures/qwen35-fp4-module.txt")
+        .trim()
+        .split_once('\t')
+        .unwrap();
     let raw = std::fs::read(path).unwrap();
     let module = Cubin::parse(&raw).unwrap();
     let requirements = entry::requirements(module, name).unwrap();
     assert_eq!(requirements.barriers, 8);
     let mut bank = vec![0; requirements.constant0_bytes];
     let windows = windows();
-    let prototype = entry::template(module, name, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
+    let prototype =
+        entry::template(module, name, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
     let mut stage = Stage([0; 8192]);
     let mut push = [0; 64];
     let local = local();
-    let mut sequence = Sequence::new(&mut stage.0, 0x500000000, &mut push,
-        &windows, &local, 0x60000a000, 91, true).unwrap();
+    let mut sequence = Sequence::new(
+        &mut stage.0,
+        0x500000000,
+        &mut push,
+        &windows,
+        &local,
+        0x60000a000,
+        91,
+        true,
+    )
+    .unwrap();
     // The original entry's production geometry; zero argument bytes are only
     // unpublished host input here. No device launch or numerical claim.
-    sequence.kernel(&prototype, &bank, &[0; 2304], [170, 1, 1], [384, 1, 1], 83968).unwrap();
+    sequence
+        .kernel(
+            &prototype,
+            &bank,
+            &[0; 2304],
+            [170, 1, 1],
+            [384, 1, 1],
+            83968,
+        )
+        .unwrap();
     let encoded = sequence.finish().unwrap();
     assert_eq!(encoded.kernels, 1);
     let root = (encoded.first_root - 0x500000000) as usize;

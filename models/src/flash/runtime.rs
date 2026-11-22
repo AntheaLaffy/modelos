@@ -6,10 +6,10 @@
 //! Nothing here allocates a Step or a transport, and no round is invented
 //! from a caller's configuration.
 use super::forward::{self, Expert, FlashRound, Forward};
-use super::prompt_step::{self, Stage};
-use crate::qwen3::execution::Readback;
-use super::Model;
 use super::program::{packet_run, rank_scan, Program as Compiled, Registry};
+use super::prompt_step::{self, Stage};
+use super::Model;
+use crate::qwen3::execution::Readback;
 use modelos_core::{
     engine::prompt::{MAX_LAYERS, MAX_STAGES},
     gpu::{
@@ -18,9 +18,9 @@ use modelos_core::{
         page_tables::Mapping,
         program::Storage,
     },
-    step::ROUND_NODES,
     memory::Version,
     model::{self as os_model, DrainedStep, ProgramInfo, Runtime},
+    step::ROUND_NODES,
     step::{self, Node, Op},
     ActivationStep, Error, Image, Phase, Result, Work,
 };
@@ -97,11 +97,15 @@ const PACKET_SLACK: usize = 4096;
 
 /// The same budget for the layout, which must size the push arena with the
 /// run the runtime will ask for.
-pub const fn packet_budget() -> usize { PACKET_BUDGET }
+pub const fn packet_budget() -> usize {
+    PACKET_BUDGET
+}
 
 /// What a packet run writes outside its packets, which the arena adds to the
 /// packets' own words.
-pub const fn packet_frame() -> usize { PACKET_FRAME }
+pub const fn packet_frame() -> usize {
+    PACKET_FRAME
+}
 
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]
@@ -235,13 +239,23 @@ impl<'a> CpuRings<'a> {
     }
 }
 impl modelos_core::engine::Device for CpuRings<'_> {
-    fn post(&mut self, ticket: modelos_core::engine::Ticket, op: &Op<'_>, batch: &[Work])
-        -> Result<modelos_core::engine::Posted> {
+    fn post(
+        &mut self,
+        ticket: modelos_core::engine::Ticket,
+        op: &Op<'_>,
+        batch: &[Work],
+    ) -> Result<modelos_core::engine::Posted> {
         let ring = match *op {
-            Op::Cpu { kernel, args, .. } if kernel == super::walk::ASSIST => 1 + (args >> 48) as usize,
+            Op::Cpu { kernel, args, .. } if kernel == super::walk::ASSIST => {
+                1 + (args >> 48) as usize
+            }
             _ => 0,
         };
-        self.rings.get_mut(ring).and_then(Option::as_mut).ok_or(Error::Invalid)?.post(ticket, op, batch)
+        self.rings
+            .get_mut(ring)
+            .and_then(Option::as_mut)
+            .ok_or(Error::Invalid)?
+            .post(ticket, op, batch)
     }
     fn poll(&mut self) -> Result<Option<modelos_core::engine::Completion>> {
         let n = self.rings.len();
@@ -299,7 +313,9 @@ pub fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
         })
         .ok_or(Error::Invalid)?;
     let offset = mapping.object_offset() + (va - mapping.virtual_address());
-    let base = unsafe { modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes) };
+    let base = unsafe {
+        modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes)
+    };
     if base.is_null() {
         return Err(Error::Invalid);
     }
@@ -340,7 +356,12 @@ fn staging<'m>(model: &super::Model<'_>, mappings: &[&'m Mapping]) -> Option<[&'
 
 /// For `bytes` at `va` inside a VRAM-tier bank (`tier` 1), the GPU address of
 /// that bank's initial content in its staging arena; `None` for any other VA.
-pub fn staging_address(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64) -> Option<u64> {
+pub fn staging_address(
+    model: &super::Model<'_>,
+    mappings: &[&Mapping],
+    va: u64,
+    bytes: u64,
+) -> Option<u64> {
     let arenas = staging(model, mappings)?;
     let image = model.image();
     for (class, tensors) in [&image.tensors, image.controls()].into_iter().enumerate() {
@@ -365,7 +386,12 @@ pub fn staging_address(model: &super::Model<'_>, mappings: &[&Mapping], va: u64,
 /// RAM copy of a bank the activation placed in VRAM. Only the walk's
 /// residency table is written through a copy, before the activation
 /// copies it up (`walk::mark_misses`).
-pub fn host_view(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
+pub fn host_view(
+    model: &super::Model<'_>,
+    mappings: &[&Mapping],
+    va: u64,
+    bytes: u64,
+) -> Result<*mut u8> {
     ram_view(mappings, va, bytes).or_else(|_| {
         let at = staging_address(model, mappings, va, bytes).ok_or(Error::Invalid)?;
         ram_view(mappings, at, bytes)
@@ -382,7 +408,9 @@ pub(super) use modelos_core::platform::envelope::now_ns;
 
 /// One line to the serial log at once. A round's preparation, its refusal
 /// and its fence are rare events, not per-token output.
-pub(crate) fn layout_note(label: &[u8], values: &[(&[u8], u64)]) { note(label, values) }
+pub(crate) fn layout_note(label: &[u8], values: &[(&[u8], u64)]) {
+    note(label, values)
+}
 pub(crate) fn note(label: &[u8], values: &[(&[u8], u64)]) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {
@@ -433,13 +461,19 @@ impl<'a> Keep<'a> {
             timing: self.timing,
             descriptors: self.descriptors,
             descriptor_source: self.descriptor_source,
-            descriptor_bytes: core::slice::from_raw_parts_mut(self.descriptor_bytes, self.descriptor_len),
+            descriptor_bytes: core::slice::from_raw_parts_mut(
+                self.descriptor_bytes,
+                self.descriptor_len,
+            ),
             push: self.push,
             push_words: core::slice::from_raw_parts_mut(self.push_words, self.push_len),
             signal: self.signal,
             signal_cpu: self.signal_cpu,
             value: self.value,
-            windows: modelos_core::gpu::entry::DriverWindows { shared: self.windows.0, local: self.windows.1 },
+            windows: modelos_core::gpu::entry::DriverWindows {
+                shared: self.windows.0,
+                local: self.windows.1,
+            },
             local: self.local,
             initialize_context: self.initialize_context,
         }
@@ -474,7 +508,11 @@ impl<'a> FlashSlot<'a> {
             longest_prompt: MAX_PROMPT,
             request_capacity: MAX_REQUESTS,
             prepared: None,
-            stages: [Stage { layer: 0, program: 0, kind: super::Layer::Gdn }; MAX_STAGES],
+            stages: [Stage {
+                layer: 0,
+                program: 0,
+                kind: super::Layer::Gdn,
+            }; MAX_STAGES],
             walks: [Expert::EMPTY; MAX_LAYERS],
             serial: 0,
             registry: Some(registry),
@@ -494,9 +532,21 @@ impl<'a> FlashSlot<'a> {
     /// A helper's ring, beside the walk's.
     pub fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
         let rings = self.cpu.as_mut().ok_or(Error::State)?;
-        let (index, free) = rings.rings.iter_mut().enumerate().skip(1).find(|(_, r)| r.is_none()).ok_or(Error::Capacity)?;
+        let (index, free) = rings
+            .rings
+            .iter_mut()
+            .enumerate()
+            .skip(1)
+            .find(|(_, r)| r.is_none())
+            .ok_or(Error::Capacity)?;
         *free = Some(ring);
-        note(b"ROLE_GRAPH_HELPER ring=", &[(b"", index as u64), (b" round=", u64::from(self.walk_round))]);
+        note(
+            b"ROLE_GRAPH_HELPER ring=",
+            &[
+                (b"", index as u64),
+                (b" round=", u64::from(self.walk_round)),
+            ],
+        );
         Ok(())
     }
     /// A slot with no device: the state a context holds before activation
@@ -507,32 +557,70 @@ impl<'a> FlashSlot<'a> {
     fn note_waiting(&mut self) {
         if let Some(program) = self.program.as_ref() {
             self.passes += 1;
-            if matches!(self.passes, 0x1_0000 | 0x4_0000 | 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000) {
+            if matches!(
+                self.passes,
+                0x1_0000 | 0x4_0000 | 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000
+            ) {
                 // The window's rendezvous words: how far the doorbell rang
                 // (seq) and how far the CPU walks answered (flags).
                 let roles = &self.model().live().roles;
                 let word = |va: u64| {
-                    ram_view(self.mappings, va, 4)
-                        .map_or(u64::MAX, |p| u64::from(unsafe { p.cast::<u32>().read_volatile() }))
+                    ram_view(self.mappings, va, 4).map_or(u64::MAX, |p| {
+                        u64::from(unsafe { p.cast::<u32>().read_volatile() })
+                    })
                 };
-                note(b"ROLE_GRAPH_ROUND waiting serial=", &[(b"", self.serial), (b" passes=", self.passes),
-                    (b" completed=", u64::from(program.progress().unwrap_or(0))),
-                    (b" kernels=", program.recording().kernels as u64),
-                    (b" flight=", self.device.as_ref().map_or(u64::MAX, |d| d.in_flight() as u64)),
-                    (b" rel=", self.device.as_ref().map_or(0, |d| { let (w, v) = d.release_word();
-                        if w.is_null() { 0 } else { (unsafe { core::ptr::read_volatile(w) } as u64) << 32 | u64::from(v) } })),
-                    (b" ple=", self.model().live().roles.ple.va),
-                    (b" seq=", word(roles.seq.va)), (b" flag=", word(roles.flag.va)),
-                    (b" flag_a=", word(roles.flag_a.va)), (b" flag_b=", word(roles.flag_b.va))]);
+                note(
+                    b"ROLE_GRAPH_ROUND waiting serial=",
+                    &[
+                        (b"", self.serial),
+                        (b" passes=", self.passes),
+                        (b" completed=", u64::from(program.progress().unwrap_or(0))),
+                        (b" kernels=", program.recording().kernels as u64),
+                        (
+                            b" flight=",
+                            self.device
+                                .as_ref()
+                                .map_or(u64::MAX, |d| d.in_flight() as u64),
+                        ),
+                        (
+                            b" rel=",
+                            self.device.as_ref().map_or(0, |d| {
+                                let (w, v) = d.release_word();
+                                if w.is_null() {
+                                    0
+                                } else {
+                                    (unsafe { core::ptr::read_volatile(w) } as u64) << 32
+                                        | u64::from(v)
+                                }
+                            }),
+                        ),
+                        (b" ple=", self.model().live().roles.ple.va),
+                        (b" seq=", word(roles.seq.va)),
+                        (b" flag=", word(roles.flag.va)),
+                        (b" flag_a=", word(roles.flag_a.va)),
+                        (b" flag_b=", word(roles.flag_b.va)),
+                    ],
+                );
                 // Where the walk is and what the owner has read for it.
                 if let Some(filler) = self.filler {
                     let f = filler.state();
-                    note(b"ROLE_GRAPH_FILLS requested=", &[(b"", u64::from(f.requested)),
-                        (b" filled=", u64::from(f.filled)), (b" layer=", u64::from(f.layer)),
-                        (b" count=", u64::from(f.count)), (b" failed=", u64::from(f.failed)),
-                        (b" progress=", u64::from(f.progress)), (b" refused=", u64::from(f.refused)),
-                        (b" cursor=", u64::from(f.cursor)), (b" reads=", f.reads), (b" site=", u64::from(f.site)),
-                        (b" held=", f.held), (b" tier=", u64::from(f.slots))]);
+                    note(
+                        b"ROLE_GRAPH_FILLS requested=",
+                        &[
+                            (b"", u64::from(f.requested)),
+                            (b" filled=", u64::from(f.filled)),
+                            (b" layer=", u64::from(f.layer)),
+                            (b" count=", u64::from(f.count)),
+                            (b" failed=", u64::from(f.failed)),
+                            (b" progress=", u64::from(f.progress)),
+                            (b" refused=", u64::from(f.refused)),
+                            (b" cursor=", u64::from(f.cursor)),
+                            (b" reads=", f.reads),
+                            (b" site=", u64::from(f.site)),
+                            (b" held=", f.held),
+                            (b" tier=", u64::from(f.slots)),
+                        ],
+                    );
                 }
             }
         }
@@ -626,12 +714,20 @@ impl<'a> FlashSlot<'a> {
     /// with them, after copying this port) advance the GDN states, indexer
     /// tails and PLE histories to the last kept row, and a padding row's K/V
     /// cells are written again by the round that reaches them.
-    fn stage_inputs(&self, index: usize, start: u32, tokens: &[u32], span: u64, prefilling: bool) -> Result<Option<crate::flash::program::Rows>> {
+    fn stage_inputs(
+        &self,
+        index: usize,
+        start: u32,
+        tokens: &[u32],
+        span: u64,
+        prefilling: bool,
+    ) -> Result<Option<crate::flash::program::Rows>> {
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
         let live = self.model().live();
         let roles = &live.roles;
         let shape = live.shape;
-        let (heads, kv_heads, index_heads, block, top_k) = (shape[0], shape[1], shape[4], shape[6], shape[7]);
+        let (heads, kv_heads, index_heads, block, top_k) =
+            (shape[0], shape[1], shape[4], shape[6], shape[7]);
         // A window's rows are the Live port's, so `span` may not exceed it. A
         // prefill's rows are not: its packets stage the rows into its own
         // roles and its QMDs read neither `tok` nor `step` nor `pos`. Those
@@ -639,7 +735,9 @@ impl<'a> FlashSlot<'a> {
         // clears the round's flags and its missed-Expert output.
         let max_t = roles.tok.bytes / 4;
         let rows = tokens.len() as u64;
-        if rows == 0 || rows > span || block == 0
+        if rows == 0
+            || rows > span
+            || block == 0
             || (!prefilling && span > max_t)
             || roles.commit.bytes < 40
             || roles.step.bytes < max_t * 16
@@ -649,31 +747,39 @@ impl<'a> FlashSlot<'a> {
         }
         let last = tokens[tokens.len() - 1];
         if !prefilling {
-        let tok: *mut i32 = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
-        let step: *mut i32 = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
-        let pos: *mut i32 = self.port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?.cast::<i32>();
-        for t in 0..span {
-            let at = u64::from(start) + t;
-            let token = if t < rows { tokens[t as usize] } else { last };
-            let n_kv = at + 1;
-            unsafe {
-                tok.add(t as usize).write_volatile(token as i32);
-                for (k, value) in [at, n_kv, n_kv / block, n_kv.min(top_k + block - 1)].into_iter().enumerate() {
-                    step.add((t * 4) as usize + k).write_volatile(value as i32);
-                }
-                for h in 0..heads {
-                    pos.add((t * heads + h) as usize).write_volatile(at as i32);
-                }
-                let keys = pos.add((max_t * heads) as usize);
-                for h in 0..kv_heads {
-                    keys.add((t * kv_heads + h) as usize).write_volatile(at as i32);
-                }
-                let indexer = keys.add((max_t * kv_heads) as usize);
-                for h in 0..index_heads {
-                    indexer.add((t * index_heads + h) as usize).write_volatile(at as i32);
+            let tok: *mut i32 = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
+            let step: *mut i32 = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
+            let pos: *mut i32 = self
+                .port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?
+                .cast::<i32>();
+            for t in 0..span {
+                let at = u64::from(start) + t;
+                let token = if t < rows { tokens[t as usize] } else { last };
+                let n_kv = at + 1;
+                unsafe {
+                    tok.add(t as usize).write_volatile(token as i32);
+                    for (k, value) in [at, n_kv, n_kv / block, n_kv.min(top_k + block - 1)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        step.add((t * 4) as usize + k).write_volatile(value as i32);
+                    }
+                    for h in 0..heads {
+                        pos.add((t * heads + h) as usize).write_volatile(at as i32);
+                    }
+                    let keys = pos.add((max_t * heads) as usize);
+                    for h in 0..kv_heads {
+                        keys.add((t * kv_heads + h) as usize)
+                            .write_volatile(at as i32);
+                    }
+                    let indexer = keys.add((max_t * kv_heads) as usize);
+                    for h in 0..index_heads {
+                        indexer
+                            .add((t * index_heads + h) as usize)
+                            .write_volatile(at as i32);
+                    }
                 }
             }
-        }
         }
         // {n_keep, n_keep - 1, positions[8]}: the kept rows' positions, -1
         // past them (Strata's `commit`).
@@ -682,15 +788,31 @@ impl<'a> FlashSlot<'a> {
             commit.write_volatile(rows as i32);
             commit.add(1).write_volatile(rows as i32 - 1);
             for t in 0..8u64 {
-                let at = if t < rows { (u64::from(start) + t) as i32 } else { -1 };
+                let at = if t < rows {
+                    (u64::from(start) + t) as i32
+                } else {
+                    -1
+                };
                 commit.add(2 + t as usize).write_volatile(at);
             }
         }
-        for role in [roles.seq, roles.flag, roles.flag_a, roles.flag_b, roles.plan_err] {
+        for role in [
+            roles.seq,
+            roles.flag,
+            roles.flag_a,
+            roles.flag_b,
+            roles.plan_err,
+        ] {
             unsafe { self.port(role.va, 4)?.cast::<u32>().write_volatile(0) };
         }
         // A missed Expert the walk does not compute contributes nothing.
-        unsafe { core::ptr::write_bytes(self.port(roles.ymiss.va, roles.ymiss.bytes)?, 0, roles.ymiss.bytes as usize) };
+        unsafe {
+            core::ptr::write_bytes(
+                self.port(roles.ymiss.va, roles.ymiss.bytes)?,
+                0,
+                roles.ymiss.bytes as usize,
+            )
+        };
         // The window's PLE rows, each token with its two predecessors, for
         // the owner to read into the `ple` port before layer 0's walk returns
         // (Strata `Verifier::stage_batch`: `ngram_rows`, then `gather_batch`).
@@ -733,7 +855,10 @@ impl<'a> FlashSlot<'a> {
                 ple::rows(token_at(at), [token_at(at - 2), token_at(at - 1)], &mut out);
                 staged[t * ple::HEADS..(t + 1) * ple::HEADS].copy_from_slice(&out);
             }
-            filler.begin_ple(&staged[..rows as usize * ple::HEADS], self.port(roles.ple.va, bytes)?.cast())?;
+            filler.begin_ple(
+                &staged[..rows as usize * ple::HEADS],
+                self.port(roles.ple.va, bytes)?.cast(),
+            )?;
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         // A prefill's rows: the template's publications copy one 4-byte word
@@ -753,7 +878,11 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Capacity);
         }
         unsafe {
-            core::ptr::copy_nonoverlapping(tokens.as_ptr(), self.port(cache, bytes)?.cast::<u32>(), rows as usize);
+            core::ptr::copy_nonoverlapping(
+                tokens.as_ptr(),
+                self.port(cache, bytes)?.cast::<u32>(),
+                rows as usize,
+            );
         }
         // The replayed packets' trailing waits read this word. It sits past
         // the rows, in the same port, and is raised to the run's highest
@@ -765,7 +894,11 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Capacity);
         }
         unsafe { *self.port(wait_at, 4)?.cast::<u32>() = 0 };
-        Ok(Some(crate::flash::program::Rows { at: cache, count: rows as u32, wait_at }))
+        Ok(Some(crate::flash::program::Rows {
+            at: cache,
+            count: rows as u32,
+            wait_at,
+        }))
     }
     /// The Image's payload spans inside slot 0's state ranges, each as its
     /// VA and length, in one fixed order (bank, span, range).
@@ -807,7 +940,12 @@ impl<'a> FlashSlot<'a> {
     /// range in RAM is zeroed and gets its tables back from the copy the
     /// first round kept. Zeroing those tables too made two runs of one prompt
     /// differ from the first QSA layer on (`graph-native-route-r63` to `r72`).
-    fn round_copies(&self, moved: Option<(usize, usize)>, reset: &[usize], copies: &mut [(u64, u64, u64)]) -> Result<usize> {
+    fn round_copies(
+        &self,
+        moved: Option<(usize, usize)>,
+        reset: &[usize],
+        copies: &mut [(u64, u64, u64)],
+    ) -> Result<usize> {
         let mut n = 0usize;
         let mut push = |source: Option<u64>, to: u64, bytes: u64| -> Result<()> {
             let from = source.ok_or(Error::Invalid)?;
@@ -820,9 +958,15 @@ impl<'a> FlashSlot<'a> {
             self.keep_tables()?;
         }
         if let Some((from, to)) = moved {
-            let (a, b) = (model.slot_schema(from as u32)?, model.slot_schema(to as u32)?);
+            let (a, b) = (
+                model.slot_schema(from as u32)?,
+                model.slot_schema(to as u32)?,
+            );
             for r in 0..a.ranges() {
-                let (x, y) = (a.range(r).map_err(|_| Error::Invalid)?, b.range(r).map_err(|_| Error::Invalid)?);
+                let (x, y) = (
+                    a.range(r).map_err(|_| Error::Invalid)?,
+                    b.range(r).map_err(|_| Error::Invalid)?,
+                );
                 push(Some(x.selected), y.selected, x.bytes)?;
             }
         }
@@ -833,7 +977,11 @@ impl<'a> FlashSlot<'a> {
             for r in 0..slot.ranges() {
                 let range = slot.range(r).map_err(|_| Error::Invalid)?;
                 if in_vram(model, self.mappings, range.selected, range.bytes) {
-                    push(staging_address(model, self.mappings, range.selected, range.bytes), range.selected, range.bytes)?;
+                    push(
+                        staging_address(model, self.mappings, range.selected, range.bytes),
+                        range.selected,
+                        range.bytes,
+                    )?;
                 } else {
                     self.reset_in_place(range.selected, range.canonical, range.bytes)?;
                 }
@@ -857,12 +1005,19 @@ impl<'a> FlashSlot<'a> {
                 total += bytes;
                 Ok(())
             })?;
-            let buffer = unsafe { RamBuffer::allocate(2, total.max(1).next_multiple_of(4096), 4096) }
-                .map_err(|_| Error::Capacity)?;
+            let buffer =
+                unsafe { RamBuffer::allocate(2, total.max(1).next_multiple_of(4096), 4096) }
+                    .map_err(|_| Error::Capacity)?;
             let mut at = 0u64;
             self.slot_payload(|va, bytes| {
                 let from = self.port(va, bytes)?;
-                unsafe { core::ptr::copy_nonoverlapping(from, buffer.pointer().add(at as usize), bytes as usize) };
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        from,
+                        buffer.pointer().add(at as usize),
+                        bytes as usize,
+                    )
+                };
                 at += bytes;
                 Ok(())
             })?;
@@ -878,12 +1033,17 @@ impl<'a> FlashSlot<'a> {
         #[cfg(feature = "kernel")]
         {
             let filler = self.filler.ok_or(Error::State)?;
-            let tables = unsafe { &*filler.tables.get() }.as_ref().ok_or(Error::State)?.pointer();
+            let tables = unsafe { &*filler.tables.get() }
+                .as_ref()
+                .ok_or(Error::State)?
+                .pointer();
             let mut kept = 0u64;
             self.slot_payload(|span, n| {
                 if span >= canonical && span + n <= canonical + bytes {
                     let to = self.port(va + (span - canonical), n)?;
-                    unsafe { core::ptr::copy_nonoverlapping(tables.add(kept as usize), to, n as usize) };
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(tables.add(kept as usize), to, n as usize)
+                    };
                 }
                 kept += n;
                 Ok(())
@@ -904,16 +1064,23 @@ impl<'a> FlashSlot<'a> {
         let live = self.model().live();
         let roles = &live.roles;
         let shape = live.shape;
-        let (heads, kv_heads, index_heads, block, top_k) = (shape[0], shape[1], shape[4], shape[6], shape[7]);
+        let (heads, kv_heads, index_heads, block, top_k) =
+            (shape[0], shape[1], shape[4], shape[6], shape[7]);
         let max_t = roles.tok.bytes / 4;
-        if span > max_t || (MAX_SLOTS as u64) > span || block == 0 || roles.commit.bytes < 40
-            || roles.step.bytes < max_t * 16 || roles.pos.bytes < max_t * (heads + kv_heads + index_heads) * 4
+        if span > max_t
+            || (MAX_SLOTS as u64) > span
+            || block == 0
+            || roles.commit.bytes < 40
+            || roles.step.bytes < max_t * 16
+            || roles.pos.bytes < max_t * (heads + kv_heads + index_heads) * 4
         {
             return Err(Error::Invalid);
         }
         let tok = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
         let step = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
-        let pos = self.port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?.cast::<i32>();
+        let pos = self
+            .port(roles.pos.va, max_t * (heads + kv_heads + index_heads) * 4)?
+            .cast::<i32>();
         for t in 0..span {
             let (token, at) = match banks.get(t as usize).copied().flatten() {
                 Some((_, position, token)) => (token, u64::from(position)),
@@ -922,7 +1089,10 @@ impl<'a> FlashSlot<'a> {
             let n_kv = at + 1;
             unsafe {
                 tok.add(t as usize).write_volatile(token as i32);
-                for (k, value) in [at, n_kv, n_kv / block, n_kv.min(top_k + block - 1)].into_iter().enumerate() {
+                for (k, value) in [at, n_kv, n_kv / block, n_kv.min(top_k + block - 1)]
+                    .into_iter()
+                    .enumerate()
+                {
                     step.add((t * 4) as usize + k).write_volatile(value as i32);
                 }
                 for h in 0..heads {
@@ -930,11 +1100,14 @@ impl<'a> FlashSlot<'a> {
                 }
                 let keys = pos.add((max_t * heads) as usize);
                 for h in 0..kv_heads {
-                    keys.add((t * kv_heads + h) as usize).write_volatile(at as i32);
+                    keys.add((t * kv_heads + h) as usize)
+                        .write_volatile(at as i32);
                 }
                 let indexer = keys.add((max_t * kv_heads) as usize);
                 for h in 0..index_heads {
-                    indexer.add((t * index_heads + h) as usize).write_volatile(at as i32);
+                    indexer
+                        .add((t * index_heads + h) as usize)
+                        .write_volatile(at as i32);
                 }
             }
         }
@@ -943,29 +1116,48 @@ impl<'a> FlashSlot<'a> {
             commit.write_volatile(1);
             commit.add(1).write_volatile(0);
             for t in 0..8usize {
-                let at = banks.get(t).copied().flatten().map_or(-1, |(_, p, _)| p as i32);
+                let at = banks
+                    .get(t)
+                    .copied()
+                    .flatten()
+                    .map_or(-1, |(_, p, _)| p as i32);
                 commit.add(2 + t).write_volatile(at);
             }
         }
         let slots = live.slots;
         if slots.port_bytes >= MAX_SLOTS as u64 * 64 {
-            let ports = self.port(slots.port_va, MAX_SLOTS as u64 * 64)?.cast::<i32>();
+            let ports = self
+                .port(slots.port_va, MAX_SLOTS as u64 * 64)?
+                .cast::<i32>();
             for (s, bank) in banks.iter().enumerate() {
                 unsafe {
                     let port = ports.add(s * 16);
                     port.write_volatile(1);
                     port.add(1).write_volatile(0);
-                    port.add(2).write_volatile(bank.map_or(-1, |(_, p, _)| p as i32));
+                    port.add(2)
+                        .write_volatile(bank.map_or(-1, |(_, p, _)| p as i32));
                     for k in 3..10 {
                         port.add(k).write_volatile(-1);
                     }
                 }
             }
         }
-        for role in [roles.seq, roles.flag, roles.flag_a, roles.flag_b, roles.plan_err] {
+        for role in [
+            roles.seq,
+            roles.flag,
+            roles.flag_a,
+            roles.flag_b,
+            roles.plan_err,
+        ] {
             unsafe { self.port(role.va, 4)?.cast::<u32>().write_volatile(0) };
         }
-        unsafe { core::ptr::write_bytes(self.port(roles.ymiss.va, roles.ymiss.bytes)?, 0, roles.ymiss.bytes as usize) };
+        unsafe {
+            core::ptr::write_bytes(
+                self.port(roles.ymiss.va, roles.ymiss.bytes)?,
+                0,
+                roles.ymiss.bytes as usize,
+            )
+        };
         if let Some(filler) = self.filler {
             use super::{ple, walk::MAX_ROWS};
             let bytes = MAX_SLOTS as u64 * (ple::HEADS * ple::HEAD_DIM * 4) as u64;
@@ -979,7 +1171,11 @@ impl<'a> FlashSlot<'a> {
                     Some((r, position, token)) => {
                         let request = self.requests[*r].as_ref().ok_or(Error::State)?;
                         let at = |q: i64| -> i32 {
-                            if q < 0 || q as usize >= MAX_PROMPT { -1 } else { request.prompt[q as usize] as i32 }
+                            if q < 0 || q as usize >= MAX_PROMPT {
+                                -1
+                            } else {
+                                request.prompt[q as usize] as i32
+                            }
                         };
                         let p = i64::from(*position);
                         ple::rows(*token as i32, [at(p - 2), at(p - 1)], &mut out);
@@ -988,7 +1184,10 @@ impl<'a> FlashSlot<'a> {
                 }
                 staged[s * ple::HEADS..(s + 1) * ple::HEADS].copy_from_slice(&out);
             }
-            filler.begin_ple(&staged[..MAX_SLOTS * ple::HEADS], self.port(roles.ple.va, bytes)?.cast())?;
+            filler.begin_ple(
+                &staged[..MAX_SLOTS * ple::HEADS],
+                self.port(roles.ple.va, bytes)?.cast(),
+            )?;
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(())
@@ -1009,7 +1208,11 @@ impl<'a> FlashSlot<'a> {
     }
     fn template_of(&self, kind: u32, rows: u32) -> Option<u32> {
         let graphs = &self.model().image().graphs;
-        (0..graphs.count()).find(|&i| graphs.get(i).is_ok_and(|t| t.kind() == kind && t.rows() == rows))
+        (0..graphs.count()).find(|&i| {
+            graphs
+                .get(i)
+                .is_ok_and(|t| t.kind() == kind && t.rows() == rows)
+        })
     }
     /// Where a window template's commit starts: its first launch whose
     /// constants name the Live `commit` port (the copy the commit reads),
@@ -1017,12 +1220,19 @@ impl<'a> FlashSlot<'a> {
     /// commits inside its graph); and the template's launch count.
     fn commit_launch(&self, index: u32) -> Result<(Option<u32>, u32)> {
         let model = self.model();
-        let template = model.image().graphs.get(index).map_err(|_| Error::Invalid)?;
+        let template = model
+            .image()
+            .graphs
+            .get(index)
+            .map_err(|_| Error::Invalid)?;
         let commit = model.live().roles.commit;
         let count = template.qmds();
         let live = |q: u32| -> Result<Option<[u32; 96]>> {
             let words = template.qmd(q).map_err(|_| Error::Invalid)?.words;
-            Ok((words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0).then_some(words))
+            Ok(
+                (words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0)
+                    .then_some(words),
+            )
         };
         // How many launches the template has, counted once: a launch is one
         // QMD with a nonzero grid. Counting what follows a candidate with a
@@ -1045,9 +1255,15 @@ impl<'a> FlashSlot<'a> {
             local += 1;
             let cb0 = (u64::from(words[42]) | (u64::from(words[43] & 0x7ffff) << 32)) << 6;
             let size = u64::from(words[43] >> 19) << 4;
-            let Ok(at) = self.port(cb0, size.max(8)) else { continue };
-            let words = unsafe { core::slice::from_raw_parts(at.cast::<u64>(), (size / 8) as usize) };
-            if words.iter().any(|&v| v >= commit.va && v < commit.va + commit.bytes) {
+            let Ok(at) = self.port(cb0, size.max(8)) else {
+                continue;
+            };
+            let words =
+                unsafe { core::slice::from_raw_parts(at.cast::<u64>(), (size / 8) as usize) };
+            if words
+                .iter()
+                .any(|&v| v >= commit.va && v < commit.va + commit.bytes)
+            {
                 return Ok((Some(local), launches));
             }
         }
@@ -1102,13 +1318,25 @@ impl<'a> FlashSlot<'a> {
     /// (the one after the window's row t) and cell; for a draft (`kind` 3),
     /// draft 0's cell `position + a` and draft j's `position + a + j`, the
     /// drafts cleared, and the row the drafts start from (`a`).
-    fn stage_head(&self, kind: u32, rows: u32, position: u32, a: u32, tokens: &[u32]) -> Result<usize> {
+    fn stage_head(
+        &self,
+        kind: u32,
+        rows: u32,
+        position: u32,
+        a: u32,
+        tokens: &[u32],
+    ) -> Result<usize> {
         let live = self.model().live();
         let d = live.draft;
         let [tok, step, pos, row, drafts, _] = d.ports;
         let (max_t, heads) = (u64::from(d.max_rows), u64::from(d.heads));
-        if tokens.is_empty() || u64::from(rows) > max_t || tok.bytes < max_t * 4 || step.bytes < 2 * max_t * 16
-            || pos.bytes < 2 * max_t * heads * 4 || row.bytes < 8 || drafts.bytes < u64::from(d.max_drafts) * 4
+        if tokens.is_empty()
+            || u64::from(rows) > max_t
+            || tok.bytes < max_t * 4
+            || step.bytes < 2 * max_t * 16
+            || pos.bytes < 2 * max_t * heads * 4
+            || row.bytes < 8
+            || drafts.bytes < u64::from(d.max_drafts) * 4
         {
             return Err(Error::Invalid);
         }
@@ -1116,7 +1344,10 @@ impl<'a> FlashSlot<'a> {
         let s = self.port(step.va, 2 * max_t * 16)?.cast::<i32>();
         let p = self.port(pos.va, 2 * max_t * heads * 4)?.cast::<i32>();
         let put = |r: u64, cell: u64| unsafe {
-            for (k, v) in [cell, cell + 1, (cell + 1) / 4, cell + 1].into_iter().enumerate() {
+            for (k, v) in [cell, cell + 1, (cell + 1) / 4, cell + 1]
+                .into_iter()
+                .enumerate()
+            {
                 s.add((r * 4) as usize + k).write_volatile(v as i32);
             }
             for h in 0..heads {
@@ -1133,12 +1364,16 @@ impl<'a> FlashSlot<'a> {
         if kind == 3 {
             let context = self.model().image().description().context;
             let start = u64::from(position) + u64::from(a);
-            steps = (d.max_drafts as u64).min(max_t - 1).min(context.saturating_sub(start)) as usize;
+            steps = (d.max_drafts as u64)
+                .min(max_t - 1)
+                .min(context.saturating_sub(start)) as usize;
             put(2 * max_t - 1, start);
             for j in 1..steps as u64 {
                 put(max_t + j - 1, start + j);
             }
-            let out = self.port(drafts.va, u64::from(d.max_drafts) * 4)?.cast::<i32>();
+            let out = self
+                .port(drafts.va, u64::from(d.max_drafts) * 4)?
+                .cast::<i32>();
             for j in 0..d.max_drafts as usize {
                 unsafe { out.add(j).write_volatile(-1) };
             }
@@ -1157,7 +1392,9 @@ impl<'a> FlashSlot<'a> {
     /// commit port for them, and the draft head's ports. Then the verdict
     /// flag lets the commit and the draft head run.
     fn decide(&mut self) -> Result<()> {
-        let Some(mut round) = self.round else { return Ok(()) };
+        let Some(mut round) = self.round else {
+            return Ok(());
+        };
         if round.held || round.decided || !round.meet {
             return Ok(());
         }
@@ -1167,14 +1404,18 @@ impl<'a> FlashSlot<'a> {
         }
         self.judge(&mut round)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        verdict.2.store(round.value, core::sync::atomic::Ordering::Release);
+        verdict
+            .2
+            .store(round.value, core::sync::atomic::Ordering::Release);
         self.round = Some(round);
         Ok(())
     }
     /// The verdict itself: the picks, what the window keeps and emits, the
     /// commit port, and the draft head's ports.
     fn judge(&self, round: &mut Round) -> Result<()> {
-        let cells = self.port(self.output_address, round.rows as u64 * 4)?.cast::<i32>();
+        let cells = self
+            .port(self.output_address, round.rows as u64 * 4)?
+            .cast::<i32>();
         let mut picks = [0u32; MAX_PREFILL];
         for (t, pick) in picks.iter_mut().enumerate().take(round.rows) {
             *pick = unsafe { cells.add(t).read_volatile() } as u32;
@@ -1197,12 +1438,18 @@ impl<'a> FlashSlot<'a> {
             round.emitted[0] = picks[round.rows - 1];
             round.emitted_count = 1;
         }
-        let commit = self.port(self.model().live().roles.commit.va, 40)?.cast::<i32>();
+        let commit = self
+            .port(self.model().live().roles.commit.va, 40)?
+            .cast::<i32>();
         unsafe {
             commit.write_volatile(keep as i32);
             commit.add(1).write_volatile(keep as i32 - 1);
             for t in 0..8usize {
-                let at = if t < keep { (round.position as usize + t) as i32 } else { -1 };
+                let at = if t < keep {
+                    (round.position as usize + t) as i32
+                } else {
+                    -1
+                };
                 commit.add(2 + t).write_volatile(at);
             }
         }
@@ -1215,14 +1462,24 @@ impl<'a> FlashSlot<'a> {
             let n = if kind == 2 {
                 for (t, slot) in next.iter_mut().enumerate().take(round.rows) {
                     let at = round.position as usize + t + 1;
-                    *slot = if at < request.count { request.prompt[at] } else { picks[round.rows - 1] };
+                    *slot = if at < request.count {
+                        request.prompt[at]
+                    } else {
+                        picks[round.rows - 1]
+                    };
                 }
                 round.rows
             } else {
                 next[..round.rows].copy_from_slice(&picks[..round.rows]);
                 round.rows
             };
-            self.stage_head(kind, round.span as u32, round.position, keep as u32 - 1, &next[..n])?;
+            self.stage_head(
+                kind,
+                round.span as u32,
+                round.position,
+                keep as u32 - 1,
+                &next[..n],
+            )?;
         }
         round.decided = true;
         Ok(())
@@ -1234,7 +1491,10 @@ impl<'a> FlashSlot<'a> {
     /// one with no such template keeps the window's `Capacity`.
     fn template_for(&self, rows: u32) -> Result<u32> {
         let graphs = &self.model().image().graphs;
-        for kind in [modelos_core::image::TEMPLATE_WINDOW, modelos_core::image::TEMPLATE_PREFILL] {
+        for kind in [
+            modelos_core::image::TEMPLATE_WINDOW,
+            modelos_core::image::TEMPLATE_PREFILL,
+        ] {
             let mut best: Option<(u32, u32)> = None;
             for index in 0..graphs.count() {
                 let template = graphs.get(index).map_err(|_| Error::Invalid)?;
@@ -1245,7 +1505,9 @@ impl<'a> FlashSlot<'a> {
                     best = Some((index, template.rows()));
                 }
             }
-            if let Some((index, _)) = best { return Ok(index); }
+            if let Some((index, _)) = best {
+                return Ok(index);
+            }
         }
         Err(Error::Capacity)
     }
@@ -1271,7 +1533,9 @@ impl<'a> FlashSlot<'a> {
             }
         }
         for r in 0..self.requests.len() {
-            let Some(request) = self.requests[r].as_ref() else { continue };
+            let Some(request) = self.requests[r].as_ref() else {
+                continue;
+            };
             let bank = match request.bank {
                 Some(k) => k,
                 None => {
@@ -1293,21 +1557,42 @@ impl<'a> FlashSlot<'a> {
     /// A bound slot's round: the captured `window` template for the round's
     /// rows, compiled through the one recorder and prepared on this slot's
     /// device under the key its one node names.
-    fn prepare_template(&mut self, batch: &'a [Work], serial: u64, nodes: &mut [Node<'static>]) -> Result<usize> {
+    fn prepare_template(
+        &mut self,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
         if batch.is_empty() || batch.len() > MAX_SLOTS {
             return Err(Error::Invalid);
         }
         if self.program.is_some() || self.round.is_some() {
-            note(b"ROLE_GRAPH_BUSY serial=", &[(b"", serial), (b" program=", u64::from(self.program.is_some())),
-                (b" round=", u64::from(self.round.is_some())),
-                (b" round_pos=", self.round.as_ref().map_or(0, |r| u64::from(r.position)))]);
+            note(
+                b"ROLE_GRAPH_BUSY serial=",
+                &[
+                    (b"", serial),
+                    (b" program=", u64::from(self.program.is_some())),
+                    (b" round=", u64::from(self.round.is_some())),
+                    (
+                        b" round_pos=",
+                        self.round.as_ref().map_or(0, |r| u64::from(r.position)),
+                    ),
+                ],
+            );
             return Err(Error::State);
         }
         let _ = self.prepared.take();
         let first = batch[0];
         let refuse = |site: u64, code: u64| {
-            note(b"ROLE_GRAPH_ROUND prepare_error site=", &[(b"", site), (b" code=", code),
-                (b" position=", u64::from(first.position)), (b" works=", batch.len() as u64)]);
+            note(
+                b"ROLE_GRAPH_ROUND prepare_error site=",
+                &[
+                    (b"", site),
+                    (b" code=", code),
+                    (b" position=", u64::from(first.position)),
+                    (b" works=", batch.len() as u64),
+                ],
+            );
         };
         let mut round = Round {
             request: self.slot(first)?,
@@ -1333,16 +1618,24 @@ impl<'a> FlashSlot<'a> {
         // Every token this round answers is known already: it runs nothing.
         let mut answered = true;
         for work in batch {
-            let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
+            let request = self.requests[self.slot(*work)?]
+                .as_ref()
+                .ok_or(Error::State)?;
             // A prompt round needs its rows committed; a decode round needs
             // the token after its position.
-            let needed = if (work.position as usize) < request.count { work.position + work.count } else { work.position + 1 };
+            let needed = if (work.position as usize) < request.count {
+                work.position + work.count
+            } else {
+                work.position + 1
+            };
             if request.frontier < needed {
                 answered = false;
             }
         }
         if answered {
-            let Some(_) = self.cpu.as_ref() else { return Err(Error::State) };
+            let Some(_) = self.cpu.as_ref() else {
+                return Err(Error::State);
+            };
             round.held = true;
             self.round = Some(round);
             self.serial = serial;
@@ -1408,7 +1701,8 @@ impl<'a> FlashSlot<'a> {
                 // the last publication advances the Request.
                 round.packets = (0, 0);
                 round.final_run = true;
-            } else if request.draft_count == max_drafts && request.drafts_at == start
+            } else if request.draft_count == max_drafts
+                && request.drafts_at == start
                 && u64::from(start) + 2 * MAX_WINDOW as u64 <= context
             {
                 round.tokens[0] = request.prompt[start as usize];
@@ -1418,8 +1712,16 @@ impl<'a> FlashSlot<'a> {
                 round.tokens[0] = request.prompt[start as usize];
                 round.rows = 1;
             }
-            index = self.template_for(round.rows as u32).inspect_err(|e| refuse(1, *e as u64))?;
-            let span = self.model().image().graphs.get(index).map_err(|_| Error::Invalid)?.rows();
+            index = self
+                .template_for(round.rows as u32)
+                .inspect_err(|e| refuse(1, *e as u64))?;
+            let span = self
+                .model()
+                .image()
+                .graphs
+                .get(index)
+                .map_err(|_| Error::Invalid)?
+                .rows();
             round.span = u64::from(span);
             round.head = if round.prompt {
                 self.template_of(2, span).map(|i| (2, i))
@@ -1441,12 +1743,21 @@ impl<'a> FlashSlot<'a> {
                 .slots_template()
                 .ok_or(Error::Capacity)
                 .inspect_err(|e| refuse(1, *e as u64))?;
-            round.span = u64::from(self.model().image().graphs.get(index).map_err(|_| Error::Invalid)?.rows());
+            round.span = u64::from(
+                self.model()
+                    .image()
+                    .graphs
+                    .get(index)
+                    .map_err(|_| Error::Invalid)?
+                    .rows(),
+            );
             round.rows = MAX_SLOTS;
         }
         // A move between slots, and the slots Requests start in.
         let mut copies = [(0u64, 0u64, 0u64); MAX_COPIES];
-        let copied = self.round_copies(moved, &reset[..resets], &mut copies).inspect_err(|e| refuse(8, *e as u64))?;
+        let copied = self
+            .round_copies(moved, &reset[..resets], &mut copies)
+            .inspect_err(|e| refuse(8, *e as u64))?;
         let uploading = !self.uploaded.get();
         if uploading {
             for (_, _, word) in self.flags().inspect_err(|e| refuse(9, *e as u64))? {
@@ -1463,7 +1774,8 @@ impl<'a> FlashSlot<'a> {
                     }
                 }
             }
-            self.stage_slots(&round.banks, round.span).inspect_err(|e| refuse(7, *e as u64))?;
+            self.stage_slots(&round.banks, round.span)
+                .inspect_err(|e| refuse(7, *e as u64))?;
         } else {
             if let Some(request) = self.requests[round.request].as_mut() {
                 request.bank = Some(0);
@@ -1476,11 +1788,24 @@ impl<'a> FlashSlot<'a> {
                 .map(|t| t.kind() == modelos_core::image::TEMPLATE_PREFILL)
                 .unwrap_or(false);
             rows = self
-                .stage_inputs(round.request, round.position, &round.tokens[..round.rows], round.span, prefilling)
+                .stage_inputs(
+                    round.request,
+                    round.position,
+                    &round.tokens[..round.rows],
+                    round.span,
+                    prefilling,
+                )
                 .inspect_err(|e| refuse(7, *e as u64))?;
         }
-        let registry = self.registry.ok_or(Error::State).inspect_err(|e| refuse(2, *e as u64))?;
-        let storage = self.storage.take().ok_or(Error::State).inspect_err(|e| refuse(3, *e as u64))?;
+        let registry = self
+            .registry
+            .ok_or(Error::State)
+            .inspect_err(|e| refuse(2, *e as u64))?;
+        let storage = self
+            .storage
+            .take()
+            .ok_or(Error::State)
+            .inspect_err(|e| refuse(3, *e as u64))?;
         // From here the storage is out of the field and `compile_template`
         // consumes it, so a refusal would leave the slot with none: it would
         // answer `State` at this same check (site 3) for the rest of its life,
@@ -1508,7 +1833,11 @@ impl<'a> FlashSlot<'a> {
         // publication copies one row and then runs its own launches, so a run
         // is a slice of publications and the round walks them in order. The
         // segment names the key, so consecutive runs are distinct Programs.
-        let key = Key { program: u64::from(index) + 1, segment: 0, bindings: self.activation_id };
+        let key = Key {
+            program: u64::from(index) + 1,
+            segment: 0,
+            bindings: self.activation_id,
+        };
         // The rendezvous: a single-sequence window publishes its picks before
         // its commit, and the commit and the draft head wait for the owner's
         // verdict. A slot window's commit is known before it runs.
@@ -1530,7 +1859,10 @@ impl<'a> FlashSlot<'a> {
                         self.storage = Some(unsafe { keep.restore() });
                         return Err(Error::Invalid);
                     }
-                }, fw, round.value)
+                },
+                fw,
+                round.value,
+            )
         };
         let forward = match forward {
             Ok(flag) => flag,
@@ -1549,7 +1881,10 @@ impl<'a> FlashSlot<'a> {
                         self.storage = Some(unsafe { keep.restore() });
                         return Err(Error::Invalid);
                     }
-                }, vw, round.value)
+                },
+                vw,
+                round.value,
+            )
         };
         let verdict = match verdict {
             Ok(flag) => flag,
@@ -1583,7 +1918,11 @@ impl<'a> FlashSlot<'a> {
         // publication leaves the Request's frontier where it was, so the
         // engine asks for the same rows again and the next run continues.
         if round.prompt {
-            let template = model.image().graphs.get(index).map_err(|_| Error::Invalid)?;
+            let template = model
+                .image()
+                .graphs
+                .get(index)
+                .map_err(|_| Error::Invalid)?;
             let per_run = packet_run(&template, PACKET_BUDGET).map_err(|_| Error::Capacity)?;
             let from = match self.requests[round.request].as_mut() {
                 Some(request) => {
@@ -1627,9 +1966,21 @@ impl<'a> FlashSlot<'a> {
         }
         let run_delta = crate::flash::program::capture_delta(self.model());
         let program = match model.compile_template(
-            index, registry, storage, key, batch, self.mappings,
-            &copies[..copied], split.map(|s| (s, &forward, &verdict)), round.head.map(|(_, i)| i), rows,
-            if round.prompt { Some(round.packets) } else { None },
+            index,
+            registry,
+            storage,
+            key,
+            batch,
+            self.mappings,
+            &copies[..copied],
+            split.map(|s| (s, &forward, &verdict)),
+            round.head.map(|(_, i)| i),
+            rows,
+            if round.prompt {
+                Some(round.packets)
+            } else {
+                None
+            },
             run_delta,
             round.slots,
         ) {
@@ -1637,13 +1988,28 @@ impl<'a> FlashSlot<'a> {
             Err(error) => {
                 // The compile consumed the storage; the snapshot hands the
                 // same borrows back, so the next round is not refused for it.
-                let shape = model.image().graphs.get(index).map(|t| (t.qmds(), t.pushes())).unwrap_or((0, 0));
-                note(b"ROLE_GRAPH_ROUND compile_refused", &[(b" template=", u64::from(index)),
-                    (b" qmds=", u64::from(shape.0)), (b" pushes=", u64::from(shape.1)),
-                    (b" rows=", round.rows as u64),
-                    (b" descriptors=", u64::try_from(keep.descriptor_len).unwrap_or(0)),
-                    (b" push_words=", u64::try_from(keep.push_len).unwrap_or(0)),
-                    (b" from=", u64::from(round.packets.0)), (b" count=", u64::from(round.packets.1))]);
+                let shape = model
+                    .image()
+                    .graphs
+                    .get(index)
+                    .map(|t| (t.qmds(), t.pushes()))
+                    .unwrap_or((0, 0));
+                note(
+                    b"ROLE_GRAPH_ROUND compile_refused",
+                    &[
+                        (b" template=", u64::from(index)),
+                        (b" qmds=", u64::from(shape.0)),
+                        (b" pushes=", u64::from(shape.1)),
+                        (b" rows=", round.rows as u64),
+                        (
+                            b" descriptors=",
+                            u64::try_from(keep.descriptor_len).unwrap_or(0),
+                        ),
+                        (b" push_words=", u64::try_from(keep.push_len).unwrap_or(0)),
+                        (b" from=", u64::from(round.packets.0)),
+                        (b" count=", u64::from(round.packets.1)),
+                    ],
+                );
                 // The two numbers a push-bound refusal is about are the
                 // round's packet words (printed just above by
                 // `ROLE_GRAPH_PACKETS`) and the arena it wrote into (the
@@ -1658,7 +2024,12 @@ impl<'a> FlashSlot<'a> {
         // The program is adopted before the submission borrows it, so a
         // refusal below hands both it and the storage back.
         self.program = Some(program);
-        let submission = match unsafe { self.program.as_ref().unwrap().owner_submission(self.mappings) } {
+        let submission = match unsafe {
+            self.program
+                .as_ref()
+                .unwrap()
+                .owner_submission(self.mappings)
+        } {
             Ok(submission) => submission,
             Err(error) => {
                 refuse(5, error as u64);
@@ -1683,34 +2054,68 @@ impl<'a> FlashSlot<'a> {
                 request.bank = Some(to);
             }
         }
-        note(b"ROLE_GRAPH_ROUND prepared template=", &[(b"", u64::from(index)), (b" t=", now_ns()), (b" rows=", round.rows as u64),
-            (b" kernels=", recording.kernels as u64), (b" words=", recording.words as u64), (b" serial=", serial),
-            (b" copies=", copied as u64), (b" head=", round.head.map_or(0, |(_, i)| u64::from(i) + 1)),
-            (b" split=", u64::from(split.unwrap_or(0))), (b" works=", batch.len() as u64)]);
-        let rows = if round.slots { MAX_SLOTS as u32 } else { round.rows as u32 };
+        note(
+            b"ROLE_GRAPH_ROUND prepared template=",
+            &[
+                (b"", u64::from(index)),
+                (b" t=", now_ns()),
+                (b" rows=", round.rows as u64),
+                (b" kernels=", recording.kernels as u64),
+                (b" words=", recording.words as u64),
+                (b" serial=", serial),
+                (b" copies=", copied as u64),
+                (b" head=", round.head.map_or(0, |(_, i)| u64::from(i) + 1)),
+                (b" split=", u64::from(split.unwrap_or(0))),
+                (b" works=", batch.len() as u64),
+            ],
+        );
+        let rows = if round.slots {
+            MAX_SLOTS as u32
+        } else {
+            round.rows as u32
+        };
         self.round = Some(round);
         self.serial = serial;
         self.passes = 0;
         *nodes.first_mut().ok_or(Error::Capacity)? = Node {
             device: 0,
-            op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
+            op: Op::Gpu {
+                program: key.program,
+                segment: key.segment,
+                bindings: key.bindings,
+            },
             after: &[],
         };
         // One CPU walk per window step, concurrent with the GPU Program and in
         // step order: it waits for the doorbell (`seq` reaches k + 1) and its
         // release raises `flag` to k + 1, which the step's wait kernel reads.
         // It runs the window's real rows (a slot window's, every slot's).
-        let Some(_) = self.cpu.as_ref() else { return Ok(1) };
+        let Some(_) = self.cpu.as_ref() else {
+            return Ok(1);
+        };
         let live = self.model().live();
-        let template = self.model().image().graphs.get(index).map_err(|_| Error::Invalid)?;
+        let template = self
+            .model()
+            .image()
+            .graphs
+            .get(index)
+            .map_err(|_| Error::Invalid)?;
         let steps = (0..template.waits())
             .filter(|&w| template.wait(w).is_ok_and(|w| w.flag == live.roles.flag.va))
             .count();
         if 2 > nodes.len() || steps > 0xffff {
             return Err(Error::Capacity);
         }
-        let seq = unsafe { &*self.port(live.roles.seq.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
-        let flag = unsafe { &*self.port(live.roles.flag.va, 4)?.cast::<core::sync::atomic::AtomicU32>() };
+        let seq = unsafe {
+            &*self
+                .port(live.roles.seq.va, 4)?
+                .cast::<core::sync::atomic::AtomicU32>()
+        };
+        let flag = unsafe {
+            &*self
+                .port(live.roles.flag.va, 4)?
+                .cast::<core::sync::atomic::AtomicU32>()
+        };
         if let Some(filler) = self.filler {
             filler.open_round();
         }
@@ -1721,13 +2126,17 @@ impl<'a> FlashSlot<'a> {
         // doorbell and its release the last step's `flag`.
         if steps != 0 {
             let producer = unsafe { modelos_core::resources::Producer::after_prepare(seq, 1) }?;
-            let release = unsafe { modelos_core::resources::Release::after_prepare(flag, steps as u32) }?;
+            let release =
+                unsafe { modelos_core::resources::Release::after_prepare(flag, steps as u32) }?;
             nodes[1] = Node {
                 device: 1,
                 op: Op::Cpu {
                     kernel: super::walk::ROUND,
                     args: round | steps as u64,
-                    rows: modelos_core::resources::Rows { first: 0, count: rows },
+                    rows: modelos_core::resources::Rows {
+                        first: 0,
+                        count: rows,
+                    },
                     producer,
                     release,
                 },
@@ -1768,7 +2177,11 @@ impl<'a> FlashSlot<'a> {
             longest_prompt: MAX_PROMPT,
             request_capacity: MAX_REQUESTS,
             prepared: None,
-            stages: [Stage { layer: 0, program: 0, kind: super::Layer::Gdn }; MAX_STAGES],
+            stages: [Stage {
+                layer: 0,
+                program: 0,
+                kind: super::Layer::Gdn,
+            }; MAX_STAGES],
             walks: [Expert::EMPTY; MAX_LAYERS],
             serial: 0,
             registry: None,
@@ -1802,7 +2215,8 @@ impl<'a> FlashSlot<'a> {
         // charged frame and the slot does not move while it is bound, so the
         // round borrows them for `'a` as the trait's `&mut self` cannot say.
         // One `prepare` at a time is the port's own contract.
-        let stages: &'a mut [Stage; MAX_STAGES] = unsafe { &mut *core::ptr::addr_of_mut!(self.stages) };
+        let stages: &'a mut [Stage; MAX_STAGES] =
+            unsafe { &mut *core::ptr::addr_of_mut!(self.stages) };
         let walks: &'a [Expert; MAX_LAYERS] = unsafe { &*core::ptr::addr_of!(self.walks) };
         let planned = prompt_step::stages(&geometry, 1, stages).map_err(|_| Error::Invalid)?;
         let stages: &'a [Stage] = &stages[..planned];
@@ -1894,11 +2308,20 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             _ => Ok(()),
         }
     }
-    fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn modelos_core::engine::Device>) {
+    fn devices_mut(
+        &mut self,
+    ) -> (
+        &mut GpuDevice<'a, 'a>,
+        Option<&mut dyn modelos_core::engine::Device>,
+    ) {
         self.note_waiting();
         (
-            self.device.as_mut().expect("a Flash slot's GpuDevice is bound at activation"),
-            self.cpu.as_mut().map(|c| c as &mut dyn modelos_core::engine::Device),
+            self.device
+                .as_mut()
+                .expect("a Flash slot's GpuDevice is bound at activation"),
+            self.cpu
+                .as_mut()
+                .map(|c| c as &mut dyn modelos_core::engine::Device),
         )
     }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
@@ -2029,7 +2452,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.widest_window().unwrap_or(1)
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::Placement) {
-        if let Some(filler) = self.filler { filler.set_placement(table) }
+        if let Some(filler) = self.filler {
+            filler.set_placement(table)
+        }
     }
     /// The prompt rows a Request runs a round: one while several Requests
     /// share the slot window, the window's rows when one runs alone.
@@ -2044,7 +2469,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// (`Policy::any_prefill`), and never while several Requests share
     /// the slot window, whose rounds are a row a Request.
     fn prefill_rows(&self) -> u32 {
-        if !modelos_core::engine::Policy::any_prefill() || self.requests.iter().flatten().count() > 1 {
+        if !modelos_core::engine::Policy::any_prefill()
+            || self.requests.iter().flatten().count() > 1
+        {
             return 0;
         }
         self.largest_window().unwrap_or(0)
@@ -2062,12 +2489,18 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // engine hands the prompt's length as the Work's count every round.
         // The owner's quantum names the round it picked for this Step; the
         // bound is the widest round it could have picked.
-        let window = if self.prefill_rows() > 0 { self.largest_window()? } else { self.widest_window()? };
+        let window = if self.prefill_rows() > 0 {
+            self.largest_window()?
+        } else {
+            self.widest_window()?
+        };
         let rows = |work: &Work| -> Result<u32> {
             if work.count == 0 || work.position >= limit {
                 return Err(Error::Invalid);
             }
-            let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
+            let request = self.requests[self.slot(*work)?]
+                .as_ref()
+                .ok_or(Error::State)?;
             let prompt = u32::try_from(request.count).map_err(|_| Error::Invalid)?;
             // What is left to run is the Request's own frontier, not the
             // Work's position: the engine hands the same position every
@@ -2226,8 +2659,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 let s = f.state();
                 (s.held, s.reads, u64::from(s.slots))
             });
-            note(b"ROLE_GRAPH_ROUND fenced serial=", &[(b"", self.serial), (b" t=", now_ns()),
-                (b" held=", held.0), (b" reads=", held.1), (b" tier=", held.2)]);
+            note(
+                b"ROLE_GRAPH_ROUND fenced serial=",
+                &[
+                    (b"", self.serial),
+                    (b" t=", now_ns()),
+                    (b" held=", held.0),
+                    (b" reads=", held.1),
+                    (b" tier=", held.2),
+                ],
+            );
         }
         if out.len() != step.batch().len() {
             return Err(Error::Invalid);
@@ -2248,7 +2689,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 // prompt's own token: measured, the streams stayed zeros with
                 // `tok` and with `out` alike (jobs …1795221084276412329,
                 // …1795220708441453879).
-                let cells = self.port(self.output_address, MAX_SLOTS as u64 * 4)?.cast::<i32>();
+                let cells = self
+                    .port(self.output_address, MAX_SLOTS as u64 * 4)?
+                    .cast::<i32>();
                 let mut picks = 0u64;
                 for (k, bank) in round.banks.iter().enumerate() {
                     let pick = unsafe { cells.add(k).read_volatile() };
@@ -2269,8 +2712,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             } else if !round.held {
                 if !round.decided {
                     if round.meet {
-                        note(b"ROLE_GRAPH_MEET serial=", &[(b"", self.serial), (b" rows=", round.rows as u64),
-                            (b" prompt=", u64::from(round.prompt)), (b" held=", u64::from(round.held))]);
+                        note(
+                            b"ROLE_GRAPH_MEET serial=",
+                            &[
+                                (b"", self.serial),
+                                (b" rows=", round.rows as u64),
+                                (b" prompt=", u64::from(round.prompt)),
+                                (b" held=", u64::from(round.held)),
+                            ],
+                        );
                         return Err(Error::State);
                     }
                     self.judge(&mut round)?;
@@ -2296,28 +2746,56 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     }
                 }
                 for t in 0..rows.min(64) {
-                    if (0..blocks).any(|b| unsafe { nf.add((t * blocks + b) as usize).read_volatile() } != 0) {
+                    if (0..blocks)
+                        .any(|b| unsafe { nf.add((t * blocks + b) as usize).read_volatile() } != 0)
+                    {
                         nonfinite |= 1 << t;
                     }
                 }
-                let token = if round.emitted_count > 0 { u64::from(round.emitted[0]) } else { 0 };
-                note(b"ROLE_GRAPH_ROUND token=", &[(b"", token), (b" rows=", rows), (b" serial=", self.serial),
-                    (b" picks=", picks), (b" picks_hi=", picks_hi), (b" nonfinite=", nonfinite),
-                    (b" accepted=", round.emitted_count as u64), (b" moved=", moved)]);
+                let token = if round.emitted_count > 0 {
+                    u64::from(round.emitted[0])
+                } else {
+                    0
+                };
+                note(
+                    b"ROLE_GRAPH_ROUND token=",
+                    &[
+                        (b"", token),
+                        (b" rows=", rows),
+                        (b" serial=", self.serial),
+                        (b" picks=", picks),
+                        (b" picks_hi=", picks_hi),
+                        (b" nonfinite=", nonfinite),
+                        (b" accepted=", round.emitted_count as u64),
+                        (b" moved=", moved),
+                    ],
+                );
                 if let Some(filler) = self.filler {
                     let f = filler.state();
-                    note(b"ROLE_GRAPH_ROUND checks bad_x=", &[(b"", u64::from(f.bad_x)), (b" bad_y=", u64::from(f.bad_y)),
-                        (b" reads=", f.reads), (b" refused=", u64::from(f.refused)),
-                        (b" plan_us=", f.spent_plan / 1000), (b" fill_us=", f.spent_fill / 1000),
-                        (b" compute_us=", f.spent_compute / 1000), (b" gpu_us=", f.spent_gpu / 1000),
-                        (b" first_us=", f.spent_first / 1000), (b" gpu_share=", filler.gpu_shared())]);
+                    note(
+                        b"ROLE_GRAPH_ROUND checks bad_x=",
+                        &[
+                            (b"", u64::from(f.bad_x)),
+                            (b" bad_y=", u64::from(f.bad_y)),
+                            (b" reads=", f.reads),
+                            (b" refused=", u64::from(f.refused)),
+                            (b" plan_us=", f.spent_plan / 1000),
+                            (b" fill_us=", f.spent_fill / 1000),
+                            (b" compute_us=", f.spent_compute / 1000),
+                            (b" gpu_us=", f.spent_gpu / 1000),
+                            (b" first_us=", f.spent_first / 1000),
+                            (b" gpu_share=", filler.gpu_shared()),
+                        ],
+                    );
                 }
                 // The drafts the head wrote for the window after this one.
                 let mut drafts = [0u32; MAX_WINDOW];
                 let mut draft_count = 0usize;
                 if let Some((3, _)) = round.head {
                     let d = self.model().live().draft;
-                    let at = self.port(d.ports[4].va, u64::from(d.max_drafts) * 4)?.cast::<i32>();
+                    let at = self
+                        .port(d.ports[4].va, u64::from(d.max_drafts) * 4)?
+                        .cast::<i32>();
                     for (j, slot) in drafts.iter_mut().enumerate().take(d.max_drafts as usize) {
                         let v = unsafe { at.add(j).read_volatile() };
                         if v < 0 || v as u64 >= u64::from(vocab) {
@@ -2335,8 +2813,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 let request = match self.requests[round.request].as_mut() {
                     Some(request) => request,
                     None => {
-                        note(b"ROLE_GRAPH_MISSING_REQUEST serial=", &[(b"", self.serial),
-                            (b" slot=", round.request as u64)]);
+                        note(
+                            b"ROLE_GRAPH_MISSING_REQUEST serial=",
+                            &[(b"", self.serial), (b" slot=", round.request as u64)],
+                        );
                         return Err(Error::State);
                     }
                 };
@@ -2374,7 +2854,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 request.drafts_at = request.frontier;
             }
             for (j, work) in step.batch().iter().enumerate() {
-                let request = self.requests[self.slot(*work)?].as_ref().ok_or(Error::State)?;
+                let request = self.requests[self.slot(*work)?]
+                    .as_ref()
+                    .ok_or(Error::State)?;
                 // A prompt row answers the token after its own rows; a
                 // decode row answers the one token it produced, which sits at
                 // the Work's own position — the engine's next Step asks for
@@ -2404,18 +2886,43 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     work.position + 1
                 };
                 if self.serial < 4 || (self.serial % 512 == 0) {
-                    note(b"ROLE_GRAPH_DECODE serial=", &[(b"", self.serial),
-                        (b" frontier=", u64::from(request.frontier)),
-                        (b" at=", u64::from(at)),
-                        (b" position=", u64::from(work.position)),
-                        (b" count=", u64::from(work.count)),
-                        (b" prompt_at=", u64::from(request.prompt.get(at as usize).copied().unwrap_or(0))),
-                        (b" prompt_at_m1=", u64::from(request.prompt.get((at as usize).wrapping_sub(1)).copied().unwrap_or(0)))]);
+                    note(
+                        b"ROLE_GRAPH_DECODE serial=",
+                        &[
+                            (b"", self.serial),
+                            (b" frontier=", u64::from(request.frontier)),
+                            (b" at=", u64::from(at)),
+                            (b" position=", u64::from(work.position)),
+                            (b" count=", u64::from(work.count)),
+                            (
+                                b" prompt_at=",
+                                u64::from(request.prompt.get(at as usize).copied().unwrap_or(0)),
+                            ),
+                            (
+                                b" prompt_at_m1=",
+                                u64::from(
+                                    request
+                                        .prompt
+                                        .get((at as usize).wrapping_sub(1))
+                                        .copied()
+                                        .unwrap_or(0),
+                                ),
+                            ),
+                        ],
+                    );
                 }
                 if request.frontier < at || at as usize >= MAX_PROMPT {
-                    note(b"ROLE_GRAPH_ANSWER serial=", &[(b"", self.serial), (b" frontier=", u64::from(request.frontier)),
-                        (b" at=", u64::from(at)), (b" position=", u64::from(work.position)),
-                        (b" count=", u64::from(work.count)), (b" req_count=", request.count as u64)]);
+                    note(
+                        b"ROLE_GRAPH_ANSWER serial=",
+                        &[
+                            (b"", self.serial),
+                            (b" frontier=", u64::from(request.frontier)),
+                            (b" at=", u64::from(at)),
+                            (b" position=", u64::from(work.position)),
+                            (b" count=", u64::from(work.count)),
+                            (b" req_count=", request.count as u64),
+                        ],
+                    );
                     return Err(Error::State);
                 }
                 let token = request.prompt[at as usize];
@@ -2440,7 +2947,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Flash restores no prefix: its state is a running bank per slot, and
     /// the Image's prefix publication is the owner's, not the model's.
-    unsafe fn restore(&self, _work: Work, _version: &Version, _step: &dyn ActivationStep) -> Result<()> {
+    unsafe fn restore(
+        &self,
+        _work: Work,
+        _version: &Version,
+        _step: &dyn ActivationStep,
+    ) -> Result<()> {
         Ok(())
     }
     fn version(&self, work: Work) -> Result<Version> {
@@ -2459,7 +2971,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
-        if self.program.is_some() || self.prepared.is_some() || self.requests.iter().any(Option::is_some) {
+        if self.program.is_some()
+            || self.prepared.is_some()
+            || self.requests.iter().any(Option::is_some)
+        {
             return Err(Error::State);
         }
         let device = self.device.take().ok_or(Error::State)?;

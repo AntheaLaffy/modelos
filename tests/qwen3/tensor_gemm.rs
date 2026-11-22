@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_models::qwen3::native as native;
+use modelos_models::qwen3::native;
 use native::tensor_gemm::{TensorMatrix, Variant};
 fn at(p: &[u8], i: usize) -> u32 {
     u32::from_le_bytes(p[i..i + 4].try_into().unwrap())
@@ -46,7 +46,10 @@ for n in json.load(open(sys.argv[1]))['frames']['prefill_512_p0']:
             columns: at(&expected, 4),
             inner: at(&expected, 8),
             splits: at(&expected, 32),
-            input: v[1], weight: v[2], source: v[3], output: v[4],
+            input: v[1],
+            weight: v[2],
+            source: v[3],
+            output: v[4],
             semaphore: u64::from_le_bytes(expected[48..56].try_into().unwrap()),
         };
         if counts[index] == 0 {
@@ -65,19 +68,49 @@ for n in json.load(open(sys.argv[1]))['frames']['prefill_512_p0']:
 
 // Exercise the actual ELF parser, relocations, source binding and QMD resource
 // admission at a row count absent from the original 512-row corpus.
-fn admit(blob:&[u8],name:&str,matrix:&TensorMatrix){
-    use modelos_core::gpu::{entry,launch,Cubin};
-    let cubin=Cubin::parse(blob).unwrap();let kernel=cubin.kernel(name).unwrap();
-    assert_eq!(kernel.local_bytes,0);assert_eq!(kernel.parameter_bytes,440);
-    let mut image=vec![0;cubin.image_bytes().unwrap()];
-    cubin.load_with(&mut image,0x4200000000,|name|panic!("unexpected external {name}")).unwrap();
-    let l=TensorMatrix{rows:65,input:0x4400000000,weight:0x4500000000,
-        source:0x4600000000,output:0x4600000000,..*matrix}.build().unwrap();
-    let mut bank=vec![0;2048];let windows=entry::DriverWindows{local:0x4000000000,shared:0x4100000000};
-    let prototype=entry::template(cubin,name,0x4200000000,0x4300000000,&mut bank,&windows).unwrap();
-    let p=entry::rebind(&prototype,0x4300000000,&mut bank,&l.parameters,&windows).unwrap();
-    let config=launch::Launch{program:p.program,code_bytes:p.code_bytes,registers:p.registers,barriers:p.barriers,
-        shared_bytes:p.shared_section_bytes.max(1024)+l.dynamic_shared,local_bytes:0,grid:l.grid,
-        block:l.block,constants:p.constants,release_address:0x4700000000,release_value:73};
-    launch::qmd(&config).unwrap();launch::constant_geometry(&mut bank,&config).unwrap();
+fn admit(blob: &[u8], name: &str, matrix: &TensorMatrix) {
+    use modelos_core::gpu::{entry, launch, Cubin};
+    let cubin = Cubin::parse(blob).unwrap();
+    let kernel = cubin.kernel(name).unwrap();
+    assert_eq!(kernel.local_bytes, 0);
+    assert_eq!(kernel.parameter_bytes, 440);
+    let mut image = vec![0; cubin.image_bytes().unwrap()];
+    cubin
+        .load_with(&mut image, 0x4200000000, |name| {
+            panic!("unexpected external {name}")
+        })
+        .unwrap();
+    let l = TensorMatrix {
+        rows: 65,
+        input: 0x4400000000,
+        weight: 0x4500000000,
+        source: 0x4600000000,
+        output: 0x4600000000,
+        ..*matrix
+    }
+    .build()
+    .unwrap();
+    let mut bank = vec![0; 2048];
+    let windows = entry::DriverWindows {
+        local: 0x4000000000,
+        shared: 0x4100000000,
+    };
+    let prototype =
+        entry::template(cubin, name, 0x4200000000, 0x4300000000, &mut bank, &windows).unwrap();
+    let p = entry::rebind(&prototype, 0x4300000000, &mut bank, &l.parameters, &windows).unwrap();
+    let config = launch::Launch {
+        program: p.program,
+        code_bytes: p.code_bytes,
+        registers: p.registers,
+        barriers: p.barriers,
+        shared_bytes: p.shared_section_bytes.max(1024) + l.dynamic_shared,
+        local_bytes: 0,
+        grid: l.grid,
+        block: l.block,
+        constants: p.constants,
+        release_address: 0x4700000000,
+        release_value: 73,
+    };
+    launch::qmd(&config).unwrap();
+    launch::constant_geometry(&mut bank, &config).unwrap();
 }

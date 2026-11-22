@@ -278,8 +278,15 @@ impl<'graph, const P: usize, const N: usize> Round<'_, 'graph, P, N> {
 /// `budget` is the Job's own microbatch ceiling rather than a token count.
 /// The adapter owns no memory of its own: `begin` and `finish` pin and free
 /// through the Job, so the caller keeps the `ObjectMemory` it bound with.
-pub struct Training<'job, 'graph, 'dev, const P: usize, const N: usize, const O: usize, const R: usize>
-{
+pub struct Training<
+    'job,
+    'graph,
+    'dev,
+    const P: usize,
+    const N: usize,
+    const O: usize,
+    const R: usize,
+> {
     job: &'job mut Job<P>,
     memory: &'job mut ObjectMemory<O, R>,
     /// The devices one Round's Ops post to, in the Ops' own `device` order.
@@ -299,7 +306,12 @@ impl<'job, 'graph, 'dev, const P: usize, const N: usize, const O: usize, const R
         memory: &'job mut ObjectMemory<O, R>,
         devices: &'dev mut [&'dev mut dyn Device],
     ) -> Self {
-        Self { job, memory, devices, round: None }
+        Self {
+            job,
+            memory,
+            devices,
+            round: None,
+        }
     }
     /// Open the next Round at `id`, pinning every parameter and allocating a
     /// gradient for each. Requires no Round open and an advancing Step id.

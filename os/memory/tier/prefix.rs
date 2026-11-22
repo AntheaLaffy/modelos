@@ -2,897 +2,2306 @@
 //! Memory's retained Snapshot Store. One original radix, charged RAM
 //! frames, caller-owned MMU/CE Steps and the existing model state codec. This
 //! has no independent owner loop, tokenizer, kernel or allocation namespace.
-use alloc::{boxed::Box,vec::Vec};
-use core::{cell::UnsafeCell,mem::size_of,ptr,slice};
-use crate::{Error,Result,Work,Identity,model::{CheckpointLayout,StateCopy,runtime::Native},
-    memory::{self,ObjectId,Tier,prefix::{self as index,PrefixPublish,PrefixRestore,PrefixReceipt,snapshot::{Snapshot,Save,Restore}}},
-    memory::state::transfer::{CopyPlan,Direction,MappedRange},
-    gpu::{dma::DmaCopy,execution::{Key,Submission},page_tables::Mapping},
-    platform::objects::{self,RamBuffer},
-    resources::{Completion,Device,Op,Status,Ticket},step::{Node,Step}};
-mod movement;
+use crate::{
+    gpu::{
+        dma::DmaCopy,
+        execution::{Key, Submission},
+        page_tables::Mapping,
+    },
+    memory::state::transfer::{CopyPlan, Direction, MappedRange},
+    memory::{
+        self,
+        prefix::{
+            self as index,
+            snapshot::{Restore, Save, Snapshot},
+            PrefixPublish, PrefixReceipt, PrefixRestore,
+        },
+        ObjectId, Tier,
+    },
+    model::{runtime::Native, CheckpointLayout, StateCopy},
+    platform::objects::{self, RamBuffer},
+    resources::{Completion, Device, Op, Status, Ticket},
+    step::{Node, Step},
+    Error, Identity, Result, Work,
+};
+use alloc::{boxed::Box, vec::Vec};
+use core::{cell::UnsafeCell, mem::size_of, ptr, slice};
 mod medium;
+mod movement;
 pub(crate) use medium::Medium;
 
-#[cfg(feature="kernel")]
-use crate::{gpu::device::space::Space,image::activation::retirement::{Allocation,Retirement}};
+#[cfg(feature = "kernel")]
+use crate::{
+    gpu::device::space::Space,
+    image::activation::retirement::{Allocation, Retirement},
+};
 
 use crate::platform::envelope::now_ns as clock;
-struct Scope{cache:Box<index::Cache>}
-struct Frame{
-    scope:usize,key:Vec<u32>,entry:index::Entry,nodes:[index::Node;2],registered:bool,
-    layout:CheckpointLayout,frame:crate::memory::state::abi::FrameLayout,
-    buffer:Option<RamBuffer>,
-    #[cfg(feature="kernel")]mapping:Allocation,
-    #[cfg(feature="kernel")]last:Option<Retirement>,
-    /// The Move the copy engine takes from the save's shadow to `buffer`.
-    #[cfg(feature="kernel")]movement:Option<memory::Move>,
-    regions:Vec<crate::memory::Region>,schema:Vec<u8>,refs:Vec<&'static Mapping>,
-    snapshot:Option<Snapshot>,valid:bool,planned:bool,
+struct Scope {
+    cache: Box<index::Cache>,
 }
-impl Frame{
-    fn charge(&self)->u64{
-        size_of::<Self>()as u64+(self.key.capacity()*4+self.schema.capacity()
-            +self.regions.capacity()*size_of::<crate::memory::Region>()
-            +self.refs.capacity()*size_of::<&Mapping>())as u64
-            +if self.planned||self.buffer.is_some(){self.frame.bytes}else{0}
+struct Frame {
+    scope: usize,
+    key: Vec<u32>,
+    entry: index::Entry,
+    nodes: [index::Node; 2],
+    registered: bool,
+    layout: CheckpointLayout,
+    frame: crate::memory::state::abi::FrameLayout,
+    buffer: Option<RamBuffer>,
+    #[cfg(feature = "kernel")]
+    mapping: Allocation,
+    #[cfg(feature = "kernel")]
+    last: Option<Retirement>,
+    /// The Move the copy engine takes from the save's shadow to `buffer`.
+    #[cfg(feature = "kernel")]
+    movement: Option<memory::Move>,
+    regions: Vec<crate::memory::Region>,
+    schema: Vec<u8>,
+    refs: Vec<&'static Mapping>,
+    snapshot: Option<Snapshot>,
+    valid: bool,
+    planned: bool,
+}
+impl Frame {
+    fn charge(&self) -> u64 {
+        size_of::<Self>() as u64
+            + (self.key.capacity() * 4
+                + self.schema.capacity()
+                + self.regions.capacity() * size_of::<crate::memory::Region>()
+                + self.refs.capacity() * size_of::<&Mapping>()) as u64
+            + if self.planned || self.buffer.is_some() {
+                self.frame.bytes
+            } else {
+                0
+            }
     }
-    fn entry(&mut self)->*mut index::Entry{&mut self.entry}
-    fn mapping_retained(&self)->bool{
-        #[cfg(feature="kernel")]{self.mapping.has_ownership()}
-        #[cfg(not(feature="kernel"))]{false}
+    fn entry(&mut self) -> *mut index::Entry {
+        &mut self.entry
+    }
+    fn mapping_retained(&self) -> bool {
+        #[cfg(feature = "kernel")]
+        {
+            self.mapping.has_ownership()
+        }
+        #[cfg(not(feature = "kernel"))]
+        {
+            false
+        }
     }
     /// Copy users and native prepared borrows have already drained. Retire
     /// only this temporary GPU view; keep the Snapshot and its RAM pin.
-    #[cfg(feature="kernel")]
-    unsafe fn retire_mapping(&mut self,space:&mut Space<'_>,serial:&mut u64)->Result<bool>{
-        if !self.refs.is_empty(){return Err(Error::State)}
+    #[cfg(feature = "kernel")]
+    unsafe fn retire_mapping(&mut self, space: &mut Space<'_>, serial: &mut u64) -> Result<bool> {
+        if !self.refs.is_empty() {
+            return Err(Error::State);
+        }
         // Cancellation can precede the first copy but follow a map post.
         // Join that exact MMU ticket before attempting its unmap.
-        if let Some(pending)=self.mapping.pending.take(){
-            match pending.finish(space){
-                Ok(mapped)=>self.mapping.mapped=Some(mapped),
-                Err((memory::Error::Busy,pending))=>{self.mapping.pending=Some(pending);return Ok(false)},
-                Err((error,pending))=>{
-                    self.mapping.pending=Some(pending);
-                    crate::image::activation::retirement::refusal(c"prefix_retire_map_finish",error,self.mapping.id,self.frame.bytes);
-                    return Err(Error::Engine)
+        if let Some(pending) = self.mapping.pending.take() {
+            match pending.finish(space) {
+                Ok(mapped) => self.mapping.mapped = Some(mapped),
+                Err((memory::Error::Busy, pending)) => {
+                    self.mapping.pending = Some(pending);
+                    return Ok(false);
+                }
+                Err((error, pending)) => {
+                    self.mapping.pending = Some(pending);
+                    crate::image::activation::retirement::refusal(
+                        c"prefix_retire_map_finish",
+                        error,
+                        self.mapping.id,
+                        self.frame.bytes,
+                    );
+                    return Err(Error::Engine);
                 }
             }
         }
-        if self.mapping.mapped.is_some(){*serial=serial.checked_add(1).ok_or(Error::Capacity)?;}
-        self.mapping.retire(space,serial,&mut self.last)
+        if self.mapping.mapped.is_some() {
+            *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
+        }
+        self.mapping.retire(space, serial, &mut self.last)
     }
     // Admission may fail before PageTables publishes any hardware reference.
     // The existing Space live check distinguishes this from an uncertain MMU.
-    #[cfg(feature="kernel")]
-    fn admission_error(error:memory::Error,space_live:bool)->Error{
-        match error{
-            memory::Error::Capacity|memory::Error::NoSpace if space_live=>Error::Capacity,
-            _=>Error::Engine,
+    #[cfg(feature = "kernel")]
+    fn admission_error(error: memory::Error, space_live: bool) -> Error {
+        match error {
+            memory::Error::Capacity | memory::Error::NoSpace if space_live => Error::Capacity,
+            _ => Error::Engine,
         }
     }
-    #[cfg(feature="kernel")]
+    #[cfg(feature = "kernel")]
     /// The frame's RAM backing, allocated once.
-    unsafe fn backed(&mut self)->Result<()>{
-        if self.buffer.is_none(){
-            let bytes=self.frame.bytes;
+    unsafe fn backed(&mut self) -> Result<()> {
+        if self.buffer.is_none() {
+            let bytes = self.frame.bytes;
             // Readback relocates the same Snapshot Object. A fresh allocation
             // would not contain the bytes the disk actually restored.
-            let b=match self.snapshot.as_ref(){
-                Some(snapshot)=>RamBuffer::from_object(snapshot.object(),bytes),
-                None=>{
+            let b = match self.snapshot.as_ref() {
+                Some(snapshot) => RamBuffer::from_object(snapshot.object(), bytes),
+                None => {
                     // Keep the exact charged frame size, but let the existing
                     // MMU use large leaves for its body and4KiB for its tail.
                     // Fragmented RAM may still admit the original small pages.
-                    let alignment=if bytes>=2<<20{2<<20}else{4096};
-                    match RamBuffer::allocate(4,bytes,alignment){
-                        Err(crate::resources::Error::NoSpace) if alignment>4096=>RamBuffer::allocate(4,bytes,4096),
-                        result=>result,
+                    let alignment = if bytes >= 2 << 20 { 2 << 20 } else { 4096 };
+                    match RamBuffer::allocate(4, bytes, alignment) {
+                        Err(crate::resources::Error::NoSpace) if alignment > 4096 => {
+                            RamBuffer::allocate(4, bytes, 4096)
+                        }
+                        result => result,
                     }
-                },
-            }.map_err(|e|match e{crate::resources::Error::Capacity|crate::resources::Error::NoSpace=>Error::Capacity,_=>Error::Engine})?;
-            self.mapping.id=Some(b.object());self.buffer=Some(b);
+                }
+            }
+            .map_err(|e| match e {
+                crate::resources::Error::Capacity | crate::resources::Error::NoSpace => {
+                    Error::Capacity
+                }
+                _ => Error::Engine,
+            })?;
+            self.mapping.id = Some(b.object());
+            self.buffer = Some(b);
         }
         Ok(())
     }
-    #[cfg(feature="kernel")]
-    unsafe fn mapped(&mut self,space:&mut Space<'_>)->Result<bool>{
+    #[cfg(feature = "kernel")]
+    unsafe fn mapped(&mut self, space: &mut Space<'_>) -> Result<bool> {
         self.backed()?;
-        self.mapping.id=Some(self.buffer.as_ref().unwrap().object());
-        if self.mapping.mapped.is_some(){return Ok(true)}
-        if self.mapping.pending.is_none(){
-            if self.mapping.reservation.is_none(){
-                let buffer=self.buffer.as_ref().unwrap();
-                let alignment=if self.frame.bytes>=2<<20&&buffer.physical().address&((2<<20)-1)==0{2<<20}else{4096};
-                self.mapping.reservation=Some(space.reserve_object(buffer.object(),alignment)
-                    .map_err(|error|Self::admission_error(error,space.domain().is_ok()))?);
+        self.mapping.id = Some(self.buffer.as_ref().unwrap().object());
+        if self.mapping.mapped.is_some() {
+            return Ok(true);
+        }
+        if self.mapping.pending.is_none() {
+            if self.mapping.reservation.is_none() {
+                let buffer = self.buffer.as_ref().unwrap();
+                let alignment = if self.frame.bytes >= 2 << 20
+                    && buffer.physical().address & ((2 << 20) - 1) == 0
+                {
+                    2 << 20
+                } else {
+                    4096
+                };
+                self.mapping.reservation = Some(
+                    space
+                        .reserve_object(buffer.object(), alignment)
+                        .map_err(|error| Self::admission_error(error, space.domain().is_ok()))?,
+                );
             }
-            let r=self.mapping.reservation.take().unwrap();
-            match space.map(self.buffer.as_ref().unwrap().object(),r){
-                Ok(p)=>self.mapping.pending=Some(p),Err((error,r))=>{crate::image::activation::retirement::refusal(c"prefix_map",error,Some(self.buffer.as_ref().unwrap().object()),self.frame.bytes);self.mapping.reservation=Some(r);return Err(Self::admission_error(error,space.domain().is_ok()))}
+            let r = self.mapping.reservation.take().unwrap();
+            match space.map(self.buffer.as_ref().unwrap().object(), r) {
+                Ok(p) => self.mapping.pending = Some(p),
+                Err((error, r)) => {
+                    crate::image::activation::retirement::refusal(
+                        c"prefix_map",
+                        error,
+                        Some(self.buffer.as_ref().unwrap().object()),
+                        self.frame.bytes,
+                    );
+                    self.mapping.reservation = Some(r);
+                    return Err(Self::admission_error(error, space.domain().is_ok()));
+                }
             }
         }
-        let p=self.mapping.pending.take().unwrap();
-        match p.finish(space){
-            Ok(m)=>{self.mapping.mapped=Some(m);Ok(true)},
-            Err((memory::Error::Busy,p))=>{self.mapping.pending=Some(p);Ok(false)},
-            Err((error,p))=>{crate::image::activation::retirement::refusal(c"prefix_map_finish",error,Some(self.buffer.as_ref().unwrap().object()),self.frame.bytes);self.mapping.pending=Some(p);Err(Error::Engine)}
+        let p = self.mapping.pending.take().unwrap();
+        match p.finish(space) {
+            Ok(m) => {
+                self.mapping.mapped = Some(m);
+                Ok(true)
+            }
+            Err((memory::Error::Busy, p)) => {
+                self.mapping.pending = Some(p);
+                Ok(false)
+            }
+            Err((error, p)) => {
+                crate::image::activation::retirement::refusal(
+                    c"prefix_map_finish",
+                    error,
+                    Some(self.buffer.as_ref().unwrap().object()),
+                    self.frame.bytes,
+                );
+                self.mapping.pending = Some(p);
+                Err(Error::Engine)
+            }
         }
     }
 }
 /// The VRAM shadows of saves committed and not yet in RAM: `SHADOWS`
 /// slots of one size in one object, mapped once, so a save's commit maps
 /// nothing on the Request's path.
-#[cfg(feature="kernel")]
-const SHADOWS:usize=8;
-#[cfg(feature="kernel")]
-struct Shadows{mapping:Allocation,last:Option<Retirement>,slot:u64,used:[bool;SHADOWS]}
-#[cfg(feature="kernel")]
-impl Shadows{
+#[cfg(feature = "kernel")]
+const SHADOWS: usize = 8;
+#[cfg(feature = "kernel")]
+struct Shadows {
+    mapping: Allocation,
+    last: Option<Retirement>,
+    slot: u64,
+    used: [bool; SHADOWS],
+}
+#[cfg(feature = "kernel")]
+impl Shadows {
     /// A free slot of at least `bytes`: `Ok(Some(slot))` once the ring is
     /// mapped and a slot is free, `Ok(None)` while it maps or every slot is
     /// in use. A ring too small retires once no slot is in use, and is
     /// `Capacity` while one is (or when VRAM refuses): that save then copies
     /// to RAM directly.
-    unsafe fn take(ring:&mut Option<Box<Shadows>>,space:&mut Space<'_>,serial:&mut u64,bytes:u64)->Result<Option<usize>>{
-        let bytes=bytes.checked_add((2<<20)-1).ok_or(Error::Capacity)?&!((2<<20)-1);
-        if let Some(shadows)=ring.as_mut(){
-            if shadows.slot>=bytes{
-                if shadows.mapping.mapped.is_none()&&!shadows.mapping.map_step(space).map_err(|_|Error::Engine)?{return Ok(None)}
-                let Some(slot)=shadows.used.iter().position(|used|!used) else {return Ok(None)};
-                shadows.used[slot]=true;
+    unsafe fn take(
+        ring: &mut Option<Box<Shadows>>,
+        space: &mut Space<'_>,
+        serial: &mut u64,
+        bytes: u64,
+    ) -> Result<Option<usize>> {
+        let bytes = bytes.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
+        if let Some(shadows) = ring.as_mut() {
+            if shadows.slot >= bytes {
+                if shadows.mapping.mapped.is_none()
+                    && !shadows.mapping.map_step(space).map_err(|_| Error::Engine)?
+                {
+                    return Ok(None);
+                }
+                let Some(slot) = shadows.used.iter().position(|used| !used) else {
+                    return Ok(None);
+                };
+                shadows.used[slot] = true;
                 return Ok(Some(slot));
             }
-            if shadows.used.iter().any(|used|*used){return Err(Error::Capacity)}
-            if !Self::retire(ring,space,serial)?{return Ok(None)}
+            if shadows.used.iter().any(|used| *used) {
+                return Err(Error::Capacity);
+            }
+            if !Self::retire(ring, space, serial)? {
+                return Ok(None);
+            }
         }
-        let total=bytes.checked_mul(SHADOWS as u64).ok_or(Error::Capacity)?;
-        let id=space.allocate(memory::Kind::Tensor,Tier::Vram,total,2<<20).map_err(|_|Error::Capacity)?;
-        let reservation=match space.reserve_object(id,2<<20){
-            Ok(reservation)=>reservation,
-            Err(_)=>{space.free(id).map_err(|_|Error::Engine)?;return Err(Error::Capacity)}
+        let total = bytes.checked_mul(SHADOWS as u64).ok_or(Error::Capacity)?;
+        let id = space
+            .allocate(memory::Kind::Tensor, Tier::Vram, total, 2 << 20)
+            .map_err(|_| Error::Capacity)?;
+        let reservation = match space.reserve_object(id, 2 << 20) {
+            Ok(reservation) => reservation,
+            Err(_) => {
+                space.free(id).map_err(|_| Error::Engine)?;
+                return Err(Error::Capacity);
+            }
         };
-        let mut shadows=Box::new(Shadows{mapping:Allocation::new(),last:None,slot:bytes,used:[false;SHADOWS]});
-        shadows.mapping.id=Some(id);shadows.mapping.reservation=Some(reservation);
-        *ring=Some(shadows);
+        let mut shadows = Box::new(Shadows {
+            mapping: Allocation::new(),
+            last: None,
+            slot: bytes,
+            used: [false; SHADOWS],
+        });
+        shadows.mapping.id = Some(id);
+        shadows.mapping.reservation = Some(reservation);
+        *ring = Some(shadows);
         Ok(None)
     }
-    fn mapping(&self)->Result<&'static Mapping>{
-        unsafe{Ok(&*(self.mapping.mapped.as_ref().ok_or(Error::State)?.mapping()as*const Mapping))}
+    fn mapping(&self) -> Result<&'static Mapping> {
+        unsafe {
+            Ok(&*(self.mapping.mapped.as_ref().ok_or(Error::State)?.mapping() as *const Mapping))
+        }
     }
-    fn object(&self)->Result<ObjectId>{self.mapping.id.ok_or(Error::State)}
+    fn object(&self) -> Result<ObjectId> {
+        self.mapping.id.ok_or(Error::State)
+    }
     /// Where slot `slot` starts in the ring.
-    fn at(&self,slot:usize)->u64{self.slot*slot as u64}
-    fn release(&mut self,slot:usize){if let Some(used)=self.used.get_mut(slot){*used=false;}}
+    fn at(&self, slot: usize) -> u64 {
+        self.slot * slot as u64
+    }
+    fn release(&mut self, slot: usize) {
+        if let Some(used) = self.used.get_mut(slot) {
+            *used = false;
+        }
+    }
     /// Unmap and free the ring once no slot is in use; true once gone.
-    unsafe fn retire(ring:&mut Option<Box<Shadows>>,space:&mut Space<'_>,serial:&mut u64)->Result<bool>{
-        let Some(shadows)=ring.as_mut() else {return Ok(true)};
-        if shadows.used.iter().any(|used|*used){return Err(Error::State)}
-        if shadows.mapping.mapped.is_some(){*serial=serial.checked_add(1).ok_or(Error::Capacity)?;}
-        if !shadows.mapping.retire(space,serial,&mut shadows.last)?{return Ok(false)}
-        *ring=None;
+    unsafe fn retire(
+        ring: &mut Option<Box<Shadows>>,
+        space: &mut Space<'_>,
+        serial: &mut u64,
+    ) -> Result<bool> {
+        let Some(shadows) = ring.as_mut() else {
+            return Ok(true);
+        };
+        if shadows.used.iter().any(|used| *used) {
+            return Err(Error::State);
+        }
+        if shadows.mapping.mapped.is_some() {
+            *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
+        }
+        if !shadows.mapping.retire(space, serial, &mut shadows.last)? {
+            return Ok(false);
+        }
+        *ring = None;
         Ok(true)
     }
 }
 /// A Store's own command storage for the saves it commits into shadows,
 /// mapped once, so a save's copy needs no RAM frame mapped first.
-#[cfg(feature="kernel")]
-struct Arena{buffer:Option<RamBuffer>,mapping:Allocation,last:Option<Retirement>}
-#[cfg(feature="kernel")]
-impl Arena{
+#[cfg(feature = "kernel")]
+struct Arena {
+    buffer: Option<RamBuffer>,
+    mapping: Allocation,
+    last: Option<Retirement>,
+}
+#[cfg(feature = "kernel")]
+impl Arena {
     /// Where a frame's copies start here, after its command words.
-    fn copies(frame:&crate::memory::state::abi::FrameLayout)->u64{(u64::from(frame.command_capacity)*4+15)&!15}
+    fn copies(frame: &crate::memory::state::abi::FrameLayout) -> u64 {
+        (u64::from(frame.command_capacity) * 4 + 15) & !15
+    }
     /// Where its release word lies, after its copies.
-    fn release(frame:&crate::memory::state::abi::FrameLayout)->u64{
-        Self::copies(frame)+u64::from(frame.copy_capacity)*size_of::<DmaCopy>()as u64
+    fn release(frame: &crate::memory::state::abi::FrameLayout) -> u64 {
+        Self::copies(frame) + u64::from(frame.copy_capacity) * size_of::<DmaCopy>() as u64
     }
     /// Mapped and holding `frame`'s commands: `Ok(true)`. A smaller arena
     /// retires first; `Capacity` when RAM or the VA refuses a new one.
-    unsafe fn ready(slot:&mut Option<Box<Arena>>,space:&mut Space<'_>,serial:&mut u64,
-        frame:&crate::memory::state::abi::FrameLayout)->Result<bool>{
-        let bytes=Self::release(frame)+16;
-        if let Some(arena)=slot.as_mut(){
-            if arena.buffer.as_ref().is_some_and(|b|b.physical().bytes>=bytes){
-                if arena.mapping.mapped.is_some(){return Ok(true)}
-                return arena.mapping.map_step(space).map_err(|_|Error::Engine);
+    unsafe fn ready(
+        slot: &mut Option<Box<Arena>>,
+        space: &mut Space<'_>,
+        serial: &mut u64,
+        frame: &crate::memory::state::abi::FrameLayout,
+    ) -> Result<bool> {
+        let bytes = Self::release(frame) + 16;
+        if let Some(arena) = slot.as_mut() {
+            if arena
+                .buffer
+                .as_ref()
+                .is_some_and(|b| b.physical().bytes >= bytes)
+            {
+                if arena.mapping.mapped.is_some() {
+                    return Ok(true);
+                }
+                return arena.mapping.map_step(space).map_err(|_| Error::Engine);
             }
-            if arena.mapping.mapped.is_some(){*serial=serial.checked_add(1).ok_or(Error::Capacity)?;}
-            if !arena.mapping.retire(space,serial,&mut arena.last)?{return Ok(false)}
-            if let Some(buffer)=arena.buffer.take(){
-                if let Err((_,buffer))=buffer.retire(){arena.buffer=Some(buffer);return Err(Error::Engine)}
+            if arena.mapping.mapped.is_some() {
+                *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
             }
-            *slot=None;
+            if !arena.mapping.retire(space, serial, &mut arena.last)? {
+                return Ok(false);
+            }
+            if let Some(buffer) = arena.buffer.take() {
+                if let Err((_, buffer)) = buffer.retire() {
+                    arena.buffer = Some(buffer);
+                    return Err(Error::Engine);
+                }
+            }
+            *slot = None;
         }
-        let buffer=RamBuffer::allocate(4,(bytes.max(64<<10)+4095)&!4095,4096).map_err(|_|Error::Capacity)?;
-        let reservation=match space.reserve_object(buffer.object(),4096){
-            Ok(reservation)=>reservation,
-            Err(_)=>{if buffer.retire().is_err(){return Err(Error::Engine)}return Err(Error::Capacity)}
+        let buffer = RamBuffer::allocate(4, (bytes.max(64 << 10) + 4095) & !4095, 4096)
+            .map_err(|_| Error::Capacity)?;
+        let reservation = match space.reserve_object(buffer.object(), 4096) {
+            Ok(reservation) => reservation,
+            Err(_) => {
+                if buffer.retire().is_err() {
+                    return Err(Error::Engine);
+                }
+                return Err(Error::Capacity);
+            }
         };
-        let mut arena=Box::new(Arena{buffer:None,mapping:Allocation::new(),last:None});
-        arena.mapping.id=Some(buffer.object());arena.mapping.reservation=Some(reservation);arena.buffer=Some(buffer);
-        *slot=Some(arena);Ok(false)
+        let mut arena = Box::new(Arena {
+            buffer: None,
+            mapping: Allocation::new(),
+            last: None,
+        });
+        arena.mapping.id = Some(buffer.object());
+        arena.mapping.reservation = Some(reservation);
+        arena.buffer = Some(buffer);
+        *slot = Some(arena);
+        Ok(false)
     }
 }
-enum Transfer{Save(Save),Restore(Restore)}
-#[derive(Clone,Copy,PartialEq,Eq)]enum Kind{Save,Restore}
-struct Pending{
-    kind:Kind,slot:usize,work:Work,ticket:u64,cancelled:bool,done:bool,published:bool,
-    source:Tier,
-    started:u64,mapped:u64,copied:u64,device_ns:u64,
-    lease:index::Lease,transfer:Option<Transfer>,step:Option<Step<'static,1>>,
-    completion:Option<Completion>,
+enum Transfer {
+    Save(Save),
+    Restore(Restore),
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Save,
+    Restore,
+}
+struct Pending {
+    kind: Kind,
+    slot: usize,
+    work: Work,
+    ticket: u64,
+    cancelled: bool,
+    done: bool,
+    published: bool,
+    source: Tier,
+    started: u64,
+    mapped: u64,
+    copied: u64,
+    device_ns: u64,
+    lease: index::Lease,
+    transfer: Option<Transfer>,
+    step: Option<Step<'static, 1>>,
+    completion: Option<Completion>,
     /// The save commits into its frame's VRAM shadow; `committed` once that
     /// fenced, with the Version it froze; `answered` once the Engine heard.
-    shadowed:bool,committed:bool,answered:bool,current:Option<memory::Version>,
+    shadowed: bool,
+    committed: bool,
+    answered: bool,
+    current: Option<memory::Version>,
     /// Its slot in the Store's shadows.
-    ring:usize,
+    ring: usize,
     /// The copy engine moving the shadow to RAM, and its channel's identity.
-    #[cfg(feature="kernel")]mover:Option<crate::gpu::device::mover::Mover<'static,'static>>,
-    #[cfg(feature="kernel")]lent:Option<(u32,u32,Option<crate::gpu::bootstrap::topology::Compute>)>,
+    #[cfg(feature = "kernel")]
+    mover: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
+    #[cfg(feature = "kernel")]
+    lent: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
 }
 /// The copy engine a committed checkpoint's shadow moves to RAM on: one
 /// copy channel the activation owner lends each Store in turn. `Absent`
 /// when the GPU gave the owner none: a save then copies to RAM on the
 /// model's own channel.
-#[cfg(feature="kernel")]
-pub(crate) enum CopyEngine{Absent,Free(crate::gpu::device::channels::Taken<'static>),Lent}
+#[cfg(feature = "kernel")]
+pub(crate) enum CopyEngine {
+    Absent,
+    Free(crate::gpu::device::channels::Taken<'static>),
+    Lent,
+}
 /// This handle moves; its live radix headers and Entry/node/key storage never
 /// do. Image lends its original Space and mappings once per owner pass.
-pub(crate) struct Store{
-    owner:ObjectId,image:u64,identity:Option<Identity>,enabled:bool,limit:u64,disk_limit:u64,
-    scopes:Vec<Scope>,frames:Vec<Box<Frame>>,pending:Option<Pending>,
+pub(crate) struct Store {
+    owner: ObjectId,
+    image: u64,
+    identity: Option<Identity>,
+    enabled: bool,
+    limit: u64,
+    disk_limit: u64,
+    scopes: Vec<Scope>,
+    frames: Vec<Box<Frame>>,
+    pending: Option<Pending>,
     /// Saves committed into their shadows, moving to RAM in order.
-    draining:Vec<Pending>,
+    draining: Vec<Pending>,
     /// The copy engine's flight records while this Store holds it.
-    #[cfg(feature="kernel")]flights:Option<RamBuffer>,
+    #[cfg(feature = "kernel")]
+    flights: Option<RamBuffer>,
     /// Command storage for shadowed saves.
-    #[cfg(feature="kernel")]arena:Option<Box<Arena>>,
+    #[cfg(feature = "kernel")]
+    arena: Option<Box<Arena>>,
     /// The VRAM shadows saves commit into.
-    #[cfg(feature="kernel")]shadows:Option<Box<Shadows>>,
-    moving:Option<movement::Moving>,
-    #[cfg(feature="kernel")]cache:Option<Medium<crate::disk::virtio_blk::ModelDisk>>,
-    #[cfg(feature="kernel")]detaching:Option<ObjectId>,
+    #[cfg(feature = "kernel")]
+    shadows: Option<Box<Shadows>>,
+    moving: Option<movement::Moving>,
+    #[cfg(feature = "kernel")]
+    cache: Option<Medium<crate::disk::virtio_blk::ModelDisk>>,
+    #[cfg(feature = "kernel")]
+    detaching: Option<ObjectId>,
 }
-impl Store{
+impl Store {
     /// Construct metadata only; Image enables it after the real binding.
-    pub const fn new()->Self{Self{owner:ObjectId{namespace:0,slot:0,generation:0},image:0,identity:None,
-        enabled:false,limit:0,disk_limit:0,scopes:Vec::new(),frames:Vec::new(),pending:None,draining:Vec::new(),moving:None,
-        #[cfg(feature="kernel")]cache:None,#[cfg(feature="kernel")]detaching:None,#[cfg(feature="kernel")]flights:None,#[cfg(feature="kernel")]arena:None,#[cfg(feature="kernel")]shadows:None}}
-    fn disk_busy(&self)->bool {
-        if self.moving.is_some(){return true}
-        #[cfg(feature="kernel")]
-        if self.detaching.is_some(){return true}
+    pub const fn new() -> Self {
+        Self {
+            owner: ObjectId {
+                namespace: 0,
+                slot: 0,
+                generation: 0,
+            },
+            image: 0,
+            identity: None,
+            enabled: false,
+            limit: 0,
+            disk_limit: 0,
+            scopes: Vec::new(),
+            frames: Vec::new(),
+            pending: None,
+            draining: Vec::new(),
+            moving: None,
+            #[cfg(feature = "kernel")]
+            cache: None,
+            #[cfg(feature = "kernel")]
+            detaching: None,
+            #[cfg(feature = "kernel")]
+            flights: None,
+            #[cfg(feature = "kernel")]
+            arena: None,
+            #[cfg(feature = "kernel")]
+            shadows: None,
+        }
+    }
+    fn disk_busy(&self) -> bool {
+        if self.moving.is_some() {
+            return true;
+        }
+        #[cfg(feature = "kernel")]
+        if self.detaching.is_some() {
+            return true;
+        }
         false
     }
     /// Whether Image installed this logical Instance owner.
-    pub fn enabled(&self)->bool{self.enabled}
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
     /// No accepted prefix transfer, disk move or reader handoff owns this
     /// Instance. Pressure must not detach its model while these still drain.
-    pub(crate) fn is_idle(&self)->bool{self.pending.is_none()&&self.draining.is_empty()&&!self.disk_busy()}
+    pub(crate) fn is_idle(&self) -> bool {
+        self.pending.is_none() && self.draining.is_empty() && !self.disk_busy()
+    }
     /// Bind the original logical owner, retained across physical reactivation.
-    pub fn enable(&mut self,owner:ObjectId,image:u64,identity:Identity)->Result<()>{
-        if self.enabled&&self.owner!=owner{return Err(Error::Stale)}
-        self.owner=owner;self.image=image;self.identity=Some(identity);self.enabled=true;Ok(())
+    pub fn enable(&mut self, owner: ObjectId, image: u64, identity: Identity) -> Result<()> {
+        if self.enabled && self.owner != owner {
+            return Err(Error::Stale);
+        }
+        self.owner = owner;
+        self.image = image;
+        self.identity = Some(identity);
+        self.enabled = true;
+        Ok(())
     }
     /// Update total provider headroom after active Request charges.
-    pub fn budget(&mut self,bytes:u64){self.limit=bytes;for s in &mut self.scopes{s.cache.capacity[Tier::Ram as usize]=bytes;}}
+    pub fn budget(&mut self, bytes: u64) {
+        self.limit = bytes;
+        for s in &mut self.scopes {
+            s.cache.capacity[Tier::Ram as usize] = bytes;
+        }
+    }
     /// Reserved and retained host bytes, including stable radix metadata.
-    pub fn bytes(&self)->u64{self.frames.iter().map(|f|f.charge()).sum::<u64>()+self.scopes.len()as u64*size_of::<index::Cache>()as u64}
-    fn scope(&mut self,scope:u64)->Result<usize>{
-        if let Some(i)=self.scopes.iter().position(|s|s.cache.identity.scope==scope){return Ok(i)}
-        self.scopes.try_reserve(1).map_err(|_|Error::Capacity)?;
-        let id=self.identity.ok_or(Error::State)?;
-        let identity=index::Identity{image:self.image,model_generation:u64::from(self.owner.generation),
-            storage_owner:u64::from(self.owner.slot)+1,storage_generation:u64::from(self.owner.generation),
-            layout:id.layout,tokenizer:self.image,adapter:id.adapter,scope};
-        let mut cache:Box<index::Cache>=Box::new(unsafe{core::mem::zeroed()});
-        let mut capacity=[0;crate::memory::TIERS];capacity[Tier::Ram as usize]=self.limit;capacity[Tier::Disk as usize]=self.disk_limit;
-        let rc=unsafe{index::mos_prefix_cache_init(&mut*cache,ptr::null_mut(),0,&identity,capacity.as_ptr())};
-        if rc!=0{return Err(Error::Capacity)}
-        self.scopes.push(Scope{cache});Ok(self.scopes.len()-1)
+    pub fn bytes(&self) -> u64 {
+        self.frames.iter().map(|f| f.charge()).sum::<u64>()
+            + self.scopes.len() as u64 * size_of::<index::Cache>() as u64
+    }
+    fn scope(&mut self, scope: u64) -> Result<usize> {
+        if let Some(i) = self
+            .scopes
+            .iter()
+            .position(|s| s.cache.identity.scope == scope)
+        {
+            return Ok(i);
+        }
+        self.scopes.try_reserve(1).map_err(|_| Error::Capacity)?;
+        let id = self.identity.ok_or(Error::State)?;
+        let identity = index::Identity {
+            image: self.image,
+            model_generation: u64::from(self.owner.generation),
+            storage_owner: u64::from(self.owner.slot) + 1,
+            storage_generation: u64::from(self.owner.generation),
+            layout: id.layout,
+            tokenizer: self.image,
+            adapter: id.adapter,
+            scope,
+        };
+        let mut cache: Box<index::Cache> = Box::new(unsafe { core::mem::zeroed() });
+        let mut capacity = [0; crate::memory::TIERS];
+        capacity[Tier::Ram as usize] = self.limit;
+        capacity[Tier::Disk as usize] = self.disk_limit;
+        let rc = unsafe {
+            index::mos_prefix_cache_init(
+                &mut *cache,
+                ptr::null_mut(),
+                0,
+                &identity,
+                capacity.as_ptr(),
+            )
+        };
+        if rc != 0 {
+            return Err(Error::Capacity);
+        }
+        self.scopes.push(Scope { cache });
+        Ok(self.scopes.len() - 1)
     }
     /// Retain a producing Work and choose a model-proved prefix within budget.
-    pub fn start_save(&mut self,native:&Native<'_>,work:Work,scope:u64,ticket:u64)->Result<PrefixPublish>{
-        if !self.enabled||scope==0||self.pending.is_some()||self.disk_busy(){self.decision(b"busy_or_disabled",work,0,0);return Ok(PrefixPublish::Skipped)}
-        let Some(full)=native.checkpoint_layout(work,StateCopy::Save)?else{self.decision(b"no_layout",work,0,0);return Ok(PrefixPublish::Skipped)};
-        let prompt=native.prompt(work)?;
-        let mut n=u32::try_from(full.version.position).map_err(|_|Error::Capacity)?.min(prompt.len().saturating_sub(1)as u32);
-        while n!=0{
-            let Some(layout)=native.checkpoint_layout(work,StateCopy::SavePrefix(n))?else{self.decision(b"no_prefix_layout",work,full.version.position,u64::from(n));return Ok(PrefixPublish::Skipped)};
-            let frame=crate::memory::state::transfer::frame_layout(layout.space).map_err(|_|Error::Invalid)?;
-            let estimate=frame.bytes+size_of::<Frame>()as u64+size_of::<index::Cache>()as u64+u64::from(n)*4
-                +u64::from(layout.space.region_capacity)*size_of::<crate::memory::Region>()as u64
-                +layout.schema_bytes as u64;
-            if self.bytes().checked_add(estimate).is_some_and(|b|b<=self.limit){
-                let scope=self.scope(scope)?;
-                let c=&mut*self.scopes[scope].cache;
-                let found=unsafe{index::mos_prefix_index_longest(&c.index,prompt.as_ptr(),u64::from(n))};
-                if !found.is_null()&&unsafe{(*found).length==u64::from(n)&&!(*found).value.is_null()}{return Ok(PrefixPublish::Skipped)}
-                self.frames.try_reserve(1).map_err(|_|Error::Capacity)?;
-                self.draining.try_reserve(1).map_err(|_|Error::Capacity)?;
-                let mut key=Vec::new();key.try_reserve_exact(n as usize).map_err(|_|Error::Capacity)?;key.extend_from_slice(&prompt[..n as usize]);
-                let mut regions=Vec::new();regions.try_reserve_exact(layout.space.region_capacity as usize).map_err(|_|Error::Capacity)?;
-                regions.resize(layout.space.region_capacity as usize,crate::memory::Region::default());
-                let mut schema=Vec::new();schema.try_reserve_exact(layout.schema_bytes).map_err(|_|Error::Capacity)?;schema.resize(layout.schema_bytes,0);
+    pub fn start_save(
+        &mut self,
+        native: &Native<'_>,
+        work: Work,
+        scope: u64,
+        ticket: u64,
+    ) -> Result<PrefixPublish> {
+        if !self.enabled || scope == 0 || self.pending.is_some() || self.disk_busy() {
+            self.decision(b"busy_or_disabled", work, 0, 0);
+            return Ok(PrefixPublish::Skipped);
+        }
+        let Some(full) = native.checkpoint_layout(work, StateCopy::Save)? else {
+            self.decision(b"no_layout", work, 0, 0);
+            return Ok(PrefixPublish::Skipped);
+        };
+        let prompt = native.prompt(work)?;
+        let mut n = u32::try_from(full.version.position)
+            .map_err(|_| Error::Capacity)?
+            .min(prompt.len().saturating_sub(1) as u32);
+        while n != 0 {
+            let Some(layout) = native.checkpoint_layout(work, StateCopy::SavePrefix(n))? else {
+                self.decision(
+                    b"no_prefix_layout",
+                    work,
+                    full.version.position,
+                    u64::from(n),
+                );
+                return Ok(PrefixPublish::Skipped);
+            };
+            let frame = crate::memory::state::transfer::frame_layout(layout.space)
+                .map_err(|_| Error::Invalid)?;
+            let estimate = frame.bytes
+                + size_of::<Frame>() as u64
+                + size_of::<index::Cache>() as u64
+                + u64::from(n) * 4
+                + u64::from(layout.space.region_capacity)
+                    * size_of::<crate::memory::Region>() as u64
+                + layout.schema_bytes as u64;
+            if self
+                .bytes()
+                .checked_add(estimate)
+                .is_some_and(|b| b <= self.limit)
+            {
+                let scope = self.scope(scope)?;
+                let c = &mut *self.scopes[scope].cache;
+                let found = unsafe {
+                    index::mos_prefix_index_longest(&c.index, prompt.as_ptr(), u64::from(n))
+                };
+                if !found.is_null()
+                    && unsafe { (*found).length == u64::from(n) && !(*found).value.is_null() }
+                {
+                    return Ok(PrefixPublish::Skipped);
+                }
+                self.frames.try_reserve(1).map_err(|_| Error::Capacity)?;
+                self.draining.try_reserve(1).map_err(|_| Error::Capacity)?;
+                let mut key = Vec::new();
+                key.try_reserve_exact(n as usize)
+                    .map_err(|_| Error::Capacity)?;
+                key.extend_from_slice(&prompt[..n as usize]);
+                let mut regions = Vec::new();
+                regions
+                    .try_reserve_exact(layout.space.region_capacity as usize)
+                    .map_err(|_| Error::Capacity)?;
+                regions.resize(
+                    layout.space.region_capacity as usize,
+                    crate::memory::Region::default(),
+                );
+                let mut schema = Vec::new();
+                schema
+                    .try_reserve_exact(layout.schema_bytes)
+                    .map_err(|_| Error::Capacity)?;
+                schema.resize(layout.schema_bytes, 0);
                 // Nodes/Entry are fresh raw metadata in the original heap. The
                 // Box keeps every intrusive pointer stable across Vec growth.
-                let f=Box::new(Frame{scope,key,entry:unsafe{core::mem::zeroed()},nodes:unsafe{core::mem::zeroed()},registered:false,
-                    layout,frame,buffer:None,#[cfg(feature="kernel")]mapping:Allocation::new(),#[cfg(feature="kernel")]last:None,#[cfg(feature="kernel")]movement:None,regions,schema,refs:Vec::new(),snapshot:None,valid:false,planned:true});
-                let slot=self.frames.len();self.frames.push(f);
-                self.pending=Some(Pending{kind:Kind::Save,slot,work,ticket,cancelled:false,done:false,published:false,
-                    source:Tier::Ram,started:clock(),mapped:0,copied:0,device_ns:0,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None,shadowed:false,ring:0,committed:false,answered:false,current:None,#[cfg(feature="kernel")]mover:None,#[cfg(feature="kernel")]lent:None});
+                let f = Box::new(Frame {
+                    scope,
+                    key,
+                    entry: unsafe { core::mem::zeroed() },
+                    nodes: unsafe { core::mem::zeroed() },
+                    registered: false,
+                    layout,
+                    frame,
+                    buffer: None,
+                    #[cfg(feature = "kernel")]
+                    mapping: Allocation::new(),
+                    #[cfg(feature = "kernel")]
+                    last: None,
+                    #[cfg(feature = "kernel")]
+                    movement: None,
+                    regions,
+                    schema,
+                    refs: Vec::new(),
+                    snapshot: None,
+                    valid: false,
+                    planned: true,
+                });
+                let slot = self.frames.len();
+                self.frames.push(f);
+                self.pending = Some(Pending {
+                    kind: Kind::Save,
+                    slot,
+                    work,
+                    ticket,
+                    cancelled: false,
+                    done: false,
+                    published: false,
+                    source: Tier::Ram,
+                    started: clock(),
+                    mapped: 0,
+                    copied: 0,
+                    device_ns: 0,
+                    lease: index::Lease {
+                        entry: ptr::null_mut(),
+                        epoch: 0,
+                    },
+                    transfer: None,
+                    step: None,
+                    completion: None,
+                    shadowed: false,
+                    ring: 0,
+                    committed: false,
+                    answered: false,
+                    current: None,
+                    #[cfg(feature = "kernel")]
+                    mover: None,
+                    #[cfg(feature = "kernel")]
+                    lent: None,
+                });
                 return Ok(PrefixPublish::Pending(ticket));
             }
-            self.decision(b"host_budget",work,full.version.position,estimate);
-            n/=2; // Capacity selection, independent of model outputs or timing.
+            self.decision(b"host_budget", work, full.version.position, estimate);
+            n /= 2; // Capacity selection, independent of model outputs or timing.
         }
         Ok(PrefixPublish::Skipped)
     }
     /// Acquire one literal scoped radix lease; copying is serviced by Image.
-    pub fn start_restore(&mut self,work:Work,prompt:&[u32],scope:u64,ticket:u64)->Result<PrefixRestore>{
-        if !self.enabled||scope==0||self.pending.is_some()||self.disk_busy(){return Ok(PrefixRestore::Miss)}
-        let Some(scope)=self.scopes.iter().position(|s|s.cache.identity.scope==scope)else{return Ok(PrefixRestore::Miss)};
-        let c=&mut*self.scopes[scope].cache;let mut lease=index::Lease{entry:ptr::null_mut(),epoch:0};
-        let rc=unsafe{index::mos_prefix_acquire(c,&c.identity,prompt.as_ptr(),prompt.len()as u64,&mut lease)};
-        if rc==0{return Ok(PrefixRestore::Miss)}if rc<0{return Err(Error::Engine)}
-        let Some(slot)=self.frames.iter_mut().position(|f|f.entry()==lease.entry&&f.valid&&f.snapshot.is_some())else{
-            unsafe{index::mos_prefix_release(&mut lease)};return Ok(PrefixRestore::Miss)
+    pub fn start_restore(
+        &mut self,
+        work: Work,
+        prompt: &[u32],
+        scope: u64,
+        ticket: u64,
+    ) -> Result<PrefixRestore> {
+        if !self.enabled || scope == 0 || self.pending.is_some() || self.disk_busy() {
+            return Ok(PrefixRestore::Miss);
+        }
+        let Some(scope) = self
+            .scopes
+            .iter()
+            .position(|s| s.cache.identity.scope == scope)
+        else {
+            return Ok(PrefixRestore::Miss);
         };
-        let source=if self.frames[slot].entry.backing.tier==Tier::Disk as u32{Tier::Disk}else{Tier::Ram};
-        self.pending=Some(Pending{kind:Kind::Restore,slot,work,ticket,cancelled:false,done:false,published:false,source,started:clock(),mapped:0,copied:0,device_ns:0,
-            lease,transfer:None,step:None,completion:None,shadowed:false,ring:0,committed:false,answered:false,current:None,#[cfg(feature="kernel")]mover:None,#[cfg(feature="kernel")]lent:None});Ok(PrefixRestore::Pending(ticket))
+        let c = &mut *self.scopes[scope].cache;
+        let mut lease = index::Lease {
+            entry: ptr::null_mut(),
+            epoch: 0,
+        };
+        let rc = unsafe {
+            index::mos_prefix_acquire(
+                c,
+                &c.identity,
+                prompt.as_ptr(),
+                prompt.len() as u64,
+                &mut lease,
+            )
+        };
+        if rc == 0 {
+            return Ok(PrefixRestore::Miss);
+        }
+        if rc < 0 {
+            return Err(Error::Engine);
+        }
+        let Some(slot) = self
+            .frames
+            .iter_mut()
+            .position(|f| f.entry() == lease.entry && f.valid && f.snapshot.is_some())
+        else {
+            unsafe { index::mos_prefix_release(&mut lease) };
+            return Ok(PrefixRestore::Miss);
+        };
+        let source = if self.frames[slot].entry.backing.tier == Tier::Disk as u32 {
+            Tier::Disk
+        } else {
+            Tier::Ram
+        };
+        self.pending = Some(Pending {
+            kind: Kind::Restore,
+            slot,
+            work,
+            ticket,
+            cancelled: false,
+            done: false,
+            published: false,
+            source,
+            started: clock(),
+            mapped: 0,
+            copied: 0,
+            device_ns: 0,
+            lease,
+            transfer: None,
+            step: None,
+            completion: None,
+            shadowed: false,
+            ring: 0,
+            committed: false,
+            answered: false,
+            current: None,
+            #[cfg(feature = "kernel")]
+            mover: None,
+            #[cfg(feature = "kernel")]
+            lent: None,
+        });
+        Ok(PrefixRestore::Pending(ticket))
     }
     /// Request cancellation without retiring accepted copy/mapping readers.
-    pub fn cancel(&mut self,ticket:u64)->Result<()>{
-        if let Some(op)=self.draining.iter_mut().find(|p|p.ticket==ticket){op.cancelled=true;return Ok(())}
-        let op=self.pending.as_mut().filter(|p|p.ticket==ticket).ok_or(Error::Stale)?;
-        op.cancelled=true;if let Some(s)=op.step.as_mut(){s.cancel();}
-        if op.done&&op.kind==Kind::Save&&op.published{
-            let f=&mut self.frames[op.slot];f.valid=false;op.published=false;
-            unsafe{if !f.entry.cache.is_null(){index::invalidate_entry(f.entry()).map_err(|_|Error::State)?;if f.entry.readers==0&&index::mos_prefix_remove(f.entry())!=0{return Err(Error::State)}}}
-        }Ok(())
-    }
-    /// Consume only this transfer ticket after all original fences drain.
-    pub fn poll_save(&mut self,ticket:u64)->Result<PrefixPublish>{
-        // A save committed into its VRAM shadow is answered: the Request may
-        // go on while the copy engine moves the shadow to RAM.
-        if let Some(op)=self.draining.iter_mut().find(|p|p.ticket==ticket&&p.kind==Kind::Save&&!p.answered){
-            op.answered=true;return Ok(PrefixPublish::Published)
+    pub fn cancel(&mut self, ticket: u64) -> Result<()> {
+        if let Some(op) = self.draining.iter_mut().find(|p| p.ticket == ticket) {
+            op.cancelled = true;
+            return Ok(());
         }
-        let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Save).ok_or(Error::Stale)?;
-        if !op.done||self.frames[op.slot].mapping_retained(){return Ok(PrefixPublish::Pending(ticket))}
-        if op.published{Self::record_timing(op);}
-        let result=if op.published{PrefixPublish::Published}else{PrefixPublish::Skipped};self.pending=None;Ok(result)
-    }
-    /// A hit requires the copied bytes and canonical private Version.
-    pub fn poll_restore(&mut self,ticket:u64)->Result<PrefixRestore>{
-        let op=self.pending.as_ref().filter(|p|p.ticket==ticket&&p.kind==Kind::Restore).ok_or(Error::Stale)?;
-        if !op.done||self.frames[op.slot].mapping_retained(){return Ok(PrefixRestore::Pending(ticket))}
-        if !op.cancelled{Self::record_timing(op);}
-        let result=if op.cancelled{PrefixRestore::Miss}else{
-            PrefixRestore::Restored(PrefixReceipt{consumed:self.frames[op.slot].snapshot.as_ref().ok_or(Error::State)?.version().position as u32,source:op.source})
-        };self.pending=None;Ok(result)
-    }
-    /// Hide future lookup; existing immutable readers keep their leases.
-    pub fn invalidate(&mut self)->Result<()>{
-        if self.disk_busy(){return Err(Error::State)}
-        let pending=self.pending.as_mut().filter(|p|!p.done).map(|p|{
-            if p.kind==Kind::Save{p.cancelled=true;if let Some(s)=p.step.as_mut(){s.cancel();}}p.slot
-        });
-        for d in &mut self.draining{d.cancelled=true;}
-        for(index,f)in self.frames.iter_mut().enumerate(){f.valid=false;
-            if !f.entry.cache.is_null(){
-                if (Some(index)!=pending||self.pending.as_ref().is_some_and(|p|p.kind==Kind::Restore))
-                    &&!self.draining.iter().any(|d|d.slot==index){
-                    unsafe{index::invalidate_entry(f.entry()).map_err(|_|Error::State)?;}
-                    if f.entry.readers==0&&unsafe{index::mos_prefix_remove(f.entry())}!=0{return Err(Error::State)}
+        let op = self
+            .pending
+            .as_mut()
+            .filter(|p| p.ticket == ticket)
+            .ok_or(Error::Stale)?;
+        op.cancelled = true;
+        if let Some(s) = op.step.as_mut() {
+            s.cancel();
+        }
+        if op.done && op.kind == Kind::Save && op.published {
+            let f = &mut self.frames[op.slot];
+            f.valid = false;
+            op.published = false;
+            unsafe {
+                if !f.entry.cache.is_null() {
+                    index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
+                    if f.entry.readers == 0 && index::mos_prefix_remove(f.entry()) != 0 {
+                        return Err(Error::State);
+                    }
                 }
             }
-        }Ok(())
+        }
+        Ok(())
+    }
+    /// Consume only this transfer ticket after all original fences drain.
+    pub fn poll_save(&mut self, ticket: u64) -> Result<PrefixPublish> {
+        // A save committed into its VRAM shadow is answered: the Request may
+        // go on while the copy engine moves the shadow to RAM.
+        if let Some(op) = self
+            .draining
+            .iter_mut()
+            .find(|p| p.ticket == ticket && p.kind == Kind::Save && !p.answered)
+        {
+            op.answered = true;
+            return Ok(PrefixPublish::Published);
+        }
+        let op = self
+            .pending
+            .as_ref()
+            .filter(|p| p.ticket == ticket && p.kind == Kind::Save)
+            .ok_or(Error::Stale)?;
+        if !op.done || self.frames[op.slot].mapping_retained() {
+            return Ok(PrefixPublish::Pending(ticket));
+        }
+        if op.published {
+            Self::record_timing(op);
+        }
+        let result = if op.published {
+            PrefixPublish::Published
+        } else {
+            PrefixPublish::Skipped
+        };
+        self.pending = None;
+        Ok(result)
+    }
+    /// A hit requires the copied bytes and canonical private Version.
+    pub fn poll_restore(&mut self, ticket: u64) -> Result<PrefixRestore> {
+        let op = self
+            .pending
+            .as_ref()
+            .filter(|p| p.ticket == ticket && p.kind == Kind::Restore)
+            .ok_or(Error::Stale)?;
+        if !op.done || self.frames[op.slot].mapping_retained() {
+            return Ok(PrefixRestore::Pending(ticket));
+        }
+        if !op.cancelled {
+            Self::record_timing(op);
+        }
+        let result = if op.cancelled {
+            PrefixRestore::Miss
+        } else {
+            PrefixRestore::Restored(PrefixReceipt {
+                consumed: self.frames[op.slot]
+                    .snapshot
+                    .as_ref()
+                    .ok_or(Error::State)?
+                    .version()
+                    .position as u32,
+                source: op.source,
+            })
+        };
+        self.pending = None;
+        Ok(result)
+    }
+    /// Hide future lookup; existing immutable readers keep their leases.
+    pub fn invalidate(&mut self) -> Result<()> {
+        if self.disk_busy() {
+            return Err(Error::State);
+        }
+        let pending = self.pending.as_mut().filter(|p| !p.done).map(|p| {
+            if p.kind == Kind::Save {
+                p.cancelled = true;
+                if let Some(s) = p.step.as_mut() {
+                    s.cancel();
+                }
+            }
+            p.slot
+        });
+        for d in &mut self.draining {
+            d.cancelled = true;
+        }
+        for (index, f) in self.frames.iter_mut().enumerate() {
+            f.valid = false;
+            if !f.entry.cache.is_null() {
+                if (Some(index) != pending
+                    || self
+                        .pending
+                        .as_ref()
+                        .is_some_and(|p| p.kind == Kind::Restore))
+                    && !self.draining.iter().any(|d| d.slot == index)
+                {
+                    unsafe {
+                        index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
+                    }
+                    if f.entry.readers == 0 && unsafe { index::mos_prefix_remove(f.entry()) } != 0 {
+                        return Err(Error::State);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
     /// One service turn, from the existing Image owner and original Space.
     /// # Safety
     /// The single owner excludes all other Store/Native accesses. Mapping,
     /// command/region and key storage remain immovable until all accepted users
     /// drain; old compiler mappings cannot retire while a transfer is pending.
-    #[cfg(feature="kernel")]
-    pub unsafe fn poll<'a>(&mut self,space:&mut Space<'_>,native:Option<&mut Native<'a>>,live:&'static[&'static Mapping],serial:&mut u64,retired:bool,
-        copy:&mut CopyEngine)->Result<bool>{
+    #[cfg(feature = "kernel")]
+    pub unsafe fn poll<'a>(
+        &mut self,
+        space: &mut Space<'_>,
+        native: Option<&mut Native<'a>>,
+        live: &'static [&'static Mapping],
+        serial: &mut u64,
+        retired: bool,
+        copy: &mut CopyEngine,
+    ) -> Result<bool> {
         // The same owner services its bound disk before any CPU alias or
         // model RESTORE can touch a relocated frame.
-        let disk=self.service_cache(space,serial,retired)?;
-        if disk.blocked{return Ok(disk.progress)}
-        if self.disk_busy(){return Ok(false)}
-        if retired{self.invalidate()?;}
-        let drained=self.drain(space,serial,copy)?;
-        if let Some(mut op)=self.pending.take(){
-            let result=if op.done{
-                let frame=&mut self.frames[op.slot];
-                if frame.mapping_retained(){frame.retire_mapping(space,serial).map(|_|true)}else{Ok(false)}
-            }else if let Some(native)=native{self.advance(&mut op,space,native,live,serial,!matches!(copy,CopyEngine::Absent))}else{Ok(false)};
-            if op.committed&&!op.done{self.draining.push(op);}else{self.pending=Some(op);}
-            return result.map(|progress|progress||disk.progress||drained);
+        let disk = self.service_cache(space, serial, retired)?;
+        if disk.blocked {
+            return Ok(disk.progress);
         }
-        for f in &mut self.frames{
-            if f.valid||!f.entry.cache.is_null(){continue}
-            if f.mapping.pending.is_some(){let p=f.mapping.pending.take().unwrap();match p.finish(space){Ok(m)=>f.mapping.mapped=Some(m),Err((memory::Error::Busy,p))=>{f.mapping.pending=Some(p);return Ok(false)},Err((_,p))=>{f.mapping.pending=Some(p);return Err(Error::Engine)}}}
-            if f.mapping_retained()&&!f.retire_mapping(space,serial)?{return Ok(false)}
-            if let Some(buffer)=f.buffer.take(){if let Err((e,b))=buffer.retire(){f.buffer=Some(b);let _=e;return Err(Error::Engine)}}
-            else if let Some(snapshot)=f.snapshot.as_ref(){
+        if self.disk_busy() {
+            return Ok(false);
+        }
+        if retired {
+            self.invalidate()?;
+        }
+        let drained = self.drain(space, serial, copy)?;
+        if let Some(mut op) = self.pending.take() {
+            let result = if op.done {
+                let frame = &mut self.frames[op.slot];
+                if frame.mapping_retained() {
+                    frame.retire_mapping(space, serial).map(|_| true)
+                } else {
+                    Ok(false)
+                }
+            } else if let Some(native) = native {
+                self.advance(
+                    &mut op,
+                    space,
+                    native,
+                    live,
+                    serial,
+                    !matches!(copy, CopyEngine::Absent),
+                )
+            } else {
+                Ok(false)
+            };
+            if op.committed && !op.done {
+                self.draining.push(op);
+            } else {
+                self.pending = Some(op);
+            }
+            return result.map(|progress| progress || disk.progress || drained);
+        }
+        for f in &mut self.frames {
+            if f.valid || !f.entry.cache.is_null() {
+                continue;
+            }
+            if f.mapping.pending.is_some() {
+                let p = f.mapping.pending.take().unwrap();
+                match p.finish(space) {
+                    Ok(m) => f.mapping.mapped = Some(m),
+                    Err((memory::Error::Busy, p)) => {
+                        f.mapping.pending = Some(p);
+                        return Ok(false);
+                    }
+                    Err((_, p)) => {
+                        f.mapping.pending = Some(p);
+                        return Err(Error::Engine);
+                    }
+                }
+            }
+            if f.mapping_retained() && !f.retire_mapping(space, serial)? {
+                return Ok(false);
+            }
+            if let Some(buffer) = f.buffer.take() {
+                if let Err((e, b)) = buffer.retire() {
+                    f.buffer = Some(b);
+                    let _ = e;
+                    return Err(Error::Engine);
+                }
+            } else if let Some(snapshot) = f.snapshot.as_ref() {
                 // A disk frame has no RamBuffer. Retire its same Object after
                 // the original radix/mapping/reader owners have all drained.
-                objects::with_memory(|m|m.free(snapshot.object())).map_err(|_|Error::Engine)?;
+                objects::with_memory(|m| m.free(snapshot.object())).map_err(|_| Error::Engine)?;
             }
-            f.planned=false;f.snapshot=None;
+            f.planned = false;
+            f.snapshot = None;
         }
-        if retired{
-            if !self.draining.is_empty(){return Ok(true)}
-            if !Shadows::retire(&mut self.shadows,space,serial)?{return Ok(true)}
-            if let Some(arena)=self.arena.as_mut(){
-                if arena.mapping.mapped.is_some(){*serial=serial.checked_add(1).ok_or(Error::Capacity)?;}
-                if !arena.mapping.retire(space,serial,&mut arena.last)?{return Ok(true)}
-                if let Some(buffer)=arena.buffer.take(){
-                    if let Err((_,buffer))=buffer.retire(){arena.buffer=Some(buffer);return Err(Error::Engine)}
+        if retired {
+            if !self.draining.is_empty() {
+                return Ok(true);
+            }
+            if !Shadows::retire(&mut self.shadows, space, serial)? {
+                return Ok(true);
+            }
+            if let Some(arena) = self.arena.as_mut() {
+                if arena.mapping.mapped.is_some() {
+                    *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
                 }
-                self.arena=None;
+                if !arena.mapping.retire(space, serial, &mut arena.last)? {
+                    return Ok(true);
+                }
+                if let Some(buffer) = arena.buffer.take() {
+                    if let Err((_, buffer)) = buffer.retire() {
+                        arena.buffer = Some(buffer);
+                        return Err(Error::Engine);
+                    }
+                }
+                self.arena = None;
             }
-            self.scopes.clear();self.frames.clear();self.enabled=false;
+            self.scopes.clear();
+            self.frames.clear();
+            self.enabled = false;
         }
-        Ok(disk.progress||drained)
+        Ok(disk.progress || drained)
     }
     /// A declined optional snapshot grants no published SAVE or restored state.
     /// Only an unposted mapping can use the ordinary cache Skipped/Miss path;
     /// a pending map/copy remains retained for the existing failure handling.
-    #[cfg(feature="kernel")]
-    fn mapping_admission(f:&mut Frame,op:&mut Pending,result:Result<bool>)->Result<bool>{
-        match result{
-            Err(Error::Capacity) if f.mapping.pending.is_none()&&f.mapping.mapped.is_none()
-                &&op.step.is_none()&&op.transfer.is_none()&&op.completion.is_none()=>{
-                if op.kind==Kind::Restore{
-                    if unsafe{index::mos_prefix_release(&mut op.lease)}!=0{return Err(Error::Engine)}
-                    op.cancelled=true;
+    #[cfg(feature = "kernel")]
+    fn mapping_admission(f: &mut Frame, op: &mut Pending, result: Result<bool>) -> Result<bool> {
+        match result {
+            Err(Error::Capacity)
+                if f.mapping.pending.is_none()
+                    && f.mapping.mapped.is_none()
+                    && op.step.is_none()
+                    && op.transfer.is_none()
+                    && op.completion.is_none() =>
+            {
+                if op.kind == Kind::Restore {
+                    if unsafe { index::mos_prefix_release(&mut op.lease) } != 0 {
+                        return Err(Error::Engine);
+                    }
+                    op.cancelled = true;
                 }
-                f.planned=false;op.done=true;Ok(false)
+                f.planned = false;
+                op.done = true;
+                Ok(false)
             }
-            other=>other,
+            other => other,
         }
     }
-    #[cfg(feature="kernel")]
-    unsafe fn advance<'a>(&mut self,op:&mut Pending,space:&mut Space<'_>,native:&mut Native<'a>,live:&'static[&'static Mapping],
-        serial:&mut u64,shadow:bool)->Result<bool>{
-        let charged=self.bytes();
-        let f=&mut*self.frames[op.slot];
-        if op.step.is_none(){
-            if !native.is_idle(){return Ok(false)}
-            if op.cancelled{
-                if op.kind==Kind::Restore{if index::mos_prefix_release(&mut op.lease)!=0{return Err(Error::Engine)}}
-                f.planned=false;op.done=true;return Ok(true)
+    #[cfg(feature = "kernel")]
+    unsafe fn advance<'a>(
+        &mut self,
+        op: &mut Pending,
+        space: &mut Space<'_>,
+        native: &mut Native<'a>,
+        live: &'static [&'static Mapping],
+        serial: &mut u64,
+        shadow: bool,
+    ) -> Result<bool> {
+        let charged = self.bytes();
+        let f = &mut *self.frames[op.slot];
+        if op.step.is_none() {
+            if !native.is_idle() {
+                return Ok(false);
             }
-            let more=live.len().saturating_add(2).saturating_sub(f.refs.capacity());
-            let can_reserve=charged.checked_add((more*size_of::<&Mapping>())as u64).is_some_and(|n|n<=self.limit);
-            if !can_reserve||f.refs.try_reserve_exact(live.len()+2).is_err(){
-                if op.kind==Kind::Restore{if index::mos_prefix_release(&mut op.lease)!=0{return Err(Error::Engine)}op.cancelled=true;}
-                else{f.planned=false;}
-                op.done=true;return Ok(true)
+            if op.cancelled {
+                if op.kind == Kind::Restore {
+                    if index::mos_prefix_release(&mut op.lease) != 0 {
+                        return Err(Error::Engine);
+                    }
+                }
+                f.planned = false;
+                op.done = true;
+                return Ok(true);
+            }
+            let more = live
+                .len()
+                .saturating_add(2)
+                .saturating_sub(f.refs.capacity());
+            let can_reserve = charged
+                .checked_add((more * size_of::<&Mapping>()) as u64)
+                .is_some_and(|n| n <= self.limit);
+            if !can_reserve || f.refs.try_reserve_exact(live.len() + 2).is_err() {
+                if op.kind == Kind::Restore {
+                    if index::mos_prefix_release(&mut op.lease) != 0 {
+                        return Err(Error::Engine);
+                    }
+                    op.cancelled = true;
+                } else {
+                    f.planned = false;
+                }
+                op.done = true;
+                return Ok(true);
             }
             // With a copy engine, a save commits into a VRAM shadow on the
             // model's channel at device bandwidth, its commands in this
             // Store's own mapped arena, and answers there; the copy engine
             // moves the shadow to RAM beside the model's next Step, the RAM
             // frame mapped then (`drain`).
-            op.shadowed=false;
-            if shadow&&op.kind==Kind::Save&&f.mapping.pending.is_none()&&f.mapping.mapped.is_none(){
-                let backing=f.backed().map(|()|true);
-                if !Self::mapping_admission(f,op,backing)?{return Ok(op.done)}
-                match Arena::ready(&mut self.arena,space,serial,&f.frame){
-                    Ok(true)=>match Shadows::take(&mut self.shadows,space,serial,f.layout.space.payload_bytes){
-                        Ok(Some(ring))=>{op.shadowed=true;op.ring=ring;}
-                        Ok(None)=>return Ok(false),
-                        Err(Error::Capacity)=>{}
-                        Err(error)=>return Err(error),
+            op.shadowed = false;
+            if shadow
+                && op.kind == Kind::Save
+                && f.mapping.pending.is_none()
+                && f.mapping.mapped.is_none()
+            {
+                let backing = f.backed().map(|()| true);
+                if !Self::mapping_admission(f, op, backing)? {
+                    return Ok(op.done);
+                }
+                match Arena::ready(&mut self.arena, space, serial, &f.frame) {
+                    Ok(true) => match Shadows::take(
+                        &mut self.shadows,
+                        space,
+                        serial,
+                        f.layout.space.payload_bytes,
+                    ) {
+                        Ok(Some(ring)) => {
+                            op.shadowed = true;
+                            op.ring = ring;
+                        }
+                        Ok(None) => return Ok(false),
+                        Err(Error::Capacity) => {}
+                        Err(error) => return Err(error),
                     },
-                    Ok(false)=>return Ok(false),
-                    Err(Error::Capacity)=>{}
-                    Err(error)=>return Err(error),
+                    Ok(false) => return Ok(false),
+                    Err(Error::Capacity) => {}
+                    Err(error) => return Err(error),
                 }
             }
-            if !op.shadowed{
-                let mapping=f.mapped(space);
-                if !Self::mapping_admission(f,op,mapping)?{return Ok(op.done)}
+            if !op.shadowed {
+                let mapping = f.mapped(space);
+                if !Self::mapping_admission(f, op, mapping)? {
+                    return Ok(op.done);
+                }
             }
-            op.mapped=clock();
-            let copy=match op.kind{Kind::Save=>StateCopy::SavePrefix(f.layout.version.position as u32),Kind::Restore=>StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())};
-            let actual=native.checkpoint(op.work,copy,&mut f.schema,&mut f.regions)?;
-            if actual.version!=f.layout.version||actual.space!=f.layout.space||op.kind==Kind::Save&&actual.frozen!=f.layout.frozen{return Err(Error::Stale)}
-            let map:Option<&'static Mapping>=f.mapping.mapped.as_ref().map(|m|&*(m.mapping()as*const Mapping));
-            let object=f.buffer.as_ref().unwrap().object();let cpu=f.buffer.as_ref().unwrap().pointer();let ticket=Ticket{step:op.ticket,op:0};
+            op.mapped = clock();
+            let copy = match op.kind {
+                Kind::Save => StateCopy::SavePrefix(f.layout.version.position as u32),
+                Kind::Restore => {
+                    StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())
+                }
+            };
+            let actual = native.checkpoint(op.work, copy, &mut f.schema, &mut f.regions)?;
+            if actual.version != f.layout.version
+                || actual.space != f.layout.space
+                || op.kind == Kind::Save && actual.frozen != f.layout.frozen
+            {
+                return Err(Error::Stale);
+            }
+            let map: Option<&'static Mapping> = f
+                .mapping
+                .mapped
+                .as_ref()
+                .map(|m| &*(m.mapping() as *const Mapping));
+            let object = f.buffer.as_ref().unwrap().object();
+            let cpu = f.buffer.as_ref().unwrap().pointer();
+            let ticket = Ticket {
+                step: op.ticket,
+                op: 0,
+            };
             // Where this copy's commands, copies and release word live: the
             // Store's arena for a shadowed save, the RAM frame otherwise.
-            let (cmd_map,cmd_cpu,commands_at,copies_at,release_at):(&'static Mapping,*mut u8,u64,u64,u64)=if op.shadowed{
-                let arena=self.arena.as_ref().ok_or(Error::State)?;
-                (&*(arena.mapping.mapped.as_ref().ok_or(Error::State)?.mapping()as*const Mapping),
-                    arena.buffer.as_ref().ok_or(Error::State)?.pointer(),0,Arena::copies(&f.frame),Arena::release(&f.frame))
-            }else{(map.ok_or(Error::State)?,cpu,f.frame.commands,f.frame.copies,f.frame.release)};
-            let prefix=slice::from_raw_parts_mut(cpu,f.layout.schema_bytes);
-            if op.kind==Kind::Save{
-                let c=&mut*self.scopes[f.scope].cache;
-                if !f.registered{index::extend_nodes(c,f.nodes.as_mut_ptr(),2).map_err(|_|Error::Capacity)?;f.registered=true;}
-                let backing=index::Backing{handle:movement::backing(object,Tier::Ram),bytes:f.buffer.as_ref().unwrap().physical().bytes,tier:Tier::Ram as u32};
-                let rc=index::mos_prefix_save_begin(c,f.entry(),&c.identity,f.key.as_ptr(),f.key.len()as u64,f.key.len()as u64*4,f.layout.version.position,f.frame.space.payload_bytes,backing);
-                if rc!=0{return Err(Error::Capacity)}
-                let save=objects::with_memory(|m|Snapshot::prepare_save_selected(m,object,self.owner,f.layout.version,f.layout.frozen,&f.schema,f.frame,prefix,ticket)).map_err(|_|Error::Engine)?;
-                op.transfer=Some(Transfer::Save(save));
-            }else{
-                let snapshot=f.snapshot.take().unwrap();
-                let restore=match objects::with_memory(|m|snapshot.prepare_restore(m,self.owner,&f.schema,prefix,ticket)){
-                    Ok(r)=>r,Err((_,s))=>{f.snapshot=Some(s);return Err(Error::Stale)}
-                };op.transfer=Some(Transfer::Restore(restore));
+            let (cmd_map, cmd_cpu, commands_at, copies_at, release_at): (
+                &'static Mapping,
+                *mut u8,
+                u64,
+                u64,
+                u64,
+            ) = if op.shadowed {
+                let arena = self.arena.as_ref().ok_or(Error::State)?;
+                (
+                    &*(arena.mapping.mapped.as_ref().ok_or(Error::State)?.mapping()
+                        as *const Mapping),
+                    arena.buffer.as_ref().ok_or(Error::State)?.pointer(),
+                    0,
+                    Arena::copies(&f.frame),
+                    Arena::release(&f.frame),
+                )
+            } else {
+                (
+                    map.ok_or(Error::State)?,
+                    cpu,
+                    f.frame.commands,
+                    f.frame.copies,
+                    f.frame.release,
+                )
+            };
+            let prefix = slice::from_raw_parts_mut(cpu, f.layout.schema_bytes);
+            if op.kind == Kind::Save {
+                let c = &mut *self.scopes[f.scope].cache;
+                if !f.registered {
+                    index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
+                    f.registered = true;
+                }
+                let backing = index::Backing {
+                    handle: movement::backing(object, Tier::Ram),
+                    bytes: f.buffer.as_ref().unwrap().physical().bytes,
+                    tier: Tier::Ram as u32,
+                };
+                let rc = index::mos_prefix_save_begin(
+                    c,
+                    f.entry(),
+                    &c.identity,
+                    f.key.as_ptr(),
+                    f.key.len() as u64,
+                    f.key.len() as u64 * 4,
+                    f.layout.version.position,
+                    f.frame.space.payload_bytes,
+                    backing,
+                );
+                if rc != 0 {
+                    return Err(Error::Capacity);
+                }
+                let save = objects::with_memory(|m| {
+                    Snapshot::prepare_save_selected(
+                        m,
+                        object,
+                        self.owner,
+                        f.layout.version,
+                        f.layout.frozen,
+                        &f.schema,
+                        f.frame,
+                        prefix,
+                        ticket,
+                    )
+                })
+                .map_err(|_| Error::Engine)?;
+                op.transfer = Some(Transfer::Save(save));
+            } else {
+                let snapshot = f.snapshot.take().unwrap();
+                let restore = match objects::with_memory(|m| {
+                    snapshot.prepare_restore(m, self.owner, &f.schema, prefix, ticket)
+                }) {
+                    Ok(r) => r,
+                    Err((_, s)) => {
+                        f.snapshot = Some(s);
+                        return Err(Error::Stale);
+                    }
+                };
+                op.transfer = Some(Transfer::Restore(restore));
             }
-            let payload=if op.shadowed{
-                let shadows=self.shadows.as_ref().ok_or(Error::State)?;
-                MappedRange::new(shadows.mapping()?,shadows.at(op.ring),f.layout.space.payload_bytes)
-            }else{MappedRange::new(map.ok_or(Error::State)?,f.frame.payload,f.layout.space.payload_bytes)}.map_err(|_|Error::Invalid)?;
-            let release=MappedRange::new(cmd_map,release_at,4).map_err(|_|Error::Invalid)?;
-            let plan=CopyPlan::new(&f.regions,live,payload,if op.kind==Kind::Save{Direction::Save}else{Direction::Restore}).map_err(|_|Error::Invalid)?;
-            let copies=slice::from_raw_parts_mut(cmd_cpu.add(copies_at as usize).cast::<DmaCopy>(),f.frame.copy_capacity as usize);
-            let commands=slice::from_raw_parts_mut(cmd_cpu.add(commands_at as usize).cast::<u32>(),f.frame.command_capacity as usize);
-            let encoded=plan.encode(copies,commands,release,1).map_err(|_|Error::Invalid)?;
-            let signal:&'static UnsafeCell<u32>=&*cmd_cpu.add(release_at as usize).cast();ptr::write_volatile(signal.get(),0);
-            f.refs.clear();f.refs.extend_from_slice(live);f.refs.push(cmd_map);
-            if op.shadowed{f.refs.push(self.shadows.as_ref().ok_or(Error::State)?.mapping()?);}
-            let refs:&'a[&'a Mapping]=slice::from_raw_parts(f.refs.as_ptr(),f.refs.len());
-            let key=Key{program:self.image,segment:u32::MAX,bindings:op.ticket};
-            let submission=Submission::copy(key,cmd_map.virtual_address()+commands_at,encoded.words as u32,signal,1,refs)?;
+            let payload = if op.shadowed {
+                let shadows = self.shadows.as_ref().ok_or(Error::State)?;
+                MappedRange::new(
+                    shadows.mapping()?,
+                    shadows.at(op.ring),
+                    f.layout.space.payload_bytes,
+                )
+            } else {
+                MappedRange::new(
+                    map.ok_or(Error::State)?,
+                    f.frame.payload,
+                    f.layout.space.payload_bytes,
+                )
+            }
+            .map_err(|_| Error::Invalid)?;
+            let release = MappedRange::new(cmd_map, release_at, 4).map_err(|_| Error::Invalid)?;
+            let plan = CopyPlan::new(
+                &f.regions,
+                live,
+                payload,
+                if op.kind == Kind::Save {
+                    Direction::Save
+                } else {
+                    Direction::Restore
+                },
+            )
+            .map_err(|_| Error::Invalid)?;
+            let copies = slice::from_raw_parts_mut(
+                cmd_cpu.add(copies_at as usize).cast::<DmaCopy>(),
+                f.frame.copy_capacity as usize,
+            );
+            let commands = slice::from_raw_parts_mut(
+                cmd_cpu.add(commands_at as usize).cast::<u32>(),
+                f.frame.command_capacity as usize,
+            );
+            let encoded = plan
+                .encode(copies, commands, release, 1)
+                .map_err(|_| Error::Invalid)?;
+            let signal: &'static UnsafeCell<u32> = &*cmd_cpu.add(release_at as usize).cast();
+            ptr::write_volatile(signal.get(), 0);
+            f.refs.clear();
+            f.refs.extend_from_slice(live);
+            f.refs.push(cmd_map);
+            if op.shadowed {
+                f.refs
+                    .push(self.shadows.as_ref().ok_or(Error::State)?.mapping()?);
+            }
+            let refs: &'a [&'a Mapping] = slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
+            let key = Key {
+                program: self.image,
+                segment: u32::MAX,
+                bindings: op.ticket,
+            };
+            let submission = Submission::copy(
+                key,
+                cmd_map.virtual_address() + commands_at,
+                encoded.words as u32,
+                signal,
+                1,
+                refs,
+            )?;
             native.device_mut().prepare(submission)?;
-            op.step=Some(Step::new(op.ticket,&[Node{device:0,op:Op::Gpu{program:key.program,segment:key.segment,bindings:key.bindings},after:&[]}],&[])?);
+            op.step = Some(Step::new(
+                op.ticket,
+                &[Node {
+                    device: 0,
+                    op: Op::Gpu {
+                        program: key.program,
+                        segment: key.segment,
+                        bindings: key.bindings,
+                    },
+                    after: &[],
+                }],
+                &[],
+            )?);
         }
-        let step=op.step.as_mut().unwrap();let device=native.device_mut();
-        if let Some(completion)=device.poll()?{step.complete(0,completion)?;op.completion=Some(completion);}
-        if !step.is_drained(){step.post_ready(&mut[device])?;return Ok(false)}
-        let completion=op.completion.ok_or(Error::State)?;native.device_mut().clear_prepared()?;
+        let step = op.step.as_mut().unwrap();
+        let device = native.device_mut();
+        if let Some(completion) = device.poll()? {
+            step.complete(0, completion)?;
+            op.completion = Some(completion);
+        }
+        if !step.is_drained() {
+            step.post_ready(&mut [device])?;
+            return Ok(false);
+        }
+        let completion = op.completion.ok_or(Error::State)?;
+        native.device_mut().clear_prepared()?;
         // Drop stale compiler Mapping borrows BEFORE Image park/rebinding.
         f.refs.clear();
-        let complete=step.status()==Status::Complete;
-        if op.kind==Kind::Save{
-            let current=native.version(op.work)?;
-            if op.shadowed&&complete&&!op.cancelled{
+        let complete = step.status() == Status::Complete;
+        if op.kind == Kind::Save {
+            let current = native.version(op.work)?;
+            if op.shadowed && complete && !op.cancelled {
                 // The frozen state is in the shadow: the model may go on
                 // while the copy engine moves it to RAM (`drain`).
-                op.current=Some(current);op.committed=true;op.step=None;
-                return Ok(true)
+                op.current = Some(current);
+                op.committed = true;
+                op.step = None;
+                return Ok(true);
             }
             // An uncommitted save gives its shadow slot back.
-            if op.shadowed{
-                if let Some(shadows)=self.shadows.as_mut(){shadows.release(op.ring);}
-                op.shadowed=false;
-            }
-            Self::finish_save(f,op,completion,current,complete)?;
-        }else{match op.transfer.take().ok_or(Error::State)?{
-            Transfer::Save(_)=>return Err(Error::State),
-            Transfer::Restore(restore)=>{
-                let saved=f.layout.version;
-                match objects::with_memory(|m|restore.finish(m,completion,saved)){
-                    Ok(snapshot)=>f.snapshot=Some(snapshot),Err((_,restore))=>{op.transfer=Some(Transfer::Restore(restore));return Err(Error::Engine)}
+            if op.shadowed {
+                if let Some(shadows) = self.shadows.as_mut() {
+                    shadows.release(op.ring);
                 }
-                if !op.cancelled&&step.status()==Status::Complete{native.restore(op.work,&saved,step)?;Self::record(b"restored",op.work,saved.position,f.frame.space.payload_bytes);}
-                else{op.cancelled=true;}
-                if index::mos_prefix_release(&mut op.lease)!=0{return Err(Error::Engine)}
-                if !f.valid&&!f.entry.cache.is_null(){if index::mos_prefix_remove(f.entry())!=0{return Err(Error::State)}}
+                op.shadowed = false;
             }
-        }}
-        op.copied=clock();op.device_ns=completion.busy_ns;
-        op.done=true;Ok(true)
+            Self::finish_save(f, op, completion, current, complete)?;
+        } else {
+            match op.transfer.take().ok_or(Error::State)? {
+                Transfer::Save(_) => return Err(Error::State),
+                Transfer::Restore(restore) => {
+                    let saved = f.layout.version;
+                    match objects::with_memory(|m| restore.finish(m, completion, saved)) {
+                        Ok(snapshot) => f.snapshot = Some(snapshot),
+                        Err((_, restore)) => {
+                            op.transfer = Some(Transfer::Restore(restore));
+                            return Err(Error::Engine);
+                        }
+                    }
+                    if !op.cancelled && step.status() == Status::Complete {
+                        native.restore(op.work, &saved, step)?;
+                        Self::record(
+                            b"restored",
+                            op.work,
+                            saved.position,
+                            f.frame.space.payload_bytes,
+                        );
+                    } else {
+                        op.cancelled = true;
+                    }
+                    if index::mos_prefix_release(&mut op.lease) != 0 {
+                        return Err(Error::Engine);
+                    }
+                    if !f.valid && !f.entry.cache.is_null() {
+                        if index::mos_prefix_remove(f.entry()) != 0 {
+                            return Err(Error::State);
+                        }
+                    }
+                }
+            }
+        }
+        op.copied = clock();
+        op.device_ns = completion.busy_ns;
+        op.done = true;
+        Ok(true)
     }
     /// Publish a save whose bytes landed in its RAM frame: the Snapshot of
     /// the frozen Version, then the radix entry, unless it was cancelled.
-    #[cfg(feature="kernel")]
-    unsafe fn finish_save(f:&mut Frame,op:&mut Pending,completion:Completion,current:memory::Version,complete:bool)->Result<()>{
-        let save=match op.transfer.take(){Some(Transfer::Save(save))=>save,other=>{op.transfer=other;return Err(Error::State)}};
-        match objects::with_memory(|m|save.finish(m,completion,f.layout.version,current)){
-            Ok(snapshot)=>f.snapshot=Some(snapshot),Err((_,save))=>{op.transfer=Some(Transfer::Save(save));return Err(Error::Engine)}
+    #[cfg(feature = "kernel")]
+    unsafe fn finish_save(
+        f: &mut Frame,
+        op: &mut Pending,
+        completion: Completion,
+        current: memory::Version,
+        complete: bool,
+    ) -> Result<()> {
+        let save = match op.transfer.take() {
+            Some(Transfer::Save(save)) => save,
+            other => {
+                op.transfer = other;
+                return Err(Error::State);
+            }
+        };
+        match objects::with_memory(|m| save.finish(m, completion, f.layout.version, current)) {
+            Ok(snapshot) => f.snapshot = Some(snapshot),
+            Err((_, save)) => {
+                op.transfer = Some(Transfer::Save(save));
+                return Err(Error::Engine);
+            }
         }
-        let code=if op.cancelled||!complete{-125}else{0};
-        let rc=index::mos_prefix_save_finish(f.entry(),code);
-        if rc!=code{return Err(Error::Engine)}
-        f.valid=code==0;op.published=f.valid;
-        Self::record(if f.valid{b"saved"}else{b"save_cancelled"},op.work,f.layout.version.position,f.frame.space.payload_bytes);
+        let code = if op.cancelled || !complete { -125 } else { 0 };
+        let rc = index::mos_prefix_save_finish(f.entry(), code);
+        if rc != code {
+            return Err(Error::Engine);
+        }
+        f.valid = code == 0;
+        op.published = f.valid;
+        Self::record(
+            if f.valid { b"saved" } else { b"save_cancelled" },
+            op.work,
+            f.layout.version.position,
+            f.frame.space.payload_bytes,
+        );
         Ok(())
     }
     /// Move committed saves' shadows to RAM on the copy engine, in order and
     /// one at a time; then publish each, and release its shadow and its
     /// frame's temporary mapping.
-    #[cfg(feature="kernel")]
-    unsafe fn drain(&mut self,space:&mut Space<'_>,serial:&mut u64,copy:&mut CopyEngine)->Result<bool>{
-        use crate::gpu::{device::{channels::Taken,mover::Mover},execution::{Flight,GpuDevice}};
-        let Some(op)=self.draining.first_mut() else {return Ok(false)};
-        let f=&mut*self.frames[op.slot];
-        if !op.done{
-            if op.mover.is_none(){
-                if !matches!(copy,CopyEngine::Free(_)){return Ok(false)}
+    #[cfg(feature = "kernel")]
+    unsafe fn drain(
+        &mut self,
+        space: &mut Space<'_>,
+        serial: &mut u64,
+        copy: &mut CopyEngine,
+    ) -> Result<bool> {
+        use crate::gpu::{
+            device::{channels::Taken, mover::Mover},
+            execution::{Flight, GpuDevice},
+        };
+        let Some(op) = self.draining.first_mut() else {
+            return Ok(false);
+        };
+        let f = &mut *self.frames[op.slot];
+        if !op.done {
+            if op.mover.is_none() {
+                if !matches!(copy, CopyEngine::Free(_)) {
+                    return Ok(false);
+                }
                 // The RAM frame maps now, off the Request's path. One that
                 // cannot map cancels the save; the commit's completion ends it.
-                match f.mapped(space){
-                    Ok(true)=>{}
-                    Ok(false)=>return Ok(true),
-                    Err(Error::Capacity) if f.mapping.pending.is_none()&&f.mapping.mapped.is_none()=>{
-                        op.cancelled=true;
-                        if let Some(shadows)=self.shadows.as_mut(){shadows.release(op.ring);}
-                        let completion=op.completion.ok_or(Error::State)?;
-                        let current=op.current.ok_or(Error::State)?;
-                        Self::finish_save(f,op,completion,current,false)?;
-                        op.done=true;return Ok(true)
+                match f.mapped(space) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(true),
+                    Err(Error::Capacity)
+                        if f.mapping.pending.is_none() && f.mapping.mapped.is_none() =>
+                    {
+                        op.cancelled = true;
+                        if let Some(shadows) = self.shadows.as_mut() {
+                            shadows.release(op.ring);
+                        }
+                        let completion = op.completion.ok_or(Error::State)?;
+                        let current = op.current.ok_or(Error::State)?;
+                        Self::finish_save(f, op, completion, current, false)?;
+                        op.done = true;
+                        return Ok(true);
                     }
-                    Err(error)=>return Err(error),
+                    Err(error) => return Err(error),
                 }
-                let map:&'static Mapping=&*(f.mapping.mapped.as_ref().ok_or(Error::State)?.mapping()as*const Mapping);
-                let shadows=self.shadows.as_ref().ok_or(Error::State)?;
-                let shadow=shadows.mapping()?;
-                let (from,from_at,to)=(shadows.object()?,shadows.at(op.ring),f.buffer.as_ref().ok_or(Error::State)?.object());
-                let (bytes,at)=(f.layout.space.payload_bytes,f.frame.payload);
-                let movement=objects::with_memory(|m|{
-                    let source=m.pin(from)?;let target=m.pin(to)?;
-                    let movement=m.copy_range(&source,&target,from_at,at,bytes);
-                    let _=m.unpin(target);let _=m.unpin(source);movement
-                }).map_err(|_|Error::Invalid)?;
-                f.movement=Some(movement);
-                let plan:&'static memory::Move=&*(f.movement.as_ref().ok_or(Error::State)?as*const memory::Move);
-                op.step=Some(Step::new(op.ticket,&[Node{device:0,op:Op::Move{plan},after:&[]}],&[])?);
-                f.refs.clear();f.refs.push(map);f.refs.push(shadow);
-                let live:&'static[&'static Mapping]=slice::from_raw_parts(f.refs.as_ptr(),f.refs.len());
+                let map: &'static Mapping =
+                    &*(f.mapping.mapped.as_ref().ok_or(Error::State)?.mapping() as *const Mapping);
+                let shadows = self.shadows.as_ref().ok_or(Error::State)?;
+                let shadow = shadows.mapping()?;
+                let (from, from_at, to) = (
+                    shadows.object()?,
+                    shadows.at(op.ring),
+                    f.buffer.as_ref().ok_or(Error::State)?.object(),
+                );
+                let (bytes, at) = (f.layout.space.payload_bytes, f.frame.payload);
+                let movement = objects::with_memory(|m| {
+                    let source = m.pin(from)?;
+                    let target = m.pin(to)?;
+                    let movement = m.copy_range(&source, &target, from_at, at, bytes);
+                    let _ = m.unpin(target);
+                    let _ = m.unpin(source);
+                    movement
+                })
+                .map_err(|_| Error::Invalid)?;
+                f.movement = Some(movement);
+                let plan: &'static memory::Move =
+                    &*(f.movement.as_ref().ok_or(Error::State)? as *const memory::Move);
+                op.step = Some(Step::new(
+                    op.ticket,
+                    &[Node {
+                        device: 0,
+                        op: Op::Move { plan },
+                        after: &[],
+                    }],
+                    &[],
+                )?);
+                f.refs.clear();
+                f.refs.push(map);
+                f.refs.push(shadow);
+                let live: &'static [&'static Mapping] =
+                    slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
                 // The flight records the copy channel's depth needs (its FIFO
                 // is far deeper than a page of them); a refused allocation
                 // waits for a later pass.
-                let depth=match copy{CopyEngine::Free(taken)=>taken.channel.depth(),_=>return Ok(false)};
-                let need=(depth*size_of::<Flight>())as u64;
-                if self.flights.as_ref().is_some_and(|b|b.physical().bytes<need){
-                    if let Some(buffer)=self.flights.take(){
-                        if let Err((_,buffer))=buffer.retire(){self.flights=Some(buffer);return Err(Error::Engine)}
+                let depth = match copy {
+                    CopyEngine::Free(taken) => taken.channel.depth(),
+                    _ => return Ok(false),
+                };
+                let need = (depth * size_of::<Flight>()) as u64;
+                if self
+                    .flights
+                    .as_ref()
+                    .is_some_and(|b| b.physical().bytes < need)
+                {
+                    if let Some(buffer) = self.flights.take() {
+                        if let Err((_, buffer)) = buffer.retire() {
+                            self.flights = Some(buffer);
+                            return Err(Error::Engine);
+                        }
                     }
                 }
-                if self.flights.is_none(){
-                    match RamBuffer::allocate(4,(need.max(1)+4095)&!4095,4096){Ok(buffer)=>self.flights=Some(buffer),Err(_)=>return Ok(false)}
+                if self.flights.is_none() {
+                    match RamBuffer::allocate(4, (need.max(1) + 4095) & !4095, 4096) {
+                        Ok(buffer) => self.flights = Some(buffer),
+                        Err(_) => return Ok(false),
+                    }
                 }
-                let cpu=f.buffer.as_ref().ok_or(Error::State)?.pointer();
-                let signal:&'static UnsafeCell<u32>=&*cpu.add(f.frame.release as usize).cast();
-                let commands=slice::from_raw_parts_mut(cpu.add(f.frame.commands as usize).cast::<u32>(),f.frame.command_capacity as usize);
-                let copies=slice::from_raw_parts_mut(cpu.add(f.frame.copies as usize).cast::<DmaCopy>(),f.frame.copy_capacity as usize);
-                let key=Key{program:self.image,segment:u32::MAX-1,bindings:op.ticket};
-                // Everything fallible above is done: lend the copy engine.
-                let CopyEngine::Free(taken)=core::mem::replace(copy,CopyEngine::Lent) else {return Err(Error::State)};
-                let Taken{id,rm_handle,compute,channel}=taken;
-                if channel.depth()!=depth{*copy=CopyEngine::Free(Taken{id,rm_handle,compute,channel});return Err(Error::State)}
-                let flights=slice::from_raw_parts_mut(self.flights.as_ref().ok_or(Error::State)?.pointer().cast::<Flight>(),depth);
-                flights.fill(Flight::FREE);
-                let device=match GpuDevice::new(channel,&[],flights){
-                    Ok(device)=>device,
-                    Err((error,channel))=>{*copy=CopyEngine::Free(Taken{id,rm_handle,compute,channel});return Err(error)}
+                let cpu = f.buffer.as_ref().ok_or(Error::State)?.pointer();
+                let signal: &'static UnsafeCell<u32> = &*cpu.add(f.frame.release as usize).cast();
+                let commands = slice::from_raw_parts_mut(
+                    cpu.add(f.frame.commands as usize).cast::<u32>(),
+                    f.frame.command_capacity as usize,
+                );
+                let copies = slice::from_raw_parts_mut(
+                    cpu.add(f.frame.copies as usize).cast::<DmaCopy>(),
+                    f.frame.copy_capacity as usize,
+                );
+                let key = Key {
+                    program: self.image,
+                    segment: u32::MAX - 1,
+                    bindings: op.ticket,
                 };
-                match Mover::new(device,live,commands,map.virtual_address()+f.frame.commands,signal,
-                    map.virtual_address()+f.frame.release,copies,key,u64::from(u32::MAX)){
-                    Ok(mover)=>{op.mover=Some(mover);op.lent=Some((id,rm_handle,compute));}
-                    Err((error,device))=>{
-                        if let Ok(channel)=device.into_channel(){*copy=CopyEngine::Free(Taken{id,rm_handle,compute,channel});}
-                        return Err(error)
+                // Everything fallible above is done: lend the copy engine.
+                let CopyEngine::Free(taken) = core::mem::replace(copy, CopyEngine::Lent) else {
+                    return Err(Error::State);
+                };
+                let Taken {
+                    id,
+                    rm_handle,
+                    compute,
+                    channel,
+                } = taken;
+                if channel.depth() != depth {
+                    *copy = CopyEngine::Free(Taken {
+                        id,
+                        rm_handle,
+                        compute,
+                        channel,
+                    });
+                    return Err(Error::State);
+                }
+                let flights = slice::from_raw_parts_mut(
+                    self.flights
+                        .as_ref()
+                        .ok_or(Error::State)?
+                        .pointer()
+                        .cast::<Flight>(),
+                    depth,
+                );
+                flights.fill(Flight::FREE);
+                let device = match GpuDevice::new(channel, &[], flights) {
+                    Ok(device) => device,
+                    Err((error, channel)) => {
+                        *copy = CopyEngine::Free(Taken {
+                            id,
+                            rm_handle,
+                            compute,
+                            channel,
+                        });
+                        return Err(error);
+                    }
+                };
+                match Mover::new(
+                    device,
+                    live,
+                    commands,
+                    map.virtual_address() + f.frame.commands,
+                    signal,
+                    map.virtual_address() + f.frame.release,
+                    copies,
+                    key,
+                    u64::from(u32::MAX),
+                ) {
+                    Ok(mover) => {
+                        op.mover = Some(mover);
+                        op.lent = Some((id, rm_handle, compute));
+                    }
+                    Err((error, device)) => {
+                        if let Ok(channel) = device.into_channel() {
+                            *copy = CopyEngine::Free(Taken {
+                                id,
+                                rm_handle,
+                                compute,
+                                channel,
+                            });
+                        }
+                        return Err(error);
                     }
                 }
             }
-            let (Some(mover),Some(step))=(op.mover.as_mut(),op.step.as_mut()) else {return Err(Error::State)};
-            if let Some(completion)=mover.poll()?{step.complete(0,completion)?;op.completion=Some(completion);}
-            if !step.is_drained(){step.post_ready(&mut[mover])?;return Ok(true)}
-            let complete=step.status()==Status::Complete;
+            let (Some(mover), Some(step)) = (op.mover.as_mut(), op.step.as_mut()) else {
+                return Err(Error::State);
+            };
+            if let Some(completion) = mover.poll()? {
+                step.complete(0, completion)?;
+                op.completion = Some(completion);
+            }
+            if !step.is_drained() {
+                step.post_ready(&mut [mover])?;
+                return Ok(true);
+            }
+            let complete = step.status() == Status::Complete;
             // The copy engine goes back for the next shadow.
-            let device=match op.mover.take().ok_or(Error::State)?.into_device(){Ok(device)=>device,Err(mover)=>{op.mover=Some(mover);return Ok(false)}};
-            let (id,rm_handle,compute)=op.lent.take().ok_or(Error::State)?;
-            match device.into_channel(){
-                Ok(channel)=>*copy=CopyEngine::Free(Taken{id,rm_handle,compute,channel}),
-                Err(_)=>return Err(Error::Engine),
+            let device = match op.mover.take().ok_or(Error::State)?.into_device() {
+                Ok(device) => device,
+                Err(mover) => {
+                    op.mover = Some(mover);
+                    return Ok(false);
+                }
+            };
+            let (id, rm_handle, compute) = op.lent.take().ok_or(Error::State)?;
+            match device.into_channel() {
+                Ok(channel) => {
+                    *copy = CopyEngine::Free(Taken {
+                        id,
+                        rm_handle,
+                        compute,
+                        channel,
+                    })
+                }
+                Err(_) => return Err(Error::Engine),
             }
             f.refs.clear();
             // The shadow is in RAM: its slot takes the next save.
-            if let Some(shadows)=self.shadows.as_mut(){shadows.release(op.ring);}
-            let completion=op.completion.ok_or(Error::State)?;
-            let current=op.current.ok_or(Error::State)?;
-            Self::finish_save(f,op,completion,current,complete)?;
-            op.copied=clock();op.device_ns=completion.busy_ns;op.done=true;
-            if op.published{Self::record_timing(op);}
-            return Ok(true)
+            if let Some(shadows) = self.shadows.as_mut() {
+                shadows.release(op.ring);
+            }
+            let completion = op.completion.ok_or(Error::State)?;
+            let current = op.current.ok_or(Error::State)?;
+            Self::finish_save(f, op, completion, current, complete)?;
+            op.copied = clock();
+            op.device_ns = completion.busy_ns;
+            op.done = true;
+            if op.published {
+                Self::record_timing(op);
+            }
+            return Ok(true);
         }
         // Published or cancelled: the frame's temporary mapping goes, then
         // the record.
-        if f.mapping_retained()&&!f.retire_mapping(space,serial)?{return Ok(true)}
-        f.movement=None;
+        if f.mapping_retained() && !f.retire_mapping(space, serial)? {
+            return Ok(true);
+        }
+        f.movement = None;
         self.draining.remove(0);
         Ok(true)
     }
-    fn record_timing(op:&Pending){
-        #[cfg(all(feature="kernel",target_os="none"))]{
-            use crate::log::{put,put_hex,ring};
-            let mut line=[0u8;320];let mut at=put(&mut line,0,b"ROLE_PREFIX_TRANSFER");
-            for(label,value)in[(b" request=" as &[u8],u64::from(op.work.request)),(b" ticket=",op.ticket),
-                (b" map_ns=",op.mapped.saturating_sub(op.started)),(b" copy_ns=",op.copied.saturating_sub(op.mapped)),
-                (b" unmap_ns=",clock().saturating_sub(op.copied)),(b" device_ns=",op.device_ns)]{
-                at=put(&mut line,at,label);at=put_hex(&mut line,at,value);
+    fn record_timing(op: &Pending) {
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        {
+            use crate::log::{put, put_hex, ring};
+            let mut line = [0u8; 320];
+            let mut at = put(&mut line, 0, b"ROLE_PREFIX_TRANSFER");
+            for (label, value) in [
+                (b" request=" as &[u8], u64::from(op.work.request)),
+                (b" ticket=", op.ticket),
+                (b" map_ns=", op.mapped.saturating_sub(op.started)),
+                (b" copy_ns=", op.copied.saturating_sub(op.mapped)),
+                (b" unmap_ns=", clock().saturating_sub(op.copied)),
+                (b" device_ns=", op.device_ns),
+            ] {
+                at = put(&mut line, at, label);
+                at = put_hex(&mut line, at, value);
             }
-            at=put(&mut line,at,b"; owner_wall_phases_device_overlaps_copy\n");ring::record(&line[..at]);
+            at = put(&mut line, at, b"; owner_wall_phases_device_overlaps_copy\n");
+            ring::record(&line[..at]);
         }
-        #[cfg(not(all(feature="kernel",target_os="none")))]let _=op;
+        #[cfg(not(all(feature = "kernel", target_os = "none")))]
+        let _ = op;
     }
     // This describes an existing skipped decision, never a completed transfer.
-    fn decision(&self,reason:&[u8],work:Work,position:u64,needed:u64) {
-        #[cfg(all(feature="kernel",target_os="none"))]
+    fn decision(&self, reason: &[u8], work: Work, position: u64, needed: u64) {
+        #[cfg(all(feature = "kernel", target_os = "none"))]
         unsafe {
-            use crate::log::{put,put_hex};
-            let mut line=[0u8;256];let mut at=put(&mut line,0,b"ROLE_PREFIX_PLAN skipped reason=");
-            at=put(&mut line,at,reason);
-            for(label,value)in[(b" request=" as &[u8],u64::from(work.request)),(b" position=",position),
-                (b" needed=",needed),(b" limit=",self.limit),(b" charged=",self.bytes())]{
-                at=put(&mut line,at,label);at=put_hex(&mut line,at,value);
+            use crate::log::{put, put_hex};
+            let mut line = [0u8; 256];
+            let mut at = put(&mut line, 0, b"ROLE_PREFIX_PLAN skipped reason=");
+            at = put(&mut line, at, reason);
+            for (label, value) in [
+                (b" request=" as &[u8], u64::from(work.request)),
+                (b" position=", position),
+                (b" needed=", needed),
+                (b" limit=", self.limit),
+                (b" charged=", self.bytes()),
+            ] {
+                at = put(&mut line, at, label);
+                at = put_hex(&mut line, at, value);
             }
-            at=put(&mut line,at,b"; decision_only\n");
-            line[at.min(line.len()-1)]=0;
+            at = put(&mut line, at, b"; decision_only\n");
+            line[at.min(line.len() - 1)] = 0;
             crate::platform::envelope::write_str(line.as_ptr());
         }
-        #[cfg(not(all(feature="kernel",target_os="none")))]let _=(reason,work,position,needed);
+        #[cfg(not(all(feature = "kernel", target_os = "none")))]
+        let _ = (reason, work, position, needed);
     }
-    fn record(what:&[u8],work:Work,tokens:u64,bytes:u64){
-        #[cfg(all(feature="kernel",target_os="none"))]{
-            use crate::log::{put,put_hex,ring};let mut line=[0u8;192];let mut at=put(&mut line,0,b"ROLE_PREFIX ");at=put(&mut line,at,what);
-            for(label,value)in[(b" request=" as &[u8],u64::from(work.request)),(b" consumed=",tokens),(b" bytes=",bytes)]{at=put(&mut line,at,label);at=put_hex(&mut line,at,value);}
-            at=put(&mut line,at,b" tier=ram; original_step_and_radix\n");ring::record(&line[..at]);
+    fn record(what: &[u8], work: Work, tokens: u64, bytes: u64) {
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        {
+            use crate::log::{put, put_hex, ring};
+            let mut line = [0u8; 192];
+            let mut at = put(&mut line, 0, b"ROLE_PREFIX ");
+            at = put(&mut line, at, what);
+            for (label, value) in [
+                (b" request=" as &[u8], u64::from(work.request)),
+                (b" consumed=", tokens),
+                (b" bytes=", bytes),
+            ] {
+                at = put(&mut line, at, label);
+                at = put_hex(&mut line, at, value);
+            }
+            at = put(&mut line, at, b" tier=ram; original_step_and_radix\n");
+            ring::record(&line[..at]);
         }
-        #[cfg(not(all(feature="kernel",target_os="none")))]let _=(what,work,tokens,bytes);
+        #[cfg(not(all(feature = "kernel", target_os = "none")))]
+        let _ = (what, work, tokens, bytes);
     }
 }
 
 #[cfg(test)]
-mod tests{
+mod tests {
     use super::*;
-    use crate::memory::{ObjectMemory,Kind as MemoryKind,Range,state::{Version,SchemaWorkspace}};
-    pub(super) fn saved()->(Store,ObjectMemory<16,32>,usize){
-        let mut memory=ObjectMemory::new(37);memory.add_range(Tier::Ram,Range{address:0x100000,bytes:1<<20}).unwrap();
-        let(store,slot)=saved_in(&mut memory);(store,memory,slot)
+    use crate::memory::{
+        state::{SchemaWorkspace, Version},
+        Kind as MemoryKind, ObjectMemory, Range,
+    };
+    pub(super) fn saved() -> (Store, ObjectMemory<16, 32>, usize) {
+        let mut memory = ObjectMemory::new(37);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 0x100000,
+                    bytes: 1 << 20,
+                },
+            )
+            .unwrap();
+        let (store, slot) = saved_in(&mut memory);
+        (store, memory, slot)
     }
-    pub(super) fn saved_in(memory:&mut ObjectMemory<16,32>)->(Store,usize){unsafe{
-        let owner=memory.allocate(MemoryKind::Program,Tier::Ram,4096,4096).unwrap();
-        let mut store=Store::new();store.enable(owner,9,Identity{weights:[1;32],code:[2;32],layout:9,platform:1,adapter:3}).unwrap();store.budget(1<<20);
-        let scope=store.scope(7).unwrap();let version=Version{epoch:2,position:2,history:[9,10],valid:1,reserved:0};
-        let space=SchemaWorkspace{records:32,regions:32,bytes:32+size_of::<memory::Region>()as u64*2,region_capacity:2,map_capacity:0,map_bytes:0,payload_bytes:16};
-        let frame=crate::memory::state::transfer::frame_layout(space).unwrap();let layout=CheckpointLayout{version,frozen:version,schema_bytes:32,space};
-        let bytes=frame.bytes;
-        let object=memory.allocate(MemoryKind::Program,Tier::Ram,bytes,4096).unwrap();let schema=alloc::vec![5;32];let mut prefix=[0;32];let ticket=Ticket{step:9,op:0};
-        let save=Snapshot::prepare_save(memory,object,owner,version,&schema,frame,&mut prefix,ticket).unwrap();
-        let snapshot=save.finish(memory,Completion{ticket,result:Ok(()),busy_ns:0},version,version).ok().unwrap();
-        let mut f=Box::new(Frame{scope,key:alloc::vec![9,10],entry:core::mem::zeroed(),nodes:core::mem::zeroed(),registered:false,layout,frame,buffer:None,#[cfg(feature="kernel")]mapping:Allocation::new(),#[cfg(feature="kernel")]last:None,#[cfg(feature="kernel")]movement:None,regions:Vec::new(),schema,refs:Vec::new(),snapshot:Some(snapshot),valid:true,planned:false});
-        let c=&mut*store.scopes[scope].cache;index::extend_nodes(c,f.nodes.as_mut_ptr(),2).unwrap();f.registered=true;
-        let identity=c.identity;let rc=index::mos_prefix_save_begin(c,f.entry(),&identity,f.key.as_ptr(),2,8,2,16,index::Backing{handle:movement::backing(object,Tier::Ram),bytes,tier:Tier::Ram as u32});assert_eq!(rc,0);assert_eq!(index::mos_prefix_save_finish(f.entry(),0),0);
-        store.frames.push(f);(store,0)
-    }}
-    pub(super) fn work()->Work{Work{handle:crate::Handle{slot:0,generation:1},request:31,position:0,count:3,token:0}}
+    pub(super) fn saved_in(memory: &mut ObjectMemory<16, 32>) -> (Store, usize) {
+        unsafe {
+            let owner = memory
+                .allocate(MemoryKind::Program, Tier::Ram, 4096, 4096)
+                .unwrap();
+            let mut store = Store::new();
+            store
+                .enable(
+                    owner,
+                    9,
+                    Identity {
+                        weights: [1; 32],
+                        code: [2; 32],
+                        layout: 9,
+                        platform: 1,
+                        adapter: 3,
+                    },
+                )
+                .unwrap();
+            store.budget(1 << 20);
+            let scope = store.scope(7).unwrap();
+            let version = Version {
+                epoch: 2,
+                position: 2,
+                history: [9, 10],
+                valid: 1,
+                reserved: 0,
+            };
+            let space = SchemaWorkspace {
+                records: 32,
+                regions: 32,
+                bytes: 32 + size_of::<memory::Region>() as u64 * 2,
+                region_capacity: 2,
+                map_capacity: 0,
+                map_bytes: 0,
+                payload_bytes: 16,
+            };
+            let frame = crate::memory::state::transfer::frame_layout(space).unwrap();
+            let layout = CheckpointLayout {
+                version,
+                frozen: version,
+                schema_bytes: 32,
+                space,
+            };
+            let bytes = frame.bytes;
+            let object = memory
+                .allocate(MemoryKind::Program, Tier::Ram, bytes, 4096)
+                .unwrap();
+            let schema = alloc::vec![5;32];
+            let mut prefix = [0; 32];
+            let ticket = Ticket { step: 9, op: 0 };
+            let save = Snapshot::prepare_save(
+                memory,
+                object,
+                owner,
+                version,
+                &schema,
+                frame,
+                &mut prefix,
+                ticket,
+            )
+            .unwrap();
+            let snapshot = save
+                .finish(
+                    memory,
+                    Completion {
+                        ticket,
+                        result: Ok(()),
+                        busy_ns: 0,
+                    },
+                    version,
+                    version,
+                )
+                .ok()
+                .unwrap();
+            let mut f = Box::new(Frame {
+                scope,
+                key: alloc::vec![9, 10],
+                entry: core::mem::zeroed(),
+                nodes: core::mem::zeroed(),
+                registered: false,
+                layout,
+                frame,
+                buffer: None,
+                #[cfg(feature = "kernel")]
+                mapping: Allocation::new(),
+                #[cfg(feature = "kernel")]
+                last: None,
+                #[cfg(feature = "kernel")]
+                movement: None,
+                regions: Vec::new(),
+                schema,
+                refs: Vec::new(),
+                snapshot: Some(snapshot),
+                valid: true,
+                planned: false,
+            });
+            let c = &mut *store.scopes[scope].cache;
+            index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).unwrap();
+            f.registered = true;
+            let identity = c.identity;
+            let rc = index::mos_prefix_save_begin(
+                c,
+                f.entry(),
+                &identity,
+                f.key.as_ptr(),
+                2,
+                8,
+                2,
+                16,
+                index::Backing {
+                    handle: movement::backing(object, Tier::Ram),
+                    bytes,
+                    tier: Tier::Ram as u32,
+                },
+            );
+            assert_eq!(rc, 0);
+            assert_eq!(index::mos_prefix_save_finish(f.entry(), 0), 0);
+            store.frames.push(f);
+            (store, 0)
+        }
+    }
+    pub(super) fn work() -> Work {
+        Work {
+            handle: crate::Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 31,
+            position: 0,
+            count: 3,
+            token: 0,
+        }
+    }
     #[test]
-    fn original_radix_lease_survives_owner_vector_growth_and_never_crosses_scope(){unsafe{
-        let(mut s,mut m,slot)=saved();let entry=s.frames[slot].entry();
-        assert!(s.is_idle());
-        assert_eq!(s.start_restore(work(),&[9,10,11],8,21),Ok(PrefixRestore::Miss));
-        assert_eq!(s.start_restore(work(),&[9,12,11],7,21),Ok(PrefixRestore::Miss));
-        assert_eq!(s.start_restore(work(),&[9,10,11],7,21),Ok(PrefixRestore::Pending(21)));
-        assert!(!s.is_idle(),"pressure cannot detach the model of this exact reader");
-        s.frames.reserve(128);assert_eq!(s.frames[slot].entry(),entry);assert_eq!((*entry).readers,1);
-        assert_eq!(s.poll_restore(22),Err(Error::Stale));assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Pending(21)));
-        s.cancel(21).unwrap();assert_eq!((*entry).readers,1);assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Pending(21)));
-        assert!(!s.is_idle(),"cancellation is not a transfer fence");
-        // Emulate the external transfer's drainage, not a real Device fence.
-        let p=s.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut p.lease),0);p.done=true;
-        assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Miss));assert_eq!((*entry).readers,0);
-        assert!(s.is_idle(),"only the drained original lookup may yield to pressure");
-        s.invalidate().unwrap();assert!((*entry).cache.is_null());assert_eq!(s.start_restore(work(),&[9,10,11],7,23),Ok(PrefixRestore::Miss));
-        m.free(s.frames[slot].snapshot.take().unwrap().into_object()).unwrap();m.free(s.owner).unwrap();
-    }}
+    fn original_radix_lease_survives_owner_vector_growth_and_never_crosses_scope() {
+        unsafe {
+            let (mut s, mut m, slot) = saved();
+            let entry = s.frames[slot].entry();
+            assert!(s.is_idle());
+            assert_eq!(
+                s.start_restore(work(), &[9, 10, 11], 8, 21),
+                Ok(PrefixRestore::Miss)
+            );
+            assert_eq!(
+                s.start_restore(work(), &[9, 12, 11], 7, 21),
+                Ok(PrefixRestore::Miss)
+            );
+            assert_eq!(
+                s.start_restore(work(), &[9, 10, 11], 7, 21),
+                Ok(PrefixRestore::Pending(21))
+            );
+            assert!(
+                !s.is_idle(),
+                "pressure cannot detach the model of this exact reader"
+            );
+            s.frames.reserve(128);
+            assert_eq!(s.frames[slot].entry(), entry);
+            assert_eq!((*entry).readers, 1);
+            assert_eq!(s.poll_restore(22), Err(Error::Stale));
+            assert_eq!(s.poll_restore(21), Ok(PrefixRestore::Pending(21)));
+            s.cancel(21).unwrap();
+            assert_eq!((*entry).readers, 1);
+            assert_eq!(s.poll_restore(21), Ok(PrefixRestore::Pending(21)));
+            assert!(!s.is_idle(), "cancellation is not a transfer fence");
+            // Emulate the external transfer's drainage, not a real Device fence.
+            let p = s.pending.as_mut().unwrap();
+            assert_eq!(index::mos_prefix_release(&mut p.lease), 0);
+            p.done = true;
+            assert_eq!(s.poll_restore(21), Ok(PrefixRestore::Miss));
+            assert_eq!((*entry).readers, 0);
+            assert!(
+                s.is_idle(),
+                "only the drained original lookup may yield to pressure"
+            );
+            s.invalidate().unwrap();
+            assert!((*entry).cache.is_null());
+            assert_eq!(
+                s.start_restore(work(), &[9, 10, 11], 7, 23),
+                Ok(PrefixRestore::Miss)
+            );
+            m.free(s.frames[slot].snapshot.take().unwrap().into_object())
+                .unwrap();
+            m.free(s.owner).unwrap();
+        }
+    }
     #[test]
-    fn flush_hides_future_lookup_while_the_original_reader_keeps_its_frame(){unsafe{
-        let(mut s,mut m,slot)=saved();let entry=s.frames[slot].entry();
-        assert_eq!(s.start_restore(work(),&[9,10,11],7,21),Ok(PrefixRestore::Pending(21)));s.invalidate().unwrap();
-        assert_eq!((*entry).readers,1);assert!(!s.frames[slot].valid);assert!(s.frames[slot].snapshot.is_some());
-        let p=s.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut p.lease),0);p.done=true;
-        assert_eq!(s.poll_restore(21),Ok(PrefixRestore::Restored(PrefixReceipt{consumed:2,source:Tier::Ram})));
-        assert_eq!(s.start_restore(work(),&[9,10,11],7,23),Ok(PrefixRestore::Miss));
-        s.invalidate().unwrap();assert!((*entry).cache.is_null());
-        m.free(s.frames[slot].snapshot.take().unwrap().into_object()).unwrap();m.free(s.owner).unwrap();
-    }}
+    fn flush_hides_future_lookup_while_the_original_reader_keeps_its_frame() {
+        unsafe {
+            let (mut s, mut m, slot) = saved();
+            let entry = s.frames[slot].entry();
+            assert_eq!(
+                s.start_restore(work(), &[9, 10, 11], 7, 21),
+                Ok(PrefixRestore::Pending(21))
+            );
+            s.invalidate().unwrap();
+            assert_eq!((*entry).readers, 1);
+            assert!(!s.frames[slot].valid);
+            assert!(s.frames[slot].snapshot.is_some());
+            let p = s.pending.as_mut().unwrap();
+            assert_eq!(index::mos_prefix_release(&mut p.lease), 0);
+            p.done = true;
+            assert_eq!(
+                s.poll_restore(21),
+                Ok(PrefixRestore::Restored(PrefixReceipt {
+                    consumed: 2,
+                    source: Tier::Ram
+                }))
+            );
+            assert_eq!(
+                s.start_restore(work(), &[9, 10, 11], 7, 23),
+                Ok(PrefixRestore::Miss)
+            );
+            s.invalidate().unwrap();
+            assert!((*entry).cache.is_null());
+            m.free(s.frames[slot].snapshot.take().unwrap().into_object())
+                .unwrap();
+            m.free(s.owner).unwrap();
+        }
+    }
 }
 
-#[cfg(all(test,feature="kernel"))]
-mod admission_tests{
+#[cfg(all(test, feature = "kernel"))]
+mod admission_tests {
     use super::*;
-    use crate::{gpu::page_tables::{Hardware,PageTables,Quiescent},memory::{Kind as MemoryKind,Location,Range}};
+    use crate::{
+        gpu::page_tables::{Hardware, PageTables, Quiescent},
+        memory::{Kind as MemoryKind, Location, Range},
+    };
     struct Unpublished;
-    impl Hardware for Unpublished{
-        type Fence=u64;
-        fn read(&mut self,_:Location)->memory::Result<u64>{Ok(0)}
-        fn write(&mut self,_:Location,_:u64)->memory::Result<()>{panic!("no PTE may publish after admission exhaustion")}
-        fn flush(&mut self)->memory::Result<()>{panic!("no MMU flush before admission")}
-        fn invalidate(&mut self,_:Location)->memory::Result<u64>{panic!("no MMU ticket before admission")}
-        fn completed(&mut self,_:&u64)->memory::Result<bool>{panic!("no fabricated MMU fence")}
+    impl Hardware for Unpublished {
+        type Fence = u64;
+        fn read(&mut self, _: Location) -> memory::Result<u64> {
+            Ok(0)
+        }
+        fn write(&mut self, _: Location, _: u64) -> memory::Result<()> {
+            panic!("no PTE may publish after admission exhaustion")
+        }
+        fn flush(&mut self) -> memory::Result<()> {
+            panic!("no MMU flush before admission")
+        }
+        fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
+            panic!("no MMU ticket before admission")
+        }
+        fn completed(&mut self, _: &u64) -> memory::Result<bool> {
+            panic!("no fabricated MMU fence")
+        }
     }
     #[test]
-    fn exhausted_page_table_admission_skips_save_or_misses_restore_without_losing_the_reader(){unsafe{
-        for restore in [false,true]{
-            let(mut store,mut memory,slot)=super::tests::saved();
-            let object=store.frames[slot].snapshot.as_ref().unwrap().object();
-            let version=store.frames[slot].snapshot.as_ref().unwrap().version();
-            let mut held=Vec::new();while let Ok(id)=memory.allocate(MemoryKind::Program,Tier::Ram,4096,4096){held.push(id)}
-            let mut tables=PageTables::<16>::new(Location{tier:Tier::Ram,address:0x80000},Range{address:0x4000000,bytes:0x800000}).unwrap();
-            let cause=tables.map(&mut memory,&mut Unpublished,object,0x4000000,&Quiescent::after_work_fence()).err().unwrap();
-            assert_eq!(cause,memory::Error::Capacity);assert!(!tables.uncertain());
-            if restore{
-                assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,31),Ok(PrefixRestore::Pending(31)));
-                assert_eq!(store.frames[slot].entry.readers,1);
-            }else{
-                store.invalidate().unwrap();
-                store.pending=Some(Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:31,cancelled:false,done:false,published:false,
-                    source:Tier::Ram,started:clock(),mapped:0,copied:0,device_ns:0,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None,shadowed:false,ring:0,committed:false,answered:false,current:None,#[cfg(feature="kernel")]mover:None,#[cfg(feature="kernel")]lent:None});
+    fn exhausted_page_table_admission_skips_save_or_misses_restore_without_losing_the_reader() {
+        unsafe {
+            for restore in [false, true] {
+                let (mut store, mut memory, slot) = super::tests::saved();
+                let object = store.frames[slot].snapshot.as_ref().unwrap().object();
+                let version = store.frames[slot].snapshot.as_ref().unwrap().version();
+                let mut held = Vec::new();
+                while let Ok(id) = memory.allocate(MemoryKind::Program, Tier::Ram, 4096, 4096) {
+                    held.push(id)
+                }
+                let mut tables = PageTables::<16>::new(
+                    Location {
+                        tier: Tier::Ram,
+                        address: 0x80000,
+                    },
+                    Range {
+                        address: 0x4000000,
+                        bytes: 0x800000,
+                    },
+                )
+                .unwrap();
+                let cause = tables
+                    .map(
+                        &mut memory,
+                        &mut Unpublished,
+                        object,
+                        0x4000000,
+                        &Quiescent::after_work_fence(),
+                    )
+                    .err()
+                    .unwrap();
+                assert_eq!(cause, memory::Error::Capacity);
+                assert!(!tables.uncertain());
+                if restore {
+                    assert_eq!(
+                        store.start_restore(super::tests::work(), &[9, 10, 11], 7, 31),
+                        Ok(PrefixRestore::Pending(31))
+                    );
+                    assert_eq!(store.frames[slot].entry.readers, 1);
+                } else {
+                    store.invalidate().unwrap();
+                    store.pending = Some(Pending {
+                        kind: Kind::Save,
+                        slot,
+                        work: super::tests::work(),
+                        ticket: 31,
+                        cancelled: false,
+                        done: false,
+                        published: false,
+                        source: Tier::Ram,
+                        started: clock(),
+                        mapped: 0,
+                        copied: 0,
+                        device_ns: 0,
+                        lease: index::Lease {
+                            entry: ptr::null_mut(),
+                            epoch: 0,
+                        },
+                        transfer: None,
+                        step: None,
+                        completion: None,
+                        shadowed: false,
+                        ring: 0,
+                        committed: false,
+                        answered: false,
+                        current: None,
+                        #[cfg(feature = "kernel")]
+                        mover: None,
+                        #[cfg(feature = "kernel")]
+                        lent: None,
+                    });
+                }
+                let mut op = store.pending.take().unwrap();
+                let result = Err(Frame::admission_error(cause, !tables.uncertain()));
+                assert_eq!(
+                    Store::mapping_admission(&mut store.frames[slot], &mut op, result),
+                    Ok(false)
+                );
+                assert!(op.done);
+                assert!(!op.published);
+                assert!(op.step.is_none());
+                assert!(op.transfer.is_none());
+                store.pending = Some(op);
+                if restore {
+                    assert_eq!(store.poll_restore(31), Ok(PrefixRestore::Miss));
+                    assert_eq!(store.frames[slot].entry.readers, 0);
+                    assert_eq!(
+                        store.frames[slot].snapshot.as_ref().unwrap().version(),
+                        version
+                    );
+                    assert_eq!(
+                        store.start_restore(super::tests::work(), &[9, 10, 11], 7, 32),
+                        Ok(PrefixRestore::Pending(32))
+                    );
+                    assert_eq!(
+                        store.frames[slot].entry.readers, 1,
+                        "a fresh lookup still owns the original Snapshot"
+                    );
+                    let op = store.pending.as_mut().unwrap();
+                    assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+                    op.done = true;
+                    op.cancelled = true;
+                    assert_eq!(store.poll_restore(32), Ok(PrefixRestore::Miss));
+                } else {
+                    assert_eq!(store.poll_save(31), Ok(PrefixPublish::Skipped));
+                }
+                // Uncertain storage keeps the ticket/reader pending; a capacity
+                // label cannot manufacture a known-unpublished MMU transaction.
+                let mut op = Pending {
+                    kind: Kind::Save,
+                    slot,
+                    work: super::tests::work(),
+                    ticket: 33,
+                    cancelled: false,
+                    done: false,
+                    published: false,
+                    source: Tier::Ram,
+                    started: clock(),
+                    mapped: 0,
+                    copied: 0,
+                    device_ns: 0,
+                    lease: index::Lease {
+                        entry: ptr::null_mut(),
+                        epoch: 0,
+                    },
+                    transfer: None,
+                    step: None,
+                    completion: None,
+                    shadowed: false,
+                    ring: 0,
+                    committed: false,
+                    answered: false,
+                    current: None,
+                    #[cfg(feature = "kernel")]
+                    mover: None,
+                    #[cfg(feature = "kernel")]
+                    lent: None,
+                };
+                assert_eq!(
+                    Store::mapping_admission(
+                        &mut store.frames[slot],
+                        &mut op,
+                        Err(Frame::admission_error(cause, false))
+                    ),
+                    Err(Error::Engine)
+                );
+                assert!(!op.done);
+                for id in held {
+                    memory.free(id).unwrap();
+                }
+                memory.free(object).unwrap();
+                memory.free(store.owner).unwrap();
             }
-            let mut op=store.pending.take().unwrap();
-            let result=Err(Frame::admission_error(cause,!tables.uncertain()));
-            assert_eq!(Store::mapping_admission(&mut store.frames[slot],&mut op,result),Ok(false));
-            assert!(op.done);assert!(!op.published);assert!(op.step.is_none());assert!(op.transfer.is_none());
-            store.pending=Some(op);
-            if restore{
-                assert_eq!(store.poll_restore(31),Ok(PrefixRestore::Miss));
-                assert_eq!(store.frames[slot].entry.readers,0);
-                assert_eq!(store.frames[slot].snapshot.as_ref().unwrap().version(),version);
-                assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,32),Ok(PrefixRestore::Pending(32)));
-                assert_eq!(store.frames[slot].entry.readers,1,"a fresh lookup still owns the original Snapshot");
-                let op=store.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut op.lease),0);op.done=true;op.cancelled=true;
-                assert_eq!(store.poll_restore(32),Ok(PrefixRestore::Miss));
-            }else{assert_eq!(store.poll_save(31),Ok(PrefixPublish::Skipped));}
-            // Uncertain storage keeps the ticket/reader pending; a capacity
-            // label cannot manufacture a known-unpublished MMU transaction.
-            let mut op=Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:33,cancelled:false,done:false,published:false,
-                source:Tier::Ram,started:clock(),mapped:0,copied:0,device_ns:0,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None,shadowed:false,ring:0,committed:false,answered:false,current:None,#[cfg(feature="kernel")]mover:None,#[cfg(feature="kernel")]lent:None};
-            assert_eq!(Store::mapping_admission(&mut store.frames[slot],&mut op,Err(Frame::admission_error(cause,false))),Err(Error::Engine));
-            assert!(!op.done);
-            for id in held{memory.free(id).unwrap();}
-            memory.free(object).unwrap();memory.free(store.owner).unwrap();
         }
-    }}
+    }
 }
 
-#[cfg(all(test,feature="kernel"))]
-mod mapping_lifetime_tests{
+#[cfg(all(test, feature = "kernel"))]
+mod mapping_lifetime_tests {
     use super::*;
     #[test]
-    fn completed_copy_keeps_ticket_pending_until_temporary_mapping_ownership_returns(){unsafe{
-        for restore in [false,true]{
-            let(mut store,mut memory,slot)=super::tests::saved();
-            let object=store.frames[slot].snapshot.as_ref().unwrap().object();
-            let version=store.frames[slot].snapshot.as_ref().unwrap().version();
-            // The same recorded Object remains owned through mapping retirement.
-            // Copy/MMU completion is EMULATED here; no Mapping/fence is fabricated.
-            store.frames[slot].mapping.id=Some(object);
-            if restore{
-                assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,41),Ok(PrefixRestore::Pending(41)));
-                let op=store.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut op.lease),0);op.done=true;
-                assert_eq!(store.poll_restore(41),Ok(PrefixRestore::Pending(41)));
-            }else{
-                store.pending=Some(Pending{kind:Kind::Save,slot,work:super::tests::work(),ticket:41,cancelled:false,done:true,published:true,
-                    source:Tier::Ram,started:clock(),mapped:0,copied:0,device_ns:0,lease:index::Lease{entry:ptr::null_mut(),epoch:0},transfer:None,step:None,completion:None,shadowed:false,ring:0,committed:false,answered:false,current:None,#[cfg(feature="kernel")]mover:None,#[cfg(feature="kernel")]lent:None});
-                assert_eq!(store.poll_save(41),Ok(PrefixPublish::Pending(41)));
+    fn completed_copy_keeps_ticket_pending_until_temporary_mapping_ownership_returns() {
+        unsafe {
+            for restore in [false, true] {
+                let (mut store, mut memory, slot) = super::tests::saved();
+                let object = store.frames[slot].snapshot.as_ref().unwrap().object();
+                let version = store.frames[slot].snapshot.as_ref().unwrap().version();
+                // The same recorded Object remains owned through mapping retirement.
+                // Copy/MMU completion is EMULATED here; no Mapping/fence is fabricated.
+                store.frames[slot].mapping.id = Some(object);
+                if restore {
+                    assert_eq!(
+                        store.start_restore(super::tests::work(), &[9, 10, 11], 7, 41),
+                        Ok(PrefixRestore::Pending(41))
+                    );
+                    let op = store.pending.as_mut().unwrap();
+                    assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+                    op.done = true;
+                    assert_eq!(store.poll_restore(41), Ok(PrefixRestore::Pending(41)));
+                } else {
+                    store.pending = Some(Pending {
+                        kind: Kind::Save,
+                        slot,
+                        work: super::tests::work(),
+                        ticket: 41,
+                        cancelled: false,
+                        done: true,
+                        published: true,
+                        source: Tier::Ram,
+                        started: clock(),
+                        mapped: 0,
+                        copied: 0,
+                        device_ns: 0,
+                        lease: index::Lease {
+                            entry: ptr::null_mut(),
+                            epoch: 0,
+                        },
+                        transfer: None,
+                        step: None,
+                        completion: None,
+                        shadowed: false,
+                        ring: 0,
+                        committed: false,
+                        answered: false,
+                        current: None,
+                        #[cfg(feature = "kernel")]
+                        mover: None,
+                        #[cfg(feature = "kernel")]
+                        lent: None,
+                    });
+                    assert_eq!(store.poll_save(41), Ok(PrefixPublish::Pending(41)));
+                }
+                assert!(store.frames[slot].mapping.has_ownership());
+                assert_eq!(
+                    store.start_restore(super::tests::work(), &[9, 10, 11], 7, 42),
+                    Ok(PrefixRestore::Miss),
+                    "no second transfer may reuse this frame before retirement"
+                );
+                assert_eq!(
+                    store.frames[slot].snapshot.as_ref().unwrap().version(),
+                    version
+                );
+                assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
+                // Emulate the SAME original retirement owner returning its last
+                // capability. Cached Snapshot bytes/Entry/identity never move.
+                store.frames[slot].mapping.id = None;
+                if restore {
+                    assert_eq!(
+                        store.poll_restore(41),
+                        Ok(PrefixRestore::Restored(PrefixReceipt {
+                            consumed: 2,
+                            source: Tier::Ram
+                        }))
+                    );
+                } else {
+                    assert_eq!(store.poll_save(41), Ok(PrefixPublish::Published));
+                }
+                assert_eq!(
+                    store.start_restore(super::tests::work(), &[9, 10, 11], 7, 43),
+                    Ok(PrefixRestore::Pending(43))
+                );
+                assert_eq!(store.frames[slot].entry.readers, 1);
+                let op = store.pending.as_mut().unwrap();
+                assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+                op.done = true;
+                op.cancelled = true;
+                assert_eq!(store.poll_restore(43), Ok(PrefixRestore::Miss));
+                store.invalidate().unwrap();
+                memory.free(object).unwrap();
+                memory.free(store.owner).unwrap();
             }
-            assert!(store.frames[slot].mapping.has_ownership());
-            assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,42),Ok(PrefixRestore::Miss),"no second transfer may reuse this frame before retirement");
-            assert_eq!(store.frames[slot].snapshot.as_ref().unwrap().version(),version);
-            assert_eq!(memory.get(object).unwrap().location.tier,Tier::Ram);
-            // Emulate the SAME original retirement owner returning its last
-            // capability. Cached Snapshot bytes/Entry/identity never move.
-            store.frames[slot].mapping.id=None;
-            if restore{assert_eq!(store.poll_restore(41),Ok(PrefixRestore::Restored(PrefixReceipt{consumed:2,source:Tier::Ram})));}
-            else{assert_eq!(store.poll_save(41),Ok(PrefixPublish::Published));}
-            assert_eq!(store.start_restore(super::tests::work(),&[9,10,11],7,43),Ok(PrefixRestore::Pending(43)));
-            assert_eq!(store.frames[slot].entry.readers,1);
-            let op=store.pending.as_mut().unwrap();assert_eq!(index::mos_prefix_release(&mut op.lease),0);op.done=true;op.cancelled=true;
-            assert_eq!(store.poll_restore(43),Ok(PrefixRestore::Miss));
-            store.invalidate().unwrap();memory.free(object).unwrap();memory.free(store.owner).unwrap();
         }
-    }}
+    }
 }

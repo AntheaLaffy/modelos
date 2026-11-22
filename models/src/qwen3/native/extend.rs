@@ -32,11 +32,22 @@ impl ExtendAttention {
     /// rows remain separate views of this Step's packed QKV. The owner checks
     /// all metadata contents and complete extents before publishing the Step.
     pub fn build(&self) -> Result<ExtendLaunch> {
-        let q=self.query_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
-        let kv=self.kv_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
-        let packed=q.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
-        if self.head_dim==0 || self.kv_heads==0 || self.query_heads%self.kv_heads!=0 || self.rows == 0
-            || self.rows as u64*packed as u64>i32::MAX as u64
+        let q = self
+            .query_heads
+            .checked_mul(self.head_dim)
+            .ok_or(Error::Bounds)?;
+        let kv = self
+            .kv_heads
+            .checked_mul(self.head_dim)
+            .ok_or(Error::Bounds)?;
+        let packed = q
+            .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
+            .ok_or(Error::Bounds)?;
+        if self.head_dim == 0
+            || self.kv_heads == 0
+            || self.query_heads % self.kv_heads != 0
+            || self.rows == 0
+            || self.rows as u64 * packed as u64 > i32::MAX as u64
             || self.requests == 0
             || self.requests > self.rows
             || self.max_extend == 0
@@ -72,7 +83,7 @@ impl ExtendAttention {
             crate::qwen3::native::attention::scale(self.head_dim).to_bits(),
             1f32.to_bits(),
             1f32.to_bits(),
-            self.query_heads/self.kv_heads,
+            self.query_heads / self.kv_heads,
             packed,
             self.head_dim,
             self.new_kv_stride,
@@ -104,7 +115,11 @@ impl ExtendAttention {
         // Trailing compiler profile/global scratch parameters stay NULL.
         Ok(ExtendLaunch {
             parameters: p,
-            grid: [self.requests, self.query_heads, self.max_extend.div_ceil(64)],
+            grid: [
+                self.requests,
+                self.query_heads,
+                self.max_extend.div_ceil(64),
+            ],
         })
     }
 }

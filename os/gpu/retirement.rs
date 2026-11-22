@@ -47,7 +47,9 @@ impl<F> Unmap<F> {
     }
     /// Exact immutable operation; the caller chooses its Step, dependencies
     /// and device index. Returning this value neither posts nor retires it.
-    pub fn op(&self) -> Op<'static> { self.op }
+    pub fn op(&self) -> Op<'static> {
+        self.op
+    }
     /// Whether the actual MMU fence completed, not merely whether PTEs cleared.
     pub fn finished(&self) -> bool {
         matches!(self.state, State::Done)

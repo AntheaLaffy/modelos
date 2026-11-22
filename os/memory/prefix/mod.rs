@@ -56,7 +56,7 @@ const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
 pub(super) const READY: u32 = 2;
 const MOVING: u32 = 3;
-const INVALIDATED:u32=4;
+const INVALIDATED: u32 = 4;
 fn storage<T>(p: *const T, n: u64) -> bool {
     let a = p as usize as u64;
     let Some(bytes) = n.checked_mul(size_of::<T>() as u64) else {
@@ -275,11 +275,7 @@ pub unsafe fn mos_prefix_index_longest(
 }
 /// # Safety
 /// Same owner/key lifetime contract. Representative pointers are repaired first.
-pub unsafe fn mos_prefix_index_remove(
-    t: *mut Index,
-    key: *const u32,
-    length: u64,
-) -> *mut c_void {
+pub unsafe fn mos_prefix_index_remove(t: *mut Index, key: *const u32, length: u64) -> *mut c_void {
     let found = mos_prefix_index_longest(t, key, length);
     if found.is_null() || (*found).length != length {
         return ptr::null_mut();
@@ -422,12 +418,25 @@ pub unsafe fn mos_prefix_cache_init(
 /// # Safety
 /// The arena is fresh, stable and disjoint from every node/key/entry. The
 /// owner retains it through removal of every branch that may borrow it.
-pub(crate) unsafe fn extend_nodes(c:*mut Cache,nodes:*mut Node,count:u32)->super::Result<()>{
-    if !storage(c,1)||!storage(nodes,u64::from(count))||count==0{return Err(super::Error::Invalid)}
-    let bytes=u64::from(count).checked_mul(size_of::<Node>()as u64).ok_or(super::Error::Invalid)?;
-    if !fits(&*c,RAM,bytes){return Err(super::Error::NoSpace)}
-    for i in 0..count{give(ptr::addr_of_mut!((*c).index),nodes.add(i as usize));}
-    (*c).used[RAM]+=bytes;Ok(())
+pub(crate) unsafe fn extend_nodes(
+    c: *mut Cache,
+    nodes: *mut Node,
+    count: u32,
+) -> super::Result<()> {
+    if !storage(c, 1) || !storage(nodes, u64::from(count)) || count == 0 {
+        return Err(super::Error::Invalid);
+    }
+    let bytes = u64::from(count)
+        .checked_mul(size_of::<Node>() as u64)
+        .ok_or(super::Error::Invalid)?;
+    if !fits(&*c, RAM, bytes) {
+        return Err(super::Error::NoSpace);
+    }
+    for i in 0..count {
+        give(ptr::addr_of_mut!((*c).index), nodes.add(i as usize));
+    }
+    (*c).used[RAM] += bytes;
+    Ok(())
 }
 /// # Safety
 /// key length covers ALL state dependencies; consumed is the independently
@@ -612,10 +621,15 @@ pub unsafe fn mos_prefix_release(lease: *mut Lease) -> i32 {
 /// or reusing its radix value. Removal remains illegal until its last reader.
 /// # Safety
 /// One owner, same stable Entry and backing; no Move or SAVE is in flight.
-pub(crate) unsafe fn invalidate_entry(e:*mut Entry)->super::Result<()>{
-    if !storage(e,1)||(*e).cache.is_null(){return Err(super::Error::Stale)}
-    if (*e).phase!=READY&&(*e).phase!=INVALIDATED{return Err(super::Error::Busy)}
-    (*e).phase=INVALIDATED;Ok(())
+pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> super::Result<()> {
+    if !storage(e, 1) || (*e).cache.is_null() {
+        return Err(super::Error::Stale);
+    }
+    if (*e).phase != READY && (*e).phase != INVALIDATED {
+        return Err(super::Error::Busy);
+    }
+    (*e).phase = INVALIDATED;
+    Ok(())
 }
 /// # Safety
 /// No readers/savers/Move may borrow this entry or its actual backing.
@@ -623,7 +637,7 @@ pub unsafe fn mos_prefix_remove(e: *mut Entry) -> i32 {
     if !storage(e, 1) || (*e).cache.is_null() {
         return INVALID;
     }
-    if !matches!((*e).phase,READY|INVALIDATED) || (*e).readers != 0 {
+    if !matches!((*e).phase, READY | INVALIDATED) || (*e).readers != 0 {
         return BUSY;
     }
     erase(e);
@@ -645,7 +659,12 @@ pub struct MoveOp {
 impl MoveOp {
     /// Unpublished metadata in the caller's charged, stationary storage.
     pub const fn new() -> Self {
-        Self { items: ptr::null(), count: 0, active: 0, result: 0 }
+        Self {
+            items: ptr::null(),
+            count: 0,
+            active: 0,
+            result: 0,
+        }
     }
     /// Borrow the original entries and hide them from new readers. This calls
     /// the sole radix movement implementation and submits no physical work.
@@ -654,8 +673,11 @@ impl MoveOp {
     /// remain retained through finish or recovery from uncertainty.
     pub unsafe fn begin(&mut self, items: &[MoveItem]) -> super::Result<()> {
         match mos_prefix_move_begin(self, items.as_ptr(), items.len() as u64) {
-            0 => Ok(()), BUSY => Err(super::Error::Busy), SPACE => Err(super::Error::NoSpace),
-            OVERFLOW => Err(super::Error::Capacity), STALE => Err(super::Error::Stale),
+            0 => Ok(()),
+            BUSY => Err(super::Error::Busy),
+            SPACE => Err(super::Error::NoSpace),
+            OVERFLOW => Err(super::Error::Capacity),
+            STALE => Err(super::Error::Stale),
             _ => Err(super::Error::Invalid),
         }
     }
@@ -666,18 +688,17 @@ impl MoveOp {
     /// passed here; both backings and this active metadata remain retained.
     pub unsafe fn finish(&mut self, committed: bool) -> super::Result<()> {
         let result = if committed { 0 } else { -125 };
-        if mos_prefix_move_finish(self, result) == result { Ok(()) }
-        else { Err(super::Error::Stale) }
+        if mos_prefix_move_finish(self, result) == result {
+            Ok(())
+        } else {
+            Err(super::Error::Stale)
+        }
     }
 }
 /// # Safety
 /// The complete immutable batch and all actual source/target backings stay
 /// leased through the shared data+mapping fence. No physical I/O is submitted.
-pub unsafe fn mos_prefix_move_begin(
-    op: *mut MoveOp,
-    items: *const MoveItem,
-    count: u64,
-) -> i32 {
+pub unsafe fn mos_prefix_move_begin(op: *mut MoveOp, items: *const MoveItem, count: u64) -> i32 {
     if !storage(op, 1) || !storage(items, count) || count == 0 {
         return INVALID;
     }
@@ -797,7 +818,6 @@ pub unsafe fn mos_prefix_move_finish(op: *mut MoveOp, result: i32) -> i32 {
 
 pub mod snapshot;
 
-
 /// Instance accounting/configuration for the provider's original prefix owner.
 /// No token key, lookup, backing or cache lifetime is stored here.
 pub struct Reservation {
@@ -808,4 +828,3 @@ pub struct Reservation {
     pub device: u64,
     pub publishes: u64,
 }
-

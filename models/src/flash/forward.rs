@@ -8,10 +8,10 @@
 //! emitted its Ops in order. `Forward::build` does that, and it takes its
 //! order from `prompt_step::stages`, which is the engine's own placement, so
 //! the plan a model follows and the nodes the engine posts are one list.
-use modelos_core::{Error, Result};
 use super::prompt_step::{self, Layer, Stage};
 use super::weights::Geometry;
 use modelos_core::resources::{Op, Producer, Release, Rows};
+use modelos_core::{Error, Result};
 
 /// Which phase a round is: a prompt pass fills the KV from many rows, a
 /// decode round advances one.
@@ -103,7 +103,14 @@ impl<'a> Forward<'a> {
         if walks != experts.len() {
             return Err(Error::Invalid);
         }
-        Ok(Self { geometry, stages, experts, phase, first: rows.first, count: rows.count })
+        Ok(Self {
+            geometry,
+            stages,
+            experts,
+            phase,
+            first: rows.first,
+            count: rows.count,
+        })
     }
 
     pub fn phase(&self) -> Phase {
@@ -164,7 +171,10 @@ impl Forward<'_> {
     /// caller sets them because the owner owns the batch: a prompt pass and
     /// a decode round differ only in which rows it hands over.
     pub fn rows(&self) -> Rows {
-        Rows { first: self.first, count: self.count }
+        Rows {
+            first: self.first,
+            count: self.count,
+        }
     }
 }
 

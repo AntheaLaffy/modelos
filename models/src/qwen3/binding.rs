@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 tensor semantics over a checked Image directory; no device work.
-use modelos_core::image::{NativeDirectory, NativeBinding, BoundTensor, Error, Result};
+use modelos_core::image::{BoundTensor, Error, NativeBinding, NativeDirectory, Result};
 const INVALID: Error = Error::Invalid;
 fn require(
     directory: &NativeDirectory<'_>,
@@ -104,39 +104,68 @@ impl core::fmt::Write for Name {
 }
 /// A model contains architecture semantics only. The checked Image supplies
 /// its dimensions, selected original Programs and per-Instance tensor VAs.
-pub struct Model<'a> { binding: NativeBinding<'a> }
+pub struct Model<'a> {
+    binding: NativeBinding<'a>,
+}
 pub struct Layer<'a> {
-    pub input_norm: BoundTensor<'a>, pub output_norm: BoundTensor<'a>,
-    pub query_norm: BoundTensor<'a>, pub key_norm: BoundTensor<'a>,
-    pub output: BoundTensor<'a>, pub down: BoundTensor<'a>,
-    pub qkv: BoundTensor<'a>, pub gate_up: BoundTensor<'a>,
+    pub input_norm: BoundTensor<'a>,
+    pub output_norm: BoundTensor<'a>,
+    pub query_norm: BoundTensor<'a>,
+    pub key_norm: BoundTensor<'a>,
+    pub output: BoundTensor<'a>,
+    pub down: BoundTensor<'a>,
+    pub qkv: BoundTensor<'a>,
+    pub gate_up: BoundTensor<'a>,
 }
 impl<'a> Model<'a> {
     pub fn bind(binding: NativeBinding<'a>) -> Result<Self> {
         validate(binding.directory())?;
         Ok(Self { binding })
     }
-    pub fn facts(&self) -> modelos_core::image::Header { self.binding.directory().metadata() }
-    pub fn envelope(&self)->Result<modelos_core::image::Envelope> {self.binding.directory().envelope()}
-    pub fn name(&self)->Result<&'a [u8]> {self.binding.directory().name()}
-    pub(crate) fn mappings(&self)->impl Iterator<Item=&'a modelos_core::gpu::page_tables::Mapping>+'_ {self.binding.mappings()}
+    pub fn facts(&self) -> modelos_core::image::Header {
+        self.binding.directory().metadata()
+    }
+    pub fn envelope(&self) -> Result<modelos_core::image::Envelope> {
+        self.binding.directory().envelope()
+    }
+    pub fn name(&self) -> Result<&'a [u8]> {
+        self.binding.directory().name()
+    }
+    pub(crate) fn mappings(
+        &self,
+    ) -> impl Iterator<Item = &'a modelos_core::gpu::page_tables::Mapping> + '_ {
+        self.binding.mappings()
+    }
 
-    pub fn embedding(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"model.embed_tokens.weight") }
-    pub fn head(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"lm_head.weight") }
-    pub fn final_norm(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"model.norm.weight") }
-    pub fn rotary(&self) -> Result<BoundTensor<'a>> { self.binding.tensor_named(b"rotary.cos_sin") }
+    pub fn embedding(&self) -> Result<BoundTensor<'a>> {
+        self.binding.tensor_named(b"model.embed_tokens.weight")
+    }
+    pub fn head(&self) -> Result<BoundTensor<'a>> {
+        self.binding.tensor_named(b"lm_head.weight")
+    }
+    pub fn final_norm(&self) -> Result<BoundTensor<'a>> {
+        self.binding.tensor_named(b"model.norm.weight")
+    }
+    pub fn rotary(&self) -> Result<BoundTensor<'a>> {
+        self.binding.tensor_named(b"rotary.cos_sin")
+    }
     /// Borrow the selected Image's complete Program directory, including
     /// callable-only dependencies. No compiled-in module or model table.
-    pub fn programs(&self)->impl Iterator<Item=Result<modelos_core::image::Program<'a>>>+'_ {
+    pub fn programs(&self) -> impl Iterator<Item = Result<modelos_core::image::Program<'a>>> + '_ {
         self.binding.directory().programs()
     }
     pub fn program(&self, role: &[u8]) -> Result<modelos_core::image::Program<'a>> {
         self.binding.directory().program_named(role)
     }
     pub fn layer(&self, index: u32) -> Result<Layer<'a>> {
-        if index >= self.facts().layers { return Err(INVALID); }
+        if index >= self.facts().layers {
+            return Err(INVALID);
+        }
         use core::fmt::Write;
-        let mut name = Name { data: [0; 96], used: 0 };
+        let mut name = Name {
+            data: [0; 96],
+            used: 0,
+        };
         write!(&mut name, "model.layers.{index}.").map_err(|_| INVALID)?;
         let prefix = name.used;
         let mut tensor = |suffix: &str| -> Result<BoundTensor<'a>> {
@@ -156,4 +185,3 @@ impl<'a> Model<'a> {
         })
     }
 }
-

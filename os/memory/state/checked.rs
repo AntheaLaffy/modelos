@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Checked storage arithmetic for generic Version and copy metadata.
-use core::mem::{align_of,size_of};
-type Result<T> = core::result::Result<T,i32>;
-const INVALID:i32 = -22;
+use core::mem::{align_of, size_of};
+type Result<T> = core::result::Result<T, i32>;
+const INVALID: i32 = -22;
 pub(crate) fn add(a: u64, b: u64) -> Result<u64> {
     a.checked_add(b).ok_or(INVALID)
 }

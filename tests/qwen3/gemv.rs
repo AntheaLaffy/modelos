@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use modelos_models::qwen3::native as native;
+use modelos_models::qwen3::native;
 use native::gemv::Gemv;
 fn config() -> Gemv {
     Gemv {
@@ -97,4 +97,3 @@ for file in pathlib.Path(sys.argv[1]).glob('cupti-*.jsonl'):
     }
     assert_eq!(count, 5);
 }
-

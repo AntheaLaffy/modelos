@@ -85,9 +85,7 @@ fn inject(b: &[UnsafeCell<u8>], counter: u32, frame: Frame<'_>) {
 }
 #[test]
 fn all_original_boot_tx_frames_are_the_same_supported_wire_abi() {
-    let tape =
-        std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin")))
-            .unwrap();
+    let tape = std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin"))).unwrap();
     let (mut at, mut count) = (0, 0);
     while at < tape.len() {
         let k = u32::from_le_bytes(tape[at..at + 4].try_into().unwrap());

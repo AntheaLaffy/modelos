@@ -447,7 +447,7 @@ pub struct ReplyObservation {
     pub kind: u32,
     pub bytes: usize,
     /// First differing payload byte, when both replies contain that byte.
-    pub difference: Option<(usize,u8,u8)>,
+    pub difference: Option<(usize, u8, u8)>,
 }
 /// The first mechanism refusal before conversion to the shared Device error.
 /// Observing it neither drains hardware nor authorizes scratch reclamation.
@@ -555,7 +555,9 @@ impl<'a, H: Hardware> Executor<'a, H> {
         self.uncertain
     }
     /// First actual mechanism failure and original operation; no retry/reset.
-    pub fn refusal(&self) -> Option<Refusal> { self.refusal }
+    pub fn refusal(&self) -> Option<Refusal> {
+        self.refusal
+    }
     /// Current original tape byte offset; observation only.
     pub fn offset(&self) -> usize {
         self.at
@@ -662,8 +664,13 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 self.reply = Some(ReplyObservation {
                     kind: received.kind as u32,
                     bytes: received.bytes,
-                    difference: p.iter().zip(self.rx.iter().take(received.bytes)).enumerate()
-                        .find_map(|(index,(&expected,&actual))| (expected != actual).then_some((index,expected,actual))),
+                    difference: p
+                        .iter()
+                        .zip(self.rx.iter().take(received.bytes))
+                        .enumerate()
+                        .find_map(|(index, (&expected, &actual))| {
+                            (expected != actual).then_some((index, expected, actual))
+                        }),
                 });
                 if received.kind as u64 != a
                     || received.bytes != p.len()
@@ -874,11 +881,19 @@ impl<H: Hardware> Device for Executor<'_, H> {
             })),
             Ok(false) => Ok(None),
             Err(e) => {
-                let (kind,address,value,payload_bytes) = record(self.program.tape,self.at)
-                    .map(|(kind,address,value,payload,_)| (kind,address,value,payload.len()))
-                    .unwrap_or((u32::MAX,0,0,0));
-                self.refusal = Some(Refusal { error:e, offset:self.at, part:self.part,
-                    kind,address,value,payload_bytes,reply:self.reply });
+                let (kind, address, value, payload_bytes) = record(self.program.tape, self.at)
+                    .map(|(kind, address, value, payload, _)| (kind, address, value, payload.len()))
+                    .unwrap_or((u32::MAX, 0, 0, 0));
+                self.refusal = Some(Refusal {
+                    error: e,
+                    offset: self.at,
+                    part: self.part,
+                    kind,
+                    address,
+                    value,
+                    payload_bytes,
+                    reply: self.reply,
+                });
                 self.uncertain = true;
                 Err(engine(e))
             }
@@ -899,7 +914,9 @@ pub struct Booted<'a, H: Hardware> {
 }
 impl<'a, H: Hardware> Booted<'a, H> {
     /// Exact geometry from the already acknowledged static-GR control, if present.
-    pub fn compute(&self) -> Result<super::topology::Compute> { self.compute.ok_or(Error::Missing) }
+    pub fn compute(&self) -> Result<super::topology::Compute> {
+        self.compute.ok_or(Error::Missing)
+    }
 
     /// Live acknowledged private domain that matched the original expectation.
     pub fn domain(&self) -> Domain {

@@ -56,19 +56,31 @@ impl Residency {
             return Err(Error::Invalid);
         }
         let (parts, end) = place(0, count, size_of::<Part>(), align_of::<Part>())?;
-        let (slots, end) = place(end, count, size_of::<Allocation>(), align_of::<Allocation>())?;
+        let (slots, end) = place(
+            end,
+            count,
+            size_of::<Allocation>(),
+            align_of::<Allocation>(),
+        )?;
         let (refs, end) = place(end, count, size_of::<&Mapping>(), align_of::<&Mapping>())?;
         let align = align_of::<Part>()
             .max(align_of::<Allocation>())
             .max(align_of::<&Mapping>());
         let frame = RamBuffer::allocate(4, end as u64, align as u64).map_err(|error| {
             unsafe {
-                use crate::log::{write_str,role_hex};
-                write_str(c"ROLE_GRAPH_RESIDENCY_FRAME memory_error=".as_ptr().cast());role_hex(error as u64);
-                write_str(c" bytes=".as_ptr().cast());role_hex(end as u64);
-                write_str(c" parts=".as_ptr().cast());role_hex(count as u64);
-                write_str(c" objects=".as_ptr().cast());role_hex(crate::platform::objects::with_memory(|m|m.objects().count()) as u64);
-                write_str(c" ram_free=".as_ptr().cast());role_hex(crate::platform::objects::with_memory(|m|m.stats(memory::Tier::Ram).free_bytes));
+                use crate::log::{role_hex, write_str};
+                write_str(c"ROLE_GRAPH_RESIDENCY_FRAME memory_error=".as_ptr().cast());
+                role_hex(error as u64);
+                write_str(c" bytes=".as_ptr().cast());
+                role_hex(end as u64);
+                write_str(c" parts=".as_ptr().cast());
+                role_hex(count as u64);
+                write_str(c" objects=".as_ptr().cast());
+                role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
+                write_str(c" ram_free=".as_ptr().cast());
+                role_hex(crate::platform::objects::with_memory(|m| {
+                    m.stats(memory::Tier::Ram).free_bytes
+                }));
                 write_str(c"; original_allocation_refused\n".as_ptr().cast());
             }
             Error::Capacity
@@ -114,7 +126,11 @@ impl Residency {
                         // The slot is in this owner's charged frame, which the
                         // activation retains for the mappings' whole life.
                         let mapping = slot.mapped.as_ref().ok_or(Error::State)?.mapping();
-                        unsafe { self.refs.add(self.mapped).write(&*(mapping as *const Mapping)) };
+                        unsafe {
+                            self.refs
+                                .add(self.mapped)
+                                .write(&*(mapping as *const Mapping))
+                        };
                         self.mapped += 1;
                         continue;
                     }
@@ -130,11 +146,21 @@ impl Residency {
             }
             // The part appears at the VA the Image declares, not one the broker
             // picks: its launches address it there. A staging part has none.
-            let align = if part.va & ((2 << 20) - 1) == 0 && part.bytes & ((2 << 20) - 1) == 0 { 2 << 20 } else { 4096 };
+            let align = if part.va & ((2 << 20) - 1) == 0 && part.bytes & ((2 << 20) - 1) == 0 {
+                2 << 20
+            } else {
+                4096
+            };
             let reserved = if part.va == 0 {
                 space.reserve_object(part.object, align)
             } else {
-                space.reserve_at(memory::Range { address: part.va, bytes: part.bytes }, align)
+                space.reserve_at(
+                    memory::Range {
+                        address: part.va,
+                        bytes: part.bytes,
+                    },
+                    align,
+                )
             };
             let reservation = match reserved {
                 Ok(r) => r,
@@ -159,31 +185,49 @@ impl Residency {
     /// Retire each original Mapping/VA through its actual MMU Step, then
     /// release this owner frame. The Body and VRAM owners remain charged until
     /// this returns true; callers have already detached all model readers.
-    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,
-        last:&mut Option<super::retirement::Retirement>)->Result<bool> {
-        if self.mapped!=0 {
-            let slot=&mut*self.slots.add(self.mapped-1);
-            if slot.retire(space,next,last)? {self.mapped-=1;}
+    pub(crate) unsafe fn retire(
+        &mut self,
+        space: &mut Space<'_>,
+        next: &mut u64,
+        last: &mut Option<super::retirement::Retirement>,
+    ) -> Result<bool> {
+        if self.mapped != 0 {
+            let slot = &mut *self.slots.add(self.mapped - 1);
+            if slot.retire(space, next, last)? {
+                self.mapped -= 1;
+            }
             return Ok(false);
         }
         super::retirement::buffer(&mut self._frame)?;
         Ok(true)
     }
-    pub(crate) fn conflicts(&self,directory:&crate::image::Directory<'_>)->bool {
-        let overlaps=|va:u64,bytes:u64| {
-            (0..self.count).any(|i| {let p=unsafe{&*self.parts.add(i)};
-                p.va!=0 && va<p.va.saturating_add(p.bytes) && p.va<va.saturating_add(bytes)})
+    pub(crate) fn conflicts(&self, directory: &crate::image::Directory<'_>) -> bool {
+        let overlaps = |va: u64, bytes: u64| {
+            (0..self.count).any(|i| {
+                let p = unsafe { &*self.parts.add(i) };
+                p.va != 0 && va < p.va.saturating_add(p.bytes) && p.va < va.saturating_add(bytes)
+            })
         };
         for index in 0..directory.program_aliases() {
-            if let Ok(alias)=directory.alias(index) {
-                if directory.bank(alias.bank).is_ok_and(|bank|overlaps(alias.va,bank.bytes)){return true}
+            if let Ok(alias) = directory.alias(index) {
+                if directory
+                    .bank(alias.bank)
+                    .is_ok_and(|bank| overlaps(alias.va, bank.bytes))
+                {
+                    return true;
+                }
             }
         }
-        for tensors in [&directory.tensors,directory.controls()] {
+        for tensors in [&directory.tensors, directory.controls()] {
             for bank in 0..tensors.banks() {
-                if let Ok(bank)=tensors.bank(bank) {
+                if let Ok(bank) = tensors.bank(bank) {
                     for index in 0..bank.aliases {
-                        if tensors.alias(bank.alias+index).is_ok_and(|alias|overlaps(alias.va,bank.bytes)){return true}
+                        if tensors
+                            .alias(bank.alias + index)
+                            .is_ok_and(|alias| overlaps(alias.va, bank.bytes))
+                        {
+                            return true;
+                        }
                     }
                 }
             }

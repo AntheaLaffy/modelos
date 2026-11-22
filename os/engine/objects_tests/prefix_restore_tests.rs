@@ -14,7 +14,9 @@ struct AsyncPrefix {
     steps: Vec<Vec<Work>>,
 }
 impl Engine for AsyncPrefix {
-    fn prefix_restore_serializes_steps(&self)->bool {self.serial_restore}
+    fn prefix_restore_serializes_steps(&self) -> bool {
+        self.serial_restore
+    }
     fn load(&mut self, image: &Image) -> Result<()> {
         self.cpu.load(image)
     }
@@ -217,41 +219,111 @@ fn a_ticket_cannot_borrow_two_request_destinations() {
 
 #[test]
 fn exclusive_bank_restore_holds_other_step_writers_until_its_fence() {
-    let mut c=owner(Ok(PrefixRestore::Pending(7)));c.engine.serial_restore=true;
-    let restored=c.admit(admission(1,1),&[1,2,3,4]).unwrap();
-    let mut other=admission(2,2);other.sharing_scope=0;
-    c.admit(other,&[8,9]).unwrap();
-    assert!(!c.submit_step().unwrap());assert!(c.engine.steps.is_empty());
-    c.engine.polls.push_back(Ok(ready(3,PrefixSource::Ram)));
-    c.poll_step(&mut [None;TEST_ROWS]).unwrap();
-    assert_eq!(c.requests[restored.slot as usize].unwrap().position,3);
+    let mut c = owner(Ok(PrefixRestore::Pending(7)));
+    c.engine.serial_restore = true;
+    let restored = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
+    let mut other = admission(2, 2);
+    other.sharing_scope = 0;
+    c.admit(other, &[8, 9]).unwrap();
+    assert!(!c.submit_step().unwrap());
+    assert!(c.engine.steps.is_empty());
+    c.engine.polls.push_back(Ok(ready(3, PrefixSource::Ram)));
+    c.poll_step(&mut [None; TEST_ROWS]).unwrap();
+    assert_eq!(c.requests[restored.slot as usize].unwrap().position, 3);
     assert!(c.submit_step().unwrap());
 }
 
 #[test]
-fn the_production_owner_pass_polls_restore_admissions_before_a_compute_step_exists(){
-    use crate::engine::owner_loop::{self,Candidate,MAX_INSTANCES};
-    let mut c=owner(Ok(PrefixRestore::Pending(7)));c.engine.serial_restore=true;
-    let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();assert!(!c.step_in_flight());
-    let mut candidates=[Candidate{id:1,state:1,channel:-1,in_flight:0}];let mut events=[None;TEST_ROWS];let mut posted=[0;MAX_INSTANCES];let runlists=crate::gpu::runlist::Runlists::provisioned();
+fn the_production_owner_pass_polls_restore_admissions_before_a_compute_step_exists() {
+    use crate::engine::owner_loop::{self, Candidate, MAX_INSTANCES};
+    let mut c = owner(Ok(PrefixRestore::Pending(7)));
+    c.engine.serial_restore = true;
+    let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
+    assert!(!c.step_in_flight());
+    let mut candidates = [Candidate {
+        id: 1,
+        state: 1,
+        channel: -1,
+        in_flight: 0,
+    }];
+    let mut events = [None; TEST_ROWS];
+    let mut posted = [0; MAX_INSTANCES];
+    let runlists = crate::gpu::runlist::Runlists::provisioned();
     c.engine.polls.push_back(Ok(PrefixRestore::Pending(7)));
-    owner_loop::pass(&mut candidates,&mut c,|c,id|if id==1{Some(&mut**c)}else{None},&mut events,&runlists,&mut posted,&mut 0,10).unwrap();
-    assert!(c.engine.polls.is_empty(),"the real owner must consume even a pending non-compute receipt");
-    assert_eq!(candidates[0].in_flight,0,"restore service is not compute-channel occupancy");
-    assert_eq!(c.request_state(1,h),Ok(RequestState::Restoring));assert_eq!(c.prefix_stats().hits,0);
-    c.engine.polls.push_back(Ok(ready(3,PrefixSource::Ram)));
-    let pass=owner_loop::pass(&mut candidates,&mut c,|c,id|if id==1{Some(&mut**c)}else{None},&mut events,&runlists,&mut posted,&mut 0,11).unwrap();
-    assert_eq!(c.prefix_stats().hits,1);assert_eq!(c.prefix_stats().skipped_tokens,3);
-    assert_eq!(pass.posted,1);assert_eq!(c.engine.steps[0][0].position,3);assert_eq!(c.engine.steps[0][0].count-c.engine.steps[0][0].position,1); // Core retains prompt end; model normalization selects suffix rows.
+    owner_loop::pass(
+        &mut candidates,
+        &mut c,
+        |c, id| if id == 1 { Some(&mut **c) } else { None },
+        &mut events,
+        &runlists,
+        &mut posted,
+        &mut 0,
+        10,
+    )
+    .unwrap();
+    assert!(
+        c.engine.polls.is_empty(),
+        "the real owner must consume even a pending non-compute receipt"
+    );
+    assert_eq!(
+        candidates[0].in_flight, 0,
+        "restore service is not compute-channel occupancy"
+    );
+    assert_eq!(c.request_state(1, h), Ok(RequestState::Restoring));
+    assert_eq!(c.prefix_stats().hits, 0);
+    c.engine.polls.push_back(Ok(ready(3, PrefixSource::Ram)));
+    let pass = owner_loop::pass(
+        &mut candidates,
+        &mut c,
+        |c, id| if id == 1 { Some(&mut **c) } else { None },
+        &mut events,
+        &runlists,
+        &mut posted,
+        &mut 0,
+        11,
+    )
+    .unwrap();
+    assert_eq!(c.prefix_stats().hits, 1);
+    assert_eq!(c.prefix_stats().skipped_tokens, 3);
+    assert_eq!(pass.posted, 1);
+    assert_eq!(c.engine.steps[0][0].position, 3);
+    assert_eq!(
+        c.engine.steps[0][0].count - c.engine.steps[0][0].position,
+        1
+    ); // Core retains prompt end; model normalization selects suffix rows.
 }
 #[test]
-fn the_production_owner_pass_drains_a_cancelled_restore_with_no_compute_flight(){
-    use crate::engine::owner_loop::{self,Candidate,MAX_INSTANCES};
-    let mut c=owner(Ok(PrefixRestore::Pending(7)));c.engine.serial_restore=true;
-    let h=c.admit(admission(1,1),&[1,2,3,4]).unwrap();c.cancel(1,h).unwrap();
-    let mut candidates=[Candidate{id:1,state:1,channel:-1,in_flight:0}];let mut events=[None;TEST_ROWS];let mut posted=[0;MAX_INSTANCES];let runlists=crate::gpu::runlist::Runlists::provisioned();
+fn the_production_owner_pass_drains_a_cancelled_restore_with_no_compute_flight() {
+    use crate::engine::owner_loop::{self, Candidate, MAX_INSTANCES};
+    let mut c = owner(Ok(PrefixRestore::Pending(7)));
+    c.engine.serial_restore = true;
+    let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
+    c.cancel(1, h).unwrap();
+    let mut candidates = [Candidate {
+        id: 1,
+        state: 1,
+        channel: -1,
+        in_flight: 0,
+    }];
+    let mut events = [None; TEST_ROWS];
+    let mut posted = [0; MAX_INSTANCES];
+    let runlists = crate::gpu::runlist::Runlists::provisioned();
     c.engine.polls.push_back(Ok(PrefixRestore::Miss));
-    let pass=owner_loop::pass(&mut candidates,&mut c,|c,id|if id==1{Some(&mut**c)}else{None},&mut events,&runlists,&mut posted,&mut 0,10).unwrap();
-    assert_eq!(pass.events,1);assert!(events[0].unwrap().cancelled);assert_eq!(c.engine.released,1);assert_eq!(c.accounting.live,0);
-    assert_eq!(c.prefix_stats().hits,0);assert_eq!(pass.posted,0);
+    let pass = owner_loop::pass(
+        &mut candidates,
+        &mut c,
+        |c, id| if id == 1 { Some(&mut **c) } else { None },
+        &mut events,
+        &runlists,
+        &mut posted,
+        &mut 0,
+        10,
+    )
+    .unwrap();
+    assert_eq!(pass.events, 1);
+    assert!(events[0].unwrap().cancelled);
+    assert_eq!(c.engine.released, 1);
+    assert_eq!(c.accounting.live, 0);
+    assert_eq!(c.prefix_stats().hits, 0);
+    assert_eq!(pass.posted, 0);
 }

@@ -3,85 +3,254 @@
 //! allocation is real ObjectMemory; upload completion is CPU-emulated, and no
 //! executable module, MMU completion, GPU DMA or Ready capability is claimed.
 use super::*;
-use crate::resources::{Completion,Posted,Ticket};
-mod paths{extern crate std;include!(concat!(env!("CARGO_MANIFEST_DIR"),"/../tests/support/paths.rs"));}
-#[test]
-fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges(){
+use crate::resources::{Completion, Posted, Ticket};
+mod paths {
     extern crate std;
-    use std::io::{Read,Seek,SeekFrom};
-    let mut file=std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
-    let mut page=[0;4096];file.read_exact(&mut page).unwrap();
-    let header=crate::image::NativeHeader::parse(&page,file.metadata().unwrap().len()).unwrap();
-    let span=header.directory();let mut directory=std::vec![0;span.bytes as usize];
-    file.seek(SeekFrom::Start(span.offset)).unwrap();file.read_exact(&mut directory).unwrap();
-    let directory=header.bind(&directory).unwrap();let program=directory.program(0).unwrap();
-    let mut bytes=std::vec![0;program.bytes as usize];
-    file.seek(SeekFrom::Start(program.offset)).unwrap();file.read_exact(&mut bytes).unwrap();
-    let cubin=gpu::Cubin::parse(&bytes).unwrap();let module=large(cubin.image_bytes().unwrap()as u64).unwrap();
-    let payload=ProgramPayload::new(crate::image::FileRange{offset:program.offset,bytes:program.bytes},&bytes).unwrap();
-    let programs=[program,program];
-    let mut requests=[(0,0);4];
-    let (count,_)=Code::device_requests(crate::image::Programs::Bound{list:&programs,key:9},payload,&mut requests).unwrap();
-    assert_eq!(count,1,"two entries of one module own one actual code allocation");
-    assert_eq!(requests[0],(module,2<<20));
-    let mut memory=memory::ObjectMemory::<16,16>::new(97);
-    memory.add_range(Tier::Vram,memory::Range{address:2<<20,bytes:2*module}).unwrap();
-    let blocker=memory.allocate(Kind::Tensor,Tier::Vram,4096,4096).unwrap();
-    let before=memory.stats(Tier::Vram);
-    assert!(Code::needs_room_in(crate::image::Programs::Bound{list:&programs,key:9},payload,&memory).unwrap());
-    assert_eq!(memory.stats(Tier::Vram),before);
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/support/paths.rs"
+    ));
+}
+#[test]
+fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
+    extern crate std;
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
+    let mut page = [0; 4096];
+    file.read_exact(&mut page).unwrap();
+    let header = crate::image::NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
+    let span = header.directory();
+    let mut directory = std::vec![0;span.bytes as usize];
+    file.seek(SeekFrom::Start(span.offset)).unwrap();
+    file.read_exact(&mut directory).unwrap();
+    let directory = header.bind(&directory).unwrap();
+    let program = directory.program(0).unwrap();
+    let mut bytes = std::vec![0;program.bytes as usize];
+    file.seek(SeekFrom::Start(program.offset)).unwrap();
+    file.read_exact(&mut bytes).unwrap();
+    let cubin = gpu::Cubin::parse(&bytes).unwrap();
+    let module = large(cubin.image_bytes().unwrap() as u64).unwrap();
+    let payload = ProgramPayload::new(
+        crate::image::FileRange {
+            offset: program.offset,
+            bytes: program.bytes,
+        },
+        &bytes,
+    )
+    .unwrap();
+    let programs = [program, program];
+    let mut requests = [(0, 0); 4];
+    let (count, _) = Code::device_requests(
+        crate::image::Programs::Bound {
+            list: &programs,
+            key: 9,
+        },
+        payload,
+        &mut requests,
+    )
+    .unwrap();
+    assert_eq!(
+        count, 1,
+        "two entries of one module own one actual code allocation"
+    );
+    assert_eq!(requests[0], (module, 2 << 20));
+    let mut memory = memory::ObjectMemory::<16, 16>::new(97);
+    memory
+        .add_range(
+            Tier::Vram,
+            memory::Range {
+                address: 2 << 20,
+                bytes: 2 * module,
+            },
+        )
+        .unwrap();
+    let blocker = memory
+        .allocate(Kind::Tensor, Tier::Vram, 4096, 4096)
+        .unwrap();
+    let before = memory.stats(Tier::Vram);
+    assert!(Code::needs_room_in(
+        crate::image::Programs::Bound {
+            list: &programs,
+            key: 9
+        },
+        payload,
+        &memory
+    )
+    .unwrap());
+    assert_eq!(memory.stats(Tier::Vram), before);
     memory.free(blocker).unwrap();
-    assert!(!Code::needs_room_in(crate::image::Programs::Bound{list:&programs,key:9},payload,&memory).unwrap());
-    let a=memory.allocate(Kind::Program,Tier::Vram,module,2<<20).unwrap();
-    let b=memory.allocate(Kind::Program,Tier::Vram,module,2<<20).unwrap();
-    memory.free(a).unwrap();memory.free(b).unwrap();
+    assert!(!Code::needs_room_in(
+        crate::image::Programs::Bound {
+            list: &programs,
+            key: 9
+        },
+        payload,
+        &memory
+    )
+    .unwrap());
+    let a = memory
+        .allocate(Kind::Program, Tier::Vram, module, 2 << 20)
+        .unwrap();
+    let b = memory
+        .allocate(Kind::Program, Tier::Vram, module, 2 << 20)
+        .unwrap();
+    memory.free(a).unwrap();
+    memory.free(b).unwrap();
 }
 struct FactoryNeverCalled;
 impl Factory for FactoryNeverCalled {
-    fn native_layout(&self,_:&NativeDirectory<'_>)->Result<core::alloc::Layout>{panic!("park must not reparse/rebind the model")}
-    unsafe fn bind_native<'a>(&self,_:NativeBinding<'a>,_:&'a mut[u8])->Result<&'a dyn Model<'a>>{panic!("park must not bind against old tensors")}
+    fn native_layout(&self, _: &NativeDirectory<'_>) -> Result<core::alloc::Layout> {
+        panic!("park must not reparse/rebind the model")
+    }
+    unsafe fn bind_native<'a>(
+        &self,
+        _: NativeBinding<'a>,
+        _: &'a mut [u8],
+    ) -> Result<&'a dyn Model<'a>> {
+        panic!("park must not bind against old tensors")
+    }
 }
-static FACTORY:FactoryNeverCalled=FactoryNeverCalled;
+static FACTORY: FactoryNeverCalled = FactoryNeverCalled;
 struct Fence;
 impl Device for Fence {
-    fn post(&mut self,_:Ticket,_:&crate::engine::Op<'_>,_:&[crate::Work])->Result<Posted>{Ok(Posted::Accepted)}
-    fn poll(&mut self)->Result<Option<Completion>>{Ok(None)}
+    fn post(&mut self, _: Ticket, _: &crate::engine::Op<'_>, _: &[crate::Work]) -> Result<Posted> {
+        Ok(Posted::Accepted)
+    }
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        Ok(None)
+    }
 }
 #[test]
-fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_access(){unsafe{
-    let mut memory=crate::memory::ObjectMemory::<8,16>::new(71);
-    memory.add_range(Tier::Vram,crate::memory::Range{address:0x100000,bytes:1<<20}).unwrap();
-    let object=memory.allocate(Kind::Program,Tier::Vram,4096,4096).unwrap();
-    let mut allocation=Allocation::new();allocation.id=Some(object);
-    // Only primitive checked-directory metadata is used by this fixture; it
-    // is never parsed as an executable Image or handed to a model factory.
-    let mut header:crate::image::Header=core::mem::zeroed();header.key=9;
-    let directory=NativeDirectory{header,disk_bytes:0,data:&[],strings_end:0};
-    let node=[crate::engine::Node{device:0,op:crate::engine::Op::Gpu{program:9,segment:0,bindings:7},after:&[]}];
-    let mut code=Code{metadata:None,source:None,command:None,model:None,factory:&FACTORY,
-        programs:crate::image::Programs::Native(directory),native:Some(directory),slots:&mut allocation,
-        refs:ptr::null_mut(),prepared:ptr::null_mut(),uploaded:ptr::null_mut(),flights:ptr::null_mut(),
-        payload:ProgramPayload::new(crate::image::FileRange{offset:0,bytes:1},&[0]).unwrap(),
-        parts:None,operands:&[],layout:core::mem::zeroed(),mapped:1,depth:0,id:7,queue:3,instance:11,
-        rm_handle:5,compute:None,taken:None,device:None,step:Some(Step::new(7,&node,&[]).unwrap()),
-        storage:None,failed:None,mmu_error:None,module_error:None,started:0,done:true,parked:false,tensors_step:0,joined:false,node:0,appended:false,fence:Some(7)};
-    let slots=code.slots;let free=memory.stats(Tier::Vram).free_bytes;
-    assert_eq!(code.park(),Err(Error::State),"an unfinished original upload cannot be reused");
-    let step=code.step.as_mut().unwrap();step.post_ready(&mut[&mut Fence]).unwrap();
-    step.complete(0,Completion{ticket:Ticket{step:7,op:0},result:Ok(()),busy_ns:0}).unwrap();
-    code.park().unwrap();code.park().unwrap();
-    assert!(code.parked());assert!(code.model().is_err());assert!(code.tensors().is_empty());
-    assert_eq!(code.completed_step().unwrap(),7,"keep the real original proof, not a new empty fence");
-    assert_eq!(code.slots,slots);assert_eq!((*code.slots).id,Some(object));
-    assert_eq!(memory.get(object).unwrap().location.tier,Tier::Vram);
-    assert_eq!(memory.stats(Tier::Vram).free_bytes,free,"park does not retire/reallocate the module");
-    assert!(code.take_channel().is_err(),"a parked model cannot hand a channel to new Resources");
-    // Emulate the later tensor-upload handoff serial. The original module
-    // fence remains 7, but new Resources must follow THIS upload, not reuse 8.
-    code.tensors_step=77;
-    assert_eq!(code.next_step_id(),Ok(78));
-    assert_eq!(code.completed_step().unwrap(),7);
-    code.failed=Some(Error::Quarantined);
-    assert_eq!(code.park(),Err(Error::State));
-    memory.free(object).unwrap();
-}}
+fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_access() {
+    unsafe {
+        let mut memory = crate::memory::ObjectMemory::<8, 16>::new(71);
+        memory
+            .add_range(
+                Tier::Vram,
+                crate::memory::Range {
+                    address: 0x100000,
+                    bytes: 1 << 20,
+                },
+            )
+            .unwrap();
+        let object = memory
+            .allocate(Kind::Program, Tier::Vram, 4096, 4096)
+            .unwrap();
+        let mut allocation = Allocation::new();
+        allocation.id = Some(object);
+        // Only primitive checked-directory metadata is used by this fixture; it
+        // is never parsed as an executable Image or handed to a model factory.
+        let mut header: crate::image::Header = core::mem::zeroed();
+        header.key = 9;
+        let directory = NativeDirectory {
+            header,
+            disk_bytes: 0,
+            data: &[],
+            strings_end: 0,
+        };
+        let node = [crate::engine::Node {
+            device: 0,
+            op: crate::engine::Op::Gpu {
+                program: 9,
+                segment: 0,
+                bindings: 7,
+            },
+            after: &[],
+        }];
+        let mut code = Code {
+            metadata: None,
+            source: None,
+            command: None,
+            model: None,
+            factory: &FACTORY,
+            programs: crate::image::Programs::Native(directory),
+            native: Some(directory),
+            slots: &mut allocation,
+            refs: ptr::null_mut(),
+            prepared: ptr::null_mut(),
+            uploaded: ptr::null_mut(),
+            flights: ptr::null_mut(),
+            payload: ProgramPayload::new(
+                crate::image::FileRange {
+                    offset: 0,
+                    bytes: 1,
+                },
+                &[0],
+            )
+            .unwrap(),
+            parts: None,
+            operands: &[],
+            layout: core::mem::zeroed(),
+            mapped: 1,
+            depth: 0,
+            id: 7,
+            queue: 3,
+            instance: 11,
+            rm_handle: 5,
+            compute: None,
+            taken: None,
+            device: None,
+            step: Some(Step::new(7, &node, &[]).unwrap()),
+            storage: None,
+            failed: None,
+            mmu_error: None,
+            module_error: None,
+            started: 0,
+            done: true,
+            parked: false,
+            tensors_step: 0,
+            joined: false,
+            node: 0,
+            appended: false,
+            fence: Some(7),
+        };
+        let slots = code.slots;
+        let free = memory.stats(Tier::Vram).free_bytes;
+        assert_eq!(
+            code.park(),
+            Err(Error::State),
+            "an unfinished original upload cannot be reused"
+        );
+        let step = code.step.as_mut().unwrap();
+        step.post_ready(&mut [&mut Fence]).unwrap();
+        step.complete(
+            0,
+            Completion {
+                ticket: Ticket { step: 7, op: 0 },
+                result: Ok(()),
+                busy_ns: 0,
+            },
+        )
+        .unwrap();
+        code.park().unwrap();
+        code.park().unwrap();
+        assert!(code.parked());
+        assert!(code.model().is_err());
+        assert!(code.tensors().is_empty());
+        assert_eq!(
+            code.completed_step().unwrap(),
+            7,
+            "keep the real original proof, not a new empty fence"
+        );
+        assert_eq!(code.slots, slots);
+        assert_eq!((*code.slots).id, Some(object));
+        assert_eq!(memory.get(object).unwrap().location.tier, Tier::Vram);
+        assert_eq!(
+            memory.stats(Tier::Vram).free_bytes,
+            free,
+            "park does not retire/reallocate the module"
+        );
+        assert!(
+            code.take_channel().is_err(),
+            "a parked model cannot hand a channel to new Resources"
+        );
+        // Emulate the later tensor-upload handoff serial. The original module
+        // fence remains 7, but new Resources must follow THIS upload, not reuse 8.
+        code.tensors_step = 77;
+        assert_eq!(code.next_step_id(), Ok(78));
+        assert_eq!(code.completed_step().unwrap(), 7);
+        code.failed = Some(Error::Quarantined);
+        assert_eq!(code.park(), Err(Error::State));
+        memory.free(object).unwrap();
+    }
+}

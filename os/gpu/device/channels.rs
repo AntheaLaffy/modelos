@@ -128,7 +128,10 @@ impl<'a> Channels<'a> {
             })?;
             let mut channel = restore.inherit_channel(at, pending)?;
             ptr::addr_of_mut!((*record).engine).write(Some(channel.engine()));
-            ptr::addr_of_mut!((*record).share).write(crate::gpu::channel::Share { outstanding: 0, views: 1 });
+            ptr::addr_of_mut!((*record).share).write(crate::gpu::channel::Share {
+                outstanding: 0,
+                views: 1,
+            });
             channel.attach(ptr::addr_of_mut!((*record).share));
             ptr::addr_of_mut!((*record).aliases).write(Some(channel.aliases()));
             ptr::addr_of_mut!((*record).entries).write(entries);
@@ -193,11 +196,16 @@ impl<'a> Channels<'a> {
                 continue;
             }
             let (aliases, views) = unsafe {
-                (ptr::read(ptr::addr_of!((*record).aliases)), ptr::read(ptr::addr_of!((*record).share)).views)
+                (
+                    ptr::read(ptr::addr_of!((*record).aliases)),
+                    ptr::read(ptr::addr_of!((*record).share)).views,
+                )
             };
             let Some(aliases) = aliases else { continue };
             let _ = aliases;
-            if best.is_none_or(|b| views < unsafe { ptr::read(ptr::addr_of!((*self.slots.add(b)).share)).views }) {
+            if best.is_none_or(|b| {
+                views < unsafe { ptr::read(ptr::addr_of!((*self.slots.add(b)).share)).views }
+            }) {
                 best = Some(at);
             }
         }
@@ -225,12 +233,18 @@ impl<'a> Channels<'a> {
     /// One more view of channel `at` (already taken), with its own pending
     /// table, attached to the channel's share record.
     unsafe fn share(&mut self, at: usize) -> gpu::Result<Taken<'a>> {
-        if at >= self.count { return Err(gpu::Error::Bounds); }
+        if at >= self.count {
+            return Err(gpu::Error::Bounds);
+        }
         let record = self.slots.add(at);
         if ptr::read(ptr::addr_of!((*record).engine)) != Some(Engine::Compute) {
             return Err(gpu::Error::Invalid);
         }
-        let free = self.views.iter().position(Option::is_none).ok_or(gpu::Error::Busy)?;
+        let free = self
+            .views
+            .iter()
+            .position(Option::is_none)
+            .ok_or(gpu::Error::Busy)?;
         let aliases = ptr::read(ptr::addr_of!((*record).aliases)).ok_or(gpu::Error::Missing)?;
         let entries = ptr::read(ptr::addr_of!((*record).entries));
         let bytes = entries
@@ -244,7 +258,8 @@ impl<'a> Channels<'a> {
             cpu.add(slot).write(Pending::FREE);
         }
         let table = crate::gpu::channel::Table::from_raw_parts(cpu, entries);
-        let mut channel = Channel::inherit_engine(aliases, table, crate::gpu::channel::Engine::Compute)?;
+        let mut channel =
+            Channel::inherit_engine(aliases, table, crate::gpu::channel::Engine::Compute)?;
         channel.attach(ptr::addr_of_mut!((*record).share));
         (*ptr::addr_of_mut!((*record).share)).views += 1;
         self.views[free] = Some(held);
@@ -261,7 +276,6 @@ impl<'a> Channels<'a> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -270,58 +284,138 @@ mod tests {
     use std::{boxed::Box, vec};
 
     #[test]
-    fn shared_compute_views_never_consume_or_relabel_copy_contexts() { unsafe {
-        struct Pool {
-            saved: Option<ObjectMemory<{objects::OBJECTS}, {objects::RANGES}>>,
-            _backing: Box<[u64]>,
-            _serial: std::sync::MutexGuard<'static, ()>,
+    fn shared_compute_views_never_consume_or_relabel_copy_contexts() {
+        unsafe {
+            struct Pool {
+                saved: Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>,
+                _backing: Box<[u64]>,
+                _serial: std::sync::MutexGuard<'static, ()>,
+            }
+            impl Drop for Pool {
+                fn drop(&mut self) {
+                    unsafe {
+                        objects::with_memory(|m| *m = self.saved.take().unwrap());
+                    }
+                }
+            }
+            let serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let saved = objects::with_memory(|m| {
+                core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
+            });
+            let mut backing = vec![0u64; 16384].into_boxed_slice();
+            objects::add_ram(Range {
+                address: backing.as_mut_ptr() as u64,
+                bytes: (backing.len() * 8) as u64,
+            })
+            .unwrap();
+            let _pool = Pool {
+                saved: Some(saved),
+                _backing: backing,
+                _serial: serial,
+            };
+            let metadata =
+                RamBuffer::allocate(4, (4 * size_of::<Slot>()) as u64, align_of::<Slot>() as u64)
+                    .unwrap();
+            let slots = metadata.pointer().cast::<Slot>();
+            for (at, engine) in [Engine::Compute, Engine::Compute, Engine::Copy, Engine::Copy]
+                .into_iter()
+                .enumerate()
+            {
+                let fifo = Box::leak(Box::new([0u64; 4]));
+                let userd = Box::leak(Box::new([0u32; 40]));
+                let doorbell = Box::leak(Box::new([0u32; 40]));
+                let aliases = crate::gpu::channel::Aliases {
+                    fifo: fifo.as_mut_ptr(),
+                    entries: 4,
+                    userd: userd.as_mut_ptr(),
+                    userd_bytes: 160,
+                    doorbell: doorbell.as_mut_ptr(),
+                    doorbell_bytes: 160,
+                    token: at as u32 + 1,
+                };
+                let pending = Box::leak(Box::new([Pending::FREE; 3]));
+                let channel = Channel::inherit_engine(
+                    aliases,
+                    crate::gpu::channel::Table::from_raw_parts(pending.as_mut_ptr(), 3),
+                    engine,
+                )
+                .unwrap();
+                slots.add(at).write(Slot {
+                    backing: None,
+                    channel: Some(channel),
+                    rm_handle: at as u32 + 7,
+                    engine: Some(engine),
+                    share: crate::gpu::channel::Share {
+                        outstanding: 0,
+                        views: 1,
+                    },
+                    aliases: Some(aliases),
+                    entries: 3,
+                });
+            }
+            let mut channels = Channels {
+                compute: None,
+                metadata,
+                slots,
+                count: 4,
+                failed: None,
+                views: [const { None }; VIEWS],
+            };
+            let a = channels.take_compute().unwrap();
+            let b = channels.take_compute().unwrap();
+            assert_eq!((a.id, b.id), (0, 1));
+            assert!((*slots).channel.is_none() && (*slots.add(1)).channel.is_none());
+            let c = channels.take_compute().unwrap();
+            assert_eq!(
+                c.id, 0,
+                "the least-used copy queue cannot become a compute context"
+            );
+            let d = channels.take_compute().unwrap();
+            assert_eq!(d.id, 1);
+            // Two originals, a Graph view and a native copy consumed four
+            // compute views. The fifth model must still share compute, even
+            // though an unused copy context has fewer views.
+            let e = channels.take_compute().unwrap();
+            assert_eq!(e.id, 0);
+            let f = channels.take_compute().unwrap();
+            assert_eq!(f.id, 1);
+            assert_eq!(
+                (
+                    c.channel.engine(),
+                    d.channel.engine(),
+                    e.channel.engine(),
+                    f.channel.engine()
+                ),
+                (
+                    Engine::Compute,
+                    Engine::Compute,
+                    Engine::Compute,
+                    Engine::Compute
+                )
+            );
+            assert_eq!(
+                ((*slots.add(2)).share.views, (*slots.add(3)).share.views),
+                (1, 1)
+            );
+            let before = objects::free_bytes();
+            assert!(matches!(channels.share(2), Err(gpu::Error::Invalid)));
+            assert_eq!(
+                objects::free_bytes(),
+                before,
+                "a refused copy view allocates no new pending table"
+            );
+            let ce = channels.take(2).unwrap();
+            assert_eq!(ce.channel.engine(), Engine::Copy);
+            assert_eq!(
+                ce.rm_handle, 9,
+                "the original copy context remains available to its owner"
+            );
+            let cf = channels.take_copy().unwrap();
+            assert_eq!((cf.id, cf.channel.engine()), (3, Engine::Copy));
+            assert!(
+                matches!(channels.take_copy(), Err(gpu::Error::Missing)),
+                "both copy contexts are taken"
+            );
         }
-        impl Drop for Pool {
-            fn drop(&mut self) { unsafe { objects::with_memory(|m| *m=self.saved.take().unwrap()); } }
-        }
-        let serial=objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
-        let saved=objects::with_memory(|m|core::mem::replace(m,ObjectMemory::new(objects::NAMESPACE)));
-        let mut backing=vec![0u64;16384].into_boxed_slice();
-        objects::add_ram(Range{address:backing.as_mut_ptr()as u64,bytes:(backing.len()*8)as u64}).unwrap();
-        let _pool=Pool{saved:Some(saved),_backing:backing,_serial:serial};
-        let metadata=RamBuffer::allocate(4,(4*size_of::<Slot>())as u64,align_of::<Slot>()as u64).unwrap();
-        let slots=metadata.pointer().cast::<Slot>();
-        for (at,engine) in [Engine::Compute,Engine::Compute,Engine::Copy,Engine::Copy].into_iter().enumerate() {
-            let fifo=Box::leak(Box::new([0u64;4]));
-            let userd=Box::leak(Box::new([0u32;40]));
-            let doorbell=Box::leak(Box::new([0u32;40]));
-            let aliases=crate::gpu::channel::Aliases{fifo:fifo.as_mut_ptr(),entries:4,
-                userd:userd.as_mut_ptr(),userd_bytes:160,doorbell:doorbell.as_mut_ptr(),
-                doorbell_bytes:160,token:at as u32+1};
-            let pending=Box::leak(Box::new([Pending::FREE;3]));
-            let channel=Channel::inherit_engine(aliases,
-                crate::gpu::channel::Table::from_raw_parts(pending.as_mut_ptr(),3),engine).unwrap();
-            slots.add(at).write(Slot{backing:None,channel:Some(channel),rm_handle:at as u32+7,
-                engine:Some(engine),share:crate::gpu::channel::Share{outstanding:0,views:1},
-                aliases:Some(aliases),entries:3});
-        }
-        let mut channels=Channels{compute:None,metadata,slots,count:4,failed:None,
-            views:[const{None};VIEWS]};
-        let a=channels.take_compute().unwrap();let b=channels.take_compute().unwrap();
-        assert_eq!((a.id,b.id),(0,1));
-        assert!((*slots).channel.is_none()&&(*slots.add(1)).channel.is_none());
-        let c=channels.take_compute().unwrap();
-        assert_eq!(c.id,0,"the least-used copy queue cannot become a compute context");
-        let d=channels.take_compute().unwrap();assert_eq!(d.id,1);
-        // Two originals, a Graph view and a native copy consumed four
-        // compute views. The fifth model must still share compute, even
-        // though an unused copy context has fewer views.
-        let e=channels.take_compute().unwrap();assert_eq!(e.id,0);
-        let f=channels.take_compute().unwrap();assert_eq!(f.id,1);
-        assert_eq!((c.channel.engine(),d.channel.engine(),e.channel.engine(),f.channel.engine()),
-            (Engine::Compute,Engine::Compute,Engine::Compute,Engine::Compute));
-        assert_eq!(((*slots.add(2)).share.views,(*slots.add(3)).share.views),(1,1));
-        let before=objects::free_bytes();
-        assert!(matches!(channels.share(2),Err(gpu::Error::Invalid)));
-        assert_eq!(objects::free_bytes(),before,"a refused copy view allocates no new pending table");
-        let ce=channels.take(2).unwrap();assert_eq!(ce.channel.engine(),Engine::Copy);
-        assert_eq!(ce.rm_handle,9,"the original copy context remains available to its owner");
-        let cf=channels.take_copy().unwrap();assert_eq!((cf.id,cf.channel.engine()),(3,Engine::Copy));
-        assert!(matches!(channels.take_copy(),Err(gpu::Error::Missing)),"both copy contexts are taken");
-    }}
+    }
 }

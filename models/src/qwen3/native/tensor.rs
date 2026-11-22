@@ -7,11 +7,13 @@ pub const EMBEDDING: u32 = 0;
 pub const CAST_LOGITS: u32 = 1;
 pub const ARGMAX: u32 = 2;
 /// Original PyTorch IntDivider<uint32_t>, whose dividend is <= INT32_MAX.
-pub fn integer_divider(d:u32)->Result<[u32;3]> {
-    if d==0 || d>i32::MAX as u32 {return Err(Error::Bounds);}
-    let shift=32-(d-1).leading_zeros();
-    let magic=((1u64<<32)*((1u64<<shift)-d as u64))/(d as u64)+1;
-    Ok([d,magic as u32,shift])
+pub fn integer_divider(d: u32) -> Result<[u32; 3]> {
+    if d == 0 || d > i32::MAX as u32 {
+        return Err(Error::Bounds);
+    }
+    let shift = 32 - (d - 1).leading_zeros();
+    let magic = ((1u64 << 32) * ((1u64 << shift) - d as u64)) / (d as u64) + 1;
+    Ok([d, magic as u32, shift])
 }
 /// ModelOS's source-defined BF16 row reduction. It needs no partial workspace,
 /// reset counters, local stack or imported device function.
@@ -97,8 +99,10 @@ impl TensorLaunch {
     fn wide(&mut self, at: usize, v: u64) {
         self.data[at..at + 8].copy_from_slice(&v.to_le_bytes());
     }
-    fn divider(&mut self, at: usize, d: u32)->Result<()> {
-        for (i,v) in integer_divider(d)?.into_iter().enumerate() {self.word(at+i*4,v);}
+    fn divider(&mut self, at: usize, d: u32) -> Result<()> {
+        for (i, v) in integer_divider(d)?.into_iter().enumerate() {
+            self.word(at + i * 4, v);
+        }
         Ok(())
     }
     fn tensor_info(&mut self, at: usize, address: u64, rows: u32, matrix: bool, hidden: u32) {
@@ -137,7 +141,10 @@ impl TensorKernel {
             }
             0
         } else {
-            let n = self.rows.checked_mul(self.vocab_size).ok_or(Error::Bounds)?;
+            let n = self
+                .rows
+                .checked_mul(self.vocab_size)
+                .ok_or(Error::Bounds)?;
             // TensorIterator's uint32 variant also bounds byte offsets.
             if n as u64 * 4 > i32::MAX as u64 {
                 return Err(Error::Bounds);

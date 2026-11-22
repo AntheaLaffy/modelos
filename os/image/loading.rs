@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Image source and staging descriptors for the existing activation owners.
 //! These pure views allocate, read, map, submit and publish nothing.
-use super::{BootCatalogue, BootSegment, Directory, FileRange, Initialization, ModelSource, NativeHeader,
-    NativePart, Part, Sources, Tensors};
+use super::{
+    BootCatalogue, BootSegment, Directory, FileRange, Initialization, ModelSource, NativeHeader,
+    NativePart, Part, Sources, Tensors,
+};
 use super::{Error as ImageError, Result as ImageResult};
 use crate::{Error, Result};
 
@@ -37,7 +39,10 @@ impl NativeSources {
             let index = self.next;
             let source = catalogue.model(index).map_err(|_| Error::Invalid)?;
             self.next += 1;
-            if matches!(source, ModelSource::Native { .. } | ModelSource::Graph { .. }) {
+            if matches!(
+                source,
+                ModelSource::Native { .. } | ModelSource::Graph { .. }
+            ) {
                 return Ok(Some((index, source)));
             }
         }
@@ -216,7 +221,11 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
                 .and_then(|base| base.checked_add(s.bytes))
                 .ok_or(ImageError::Invalid)
         };
-        let sources = super::Sources::parse(directory.part(Part::Catalogue)?.ok_or(ImageError::Invalid)?)?;
+        let sources = super::Sources::parse(
+            directory
+                .part(Part::Catalogue)?
+                .ok_or(ImageError::Invalid)?,
+        )?;
         let pe = end(programs)?;
         let ie = end(initializer)?;
         if programs.kind != 7
@@ -289,12 +298,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
             range: FileRange { offset, bytes },
         })
     }
-    fn tensor(
-        &self,
-        tensors: &Tensors<'_>,
-        index: u32,
-        control: bool,
-    ) -> ImageResult<ImageLoad> {
+    fn tensor(&self, tensors: &Tensors<'_>, index: u32, control: bool) -> ImageResult<ImageLoad> {
         let span = tensors.initialization(index)?;
         let bank = (0..tensors.banks())
             .find(|&i| {
@@ -305,9 +309,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
             .ok_or(ImageError::Invalid)?;
         let source = match span.source {
             Initialization::Zero => LoadSource::Zero,
-            Initialization::Payload(offset) => {
-                Self::read(self.initializer, offset, span.bytes)?
-            }
+            Initialization::Payload(offset) => Self::read(self.initializer, offset, span.bytes)?,
             Initialization::Source(offset) => {
                 // Source offsets are logical. The same admitted catalogue
                 // supplies the existing read-only ExtentQueue's physical map.
@@ -411,11 +413,17 @@ impl<'a> NativeLoads<'a> {
             // rounded out: the shipped 8B Image's programs end 288 bytes into
             // a sector. The plan's bank is the transfer, and `bytes` keeps the
             // extent a consumer names.
-            let bank_bytes = part.bytes.checked_add(511).map(|n| n & !511).ok_or(ImageError::Invalid)?;
+            let bank_bytes = part
+                .bytes
+                .checked_add(511)
+                .map(|n| n & !511)
+                .ok_or(ImageError::Invalid)?;
             if part.bytes == 0
                 || part.offset < previous
                 || end > disk_bytes
-                || bank_bytes.checked_add(part.offset).is_none_or(|n| n > disk_bytes)
+                || bank_bytes
+                    .checked_add(part.offset)
+                    .is_none_or(|n| n > disk_bytes)
             {
                 return Err(ImageError::Invalid);
             }
@@ -466,9 +474,9 @@ impl<'a> NativeLoads<'a> {
 #[cfg(test)]
 mod tests {
     extern crate std;
-    use std::format;
-    use super::{LoadBank, LoadSource, NativeLoads, BANK_ALIGN};
     use super::super::NativeHeader;
+    use super::{LoadBank, LoadSource, NativeLoads, BANK_ALIGN};
+    use std::format;
 
     /// The shipped native 0.6B Image's header names its payload in three
     /// extents, and the one plan must name exactly those three, in order, at
@@ -487,14 +495,19 @@ mod tests {
             .ok()
             .and_then(|text| {
                 text.lines()
-                    .find_map(|line| line.trim().strip_prefix("local_nvme")?.trim().strip_prefix('='))
+                    .find_map(|line| {
+                        line.trim()
+                            .strip_prefix("local_nvme")?
+                            .trim()
+                            .strip_prefix('=')
+                    })
                     .map(|value| std::path::PathBuf::from(value.trim().trim_matches('"')))
             })
             .unwrap_or_else(|| std::path::PathBuf::from("/local-nvme"));
         for model in ["0.6b", "8b"] {
-            let path = root
-                .join("assets")
-                .join(format!("qwen3-{model}-native-image-runtime-v3-r1/image.bin"));
+            let path = root.join("assets").join(format!(
+                "qwen3-{model}-native-image-runtime-v3-r1/image.bin"
+            ));
             plan_one(&path);
         }
     }
@@ -518,7 +531,11 @@ mod tests {
         let header = NativeHeader::parse(&page, bytes).unwrap();
         let loads = NativeLoads::new(header, span, bytes).expect("the shipped Image plans");
         let parts = [header.weights(), header.rotary(), header.programs()];
-        let banks = [LoadBank::Tensor(0), LoadBank::Tensor(1), LoadBank::Program(0)];
+        let banks = [
+            LoadBank::Tensor(0),
+            LoadBank::Tensor(1),
+            LoadBank::Program(0),
+        ];
         assert_eq!(loads.load_count(), 3);
         for (index, (part, bank)) in parts.into_iter().zip(banks).enumerate() {
             let load = loads.load(index as u32).unwrap();
@@ -592,7 +609,15 @@ impl<'a, 'image> Loads<'a, 'image> {
     /// The loads that read the weight source rather than the metadata disk.
     pub fn weight_loads(&self) -> u32 {
         (0..self.count())
-            .filter(|&i| matches!(self.load(i), Ok(ImageLoad { source: LoadSource::LogicalDisk { .. }, .. })))
+            .filter(|&i| {
+                matches!(
+                    self.load(i),
+                    Ok(ImageLoad {
+                        source: LoadSource::LogicalDisk { .. },
+                        ..
+                    })
+                )
+            })
             .count() as u32
     }
 }

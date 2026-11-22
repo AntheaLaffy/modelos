@@ -2,29 +2,51 @@
 use super::*;
 extern crate std;
 use self::std::boxed::Box;
-const TEST_ROWS:usize=128;
-pub(crate) struct TestInstance<E:Engine> {instance:Box<Instance<E>>,_workspace:Box<[u64]>}
-impl<E:Engine> core::ops::Deref for TestInstance<E> {type Target=Instance<E>;fn deref(&self)->&Self::Target{&self.instance}}
-impl<E:Engine> core::ops::DerefMut for TestInstance<E> {fn deref_mut(&mut self)->&mut Self::Target{&mut self.instance}}
+const TEST_ROWS: usize = 128;
+pub(crate) struct TestInstance<E: Engine> {
+    instance: Box<Instance<E>>,
+    _workspace: Box<[u64]>,
+}
+impl<E: Engine> core::ops::Deref for TestInstance<E> {
+    type Target = Instance<E>;
+    fn deref(&self) -> &Self::Target {
+        &self.instance
+    }
+}
+impl<E: Engine> core::ops::DerefMut for TestInstance<E> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.instance
+    }
+}
 /// A completed activation Step: the proof `complete_activation` requires.
 struct Fenced;
 impl ActivationStep for Fenced {
-    fn activation_id(&self)->u64 {1}
-    fn activation_batch_empty(&self)->bool {true}
-    fn activation_state(&self)->ActivationState {ActivationState::Complete}
+    fn activation_id(&self) -> u64 {
+        1
+    }
+    fn activation_batch_empty(&self) -> bool {
+        true
+    }
+    fn activation_state(&self) -> ActivationState {
+        ActivationState::Complete
+    }
 }
 fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<TestInstance<E>> {
-    let layout=InstanceWorkspaceLayout::for_image(&image)?;
-    let mut arena=self::std::vec![0u64;(layout.bytes+7)/8].into_boxed_slice();
-    let mut storage=Box::<Instance<E>>::new_uninit();
+    let layout = InstanceWorkspaceLayout::for_image(&image)?;
+    let mut arena = self::std::vec![0u64;(layout.bytes+7)/8].into_boxed_slice();
+    let mut storage = Box::<Instance<E>>::new_uninit();
     unsafe {
-        let workspace=InstanceWorkspace::bind(&image,arena.as_mut_ptr().cast(),arena.len()*8)?;
-        Instance::load_into(storage.as_mut_ptr(),image,engine,policy,workspace)?;
-        let mut instance=storage.assume_init();
+        let workspace =
+            InstanceWorkspace::bind(&image, arena.as_mut_ptr().cast(), arena.len() * 8)?;
+        Instance::load_into(storage.as_mut_ptr(), image, engine, policy, workspace)?;
+        let mut instance = storage.assume_init();
         // Registration is not readiness: every test that admits a Request
         // holds an activated Instance, as the owner does after its fence.
         instance.complete_activation(&Fenced)?;
-        Ok(TestInstance{instance,_workspace:arena})
+        Ok(TestInstance {
+            instance,
+            _workspace: arena,
+        })
     }
 }
 #[derive(Default)]
@@ -38,12 +60,14 @@ pub(crate) struct Cpu {
     prefix_bytes: u64,
     copies: [u32; 4],
     defer_publish: bool,
-    prompts: self::std::collections::BTreeMap<u32,self::std::vec::Vec<u32>>,
-    key: Option<(u64,self::std::vec::Vec<u32>)>,
+    prompts: self::std::collections::BTreeMap<u32, self::std::vec::Vec<u32>>,
+    key: Option<(u64, self::std::vec::Vec<u32>)>,
     cache_tokens: u32,
 }
 impl Engine for Cpu {
-    fn prefix_host_bytes(&self)->u64{self.prefix_bytes}
+    fn prefix_host_bytes(&self) -> u64 {
+        self.prefix_bytes
+    }
     fn prefill_quantum(&mut self, requested: u32, _: u32, _: &[Work]) -> Result<u32> {
         Ok(requested)
     }
@@ -51,7 +75,8 @@ impl Engine for Cpu {
         Ok(())
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], _: u32) -> Result<()> {
-        self.prompts.insert(work.handle.slot,prompt.to_vec());Ok(())
+        self.prompts.insert(work.handle.slot, prompt.to_vec());
+        Ok(())
     }
     fn run_batch(&mut self, _: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
         if self.fail {
@@ -63,10 +88,13 @@ impl Engine for Cpu {
         Ok(())
     }
     fn release(&mut self, work: Work) -> Result<()> {
-        self.prompts.remove(&work.handle.slot);Ok(())
+        self.prompts.remove(&work.handle.slot);
+        Ok(())
     }
     fn post_placement(&mut self, resident: bool) -> Result<u64> {
-        if self.placement_busy { return Err(Error::State); }
+        if self.placement_busy {
+            return Err(Error::State);
+        }
         self.placement[usize::from(resident)] += 1;
         Ok(1)
     }
@@ -75,7 +103,9 @@ impl Engine for Cpu {
     }
     fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()> {
         self.copies[op as usize] += 1;
-        if matches!(op,PrefixOp::Reserve) {self.cache_tokens=work.count;}
+        if matches!(op, PrefixOp::Reserve) {
+            self.cache_tokens = work.count;
+        }
         if self.fail {
             Err(Error::Engine)
         } else {
@@ -87,17 +117,36 @@ impl Engine for Cpu {
             return Ok(PrefixPublish::Skipped);
         }
         self.prefix(PrefixOp::Publish, work)?;
-        self.key=Some((scope,self.prompts[&work.handle.slot][..self.cache_tokens as usize].to_vec()));
+        self.key = Some((
+            scope,
+            self.prompts[&work.handle.slot][..self.cache_tokens as usize].to_vec(),
+        ));
         Ok(PrefixPublish::Published)
     }
-    fn invalidate_prefix(&mut self)->Result<()> {self.key=None;Ok(())}
-    fn start_prefix_restore(&mut self,work:Work,prompt:&[u32],scope:u64)->Result<PrefixRestore> {
-        let consumed=self.key.as_ref().filter(|(s,k)|*s==scope&&k.len()<prompt.len()&&prompt.starts_with(k))
-            .map(|(_,k)|k.len() as u32);
-        if let Some(consumed)=consumed {
-            self.prefix(PrefixOp::Restore,work)?;
-            Ok(PrefixRestore::Restored(PrefixReceipt {consumed,source:PrefixSource::Vram}))
-        }else {Ok(PrefixRestore::Miss)}
+    fn invalidate_prefix(&mut self) -> Result<()> {
+        self.key = None;
+        Ok(())
+    }
+    fn start_prefix_restore(
+        &mut self,
+        work: Work,
+        prompt: &[u32],
+        scope: u64,
+    ) -> Result<PrefixRestore> {
+        let consumed = self
+            .key
+            .as_ref()
+            .filter(|(s, k)| *s == scope && k.len() < prompt.len() && prompt.starts_with(k))
+            .map(|(_, k)| k.len() as u32);
+        if let Some(consumed) = consumed {
+            self.prefix(PrefixOp::Restore, work)?;
+            Ok(PrefixRestore::Restored(PrefixReceipt {
+                consumed,
+                source: PrefixSource::Vram,
+            }))
+        } else {
+            Ok(PrefixRestore::Miss)
+        }
     }
     fn unload(&mut self) -> Result<()> {
         Ok(())
@@ -155,9 +204,15 @@ fn admission(request: u32, deadline: u64) -> Admission {
 fn prompt_gather_deadlines_are_independent_between_instances() {
     let mut flash = instance(Policy::Deadline, 4);
     let mut qwen = instance(Policy::Deadline, 4);
-    let prompt = ReadyWork { prefill: 1, decode: 0 };
+    let prompt = ReadyWork {
+        prefill: 1,
+        decode: 0,
+    };
     let idle = ReadyWork::default();
-    let decode = ReadyWork { prefill: 0, decode: 1 };
+    let decode = ReadyWork {
+        prefill: 0,
+        decode: 1,
+    };
     // Idle Qwen used to reset the shared timer on every owner-loop pass.
     for now in 0..2_000 {
         assert!(qwen.gather_ready(idle, 0, now));
@@ -183,7 +238,7 @@ fn prompt_gather_deadlines_are_independent_between_instances() {
     // Publishing a Step also clears its timer, including chunked prompts
     // whose ready-work counts can remain unchanged at the next fence.
     flash.admit(admission(1, 10), &[3, 4]).unwrap();
-    let ready=flash.ready_work();
+    let ready = flash.ready_work();
     assert!(flash.gather_ready(ready, 2_000, 9_004));
     assert!(flash.submit_step().unwrap());
     assert!(!flash.gather_ready(prompt, 2_000, 9_005));
@@ -285,8 +340,9 @@ fn prefix_instance() -> TestInstance<Cpu> {
     let mut c = instance(Policy::Deadline, 1);
     c.image.bounds.max_prompt = 128;
     c.image.bounds.max_sequence = 256;
-    let b=c.image.bounds;
-    c.configure_prefix_layout(true,64,128,b.request_host,b.request_device).unwrap();
+    let b = c.image.bounds;
+    c.configure_prefix_layout(true, 64, 128, b.request_host, b.request_device)
+        .unwrap();
     c
 }
 fn finish(c: &mut Instance<Cpu>, h: Handle) {
@@ -301,20 +357,28 @@ fn finish(c: &mut Instance<Cpu>, h: Handle) {
 }
 #[test]
 fn provider_owned_prefix_keys_exceed_the_former_inline_limit() {
-    let kept=131072u32;
-    let mut c=instance(Policy::Deadline,1);
-    c.image.bounds.max_prompt=262144;c.image.bounds.max_sequence=262160;
-    c.image.bounds.host=2<<20;c.image.bounds.request_host=(kept as u64+1)*4;
-    c.image.bounds.prefill_quantum=kept;c.budget.prefill_tokens=kept;
-    c.configure_prefix_layout(true,kept,262144,kept as u64*4,10).unwrap();
-    let mut prompt=self::std::vec![1;kept as usize+1];prompt[kept as usize-1]=2;
-    let h=c.admit(admission(1,1),&prompt).unwrap();finish(&mut c,h);
-    let h=c.admit(admission(2,1),&prompt).unwrap();
-    assert_eq!(c.requests[h.slot as usize].unwrap().position,kept);finish(&mut c,h);
-    prompt[kept as usize-1]=3;
-    let h=c.admit(admission(3,1),&prompt).unwrap();
-    assert_eq!(c.requests[h.slot as usize].unwrap().position,0);finish(&mut c,h);
-    assert_eq!(c.prefix_stats().hits,1);
+    let kept = 131072u32;
+    let mut c = instance(Policy::Deadline, 1);
+    c.image.bounds.max_prompt = 262144;
+    c.image.bounds.max_sequence = 262160;
+    c.image.bounds.host = 2 << 20;
+    c.image.bounds.request_host = (kept as u64 + 1) * 4;
+    c.image.bounds.prefill_quantum = kept;
+    c.budget.prefill_tokens = kept;
+    c.configure_prefix_layout(true, kept, 262144, kept as u64 * 4, 10)
+        .unwrap();
+    let mut prompt = self::std::vec![1;kept as usize+1];
+    prompt[kept as usize - 1] = 2;
+    let h = c.admit(admission(1, 1), &prompt).unwrap();
+    finish(&mut c, h);
+    let h = c.admit(admission(2, 1), &prompt).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, kept);
+    finish(&mut c, h);
+    prompt[kept as usize - 1] = 3;
+    let h = c.admit(admission(3, 1), &prompt).unwrap();
+    assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
+    finish(&mut c, h);
+    assert_eq!(c.prefix_stats().hits, 1);
 }
 
 #[test]
@@ -358,8 +422,9 @@ fn failed_prefix_copy_keeps_both_owners_reserved() {
 #[test]
 fn disabled_prefix_control_reserves_identical_capacity() {
     let mut c = instance(Policy::Deadline, 1);
-    let b=c.image.bounds;
-    c.configure_prefix_layout(false,64,b.max_prompt,b.request_host,b.request_device).unwrap();
+    let b = c.image.bounds;
+    c.configure_prefix_layout(false, 64, b.max_prompt, b.request_host, b.request_device)
+        .unwrap();
     for i in 1..=7 {
         c.admit(admission(i, 1), &[1]).unwrap();
     }
@@ -371,48 +436,73 @@ fn disabled_prefix_control_reserves_identical_capacity() {
 fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
     struct Dedicated(Cpu);
     impl Engine for Dedicated {
-        fn prefix_uses_request_slot(&self) -> bool { false }
-        fn load(&mut self, i: &Image) -> Result<()> { self.0.load(i) }
+        fn prefix_uses_request_slot(&self) -> bool {
+            false
+        }
+        fn load(&mut self, i: &Image) -> Result<()> {
+            self.0.load(i)
+        }
         fn reserve(&mut self, w: Work, p: &[u32], n: u32) -> Result<()> {
             assert!((w.handle.slot as usize) < TEST_ROWS);
-            self.0.reserve(w,p,n)
+            self.0.reserve(w, p, n)
         }
         fn run_batch(&mut self, p: Phase, w: &[Work], o: &mut [u32]) -> Result<()> {
-            self.0.run_batch(p,w,o)
+            self.0.run_batch(p, w, o)
         }
-        fn release(&mut self, w: Work) -> Result<()> { self.0.release(w) }
-        fn unload(&mut self) -> Result<()> { self.0.unload() }
+        fn release(&mut self, w: Work) -> Result<()> {
+            self.0.release(w)
+        }
+        fn unload(&mut self) -> Result<()> {
+            self.0.unload()
+        }
         fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
-            if matches!(op,PrefixOp::Reserve|PrefixOp::Release) {
-                assert_eq!(w.handle.slot as usize,TEST_ROWS+1);
+            if matches!(op, PrefixOp::Reserve | PrefixOp::Release) {
+                assert_eq!(w.handle.slot as usize, TEST_ROWS + 1);
             } else {
                 assert!((w.handle.slot as usize) < TEST_ROWS);
             }
-            self.0.prefix(op,w)
+            self.0.prefix(op, w)
         }
     }
-    let template=instance(Policy::Deadline,TEST_ROWS);
-    let mut bounds=template.image.bounds();
+    let template = instance(Policy::Deadline, TEST_ROWS);
+    let mut bounds = template.image.bounds();
     // Physically admit 128 requests PLUS charged cache backing.
-    bounds.host+=10;bounds.device+=10;
-    let mut image=Image::candidate(template.image.identity(),bounds);
+    bounds.host += 10;
+    bounds.device += 10;
+    let mut image = Image::candidate(template.image.identity(), bounds);
     image.validate(template.image.identity()).unwrap();
-    let mut c=load_instance(image,Dedicated(Cpu {fail:false,copies:[0;4],defer_publish:false,..Cpu::default()}),Policy::Deadline).unwrap();
-    c.configure_prefix_layout(true,3,16,10,10).unwrap();
-    assert_eq!(c.admission_capacity(),TEST_ROWS);
-    assert_eq!(c.accounting().host,30);
-    let mut handles=[Handle {slot:0,generation:0};TEST_ROWS];
-    for (i,h) in handles.iter_mut().enumerate() {
-        *h=c.admit(admission(i as u32+1,1),&[1;4]).unwrap();
-        assert_eq!(h.slot as usize,i);
+    let mut c = load_instance(
+        image,
+        Dedicated(Cpu {
+            fail: false,
+            copies: [0; 4],
+            defer_publish: false,
+            ..Cpu::default()
+        }),
+        Policy::Deadline,
+    )
+    .unwrap();
+    c.configure_prefix_layout(true, 3, 16, 10, 10).unwrap();
+    assert_eq!(c.admission_capacity(), TEST_ROWS);
+    assert_eq!(c.accounting().host, 30);
+    let mut handles = [Handle {
+        slot: 0,
+        generation: 0,
+    }; TEST_ROWS];
+    for (i, h) in handles.iter_mut().enumerate() {
+        *h = c.admit(admission(i as u32 + 1, 1), &[1; 4]).unwrap();
+        assert_eq!(h.slot as usize, i);
     }
-    assert_eq!(c.accounting().live,TEST_ROWS as u64);
-    assert_eq!(c.available_admissions(),0);
-    assert_eq!(c.admit(admission(129,1),&[1]),Err(Error::Capacity));
-    for h in handles { c.withdraw_admission(1,h).unwrap(); }
-    assert_eq!(c.accounting().host,30);
-    c.quiesce().unwrap();c.retire().unwrap();
-    assert_eq!(c.engine.0.copies[PrefixOp::Release as usize],1);
+    assert_eq!(c.accounting().live, TEST_ROWS as u64);
+    assert_eq!(c.available_admissions(), 0);
+    assert_eq!(c.admit(admission(129, 1), &[1]), Err(Error::Capacity));
+    for h in handles {
+        c.withdraw_admission(1, h).unwrap();
+    }
+    assert_eq!(c.accounting().host, 30);
+    c.quiesce().unwrap();
+    c.retire().unwrap();
+    assert_eq!(c.engine.0.copies[PrefixOp::Release as usize], 1);
 }
 
 #[test]
@@ -539,7 +629,7 @@ fn delayed() -> TestInstance<Delayed> {
                 fail: false,
                 copies: [0; 4],
                 defer_publish: false,
-            ..Cpu::default()
+                ..Cpu::default()
             },
             pending: false,
             polls: 2,
@@ -685,41 +775,65 @@ fn retained_instance_waits_for_its_disk_dma_activation_step() {
 }
 #[test]
 fn pressure_park_excludes_live_requests_and_keeps_the_original_placement_fence() {
-    let mut c=instance(Policy::Deadline,1);
-    let h=c.admit(admission(1,10),&[3,4]).unwrap();
-    assert_eq!(c.park_idle(),Ok(false));
-    assert_eq!(c.release_prefix_ram(),Err(Error::State));
-    assert_eq!(c.state(),InstanceState::Ready);
-    assert_eq!(c.engine.placement,[0,0]);
-    let mut events=[None;TEST_ROWS];
-    while c.accounting().live!=0 {
+    let mut c = instance(Policy::Deadline, 1);
+    let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
+    assert_eq!(c.park_idle(), Ok(false));
+    assert_eq!(c.release_prefix_ram(), Err(Error::State));
+    assert_eq!(c.state(), InstanceState::Ready);
+    assert_eq!(c.engine.placement, [0, 0]);
+    let mut events = [None; TEST_ROWS];
+    while c.accounting().live != 0 {
         c.advance(&mut events).unwrap();
-        c.acknowledge(1,h,1).unwrap();
+        c.acknowledge(1, h, 1).unwrap();
     }
-    c.engine.placement_busy=true;
-    assert_eq!(c.park_idle(),Ok(false));
-    assert_eq!(c.state(),InstanceState::Ready,"busy model remains available");
-    c.engine.placement_busy=false;c.engine.placement_pending=true;
-    c.engine.prefix_bytes=7;c.refresh_prefix_charge().unwrap();
-    let charged=c.accounting();
-    assert_eq!(c.park_idle(),Ok(true));
-    assert_eq!(c.engine.placement,[1,0]);
-    assert_eq!(c.state(),InstanceState::Parking);
-    assert_eq!(c.admit(admission(2,20),&[3]),Err(Error::State));
-    assert_eq!(c.park_idle(),Ok(false),"pressure does not duplicate a placement");
-    assert_eq!(c.poll_placement(),Ok(false));
-    assert_eq!((c.accounting().host,c.accounting().device),(charged.host,charged.device),
-        "an accepted park has not released any backing");
-    c.engine.placement_pending=false;
-    assert_eq!(c.poll_placement(),Ok(true));
-    assert_eq!(c.state(),InstanceState::Retained);
-    assert_eq!(c.release_prefix_ram(),Err(Error::State),"an original prefix frame still owns RAM");
+    c.engine.placement_busy = true;
+    assert_eq!(c.park_idle(), Ok(false));
+    assert_eq!(
+        c.state(),
+        InstanceState::Ready,
+        "busy model remains available"
+    );
+    c.engine.placement_busy = false;
+    c.engine.placement_pending = true;
+    c.engine.prefix_bytes = 7;
+    c.refresh_prefix_charge().unwrap();
+    let charged = c.accounting();
+    assert_eq!(c.park_idle(), Ok(true));
+    assert_eq!(c.engine.placement, [1, 0]);
+    assert_eq!(c.state(), InstanceState::Parking);
+    assert_eq!(c.admit(admission(2, 20), &[3]), Err(Error::State));
+    assert_eq!(
+        c.park_idle(),
+        Ok(false),
+        "pressure does not duplicate a placement"
+    );
+    assert_eq!(c.poll_placement(), Ok(false));
+    assert_eq!(
+        (c.accounting().host, c.accounting().device),
+        (charged.host, charged.device),
+        "an accepted park has not released any backing"
+    );
+    c.engine.placement_pending = false;
+    assert_eq!(c.poll_placement(), Ok(true));
+    assert_eq!(c.state(), InstanceState::Retained);
+    assert_eq!(
+        c.release_prefix_ram(),
+        Err(Error::State),
+        "an original prefix frame still owns RAM"
+    );
     // The fixture's original Store has now fenced and retired its bytes.
-    c.engine.prefix_bytes=0;c.release_prefix_ram().unwrap();
-    assert_eq!(c.accounting().host,charged.host-7,"retired RAM is no longer charged to this Instance");
-    c.activate().unwrap();assert_eq!(c.engine.placement,[1,1]);
-    c.poll_placement().unwrap();assert_eq!(c.state(),InstanceState::Ready);
-    c.admit(admission(2,20),&[3]).unwrap();
+    c.engine.prefix_bytes = 0;
+    c.release_prefix_ram().unwrap();
+    assert_eq!(
+        c.accounting().host,
+        charged.host - 7,
+        "retired RAM is no longer charged to this Instance"
+    );
+    c.activate().unwrap();
+    assert_eq!(c.engine.placement, [1, 1]);
+    c.poll_placement().unwrap();
+    assert_eq!(c.state(), InstanceState::Ready);
+    c.admit(admission(2, 20), &[3]).unwrap();
 }
 #[test]
 fn uncertain_activation_retains_reservations_and_blocks_retirement() {
@@ -831,14 +945,22 @@ fn activate_resumes_a_retired_instance_through_the_same_placement() {
             }
         }
     }
-    assert_eq!(c.state(), InstanceState::Drained, "quiesce closes admission and drains to Drained");
+    assert_eq!(
+        c.state(),
+        InstanceState::Drained,
+        "quiesce closes admission and drains to Drained"
+    );
     c.retire().unwrap();
     assert_eq!(c.state(), InstanceState::Retired);
     c.activate().unwrap();
     assert_eq!(c.state(), InstanceState::Restoring);
     // The placement the reload posted is the resident one: the retained
     // body's weights stay where the copy put them.
-    assert_eq!(c.engine.placement, [0, 1], "one resident placement, none copied");
+    assert_eq!(
+        c.engine.placement,
+        [0, 1],
+        "one resident placement, none copied"
+    );
     assert!(c.poll_placement().unwrap());
     assert_eq!(c.state(), InstanceState::Ready);
 }
@@ -858,7 +980,8 @@ impl Engine for Mixed {
         self.cpu.reserve(w, prompt, output)
     }
     fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
-        self.steps.push((p, w.iter().map(|w| (w.request, w.position)).collect()));
+        self.steps
+            .push((p, w.iter().map(|w| (w.request, w.position)).collect()));
         self.cpu.run_batch(p, w, out)
     }
     fn release(&mut self, w: Work) -> Result<()> {
@@ -876,15 +999,40 @@ impl Engine for Mixed {
 }
 #[test]
 fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
-    let id = Identity { weights: [1; 32], code: [2; 32], layout: 1, platform: 120, adapter: 0 };
-    let mut image = Image::candidate(id, Envelope {
-        host: 100, device: 100, weights_host: 20, weights_device: 20,
-        request_host: 10, request_device: 10, max_prompt: 16, max_output: 16,
-        max_sequence: 32, vocab: 100, max_batch: 4, prefill_quantum: 64,
-    });
+    let id = Identity {
+        weights: [1; 32],
+        code: [2; 32],
+        layout: 1,
+        platform: 120,
+        adapter: 0,
+    };
+    let mut image = Image::candidate(
+        id,
+        Envelope {
+            host: 100,
+            device: 100,
+            weights_host: 20,
+            weights_device: 20,
+            request_host: 10,
+            request_device: 10,
+            max_prompt: 16,
+            max_output: 16,
+            max_sequence: 32,
+            vocab: 100,
+            max_batch: 4,
+            prefill_quantum: 64,
+        },
+    );
     image.validate(id).unwrap();
-    let engine = Mixed { cpu: Cpu { fail: false, copies: [0; 4], defer_publish: false,..Cpu::default() },
-        steps: self::std::vec::Vec::new() };
+    let engine = Mixed {
+        cpu: Cpu {
+            fail: false,
+            copies: [0; 4],
+            defer_publish: false,
+            ..Cpu::default()
+        },
+        steps: self::std::vec::Vec::new(),
+    };
     let mut c = load_instance(image, engine, Policy::RoundRobin).unwrap();
     let mut events = [None; TEST_ROWS];
     let first = c.admit(admission(1, 10), &[3, 4]).unwrap();
@@ -894,8 +1042,15 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     // Request 1 decodes its second token while request 2's prompt prefills.
     assert_eq!(c.advance(&mut events), Ok(2));
     let rows = c.engine.steps[1].1.clone();
-    assert_eq!((c.engine.steps[1].0, rows), (Phase::Prefill, self::std::vec![(1, 2), (2, 0)]));
-    let tokens: self::std::vec::Vec<_> = events.iter().flatten().map(|e| (e.request, e.sequence, e.terminal)).collect();
+    assert_eq!(
+        (c.engine.steps[1].0, rows),
+        (Phase::Prefill, self::std::vec![(1, 2), (2, 0)])
+    );
+    let tokens: self::std::vec::Vec<_> = events
+        .iter()
+        .flatten()
+        .map(|e| (e.request, e.sequence, e.terminal))
+        .collect();
     assert!(tokens.contains(&(1, 2, true)) && tokens.contains(&(2, 1, false)));
     c.acknowledge(1, first, 2).unwrap();
     c.acknowledge(1, second, 2).unwrap();
@@ -906,22 +1061,70 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
 
 #[test]
 fn mixed_engine_shares_one_batch_bound_and_keeps_a_prompt_slot() {
-    let id=Identity{weights:[1;32],code:[2;32],layout:1,platform:120,adapter:0};
-    let mut image=Image::candidate(id,Envelope{host:100,device:100,weights_host:20,weights_device:20,
-        request_host:10,request_device:10,max_prompt:16,max_output:16,max_sequence:32,
-        vocab:100,max_batch:2,prefill_quantum:64});
+    let id = Identity {
+        weights: [1; 32],
+        code: [2; 32],
+        layout: 1,
+        platform: 120,
+        adapter: 0,
+    };
+    let mut image = Image::candidate(
+        id,
+        Envelope {
+            host: 100,
+            device: 100,
+            weights_host: 20,
+            weights_device: 20,
+            request_host: 10,
+            request_device: 10,
+            max_prompt: 16,
+            max_output: 16,
+            max_sequence: 32,
+            vocab: 100,
+            max_batch: 2,
+            prefill_quantum: 64,
+        },
+    );
     image.validate(id).unwrap();
-    let mut c=load_instance(image,Mixed{cpu:Cpu::default(),steps:self::std::vec::Vec::new()},Policy::RoundRobin).unwrap();
-    let mut events=[None;TEST_ROWS];
-    let a=c.admit(Admission{output:3,..admission(1,10)},&[3,4]).unwrap();
-    let b=c.admit(Admission{output:3,..admission(2,10)},&[5,6]).unwrap();
-    assert_eq!(c.advance(&mut events),Ok(2));
-    c.acknowledge(1,a,1).unwrap();c.acknowledge(1,b,1).unwrap();
-    c.admit(admission(3,10),&[7,8,9]).unwrap();
-    c.admit(admission(4,10),&[10,11,12]).unwrap();
-    assert_eq!(c.advance(&mut events),Ok(2));
-    assert_eq!(c.engine.steps[1],(Phase::Prefill,self::std::vec![(1,2),(3,0)]));
-    assert_eq!(c.request_state(1,b),Ok(RequestState::Decode));
+    let mut c = load_instance(
+        image,
+        Mixed {
+            cpu: Cpu::default(),
+            steps: self::std::vec::Vec::new(),
+        },
+        Policy::RoundRobin,
+    )
+    .unwrap();
+    let mut events = [None; TEST_ROWS];
+    let a = c
+        .admit(
+            Admission {
+                output: 3,
+                ..admission(1, 10)
+            },
+            &[3, 4],
+        )
+        .unwrap();
+    let b = c
+        .admit(
+            Admission {
+                output: 3,
+                ..admission(2, 10)
+            },
+            &[5, 6],
+        )
+        .unwrap();
+    assert_eq!(c.advance(&mut events), Ok(2));
+    c.acknowledge(1, a, 1).unwrap();
+    c.acknowledge(1, b, 1).unwrap();
+    c.admit(admission(3, 10), &[7, 8, 9]).unwrap();
+    c.admit(admission(4, 10), &[10, 11, 12]).unwrap();
+    assert_eq!(c.advance(&mut events), Ok(2));
+    assert_eq!(
+        c.engine.steps[1],
+        (Phase::Prefill, self::std::vec![(1, 2), (3, 0)])
+    );
+    assert_eq!(c.request_state(1, b), Ok(RequestState::Decode));
 }
 
 #[path = "prefix_restore_tests.rs"]
@@ -932,44 +1135,96 @@ mod prefix_publish_tests;
 
 #[test]
 fn image_capacity_above_128_keeps_every_request_and_event() {
-    let rows=257;
-    let mut c=instance(Policy::RoundRobin,rows);
-    assert_eq!(c.request_capacity(),rows);
-    assert_eq!(c.event_capacity(),rows);
-    let mut handles=self::std::vec::Vec::new();
-    for i in 0..rows {let h=c.admit(Admission{output:1,..admission(i as u32+1,1)},&[1;4]).unwrap();assert_eq!(h.slot as usize,i);handles.push(h);}
-    assert_eq!(c.available_admissions(),0);
-    assert_eq!(c.admit(admission(999,1),&[1]),Err(Error::Capacity));
+    let rows = 257;
+    let mut c = instance(Policy::RoundRobin, rows);
+    assert_eq!(c.request_capacity(), rows);
+    assert_eq!(c.event_capacity(), rows);
+    let mut handles = self::std::vec::Vec::new();
+    for i in 0..rows {
+        let h = c
+            .admit(
+                Admission {
+                    output: 1,
+                    ..admission(i as u32 + 1, 1)
+                },
+                &[1; 4],
+            )
+            .unwrap();
+        assert_eq!(h.slot as usize, i);
+        handles.push(h);
+    }
+    assert_eq!(c.available_admissions(), 0);
+    assert_eq!(c.admit(admission(999, 1), &[1]), Err(Error::Capacity));
     assert!(c.submit_step().unwrap());
-    let mut short=self::std::vec![None;rows-1];
-    assert_eq!(c.poll_step(&mut short),Err(Error::Capacity));
-    assert_eq!(c.accounting().steps,0);
-    let mut events=self::std::vec![None;rows];assert_eq!(c.poll_step(&mut events),Ok(Some(rows)));
-    for (i,h) in handles.iter().enumerate(){let event=events[i].unwrap();assert_eq!(event.handle,*h);assert!(event.terminal);c.acknowledge(1,*h,1).unwrap();c.acknowledge(1,*h,1).unwrap();}
-    assert_eq!(c.accounting().live,0);
-    for (i,old) in handles.into_iter().enumerate(){let h=c.admit(admission(i as u32+1,1),&[1;4]).unwrap();assert_eq!(h.slot,old.slot);assert_eq!(h.generation,old.generation+1);c.withdraw_admission(1,h).unwrap();}
+    let mut short = self::std::vec![None;rows-1];
+    assert_eq!(c.poll_step(&mut short), Err(Error::Capacity));
+    assert_eq!(c.accounting().steps, 0);
+    let mut events = self::std::vec![None;rows];
+    assert_eq!(c.poll_step(&mut events), Ok(Some(rows)));
+    for (i, h) in handles.iter().enumerate() {
+        let event = events[i].unwrap();
+        assert_eq!(event.handle, *h);
+        assert!(event.terminal);
+        c.acknowledge(1, *h, 1).unwrap();
+        c.acknowledge(1, *h, 1).unwrap();
+    }
+    assert_eq!(c.accounting().live, 0);
+    for (i, old) in handles.into_iter().enumerate() {
+        let h = c.admit(admission(i as u32 + 1, 1), &[1; 4]).unwrap();
+        assert_eq!(h.slot, old.slot);
+        assert_eq!(h.generation, old.generation + 1);
+        c.withdraw_admission(1, h).unwrap();
+    }
 }
 #[test]
 fn instance_workspace_rejects_truncation_and_uses_actual_zero_byte_envelope() {
-    let source=instance(Policy::Deadline,1);let id=source.image.identity();let mut b=source.image.bounds();
-    b.max_batch=9;b.request_host=0;b.request_device=0;
-    let mut image=Image::candidate(id,b);image.validate(id).unwrap();
-    let layout=InstanceWorkspaceLayout::for_image(&image).unwrap();assert_eq!(layout.slots,9);
-    let mut raw=self::std::vec![0xa5a5_a5a5_a5a5_a5a5u64;(layout.bytes+7)/8];
-    assert!(matches!(unsafe{InstanceWorkspace::bind(&image,raw.as_mut_ptr().cast(),layout.bytes-1)},Err(Error::Capacity)));
-    assert!(raw.iter().all(|n|*n==0xa5a5_a5a5_a5a5_a5a5));
-    assert!(matches!(unsafe{InstanceWorkspace::bind(&image,raw.as_mut_ptr().cast::<u8>().add(1),layout.bytes)},Err(Error::Capacity)));
-    let c=load_instance(image,Cpu::default(),Policy::Deadline).unwrap();assert_eq!(c.request_capacity(),9);
-    let mut invalid=b;invalid.host=u64::MAX;invalid.request_host=1;invalid.request_device=0;
-    let mut image=Image::candidate(id,invalid);image.validate(id).unwrap();
-    assert!(matches!(InstanceWorkspaceLayout::for_image(&image),Err(Error::Capacity)));
+    let source = instance(Policy::Deadline, 1);
+    let id = source.image.identity();
+    let mut b = source.image.bounds();
+    b.max_batch = 9;
+    b.request_host = 0;
+    b.request_device = 0;
+    let mut image = Image::candidate(id, b);
+    image.validate(id).unwrap();
+    let layout = InstanceWorkspaceLayout::for_image(&image).unwrap();
+    assert_eq!(layout.slots, 9);
+    let mut raw = self::std::vec![0xa5a5_a5a5_a5a5_a5a5u64;(layout.bytes+7)/8];
+    assert!(matches!(
+        unsafe { InstanceWorkspace::bind(&image, raw.as_mut_ptr().cast(), layout.bytes - 1) },
+        Err(Error::Capacity)
+    ));
+    assert!(raw.iter().all(|n| *n == 0xa5a5_a5a5_a5a5_a5a5));
+    assert!(matches!(
+        unsafe {
+            InstanceWorkspace::bind(&image, raw.as_mut_ptr().cast::<u8>().add(1), layout.bytes)
+        },
+        Err(Error::Capacity)
+    ));
+    let c = load_instance(image, Cpu::default(), Policy::Deadline).unwrap();
+    assert_eq!(c.request_capacity(), 9);
+    let mut invalid = b;
+    invalid.host = u64::MAX;
+    invalid.request_host = 1;
+    invalid.request_device = 0;
+    let mut image = Image::candidate(id, invalid);
+    image.validate(id).unwrap();
+    assert!(matches!(
+        InstanceWorkspaceLayout::for_image(&image),
+        Err(Error::Capacity)
+    ));
     // An explicitly exhausted request envelope may still retain its model.
-    let mut exhausted=b;exhausted.host=exhausted.weights_host;exhausted.request_host=1;
-    let mut image=Image::candidate(id,exhausted);image.validate(id).unwrap();
-    let mut c=load_instance(image,Cpu::default(),Policy::Deadline).unwrap();
-    assert_eq!(c.request_capacity(),0);assert_eq!(c.admission_capacity(),0);
-    assert_eq!(c.admit(admission(1,1),&[1]),Err(Error::Capacity));assert_eq!(c.advance(&mut []),Ok(0));
-    c.quiesce().unwrap();c.retire().unwrap();
+    let mut exhausted = b;
+    exhausted.host = exhausted.weights_host;
+    exhausted.request_host = 1;
+    let mut image = Image::candidate(id, exhausted);
+    image.validate(id).unwrap();
+    let mut c = load_instance(image, Cpu::default(), Policy::Deadline).unwrap();
+    assert_eq!(c.request_capacity(), 0);
+    assert_eq!(c.admission_capacity(), 0);
+    assert_eq!(c.admit(admission(1, 1), &[1]), Err(Error::Capacity));
+    assert_eq!(c.advance(&mut []), Ok(0));
+    c.quiesce().unwrap();
+    c.retire().unwrap();
 }
 
 #[test]
@@ -981,8 +1236,11 @@ fn a_registered_instance_is_not_ready_until_its_activation_step_fences() {
     c.retain().unwrap();
     // Back to the state registration leaves: no activation ticket, closed.
     c.state = InstanceState::Activating;
-    assert_eq!(c.admit(admission(1, 0), &[1, 2]), Err(Error::State),
-        "a registered but unfenced Instance admits nothing");
+    assert_eq!(
+        c.admit(admission(1, 0), &[1, 2]),
+        Err(Error::State),
+        "a registered but unfenced Instance admits nothing"
+    );
     c.activate().unwrap();
     assert_eq!(c.state, InstanceState::Restoring, "the Step is in flight");
     assert_eq!(c.poll_placement().unwrap(), true);
@@ -1008,7 +1266,11 @@ fn activation_places_the_weights_as_a_copy_when_the_cpu_measures_cheaper() {
     c.quiesce().unwrap();
     c.retain().unwrap();
     // A GPU Step at 300 ns/token, a CPU Step at 100 ns/token.
-    c.observe(&Observation { tokens: 1, elapsed_ns: 300, busy_ns: 0 });
+    c.observe(&Observation {
+        tokens: 1,
+        elapsed_ns: 300,
+        busy_ns: 0,
+    });
     c.costs.latency_ns[SELECT_CPU] = 100;
     assert_eq!(c.route(), Some(SELECT_CPU), "the cheaper tier wins");
     assert_ne!(c.route(), Some(SELECT_GPU));
@@ -1022,7 +1284,10 @@ fn a_queue_snapshot_sizes_from_waiting_requests_and_the_image_capacity() {
     let empty = c.queue();
     assert_eq!(empty.waiting, 0, "nothing admitted yet");
     assert_eq!(empty.rows, 0);
-    assert!(empty.capacity > 0, "the Image declares its own row capacity");
+    assert!(
+        empty.capacity > 0,
+        "the Image declares its own row capacity"
+    );
     c.admit(admission(1, 4), &[1, 2, 3, 4]).unwrap();
     let one = c.queue();
     assert_eq!(one.waiting, 1);
@@ -1041,16 +1306,22 @@ fn a_served_instance_is_the_owner_loops_view_of_one_step() {
     let ready = Loop::ready(c).unwrap();
     assert_eq!(ready.prefill, 1, "the prompt is not decoded yet");
     assert_eq!(ready.decode, 0);
-    assert!(Loop::gather(c, ready, 0), "a fitting prefill starts at once");
+    assert!(
+        Loop::gather(c, ready, 0),
+        "a fitting prefill starts at once"
+    );
     Loop::budget(c, u32::MAX, 4, 4).unwrap();
     assert!(Loop::submit(c).unwrap(), "the Step is accepted");
     assert!(Loop::in_flight(c), "and now fences the next one");
     // The loop measures what it posted; the Instance keeps the figure.
-    Loop::observe(c, &crate::engine::policy::Observation {
-        tokens: 1,
-        elapsed_ns: 400,
-        busy_ns: 0,
-    });
+    Loop::observe(
+        c,
+        &crate::engine::policy::Observation {
+            tokens: 1,
+            elapsed_ns: 400,
+            busy_ns: 0,
+        },
+    );
     assert_eq!(c.costs.latency_ns[crate::engine::policy::SELECT_GPU], 400);
     assert_eq!(Loop::route(c), Some(crate::engine::policy::SELECT_GPU));
 }
@@ -1061,8 +1332,18 @@ fn an_image_builds_its_envelope_from_its_own_header() {
     // in the Image header, so an Image must be able to name and bound itself
     // with no context at all.
     let header = crate::image::Envelope {
-        key:17,bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
-        family: 1, programs: 24, sequence: 64, output: 32, batch: 4, rows: 8,
+        key: 17,
+        bytes: 1 << 20,
+        layers: 16,
+        hidden: 1024,
+        kv_heads: 4,
+        vocab: 32000,
+        family: 1,
+        programs: 24,
+        sequence: 64,
+        output: 32,
+        batch: 4,
+        rows: 8,
     };
     let weights = 1 << 19;
     let image = crate::engine::objects::Image::native(&header, weights).unwrap();
@@ -1074,7 +1355,10 @@ fn an_image_builds_its_envelope_from_its_own_header() {
     assert_eq!(b.max_batch, 4);
     assert_eq!(b.prefill_quantum, 8);
     assert_eq!(b.weights_host, weights);
-    assert_eq!(b.request_host, 4096, "one sequence's prompt and KV index, paged");
+    assert_eq!(
+        b.request_host, 4096,
+        "one sequence's prompt and KV index, paged"
+    );
     assert_eq!(b.host, weights + 4 * 4096);
     // The envelope is admitted by the same check every other Image meets.
     let identity = image.identity();
@@ -1083,15 +1367,28 @@ fn an_image_builds_its_envelope_from_its_own_header() {
 }
 
 #[test]
-fn equal_size_images_use_their_admitted_keys_without_identity_collision(){
- let a=crate::image::Envelope{key:17,bytes:1<<20,layers:16,hidden:1024,kv_heads:4,vocab:32000,
-  family:1,programs:24,sequence:64,output:32,batch:4,rows:8};
- let b=crate::image::Envelope{key:18,..a};
- let ia=Image::native(&a,1<<19).unwrap().identity();
- let ib=Image::native(&b,1<<19).unwrap().identity();
- assert_ne!(ia,ib);assert_eq!((ia.layout,ib.layout),(17,18));
- let zero=crate::image::Envelope{key:0,..a};
- assert!(Image::native(&zero,1<<19).is_err());
+fn equal_size_images_use_their_admitted_keys_without_identity_collision() {
+    let a = crate::image::Envelope {
+        key: 17,
+        bytes: 1 << 20,
+        layers: 16,
+        hidden: 1024,
+        kv_heads: 4,
+        vocab: 32000,
+        family: 1,
+        programs: 24,
+        sequence: 64,
+        output: 32,
+        batch: 4,
+        rows: 8,
+    };
+    let b = crate::image::Envelope { key: 18, ..a };
+    let ia = Image::native(&a, 1 << 19).unwrap().identity();
+    let ib = Image::native(&b, 1 << 19).unwrap().identity();
+    assert_ne!(ia, ib);
+    assert_eq!((ia.layout, ib.layout), (17, 18));
+    let zero = crate::image::Envelope { key: 0, ..a };
+    assert!(Image::native(&zero, 1 << 19).is_err());
 }
 
 #[test]
@@ -1103,8 +1400,18 @@ fn a_graph_image_publishes_no_prefix_and_that_is_apart_from_its_identity() {
     // serialized for one. This pins that fact so a change that drops it is
     // caught.
     let envelope = crate::image::Envelope {
-        key: 2, bytes: 1 << 20, layers: 48, hidden: 2560, kv_heads: 8, vocab: 248320,
-        family: 2, programs: 26, sequence: 8, output: 8, batch: 8, rows: 8,
+        key: 2,
+        bytes: 1 << 20,
+        layers: 48,
+        hidden: 2560,
+        kv_heads: 8,
+        vocab: 248320,
+        family: 2,
+        programs: 26,
+        sequence: 8,
+        output: 8,
+        batch: 8,
+        rows: 8,
     };
     let header = crate::image::Header {
         magic: *b"MOSFLS01",
@@ -1152,22 +1459,24 @@ fn a_graph_image_publishes_no_prefix_and_that_is_apart_from_its_identity() {
     assert!(!admitted.publishes_prefix());
     // Graph Images obey the same actual placement fence. Pressure cannot
     // publish Retained, or a later Ready, while the owner still has work.
-    let mut live=load_instance(admitted,Cpu::default(),Policy::Deadline).unwrap();
+    let mut live = load_instance(admitted, Cpu::default(), Policy::Deadline).unwrap();
     for turn in 1..=2 {
-        live.engine.placement_pending=true;
-        assert_eq!(live.park_idle(),Ok(true));
-        assert_eq!(live.state(),InstanceState::Parking);
-        assert_eq!(live.poll_placement(),Ok(false));
-        live.engine.placement_pending=false;
-        assert_eq!(live.poll_placement(),Ok(true));
-        assert_eq!(live.state(),InstanceState::Retained);
-        assert_eq!(live.image().identity(),own);
-        live.engine.placement_pending=true;live.activate().unwrap();
-        assert_eq!(live.poll_placement(),Ok(false));
-        live.engine.placement_pending=false;assert_eq!(live.poll_placement(),Ok(true));
-        assert_eq!(live.state(),InstanceState::Ready);
+        live.engine.placement_pending = true;
+        assert_eq!(live.park_idle(), Ok(true));
+        assert_eq!(live.state(), InstanceState::Parking);
+        assert_eq!(live.poll_placement(), Ok(false));
+        live.engine.placement_pending = false;
+        assert_eq!(live.poll_placement(), Ok(true));
+        assert_eq!(live.state(), InstanceState::Retained);
+        assert_eq!(live.image().identity(), own);
+        live.engine.placement_pending = true;
+        live.activate().unwrap();
+        assert_eq!(live.poll_placement(), Ok(false));
+        live.engine.placement_pending = false;
+        assert_eq!(live.poll_placement(), Ok(true));
+        assert_eq!(live.state(), InstanceState::Ready);
         assert!(!live.image().publishes_prefix());
-        assert_eq!(live.engine.placement,[turn,turn]);
+        assert_eq!(live.engine.placement, [turn, turn]);
     }
     // A wrong identity is still refused, as for any Image.
     let mut refused = crate::engine::objects::Image::graph(&header, weights).unwrap();
@@ -1180,8 +1489,18 @@ fn a_graph_image_publishes_no_prefix_and_that_is_apart_from_its_identity() {
 fn an_unusable_header_is_rejected_not_rounded_to_zero() {
     // Rows bound each Step; a header that declares none cannot bound one.
     let header = crate::image::Envelope {
-        key:17,bytes: 1 << 20, layers: 16, hidden: 1024, kv_heads: 4, vocab: 32000,
-        family: 1, programs: 24, sequence: 64, output: 32, batch: 4, rows: 0,
+        key: 17,
+        bytes: 1 << 20,
+        layers: 16,
+        hidden: 1024,
+        kv_heads: 4,
+        vocab: 32000,
+        family: 1,
+        programs: 24,
+        sequence: 64,
+        output: 32,
+        batch: 4,
+        rows: 0,
     };
     let mut image = crate::engine::objects::Image::native(&header, 1 << 19).unwrap();
     let identity = image.identity();
@@ -1196,7 +1515,13 @@ fn an_unusable_header_is_rejected_not_rounded_to_zero() {
 /// identity the first load recorded.
 #[test]
 fn reload_keeps_the_name_and_prefix_flag_the_load_recorded() {
-    let id = Identity { weights: [1; 32], code: [2; 32], layout: 1, platform: 120, adapter: 0 };
+    let id = Identity {
+        weights: [1; 32],
+        code: [2; 32],
+        layout: 1,
+        platform: 120,
+        adapter: 0,
+    };
     let mut image = Image::candidate(
         id,
         Envelope {
@@ -1231,16 +1556,21 @@ fn reload_keeps_the_name_and_prefix_flag_the_load_recorded() {
         b"Qwen3-0.6B",
         "the reload must not hand the model an unnamed Image"
     );
-    assert!(!c.image().publishes_prefix(), "the reload keeps the flag the load recorded");
+    assert!(
+        !c.image().publishes_prefix(),
+        "the reload keeps the flag the load recorded"
+    );
 }
-
 
 #[test]
 fn a_quarantined_instance_keeps_its_channel_without_stopping_other_polling() {
     use crate::engine::owner_loop::{self, Candidate, Instance as Loop, MAX_INSTANCES};
     for failed_channel in [0, -1] {
-        let mut instances = [instance(Policy::Deadline, 1), instance(Policy::Deadline, 1),
-            instance(Policy::Deadline, 1)];
+        let mut instances = [
+            instance(Policy::Deadline, 1),
+            instance(Policy::Deadline, 1),
+            instance(Policy::Deadline, 1),
+        ];
         for (index, instance) in instances.iter_mut().enumerate() {
             let mut request = admission(index as u32 + 1, 10);
             request.output = 8;
@@ -1251,31 +1581,69 @@ fn a_quarantined_instance_keeps_its_channel_without_stopping_other_polling() {
         let reserved = instances[0].accounting();
         assert_eq!(instances[0].state(), InstanceState::Failed);
         assert!(instances[0].step_in_flight());
-        assert!(!Loop::needs_poll(&*instances[0]),
-            "a quarantined compute fence stays owned, but poll_step cannot service Failed");
+        assert!(
+            !Loop::needs_poll(&*instances[0]),
+            "a quarantined compute fence stays owned, but poll_step cannot service Failed"
+        );
         instances[1].submit_step().unwrap();
         let mut candidates = core::array::from_fn::<_, 3, _>(|i| Candidate {
-            id: i as u64 + 1, state: instances[i].state() as u8,
-            channel: if i == 0 { failed_channel } else if i == 1 { 1 } else { 0 },
+            id: i as u64 + 1,
+            state: instances[i].state() as u8,
+            channel: if i == 0 {
+                failed_channel
+            } else if i == 1 {
+                1
+            } else {
+                0
+            },
             in_flight: u32::from(instances[i].step_in_flight()),
         });
         let mut events = [None; TEST_ROWS];
         let mut posted = [0; MAX_INSTANCES];
         for now in [100, 200] {
-            let pass = owner_loop::pass(&mut candidates, &mut instances,
-                |all, id| all.get_mut(id as usize - 1)
-                    .map(|instance| &mut *instance.instance as &mut dyn Loop),
-                &mut events, &crate::gpu::runlist::Runlists::empty(), &mut posted,&mut 0, now).unwrap();
+            let pass = owner_loop::pass(
+                &mut candidates,
+                &mut instances,
+                |all, id| {
+                    all.get_mut(id as usize - 1)
+                        .map(|instance| &mut *instance.instance as &mut dyn Loop)
+                },
+                &mut events,
+                &crate::gpu::runlist::Runlists::empty(),
+                &mut posted,
+                &mut 0,
+                now,
+            )
+            .unwrap();
             assert_eq!(pass.events, usize::from(now == 100 || failed_channel == 0));
             assert_eq!(pass.posted, usize::from(failed_channel == 0));
             assert_eq!(candidates[0].in_flight, 1, "no synthetic fence completion");
             let held = instances[0].accounting();
-            assert_eq!((held.live, held.released, held.host, held.device),
-                (reserved.live, reserved.released, reserved.host, reserved.device),
-                "no quarantine memory release");
+            assert_eq!(
+                (held.live, held.released, held.host, held.device),
+                (
+                    reserved.live,
+                    reserved.released,
+                    reserved.host,
+                    reserved.device
+                ),
+                "no quarantine memory release"
+            );
             assert_eq!(instances[0].state(), InstanceState::Failed);
-            assert!(!instances[2].step_in_flight(), "same-channel work stays blocked");
-            assert_eq!(instances[2].requests.iter().flatten().next().unwrap().position, 0);
+            assert!(
+                !instances[2].step_in_flight(),
+                "same-channel work stays blocked"
+            );
+            assert_eq!(
+                instances[2]
+                    .requests
+                    .iter()
+                    .flatten()
+                    .next()
+                    .unwrap()
+                    .position,
+                0
+            );
         }
     }
 }

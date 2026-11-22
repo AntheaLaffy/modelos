@@ -300,7 +300,12 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
 impl<'a, S: BlockQueue> Initialized<'a, S> {
     /// Original initialized Program, retained by the same external Scope.
     pub fn program(&self) -> crate::gpu::Result<Program<'a>> {
-        let expected = self.owner.parts.scope.catalogue().bootstrap()
+        let expected = self
+            .owner
+            .parts
+            .scope
+            .catalogue()
+            .bootstrap()
             .map_err(|_| crate::gpu::Error::Invalid)?;
         Program::parse(self.payload(expected)?)
     }
@@ -308,7 +313,12 @@ impl<'a, S: BlockQueue> Initialized<'a, S> {
     /// disk Step and CRC. Sector padding is excluded; the same Scope retains
     /// its Object generation and immutable pin through the text component.
     pub fn tokenizer(&self) -> crate::gpu::Result<&'a [u8]> {
-        let expected = self.owner.parts.scope.catalogue().tokenizer()
+        let expected = self
+            .owner
+            .parts
+            .scope
+            .catalogue()
+            .tokenizer()
             .map_err(|_| crate::gpu::Error::Invalid)?;
         self.payload(expected)
     }

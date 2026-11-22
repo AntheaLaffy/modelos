@@ -175,7 +175,9 @@ pub fn choice_layout(e: u32, entries: u32) -> Result<ChoiceLayout> {
 /// A short slice is refused before any word changes.
 pub fn seed_choice(e: u32, entries: u32, row_capacity: u32, ram: &mut [u32]) -> Result<()> {
     let l = Layout::new(e, entries)?;
-    let ram = ram.get_mut(..l.out.host_bytes as usize / 4).ok_or(Error::Capacity)?;
+    let ram = ram
+        .get_mut(..l.out.host_bytes as usize / 4)
+        .ok_or(Error::Capacity)?;
     ram.fill(0);
     let mut set = |base: u64, index: u64, v: u32| {
         ram[base as usize / 4 + index as usize] = v;

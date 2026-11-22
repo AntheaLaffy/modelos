@@ -3,9 +3,11 @@
 //! storage; the engine owns scheduling, its Step and completion publication.
 use crate::{
     gpu::execution::{GpuDevice, Key},
-    memory::Version, memory::Region, memory::SchemaWorkspace,
-    step::{Node, Step},
+    memory::Region,
+    memory::SchemaWorkspace,
+    memory::Version,
     resources::Status,
+    step::{Node, Step},
     ActivationStep, Error, Image, Phase, Result, Work,
 };
 use core::{any::TypeId, marker::PhantomData, ptr::NonNull};
@@ -173,7 +175,7 @@ pub trait Runtime<'a> {
     fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
     /// Preferred consumed prefix for a cache split, not a validity limit on
     /// existing Snapshots. None leaves the ordinary prompt budget intact.
-    fn preferred_prefix_tokens(&self,_position:u32,maximum:u32)->Result<Option<u32>> {
+    fn preferred_prefix_tokens(&self, _position: u32, maximum: u32) -> Result<Option<u32>> {
         Ok(Some(maximum))
     }
     /// Whether this model can compose mixed prefill/decode work.
@@ -204,11 +206,21 @@ pub trait Runtime<'a> {
     fn version(&self, work: Work) -> Result<Version>;
     /// Query model-owned state projection without allocating or granting a
     /// cache hit. None means this binding supplies no snapshot codec.
-    fn checkpoint_layout(&self, _work:Work, _copy:StateCopy) -> Result<Option<CheckpointLayout>> { Ok(None) }
+    fn checkpoint_layout(&self, _work: Work, _copy: StateCopy) -> Result<Option<CheckpointLayout>> {
+        Ok(None)
+    }
     /// Project the exact saved/target state into caller-charged metadata.
     /// The caller keeps this Work, every Mapping and the producing Step frozen
     /// through transfer drainage; this method performs no copy or Commit.
-    fn checkpoint(&self, _work:Work, _copy:StateCopy, _schema:&mut[u8], _regions:&mut[Region]) -> Result<CheckpointLayout> { Err(Error::State) }
+    fn checkpoint(
+        &self,
+        _work: Work,
+        _copy: StateCopy,
+        _schema: &mut [u8],
+        _regions: &mut [Region],
+    ) -> Result<CheckpointLayout> {
+        Err(Error::State)
+    }
 
     /// Counts for the current prepared Program, not elapsed device time.
     fn info(&self) -> Option<ProgramInfo>;
@@ -216,7 +228,7 @@ pub trait Runtime<'a> {
     fn descriptors(&self) -> Option<&[u8]>;
     /// Detach the original idle device and all compiler operand views. Refusal
     /// retains the same runtime. The Image owner still owns backing/mappings.
-    fn detach(&mut self)->Result<crate::Channel<'a>>;
+    fn detach(&mut self) -> Result<crate::Channel<'a>>;
     /// True only when no current Program or accepted reader needs drainage.
     fn is_idle(&self) -> bool;
 }
@@ -249,9 +261,14 @@ pub(crate) struct Native<'a> {
     port: &'a mut dyn Runtime<'a>,
 }
 impl<'a> Native<'a> {
-    pub(crate) fn activation_id(&self)->u64{self.port.activation_id()}
-    pub(crate) fn detach(self)->core::result::Result<crate::Channel<'a>,(Error,Self)>{
-        match self.port.detach(){Ok(channel)=>Ok(channel),Err(error)=>Err((error,self))}
+    pub(crate) fn activation_id(&self) -> u64 {
+        self.port.activation_id()
+    }
+    pub(crate) fn detach(self) -> core::result::Result<crate::Channel<'a>, (Error, Self)> {
+        match self.port.detach() {
+            Ok(channel) => Ok(channel),
+            Err(error) => Err((error, self)),
+        }
     }
     pub(crate) fn queue_id(&self) -> u32 {
         self.port.queue_id()
@@ -263,7 +280,9 @@ impl<'a> Native<'a> {
     pub(crate) fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         self.port.device_mut()
     }
-    pub(crate) fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
+    pub(crate) fn devices_mut(
+        &mut self,
+    ) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
         self.port.devices_mut()
     }
     pub(crate) fn service(&mut self) -> Result<()> {
@@ -299,8 +318,12 @@ impl<'a> Native<'a> {
     pub(crate) fn set_placement(&mut self, table: crate::engine::policy::Placement) {
         self.port.set_placement(table)
     }
-    pub(crate) fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>> {
-        self.port.preferred_prefix_tokens(position,maximum)
+    pub(crate) fn preferred_prefix_tokens(
+        &self,
+        position: u32,
+        maximum: u32,
+    ) -> Result<Option<u32>> {
+        self.port.preferred_prefix_tokens(position, maximum)
     }
     pub(crate) fn mixed(&self) -> bool {
         self.port.mixed()
@@ -328,11 +351,21 @@ impl<'a> Native<'a> {
     pub(crate) fn version(&self, w: Work) -> Result<Version> {
         self.port.version(w)
     }
-    pub(crate) fn checkpoint_layout(&self,w:Work,copy:StateCopy)->Result<Option<CheckpointLayout>>{
-        self.port.checkpoint_layout(w,copy)
+    pub(crate) fn checkpoint_layout(
+        &self,
+        w: Work,
+        copy: StateCopy,
+    ) -> Result<Option<CheckpointLayout>> {
+        self.port.checkpoint_layout(w, copy)
     }
-    pub(crate) fn checkpoint(&self,w:Work,copy:StateCopy,schema:&mut[u8],regions:&mut[Region])->Result<CheckpointLayout>{
-        self.port.checkpoint(w,copy,schema,regions)
+    pub(crate) fn checkpoint(
+        &self,
+        w: Work,
+        copy: StateCopy,
+        schema: &mut [u8],
+        regions: &mut [Region],
+    ) -> Result<CheckpointLayout> {
+        self.port.checkpoint(w, copy, schema, regions)
     }
 
     pub(crate) fn info(&self) -> Option<ProgramInfo> {

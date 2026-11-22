@@ -7,7 +7,7 @@
 //! `server::serve` is tested through its own transport. One implementation,
 //! so a boot and a test run the same code.
 use crate::server::http::Route;
-use alloc::{vec,vec::Vec};
+use alloc::{vec, vec::Vec};
 
 /// Write what the pass produced, on the one transport.
 ///
@@ -30,15 +30,24 @@ pub fn drain(
         // The kernel build frames text in `serve::drain` from the bound text
         // component; this closure is only reached when that yields nothing,
         // and `None` then means "no event", not "an event with no text".
-        crate::server::serve::drain(&mut net, connections, events, output, |_, _| None, |instance,event| unsafe {
-            // Cancellation's owner acknowledgement already releases it;
-            // successful publication only moved Completing to Done.
-            if event.cancelled { Ok(()) } else {
-                crate::engine::ack_for(instance,event.session,event.handle,now)
-            }
-        })
-            .map(|written| written > 0)
-            .unwrap_or(false)
+        crate::server::serve::drain(
+            &mut net,
+            connections,
+            events,
+            output,
+            |_, _| None,
+            |instance, event| unsafe {
+                // Cancellation's owner acknowledgement already releases it;
+                // successful publication only moved Completing to Done.
+                if event.cancelled {
+                    Ok(())
+                } else {
+                    crate::engine::ack_for(instance, event.session, event.handle, now)
+                }
+            },
+        )
+        .map(|written| written > 0)
+        .unwrap_or(false)
     }
     #[cfg(not(all(feature = "kernel", not(test))))]
     {
@@ -69,8 +78,14 @@ pub enum Phase {
 }
 
 /// One immutable management response, independent of later owner progress.
-#[derive(Clone,Copy)]
-pub struct ControlReply{pub accepted:bool,pub instance:u64,pub state:u64,pub live:u64,pub error:u32}
+#[derive(Clone, Copy)]
+pub struct ControlReply {
+    pub accepted: bool,
+    pub instance: u64,
+    pub state: u64,
+    pub live: u64,
+    pub error: u32,
+}
 /// What a `control/policy` answer carries: the policy the Instance now runs
 /// and the placement table it writes for the mechanism. A scene writes this
 /// straight into `policy.json`, so it is the run's own record, not a
@@ -116,7 +131,7 @@ pub struct Connection {
     /// Encoded wire bytes the Model handed back.
     pub wire: usize,
     /// Prompt plus output reservation in this retained encoded body.
-    pub state_tokens:u32,
+    pub state_tokens: u32,
     /// Requests in this body, and those still to finish.
     pub count: u32,
     pub live: u32,
@@ -133,17 +148,17 @@ pub struct Connection {
     /// Held this admission pass, so a Model's waiters keep arrival order.
     pub held: u64,
     /// Frozen management reply across partial transport writes.
-    pub control_reply:Option<ControlReply>,
+    pub control_reply: Option<ControlReply>,
     /// Immutable per-response snapshot; partial writes cannot post twice or
     /// change the length when the activation advances on a later pass.
-    pub activation_reply:Option<crate::Result<crate::engine::LoadOperation>>,
+    pub activation_reply: Option<crate::Result<crate::engine::LoadOperation>>,
     /// The policy reply, frozen when the route answered. It carries the name
     /// and the table a scene records, which `ControlReply` does not, and it is
     /// a copy so a later pass cannot change a body already on the wire.
     pub policy_reply: Option<PolicyReply>,
     /// Terminal publication awaiting transport flush and the separate Request release.
     pub retiring: Option<crate::Event>,
-    pub retiring_more: [Option<crate::Event>; crate::server::body::MAX_REQUESTS-1],
+    pub retiring_more: [Option<crate::Event>; crate::server::body::MAX_REQUESTS - 1],
     /// Rows already framed, including those awaiting acknowledgement.
     pub framed_rows: [Option<crate::Handle>; crate::server::body::MAX_REQUESTS],
     /// The last admission refusal on this connection, so the diagnosis is
@@ -169,7 +184,7 @@ impl Connection {
         name: [0; NAMED_BYTES],
         body: 0,
         wire: 0,
-        state_tokens:0,
+        state_tokens: 0,
         count: 0,
         live: 0,
         admitted_rows: 0,
@@ -179,15 +194,15 @@ impl Connection {
         read_eof: false,
         text_id: 0,
         held: 0,
-        control_reply:None,
-        policy_reply:None,
-        activation_reply:None,
-        retiring:None,
-        retiring_more:[None; crate::server::body::MAX_REQUESTS-1],
-        framed_rows:[None; crate::server::body::MAX_REQUESTS],
-        refused:0,
+        control_reply: None,
+        policy_reply: None,
+        activation_reply: None,
+        retiring: None,
+        retiring_more: [None; crate::server::body::MAX_REQUESTS - 1],
+        framed_rows: [None; crate::server::body::MAX_REQUESTS],
+        refused: 0,
     };
-    pub fn has_retiring(&self)->bool {
+    pub fn has_retiring(&self) -> bool {
         self.retiring.is_some() || self.retiring_more.iter().any(Option::is_some)
     }
     /// Clear everything but the fields that outlive a served request.
@@ -292,7 +307,6 @@ pub fn frames(budget: u32) -> u32 {
     budget.saturating_add(1)
 }
 
-
 /// The buffers the serving stage keeps between passes.
 ///
 /// The role's original allocator retains a disjoint input span per socket.
@@ -323,7 +337,7 @@ impl Live {
         Self {
             engine: crate::engine::OwnerLive::new(),
             connections: vec![Connection::EMPTY; MIN_CONNECTIONS],
-            input: vec![0; INPUT_BYTES*MIN_CONNECTIONS],
+            input: vec![0; INPUT_BYTES * MIN_CONNECTIONS],
             requests: [crate::server::body::Request {
                 id: 0,
                 tokens: 0,
@@ -343,24 +357,37 @@ impl Live {
     /// Reserve all three tables before changing logical sizes. The callback
     /// grows decoder credits and then the same NIC stack; failure leaves
     /// every existing connection, input span and publication available.
-    pub fn grow(&mut self, required:Capacity,
-        grow_text:impl FnOnce(usize)->crate::Result<()>,
-        grow_net:impl FnOnce(usize)->crate::Result<()>) -> crate::Result<bool> {
-        let connections=required.connections.max(self.connections.len());
-        let events=required.events.max(self.engine.events.len());
-        if connections==self.connections.len() && events==self.engine.events.len(){return Ok(false);}
-        let bytes=connections.checked_mul(INPUT_BYTES).ok_or(crate::Error::Capacity)?;
-        self.connections.try_reserve_exact(connections-self.connections.len()).map_err(|_|crate::Error::Capacity)?;
-        self.input.try_reserve_exact(bytes-self.input.len()).map_err(|_|crate::Error::Capacity)?;
-        self.engine.events.try_reserve_exact(events-self.engine.events.len()).map_err(|_|crate::Error::Capacity)?;
+    pub fn grow(
+        &mut self,
+        required: Capacity,
+        grow_text: impl FnOnce(usize) -> crate::Result<()>,
+        grow_net: impl FnOnce(usize) -> crate::Result<()>,
+    ) -> crate::Result<bool> {
+        let connections = required.connections.max(self.connections.len());
+        let events = required.events.max(self.engine.events.len());
+        if connections == self.connections.len() && events == self.engine.events.len() {
+            return Ok(false);
+        }
+        let bytes = connections
+            .checked_mul(INPUT_BYTES)
+            .ok_or(crate::Error::Capacity)?;
+        self.connections
+            .try_reserve_exact(connections - self.connections.len())
+            .map_err(|_| crate::Error::Capacity)?;
+        self.input
+            .try_reserve_exact(bytes - self.input.len())
+            .map_err(|_| crate::Error::Capacity)?;
+        self.engine
+            .events
+            .try_reserve_exact(events - self.engine.events.len())
+            .map_err(|_| crate::Error::Capacity)?;
         grow_text(connections)?;
         grow_net(connections)?;
-        self.connections.resize(connections,Connection::EMPTY);
-        self.input.resize(bytes,0);
-        self.engine.events.resize(events,None);
+        self.connections.resize(connections, Connection::EMPTY);
+        self.input.resize(bytes, 0);
+        self.engine.events.resize(events, None);
         Ok(true)
     }
-
 }
 
 /// One turn of the running loop: accept and admit, let the engine post and
@@ -374,16 +401,24 @@ impl Live {
 /// # Safety
 /// Called from the booting core only, after the registry is populated.
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
-    #[cfg(all(feature="kernel",not(test)))]
-    if let Ok(required)=required_capacity() {
-        if live.grow(required,crate::server::text_binding::reserve,|slots|crate::net::grow(slots)).unwrap_or(false) {
-            #[cfg(target_os="none")]
+    #[cfg(all(feature = "kernel", not(test)))]
+    if let Ok(required) = required_capacity() {
+        if live
+            .grow(required, crate::server::text_binding::reserve, |slots| {
+                crate::net::grow(slots)
+            })
+            .unwrap_or(false)
+        {
+            #[cfg(target_os = "none")]
             {
-                use crate::log::{put,put_hex,ring};
-                let mut line=[0u8;160];let mut at=put(&mut line,0,b"ROLE_SERVICE_CAPACITY connections=");
-                at=put_hex(&mut line,at,live.connections.len() as u64);
-                at=put(&mut line,at,b" events=");at=put_hex(&mut line,at,live.engine.events.len() as u64);
-                at=put(&mut line,at,b"; original_allocator_and_tcp_state\n");ring::record(&line[..at]);
+                use crate::log::{put, put_hex, ring};
+                let mut line = [0u8; 160];
+                let mut at = put(&mut line, 0, b"ROLE_SERVICE_CAPACITY connections=");
+                at = put_hex(&mut line, at, live.connections.len() as u64);
+                at = put(&mut line, at, b" events=");
+                at = put_hex(&mut line, at, live.engine.events.len() as u64);
+                at = put(&mut line, at, b"; original_allocator_and_tcp_state\n");
+                ring::record(&line[..at]);
             }
         }
     }
@@ -392,22 +427,34 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     // count is taken every pass: a table that had to defer a SYN is grown to
     // the room the deferral asks for, once, and the arrivals already waiting
     // are then accepted on their next retransmission.
-    #[cfg(all(feature="kernel",not(test)))]
+    #[cfg(all(feature = "kernel", not(test)))]
     {
-        let deferred=crate::net::take_deferred_syns();
-        if let Some(want)=Capacity::grown_for(live.connections.len(),deferred) {
-            let required=Capacity{connections:want,events:0};
-            #[cfg(target_os="none")]
-            let before=live.connections.len();
-            if live.grow(required,crate::server::text_binding::reserve,|slots|crate::net::grow(slots)).unwrap_or(false) {
-                #[cfg(target_os="none")]
+        let deferred = crate::net::take_deferred_syns();
+        if let Some(want) = Capacity::grown_for(live.connections.len(), deferred) {
+            let required = Capacity {
+                connections: want,
+                events: 0,
+            };
+            #[cfg(target_os = "none")]
+            let before = live.connections.len();
+            if live
+                .grow(required, crate::server::text_binding::reserve, |slots| {
+                    crate::net::grow(slots)
+                })
+                .unwrap_or(false)
+            {
+                #[cfg(target_os = "none")]
                 {
-                    use crate::log::{put,put_hex,ring};
-                    let mut line=[0u8;192];let mut at=put(&mut line,0,b"ROLE_SERVICE_PRESSURE connections=");
-                    at=put_hex(&mut line,at,before as u64);
-                    at=put(&mut line,at,b"->");at=put_hex(&mut line,at,live.connections.len() as u64);
-                    at=put(&mut line,at,b" deferred=");at=put_hex(&mut line,at,deferred);
-                    at=put(&mut line,at,b"; original_allocator_and_tcp_state\n");ring::record(&line[..at]);
+                    use crate::log::{put, put_hex, ring};
+                    let mut line = [0u8; 192];
+                    let mut at = put(&mut line, 0, b"ROLE_SERVICE_PRESSURE connections=");
+                    at = put_hex(&mut line, at, before as u64);
+                    at = put(&mut line, at, b"->");
+                    at = put_hex(&mut line, at, live.connections.len() as u64);
+                    at = put(&mut line, at, b" deferred=");
+                    at = put_hex(&mut line, at, deferred);
+                    at = put(&mut line, at, b"; original_allocator_and_tcp_state\n");
+                    ring::record(&line[..at]);
                 }
             }
         }
@@ -427,21 +474,28 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     // drain still runs: a token already pledged leaves rather than waits for
     // the next pass to notice it.
     let events = match &pass {
-        Ok(pass) => {live.last_engine_error=None;live.engine.published(pass)},
+        Ok(pass) => {
+            live.last_engine_error = None;
+            live.engine.published(pass)
+        }
         Err(error) => {
-            if live.last_engine_error!=Some(*error) {
-                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            if live.last_engine_error != Some(*error) {
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
-                    crate::platform::envelope::write_str(c"ROLE_ENGINE_PASS_ERROR code=".as_ptr().cast());
+                    crate::platform::envelope::write_str(
+                        c"ROLE_ENGINE_PASS_ERROR code=".as_ptr().cast(),
+                    );
                     crate::platform::envelope::role_hex(*error as u64);
-                    crate::platform::envelope::write_str(c"; original_owners_retained\n".as_ptr().cast());
+                    crate::platform::envelope::write_str(
+                        c"; original_owners_retained\n".as_ptr().cast(),
+                    );
                 }
-                live.last_engine_error=Some(*error);
+                live.last_engine_error = Some(*error);
             }
             // pass clears this buffer before polling; it contains only this
             // pass's fenced publications, even when a later post refused.
             &live.engine.events[..]
-        },
+        }
     };
     let drained = drain(&mut live.connections, events, &mut live.output, now);
     matches!(pass, Ok(done) if done.active()) || served || drained
@@ -450,19 +504,30 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
 /// Each connection retains the original parser's full head/body capacity.
 pub const INPUT_BYTES: usize = crate::server::http::HEAD_BYTES + crate::server::http::BODY_BYTES;
 /// Serving storage demand from registered Images, independent of model names.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct Capacity {pub connections:usize,pub events:usize}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capacity {
+    pub connections: usize,
+    pub events: usize,
+}
 impl Capacity {
     /// Images contribute their Request batch and publication widths. One
     /// waiting cohort and the control port share the same connection table.
-    pub fn from_images(images:impl IntoIterator<Item=(usize,usize)>)->crate::Result<Self> {
-        let(mut requests,mut events)=(0usize,0usize);
-        for(batch,publications)in images {
-            requests=requests.checked_add(batch).ok_or(crate::Error::Capacity)?;
-            events=events.checked_add(publications).ok_or(crate::Error::Capacity)?;
+    pub fn from_images(images: impl IntoIterator<Item = (usize, usize)>) -> crate::Result<Self> {
+        let (mut requests, mut events) = (0usize, 0usize);
+        for (batch, publications) in images {
+            requests = requests.checked_add(batch).ok_or(crate::Error::Capacity)?;
+            events = events
+                .checked_add(publications)
+                .ok_or(crate::Error::Capacity)?;
         }
-        let connections=requests.checked_mul(2).and_then(|n|n.checked_add(1)).ok_or(crate::Error::Capacity)?;
-        Ok(Self{connections:connections.max(MIN_CONNECTIONS),events:events.max(crate::engine::OWNER_EVENTS)})
+        let connections = requests
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(1))
+            .ok_or(crate::Error::Capacity)?;
+        Ok(Self {
+            connections: connections.max(MIN_CONNECTIONS),
+            events: events.max(crate::engine::OWNER_EVENTS),
+        })
     }
     /// The table sized to admit what the stack had to defer, or `None` when
     /// the present table already does.
@@ -475,34 +540,44 @@ impl Capacity {
     /// past the table every arrival waits seconds per retry. Growth is by the
     /// whole deferred count and rounded to a power of two, so one step
     /// answers a burst instead of one slot per closing connection.
-    pub fn grown_for(current:usize,deferred:u64)->Option<usize> {
-        let deferred=usize::try_from(deferred).ok()?;
-        if deferred==0 {return None;}
-        let want=current.checked_add(deferred)?.next_power_of_two();
-        let want=want.min(MAX_CONNECTIONS);
-        (want>current).then_some(want)
+    pub fn grown_for(current: usize, deferred: u64) -> Option<usize> {
+        let deferred = usize::try_from(deferred).ok()?;
+        if deferred == 0 {
+            return None;
+        }
+        let want = current.checked_add(deferred)?.next_power_of_two();
+        let want = want.min(MAX_CONNECTIONS);
+        (want > current).then_some(want)
     }
 }
 /// Registry-owned Image facts; called only by the serialized serving owner.
-#[cfg(all(feature="kernel",not(test)))]
-unsafe fn required_capacity()->crate::Result<Capacity> {
-    let(mut requests,mut events,mut after)=(0usize,0usize,0u64);
-    while let Some(info)=crate::engine::instance_next(after)? {
-        after=info.id;
-        if let Ok(instance)=crate::engine::instance_by_id(info.id) {
-            requests=requests.checked_add(instance.image().bounds().max_batch).ok_or(crate::Error::Capacity)?;
-            events=events.checked_add(instance.event_capacity()).ok_or(crate::Error::Capacity)?;
+#[cfg(all(feature = "kernel", not(test)))]
+unsafe fn required_capacity() -> crate::Result<Capacity> {
+    let (mut requests, mut events, mut after) = (0usize, 0usize, 0u64);
+    while let Some(info) = crate::engine::instance_next(after)? {
+        after = info.id;
+        if let Ok(instance) = crate::engine::instance_by_id(info.id) {
+            requests = requests
+                .checked_add(instance.image().bounds().max_batch)
+                .ok_or(crate::Error::Capacity)?;
+            events = events
+                .checked_add(instance.event_capacity())
+                .ok_or(crate::Error::Capacity)?;
         }
     }
-    Capacity::from_images([(requests,events)])
+    Capacity::from_images([(requests, events)])
 }
 /// The disjoint input span retained by one connection. Tests can supply
 /// smaller buffers; a parser uses that span's actual capacity.
-pub fn input_range(bytes:usize,slots:usize,index:usize)->Option<core::ops::Range<usize>> {
-    if slots==0 || index>=slots {return None;}
-    let stride=bytes/slots;
-    if stride==0 {return None;}
-    Some(index*stride..(index+1)*stride)
+pub fn input_range(bytes: usize, slots: usize, index: usize) -> Option<core::ops::Range<usize>> {
+    if slots == 0 || index >= slots {
+        return None;
+    }
+    let stride = bytes / slots;
+    if stride == 0 {
+        return None;
+    }
+    Some(index * stride..(index + 1) * stride)
 }
 
 /// What the stage buffers for one connection's frames.
@@ -578,17 +653,33 @@ pub fn serve(
     }
     moved += crate::server::serve::control_reply(&mut net, connections, output).unwrap_or(0);
     moved += admit_ready(connections, input, requests, words, handles, now);
-    moved += crate::server::serve::retire_connections(connections,
-        |index,reset|if reset{crate::net::abort(index)}else{crate::net::close(index)},
-        crate::net::reclaim_idle);
+    moved += crate::server::serve::retire_connections(
+        connections,
+        |index, reset| {
+            if reset {
+                crate::net::abort(index)
+            } else {
+                crate::net::close(index)
+            }
+        },
+        crate::net::reclaim_idle,
+    );
     moved != 0
 }
 
 /// Exact once-counted reservation demand of this Instance's waiting wires.
 /// Active Requests are charged by Memory already and are excluded here.
-pub fn pending_state_tokens(connections:&[Connection],instance:u64)->u64{
-    connections.iter().filter(|c|c.used && c.instance==instance && ((c.phase==Phase::Adopt && c.live==0) || (c.phase==Phase::Stream && c.admitted_rows<c.count)))
-        .map(|c|u64::from(c.state_tokens)).sum()
+pub fn pending_state_tokens(connections: &[Connection], instance: u64) -> u64 {
+    connections
+        .iter()
+        .filter(|c| {
+            c.used
+                && c.instance == instance
+                && ((c.phase == Phase::Adopt && c.live == 0)
+                    || (c.phase == Phase::Stream && c.admitted_rows < c.count))
+        })
+        .map(|c| u64::from(c.state_tokens))
+        .sum()
 }
 
 /// Admit every complete `/generate`, including retained encoded waiters.
@@ -618,12 +709,14 @@ pub fn admit_ready(
             // `/generate` with no ordinal serves the first registered
             // Instance, which is the Image the boot built.
             crate::server::http::Route::Generate(ordinal) => {
-                if ordinal==0 {
+                if ordinal == 0 {
                     match unsafe { crate::engine::first_instance() } {
                         Some(id) => id,
                         None => break,
                     }
-                } else { ordinal }
+                } else {
+                    ordinal
+                }
             }
             // Not a serving route: no body to admit.
             _ => continue,
@@ -635,13 +728,20 @@ pub fn admit_ready(
         };
         // A parked model is activated by this existing request's demand. Keep
         // its original buffered body while the Image's real Steps run.
-        if instance.state()==crate::InstanceState::Retained{
-            if instance.activate().is_ok(){moved+=1;}continue;
+        if instance.state() == crate::InstanceState::Retained {
+            if instance.activate().is_ok() {
+                moved += 1;
+            }
+            continue;
         }
-        if instance.state()!=crate::InstanceState::Ready{continue;}
+        if instance.state() != crate::InstanceState::Ready {
+            continue;
+        }
         let session = connections[index].session;
-        let Some(range)=input_range(input.len(),connections.len(),index) else {continue;};
-        let outcome=crate::server::serve::admit_body(
+        let Some(range) = input_range(input.len(), connections.len(), index) else {
+            continue;
+        };
+        let outcome = crate::server::serve::admit_body(
             (id, instance),
             session,
             now,
@@ -652,25 +752,28 @@ pub fn admit_ready(
             handles,
         );
         match outcome {
-            Ok((admitted,_))=>{moved+=admitted;}
-            Err(error)=>{
+            Ok((admitted, _)) => {
+                moved += admitted;
+            }
+            Err(error) => {
                 // A refused admission leaves the body buffered, so a later
                 // pass retries it. Say which Instance and why once per
                 // connection, or a request that is never admitted stays
                 // silent: that is how the graph Image's request waited out
                 // its whole timeout with a bound Instance and no log line.
-                if connections[index].refused!=error as u32 {
-                    connections[index].refused=error as u32;
-                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                if connections[index].refused != error as u32 {
+                    connections[index].refused = error as u32;
+                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     unsafe {
                         // Direct to the role envelope: `ring::record` only
                         // buffers, and a request that is never admitted
                         // relies on a later request's flush, so a ring line
                         // here would never be read.
-                        use crate::platform::envelope::{write_str, role_hex};
+                        use crate::platform::envelope::{role_hex, write_str};
                         write_str(c"ROLE_ADMIT_REFUSED code=".as_ptr().cast());
                         role_hex(error as u64);
-                        write_str(c" instance=".as_ptr().cast()); role_hex(id);
+                        write_str(c" instance=".as_ptr().cast());
+                        role_hex(id);
                         write_str(c" phase=".as_ptr().cast());
                         role_hex(connections[index].phase as u64);
                         write_str(c" have=".as_ptr().cast());
@@ -685,10 +788,10 @@ pub fn admit_ready(
     }
     // All connections have had their admission turn. Publish one current
     // observation, rather than adding the same failed attempt every pass.
-    let _=unsafe{crate::engine::update_state_demand(|id|pending_state_tokens(connections,id))};
+    let _ =
+        unsafe { crate::engine::update_state_demand(|id| pending_state_tokens(connections, id)) };
     moved
 }
-
 
 /// The lib's serving stub: no NIC exists outside the kernel build, so a
 /// `not(kernel)` build reports no progress and the real `server::serve` is

@@ -7,9 +7,7 @@ use crate::{
     engine::{Device, Node, Op, Status, Step},
     image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
     memory::{Kind, Lease, Move, ObjectId, Range, Tier},
-    platform::{
-        objects::{self, RamBuffer},
-    },
+    platform::objects::{self, RamBuffer},
     resources::SourceExtent,
     Error, Result,
 };
@@ -147,9 +145,13 @@ impl Activation {
         }
     }
     pub(crate) unsafe fn frame(
-        first_step:u64, now:u64, factory:&'static dyn crate::model::activation::Factory,
-    ) -> core::result::Result<Self,(Error,Option<Self>)> {
-        if first_step==0 || first_step.checked_add(2).is_none() { return Err((Error::Invalid,None)); }
+        first_step: u64,
+        now: u64,
+        factory: &'static dyn crate::model::activation::Factory,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        if first_step == 0 || first_step.checked_add(2).is_none() {
+            return Err((Error::Invalid, None));
+        }
         let extent_at =
             align(size_of::<State>(), align_of::<SourceExtent>()).map_err(|e| (e, None))?;
         let read_at = align(extent_at + size_of::<SourceExtent>(), align_of::<Read>())
@@ -201,45 +203,64 @@ impl Activation {
     /// Body, mapping, channel, compiler or binding owner is cloned.
     /// # Safety
     /// Same serialized owner as open; retain either returned owner on failure.
-    pub unsafe fn fork(&self,first_step:u64,now:u64)
-        -> core::result::Result<Self,(Error,Option<Self>)>
-    {
-        let parent=&*self.state;
-        if parent.failed.is_some() || !matches!(parent.phase,Phase::Done|Phase::Taken) {
-            return Err((Error::State,None));
+    pub unsafe fn fork(
+        &self,
+        first_step: u64,
+        now: u64,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let parent = &*self.state;
+        if parent.failed.is_some() || !matches!(parent.phase, Phase::Done | Phase::Taken) {
+            return Err((Error::State, None));
         }
-        let owner=Self::frame(first_step,now,self.factory)?;
-        let prepare=(||->Result<()> {
-            let state=&mut *owner.state;
-            state.shared_metadata.try_reserve(4usize.checked_add(parent.shared_metadata.len())
-                .ok_or(Error::Capacity)?).map_err(|_|Error::Capacity)?;
+        let owner = Self::frame(first_step, now, self.factory)?;
+        let prepare = (|| -> Result<()> {
+            let state = &mut *owner.state;
+            state
+                .shared_metadata
+                .try_reserve(
+                    4usize
+                        .checked_add(parent.shared_metadata.len())
+                        .ok_or(Error::Capacity)?,
+                )
+                .map_err(|_| Error::Capacity)?;
             // Pin each actual metadata backing, not merely its parent handle.
-            for id in [Some(self.metadata.object()),parent.header_buffer.as_ref().map(RamBuffer::object),
-                parent.directory_buffer.as_ref().map(RamBuffer::object)]
-                .into_iter().flatten().chain(parent.shared_metadata.iter().map(Lease::object))
+            for id in [
+                Some(self.metadata.object()),
+                parent.header_buffer.as_ref().map(RamBuffer::object),
+                parent.directory_buffer.as_ref().map(RamBuffer::object),
+            ]
+            .into_iter()
+            .flatten()
+            .chain(parent.shared_metadata.iter().map(Lease::object))
             {
-                state.shared_metadata.push(objects::with_memory(|m|m.pin(id)).map_err(|_|Error::State)?);
+                state
+                    .shared_metadata
+                    .push(objects::with_memory(|m| m.pin(id)).map_err(|_| Error::State)?);
             }
-            let id=parent.source_id.ok_or(Error::State)?;
-            state.source_id=Some(id);
-            state.source_pin=Some(objects::with_memory(|m|m.pin(id)).map_err(|_|Error::State)?);
-            state.reader=Some(parent.reader.as_ref().ok_or(Error::State)?.fork()?);
+            let id = parent.source_id.ok_or(Error::State)?;
+            state.source_id = Some(id);
+            state.source_pin = Some(objects::with_memory(|m| m.pin(id)).map_err(|_| Error::State)?);
+            state.reader = Some(parent.reader.as_ref().ok_or(Error::State)?.fork()?);
             owner.extent.write(*self.extent);
-            let extents=core::slice::from_raw_parts(owner.extent,1);
-            state.disk=Some(SourceDisk::whole(state.reader.as_ref().unwrap(),extents,(*owner.extent).bytes)?);
-            state.header=parent.header;
-            state.directory=parent.directory;
-            state.graph=parent.graph;
+            let extents = core::slice::from_raw_parts(owner.extent, 1);
+            state.disk = Some(SourceDisk::whole(
+                state.reader.as_ref().unwrap(),
+                extents,
+                (*owner.extent).bytes,
+            )?);
+            state.header = parent.header;
+            state.directory = parent.directory;
+            state.graph = parent.graph;
             // The directory is immutable Image data; the model frame holds
             // private mutable cache and binding state and is built below by
             // graph_model() through this Instance's original factory.
-            state.part=parent.part;
-            state.segment=parent.segment;
-            state.phase=Phase::Done;
+            state.part = parent.part;
+            state.segment = parent.segment;
+            state.phase = Phase::Done;
             Ok(())
         })();
         match prepare {
-            Ok(())=>Ok(owner),
+            Ok(()) => Ok(owner),
             Err(e) => {
                 (*owner.state).failed = Some(e);
                 Err((e, Some(owner)))
@@ -260,9 +281,12 @@ impl Activation {
         // native Image owns the whole disk, so its part starts at zero.
         let (device, bytes, part_sector, graph) = match source {
             ModelSource::Native { image } => (image.device, image.bytes, 0, false),
-            ModelSource::Graph { initializer, .. } => {
-                (initializer.device, initializer.bytes, initializer.sector, true)
-            }
+            ModelSource::Graph { initializer, .. } => (
+                initializer.device,
+                initializer.bytes,
+                initializer.sector,
+                true,
+            ),
         };
         let ordinal = device.checked_sub(1).ok_or(Error::Invalid)?;
         let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
@@ -271,11 +295,16 @@ impl Activation {
         let logical = port.logical;
         (*self.state).reader = Some(port.reader);
         let part_base = part_sector.checked_mul(512).ok_or(Error::Invalid)?;
-        if part_base.checked_add(bytes).filter(|end| *end <= capacity).is_none() {
+        if part_base
+            .checked_add(bytes)
+            .filter(|end| *end <= capacity)
+            .is_none()
+        {
             return Err(Error::Invalid);
         }
         (*self.state).source_id = Some(port.object);
-        (*self.state).source_pin = Some(objects::with_memory(|m| m.pin(port.object)).map_err(|_| Error::State)?);
+        (*self.state).source_pin =
+            Some(objects::with_memory(|m| m.pin(port.object)).map_err(|_| Error::State)?);
         self.extent.write(SourceExtent {
             logical,
             physical: 0,
@@ -294,7 +323,10 @@ impl Activation {
         // directory is located from the END of the part, so the whole part is
         // what its parser admits; the part extent is kept for that phase.
         if graph {
-            (*self.state).part = Some(FileRange { offset: part_base, bytes });
+            (*self.state).part = Some(FileRange {
+                offset: part_base,
+                bytes,
+            });
         }
         (*self.state).segment = Some(source);
         self.start_read(FileRange {
@@ -320,7 +352,8 @@ impl Activation {
         let buffer = RamBuffer::allocate(4, total, 4096).map_err(|_| Error::Capacity)?;
         let id = state.next;
         state.next = state.next.checked_add(1).ok_or(Error::Capacity)?;
-        self.read.write(unsafe { one_read(buffer, leading, logical, total, id) });
+        self.read
+            .write(unsafe { one_read(buffer, leading, logical, total, id) });
         state.read_live = true;
         let current = &mut *self.read;
         let held = current
@@ -413,8 +446,8 @@ impl Activation {
                     if read.logical != part.bytes as usize {
                         return Err(Error::Invalid);
                     }
-                    let directory = crate::image::Directory::parse(bytes)
-                        .map_err(|_| Error::Invalid)?;
+                    let directory =
+                        crate::image::Directory::parse(bytes).map_err(|_| Error::Invalid)?;
                     self.factory.graph_layout(&directory)?;
                     state.graph = Some(directory);
                     state.phase = Phase::Done;
@@ -456,25 +489,45 @@ impl Activation {
 
     /// Return the original fenced Body reader for a later activation. Retain the
     /// exact header/source pin and logical Instance; never reopen the device.
-    pub(crate) fn return_parts(&mut self,parts:Parts)->core::result::Result<(),(Error,Parts)>{
-        let state=unsafe{&mut*self.state};
-        if state.phase!=Phase::Taken||state.disk.is_some()||state.instance!=Some(parts.instance)
-            ||match parts.directory {
-                ParsedParts::Native(_, d) => state.directory.is_none_or(|own| own.metadata().key!=d.metadata().key),
-                ParsedParts::Graph(d) => state.graph.as_ref().is_none_or(|own| own.description().key!=d.description().key),
-            } {return Err((Error::State,parts))}
-        state.disk=Some(parts.disk);state.next=parts.next_step;state.phase=Phase::Done;Ok(())
+    pub(crate) fn return_parts(
+        &mut self,
+        parts: Parts,
+    ) -> core::result::Result<(), (Error, Parts)> {
+        let state = unsafe { &mut *self.state };
+        if state.phase != Phase::Taken
+            || state.disk.is_some()
+            || state.instance != Some(parts.instance)
+            || match parts.directory {
+                ParsedParts::Native(_, d) => state
+                    .directory
+                    .is_none_or(|own| own.metadata().key != d.metadata().key),
+                ParsedParts::Graph(d) => state
+                    .graph
+                    .as_ref()
+                    .is_none_or(|own| own.description().key != d.description().key),
+            }
+        {
+            return Err((Error::State, parts));
+        }
+        state.disk = Some(parts.disk);
+        state.next = parts.next_step;
+        state.phase = Phase::Done;
+        Ok(())
     }
     /// Pressure returned the original drained Body reader and removed every
     /// typed model view. A later activation constructs a fresh private frame.
-    pub(crate) unsafe fn retire_graph_context(&mut self)->Result<()> {
-        let state=&mut*self.state;
-        if state.phase!=Phase::Done || state.graph.is_none(){return Err(Error::State)}
-        if let Some(model)=state.graph_model.take() {
+    pub(crate) unsafe fn retire_graph_context(&mut self) -> Result<()> {
+        let state = &mut *self.state;
+        if state.phase != Phase::Done || state.graph.is_none() {
+            return Err(Error::State);
+        }
+        if let Some(model) = state.graph_model.take() {
             // The model returned its idle transport and every stage/view has
             // retired; run concrete destructors before releasing its frame.
-            core::ptr::drop_in_place(model as *const dyn crate::model::Model<'static>
-                as *mut dyn crate::model::Model<'static>);
+            core::ptr::drop_in_place(
+                model as *const dyn crate::model::Model<'static>
+                    as *mut dyn crate::model::Model<'static>,
+            );
         }
         retirement::buffer(&mut state.graph_storage)
     }
@@ -520,7 +573,9 @@ impl Activation {
         state.graph.as_ref()
     }
     /// Logical Instance associated by the caller, never registered by Image.
-    pub fn instance(&self) -> Option<u64> { unsafe { (*self.state).instance } }
+    pub fn instance(&self) -> Option<u64> {
+        unsafe { (*self.state).instance }
+    }
 
     /// Bytes of this admitted graph part; the planner retains the same source.
     pub fn graph_bytes(&self) -> Result<u64> {
@@ -534,19 +589,31 @@ impl Activation {
     pub fn graph_model(&mut self) -> Result<&'static dyn crate::model::Model<'static>> {
         self.graph().ok_or(Error::State)?;
         let state = unsafe { &mut *self.state };
-        if let Some(model) = state.graph_model { return Ok(model); }
+        if let Some(model) = state.graph_model {
+            return Ok(model);
+        }
         let directory = state.graph.as_ref().ok_or(Error::State)?;
         let layout = self.factory.graph_layout(directory)?;
-        let storage = unsafe { RamBuffer::allocate(4, layout.size() as u64, layout.align() as u64) }
-            .map_err(|_| Error::Capacity)?;
+        let storage =
+            unsafe { RamBuffer::allocate(4, layout.size() as u64, layout.align() as u64) }
+                .map_err(|_| Error::Capacity)?;
         let base = storage.pointer();
         state.graph_storage = Some(storage);
         let model = unsafe {
-            self.factory.bind_graph(directory, core::slice::from_raw_parts_mut(base, layout.size()))
+            self.factory.bind_graph(
+                directory,
+                core::slice::from_raw_parts_mut(base, layout.size()),
+            )
         };
         match model {
-            Ok(model) => { state.graph_model = Some(model); Ok(model) }
-            Err(error) => { state.failed = Some(error); Err(error) }
+            Ok(model) => {
+                state.graph_model = Some(model);
+                Ok(model)
+            }
+            Err(error) => {
+                state.failed = Some(error);
+                Err(error)
+            }
         }
     }
 
@@ -558,20 +625,33 @@ impl Activation {
         if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
             return Err(Error::State);
         }
-        if state.instance.is_some_and(|id| id != instance) { return Err(Error::Stale); }
+        if state.instance.is_some_and(|id| id != instance) {
+            return Err(Error::Stale);
+        }
         let segment = state.segment.ok_or(Error::State)?;
         let disk_object = state.source_id.ok_or(Error::State)?;
-        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
-        if state.disk.is_none() { return Err(Error::State); }
+        let source: &'static Lease =
+            unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
+        if state.disk.is_none() {
+            return Err(Error::State);
+        }
         let directory = state.graph.ok_or(Error::State)?;
         let disk = state.disk.take().unwrap();
         state.instance = Some(instance);
         state.phase = Phase::Taken;
         let part = state.part.ok_or(Error::State)?;
         Ok(Parts {
-            disk, source, directory: ParsedParts::Graph(directory),
-            graph: Some(GraphHandoff { segment, disk_object, part, model }),
-            next_step: state.next, instance,
+            disk,
+            source,
+            directory: ParsedParts::Graph(directory),
+            graph: Some(GraphHandoff {
+                segment,
+                disk_object,
+                part,
+                model,
+            }),
+            next_step: state.next,
+            instance,
         })
     }
 
@@ -583,22 +663,30 @@ impl Activation {
         if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
             return Err(Error::State);
         }
-        if state.instance.is_some_and(|id| id != instance) { return Err(Error::Stale); }
+        if state.instance.is_some_and(|id| id != instance) {
+            return Err(Error::Stale);
+        }
         let header = state.header.ok_or(Error::State)?;
         let directory = state.directory.ok_or(Error::State)?;
-        let source: &'static Lease = unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
+        let source: &'static Lease =
+            unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
         let disk = state.disk.take().ok_or(Error::State)?;
         state.instance = Some(instance);
         state.phase = Phase::Taken;
         Ok(Parts {
-            disk, source, directory: ParsedParts::Native(header, directory),
+            disk,
+            source,
+            directory: ParsedParts::Native(header, directory),
             graph: None,
-            next_step: state.next, instance,
+            next_step: state.next,
+            instance,
         })
     }
 
     /// The executable-supplied model factory retained with this Image.
-    pub(crate) fn factory(&self) -> &'static dyn crate::model::Factory { self.factory }
+    pub(crate) fn factory(&self) -> &'static dyn crate::model::Factory {
+        self.factory
+    }
 
     /// Canonical charged metadata identity, for accounting only.
     pub fn metadata_object(&self) -> ObjectId {

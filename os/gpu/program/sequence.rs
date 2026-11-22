@@ -2,9 +2,9 @@
 //! Record ordered compute runs and CE transfers in ONE channel pushbuffer.
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
-use super::CoherentFlag;
 #[cfg(test)]
 use super::root;
+use super::CoherentFlag;
 use crate::gpu::{
     cubin::align,
     dma::{self, DmaCopy},
@@ -23,15 +23,22 @@ struct Run {
     last: Option<u64>,
 }
 impl Default for Run {
-    fn default() -> Self { Self { used:0,root:0,count:0,last:None } }
+    fn default() -> Self {
+        Self {
+            used: 0,
+            root: 0,
+            count: 0,
+            last: None,
+        }
+    }
 }
 
 /// Grid, block and
 /// parameters are data for this invocation, not model constants in the kernel.
 struct Invocation {
     parameter_used: u32,
-    grid: [u32;3],
-    block: [u32;3],
+    grid: [u32; 3],
+    block: [u32; 3],
     dynamic_shared: u32,
     windows: DriverWindows,
     local: launch::LocalStorage,
@@ -40,15 +47,15 @@ struct Invocation {
     first_root: u32,
 }
 
-fn read_qmd(bytes: &[u8]) -> [u32;96] {
-    let mut q=[0;96];
-    for (word,raw) in q.iter_mut().zip(bytes.chunks_exact(4)) {
-        *word=u32::from_le_bytes(raw.try_into().unwrap());
+fn read_qmd(bytes: &[u8]) -> [u32; 96] {
+    let mut q = [0; 96];
+    for (word, raw) in q.iter_mut().zip(bytes.chunks_exact(4)) {
+        *word = u32::from_le_bytes(raw.try_into().unwrap());
     }
     q
 }
-fn write_qmd(bytes: &mut [u8], qmd: &[u32;96]) {
-    for (raw,word) in bytes.chunks_exact_mut(4).zip(qmd) {
+fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
+    for (raw, word) in bytes.chunks_exact_mut(4).zip(qmd) {
         raw.copy_from_slice(&word.to_le_bytes());
     }
 }
@@ -58,62 +65,100 @@ fn write_qmd(bytes: &mut [u8], qmd: &[u32;96]) {
 /// The caller retains module/template/parameter targets and local backing
 /// through actual final retirement. No allocation, upload or post occurs here.
 #[allow(clippy::too_many_arguments)]
-fn encode_kernel(list: &mut Run, stage: &mut [u8], device_va: u64,
-              prototype: &Prepared, template: &[u8], parameters: &[u8],
-              op: &Invocation) -> Result<()> {
-    if device_va==0 || device_va&255!=0 || stage.as_ptr() as usize&3!=0
-        || op.first_root>1
-        || op.parameter_used>prototype.parameter_bytes
-        || prototype.parameter_bytes as usize>parameters.len()
-        || prototype.constant0_bytes>template.len() {
+fn encode_kernel(
+    list: &mut Run,
+    stage: &mut [u8],
+    device_va: u64,
+    prototype: &Prepared,
+    template: &[u8],
+    parameters: &[u8],
+    op: &Invocation,
+) -> Result<()> {
+    if device_va == 0
+        || device_va & 255 != 0
+        || stage.as_ptr() as usize & 3 != 0
+        || op.first_root > 1
+        || op.parameter_used > prototype.parameter_bytes
+        || prototype.parameter_bytes as usize > parameters.len()
+        || prototype.constant0_bytes > template.len()
+    {
         return Err(Error::Invalid);
     }
-    let used=usize::try_from(list.used).map_err(|_|Error::Bounds)?;
-    let bank=align(used,256)?;
-    let qmd=align(bank.checked_add(prototype.constant0_bytes).ok_or(Error::Bounds)?,256)?;
-    let end=qmd.checked_add(384).ok_or(Error::Bounds)?;
-    let qmd_va=device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
-    let bank_va=device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
-    let count=list.count.checked_add(1).ok_or(Error::Bounds)?;
-    if used>stage.len() || end>stage.len() || qmd_va>=1<<40 {
+    let used = usize::try_from(list.used).map_err(|_| Error::Bounds)?;
+    let bank = align(used, 256)?;
+    let qmd = align(
+        bank.checked_add(prototype.constant0_bytes)
+            .ok_or(Error::Bounds)?,
+        256,
+    )?;
+    let end = qmd.checked_add(384).ok_or(Error::Bounds)?;
+    let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
+    let bank_va = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
+    let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
+    if used > stage.len() || end > stage.len() || qmd_va >= 1 << 40 {
         return Err(Error::Bounds);
     }
-    let previous=if list.count==0 {
-        if list.last.is_some() || list.root!=0 { return Err(Error::Invalid); }
+    let previous = if list.count == 0 {
+        if list.last.is_some() || list.root != 0 {
+            return Err(Error::Invalid);
+        }
         None
     } else {
-        let offset=usize::try_from(list.last.ok_or(Error::Invalid)?).map_err(|_|Error::Invalid)?;
-        let root_offset=list.root.checked_sub(device_va).ok_or(Error::Invalid)?;
-        if offset&255!=0 || offset.checked_add(384).is_none_or(|n|n>used)
-            || root_offset&255!=0 || root_offset>=used as u64 {
+        let offset =
+            usize::try_from(list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+        let root_offset = list.root.checked_sub(device_va).ok_or(Error::Invalid)?;
+        if offset & 255 != 0
+            || offset.checked_add(384).is_none_or(|n| n > used)
+            || root_offset & 255 != 0
+            || root_offset >= used as u64
+        {
             return Err(Error::Invalid);
         }
         Some(offset)
     };
-    stage[bank..bank+prototype.constant0_bytes].copy_from_slice(&template[..prototype.constant0_bytes]);
-    let entry=entry::rebind(prototype,bank_va,&mut stage[bank..qmd],
-        &parameters[..prototype.parameter_bytes as usize],&op.windows)?;
-    let config=launch::Launch {
-        program:entry.program,code_bytes:entry.code_bytes,registers:entry.registers,barriers:entry.barriers,
-        shared_bytes:entry.shared_section_bytes.checked_add(op.dynamic_shared).ok_or(Error::Bounds)?,
-        local_bytes:entry.local_bytes,grid:op.grid,block:op.block,constants:entry.constants,
-        release_address:op.release_address,release_value:op.release_value,
+    stage[bank..bank + prototype.constant0_bytes]
+        .copy_from_slice(&template[..prototype.constant0_bytes]);
+    let entry = entry::rebind(
+        prototype,
+        bank_va,
+        &mut stage[bank..qmd],
+        &parameters[..prototype.parameter_bytes as usize],
+        &op.windows,
+    )?;
+    let config = launch::Launch {
+        program: entry.program,
+        code_bytes: entry.code_bytes,
+        registers: entry.registers,
+        barriers: entry.barriers,
+        shared_bytes: entry
+            .shared_section_bytes
+            .checked_add(op.dynamic_shared)
+            .ok_or(Error::Bounds)?,
+        local_bytes: entry.local_bytes,
+        grid: op.grid,
+        block: op.block,
+        constants: entry.constants,
+        release_address: op.release_address,
+        release_value: op.release_value,
     };
-    let mut words=launch::qmd_with_local(&config,&op.local)?;
-    launch::constant_geometry(&mut stage[bank..qmd],&config)?;
-    stage[bank+0x37c..bank+0x380].copy_from_slice(&(config.local_bytes.div_ceil(16)*16).to_le_bytes());
-    if let Some(offset)=previous {
-        let mut parent=read_qmd(&stage[offset..offset+384]);
-        launch::chain_dependent(&mut parent,qmd_va,&mut words,false)?;
-        write_qmd(&mut stage[offset..offset+384],&parent);
-    } else if op.first_root==0 {
-        launch::immutable_inputs(&mut words,false)?;
+    let mut words = launch::qmd_with_local(&config, &op.local)?;
+    launch::constant_geometry(&mut stage[bank..qmd], &config)?;
+    stage[bank + 0x37c..bank + 0x380]
+        .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
+    if let Some(offset) = previous {
+        let mut parent = read_qmd(&stage[offset..offset + 384]);
+        launch::chain_dependent(&mut parent, qmd_va, &mut words, false)?;
+        write_qmd(&mut stage[offset..offset + 384], &parent);
+    } else if op.first_root == 0 {
+        launch::immutable_inputs(&mut words, false)?;
     }
-    write_qmd(&mut stage[qmd..end],&words);
-    list.used=end as u64;
-    if previous.is_none() { list.root=qmd_va; }
-    list.count=count;
-    list.last=Some(qmd as u64);
+    write_qmd(&mut stage[qmd..end], &words);
+    list.used = end as u64;
+    if previous.is_none() {
+        list.root = qmd_va;
+    }
+    list.count = count;
+    list.last = Some(qmd as u64);
     Ok(())
 }
 
@@ -121,9 +166,16 @@ fn encode_kernel(list: &mut Run, stage: &mut [u8], device_va: u64,
 /// as `encode_kernel` chains its own. The QMD's constant banks are the
 /// Image's (already initialized at their alias VAs), so nothing is staged
 /// beside it.
-fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &[u32; 96],
-                   release_address: u64, release_value: u32, progress: Option<(u64, u32)>,
-                   captured_base: u64) -> Result<()> {
+fn encode_captured(
+    list: &mut Run,
+    stage: &mut [u8],
+    device_va: u64,
+    captured: &[u32; 96],
+    release_address: u64,
+    release_value: u32,
+    progress: Option<(u64, u32)>,
+    captured_base: u64,
+) -> Result<()> {
     if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
         return Err(Error::Invalid);
     }
@@ -136,16 +188,25 @@ fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &
         return Err(Error::Bounds);
     }
     let previous = if list.count == 0 {
-        if list.last.is_some() || list.root != 0 { return Err(Error::Invalid); }
+        if list.last.is_some() || list.root != 0 {
+            return Err(Error::Invalid);
+        }
         None
     } else {
-        let offset = usize::try_from(list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+        let offset =
+            usize::try_from(list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
         if offset & 255 != 0 || offset.checked_add(384).is_none_or(|n| n > used) {
             return Err(Error::Invalid);
         }
         Some(offset)
     };
-    let mut words = launch::captured_at(captured, release_address, release_value, progress, captured_base)?;
+    let mut words = launch::captured_at(
+        captured,
+        release_address,
+        release_value,
+        progress,
+        captured_base,
+    )?;
     if let Some(offset) = previous {
         let mut parent = read_qmd(&stage[offset..offset + 384]);
         // The consumer keeps its captured CWD membar type, as CUDA ran it;
@@ -155,7 +216,9 @@ fn encode_captured(list: &mut Run, stage: &mut [u8], device_va: u64, captured: &
     }
     write_qmd(&mut stage[qmd..end], &words);
     list.used = end as u64;
-    if previous.is_none() { list.root = qmd_va; }
+    if previous.is_none() {
+        list.root = qmd_va;
+    }
     list.count = count;
     list.last = Some(qmd as u64);
     Ok(())
@@ -188,13 +251,26 @@ impl CopySlot {
     /// The owner supplies the SAME private pushbuffer after all accepted
     /// readers drain. Its actual Mapping/physical-alias checks still apply.
     /// Validation finishes before any command bytes change.
-    pub fn refresh(&self, source: u64, destination: u64, bytes: u32,
-                   push: &mut [u32]) -> Result<()> {
-        let copy = DmaCopy { source, destination, bytes,
-            release: self.release, value: self.value }.build()?;
+    pub fn refresh(
+        &self,
+        source: u64,
+        destination: u64,
+        bytes: u32,
+        push: &mut [u32],
+    ) -> Result<()> {
+        let copy = DmaCopy {
+            source,
+            destination,
+            bytes,
+            release: self.release,
+            value: self.value,
+        }
+        .build()?;
         let wait = if self.external {
             launch::acquire_external_pushbuffer(self.release, self.value)?
-        } else { launch::acquire_pushbuffer(self.release, self.value)? };
+        } else {
+            launch::acquire_pushbuffer(self.release, self.value)?
+        };
         let end = self.at.checked_add(23).ok_or(Error::Bounds)?;
         let out = push.get_mut(self.at..end).ok_or(Error::Bounds)?;
         out[..17].copy_from_slice(&copy);
@@ -286,16 +362,25 @@ impl<'a> Sequence<'a> {
     }
     /// Record timestamps around device execution. The publisher validates the
     /// retained32-byte coherent range against every command/data alias.
-    pub fn time_interval(&mut self,address:u64)->Result<()> {
-        if self.failed || self.kernels!=0 || self.timing.is_some() || address==0 || address&15!=0
-            || address.checked_add(32).is_none_or(|end|end>1<<57)
-            || address < self.signal+4 && self.signal < address+32
-            || self.progress.is_some_and(|at|address<at+4&&at<address+32)
-            || address < self.base+self.stage.len() as u64 && self.base < address+32 {
-            self.failed=true;return Err(Error::Invalid);
+    pub fn time_interval(&mut self, address: u64) -> Result<()> {
+        if self.failed
+            || self.kernels != 0
+            || self.timing.is_some()
+            || address == 0
+            || address & 15 != 0
+            || address.checked_add(32).is_none_or(|end| end > 1 << 57)
+            || address < self.signal + 4 && self.signal < address + 32
+            || self
+                .progress
+                .is_some_and(|at| address < at + 4 && at < address + 32)
+            || address < self.base + self.stage.len() as u64 && self.base < address + 32
+        {
+            self.failed = true;
+            return Err(Error::Invalid);
         }
-        dma::semaphore(address,0,true)?;
-        self.timing=Some(address);Ok(())
+        dma::semaphore(address, 0, true)?;
+        self.timing = Some(address);
+        Ok(())
     }
     /// Optional diagnostic ordinal written by each generated QMD's original
     /// release1. It is never the Step completion or a Version publication.
@@ -304,24 +389,33 @@ impl<'a> Sequence<'a> {
     /// The owner retains an initialized coherent four-byte word at address,
     /// disjoint from every command/descriptor/timing/data operand and the
     /// primary release until all accepted writers drain, including failure.
-    pub unsafe fn trace_kernels(&mut self,address:u64)->Result<()> {
-        if self.failed||self.kernels!=0||self.progress.is_some()||address==0||address&3!=0||address>=1<<57
-            || address==self.signal
-            || address<self.base+self.stage.len() as u64&&self.base<address+4
-            || self.timing.is_some_and(|at|address<at+32&&at<address+4) {
+    pub unsafe fn trace_kernels(&mut self, address: u64) -> Result<()> {
+        if self.failed
+            || self.kernels != 0
+            || self.progress.is_some()
+            || address == 0
+            || address & 3 != 0
+            || address >= 1 << 57
+            || address == self.signal
+            || address < self.base + self.stage.len() as u64 && self.base < address + 4
+            || self
+                .timing
+                .is_some_and(|at| address < at + 32 && at < address + 4)
+        {
             return Err(Error::Invalid);
         }
-        self.progress=Some(address);Ok(())
+        self.progress = Some(address);
+        Ok(())
     }
-    fn start_timing(&mut self)->Result<()> {
-        if self.kernels==0 {
-            if let Some(address)=self.timing {
-                let value=self.value()?;
-                self.words(&dma::semaphore(address,0,true)?)?;
+    fn start_timing(&mut self) -> Result<()> {
+        if self.kernels == 0 {
+            if let Some(address) = self.timing {
+                let value = self.value()?;
+                self.words(&dma::semaphore(address, 0, true)?)?;
                 // Timestamp payload is NOT a completion. The ordered CE SYS
                 // release/acquire establishes its report before compute.
-                self.words(&dma::semaphore(self.signal,value,false)?)?;
-                self.words(&launch::acquire_pushbuffer(self.signal,value)?)?;
+                self.words(&dma::semaphore(self.signal, value, false)?)?;
+                self.words(&launch::acquire_pushbuffer(self.signal, value)?)?;
             }
         }
         Ok(())
@@ -332,11 +426,18 @@ impl<'a> Sequence<'a> {
     /// retains both mappings until the final Step fence. No host post or wait.
     pub fn upload_descriptors(&mut self, source: u64) -> Result<()> {
         let result = (|| {
-            if self.failed || self.words != 0 || self.kernels != 0 || self.copies != 0
+            if self.failed
+                || self.words != 0
+                || self.kernels != 0
+                || self.copies != 0
                 || self.descriptor_upload.is_some()
                 || source == 0
-                || source.checked_add(self.stage.len() as u64).is_none_or(|end|
-                    end > 1 << 57 || source < self.base + self.stage.len() as u64 && self.base < end)
+                || source
+                    .checked_add(self.stage.len() as u64)
+                    .is_none_or(|end| {
+                        end > 1 << 57
+                            || source < self.base + self.stage.len() as u64 && self.base < end
+                    })
             {
                 return Err(Error::Invalid);
             }
@@ -346,7 +447,9 @@ impl<'a> Sequence<'a> {
             self.copies = 1;
             Ok(())
         })();
-        if result.is_err() { self.failed = true; }
+        if result.is_err() {
+            self.failed = true;
+        }
         result
     }
     fn value(&mut self) -> Result<u32> {
@@ -462,11 +565,13 @@ impl<'a> Sequence<'a> {
                 first_root: 1,
             },
         )?;
-        if let Some(address)=self.progress {
-            let at=usize::try_from(self.list.last.ok_or(Error::Invalid)?).map_err(|_|Error::Bounds)?;
-            let tail=&mut self.stage[at..at+384];let mut words=read_qmd(tail);
-            dma::secondary_release(&mut words,address,count,false)?;
-            write_qmd(tail,&words);
+        if let Some(address) = self.progress {
+            let at = usize::try_from(self.list.last.ok_or(Error::Invalid)?)
+                .map_err(|_| Error::Bounds)?;
+            let tail = &mut self.stage[at..at + 384];
+            let mut words = read_qmd(tail);
+            dma::secondary_release(&mut words, address, count, false)?;
+            write_qmd(tail, &words);
         }
         self.kernels = count;
         Ok(())
@@ -496,7 +601,16 @@ impl<'a> Sequence<'a> {
             self.run_value = self.value()?;
         }
         let count = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
-        encode_captured(&mut self.list, self.stage, self.base, words, self.signal, self.run_value, progress, self.captured_base)?;
+        encode_captured(
+            &mut self.list,
+            self.stage,
+            self.base,
+            words,
+            self.signal,
+            self.run_value,
+            progress,
+            self.captured_base,
+        )?;
         self.kernels = count;
         Ok(())
     }
@@ -573,13 +687,20 @@ impl<'a> Sequence<'a> {
         while at < words.len() {
             let h = words[at];
             let n = ((h >> 16) & 0x1fff) as usize;
-            if h == 0 { at += 1; continue; }
+            if h == 0 {
+                at += 1;
+                continue;
+            }
             // A packet may end in a group whose arguments run past its last
             // word (the test's eight-word packet keeps only three of the
             // wait's four). Stop there: the launch descriptor is what this
             // looks for, and it is earlier.
-            if h >> 29 != 1 || n == 0 { break; }
-            if n > words.len() - at - 1 { break; }
+            if h >> 29 != 1 || n == 0 {
+                break;
+            }
+            if n > words.len() - at - 1 {
+                break;
+            }
             // The descriptor travels as a `0x318 n=98` group: the header,
             // a 64-bit address, then the 96-word QMD. (`0x1b0 n=1` also
             // appears, at word 12, with 360 words after it — a placeholder
@@ -593,16 +714,22 @@ impl<'a> Sequence<'a> {
             }
             // `0x1b0` ends the group list: its argument is a word count and
             // the packet's remaining words are payload, not headers.
-            if (h & 8191) * 4 == 0x1b0 && n == 1 { break; }
+            if (h & 8191) * 4 == 0x1b0 && n == 1 {
+                break;
+            }
             at += n + 1;
         }
         let Some(start) = body else { return Ok(root) };
         let used = usize::try_from(self.list.used).map_err(|_| Error::Bounds)?;
         let qmd = align(used, 256)?;
         let end = qmd.checked_add(QMD_WORDS * 4).ok_or(Error::Bounds)?;
-        if end > self.stage.len() { return Err(Error::Bounds); }
+        if end > self.stage.len() {
+            return Err(Error::Bounds);
+        }
         let address = self.base.checked_add(qmd as u64).ok_or(Error::Bounds)?;
-        if address & 255 != 0 || address >= 1 << 40 { return Err(Error::Invalid); }
+        if address & 255 != 0 || address >= 1 << 40 {
+            return Err(Error::Invalid);
+        }
         let mut body = [0u32; QMD_WORDS];
         body.copy_from_slice(&words[start..start + QMD_WORDS]);
         // The captured descriptor releases with `q[9] = 3`: release0 enabled,
@@ -632,7 +759,9 @@ impl<'a> Sequence<'a> {
             let base = (lo << 6) | (hi << 38);
             if base != 0 {
                 let shifted = base.checked_add(self.captured_base).ok_or(Error::Bounds)?;
-                if shifted >= 1 << 57 { return Err(Error::Invalid); }
+                if shifted >= 1 << 57 {
+                    return Err(Error::Invalid);
+                }
                 body[42] = (shifted >> 6) as u32;
                 body[43] = (body[43] & !0x3ffff) | ((shifted >> 38) & 0x3ffff) as u32;
             }
@@ -660,11 +789,18 @@ impl<'a> Sequence<'a> {
         while at < words.len() {
             let h = words[at];
             let n = ((h >> 16) & 0x1fff) as usize;
-            if h == 0 { at += 1; continue; }
-            if h >> 29 != 1 || n == 0 || n > words.len() - at - 1 { return Err(Error::Invalid); }
+            if h == 0 {
+                at += 1;
+                continue;
+            }
+            if h >> 29 != 1 || n == 0 || n > words.len() - at - 1 {
+                return Err(Error::Invalid);
+            }
             if (h & 8191) * 4 == 0x2b4 && n == 1 {
                 let address = u64::from(words[at + 1]) << 8;
-                if address == 0 || address & 255 != 0 || address >= 1 << 40 { return Err(Error::Invalid); }
+                if address == 0 || address & 255 != 0 || address >= 1 << 40 {
+                    return Err(Error::Invalid);
+                }
                 return Ok(address);
             }
             at += n + 1;
@@ -674,12 +810,16 @@ impl<'a> Sequence<'a> {
     /// Record through the same copy path and retain its operand update slot.
     /// Only unpublished/drained command storage may later be refreshed.
     pub fn copy_slot(&mut self, source: u64, destination: u64, bytes: u32) -> Result<CopySlot> {
-        if self.failed { return Err(Error::Invalid); }
+        if self.failed {
+            return Err(Error::Invalid);
+        }
         let result = (|| {
             let value = self.value()?;
             self.copy_released(source, destination, bytes, self.signal, value, false)
         })();
-        if result.is_err() { self.failed = true; }
+        if result.is_err() {
+            self.failed = true;
+        }
         result
     }
     fn copy_released(
@@ -693,7 +833,12 @@ impl<'a> Sequence<'a> {
     ) -> Result<CopySlot> {
         let count = self.copies.checked_add(1).ok_or(Error::Bounds)?;
         self.flush(true)?;
-        let slot = CopySlot { at: self.words, release, value, external };
+        let slot = CopySlot {
+            at: self.words,
+            release,
+            value,
+            external,
+        };
         slot.refresh(source, destination, bytes, self.push)?;
         self.words = self.words.checked_add(23).ok_or(Error::Bounds)?;
         self.copies = count;
@@ -776,7 +921,8 @@ impl<'a> Sequence<'a> {
                 flag.range().address(),
                 flag.value(),
                 true,
-            ).map(|_| ())
+            )
+            .map(|_| ())
         })();
         if result.is_err() {
             self.failed = true;
@@ -819,16 +965,28 @@ impl<'a> Sequence<'a> {
             write_qmd(tail, &q);
         }
         if let Some((source, value)) = self.descriptor_upload {
-            CopySlot { at: 0, release: self.signal, value, external: false }.refresh(
-                source, self.base, u32::try_from(self.list.used).map_err(|_| Error::Bounds)?, self.push)?;
+            CopySlot {
+                at: 0,
+                release: self.signal,
+                value,
+                external: false,
+            }
+            .refresh(
+                source,
+                self.base,
+                u32::try_from(self.list.used).map_err(|_| Error::Bounds)?,
+                self.push,
+            )?;
         }
-        if let Some(address)=self.timing {
+        if let Some(address) = self.timing {
             // Exact last-QMD dependency, never a global wait-for-idle. The
             // final CE SYS release drains both reports before ticket reuse.
             self.flush(true)?;
-            self.words(&dma::semaphore(address+16,0,true)?)?;
-            self.words(&dma::semaphore(self.signal,self.final_value,false)?)?;
-        } else { self.flush(false)?; }
+            self.words(&dma::semaphore(address + 16, 0, true)?)?;
+            self.words(&dma::semaphore(self.signal, self.final_value, false)?)?;
+        } else {
+            self.flush(false)?;
+        }
         Ok(Recording {
             first_root: self.first_root,
             bytes: self.list.used as usize,
@@ -844,197 +1002,502 @@ impl<'a> Sequence<'a> {
 #[cfg(test)]
 mod encoding_tests {
     use super::*;
-    use crate::gpu::launch::{ConstantBank,LocalStorage};
+    use crate::gpu::launch::{ConstantBank, LocalStorage};
     #[repr(align(256))]
-    struct Stage([u8;8192]);
+    struct Stage([u8; 8192]);
     fn prototype() -> Prepared {
-        let mut constants=[ConstantBank::default();8];
-        constants[0]=ConstantBank {address:64,bytes:0x380+1144};
-        Prepared {program:0x400008000,image_bytes:8192,constant0_bytes:0x380+1144,
-            code_bytes:8192,registers:32,barriers:1,shared_section_bytes:16384,local_bytes:0,
-            parameter_base:0x380,parameter_bytes:1144,constants}
+        let mut constants = [ConstantBank::default(); 8];
+        constants[0] = ConstantBank {
+            address: 64,
+            bytes: 0x380 + 1144,
+        };
+        Prepared {
+            program: 0x400008000,
+            image_bytes: 8192,
+            constant0_bytes: 0x380 + 1144,
+            code_bytes: 8192,
+            registers: 32,
+            barriers: 1,
+            shared_section_bytes: 16384,
+            local_bytes: 0,
+            parameter_base: 0x380,
+            parameter_bytes: 1144,
+            constants,
+        }
     }
     fn op() -> Invocation {
-        Invocation {parameter_used:1144,
-            grid:[120,2,1],block:[256,1,1],dynamic_shared:0,
-            windows:DriverWindows {shared:0x5000000000,local:0x6000000000},
-            local:LocalStorage {address:0x700000000,bytes:LocalStorage::requirements(256,512).unwrap().1,
-                bytes_per_thread:256,tpc_slots:512},
-            release_address:0x60000a000,release_value:91,first_root:1}
+        Invocation {
+            parameter_used: 1144,
+            grid: [120, 2, 1],
+            block: [256, 1, 1],
+            dynamic_shared: 0,
+            windows: DriverWindows {
+                shared: 0x5000000000,
+                local: 0x6000000000,
+            },
+            local: LocalStorage {
+                address: 0x700000000,
+                bytes: LocalStorage::requirements(256, 512).unwrap().1,
+                bytes_per_thread: 256,
+                tpc_slots: 512,
+            },
+            release_address: 0x60000a000,
+            release_value: 91,
+            first_root: 1,
+        }
     }
     #[test]
     fn original_sized_arguments_chain_and_new_segment_refresh() {
-        let mut stage=Stage([0xcc;8192]);let mut list=Run::default();
-        let mut op=op();let prototype=prototype();let template=[0;0x380+1144];
-        let parameters=[0xa5;1144];let base=0x500000000;
-        encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).unwrap();
-        assert_eq!(&stage.0[0x380..0x380+1144],&parameters);
-        assert_eq!(list.root,base+2048);assert_eq!(list.used,2432);
-        let mut first=read_qmd(&stage.0[2048..2432]);
-        assert_eq!(first[14]&(63<<24),63<<24);assert_eq!(first[19]>>16&3,1);
-        crate::gpu::dma::secondary_release(&mut first,0x60000b170,123,false).unwrap();
-        write_qmd(&mut stage.0[2048..2432],&first);
-        encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).unwrap();
-        let parent=read_qmd(&stage.0[2048..2432]);let child=read_qmd(&stage.0[4608..4992]);
-        assert_eq!(list.count,2);assert_eq!(list.root,base+2048);
-        assert_eq!(parent[9]&1,0);assert_eq!(child[9]&1,1);
-        assert_eq!(&parent[24..28],&first[24..28]);
-        assert_eq!(parent[12],((base+4608)>>8) as u32);
-        assert_eq!(child[14]&(63<<24),15<<24);assert_eq!(child[19]>>16&3,3);
-        list.count=0;list.root=0;list.last=None;
-        op.first_root=0;op.release_value=92;
-        encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).unwrap();
-        let later=read_qmd(&stage.0[7168..7552]);
-        assert_eq!(later[14]&(63<<24),15<<24);assert_eq!(later[19]>>16&3,3);
-        assert_eq!(later[17],92);assert_eq!(root(list.root,true).unwrap()[5],0x1011);
-        assert_eq!(root(list.root,false).unwrap()[5],0x10);
-        let before=stage.0;let state=list;
-        assert!(encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).is_err());
-        assert_eq!(list,state);assert_eq!(stage.0,before);
+        let mut stage = Stage([0xcc; 8192]);
+        let mut list = Run::default();
+        let mut op = op();
+        let prototype = prototype();
+        let template = [0; 0x380 + 1144];
+        let parameters = [0xa5; 1144];
+        let base = 0x500000000;
+        encode_kernel(
+            &mut list,
+            &mut stage.0,
+            base,
+            &prototype,
+            &template,
+            &parameters,
+            &op,
+        )
+        .unwrap();
+        assert_eq!(&stage.0[0x380..0x380 + 1144], &parameters);
+        assert_eq!(list.root, base + 2048);
+        assert_eq!(list.used, 2432);
+        let mut first = read_qmd(&stage.0[2048..2432]);
+        assert_eq!(first[14] & (63 << 24), 63 << 24);
+        assert_eq!(first[19] >> 16 & 3, 1);
+        crate::gpu::dma::secondary_release(&mut first, 0x60000b170, 123, false).unwrap();
+        write_qmd(&mut stage.0[2048..2432], &first);
+        encode_kernel(
+            &mut list,
+            &mut stage.0,
+            base,
+            &prototype,
+            &template,
+            &parameters,
+            &op,
+        )
+        .unwrap();
+        let parent = read_qmd(&stage.0[2048..2432]);
+        let child = read_qmd(&stage.0[4608..4992]);
+        assert_eq!(list.count, 2);
+        assert_eq!(list.root, base + 2048);
+        assert_eq!(parent[9] & 1, 0);
+        assert_eq!(child[9] & 1, 1);
+        assert_eq!(&parent[24..28], &first[24..28]);
+        assert_eq!(parent[12], ((base + 4608) >> 8) as u32);
+        assert_eq!(child[14] & (63 << 24), 15 << 24);
+        assert_eq!(child[19] >> 16 & 3, 3);
+        list.count = 0;
+        list.root = 0;
+        list.last = None;
+        op.first_root = 0;
+        op.release_value = 92;
+        encode_kernel(
+            &mut list,
+            &mut stage.0,
+            base,
+            &prototype,
+            &template,
+            &parameters,
+            &op,
+        )
+        .unwrap();
+        let later = read_qmd(&stage.0[7168..7552]);
+        assert_eq!(later[14] & (63 << 24), 15 << 24);
+        assert_eq!(later[19] >> 16 & 3, 3);
+        assert_eq!(later[17], 92);
+        assert_eq!(root(list.root, true).unwrap()[5], 0x1011);
+        assert_eq!(root(list.root, false).unwrap()[5], 0x10);
+        let before = stage.0;
+        let state = list;
+        assert!(encode_kernel(
+            &mut list,
+            &mut stage.0,
+            base,
+            &prototype,
+            &template,
+            &parameters,
+            &op
+        )
+        .is_err());
+        assert_eq!(list, state);
+        assert_eq!(stage.0, before);
     }
     #[test]
     fn generated_trace_keeps_ordinals_across_copy_roots_without_changing_completion() {
-        let mut stage=Stage([0;8192]);let mut push=[0u32;128];let op=op();let p=prototype();
-        let template=[0;0x380+1144];let parameters=[0;1144];let base=0x500000000;let flag=0x60000b000;
-        let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
-        assert!(unsafe{sequence.trace_kernels(op.release_address)}.is_err());
-        assert!(unsafe{sequence.trace_kernels(base)}.is_err());
-        assert!(unsafe{sequence.trace_kernels(flag+1)}.is_err());
-        unsafe{sequence.trace_kernels(flag)}.unwrap();
-        sequence.kernel(&p,&template,&parameters,op.grid,op.block,0).unwrap();
-        assert!(unsafe{sequence.trace_kernels(flag+4)}.is_err());
-        sequence.kernel(&p,&template,&parameters,op.grid,op.block,0).unwrap();
-        sequence.copy(0x700000000,0x710000000,4096).unwrap();
-        sequence.kernel(&p,&template,&parameters,op.grid,op.block,0).unwrap();
-        let done=sequence.finish().unwrap();assert_eq!((done.kernels,done.roots,done.copies),(3,2,1));
-        for(i,offset)in[2048,4608,7168].into_iter().enumerate(){
-            let q=read_qmd(&stage.0[offset..offset+384]);
-            assert_eq!(&q[24..28],&[flag as u32,(flag>>32) as u32,i as u32+1,0]);
-            assert_eq!(q[9]>>16&15,11);
-            assert_eq!(q[9]&1,if i==0{0}else{1});
-            if i==2{assert_eq!(q[17],91);}
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0u32; 128];
+        let op = op();
+        let p = prototype();
+        let template = [0; 0x380 + 1144];
+        let parameters = [0; 1144];
+        let base = 0x500000000;
+        let flag = 0x60000b000;
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            true,
+        )
+        .unwrap();
+        assert!(unsafe { sequence.trace_kernels(op.release_address) }.is_err());
+        assert!(unsafe { sequence.trace_kernels(base) }.is_err());
+        assert!(unsafe { sequence.trace_kernels(flag + 1) }.is_err());
+        unsafe { sequence.trace_kernels(flag) }.unwrap();
+        sequence
+            .kernel(&p, &template, &parameters, op.grid, op.block, 0)
+            .unwrap();
+        assert!(unsafe { sequence.trace_kernels(flag + 4) }.is_err());
+        sequence
+            .kernel(&p, &template, &parameters, op.grid, op.block, 0)
+            .unwrap();
+        sequence.copy(0x700000000, 0x710000000, 4096).unwrap();
+        sequence
+            .kernel(&p, &template, &parameters, op.grid, op.block, 0)
+            .unwrap();
+        let done = sequence.finish().unwrap();
+        assert_eq!((done.kernels, done.roots, done.copies), (3, 2, 1));
+        for (i, offset) in [2048, 4608, 7168].into_iter().enumerate() {
+            let q = read_qmd(&stage.0[offset..offset + 384]);
+            assert_eq!(
+                &q[24..28],
+                &[flag as u32, (flag >> 32) as u32, i as u32 + 1, 0]
+            );
+            assert_eq!(q[9] >> 16 & 15, 11);
+            assert_eq!(q[9] & 1, if i == 0 { 0 } else { 1 });
+            if i == 2 {
+                assert_eq!(q[17], 91);
+            }
         }
     }
     #[test]
     fn a_run_of_packets_roots_its_first_launch_and_releases_after_it() {
         // A captured prefill packet, roomy for one launch: `0x2b4` at QMD
         // `0x2400`, its schedule, then the four-word work-completion wait.
-        let mut packet=[0u32;8];
+        let mut packet = [0u32; 8];
         packet[..8].copy_from_slice(&[
             0x200120ad, 0x24, 0x200120b0, 3, 0x200426c0, 0x2, 0x6a0ffe0, 4,
         ]);
-        let mut stage=Stage([0;8192]);let mut push=[0u32;128];let op=op();let base=0x500000000;
-        let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0u32; 128];
+        let op = op();
+        let base = 0x500000000;
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            true,
+        )
+        .unwrap();
         sequence.packet(&mut packet).unwrap();
-        let done=sequence.finish().unwrap();
-        assert_eq!((done.packets,done.roots,done.kernels),(1,1,1));
+        let done = sequence.finish().unwrap();
+        assert_eq!((done.packets, done.roots, done.kernels), (1, 1, 1));
         // The root names the packet's own first launch, then the Program's
         // release follows the packet's words: without the root nothing rings
         // the channel's doorbell and a round posts and never fences.
-        assert_eq!(done.first_root,0x2400);
-        let words=&push[..done.words];
+        assert_eq!(done.first_root, 0x2400);
+        let words = &push[..done.words];
         // The packet's words verbatim, preceded by the context setup and the
         // root that publishes its first launch, and followed by the
         // Program's own release.
-        let tail:&[u32]=&packet[4..];
-        let at=words.windows(4).position(|w|w==tail).unwrap();
-        let start=at-4;
-        assert_eq!(&words[start..start+packet.len()],&packet[..]);
+        let tail: &[u32] = &packet[4..];
+        let at = words.windows(4).position(|w| w == tail).unwrap();
+        let start = at - 4;
+        assert_eq!(&words[start..start + packet.len()], &packet[..]);
         // The context setup, then a root naming the packet's first launch,
         // then the packet.
-        let setup=launch::local_pushbuffer(&op.local).unwrap();
-        assert_eq!(&words[..setup.len()],&setup[..]);
-        let root=words[setup.len()..start].to_vec();
-        assert!(root.len()>=10);
-        assert_eq!(root[..2],[0x20012000,0xcec0]);
-        assert!(root.windows(2).any(|w|w==[0x200120ad,0x24]));
-        assert_eq!(&words[start+packet.len()..],&dma::semaphore(op.release_address,91,false).unwrap());
+        let setup = launch::local_pushbuffer(&op.local).unwrap();
+        assert_eq!(&words[..setup.len()], &setup[..]);
+        let root = words[setup.len()..start].to_vec();
+        assert!(root.len() >= 10);
+        assert_eq!(root[..2], [0x20012000, 0xcec0]);
+        assert!(root.windows(2).any(|w| w == [0x200120ad, 0x24]));
+        assert_eq!(
+            &words[start + packet.len()..],
+            &dma::semaphore(op.release_address, 91, false).unwrap()
+        );
     }
     #[test]
     fn captured_qmds_keep_their_code_and_take_this_programs_chain_and_release() {
         // A captured QMD: an OS-encoded one with a foreign release and a
         // dependent pointer, as a capture leaves them.
-        let p=prototype();let op=op();let mut cfg=[0u32;96];
-        let config=launch::Launch{program:p.program,code_bytes:p.code_bytes,registers:p.registers,barriers:p.barriers,
-            shared_bytes:p.shared_section_bytes,local_bytes:0,grid:op.grid,block:op.block,constants:p.constants,
-            release_address:0x206a3eedc,release_value:6};
-        cfg.copy_from_slice(&launch::qmd_with_local(&config,&op.local).unwrap());
-        cfg[12]=0x1234;cfg[10]|=1<<16|1<<21|1<<24|1<<30;
+        let p = prototype();
+        let op = op();
+        let mut cfg = [0u32; 96];
+        let config = launch::Launch {
+            program: p.program,
+            code_bytes: p.code_bytes,
+            registers: p.registers,
+            barriers: p.barriers,
+            shared_bytes: p.shared_section_bytes,
+            local_bytes: 0,
+            grid: op.grid,
+            block: op.block,
+            constants: p.constants,
+            release_address: 0x206a3eedc,
+            release_value: 6,
+        };
+        cfg.copy_from_slice(&launch::qmd_with_local(&config, &op.local).unwrap());
+        cfg[12] = 0x1234;
+        cfg[10] |= 1 << 16 | 1 << 21 | 1 << 24 | 1 << 30;
         // A join's dependence counter, its hardware copy and the PCAS
         // requirement, as the Flash capture leaves them.
-        cfg[4]|=2|1<<30;cfg[6]=2;cfg[0]=1<<31;
-        let mut stage=Stage([0;8192]);let mut push=[0u32;128];let base=0x500000000;
-        let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
+        cfg[4] |= 2 | 1 << 30;
+        cfg[6] = 2;
+        cfg[0] = 1 << 31;
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0u32; 128];
+        let base = 0x500000000;
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            true,
+        )
+        .unwrap();
         sequence.captured(&cfg, None).unwrap();
         sequence.captured(&cfg, Some((0x600040000, 2))).unwrap();
-        let done=sequence.finish().unwrap();
-        assert_eq!((done.kernels,done.roots),(2,1));
-        let first=read_qmd(&stage.0[0..384]);let second=read_qmd(&stage.0[512..896]);
+        let done = sequence.finish().unwrap();
+        assert_eq!((done.kernels, done.roots), (2, 1));
+        let first = read_qmd(&stage.0[0..384]);
+        let second = read_qmd(&stage.0[512..896]);
         // Code, constants and geometry are the captured ones.
-        for i in [32,33,34,35,39,40,41,42,43] {assert_eq!(first[i],cfg[i]);assert_eq!(second[i],cfg[i]);}
+        for i in [32, 33, 34, 35, 39, 40, 41, 42, 43] {
+            assert_eq!(first[i], cfg[i]);
+            assert_eq!(second[i], cfg[i]);
+        }
         // The first QMD now depends on the second; the second ends the run
         // with this Program's final release, not the capture's.
-        assert_eq!(first[12],((base+512)>>8) as u32);assert_eq!(second[12],0);
-        assert_eq!(second[9]&0xffff,11);assert_eq!(second[17],91);
-        assert_eq!(u64::from(second[15])|(u64::from(second[16]&0x1ffffff)<<32),op.release_address);
-        assert_eq!(second[10],0);
+        assert_eq!(first[12], ((base + 512) >> 8) as u32);
+        assert_eq!(second[12], 0);
+        assert_eq!(second[9] & 0xffff, 11);
+        assert_eq!(second[17], 91);
+        assert_eq!(
+            u64::from(second[15]) | (u64::from(second[16] & 0x1ffffff) << 32),
+            op.release_address
+        );
+        assert_eq!(second[10], 0);
         // The second reports its ordinal through release1; the first has none.
-        assert_eq!((second[9]>>16,second[24],second[25],second[26]),(11,0x00040000,6,2));
-        assert_eq!(first[9]>>16,0);
+        assert_eq!(
+            (second[9] >> 16, second[24], second[25], second[26]),
+            (11, 0x00040000, 6, 2)
+        );
+        assert_eq!(first[9] >> 16, 0);
         // Scheduling words are the OS encoder's: no dependence counter, no
         // PCAS requirement, group 63, type 2.
-        let ours=launch::qmd_with_local(&config,&op.local).unwrap();
-        for i in 0..9 {assert_eq!(second[i],ours[i]);assert_eq!(first[i],ours[i]);}
+        let ours = launch::qmd_with_local(&config, &op.local).unwrap();
+        for i in 0..9 {
+            assert_eq!(second[i], ours[i]);
+            assert_eq!(first[i], ours[i]);
+        }
         // A cluster launch keeps its QMD_TYPE (3, GPC CGA).
-        let mut cluster=cfg;cluster[4]=(cluster[4]&!(7<<23))|3<<23;
-        let kept=launch::captured(&cluster,op.release_address,5,None).unwrap();
-        assert_eq!(kept[4]>>23&7,3);assert_eq!(kept[4]&0xffff,0);assert_eq!(kept[4]>>30&1,0);
+        let mut cluster = cfg;
+        cluster[4] = (cluster[4] & !(7 << 23)) | 3 << 23;
+        let kept = launch::captured(&cluster, op.release_address, 5, None).unwrap();
+        assert_eq!(kept[4] >> 23 & 7, 3);
+        assert_eq!(kept[4] & 0xffff, 0);
+        assert_eq!(kept[4] >> 30 & 1, 0);
         // A QMD that is not version 5 is refused and ends the recording.
-        let mut bad=cfg;bad[14]&=!(15<<20);
-        let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
-        assert!(seq.captured(&bad, None).is_err());assert!(seq.finish().is_err());
+        let mut bad = cfg;
+        bad[14] &= !(15 << 20);
+        let mut seq = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            true,
+        )
+        .unwrap();
+        assert!(seq.captured(&bad, None).is_err());
+        assert!(seq.finish().is_err());
     }
     #[test]
     fn compute_copy_compute_is_one_recording_with_no_early_final_release() {
-        let mut stage=Stage([0;8192]);let mut push=[0u32;128];let p=prototype();let op=op();
-        let template=[0;0x380+1144];let parameters=[0;1144];let base=0x500000000;
-        let mut sequence=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,true).unwrap();
-        sequence.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
-        sequence.copy(0x600020000,0x600030000,4096).unwrap();
-        sequence.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
-        let done=sequence.finish().unwrap();
-        assert_eq!((done.kernels,done.roots,done.copies,done.words),(2,2,1,62));
-        assert_eq!(read_qmd(&stage.0[2048..2432])[17],1);
-        assert_eq!(read_qmd(&stage.0[4608..4992])[17],91);
-        assert_eq!(&push[23..29],&launch::acquire_pushbuffer(op.release_address,1).unwrap());
-        assert_eq!(&push[46..52],&launch::acquire_pushbuffer(op.release_address,2).unwrap());
-        assert_eq!(&push[52..62],&root(base+4608,true).unwrap());
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0u32; 128];
+        let p = prototype();
+        let op = op();
+        let template = [0; 0x380 + 1144];
+        let parameters = [0; 1144];
+        let base = 0x500000000;
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            true,
+        )
+        .unwrap();
+        sequence
+            .kernel(
+                &p,
+                &template,
+                &parameters,
+                op.grid,
+                op.block,
+                op.dynamic_shared,
+            )
+            .unwrap();
+        sequence.copy(0x600020000, 0x600030000, 4096).unwrap();
+        sequence
+            .kernel(
+                &p,
+                &template,
+                &parameters,
+                op.grid,
+                op.block,
+                op.dynamic_shared,
+            )
+            .unwrap();
+        let done = sequence.finish().unwrap();
+        assert_eq!(
+            (done.kernels, done.roots, done.copies, done.words),
+            (2, 2, 1, 62)
+        );
+        assert_eq!(read_qmd(&stage.0[2048..2432])[17], 1);
+        assert_eq!(read_qmd(&stage.0[4608..4992])[17], 91);
+        assert_eq!(
+            &push[23..29],
+            &launch::acquire_pushbuffer(op.release_address, 1).unwrap()
+        );
+        assert_eq!(
+            &push[46..52],
+            &launch::acquire_pushbuffer(op.release_address, 2).unwrap()
+        );
+        assert_eq!(&push[52..62], &root(base + 4608, true).unwrap());
         // A caller may choose 1 as the final ticket value. Intermediate
         // producers must skip it (and its initialized complement).
-        let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,1,true).unwrap();
-        seq.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
-        seq.copy(0x600020000,0x600030000,4096).unwrap();
-        seq.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
+        let mut seq = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            1,
+            true,
+        )
+        .unwrap();
+        seq.kernel(
+            &p,
+            &template,
+            &parameters,
+            op.grid,
+            op.block,
+            op.dynamic_shared,
+        )
+        .unwrap();
+        seq.copy(0x600020000, 0x600030000, 4096).unwrap();
+        seq.kernel(
+            &p,
+            &template,
+            &parameters,
+            op.grid,
+            op.block,
+            op.dynamic_shared,
+        )
+        .unwrap();
         seq.finish().unwrap();
-        assert_eq!(read_qmd(&stage.0[2048..2432])[17],2);
-        assert_eq!(read_qmd(&stage.0[4608..4992])[17],1);
-        assert_eq!(&push[23..29],&launch::acquire_pushbuffer(op.release_address,2).unwrap());
+        assert_eq!(read_qmd(&stage.0[2048..2432])[17], 2);
+        assert_eq!(read_qmd(&stage.0[4608..4992])[17], 1);
+        assert_eq!(
+            &push[23..29],
+            &launch::acquire_pushbuffer(op.release_address, 2).unwrap()
+        );
         // An ignored invalid transfer must not publish an incomplete plan.
-        let mut seq=Sequence::new(&mut stage.0,base,&mut push,&op.windows,&op.local,op.release_address,91,false).unwrap();
-        seq.kernel(&p,&template,&parameters,op.grid,op.block,op.dynamic_shared).unwrap();
-        assert!(seq.copy(0x600020000,0x600020000,4096).is_err());assert!(seq.finish().is_err());
+        let mut seq = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            false,
+        )
+        .unwrap();
+        seq.kernel(
+            &p,
+            &template,
+            &parameters,
+            op.grid,
+            op.block,
+            op.dynamic_shared,
+        )
+        .unwrap();
+        assert!(seq.copy(0x600020000, 0x600020000, 4096).is_err());
+        assert!(seq.finish().is_err());
     }
     #[test]
     fn invalid_abi_or_chain_never_advances_or_rewrites_existing_entries() {
-        let mut stage=Stage([0;8192]);let mut list=Run::default();let mut op=op();
-        let prototype=prototype();let template=[0;0x380+1144];let parameters=[0;1144];
-        let base=0x500000000;
-        assert!(encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters[..1024],&op).is_err());
-        encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).unwrap();
-        let used=list.used as usize;let state=list;
-        let mut old=read_qmd(&stage.0[2048..2432]);old[10]|=1<<16;
-        write_qmd(&mut stage.0[2048..2432],&old);let saved=stage.0;
-        assert!(encode_kernel(&mut list,&mut stage.0,base,&prototype,&template,&parameters,&op).is_err());
-        assert_eq!(list,state);assert_eq!(&stage.0[..used],&saved[..used]);
+        let mut stage = Stage([0; 8192]);
+        let mut list = Run::default();
+        let mut op = op();
+        let prototype = prototype();
+        let template = [0; 0x380 + 1144];
+        let parameters = [0; 1144];
+        let base = 0x500000000;
+        assert!(encode_kernel(
+            &mut list,
+            &mut stage.0,
+            base,
+            &prototype,
+            &template,
+            &parameters[..1024],
+            &op
+        )
+        .is_err());
+        encode_kernel(
+            &mut list,
+            &mut stage.0,
+            base,
+            &prototype,
+            &template,
+            &parameters,
+            &op,
+        )
+        .unwrap();
+        let used = list.used as usize;
+        let state = list;
+        let mut old = read_qmd(&stage.0[2048..2432]);
+        old[10] |= 1 << 16;
+        write_qmd(&mut stage.0[2048..2432], &old);
+        let saved = stage.0;
+        assert!(encode_kernel(
+            &mut list,
+            &mut stage.0,
+            base,
+            &prototype,
+            &template,
+            &parameters,
+            &op
+        )
+        .is_err());
+        assert_eq!(list, state);
+        assert_eq!(&stage.0[..used], &saved[..used]);
     }
 }

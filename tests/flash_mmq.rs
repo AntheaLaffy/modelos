@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original GGML metadata ABI, independently evaluated on the CPU.
-use modelos_core::{gpu::Error};
-use modelos_models::{flash::mmq::{fast_divisor, q8_bytes}};
+use modelos_core::gpu::Error;
+use modelos_models::flash::mmq::{fast_divisor, q8_bytes};
 #[test]
 fn original_fast_divisor_represents_exact_u32_division() {
     for d in [1, 2, 3, 7, 16, 127, 640, 2560, 65537, 0x80000001, u32::MAX] {

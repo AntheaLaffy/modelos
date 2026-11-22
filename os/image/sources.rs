@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Borrowed MOSCAT02 source catalogue: logical bytes are NOT disk offsets.
 //! No filesystem, allocation, Move/queue loop or independent object cache.
-use super::{Error, Result};
 use super::record;
+use super::{Error, Result};
 pub use crate::resources::SourceExtent;
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -65,7 +65,9 @@ pub struct Sources<'a> {
 impl<'a> Sources<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let h: Header = record(data, 0)?;
-        let object_at = 128u64.checked_add(u64::from(h.extents) * 24).ok_or(Error::Invalid)?;
+        let object_at = 128u64
+            .checked_add(u64::from(h.extents) * 24)
+            .ok_or(Error::Invalid)?;
         let end = object_at
             .checked_add(u64::from(h.objects) * 80)
             .ok_or(Error::Invalid)?;
@@ -162,7 +164,8 @@ impl<'a> Sources<'a> {
         }
         record(
             self.data,
-            usize::try_from(self.header.extent_at + u64::from(index) * 24).map_err(|_| Error::Invalid)?,
+            usize::try_from(self.header.extent_at + u64::from(index) * 24)
+                .map_err(|_| Error::Invalid)?,
         )
     }
     pub fn object(&self, index: u32) -> Result<SourceObject> {
@@ -171,7 +174,8 @@ impl<'a> Sources<'a> {
         }
         record(
             self.data,
-            usize::try_from(self.header.object_at + u64::from(index) * 80).map_err(|_| Error::Invalid)?,
+            usize::try_from(self.header.object_at + u64::from(index) * 80)
+                .map_err(|_| Error::Invalid)?,
         )
     }
     pub fn find(&self, key: &[u8; 16]) -> Result<Option<SourceObject>> {

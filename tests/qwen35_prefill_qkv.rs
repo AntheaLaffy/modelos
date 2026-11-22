@@ -1,76 +1,224 @@
 // SPDX-License-Identifier: MIT
 //! Original materialization ABI witnesses; actual MMU metadata, no GPU math.
+use modelos_core::gpu::{Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::gpu::{Cubin,Error};
-use modelos_models::qwen3_5::prefill_qkv::{Materialization,Strides};
-#[path="support/gpu_program.rs"]mod support;
-#[path="support/capture_views.rs"]mod views;
-struct Case {tokens:u32,spec:Materialization,strides:[Strides;3],views:Vec<(u64,u64)>,grid:[u32;3],block:[u32;3],shared:u32,parameters:Vec<u8>}
-fn cases()->Vec<Case> {
-    let mut p:&[u8]=include_bytes!("fixtures/qwen35-prefill-qkv.bin");assert_eq!(&p[..8],b"MOSQKV01");p=&p[8..];
-    fn word(p:&mut &[u8])->u32{let v=u32::from_le_bytes(p[..4].try_into().unwrap());*p=&p[4..];v}
-    fn wide(p:&mut &[u8])->u64{let v=u64::from_le_bytes(p[..8].try_into().unwrap());*p=&p[8..];v}
-    let n=word(&mut p);let mut result=Vec::new();
-    for _ in 0..n {
-        let tokens=word(&mut p);let spec=Materialization{key_heads:word(&mut p),value_heads:word(&mut p),dimension:word(&mut p),token_tile:word(&mut p),threads:word(&mut p),shared:word(&mut p)};
-        let strides=core::array::from_fn(|_|Strides{token:word(&mut p),head:word(&mut p)});
-        let views=(0..6).map(|_|(wide(&mut p),wide(&mut p))).collect();let grid=core::array::from_fn(|_|word(&mut p));let block=core::array::from_fn(|_|word(&mut p));let shared=word(&mut p);let n=word(&mut p) as usize;
-        let parameters=p[..n].to_vec();p=&p[n..];result.push(Case{tokens,spec,strides,views,grid,block,shared,parameters});
+use modelos_models::qwen3_5::prefill_qkv::{Materialization, Strides};
+#[path = "support/gpu_program.rs"]
+mod support;
+#[path = "support/capture_views.rs"]
+mod views;
+struct Case {
+    tokens: u32,
+    spec: Materialization,
+    strides: [Strides; 3],
+    views: Vec<(u64, u64)>,
+    grid: [u32; 3],
+    block: [u32; 3],
+    shared: u32,
+    parameters: Vec<u8>,
+}
+fn cases() -> Vec<Case> {
+    let mut p: &[u8] = include_bytes!("fixtures/qwen35-prefill-qkv.bin");
+    assert_eq!(&p[..8], b"MOSQKV01");
+    p = &p[8..];
+    fn word(p: &mut &[u8]) -> u32 {
+        let v = u32::from_le_bytes(p[..4].try_into().unwrap());
+        *p = &p[4..];
+        v
     }
-    assert!(p.is_empty());result
+    fn wide(p: &mut &[u8]) -> u64 {
+        let v = u64::from_le_bytes(p[..8].try_into().unwrap());
+        *p = &p[8..];
+        v
+    }
+    let n = word(&mut p);
+    let mut result = Vec::new();
+    for _ in 0..n {
+        let tokens = word(&mut p);
+        let spec = Materialization {
+            key_heads: word(&mut p),
+            value_heads: word(&mut p),
+            dimension: word(&mut p),
+            token_tile: word(&mut p),
+            threads: word(&mut p),
+            shared: word(&mut p),
+        };
+        let strides = core::array::from_fn(|_| Strides {
+            token: word(&mut p),
+            head: word(&mut p),
+        });
+        let views = (0..6).map(|_| (wide(&mut p), wide(&mut p))).collect();
+        let grid = core::array::from_fn(|_| word(&mut p));
+        let block = core::array::from_fn(|_| word(&mut p));
+        let shared = word(&mut p);
+        let n = word(&mut p) as usize;
+        let parameters = p[..n].to_vec();
+        p = &p[n..];
+        result.push(Case {
+            tokens,
+            spec,
+            strides,
+            views,
+            grid,
+            block,
+            shared,
+            parameters,
+        });
+    }
+    assert!(p.is_empty());
+    result
 }
 #[test]
 fn materialization_reconstructs_both_original_prompt_geometries() {
-    let cases=cases();let mut owner=support::Owner::new();let all:Vec<_>=cases.iter().flat_map(|c|c.views.iter().copied()).collect();let maps=views::captured_maps(&mut owner,&all);let mut bytes=0;
+    let cases = cases();
+    let mut owner = support::Owner::new();
+    let all: Vec<_> = cases.iter().flat_map(|c| c.views.iter().copied()).collect();
+    let maps = views::captured_maps(&mut owner, &all);
+    let mut bytes = 0;
     for c in cases {
-        let operands=views::capture_views(&maps,&c.views);let inputs=operands[..3].try_into().unwrap();let outputs=operands[3..].try_into().unwrap();
-        let call=c.spec.build(c.tokens,c.strides,inputs,outputs).unwrap();assert_eq!((call.grid,call.block,call.shared),(c.grid,c.block,c.shared));assert_eq!(call.parameters(),c.parameters);bytes+=call.parameters().len();
-        let mut short=outputs;short[2]=MappedRange::new(short[2].mapping(),short[2].address()-short[2].mapping().virtual_address(),1).unwrap();
-        assert_eq!(c.spec.build(c.tokens,c.strides,inputs,short).err(),Some(Error::Bounds));
-        let mut bad=c.strides;bad[0].token=u32::MAX;assert_eq!(c.spec.build(c.tokens,bad,inputs,outputs).err(),Some(Error::Invalid));
+        let operands = views::capture_views(&maps, &c.views);
+        let inputs = operands[..3].try_into().unwrap();
+        let outputs = operands[3..].try_into().unwrap();
+        let call = c.spec.build(c.tokens, c.strides, inputs, outputs).unwrap();
+        assert_eq!(
+            (call.grid, call.block, call.shared),
+            (c.grid, c.block, c.shared)
+        );
+        assert_eq!(call.parameters(), c.parameters);
+        bytes += call.parameters().len();
+        let mut short = outputs;
+        short[2] = MappedRange::new(
+            short[2].mapping(),
+            short[2].address() - short[2].mapping().virtual_address(),
+            1,
+        )
+        .unwrap();
+        assert_eq!(
+            c.spec.build(c.tokens, c.strides, inputs, short).err(),
+            Some(Error::Bounds)
+        );
+        let mut bad = c.strides;
+        bad[0].token = u32::MAX;
+        assert_eq!(
+            c.spec.build(c.tokens, bad, inputs, outputs).err(),
+            Some(Error::Invalid)
+        );
     }
     println!("original_QKV_prepare_shapes=128,2048 parameter_bytes={bytes} ABI_differences=0; actual Mapping/EMULATED visibility, no native GPU");
-    for m in maps{owner.retire(m);}
+    for m in maps {
+        owner.retire(m);
+    }
 }
 #[test]
 fn relocated_views_replace_every_source_pointer() {
-    let c=cases().remove(0);let mut owner=support::Owner::new();let map=owner.map(0x400000000,512<<20);
-    let operands:[MappedRange<'_>;6]=core::array::from_fn(|i|MappedRange::new(&map,i as u64*(64<<20),64<<20).unwrap());
-    let call=c.spec.build(2048,c.strides,operands[..3].try_into().unwrap(),operands[3..].try_into().unwrap()).unwrap();assert_eq!(call.grid,[128,64,1]);
-    for (i,v) in operands.iter().enumerate(){assert_eq!(&call.parameters()[i*8..i*8+8],v.address().to_le_bytes());}
-    assert_eq!(&call.parameters()[76..],&[0;20]);owner.retire(map);
+    let c = cases().remove(0);
+    let mut owner = support::Owner::new();
+    let map = owner.map(0x400000000, 512 << 20);
+    let operands: [MappedRange<'_>; 6] =
+        core::array::from_fn(|i| MappedRange::new(&map, i as u64 * (64 << 20), 64 << 20).unwrap());
+    let call = c
+        .spec
+        .build(
+            2048,
+            c.strides,
+            operands[..3].try_into().unwrap(),
+            operands[3..].try_into().unwrap(),
+        )
+        .unwrap();
+    assert_eq!(call.grid, [128, 64, 1]);
+    for (i, v) in operands.iter().enumerate() {
+        assert_eq!(
+            &call.parameters()[i * 8..i * 8 + 8],
+            v.address().to_le_bytes()
+        );
+    }
+    assert_eq!(&call.parameters()[76..], &[0; 20]);
+    owner.retire(map);
 }
 #[test]
-#[ignore="retained original module metadata, no CUDA"]
+#[ignore = "retained original module metadata, no CUDA"]
 fn original_materialization_module_passes_the_same_entry_reader() {
-    let row=include_str!("fixtures/qwen35-prefill-qkv-module.txt").trim();let (path,name)=row.split_once('\t').unwrap();let raw=std::fs::read(path).unwrap();let r=modelos_core::gpu::entry::requirements(Cubin::parse(&raw).unwrap(),name).unwrap();
-    assert_eq!(r.parameter_bytes,96);assert_eq!(r.local_bytes,0);
+    let row = include_str!("fixtures/qwen35-prefill-qkv-module.txt").trim();
+    let (path, name) = row.split_once('\t').unwrap();
+    let raw = std::fs::read(path).unwrap();
+    let r = modelos_core::gpu::entry::requirements(Cubin::parse(&raw).unwrap(), name).unwrap();
+    assert_eq!(r.parameter_bytes, 96);
+    assert_eq!(r.local_bytes, 0);
 }
 #[test]
-#[ignore="retained original nvjet modules; common ELF metadata only"]
+#[ignore = "retained original nvjet modules; common ELF metadata only"]
 fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
     use modelos_core::gpu::entry;
-    fn word(b:&[u8],at:usize)->u32{u32::from_le_bytes(b[at..at+4].try_into().unwrap())}
+    fn word(b: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+    }
     for row in include_str!("fixtures/qwen35-prefill-nvjet-modules.txt").lines() {
-        let(path,name)=row.split_once('\t').unwrap();let raw=std::fs::read(path).unwrap();let cubin=Cubin::parse(&raw).unwrap();
-        let original=entry::requirements(cubin,name).unwrap();assert_eq!((original.registers,original.parameter_base,original.parameter_bytes),(255,896,640));
-        let mut bank=vec![0;original.constant0_bytes];let windows=entry::DriverWindows{shared:0x700000000,local:0x800000000};
-        let prepared=entry::template(cubin,name,0x400000000,0x500000000,&mut bank,&windows).unwrap();
-        assert_eq!(&bank[0x110..0x118],&0x500000000u64.to_le_bytes());
-        let args=vec![0;640];let rebound=entry::rebind(&prepared,0x600000000,&mut bank,&args,&windows).unwrap();
-        assert_eq!(&bank[0x110..0x118],&rebound.constants[0].address.to_le_bytes());
-        assert_eq!(&bank[0x348..0x350],&(0x600000000u64+896).to_le_bytes());
-        let headers=u64::from_le_bytes(raw[40..48].try_into().unwrap()) as usize;let count=u16::from_le_bytes(raw[60..62].try_into().unwrap()) as usize;
-        let global=headers+cubin.find(".nv.info").unwrap().index*64;assert_eq!(word(&raw,global+40),0);
-        let table=(0..count).find(|i|word(&raw,headers+i*64+4)==2).unwrap();
-        let mut linked=raw.clone();linked[global+40..global+44].copy_from_slice(&(table as u32).to_le_bytes());
-        let explicit=entry::requirements(Cubin::parse(&linked).unwrap(),name).unwrap();
-        assert_eq!((explicit.registers,explicit.local_bytes,explicit.parameter_bytes),(original.registers,original.local_bytes,original.parameter_bytes));
-        linked[global+40..global+44].copy_from_slice(&1u32.to_le_bytes());assert_eq!(entry::requirements(Cubin::parse(&linked).unwrap(),name).err(),Some(Error::Unsupported));
+        let (path, name) = row.split_once('\t').unwrap();
+        let raw = std::fs::read(path).unwrap();
+        let cubin = Cubin::parse(&raw).unwrap();
+        let original = entry::requirements(cubin, name).unwrap();
+        assert_eq!(
+            (
+                original.registers,
+                original.parameter_base,
+                original.parameter_bytes
+            ),
+            (255, 896, 640)
+        );
+        let mut bank = vec![0; original.constant0_bytes];
+        let windows = entry::DriverWindows {
+            shared: 0x700000000,
+            local: 0x800000000,
+        };
+        let prepared =
+            entry::template(cubin, name, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
+        assert_eq!(&bank[0x110..0x118], &0x500000000u64.to_le_bytes());
+        let args = vec![0; 640];
+        let rebound = entry::rebind(&prepared, 0x600000000, &mut bank, &args, &windows).unwrap();
+        assert_eq!(
+            &bank[0x110..0x118],
+            &rebound.constants[0].address.to_le_bytes()
+        );
+        assert_eq!(&bank[0x348..0x350], &(0x600000000u64 + 896).to_le_bytes());
+        let headers = u64::from_le_bytes(raw[40..48].try_into().unwrap()) as usize;
+        let count = u16::from_le_bytes(raw[60..62].try_into().unwrap()) as usize;
+        let global = headers + cubin.find(".nv.info").unwrap().index * 64;
+        assert_eq!(word(&raw, global + 40), 0);
+        let table = (0..count)
+            .find(|i| word(&raw, headers + i * 64 + 4) == 2)
+            .unwrap();
+        let mut linked = raw.clone();
+        linked[global + 40..global + 44].copy_from_slice(&(table as u32).to_le_bytes());
+        let explicit = entry::requirements(Cubin::parse(&linked).unwrap(), name).unwrap();
+        assert_eq!(
+            (
+                explicit.registers,
+                explicit.local_bytes,
+                explicit.parameter_bytes
+            ),
+            (
+                original.registers,
+                original.local_bytes,
+                original.parameter_bytes
+            )
+        );
+        linked[global + 40..global + 44].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(
+            entry::requirements(Cubin::parse(&linked).unwrap(), name).err(),
+            Some(Error::Unsupported)
+        );
         // An absent link cannot choose between two index scopes. Duplicate the
         // original header in memory only; no source/module/image copy on disk.
-        let mut ambiguous=raw.clone();let at=(raw.len()+7)&!7;ambiguous.resize(at,0);ambiguous.extend_from_slice(&raw[headers..headers+count*64]);ambiguous.extend_from_slice(&raw[headers+table*64..headers+(table+1)*64]);
-        ambiguous[40..48].copy_from_slice(&(at as u64).to_le_bytes());ambiguous[60..62].copy_from_slice(&((count+1) as u16).to_le_bytes());
-        assert_eq!(entry::requirements(Cubin::parse(&ambiguous).unwrap(),name).err(),Some(Error::Unsupported));
+        let mut ambiguous = raw.clone();
+        let at = (raw.len() + 7) & !7;
+        ambiguous.resize(at, 0);
+        ambiguous.extend_from_slice(&raw[headers..headers + count * 64]);
+        ambiguous.extend_from_slice(&raw[headers + table * 64..headers + (table + 1) * 64]);
+        ambiguous[40..48].copy_from_slice(&(at as u64).to_le_bytes());
+        ambiguous[60..62].copy_from_slice(&((count + 1) as u16).to_le_bytes());
+        assert_eq!(
+            entry::requirements(Cubin::parse(&ambiguous).unwrap(), name).err(),
+            Some(Error::Unsupported)
+        );
     }
 }

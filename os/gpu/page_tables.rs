@@ -5,9 +5,9 @@
 //! processes, Linux allocator or RM entry is used here.
 
 use crate::memory::{Error, Kind, Lease, Location, ObjectId, ObjectMemory, Range, Tier};
-pub mod mmu;
-pub mod demand;
 pub mod bar;
+pub mod demand;
+pub mod mmu;
 mod relocation;
 pub use relocation::{CopyComplete, PendingCopyDestination, PendingRelocation, Relocation};
 
@@ -15,10 +15,16 @@ const PAGE: u64 = 4096;
 const LARGE: u64 = 2 << 20;
 const LEAF_ENTRIES: usize = PAGE as usize / core::mem::size_of::<u64>();
 #[repr(C)]
-pub struct BackingGeometry {pub granule:u64,pub span:u64}
+pub struct BackingGeometry {
+    pub granule: u64,
+    pub span: u64,
+}
 /// One large-page leaf table, independent of model or available free memory.
-pub const fn backing_geometry()->BackingGeometry {
-    BackingGeometry {granule:LARGE,span:LARGE*(LEAF_ENTRIES/leaf_stride(LARGE)) as u64}
+pub const fn backing_geometry() -> BackingGeometry {
+    BackingGeometry {
+        granule: LARGE,
+        span: LARGE * (LEAF_ENTRIES / leaf_stride(LARGE)) as u64,
+    }
 }
 
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
@@ -192,16 +198,27 @@ fn aperture(tier: Tier) -> Result<u64, Error> {
 // or 256 PD0 large leaves, each followed by its unused small-directory half.
 fn leaf_count(va: u64, bytes: u64, granule: u64) -> usize {
     let capacity = LEAF_ENTRIES / leaf_stride(granule);
-    core::cmp::min((bytes / granule) as usize, capacity - ((va / granule) as usize & (capacity - 1)))
+    core::cmp::min(
+        (bytes / granule) as usize,
+        capacity - ((va / granule) as usize & (capacity - 1)),
+    )
 }
 const fn leaf_stride(granule: u64) -> usize {
-    if granule == LARGE { 2 } else { 1 }
+    if granule == LARGE {
+        2
+    } else {
+        1
+    }
 }
 // A mapping's leaf runs as (offset, bytes, leaf). With 2 MiB leaves the
 // object's 2 MiB-aligned body uses them and only a tail below 2 MiB takes
 // 4 KiB leaves, so a large object never needs one small table per 2 MiB.
 fn runs(bytes: u64, granule: u64) -> [(u64, u64, u64); 2] {
-    let body = if granule == LARGE { bytes & !(LARGE - 1) } else { bytes };
+    let body = if granule == LARGE {
+        bytes & !(LARGE - 1)
+    } else {
+        bytes
+    };
     [(0, body, granule), (body, bytes - body, PAGE)]
 }
 fn at(tier: Tier, address: u64) -> Location {
@@ -288,32 +305,68 @@ impl<const TABLES: usize> PageTables<TABLES> {
     /// not be assigned to a different object owner. Read directory pages in
     /// batches; do not scan every4KiB/64KiB PTE or mutate inherited entries.
     pub fn inherited_ranges<H: Hardware>(
-        &self, hw: &mut H, excluded: &[Range], mut visit: impl FnMut(Range) -> Result<(), Error>,
+        &self,
+        hw: &mut H,
+        excluded: &[Range],
+        mut visit: impl FnMut(Range) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        fn walk<H: Hardware>(hw: &mut H, table: Location, depth: usize, base: u64,
-            managed: Range, excluded: &[Range], visit: &mut impl FnMut(Range) -> Result<(), Error>) -> Result<(), Error> {
-            let shift=[56,47,38,29,21][depth];
-            let (count,stride)=if depth==0 {(2,1)} else if depth==4 {(256,2)} else {(512,1)};
-            let mut entries=[0u64;512];
-            hw.read_entries(table,&mut entries[..count*stride])?;
+        fn walk<H: Hardware>(
+            hw: &mut H,
+            table: Location,
+            depth: usize,
+            base: u64,
+            managed: Range,
+            excluded: &[Range],
+            visit: &mut impl FnMut(Range) -> Result<(), Error>,
+        ) -> Result<(), Error> {
+            let shift = [56, 47, 38, 29, 21][depth];
+            let (count, stride) = if depth == 0 {
+                (2, 1)
+            } else if depth == 4 {
+                (256, 2)
+            } else {
+                (512, 1)
+            };
+            let mut entries = [0u64; 512];
+            hw.read_entries(table, &mut entries[..count * stride])?;
             for i in 0..count {
-                let start=base+((i as u64)<<shift);
-                let end=start+(1u64<<shift);
-                if start>=managed.address+managed.bytes || end<=managed.address { continue; }
-                if excluded.iter().any(|r|r.address<=start && end<=r.address+r.bytes) { continue; }
-                let entry=entries[i*stride];
-                if entry==0 && (depth!=4 || entries[i*stride+1]==0) { continue; }
-                if depth==4 || entry&1!=0 {
-                    let begin=start.max(managed.address);
-                    let limit=end.min(managed.address+managed.bytes);
-                    visit(Range {address:begin,bytes:limit-begin})?;
+                let start = base + ((i as u64) << shift);
+                let end = start + (1u64 << shift);
+                if start >= managed.address + managed.bytes || end <= managed.address {
+                    continue;
+                }
+                if excluded
+                    .iter()
+                    .any(|r| r.address <= start && end <= r.address + r.bytes)
+                {
+                    continue;
+                }
+                let entry = entries[i * stride];
+                if entry == 0 && (depth != 4 || entries[i * stride + 1] == 0) {
+                    continue;
+                }
+                if depth == 4 || entry & 1 != 0 {
+                    let begin = start.max(managed.address);
+                    let limit = end.min(managed.address + managed.bytes);
+                    visit(Range {
+                        address: begin,
+                        bytes: limit - begin,
+                    })?;
                 } else {
-                    walk(hw,child(entry,PAGE)?,depth+1,start,managed,excluded,visit)?;
+                    walk(
+                        hw,
+                        child(entry, PAGE)?,
+                        depth + 1,
+                        start,
+                        managed,
+                        excluded,
+                        visit,
+                    )?;
                 }
             }
             Ok(())
         }
-        walk(hw,self.root,0,0,self.managed,excluded,&mut visit)
+        walk(hw, self.root, 0, 0, self.managed, excluded, &mut visit)
     }
     fn allocate_table<const O: usize, const R: usize, H: Hardware>(
         &mut self,
@@ -426,28 +479,40 @@ impl<const TABLES: usize> PageTables<TABLES> {
         memory.allocate(kind, Tier::Vram, bytes, alignment)
     }
     fn large_slots_available<const O: usize, const R: usize, H: Hardware>(
-        &mut self, memory: &mut ObjectMemory<O, R>, hw: &mut H, va: u64, bytes: u64,
+        &mut self,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+        va: u64,
+        bytes: u64,
     ) -> Result<bool, Error> {
-        Ok(self.large_slot_conflict(memory,hw,va,bytes)?.is_none())
+        Ok(self.large_slot_conflict(memory, hw, va, bytes)?.is_none())
     }
     /// First retained small-page directory in the proposed large-leaf body.
     /// Read-only topology; an empty small directory remains owned and cannot
     /// be replaced by a large PTE. Other failures retain their original error.
-    pub(crate) fn large_slot_conflict<const O:usize,const R:usize,H:Hardware>(
-        &mut self,memory:&mut ObjectMemory<O,R>,hw:&mut H,va:u64,bytes:u64,
-    )->Result<Option<u64>,Error>{
+    pub(crate) fn large_slot_conflict<const O: usize, const R: usize, H: Hardware>(
+        &mut self,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+        va: u64,
+        bytes: u64,
+    ) -> Result<Option<u64>, Error> {
         let mut offset = 0;
         let mut entries = [0; 512];
         while offset < bytes {
             let count = leaf_count(va + offset, bytes - offset, LARGE);
             match self.slot(memory, hw, va + offset, false, LARGE) {
-                Err(Error::Busy) => return Ok(Some(va+offset)),
+                Err(Error::Busy) => return Ok(Some(va + offset)),
                 Err(error) => return Err(error),
                 Ok(Some(slot)) => {
                     hw.read_entries(slot, &mut entries[..count * 2])?;
-                    for (index,entry) in entries[..count * 2].chunks_exact(2).enumerate() {
-                        if entry[1] != 0 { return Ok(Some(va+offset+index as u64*LARGE)); }
-                        if entry[0] != 0 && entry[0] & 1 == 0 { return Err(Error::Invalid); }
+                    for (index, entry) in entries[..count * 2].chunks_exact(2).enumerate() {
+                        if entry[1] != 0 {
+                            return Ok(Some(va + offset + index as u64 * LARGE));
+                        }
+                        if entry[0] != 0 && entry[0] & 1 == 0 {
+                            return Err(Error::Invalid);
+                        }
                     }
                 }
                 Ok(None) => {}
@@ -488,21 +553,25 @@ impl<const TABLES: usize> PageTables<TABLES> {
         _quiescent: &Quiescent,
     ) -> Result<PendingMap<H::Fence>, Error> {
         let object = memory.get(id)?;
-        if bytes == 0 || offset & (PAGE - 1) != 0 || offset > object.bytes || bytes > object.bytes - offset {
+        if bytes == 0
+            || offset & (PAGE - 1) != 0
+            || offset > object.bytes
+            || bytes > object.bytes - offset
+        {
             return Err(Error::Invalid);
         }
         self.check(va, bytes)?;
         let location = Location {
             tier: object.location.tier,
-            address: object.location.address.checked_add(offset).ok_or(Error::Invalid)?,
+            address: object
+                .location
+                .address
+                .checked_add(offset)
+                .ok_or(Error::Invalid)?,
         };
         if location.tier == Tier::Disk
             || location.address & (PAGE - 1) != 0
-            || location
-                .address
-                .checked_add(bytes)
-                .ok_or(Error::Invalid)?
-                > (1 << 52)
+            || location.address.checked_add(bytes).ok_or(Error::Invalid)? > (1 << 52)
         {
             return Err(Error::Invalid);
         }
@@ -611,10 +680,8 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     let count = leaf_count(va + off, start + length - off, leaf);
                     let stride = leaf_stride(leaf);
                     for i in 0..count {
-                        entries[i * stride] = pte(at(
-                            location.tier,
-                            location.address + off + i as u64 * leaf,
-                        ));
+                        entries[i * stride] =
+                            pte(at(location.tier, location.address + off + i as u64 * leaf));
                     }
                     hw.write_entries(slot, &entries[..count * stride])?;
                     off += count as u64 * leaf;
@@ -1001,39 +1068,95 @@ mod tests {
     #[test]
     fn unaligned_tail_keeps_large_leaves_for_the_body() {
         let mut m = ObjectMemory::<32, 64>::new(93);
-        m.add_range(Tier::Vram, Range { address: 0x200000, bytes: 64 << 20 }).unwrap();
-        m.add_range(Tier::Ram, Range { address: 0x100000000, bytes: 64 << 20 }).unwrap();
+        m.add_range(
+            Tier::Vram,
+            Range {
+                address: 0x200000,
+                bytes: 64 << 20,
+            },
+        )
+        .unwrap();
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 0x100000000,
+                bytes: 64 << 20,
+            },
+        )
+        .unwrap();
         let va = 0x4000000000;
         let alias = va + (32 << 20);
-        let mut pt = PageTables::<16>::new(at(Tier::Vram, 0x80000), Range { address: va, bytes: 64 << 20 }).unwrap();
+        let mut pt = PageTables::<16>::new(
+            at(Tier::Vram, 0x80000),
+            Range {
+                address: va,
+                bytes: 64 << 20,
+            },
+        )
+        .unwrap();
         let mut hw = Device::new();
         hw.ready = true;
         let q = unsafe { Quiescent::after_work_fence() };
         let bytes = (6 << 20) + 3 * PAGE;
         let id = pt.allocate(&mut m, Kind::Program, bytes, LARGE).unwrap();
         let original = m.get(id).unwrap().location.address;
-        let mapping = pt.map(&mut m, &mut hw, id, va, &q).ok().unwrap().finish(&mut pt, &mut hw).ok().unwrap();
+        let mapping = pt
+            .map(&mut m, &mut hw, id, va, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut pt, &mut hw)
+            .ok()
+            .unwrap();
         assert_eq!(mapping.granule, LARGE);
         assert!(pt.tables.iter().flatten().count() <= 6);
         for offset in (0..6u64 << 20).step_by(2 << 20) {
-            assert_eq!(large_word(&hw, 0x80000, va + offset), ((original + offset) | 1, 0));
+            assert_eq!(
+                large_word(&hw, 0x80000, va + offset),
+                ((original + offset) | 1, 0)
+            );
         }
         for page in 0..3 {
             let offset = (6 << 20) + page * PAGE;
-            assert_eq!(small_word(&hw, 0x80000, va + offset), (original + offset) | 1);
+            assert_eq!(
+                small_word(&hw, 0x80000, va + offset),
+                (original + offset) | 1
+            );
         }
-        let movement = pt.begin_relocation(&mut m, mapping, Tier::Ram, &q).ok().unwrap();
+        let movement = pt
+            .begin_relocation(&mut m, mapping, Tier::Ram, &q)
+            .ok()
+            .unwrap();
         let destination = movement.destination().address;
         let movement = movement
-            .map_copy_destination(&mut m, &mut pt, &mut hw, alias, &q).ok().unwrap()
-            .finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+            .map_copy_destination(&mut m, &mut pt, &mut hw, alias, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut m, &mut pt, &mut hw)
+            .ok()
+            .unwrap();
         let copied = unsafe { movement.after_copy_fence() };
-        let mapping = copied.publish(&mut m, &mut pt, &mut hw, &q).ok().unwrap()
-            .finish(&mut m, &mut pt, &mut hw).ok().unwrap();
-        assert_eq!(large_word(&hw, 0x80000, va + (4 << 20)), ((destination + (4 << 20)) | 13, 0));
-        assert_eq!(small_word(&hw, 0x80000, va + (6 << 20) + 2 * PAGE), (destination + (6 << 20) + 2 * PAGE) | 13);
+        let mapping = copied
+            .publish(&mut m, &mut pt, &mut hw, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut m, &mut pt, &mut hw)
+            .ok()
+            .unwrap();
+        assert_eq!(
+            large_word(&hw, 0x80000, va + (4 << 20)),
+            ((destination + (4 << 20)) | 13, 0)
+        );
+        assert_eq!(
+            small_word(&hw, 0x80000, va + (6 << 20) + 2 * PAGE),
+            (destination + (6 << 20) + 2 * PAGE) | 13
+        );
         assert_eq!(small_word(&hw, 0x80000, alias + (6 << 20)), 0);
-        pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap().finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        pt.unmap(&mut m, &mut hw, mapping, &q)
+            .ok()
+            .unwrap()
+            .finish(&mut m, &mut pt, &mut hw)
+            .ok()
+            .unwrap();
         assert_eq!(large_word(&hw, 0x80000, va), (0, 0));
         assert_eq!(small_word(&hw, 0x80000, va + (6 << 20)), 0);
         m.free(id).unwrap();

@@ -58,7 +58,12 @@ impl SectionLayout {
             if !section.loaded() {
                 continue;
             }
-            let at = align(end, section.alignment.max(if section.flags & 4 != 0 { 256 } else { 128 }))?;
+            let at = align(
+                end,
+                section
+                    .alignment
+                    .max(if section.flags & 4 != 0 { 256 } else { 128 }),
+            )?;
             if i == index {
                 self.index = i;
                 self.at = at;
@@ -223,9 +228,12 @@ impl<'a> Cubin<'a> {
         for i in 0..self.count {
             let s = self.section(i)?;
             if s.loaded() {
-                end = align(end, s.alignment.max(if s.flags & 4 != 0 { 256 } else { 128 }))?
-                    .checked_add(s.size)
-                    .ok_or(Error::Bounds)?;
+                end = align(
+                    end,
+                    s.alignment.max(if s.flags & 4 != 0 { 256 } else { 128 }),
+                )?
+                .checked_add(s.size)
+                .ok_or(Error::Bounds)?;
             }
         }
         align(end, 4096)?.checked_add(4096).ok_or(Error::Bounds)
@@ -366,7 +374,9 @@ impl<'a> Cubin<'a> {
                 // BAR.SYNC ids (CUTLASS uses 7) require this full allocation,
                 // independent of the number of shared-memory mbarriers.
                 0x4c => {
-                    if !d.is_empty() { return Err(Error::Invalid); }
+                    if !d.is_empty() {
+                        return Err(Error::Invalid);
+                    }
                     k.barriers = v as u32;
                 }
                 0x0a => {
@@ -396,9 +406,13 @@ impl<'a> Cubin<'a> {
             if global.link == 0 {
                 let mut tables = 0;
                 for i in 0..self.count {
-                    if self.section(i)?.kind == 2 { tables += 1; }
+                    if self.section(i)?.kind == 2 {
+                        tables += 1;
+                    }
                 }
-                if tables != 1 { return Err(Error::Unsupported); }
+                if tables != 1 {
+                    return Err(Error::Unsupported);
+                }
             } else if global.link != symbol_table {
                 return Err(Error::Unsupported);
             }
@@ -466,7 +480,7 @@ impl<'a> Cubin<'a> {
     ) -> Result<()> {
         let n = self.image_bytes()?;
         if out.len() < n || gpu_base & 4095 != 0 || gpu_base.checked_add(n as u64).is_none() {
-                        return Err(Error::Bounds);
+            return Err(Error::Bounds);
         }
         out[..n].fill(0);
         let mut layout = SectionLayout::default();
@@ -495,19 +509,19 @@ impl<'a> Cubin<'a> {
             }
             let table = self.section(r.link)?;
             let target_at = targets.offset(self, target.index)?;
-                        for rel in r.data()?.chunks_exact(width) {
+            for rel in r.data()?.chunks_exact(width) {
                 let offset = usizeat(rel, 0)?;
                 let info = u64at(rel, 8)?;
                 let kind = info as u32;
                 let (name, section, value) = self.symbol(table, (info >> 32) as usize)?;
                 let symbol = if section == 0 {
-                                        resolve(name).ok_or(Error::Unsupported)?
+                    resolve(name).ok_or(Error::Unsupported)?
                 } else if section == 0xfff1 {
                     value
                 } else {
                     let s = self.section(section)?;
                     if section == 0 || value > s.size as u64 {
-                                                return Err(Error::Unsupported);
+                        return Err(Error::Unsupported);
                     }
                     gpu_base
                         .checked_add(symbols.offset(self, section)? as u64)
@@ -522,10 +536,12 @@ impl<'a> Cubin<'a> {
                     let addend = if r.kind == 4 { u64at(rel, 16)? } else { 0 };
                     let a = symbol.wrapping_add(addend);
                     if a & 0xff != 0 || a >= 1 << 48 || offset + 16 > target.size {
-                                                return Err(Error::Unsupported);
+                        return Err(Error::Unsupported);
                     }
                     let at = target_at + offset;
-                    let mut w = u128::from_le_bytes(out[at..at + 16].try_into().map_err(|_| Error::Bounds)?);
+                    let mut w = u128::from_le_bytes(
+                        out[at..at + 16].try_into().map_err(|_| Error::Bounds)?,
+                    );
                     w |= (a as u128) << 24 | 0xc0u128 << 16;
                     out[at..at + 16].copy_from_slice(&w.to_le_bytes());
                     continue;
@@ -534,7 +550,7 @@ impl<'a> Cubin<'a> {
                     2 => (0, 8),
                     0x38 | 0x39 => (4, 4),
                     _ => {
-                                                return Err(Error::Unsupported);
+                        return Err(Error::Unsupported);
                     }
                 };
                 if offset.checked_add(delta + size).ok_or(Error::Bounds)? > target.size {
@@ -659,4 +675,3 @@ impl<'a> Kernel<'a> {
         Ok(n)
     }
 }
-

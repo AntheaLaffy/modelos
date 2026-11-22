@@ -178,8 +178,8 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
     if nic.held_ring.is_some() || nic.held_buffers.is_some() {
         return Err(Error::State);
     }
-    let held = objects::RamBuffer::allocate(4, RING_BYTES as u64, PAGE)
-        .map_err(|_| Error::Capacity)?;
+    let held =
+        objects::RamBuffer::allocate(4, RING_BYTES as u64, PAGE).map_err(|_| Error::Capacity)?;
     let ring = held.pointer();
     for at in 0..RING_BYTES {
         ring.add(at).write_volatile(0);
@@ -196,8 +196,8 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
     .map_err(|_| Error::Engine)?;
     // The receive ring is only as large as the device accepted.
     let buffer_bytes = num as usize * BUFFER_BYTES;
-    let held = objects::RamBuffer::allocate(4, buffer_bytes as u64, PAGE)
-        .map_err(|_| Error::Capacity)?;
+    let held =
+        objects::RamBuffer::allocate(4, buffer_bytes as u64, PAGE).map_err(|_| Error::Capacity)?;
     let buffers = held.pointer();
     for at in 0..buffer_bytes {
         buffers.add(at).write_volatile(0);
@@ -212,7 +212,10 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
             nic.pending[entry] = true;
             let address = nic.buffers_bus + (entry * BUFFER_BYTES) as u64;
             nic.queue
-                .submit(entry as u16, &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)])
+                .submit(
+                    entry as u16,
+                    &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)],
+                )
                 .map_err(|_| Error::Engine)?;
         } else {
             nic.free[entry] = entry as u16;
@@ -345,13 +348,20 @@ pub unsafe fn receive(out: &mut [u8]) -> i32 {
             && buffer.add(1).read_volatile() == 0
         {
             copied = (length - HDR_BYTES) as i32;
-            core::ptr::copy_nonoverlapping(buffer.add(HDR_BYTES), out.as_mut_ptr(), copied as usize);
+            core::ptr::copy_nonoverlapping(
+                buffer.add(HDR_BYTES),
+                out.as_mut_ptr(),
+                copied as usize,
+            );
         }
         // Hand the same buffer back, which is what re-arms the queue.
         let address = queue.buffers_bus + (id * BUFFER_BYTES) as u64;
         if queue
             .queue
-            .submit(id as u16, &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)])
+            .submit(
+                id as u16,
+                &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)],
+            )
             .is_err()
         {
             crate::platform::envelope::mos_net_panic();
@@ -363,4 +373,3 @@ pub unsafe fn receive(out: &mut [u8]) -> i32 {
     }
     0
 }
-

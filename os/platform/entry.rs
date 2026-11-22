@@ -97,7 +97,10 @@ mod kernel_entry {
     ///
     /// # Safety
     /// Called once, on the booting core, before any other Rust code runs.
-    pub unsafe fn start_kernel(physical_boot_params: u64, models: &'static dyn crate::model::activation::Factory) -> ! {
+    pub unsafe fn start_kernel(
+        physical_boot_params: u64,
+        models: &'static dyn crate::model::activation::Factory,
+    ) -> ! {
         core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
         let zero_page = (zero_page::DIRECT + physical_boot_params) as *const u8;
         // The zero page's C layout lives with the envelope, which also reads it
@@ -159,18 +162,22 @@ mod kernel_entry {
         // The original ObjectMemory-backed allocator owns serving storage;
         // the same stage grows it as registered Image envelopes become known.
         let mut stage = crate::server::stage::Live::new();
-        let mut activation = Owner::new(
-            system.as_mut().get_unchecked_mut().as_mut_ptr(), models);
+        let mut activation = Owner::new(system.as_mut().get_unchecked_mut().as_mut_ptr(), models);
         // Move the owner into its one stable heap allocation before its first
         // poll can create internal borrows. This is a serving-loop callback;
         // only a real fenced Step implements the activation completion proof.
-        if stage.engine.install_activation(alloc::boxed::Box::new(move |_now| activation.poll())).is_err() {
+        if stage
+            .engine
+            .install_activation(alloc::boxed::Box::new(move |_now| activation.poll()))
+            .is_err()
+        {
             unreachable!("one activation owner at startup");
         }
         loop {
             // Admission, activation, model Steps and output drainage all
             // advance through this one owner pass.
-            let served = unsafe { crate::server::stage::pass_once(&mut stage, envelope::role_now_ns()) };
+            let served =
+                unsafe { crate::server::stage::pass_once(&mut stage, envelope::role_now_ns()) };
             if served {
                 continue;
             }
@@ -213,10 +220,7 @@ mod kernel_entry {
             core::arch::asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
         }
     }
-
 }
-
-
 
 #[cfg(test)]
 mod tests {

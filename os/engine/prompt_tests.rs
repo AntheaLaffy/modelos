@@ -83,7 +83,11 @@ fn the_programs_are_distinct_and_start_where_the_caller_says() {
     run(&mut step, &mut device).unwrap();
     // One `post_ready` covers the whole pass, whatever its depth.
     assert_eq!(device.posts, 6);
-    assert_eq!(device.last_programs.len(), 6, "each node names its own program");
+    assert_eq!(
+        device.last_programs.len(),
+        6,
+        "each node names its own program"
+    );
     let mut sorted = device.last_programs.clone();
     sorted.sort_unstable();
     assert_eq!(sorted, std::vec![7, 8, 9, 10, 11, 12]);
@@ -143,7 +147,11 @@ fn the_full_attention_layer_lands_on_the_interval_boundary() {
     run(&mut step, &mut device).unwrap();
     // Layer 0: embedding, PLE, gated recurrence, walk. Layer 1 is the
     // interval boundary, so its recurrence is the full-attention one.
-    let mut placed = [Stage { layer: 0, program: 0, kind: 0 }; MAX_STAGES];
+    let mut placed = [Stage {
+        layer: 0,
+        program: 0,
+        kind: 0,
+    }; MAX_STAGES];
     let count = stages(2, 2, 0, &mut placed).unwrap();
     let kinds: std::vec::Vec<u8> = placed[..count].iter().map(|s| s.kind).collect();
     assert_eq!(kinds, std::vec![0, 1, 2, 4, 3, 4]);
@@ -205,8 +213,15 @@ fn the_step_reaches_a_complete_status_after_its_one_post() {
     // A node advances only when the owner routes its own completion.
     for op in 0..6u16 {
         poll(&mut device).unwrap();
-        step.complete(0, Completion { ticket: Ticket { step: 1, op }, result: Ok(()), busy_ns: 0 })
-            .unwrap();
+        step.complete(
+            0,
+            Completion {
+                ticket: Ticket { step: 1, op },
+                result: Ok(()),
+                busy_ns: 0,
+            },
+        )
+        .unwrap();
     }
     assert_eq!(step.status(), Status::Complete);
     assert!(step.is_drained());

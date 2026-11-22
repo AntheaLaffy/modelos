@@ -82,7 +82,10 @@ pub unsafe fn runlist_schedule_policy(out: &mut [u8]) -> Result<()> {
 /// # Safety
 /// `out` is the caller's own buffer; these are plain words.
 pub unsafe fn interleave_level(level: u32, out: &mut [u8]) -> Result<()> {
-    if !matches!(level, INTERLEAVE_LEVEL_LOW | INTERLEAVE_LEVEL_MEDIUM | INTERLEAVE_LEVEL_HIGH) {
+    if !matches!(
+        level,
+        INTERLEAVE_LEVEL_LOW | INTERLEAVE_LEVEL_MEDIUM | INTERLEAVE_LEVEL_HIGH
+    ) {
         return Err(Error::Invalid);
     }
     if out.len() < INTERLEAVE_LEVEL_BYTES {
@@ -99,14 +102,23 @@ pub unsafe fn interleave_level(level: u32, out: &mut [u8]) -> Result<()> {
 ///
 /// # Safety
 /// `out` is the caller's own buffer; these are plain words.
-pub unsafe fn compute_preemption(channel: u32, mode: u32, route: u64, out: &mut [u8]) -> Result<()> {
+pub unsafe fn compute_preemption(
+    channel: u32,
+    mode: u32,
+    route: u64,
+    out: &mut [u8],
+) -> Result<()> {
     if !matches!(mode, COMPUTE_WFI | COMPUTE_CTA | COMPUTE_CILP) {
         return Err(Error::Invalid);
     }
     if out.len() < PREEMPTION_MODE_BYTES {
         return Err(Error::Bounds);
     }
-    let flags = if mode == COMPUTE_WFI { 0 } else { PREEMPTION_FLAGS_CILP_SET };
+    let flags = if mode == COMPUTE_WFI {
+        0
+    } else {
+        PREEMPTION_FLAGS_CILP_SET
+    };
     out[..4].copy_from_slice(&flags.to_le_bytes());
     out[4..8].copy_from_slice(&channel.to_le_bytes());
     // `gfxpPreemptMode` stays zero: this context is compute, not graphics.

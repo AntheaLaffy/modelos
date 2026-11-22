@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 compiler resources on the one Engine/Step/GpuDevice path.
 //! No allocator, IO loop, fake activation or model-specific GPU implementation.
+use crate::qwen3::{
+    self,
+    native::model,
+    program::{Compiled, Idle, Product, Source},
+};
+use core::cell::UnsafeCell;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{gpu::{
+use modelos_core::model::ProgramInfo;
+use modelos_core::{
+    gpu::{
         channel::Channel,
         execution::{Flight, GpuDevice, Key},
         page_tables::Mapping,
         program::{overlap, Storage},
-    },image::modules::Registry,ActivationState,ActivationStep,Error,Image,Phase,Result,Work};
-use crate::{qwen3::{
-        self,
-        native::model,
-        program::{Compiled, Idle, Product, Source},
-    }};
-use core::cell::UnsafeCell;
-use modelos_core::model::ProgramInfo;
+    },
+    image::modules::Registry,
+    ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
+};
 mod runtime;
 pub use runtime::RuntimeSlot;
 /// Model requirements and argument initialization for the single Image activation.
@@ -118,7 +122,7 @@ pub struct Binding<'a> {
     compiler: Compiler<'a>,
 }
 struct Compiler<'a> {
-    model: Source<'a,'a>,
+    model: Source<'a, 'a>,
     registry: Registry<'a>,
     idle: Option<Idle<'a, 'a>>,
     mappings: &'a [&'a Mapping],
@@ -133,23 +137,47 @@ pub(crate) struct Native<'a> {
     pub(crate) device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
-    fenced_peak:(u32,u64,u64),
-    in_place_failed:bool,
+    fenced_peak: (u32, u64, u64),
+    in_place_failed: bool,
 }
 impl<'a> Binding<'a> {
     /// Attach only hybrid argument data to the same compiler, before load.
     /// Refusal preserves the original Binding and Channel for recovery.
-    pub fn with_hybrid_rounds(mut self,rounds:crate::qwen3_5::rounds::Rounds<'a>)->core::result::Result<Self,(Error,Self)> {
-        let result=(||{
-            if self.compiler.automatic.is_some() || self.compiler.hybrid.is_some() || !self.compiler.model.same_hybrid(rounds.model){return Err(Error::State);}
-            for range in [rounds.workspace,rounds.state,rounds.metadata.source(),rounds.metadata.destination()] {self.compiler.validate_input_range(range)?;}
-            for other in [rounds.state,rounds.metadata.source(),rounds.metadata.destination()] {
-                if overlap(rounds.workspace,other){return Err(Error::Invalid);}
+    pub fn with_hybrid_rounds(
+        mut self,
+        rounds: crate::qwen3_5::rounds::Rounds<'a>,
+    ) -> core::result::Result<Self, (Error, Self)> {
+        let result = (|| {
+            if self.compiler.automatic.is_some()
+                || self.compiler.hybrid.is_some()
+                || !self.compiler.model.same_hybrid(rounds.model)
+            {
+                return Err(Error::State);
+            }
+            for range in [
+                rounds.workspace,
+                rounds.state,
+                rounds.metadata.source(),
+                rounds.metadata.destination(),
+            ] {
+                self.compiler.validate_input_range(range)?;
+            }
+            for other in [
+                rounds.state,
+                rounds.metadata.source(),
+                rounds.metadata.destination(),
+            ] {
+                if overlap(rounds.workspace, other) {
+                    return Err(Error::Invalid);
+                }
             }
             Ok(())
         })();
-        if let Err(e)=result{return Err((e,self));}
-        self.compiler.hybrid=Some(rounds);Ok(self)
+        if let Err(e) = result {
+            return Err((e, self));
+        }
+        self.compiler.hybrid = Some(rounds);
+        Ok(self)
     }
     /// The exact completed activation Step retained with this binding.
     pub(crate) fn activation_id(&self) -> u64 {
@@ -184,23 +212,61 @@ impl<'a> Binding<'a> {
         readback: Readback<'a>,
         inputs: Inputs<'a>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
-        Self::after_model_activation(activation,channel,queue_id,flights,Source::Qwen(model),registry,storage,mappings,readback,inputs)
+        Self::after_model_activation(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            Source::Qwen(model),
+            registry,
+            storage,
+            mappings,
+            readback,
+            inputs,
+        )
     }
     /// Same original activation/compiler binding for the hybrid architecture.
     /// # Safety
     /// Every after_activation contract holds for these exact hybrid operands.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn after_hybrid_activation(
-        activation:&(impl ActivationStep+?Sized),channel:Channel<'a>,queue_id:u32,flights:&'a mut[Flight],
-        model:&'a crate::qwen3_5::Model<'a>,registry:Registry<'a>,storage:Storage<'a>,mappings:&'a[&'a Mapping],readback:Readback<'a>,inputs:Inputs<'a>,
-    )->core::result::Result<Self,(Error,Channel<'a>)> {
-        Self::after_model_activation(activation,channel,queue_id,flights,Source::Hybrid(model),registry,storage,mappings,readback,inputs)
+        activation: &(impl ActivationStep + ?Sized),
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        model: &'a crate::qwen3_5::Model<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        readback: Readback<'a>,
+        inputs: Inputs<'a>,
+    ) -> core::result::Result<Self, (Error, Channel<'a>)> {
+        Self::after_model_activation(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            Source::Hybrid(model),
+            registry,
+            storage,
+            mappings,
+            readback,
+            inputs,
+        )
     }
     #[allow(clippy::too_many_arguments)]
     unsafe fn after_model_activation(
-        activation:&(impl ActivationStep+?Sized),channel:Channel<'a>,queue_id:u32,flights:&'a mut[Flight],
-        model:Source<'a,'a>,registry:Registry<'a>,storage:Storage<'a>,mappings:&'a[&'a Mapping],readback:Readback<'a>,inputs:Inputs<'a>,
-    )->core::result::Result<Self,(Error,Channel<'a>)> {
+        activation: &(impl ActivationStep + ?Sized),
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        model: Source<'a, 'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        readback: Readback<'a>,
+        inputs: Inputs<'a>,
+    ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let admitted = (|| {
             if queue_id > i32::MAX as u32 || model.facts().vocab > i32::MAX as u32 {
                 return Err(Error::Invalid);
@@ -230,7 +296,7 @@ impl<'a> Binding<'a> {
             ]
             .into_iter()
             .chain(storage.descriptor_source.map(|source| source.mapping()))
-            .chain(storage.timing.map(|t|t.range().mapping()))
+            .chain(storage.timing.map(|t| t.range().mapping()))
             .chain(model.mappings())
             .chain(registry.entries.iter().map(|e| e.code()))
             .chain(registry.functions.iter().map(|f| f.code()))
@@ -249,7 +315,10 @@ impl<'a> Binding<'a> {
                 readback.range,
                 inputs.range(),
             ];
-            let private = private.into_iter().chain(storage.descriptor_source).chain(storage.timing.map(|t|t.range()));
+            let private = private
+                .into_iter()
+                .chain(storage.descriptor_source)
+                .chain(storage.timing.map(|t| t.range()));
             for (i, writer) in private.clone().enumerate() {
                 if private.clone().take(i).any(|old| overlap(old, writer))
                     || model
@@ -303,8 +372,8 @@ impl<'a> Binding<'a> {
             device: self.device,
             compiler: self.compiler,
             current: None,
-            fenced_peak:(0,0,0),
-            in_place_failed:false,
+            fenced_peak: (0, 0, 0),
+            in_place_failed: false,
         })
     }
 }
@@ -335,7 +404,11 @@ impl Compiler<'_> {
             storage.signal,
             c.readback.range,
             c.inputs.range(),
-        ].into_iter().chain(storage.descriptor_source).chain(storage.timing.map(|t|t.range())) {
+        ]
+        .into_iter()
+        .chain(storage.descriptor_source)
+        .chain(storage.timing.map(|t| t.range()))
+        {
             if overlap(range, private) {
                 return Err(Error::Invalid);
             }
@@ -369,7 +442,9 @@ impl Compiler<'_> {
     }
 
     fn validate_image(&self, image: &Image) -> Result<()> {
-        if self.model.hybrid() && self.hybrid.is_none(){return Err(Error::State);}
+        if self.model.hybrid() && self.hybrid.is_none() {
+            return Err(Error::State);
+        }
         (|| {
             let facts = self.model.envelope().map_err(|_| Error::Invalid)?;
             let expected = Image::native(&facts, image.bounds().weights_device)?
@@ -390,12 +465,34 @@ impl Compiler<'_> {
     }
 }
 impl<'a> Native<'a> {
-    fn detach(self)->core::result::Result<Channel<'a>,(Error,Self)>{
-        if !self.is_idle(){return Err((Error::State,self))}
-        let Native{queue_id,device,compiler,current,fenced_peak,in_place_failed}=self;
-        match device.into_channel(){
-            Ok(channel)=>{drop(compiler);Ok(channel)}
-            Err(device)=>Err((Error::Quarantined,Native{queue_id,device,compiler,current,fenced_peak,in_place_failed})),
+    fn detach(self) -> core::result::Result<Channel<'a>, (Error, Self)> {
+        if !self.is_idle() {
+            return Err((Error::State, self));
+        }
+        let Native {
+            queue_id,
+            device,
+            compiler,
+            current,
+            fenced_peak,
+            in_place_failed,
+        } = self;
+        match device.into_channel() {
+            Ok(channel) => {
+                drop(compiler);
+                Ok(channel)
+            }
+            Err(device) => Err((
+                Error::Quarantined,
+                Native {
+                    queue_id,
+                    device,
+                    compiler,
+                    current,
+                    fenced_peak,
+                    in_place_failed,
+                },
+            )),
         }
     }
 
@@ -403,7 +500,12 @@ impl<'a> Native<'a> {
     /// This path has not prepared or submitted any model Program.
     pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {
         debug_assert!(self.current.is_none());
-        Binding { activation_id, queue_id: self.queue_id, device: self.device, compiler: self.compiler }
+        Binding {
+            activation_id,
+            queue_id: self.queue_id,
+            device: self.device,
+            compiler: self.compiler,
+        }
     }
 
     pub(crate) fn validate_image(&self, image: &Image) -> Result<()> {
@@ -431,29 +533,40 @@ impl<'a> Native<'a> {
             return Err(Error::State);
         }
         self.compiler.inputs.release(w)?;
-        #[cfg(all(feature="kernel",target_os="none"))]
+        #[cfg(all(feature = "kernel", target_os = "none"))]
         {
             // The finite per-round ring may have dropped the widest Step.
             // Re-emit its already-fenced observation at Request release,
             // where the existing server flushes once. No per-token UART.
-            use modelos_core::log::{put,put_hex,ring};
-            let mut line=[0u8;224];let mut at=put(&mut line,0,b"ROLE_NATIVE_SHAPE fenced_peak key=");
-            for(name,value)in [(b"" as &[u8],self.compiler.model.facts().key),(b" serial=",self.fenced_peak.2),
-                (b" requests=",u64::from(self.fenced_peak.0)),(b" logical_rows=",self.fenced_peak.1)]{
-                at=put(&mut line,at,name);at=put_hex(&mut line,at,value);
+            use modelos_core::log::{put, put_hex, ring};
+            let mut line = [0u8; 224];
+            let mut at = put(&mut line, 0, b"ROLE_NATIVE_SHAPE fenced_peak key=");
+            for (name, value) in [
+                (b"" as &[u8], self.compiler.model.facts().key),
+                (b" serial=", self.fenced_peak.2),
+                (b" requests=", u64::from(self.fenced_peak.0)),
+                (b" logical_rows=", self.fenced_peak.1),
+            ] {
+                at = put(&mut line, at, name);
+                at = put_hex(&mut line, at, value);
             }
-            at=put(&mut line,at,b"; actual_published_step\n");ring::record(&line[..at]);
+            at = put(&mut line, at, b"; actual_published_step\n");
+            ring::record(&line[..at]);
         }
         Ok(())
     }
 
     pub(crate) fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         // Validate the whole scheduler batch before changing even private rows.
-        let mut rows=0u32;
+        let mut rows = 0u32;
         for w in batch.iter() {
-            rows=rows.checked_add(self.compiler.inputs.round_rows(*w, quantum)?).ok_or(Error::Capacity)?;
+            rows = rows
+                .checked_add(self.compiler.inputs.round_rows(*w, quantum)?)
+                .ok_or(Error::Capacity)?;
         }
-        if self.compiler.model.hybrid()&&rows>self.compiler.model.facts().rows{return Err(Error::Capacity);}
+        if self.compiler.model.hybrid() && rows > self.compiler.model.facts().rows {
+            return Err(Error::Capacity);
+        }
         for w in batch {
             w.count = self.compiler.inputs.round_rows(*w, quantum)?;
         }
@@ -462,12 +575,31 @@ impl<'a> Native<'a> {
     pub(crate) fn mixed(&self) -> bool {
         self.compiler.model.facts().family == 0
     }
-    pub(crate) fn prompt_rows(&self)->u32 {if self.compiler.model.hybrid(){self.compiler.model.facts().rows}else{u32::MAX}}
-    pub(crate) fn preferred_prefix_tokens(&self,position:u32,maximum:u32)->Result<Option<u32>> {
-        if let Some(rounds)=self.compiler.hybrid.as_ref(){
-            let chunk=rounds.model.compiled().and_then(|table|table.prefill(rounds.model.schema())).map_err(|_|Error::Invalid)?.1.chunk;
-            crate::qwen3_5::prefill::preferred_prefix_tokens(position,maximum,chunk).map_err(|_|Error::Invalid)
-        }else{Ok(Some(maximum))}
+    pub(crate) fn prompt_rows(&self) -> u32 {
+        if self.compiler.model.hybrid() {
+            self.compiler.model.facts().rows
+        } else {
+            u32::MAX
+        }
+    }
+    pub(crate) fn preferred_prefix_tokens(
+        &self,
+        position: u32,
+        maximum: u32,
+    ) -> Result<Option<u32>> {
+        if let Some(rounds) = self.compiler.hybrid.as_ref() {
+            let chunk = rounds
+                .model
+                .compiled()
+                .and_then(|table| table.prefill(rounds.model.schema()))
+                .map_err(|_| Error::Invalid)?
+                .1
+                .chunk;
+            crate::qwen3_5::prefill::preferred_prefix_tokens(position, maximum, chunk)
+                .map_err(|_| Error::Invalid)
+        } else {
+            Ok(Some(maximum))
+        }
     }
     /// # Safety
     /// All model operands, KV reservations and existing KV state are real,
@@ -517,16 +649,28 @@ impl<'a> Native<'a> {
             use modelos_core::log::{put, put_hex, ring};
             let mut line = [0u8; 384];
             let mut at = 0;
-            at = put(&mut line, at, if result.is_ok() {
-                b"ROLE_NATIVE_ROUND prepared serial=" } else {
-                b"ROLE_NATIVE_ROUND prepare_error serial=" });
+            at = put(
+                &mut line,
+                at,
+                if result.is_ok() {
+                    b"ROLE_NATIVE_ROUND prepared serial="
+                } else {
+                    b"ROLE_NATIVE_ROUND prepare_error serial="
+                },
+            );
             at = put_hex(&mut line, at, serial);
             at = put(&mut line, at, b" phase=");
             at = put_hex(&mut line, at, phase as u64);
             at = put(&mut line, at, b" requests=");
             at = put_hex(&mut line, at, batch.len() as u64);
             at = put(&mut line, at, b" logical_rows=");
-            at = put_hex(&mut line, at, batch.iter().fold(0u64, |n,w| n.saturating_add(w.count as u64)));
+            at = put_hex(
+                &mut line,
+                at,
+                batch
+                    .iter()
+                    .fold(0u64, |n, w| n.saturating_add(w.count as u64)),
+            );
             if let Some(info) = self.info() {
                 at = put(&mut line, at, b" kernels=");
                 at = put_hex(&mut line, at, info.kernels as u64);
@@ -553,7 +697,9 @@ impl<'a> Native<'a> {
             // its preceding shape records with the original failure evidence.
             if result.is_err() {
                 // Native prepare is serialized on the serving owner core.
-                unsafe { ring::flush(); }
+                unsafe {
+                    ring::flush();
+                }
             }
         }
         if result.is_err()
@@ -574,28 +720,76 @@ impl<'a> Native<'a> {
         if self.current.is_some() || self.device.in_flight() != 0 {
             return Err(Error::State);
         }
-        let key=Key{program:self.compiler.model.facts().key,segment:phase as u32,bindings:serial};
-        let (compiled,assignments)=if let Some(rounds)=self.compiler.hybrid {
-            let mut decode_rows=0;let mut extend=false;let mut sample=false;
+        let key = Key {
+            program: self.compiler.model.facts().key,
+            segment: phase as u32,
+            bindings: serial,
+        };
+        let (compiled, assignments) = if let Some(rounds) = self.compiler.hybrid {
+            let mut decode_rows = 0;
+            let mut extend = false;
+            let mut sample = false;
             for w in batch {
                 self.compiler.inputs.validate_work(*w)?;
-                if (w.position as usize)<self.compiler.inputs.prompt(*w)?.len(){extend=true;}
-                else {if extend{return Err(Error::Invalid);}decode_rows+=1;}
-                sample|=self.compiler.inputs.needs_sample(*w)?;
+                if (w.position as usize) < self.compiler.inputs.prompt(*w)?.len() {
+                    extend = true;
+                } else {
+                    if extend {
+                        return Err(Error::Invalid);
+                    }
+                    decode_rows += 1;
+                }
+                sample |= self.compiler.inputs.needs_sample(*w)?;
             }
-            if (phase==Phase::Prefill)!=extend {return Err(Error::Invalid);}
-            let assignments=unsafe{self.compiler.inputs.prepare_assignments(batch,rounds.pool())}?;
-            let prepared=unsafe{rounds.prepare(batch,self.compiler.inputs.words(),assignments,decode_rows,self.compiler.readback.range)}.map_err(|_|Error::Invalid)?;
-            let mut idle=self.compiler.idle.take().ok_or(Error::State)?;
-            if self.device.channel().views()>1 {idle.storage.initialize_context=true;}
-            let c=&self.compiler;
+            if (phase == Phase::Prefill) != extend {
+                return Err(Error::Invalid);
+            }
+            let assignments = unsafe {
+                self.compiler
+                    .inputs
+                    .prepare_assignments(batch, rounds.pool())
+            }?;
+            let prepared = unsafe {
+                rounds.prepare(
+                    batch,
+                    self.compiler.inputs.words(),
+                    assignments,
+                    decode_rows,
+                    self.compiler.readback.range,
+                )
+            }
+            .map_err(|_| Error::Invalid)?;
+            let mut idle = self.compiler.idle.take().ok_or(Error::State)?;
+            if self.device.channel().views() > 1 {
+                idle.storage.initialize_context = true;
+            }
+            let c = &self.compiler;
             use crate::qwen3_5::rounds::Recipe;
-            let compiled=match &prepared.wave{
-                Recipe::Decode(wave)=>rounds.model.prepare_wave(wave,c.registry,idle,key,batch,c.mappings,sample,prepared.upload),
-                Recipe::Prompt(wave)=>rounds.model.prepare_prompt(wave,c.registry,idle,key,batch,c.mappings,sample,prepared.upload),
-            }.map_err(|_|Error::Invalid)?;
-            (compiled,assignments)
-        }else{
+            let compiled = match &prepared.wave {
+                Recipe::Decode(wave) => rounds.model.prepare_wave(
+                    wave,
+                    c.registry,
+                    idle,
+                    key,
+                    batch,
+                    c.mappings,
+                    sample,
+                    prepared.upload,
+                ),
+                Recipe::Prompt(wave) => rounds.model.prepare_prompt(
+                    wave,
+                    c.registry,
+                    idle,
+                    key,
+                    batch,
+                    c.mappings,
+                    sample,
+                    prepared.upload,
+                ),
+            }
+            .map_err(|_| Error::Invalid)?;
+            (compiled, assignments)
+        } else {
             let round = match self.compiler.queued.take() {
                 Some(round) => round,
                 None => {
@@ -615,8 +809,14 @@ impl<'a> Native<'a> {
                 return Err(Error::Invalid);
             }
             let plan = round.plan;
-            let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, plan.inputs.pool()) }?;
-            let prepared = plan.inputs.prepare(&self.compiler, plan.forward, batch, assignments)?;
+            let assignments = unsafe {
+                self.compiler
+                    .inputs
+                    .prepare_assignments(batch, plan.inputs.pool())
+            }?;
+            let prepared = plan
+                .inputs
+                .prepare(&self.compiler, plan.forward, batch, assignments)?;
             let mut idle = self.compiler.idle.take().ok_or(Error::State)?;
             // Another Instance's view of this channel may have set the context's
             // local memory and windows since this one's last round.
@@ -624,13 +824,29 @@ impl<'a> Native<'a> {
                 idle.storage.initialize_context = true;
             }
             let c = &self.compiler;
-            let forward = model::Forward { config: prepared.config, layers: plan.forward.layers };
-            let Source::Qwen(model)=c.model else {return Err(Error::Invalid)};
-            let compiled = model.prepare_native(&forward, plan.last_rows, c.registry,
-                idle, key, batch, c.mappings, plan.sample, prepared.upload).map_err(|_| Error::Invalid)?;
-            (compiled,assignments)
+            let forward = model::Forward {
+                config: prepared.config,
+                layers: plan.forward.layers,
+            };
+            let Source::Qwen(model) = c.model else {
+                return Err(Error::Invalid);
+            };
+            let compiled = model
+                .prepare_native(
+                    &forward,
+                    plan.last_rows,
+                    c.registry,
+                    idle,
+                    key,
+                    batch,
+                    c.mappings,
+                    plan.sample,
+                    prepared.upload,
+                )
+                .map_err(|_| Error::Invalid)?;
+            (compiled, assignments)
         };
-        let c=&self.compiler;
+        let c = &self.compiler;
         if let Product::Tokens(address) = compiled.product() {
             // Device result must be this retained coherent output, before post.
             let first = address
@@ -713,7 +929,10 @@ impl<'a> Native<'a> {
         // GDN mutates its committed row in place. Append-only KV abort cannot
         // roll that row back. Keep the same Program/writer/pins for recovery;
         // do not expose the preceding Version or let a new round reuse it.
-        if self.compiler.model.hybrid() && validation.is_err() {self.in_place_failed=true;return Err(Error::Quarantined);}
+        if self.compiler.model.hybrid() && validation.is_err() {
+            self.in_place_failed = true;
+            return Err(Error::Quarantined);
+        }
         let state = if validation.is_ok() {
             unsafe { self.compiler.inputs.commit(step) }
         } else {
@@ -725,7 +944,12 @@ impl<'a> Native<'a> {
         };
         // An unknown publication/abort failure retains Compiled, its actual
         // immutable Step and all pins for recovery; it cannot become idle.
-        if let Err(error)=state {if self.compiler.model.hybrid(){self.in_place_failed=true;}return Err(error);}
+        if let Err(error) = state {
+            if self.compiler.model.hybrid() {
+                self.in_place_failed = true;
+            }
+            return Err(error);
+        }
         let result = match (validation, Ok::<(), Error>(())) {
             (Ok(()), Ok(())) => match current.product() {
                 Product::Hidden(_) => {
@@ -739,8 +963,12 @@ impl<'a> Native<'a> {
             },
             (Err(error), _) | (_, Err(error)) => Err(error),
         };
-        if publish && result.is_ok() && step.batch().len()as u32>self.fenced_peak.0{
-            self.fenced_peak=(step.batch().len()as u32,step.batch().iter().map(|w|u64::from(w.count)).sum(),step.step_id());
+        if publish && result.is_ok() && step.batch().len() as u32 > self.fenced_peak.0 {
+            self.fenced_peak = (
+                step.batch().len() as u32,
+                step.batch().iter().map(|w| u64::from(w.count)).sum(),
+                step.step_id(),
+            );
         }
         self.device.clear_prepared()?;
         let current = self.current.take().unwrap();
@@ -760,7 +988,11 @@ impl<'a> Native<'a> {
             at = put(&mut line, at, b" published=");
             at = put_hex(&mut line, at, u64::from(result.is_ok() && publish));
             at = put(&mut line, at, b" gpu_ns=");
-            at = put_hex(&mut line, at, self.device.last_duration().map_or(0,|d|d.elapsed_ns()));
+            at = put_hex(
+                &mut line,
+                at,
+                self.device.last_duration().map_or(0, |d| d.elapsed_ns()),
+            );
             at = put(&mut line, at, b"; original_commit_and_readback\n");
             ring::record(&line[..at]);
             // No flush here: a round happens per token, and the line waits in
@@ -785,26 +1017,70 @@ impl<'a> Native<'a> {
         self.compiler.inputs.restore(work, version)
     }
     pub(crate) fn version(&self, work: Work) -> Result<modelos_core::memory::Version> {
-        if self.in_place_failed {return Err(Error::Quarantined);}
+        if self.in_place_failed {
+            return Err(Error::Quarantined);
+        }
         Ok(self.compiler.inputs.reservation(work)?.version())
     }
-    fn checkpoint_view(&self,w:Work,copy:modelos_core::model::runtime::StateCopy)->Result<qwen3::checkpoint::KvCheckpoint<'_>>{
-        if !self.is_idle()||self.compiler.queued.is_some(){return Err(Error::State)}
-        let reservation=self.compiler.inputs.reservation(w)?;
-        let prompt=self.compiler.inputs.prompt(w)?;
-        self.compiler.automatic.as_ref().ok_or(Error::State)?.checkpoint(reservation,self.compiler.mappings,copy,prompt)
+    fn checkpoint_view(
+        &self,
+        w: Work,
+        copy: modelos_core::model::runtime::StateCopy,
+    ) -> Result<qwen3::checkpoint::KvCheckpoint<'_>> {
+        if !self.is_idle() || self.compiler.queued.is_some() {
+            return Err(Error::State);
+        }
+        let reservation = self.compiler.inputs.reservation(w)?;
+        let prompt = self.compiler.inputs.prompt(w)?;
+        self.compiler
+            .automatic
+            .as_ref()
+            .ok_or(Error::State)?
+            .checkpoint(reservation, self.compiler.mappings, copy, prompt)
     }
-    pub(crate) fn checkpoint_layout(&self,w:Work,copy:modelos_core::model::runtime::StateCopy)->Result<Option<modelos_core::model::runtime::CheckpointLayout>>{
-        if self.compiler.model.hybrid(){return Ok(self.hybrid_checkpoint(w,copy)?.map(|v|v.layout()));}
-        Ok(Some(self.checkpoint_view(w,copy)?.layout()))
+    pub(crate) fn checkpoint_layout(
+        &self,
+        w: Work,
+        copy: modelos_core::model::runtime::StateCopy,
+    ) -> Result<Option<modelos_core::model::runtime::CheckpointLayout>> {
+        if self.compiler.model.hybrid() {
+            return Ok(self.hybrid_checkpoint(w, copy)?.map(|v| v.layout()));
+        }
+        Ok(Some(self.checkpoint_view(w, copy)?.layout()))
     }
-    pub(crate) fn checkpoint(&self,w:Work,copy:modelos_core::model::runtime::StateCopy,schema:&mut[u8],regions:&mut[modelos_core::memory::Region])->Result<modelos_core::model::runtime::CheckpointLayout>{
-        if self.compiler.model.hybrid(){return self.hybrid_checkpoint(w,copy)?.ok_or(Error::State)?.encode(schema,regions);}
-        self.checkpoint_view(w,copy)?.encode(schema,regions)
+    pub(crate) fn checkpoint(
+        &self,
+        w: Work,
+        copy: modelos_core::model::runtime::StateCopy,
+        schema: &mut [u8],
+        regions: &mut [modelos_core::memory::Region],
+    ) -> Result<modelos_core::model::runtime::CheckpointLayout> {
+        if self.compiler.model.hybrid() {
+            return self
+                .hybrid_checkpoint(w, copy)?
+                .ok_or(Error::State)?
+                .encode(schema, regions);
+        }
+        self.checkpoint_view(w, copy)?.encode(schema, regions)
     }
-    fn hybrid_checkpoint(&self,w:Work,copy:modelos_core::model::runtime::StateCopy)->Result<Option<crate::qwen3_5::checkpoint::Checkpoint<'_,'a>>>{
-        if !self.is_idle()||self.compiler.queued.is_some(){return Err(Error::State);}
-        self.compiler.hybrid.as_ref().ok_or(Error::State)?.checkpoint(self.compiler.inputs.reservation(w)?,self.compiler.mappings,copy,self.compiler.inputs.prompt(w)?)
+    fn hybrid_checkpoint(
+        &self,
+        w: Work,
+        copy: modelos_core::model::runtime::StateCopy,
+    ) -> Result<Option<crate::qwen3_5::checkpoint::Checkpoint<'_, 'a>>> {
+        if !self.is_idle() || self.compiler.queued.is_some() {
+            return Err(Error::State);
+        }
+        self.compiler
+            .hybrid
+            .as_ref()
+            .ok_or(Error::State)?
+            .checkpoint(
+                self.compiler.inputs.reservation(w)?,
+                self.compiler.mappings,
+                copy,
+                self.compiler.inputs.prompt(w)?,
+            )
     }
     pub(crate) fn info(&self) -> Option<ProgramInfo> {
         self.current.as_ref().map(|p| ProgramInfo {
@@ -823,12 +1099,13 @@ impl<'a> Native<'a> {
     }
 }
 
-
 fn kv_error(error: modelos_core::memory::Error) -> Error {
     match error {
         modelos_core::memory::Error::Stale => Error::Stale,
         modelos_core::memory::Error::Invalid => Error::Invalid,
-        modelos_core::memory::Error::Capacity | modelos_core::memory::Error::NoSpace => Error::Capacity,
+        modelos_core::memory::Error::Capacity | modelos_core::memory::Error::NoSpace => {
+            Error::Capacity
+        }
         modelos_core::memory::Error::Busy => Error::State,
         modelos_core::memory::Error::Uncertain => Error::Quarantined,
     }
@@ -886,12 +1163,16 @@ pub unsafe fn abort_kv_for_step(
     reservation: &modelos_core::memory::KvReservation,
 ) -> Result<()> {
     if !step.is_drained() {
-        return Err(if step.status() == modelos_core::step::Status::Quarantined {
-            Error::Quarantined
-        } else {
-            Error::State
-        });
+        return Err(
+            if step.status() == modelos_core::step::Status::Quarantined {
+                Error::Quarantined
+            } else {
+                Error::State
+            },
+        );
     }
     kv_work(step, reservation)?;
-    reservation.abort_after_fence(step.step_id()).map_err(kv_error)
+    reservation
+        .abort_after_fence(step.step_id())
+        .map_err(kv_error)
 }

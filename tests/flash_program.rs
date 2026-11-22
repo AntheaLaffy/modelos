@@ -2,7 +2,8 @@
 //! Actual immutable Flash Image/original modules -> route/Rows Program/Step.
 //! Full CPU relocation/command construction. GPU uploads/releases are emulated.
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{gpu::{
+use modelos_core::{
+    gpu::{
         self,
         channel::{Aliases, Channel, Pending},
         entry::DriverWindows,
@@ -10,12 +11,16 @@ use modelos_core::{gpu::{
         launch::LocalStorage,
         page_tables::Mapping,
         program::Storage,
-    },memory::{self, Tier},step::{Device, Status},Handle,Work};
-use modelos_models::{flash::{
-        self,
-        decision::{self, ChoiceInput, RowsInput},
-        program::{Entry, Function, Registry},
-    }};
+    },
+    memory::{self, Tier},
+    step::{Device, Status},
+    Handle, Work,
+};
+use modelos_models::flash::{
+    self,
+    decision::{self, ChoiceInput, RowsInput},
+    program::{Entry, Function, Registry},
+};
 use std::{
     cell::UnsafeCell,
     fs::File,
@@ -43,7 +48,11 @@ fn current() -> Vec<u8> {
     f.read_exact(&mut h).unwrap();
     // The Workspace's parts disk is the MOSFLC01 container, whose header points
     // at the Image's directory bytes.
-    assert_eq!(&h[..8], b"MOSFLC01", "the Workspace's Flash parts container");
+    assert_eq!(
+        &h[..8],
+        b"MOSFLC01",
+        "the Workspace's Flash parts container"
+    );
     let u = |i| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
     let mut data = vec![0; u(56) as usize];
     f.seek(SeekFrom::Start(u(48))).unwrap();
@@ -85,7 +94,8 @@ fn staging_wide<'a>(
             local: 0x5800000000,
         },
         local,
-        timing: None, initialize_context: true,
+        timing: None,
+        initialize_context: true,
     }
 }
 // Inspect what the actual QMD chain consumes, not stale alignment holes
@@ -100,7 +110,9 @@ fn active_arguments<'a>(
     // source.
     let kernel_index = |entry: &Entry<'_>| {
         (0..model.prompt().kernels())
-            .find(|&i| model.kernel_binding(i).unwrap().map(|b| b.program()) == Some(entry.source()))
+            .find(|&i| {
+                model.kernel_binding(i).unwrap().map(|b| b.program()) == Some(entry.source())
+            })
             .unwrap()
     };
     let bytes = compiled.descriptor_bytes();
@@ -347,34 +359,47 @@ fn actual() {
     // Packaging may reorder catalogue rows. Resolve the operator from the
     // Image's original symbol, retaining rejection of a wrong-role call below.
     let directory = modelos_core::image::Directory::parse(&data).unwrap();
-    let raw = directory.part(modelos_core::image::Part::Prompt).unwrap().unwrap();
+    let raw = directory
+        .part(modelos_core::image::Part::Prompt)
+        .unwrap()
+        .unwrap();
     let prompt = flash::Prompt::parse(raw).unwrap();
     let (original, place) = prompt.routing_roles().unwrap();
     let mut reordered = raw.to_vec();
-    let word = |at| u32::from_le_bytes(raw[at..at+4].try_into().unwrap()) as usize;
+    let word = |at| u32::from_le_bytes(raw[at..at + 4].try_into().unwrap()) as usize;
     let table = word(44);
     let mut name_at = word(56);
     for index in 0..prompt.kernels() {
-        let source = if index == original[0] { place }
-            else if index == place { original[0] } else { index };
+        let source = if index == original[0] {
+            place
+        } else if index == place {
+            original[0]
+        } else {
+            index
+        };
         if let Some(entry) = prompt.kernel(source).unwrap() {
             let at = table + index as usize * 8;
-            reordered[at..at+4].copy_from_slice(&entry.module.to_le_bytes());
-            reordered[at+4..at+8].copy_from_slice(&(name_at as u32).to_le_bytes());
+            reordered[at..at + 4].copy_from_slice(&entry.module.to_le_bytes());
+            reordered[at + 4..at + 8].copy_from_slice(&(name_at as u32).to_le_bytes());
             let name = entry.name.as_bytes();
-            reordered[name_at..name_at+name.len()].copy_from_slice(name);
-            reordered[name_at+name.len()] = 0;
-            name_at += name.len()+1;
+            reordered[name_at..name_at + name.len()].copy_from_slice(name);
+            reordered[name_at + name.len()] = 0;
+            name_at += name.len() + 1;
         }
     }
-    let changed = flash::Prompt::parse(&reordered).unwrap().routing_roles().unwrap();
+    let changed = flash::Prompt::parse(&reordered)
+        .unwrap()
+        .routing_roles()
+        .unwrap();
     assert_eq!(changed.0[0], place);
     assert_eq!(changed.1, original[0]);
     assert_eq!(&changed.0[1..], &original[1..]);
     drop(reordered);
     // Actual cold-parts descriptors with synthetic CPU fixture device IDs.
     // The common Image planner consumes Graph, not a family-specific build.
-    use modelos_core::image::{BootSegment, LoadBank as GraphBank, LoadSource as GraphSource, ModelSource};
+    use modelos_core::image::{
+        BootSegment, LoadBank as GraphBank, LoadSource as GraphSource, ModelSource,
+    };
     let mut parts = File::open(parts_path()).unwrap();
     let mut head = [0u8; 512];
     parts.read_exact(&mut head).unwrap();
@@ -405,7 +430,8 @@ fn actual() {
         initializer,
         source_device: 11,
     };
-    let plan = modelos_core::image::ImageLoads::new(source, model.image(), total, source_bytes).unwrap();
+    let plan =
+        modelos_core::image::ImageLoads::new(source, model.image(), total, source_bytes).unwrap();
     assert_eq!(plan.source(), source);
     assert!(std::ptr::eq(plan.directory(), model.image()));
     assert_eq!(
@@ -586,10 +612,18 @@ fn actual() {
             11,
         ),
     ] {
-        assert!(modelos_core::image::ImageLoads::new(bad, model.image(), total, source_bytes).is_err());
+        assert!(
+            modelos_core::image::ImageLoads::new(bad, model.image(), total, source_bytes).is_err()
+        );
     }
-    assert!(modelos_core::image::ImageLoads::new(source, model.image(), total - 512, source_bytes).is_err());
-    assert!(modelos_core::image::ImageLoads::new(source, model.image(), total, source_bytes - 512).is_err());
+    assert!(
+        modelos_core::image::ImageLoads::new(source, model.image(), total - 512, source_bytes)
+            .is_err()
+    );
+    assert!(
+        modelos_core::image::ImageLoads::new(source, model.image(), total, source_bytes - 512)
+            .is_err()
+    );
     drop(plan);
     let prompt = model.prompt();
     let g = prompt.weights().geometry().unwrap();
@@ -800,35 +834,42 @@ fn actual() {
     // template so a wide capture's kind is reachable too.
     let fourth_bound = (fourth.qmds() as usize).saturating_mul(384 + 256) + 64;
     if fourth_bound <= stage.len() {
-    {
-        let operands = [&host, &device, &io];
-        let program = model
-            .compile_template(
-                4,
-                Registry { entries: &entries, functions: &functions },
-                staging(&frame, &mut stage, &mut push, &signal, local),
-                Key { program: 40, segment: 0, bindings: 7 },
-                &work,
-                &operands,
-                &[],
-                None,
-                None,
-                None,
-                None,
-                0,
-                false,
-            )
-            .unwrap();
-        // One recording kernel per QMD that has a nonzero grid; the template's
-        // own count is the Image's and this checks the recorder against it.
-        assert_eq!(
-            program.recording().kernels as u32,
-            21,
-            "template 4 kinds: {} qmds {}",
-            fourth.kind(),
-            fourth.qmds()
-        );
-    }
+        {
+            let operands = [&host, &device, &io];
+            let program = model
+                .compile_template(
+                    4,
+                    Registry {
+                        entries: &entries,
+                        functions: &functions,
+                    },
+                    staging(&frame, &mut stage, &mut push, &signal, local),
+                    Key {
+                        program: 40,
+                        segment: 0,
+                        bindings: 7,
+                    },
+                    &work,
+                    &operands,
+                    &[],
+                    None,
+                    None,
+                    None,
+                    None,
+                    0,
+                    false,
+                )
+                .unwrap();
+            // One recording kernel per QMD that has a nonzero grid; the template's
+            // own count is the Image's and this checks the recorder against it.
+            assert_eq!(
+                program.recording().kernels as u32,
+                21,
+                "template 4 kinds: {} qmds {}",
+                fourth.kind(),
+                fourth.qmds()
+            );
+        }
     }
     // The widest prefill, compiled through this same recorder with a
     // descriptor bank that holds its QMDs. A capture that recorded the
@@ -851,9 +892,16 @@ fn actual() {
         let program = model
             .compile_template(
                 prefill,
-                Registry { entries: &entries, functions: &functions },
+                Registry {
+                    entries: &entries,
+                    functions: &functions,
+                },
                 staging_wide(&bank, &mut stage, &mut push, &signal, local, bound),
-                Key { program: 40, segment: 0, bindings: 7 },
+                Key {
+                    program: 40,
+                    segment: 0,
+                    bindings: 7,
+                },
                 &work,
                 &operands,
                 &[],
@@ -866,7 +914,12 @@ fn actual() {
             )
             .unwrap();
         let kernels = program.recording().kernels;
-        eprintln!("prefill template {} rows {} qmds {} recorded {kernels}", prefill, wide.rows(), wide.qmds());
+        eprintln!(
+            "prefill template {} rows {} qmds {} recorded {kernels}",
+            prefill,
+            wide.rows(),
+            wide.qmds()
+        );
         // One launched kernel per QMD with a nonzero grid: 165,528 QMDs of
         // `prefill` rows 512 with 110,352 zero grids leave 55,176 on the
         // capture published from cold-w8-slots-prefill-r10.
@@ -884,9 +937,16 @@ fn actual() {
         let program = model
             .compile_template(
                 window,
-                Registry { entries: &entries, functions: &functions },
+                Registry {
+                    entries: &entries,
+                    functions: &functions,
+                },
                 staging(&frame, &mut stage, &mut push, &signal, local),
-                Key { program: 41, segment: 0, bindings: 7 },
+                Key {
+                    program: 41,
+                    segment: 0,
+                    bindings: 7,
+                },
                 &work,
                 &operands,
                 &[],
@@ -909,7 +969,11 @@ fn actual() {
                 words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0
             })
             .count();
-        assert_eq!(program.recording().kernels as usize, live, "window template {window}");
+        assert_eq!(
+            program.recording().kernels as usize,
+            live,
+            "window template {window}"
+        );
         if live == 1933 {
             // The Workspace's own disk, where this count has a name.
             assert_eq!(w.qmds(), 1948);
@@ -1848,8 +1912,6 @@ fn actual() {
             owner.retire(mapped);
         }
     }
-
-
 }
 #[test]
 fn actual_flash_stages_retain_original_programs_and_selected_state() {
@@ -1902,7 +1964,13 @@ fn every_template_lists_the_same_launches_in_order() {
                 }
             }
         }
-        assert_eq!(before, after, "template {index} kind {} rows {}", t.kind(), t.rows());
+        assert_eq!(
+            before,
+            after,
+            "template {index} kind {} rows {}",
+            t.kind(),
+            t.rows()
+        );
         assert!(!before.is_empty(), "template {index} launches something");
     }
 }
@@ -1956,8 +2024,16 @@ fn a_prefill_template_compiles_through_the_same_recorder() {
         return;
     };
     let template = graphs.get(prefill).unwrap();
-    eprintln!("prefill: index {} rows {} qmds {}", prefill, template.rows(), template.qmds());
-    assert!(template.rows() > 8, "a prefill template holds more than a window");
+    eprintln!(
+        "prefill: index {} rows {} qmds {}",
+        prefill,
+        template.rows(),
+        template.qmds()
+    );
+    assert!(
+        template.rows() > 8,
+        "a prefill template holds more than a window"
+    );
     // The template's own live sources, which is what the recorder looks an
     // Entry up by; the prompt role names a different set.
     let mut live = std::collections::BTreeSet::new();
@@ -1991,7 +2067,11 @@ fn a_prefill_template_compiles_through_the_same_recorder() {
     // A window serves what it holds; a prefill is what makes a longer prompt
     // reachable at all, and above the widest template nothing is.
     let wide = graphs.get(prefill).unwrap().rows();
-    assert_eq!(choose(wide).map(|(_, r)| r), Some(wide), "the prefill serves its own width");
+    assert_eq!(
+        choose(wide).map(|(_, r)| r),
+        Some(wide),
+        "the prefill serves its own width"
+    );
     if wide > 1 {
         assert_eq!(
             choose(wide - 1).map(|(_, r)| r),
@@ -1999,13 +2079,23 @@ fn a_prefill_template_compiles_through_the_same_recorder() {
             "and everything just under it, since no narrower prefill exists"
         );
     }
-    assert_eq!(choose(wide + 1), None, "past the widest template is Capacity");
+    assert_eq!(
+        choose(wide + 1),
+        None,
+        "past the widest template is Capacity"
+    );
     // `distinct live sources` above is why this test cannot also compile the
     // template through `flash_program.rs`'s entry set: the recorder matches an
     // Entry by its source VA, and a prefill launch names a source per program
     // bank, not one per prompt kernel. The boot path builds one Entry per
     // module for exactly that reason (`os/image/modules/upload.rs`).
-    let _ = (Registry { entries: &[], functions: &[] }, ProgramPayload::new);
+    let _ = (
+        Registry {
+            entries: &[],
+            functions: &[],
+        },
+        ProgramPayload::new,
+    );
     let _ = Entry::after_module_upload;
 }
 
@@ -2016,9 +2106,19 @@ fn resident_cache_packs_original_blob_formats_with_unchanged_slot_and_part_ident
     let mut entries = vec![u32::MAX; modelos_models::activation::MAX_CACHE_SLOTS];
     let named = model.cache_slots(&mut entries).unwrap() as usize;
     let mut offsets = vec![u64::MAX; entries.len()];
-    let mut chunks = [modelos_core::model::CacheChunk::EMPTY; modelos_models::activation::MAX_CACHE_CHUNKS];
-    let count = model.pack_cache(&entries[..named], &mut offsets, &mut chunks).unwrap();
-    let (mut next_slot, mut next_byte, mut mapped, mut payload, mut slot_padding, mut chunk_padding) = (0usize, 0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut chunks =
+        [modelos_core::model::CacheChunk::EMPTY; modelos_models::activation::MAX_CACHE_CHUNKS];
+    let count = model
+        .pack_cache(&entries[..named], &mut offsets, &mut chunks)
+        .unwrap();
+    let (
+        mut next_slot,
+        mut next_byte,
+        mut mapped,
+        mut payload,
+        mut slot_padding,
+        mut chunk_padding,
+    ) = (0usize, 0u64, 0u64, 0u64, 0u64, 0u64);
     let experts = model.experts().experts();
     let mut formats = std::collections::BTreeSet::new();
     for chunk in &chunks[..count] {
@@ -2033,7 +2133,9 @@ fn resident_cache_packs_original_blob_formats_with_unchanged_slot_and_part_ident
             assert_eq!(offsets[slot] % 4096, 0);
             let entry = entries[slot];
             let format = model.experts().format(entry / experts).unwrap();
-            let parts = model.expert_parts(entry / experts, entry % experts).unwrap();
+            let parts = model
+                .expert_parts(entry / experts, entry % experts)
+                .unwrap();
             formats.insert(format.bytes);
             let bytes = (format.bytes + 4095) & !4095;
             for part in parts {
@@ -2045,7 +2147,10 @@ fn resident_cache_packs_original_blob_formats_with_unchanged_slot_and_part_ident
                 assert!(destination + part.bytes <= chunk.bytes);
                 payload += part.bytes;
             }
-            assert_eq!(parts.iter().map(|part|part.bytes).sum::<u64>(), format.bytes);
+            assert_eq!(
+                parts.iter().map(|part| part.bytes).sum::<u64>(),
+                format.bytes
+            );
             slot_padding += bytes - format.bytes;
             end += bytes;
         }
@@ -2072,11 +2177,18 @@ fn packed_cache_addresses_do_not_overlap_original_bank_aliases() {
     let named = model.cache_slots(&mut entries).unwrap() as usize;
     let mut offsets = vec![0; named];
     let mut chunks = [modelos_core::model::CacheChunk::EMPTY; 64];
-    let count = model.pack_cache(&entries[..named], &mut offsets, &mut chunks).unwrap();
+    let count = model
+        .pack_cache(&entries[..named], &mut offsets, &mut chunks)
+        .unwrap();
     let mut aliases = Vec::new();
     for a in 0..image.program_aliases() {
         let alias = image.alias(a).unwrap();
-        aliases.push(("program", alias.bank, alias.va, image.bank(alias.bank).unwrap().bytes));
+        aliases.push((
+            "program",
+            alias.bank,
+            alias.va,
+            image.bank(alias.bank).unwrap().bytes,
+        ));
     }
     for (class, tensors) in [("tensor", &image.tensors), ("control", image.controls())] {
         for b in 0..tensors.banks() {
@@ -2093,24 +2205,61 @@ fn packed_cache_addresses_do_not_overlap_original_bank_aliases() {
         let va = base + chunk.offset;
         for &(class, bank, at, bytes) in &aliases {
             if va < at + bytes && at < va + chunk.bytes {
-                conflicts.push((c,class,bank,va,chunk.bytes,at,bytes));
+                conflicts.push((c, class, bank, va, chunk.bytes, at, bytes));
             }
         }
     }
-    eprintln!("packed_cache_address base={base:#x} chunks={count} aliases={} conflicts={conflicts:x?}", aliases.len());
+    eprintln!(
+        "packed_cache_address base={base:#x} chunks={count} aliases={} conflicts={conflicts:x?}",
+        aliases.len()
+    );
     assert!(conflicts.is_empty());
     // Use the same real VA broker as Residency, including the model's
     // logical driver windows. This failed before the chunk relocation.
-    let mut addresses = memory::AddressReservations::<1024>::new(memory::Range { address: 0, bytes: 1 << 49 }).unwrap();
+    let mut addresses = memory::AddressReservations::<1024>::new(memory::Range {
+        address: 0,
+        bytes: 1 << 49,
+    })
+    .unwrap();
     for &(_, _, va, bytes) in &aliases {
-        let align = if va % (2 << 20) == 0 && bytes % (2 << 20) == 0 { 2 << 20 } else { 4096 };
-        addresses.reserve_at(memory::Range { address: va, bytes }, align).unwrap();
+        let align = if va % (2 << 20) == 0 && bytes % (2 << 20) == 0 {
+            2 << 20
+        } else {
+            4096
+        };
+        addresses
+            .reserve_at(memory::Range { address: va, bytes }, align)
+            .unwrap();
     }
     let context = image.graphs.context().unwrap();
     let end = (context.local_window + (1 << 32)).min(context.shared_window);
-    addresses.reserve_at(memory::Range { address: context.local_window, bytes: end - context.local_window }, 4096).unwrap();
-    addresses.reserve_at(memory::Range { address: context.shared_window, bytes: 1 << 32 }, 4096).unwrap();
+    addresses
+        .reserve_at(
+            memory::Range {
+                address: context.local_window,
+                bytes: end - context.local_window,
+            },
+            4096,
+        )
+        .unwrap();
+    addresses
+        .reserve_at(
+            memory::Range {
+                address: context.shared_window,
+                bytes: 1 << 32,
+            },
+            4096,
+        )
+        .unwrap();
     for chunk in &chunks[..count] {
-        addresses.reserve_at(memory::Range { address: base + chunk.offset, bytes: chunk.bytes }, 2 << 20).unwrap();
+        addresses
+            .reserve_at(
+                memory::Range {
+                    address: base + chunk.offset,
+                    bytes: chunk.bytes,
+                },
+                2 << 20,
+            )
+            .unwrap();
     }
 }

@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: MIT
 //! Original hyper-connection read/write and optional following normalization.
 //! Each segment uses the same retained Program; no device post or host wait.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     linear::{Matrix, Precision},
     program::{self, Arguments as Args, Program, Registry},
     Model,
 };
-use modelos_core::{gpu::{
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},
-    },Work};
+    },
+    Work,
+};
 type Result<T> = gpu::Result<T>;
 #[derive(Clone, Copy)]
 pub enum Half {

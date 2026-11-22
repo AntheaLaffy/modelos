@@ -4,9 +4,18 @@
 //! One owner CPU port aggregates the existing per-AP SPSC rings. Registry
 //! entries name only this concrete production backend, never arbitrary code.
 use super::{Expert, ProductionKernels};
-use crate::{engine::{CpuDevice, CpuKernels, CpuQueue, Worker}, memory::{Location, Object}, Error, Result, engine::Rows};
-use core::{cell::UnsafeCell, ptr, sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering}};
 use crate::platform::processor::{CPUS, MAX_CPUS};
+use crate::{
+    engine::Rows,
+    engine::{CpuDevice, CpuKernels, CpuQueue, Worker},
+    memory::{Location, Object},
+    Error, Result,
+};
+use core::{
+    cell::UnsafeCell,
+    ptr,
+    sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering},
+};
 
 const NEW: u32 = 0;
 const LIVE: u32 = 1;
@@ -58,26 +67,42 @@ static ASSIGNED: [AtomicPtr<Assignment<'static, 'static>>; MAX_CPUS] =
 impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
     /// Split the same existing queue into an owner port and a typed AP body.
     /// Each AP's table must borrow its own disjoint mutable scratch/output.
-    pub fn new(queue: &'queue mut CpuQueue<1>, experts: &'queue mut [Expert<'buffers>])
-        -> Result<(CpuDevice<'queue, 1>, Self)> {
+    pub fn new(
+        queue: &'queue mut CpuQueue<1>,
+        experts: &'queue mut [Expert<'buffers>],
+    ) -> Result<(CpuDevice<'queue, 1>, Self)> {
         let (device, worker) = queue.split()?;
-        Ok((device, Self {
-            context: UnsafeCell::new(Context { worker, kernels: Backend::Production(ProductionKernels::new(experts)) }),
-            state: AtomicU32::new(NEW),
-            observed_core: AtomicU32::new(u32::MAX),
-            completed: AtomicUsize::new(0),
-        }))
+        Ok((
+            device,
+            Self {
+                context: UnsafeCell::new(Context {
+                    worker,
+                    kernels: Backend::Production(ProductionKernels::new(experts)),
+                }),
+                state: AtomicU32::new(NEW),
+                observed_core: AtomicU32::new(u32::MAX),
+                completed: AtomicUsize::new(0),
+            },
+        ))
     }
     /// The same split for a model's own CPU kernels (`Backend::Model`).
-    pub fn with_kernels(queue: &'queue mut CpuQueue<1>, kernels: &'queue mut dyn CpuKernels)
-        -> Result<(CpuDevice<'queue, 1>, Self)> {
+    pub fn with_kernels(
+        queue: &'queue mut CpuQueue<1>,
+        kernels: &'queue mut dyn CpuKernels,
+    ) -> Result<(CpuDevice<'queue, 1>, Self)> {
         let (device, worker) = queue.split()?;
-        Ok((device, Self {
-            context: UnsafeCell::new(Context { worker, kernels: Backend::Model(kernels) }),
-            state: AtomicU32::new(NEW),
-            observed_core: AtomicU32::new(u32::MAX),
-            completed: AtomicUsize::new(0),
-        }))
+        Ok((
+            device,
+            Self {
+                context: UnsafeCell::new(Context {
+                    worker,
+                    kernels: Backend::Model(kernels),
+                }),
+                state: AtomicU32::new(NEW),
+                observed_core: AtomicU32::new(u32::MAX),
+                completed: AtomicUsize::new(0),
+            },
+        ))
     }
     /// Publish to one dedicated online AP. The caller then wakes it using the
     /// existing platform rendezvous; descriptor posts need no further wake.
@@ -90,13 +115,26 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
     /// publication. Never drop a possibly published registration on failure.
     pub unsafe fn publish(&self, core: u32) -> Result<()> {
         let slot = core as usize;
-        if slot == 0 || slot >= MAX_CPUS { return Err(Error::Invalid); }
+        if slot == 0 || slot >= MAX_CPUS {
+            return Err(Error::Invalid);
+        }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if core >= CPUS.load(Ordering::Acquire) { return Err(Error::Invalid); }
-        self.state.compare_exchange(NEW, LIVE, Ordering::AcqRel, Ordering::Acquire)
+        if core >= CPUS.load(Ordering::Acquire) {
+            return Err(Error::Invalid);
+        }
+        self.state
+            .compare_exchange(NEW, LIVE, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::State)?;
         let pointer = self as *const Self as *mut Assignment<'static, 'static>;
-        if ASSIGNED[slot].compare_exchange(ptr::null_mut(), pointer, Ordering::Release, Ordering::Acquire).is_err() {
+        if ASSIGNED[slot]
+            .compare_exchange(
+                ptr::null_mut(),
+                pointer,
+                Ordering::Release,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
             self.state.store(NEW, Ordering::Release);
             return Err(Error::State);
         }
@@ -109,18 +147,29 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
     /// Post no further Ops. Retain every referenced owner until is_stopped()
     /// observes the AP's acknowledgement; cancellation alone is insufficient.
     pub unsafe fn stop(&self) -> Result<()> {
-        self.state.compare_exchange(LIVE, STOPPING, Ordering::AcqRel, Ordering::Acquire)
-            .map(|_| ()).map_err(|_| Error::State)
+        self.state
+            .compare_exchange(LIVE, STOPPING, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| ())
+            .map_err(|_| Error::State)
     }
-    pub fn is_stopped(&self) -> bool { self.state.load(Ordering::Acquire) == STOPPED }
-    pub fn completed(&self) -> usize { self.completed.load(Ordering::Acquire) }
+    pub fn is_stopped(&self) -> bool {
+        self.state.load(Ordering::Acquire) == STOPPED
+    }
+    pub fn completed(&self) -> usize {
+        self.completed.load(Ordering::Acquire)
+    }
     pub fn observed_core(&self) -> Option<u32> {
-        match self.observed_core.load(Ordering::Acquire) { u32::MAX => None, core => Some(core) }
+        match self.observed_core.load(Ordering::Acquire) {
+            u32::MAX => None,
+            core => Some(core),
+        }
     }
 }
 
 /// Number of actual online APs, excluding the boot/owner core.
-pub fn online_workers() -> usize { (CPUS.load(Ordering::Acquire) as usize).saturating_sub(1) }
+pub fn online_workers() -> usize {
+    (CPUS.load(Ordering::Acquire) as usize).saturating_sub(1)
+}
 
 /// Poll this AP's registered ring; true means it must remain on that ring.
 /// Unassigned APs return to the platform's existing fence/idle path.
@@ -131,11 +180,17 @@ pub fn online_workers() -> usize { (CPUS.load(Ordering::Acquire) as usize).satur
 /// may run that core's body. The owner obeys publish/stop retention contracts.
 pub unsafe fn poll(core: u32) -> bool {
     let slot = core as usize;
-    if slot == 0 || slot >= MAX_CPUS { return false; }
+    if slot == 0 || slot >= MAX_CPUS {
+        return false;
+    }
     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    if crate::platform::processor::core_slot() != Some(core) { return false; }
+    if crate::platform::processor::core_slot() != Some(core) {
+        return false;
+    }
     let pointer = ASSIGNED[slot].load(Ordering::Acquire);
-    if pointer.is_null() { return false; }
+    if pointer.is_null() {
+        return false;
+    }
     let assignment = &*pointer;
     if assignment.state.load(Ordering::Acquire) == STOPPING {
         // Remove the only discoverable pointer before the final access. The

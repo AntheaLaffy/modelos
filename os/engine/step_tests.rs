@@ -68,7 +68,9 @@ fn owner_polls_fanout_backpressure_and_join() {
                 rows: Rows {
                     first: 0,
                     count: 32,
-                }, producer: Producer::NONE, release: Release::NONE,
+                },
+                producer: Producer::NONE,
+                release: Release::NONE,
             },
             after: &[0],
         },
@@ -162,7 +164,9 @@ fn uncertain_post_never_releases_reservations() {
         op: Op::Cpu {
             kernel: 1,
             args: 0,
-            rows: Rows { first: 0, count: 1 }, producer: Producer::NONE, release: Release::NONE,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
         },
         after: &[],
     }];
@@ -256,7 +260,9 @@ fn routing_completion_can_extend_a_round_before_it_is_sealed() {
         op: Op::Cpu {
             kernel: 3,
             args: 44,
-            rows: current_routed_rows, producer: Producer::NONE, release: Release::NONE,
+            rows: current_routed_rows,
+            producer: Producer::NONE,
+            release: Release::NONE,
         },
         after: &[0],
     })
@@ -390,14 +396,20 @@ fn a_multi_node_round_reads_through_the_same_drained_view() {
     ];
     let work = [
         Work {
-            handle: Handle { slot: 1, generation: 1 },
+            handle: Handle {
+                slot: 1,
+                generation: 1,
+            },
             request: 2,
             position: 0,
             token: 8,
             count: 1,
         },
         Work {
-            handle: Handle { slot: 3, generation: 1 },
+            handle: Handle {
+                slot: 3,
+                generation: 1,
+            },
             request: 4,
             position: 0,
             token: 9,
@@ -408,7 +420,11 @@ fn a_multi_node_round_reads_through_the_same_drained_view() {
     {
         let view: &dyn DrainedStep = &step;
         assert_eq!(view.step_id(), 7);
-        assert_eq!(view.batch().len(), 2, "the round's own Work, not a fixed one");
+        assert_eq!(
+            view.batch().len(),
+            2,
+            "the round's own Work, not a fixed one"
+        );
         // The view is what retire sees; it reports the Step's own
         // lifecycle, so a round that has not run reads Ready.
         assert_eq!(view.status(), Status::Ready);
@@ -549,7 +565,13 @@ fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
     // A loaded model: the Binding holds the retained runtime, and `load`
     // turns it into the `Native` the Engine owns.
     let image = crate::Image::candidate(
-        crate::Identity { weights: [1; 32], code: [2; 32], layout: 1, platform: 120, adapter: 0 },
+        crate::Identity {
+            weights: [1; 32],
+            code: [2; 32],
+            layout: 1,
+            platform: 120,
+            adapter: 0,
+        },
         crate::Envelope {
             host: 60,
             device: 60,

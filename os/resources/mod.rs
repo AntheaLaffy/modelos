@@ -65,8 +65,10 @@ pub struct SourceExtent {
 
 /// Placement descriptions consumed by Memory and device mechanisms.
 mod placement;
-pub use placement::{Kind, Tier, TIERS, Location, Object, Move};
+pub use placement::{Kind, Location, Move, Object, Tier, TIERS};
 /// One shared contract for device work and its exact completion.
 mod execution;
-pub use execution::{Rows, Producer, Release, Frame, Op, Ticket, Posted, Completion, Device, Work, Status};
+pub use execution::{
+    Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket, Work,
+};
 pub use execution::{Error as ExecutionError, Result as ExecutionResult};

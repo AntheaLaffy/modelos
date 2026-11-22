@@ -62,7 +62,9 @@ impl<'a> BootCatalogue<'a> {
         let arenas = u32at(bytes, 20);
         let extent = u32at(bytes, 24) as usize;
         let arena_start = 32u64 + segments as u64 * 40;
-        let end = arena_start.checked_add(arenas as u64 * 24).ok_or(Error::Invalid)?;
+        let end = arena_start
+            .checked_add(arenas as u64 * 24)
+            .ok_or(Error::Invalid)?;
         if extent != bytes.len()
             || extent & 511 != 0
             || extent as u64 > disk_bytes
@@ -288,7 +290,9 @@ impl<'a> BootCatalogue<'a> {
         let segments = (0..self.segments)
             .filter(|&i| self.segment(i).unwrap().device == 0)
             .count();
-        (self.arenas as usize).checked_add(segments).ok_or(Error::Invalid)
+        (self.arenas as usize)
+            .checked_add(segments)
+            .ok_or(Error::Invalid)
     }
     /// One original extent. Sector padding is retained for DMA, while Segment
     /// bytes still name only logical payload/CRC input bytes.

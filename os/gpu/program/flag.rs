@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! A retained coherent producer flag, distinct from the native Step release.
+use crate::gpu::{launch, Error, Result};
 use crate::memory::state::transfer::MappedRange;
-use crate::gpu::{ launch, Error, Result};
+use crate::resources::{ExecutionResult, Producer, Release};
 use core::sync::atomic::{AtomicU32, Ordering};
-use crate::resources::{Producer, Release, ExecutionResult};
 
 /// One producer epoch shared by CPU and GPU readers. This supplies ordering,
 /// never the producer's success result or a Channel/Step completion ticket.

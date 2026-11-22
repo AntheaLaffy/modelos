@@ -42,7 +42,11 @@ pub fn plan<'a, const N: usize, const B: usize>(
     if layers == 0 || interval == 0 {
         return Err(crate::Error::Invalid);
     }
-    let mut planned = [Stage { layer: 0, program: 0, kind: 0 }; MAX_STAGES];
+    let mut planned = [Stage {
+        layer: 0,
+        program: 0,
+        kind: 0,
+    }; MAX_STAGES];
     let count = stages(layers, interval, first_program, &mut planned)?;
     place(step, &planned[..count])
 }
@@ -69,12 +73,7 @@ pub struct Stage {
 /// walk that reads the routing it wrote.
 /// `out` must hold one entry a stage; a deeper Image than it can hold is
 /// refused, which is the Step's own capacity and nothing else.
-pub fn stages(
-    layers: u32,
-    interval: u32,
-    first_program: u64,
-    out: &mut [Stage],
-) -> Result<usize> {
+pub fn stages(layers: u32, interval: u32, first_program: u64, out: &mut [Stage]) -> Result<usize> {
     if layers == 0 || interval == 0 {
         return Err(crate::Error::Invalid);
     }
@@ -85,7 +84,11 @@ pub fn stages(
         if at == capacity {
             return Err(crate::Error::Capacity);
         }
-        out[at] = Stage { layer, program: *program, kind };
+        out[at] = Stage {
+            layer,
+            program: *program,
+            kind,
+        };
         at += 1;
         *program = program.checked_add(1).ok_or(crate::Error::Capacity)?;
         Ok(())
@@ -95,7 +98,15 @@ pub fn stages(
             push(layer, 0, &mut program)?;
             push(layer, 1, &mut program)?;
         }
-        push(layer, if layer % interval == interval - 1 { 3 } else { 2 }, &mut program)?;
+        push(
+            layer,
+            if layer % interval == interval - 1 {
+                3
+            } else {
+                2
+            },
+            &mut program,
+        )?;
         push(layer, 4, &mut program)?;
     }
     Ok(at)

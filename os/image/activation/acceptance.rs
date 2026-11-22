@@ -2,18 +2,20 @@
 //! NativeAcceptance returns the original fenced compiler binding to its caller.
 //! The resource Step initializes model state; coherent command Objects need
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
-use crate::memory::state::transfer::MappedRange;
-use super::retirement::Allocation;
 use super::resources::Resources;
+use super::retirement::Allocation;
+use crate::memory::state::transfer::MappedRange;
 use crate::{
-    model::activation::{BindFailure,ExecutionLayout},
-    model::runtime::Binding,
-    gpu::{ execution::Flight, page_tables::Mapping, program::{StagingLayout, Storage}},
-    memory::{Kind, ObjectId, Tier},
-    gpu::device::{channels::Taken,space::Space},
-    platform::{
-        objects::RamBuffer,
+    gpu::device::{channels::Taken, space::Space},
+    gpu::{
+        execution::Flight,
+        page_tables::Mapping,
+        program::{StagingLayout, Storage},
     },
+    memory::{Kind, ObjectId, Tier},
+    model::activation::{BindFailure, ExecutionLayout},
+    model::runtime::Binding,
+    platform::objects::RamBuffer,
     Error, Result,
 };
 use core::{
@@ -26,7 +28,7 @@ use core::{
 const MAPS: usize = 4;
 
 #[cfg(test)]
-#[path="acceptance_tests.rs"]
+#[path = "acceptance_tests.rs"]
 mod tests;
 
 fn place(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
@@ -51,9 +53,13 @@ fn pages(bytes: usize) -> Result<usize> {
 // large leaves for a descriptor body's full granules and small leaves only
 // for its tail. A large Image's descriptors must not consume a small-leaf
 // table Object for every 2 MiB in each of its source/destination mappings.
-fn descriptor_alignment(bytes:usize)->usize{
-    let granule=crate::gpu::page_tables::backing_geometry().granule as usize;
-    if bytes>=granule{granule}else{4096}
+fn descriptor_alignment(bytes: usize) -> usize {
+    let granule = crate::gpu::page_tables::backing_geometry().granule as usize;
+    if bytes >= granule {
+        granule
+    } else {
+        4096
+    }
 }
 /// Retains every command Object, mapping and refused Binding through recovery.
 /// A successful bind transfers the original Channel and compiler to Core only.
@@ -82,20 +88,34 @@ pub struct Acceptance {
 impl Acceptance {
     /// The SAME workspace and descriptor requests prepare makes, before any
     /// command storage, mapping or model channel is consumed.
-    fn device_bytes(execution:ExecutionLayout)->Result<[(u64,u64);2]>{
-        let workspace=execution.workspace_bytes().checked_add((2<<20)-1)
-            .map(|bytes|bytes&!((2<<20)-1)).ok_or(Error::Capacity)?;
-        let descriptors=pages(execution.staging().descriptors)?;
-        Ok([(workspace,2<<20),(descriptors as u64,descriptor_alignment(descriptors)as u64)])
+    fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 2]> {
+        let workspace = execution
+            .workspace_bytes()
+            .checked_add((2 << 20) - 1)
+            .map(|bytes| bytes & !((2 << 20) - 1))
+            .ok_or(Error::Capacity)?;
+        let descriptors = pages(execution.staging().descriptors)?;
+        Ok([
+            (workspace, 2 << 20),
+            (descriptors as u64, descriptor_alignment(descriptors) as u64),
+        ])
     }
-    fn needs_room_in<const O:usize,const R:usize>(execution:ExecutionLayout,
-        memory:&crate::memory::ObjectMemory<O,R>)->Result<bool>{
-        memory.needs_room_for(Tier::Vram,Self::device_bytes(execution)?.into_iter().map(Ok))
-            .map_err(|_|Error::Capacity)
+    fn needs_room_in<const O: usize, const R: usize>(
+        execution: ExecutionLayout,
+        memory: &crate::memory::ObjectMemory<O, R>,
+    ) -> Result<bool> {
+        memory
+            .needs_room_for(
+                Tier::Vram,
+                Self::device_bytes(execution)?.into_iter().map(Ok),
+            )
+            .map_err(|_| Error::Capacity)
     }
-    pub(crate) fn needs_room(resources:&Resources<'static>)->Result<bool>{
-        let execution=resources.model().execution_layout(resources.registry()?)?;
-        unsafe{crate::platform::objects::with_memory(|memory|Self::needs_room_in(execution,memory))}
+    pub(crate) fn needs_room(resources: &Resources<'static>) -> Result<bool> {
+        let execution = resources.model().execution_layout(resources.registry()?)?;
+        unsafe {
+            crate::platform::objects::with_memory(|memory| Self::needs_room_in(execution, memory))
+        }
     }
     /// # Safety
     /// Called by the serialized original entry after Resources' complete Step.
@@ -108,7 +128,9 @@ impl Acceptance {
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
         let registry = resources.registry().map_err(|e| (e, None))?;
-        let execution = resources.model().execution_layout(registry)
+        let execution = resources
+            .model()
+            .execution_layout(registry)
             .map_err(|e| (e, None))?;
         let layout = execution.staging();
         let depth = resources.channel_depth();
@@ -158,12 +180,19 @@ impl Acceptance {
             align_of::<&Mapping>(),
         )?;
         let (flights, end) = place(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let (arguments, end) = place(end, 1, self.execution.frame().size(), self.execution.frame().align())?;
+        let (arguments, end) = place(
+            end,
+            1,
+            self.execution.frame().size(),
+            self.execution.frame().align(),
+        )?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
                 end as u64,
-                align_of::<Allocation>().max(align_of::<Flight>()).max(self.execution.frame().align()) as u64,
+                align_of::<Allocation>()
+                    .max(align_of::<Flight>())
+                    .max(self.execution.frame().align()) as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
@@ -195,19 +224,28 @@ impl Acceptance {
             .ok_or(Error::Capacity)?;
         for (i, bytes) in [self.layout.descriptors, push].into_iter().enumerate() {
             let bytes = pages(bytes)?;
-            let alignment=if i==0{descriptor_alignment(bytes)as u64}else{4096};
-            let ram = RamBuffer::allocate(4, bytes as u64, alignment).map_err(|_| Error::Capacity)?;
+            let alignment = if i == 0 {
+                descriptor_alignment(bytes) as u64
+            } else {
+                4096
+            };
+            let ram =
+                RamBuffer::allocate(4, bytes as u64, alignment).map_err(|_| Error::Capacity)?;
             self.arenas[i] = Some(ram);
             (*self.slots.add(i)).id = Some(self.arenas[i].as_ref().unwrap().object());
             ptr::write_bytes(self.arenas[i].as_ref().unwrap().pointer(), 0, bytes);
             // Store the charged Object before any fallible VA/MMU operation.
-            (*self.slots.add(i)).reservation =
-                Some(space.reserve_object(self.arenas[i].as_ref().unwrap().object(), alignment).map_err(|e| {
-                    self.mmu_error = Some(e);
-                    Error::Capacity
-                })?);
+            (*self.slots.add(i)).reservation = Some(
+                space
+                    .reserve_object(self.arenas[i].as_ref().unwrap().object(), alignment)
+                    .map_err(|e| {
+                        self.mmu_error = Some(e);
+                        Error::Capacity
+                    })?,
+            );
         }
-        let [(bytes,workspace_alignment),(descriptor_bytes,descriptor_alignment)]=Self::device_bytes(self.execution)?;
+        let [(bytes, workspace_alignment), (descriptor_bytes, descriptor_alignment)] =
+            Self::device_bytes(self.execution)?;
         (*self.slots.add(2)).id = Some(
             space
                 .allocate(Kind::Tensor, Tier::Vram, bytes, workspace_alignment)
@@ -216,22 +254,32 @@ impl Acceptance {
                     Error::Capacity
                 })?,
         );
-        (*self.slots.add(2)).reservation = Some(space.reserve_object((*self.slots.add(2)).id.unwrap(), workspace_alignment).map_err(|e| {
-            self.mmu_error = Some(e);
-            Error::Capacity
-        })?);
-        let bytes = descriptor_bytes;
-        let alignment=descriptor_alignment;
-        (*self.slots.add(3)).id = Some(
-            space.allocate(Kind::Program, Tier::Vram, bytes, alignment).map_err(|e| {
-                self.mmu_error = Some(e);
-                Error::Capacity
-            })?,
+        (*self.slots.add(2)).reservation = Some(
+            space
+                .reserve_object((*self.slots.add(2)).id.unwrap(), workspace_alignment)
+                .map_err(|e| {
+                    self.mmu_error = Some(e);
+                    Error::Capacity
+                })?,
         );
-        (*self.slots.add(3)).reservation = Some(space.reserve_object((*self.slots.add(3)).id.unwrap(), alignment).map_err(|e| {
-            self.mmu_error = Some(e);
-            Error::Capacity
-        })?);
+        let bytes = descriptor_bytes;
+        let alignment = descriptor_alignment;
+        (*self.slots.add(3)).id = Some(
+            space
+                .allocate(Kind::Program, Tier::Vram, bytes, alignment)
+                .map_err(|e| {
+                    self.mmu_error = Some(e);
+                    Error::Capacity
+                })?,
+        );
+        (*self.slots.add(3)).reservation = Some(
+            space
+                .reserve_object((*self.slots.add(3)).id.unwrap(), alignment)
+                .map_err(|e| {
+                    self.mmu_error = Some(e);
+                    Error::Capacity
+                })?,
+        );
         Ok(())
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
@@ -298,17 +346,23 @@ impl Acceptance {
         let desc = self.arenas[0].as_ref().unwrap();
         let push = self.arenas[1].as_ref().unwrap();
         let signal_offset = push.physical().bytes - 4;
-        let timing_offset=(signal_offset-32)&!15;
-        let timing=crate::gpu::program::Timing::after_mapping(
-            MappedRange::new(self.mapping(1)?,timing_offset,32).map_err(|_|Error::Invalid)?,
-            &*push.pointer().add(timing_offset as usize).cast::<[UnsafeCell<u64>;4]>())
-            .map_err(|_|Error::Invalid)?;
+        let timing_offset = (signal_offset - 32) & !15;
+        let timing = crate::gpu::program::Timing::after_mapping(
+            MappedRange::new(self.mapping(1)?, timing_offset, 32).map_err(|_| Error::Invalid)?,
+            &*push
+                .pointer()
+                .add(timing_offset as usize)
+                .cast::<[UnsafeCell<u64>; 4]>(),
+        )
+        .map_err(|_| Error::Invalid)?;
         let storage = Storage {
             timing: Some(timing),
             descriptors: MappedRange::new(self.mapping(3)?, 0, self.layout.descriptors as u64)
                 .map_err(|_| Error::Invalid)?,
-            descriptor_source: Some(MappedRange::new(self.mapping(0)?, 0, self.layout.descriptors as u64)
-                .map_err(|_| Error::Invalid)?),
+            descriptor_source: Some(
+                MappedRange::new(self.mapping(0)?, 0, self.layout.descriptors as u64)
+                    .map_err(|_| Error::Invalid)?,
+            ),
             descriptor_bytes: core::slice::from_raw_parts_mut(
                 desc.pointer(),
                 self.layout.descriptors,
@@ -365,7 +419,10 @@ impl Acceptance {
                 });
                 return Err(e);
             }
-            Err(BindFailure::Binding(e,b))=>{self.binding=Some(b);return Err(e)}
+            Err(BindFailure::Binding(e, b)) => {
+                self.binding = Some(b);
+                return Err(e);
+            }
         };
         self.binding = Some(binding);
         self.done = true;
@@ -374,7 +431,9 @@ impl Acceptance {
     /// Return the original model binding after every resource/MMU fence.
     /// The caller owns registry publication and must retain a refused binding.
     pub fn take_binding(&mut self) -> Result<Binding<'static>> {
-        if !self.is_prepared() { return Err(Error::State); }
+        if !self.is_prepared() {
+            return Err(Error::State);
+        }
         self.binding.take().ok_or(Error::State)
     }
     /// Retain the same failed publication, including its channel/operand views.
@@ -383,20 +442,28 @@ impl Acceptance {
         self.failed = Some(error);
     }
     /// This resource owner prepared the binding; only Engine may publish Ready.
-    pub fn is_prepared(&self)->bool{self.done && self.failed.is_none()}
+    pub fn is_prepared(&self) -> bool {
+        self.done && self.failed.is_none()
+    }
     /// Whether this stage still holds the binding it prepared. A completed
     /// stage whose binding a previous activation took is prepared but cannot
     /// hand one out again.
-    pub fn has_binding(&self)->bool{self.binding.is_some()}
+    pub fn has_binding(&self) -> bool {
+        self.binding.is_some()
+    }
     /// The actual Image identity bound to this same registered Instance.
-    pub fn image_key(&self)->u64{self.image_key}
+    pub fn image_key(&self) -> u64 {
+        self.image_key
+    }
     /// Exact charged command extent, not an executed model Program.
     pub fn layout(&self) -> StagingLayout {
         self.layout
     }
     /// Logical scratch extent covered by this activation's actual Mapping.
     /// Actual live GSP compute count used by the original library recipes.
-    pub fn compute_units(&self) -> u32 { self.compute_units }
+    pub fn compute_units(&self) -> u32 {
+        self.compute_units
+    }
     pub fn workspace_bytes(&self) -> u64 {
         self.execution.workspace_bytes()
     }
@@ -410,13 +477,23 @@ impl Acceptance {
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
     /// original frame and every refused owner through uncertainty or reset.
-    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<super::retirement::Retirement>)->Result<bool>{
-        if self.binding.is_some()||self.refused_channel.is_some(){return Err(Error::State)}
-        self.done=false;
-        if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}
-        for owner in &mut self.arenas{super::retirement::buffer(owner)?;}
+    pub(crate) unsafe fn retire(
+        &mut self,
+        space: &mut Space<'_>,
+        next: &mut u64,
+        last: &mut Option<super::retirement::Retirement>,
+    ) -> Result<bool> {
+        if self.binding.is_some() || self.refused_channel.is_some() {
+            return Err(Error::State);
+        }
+        self.done = false;
+        if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
+            return Ok(false);
+        }
+        for owner in &mut self.arenas {
+            super::retirement::buffer(owner)?;
+        }
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
     }
-
 }

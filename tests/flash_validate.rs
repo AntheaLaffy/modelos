@@ -56,7 +56,10 @@ fn the_builds_own_flash_image_is_admitted_body() {
     let path = parts_path();
     let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
-        eprintln!("no Flash model disk at {}; the rejection cases still ran", path.display());
+        eprintln!(
+            "no Flash model disk at {}; the rejection cases still ran",
+            path.display()
+        );
         return;
     };
     flash::Model::validate(&input).expect("the build's own Flash Image is admitted");
@@ -64,7 +67,10 @@ fn the_builds_own_flash_image_is_admitted_body() {
     let mut damaged = input.clone();
     let end = damaged.len();
     damaged[end - 1] ^= 0xff;
-    assert!(flash::Model::validate(&damaged).is_err(), "a damaged locator is refused");
+    assert!(
+        flash::Model::validate(&damaged).is_err(),
+        "a damaged locator is refused"
+    );
 }
 
 #[test]
@@ -99,10 +105,14 @@ fn the_factory_selects_a_flash_image_and_refuses_other_bytes_body() {
     let path = parts_path();
     let path = Path::new(&path);
     let Some(input) = physical_parts(path) else {
-        eprintln!("no Flash model disk at {}; the factory arm was not exercised", path.display());
+        eprintln!(
+            "no Flash model disk at {}; the factory arm was not exercised",
+            path.display()
+        );
         return;
     };
-    let directory = Directory::parse(&input).expect("the admitted bytes parse as a graph directory");
+    let directory =
+        Directory::parse(&input).expect("the admitted bytes parse as a graph directory");
     FACTORY
         .graph_layout(&directory)
         .expect("the factory selects a Flash graph Image");
@@ -193,16 +203,24 @@ fn the_flash_context_reports_the_images_own_facts_body() {
     assert_eq!(original.cache_slots(&mut index).unwrap(), cache.slots);
     let mut offsets = vec![0; cache.slots as usize];
     let mut chunks = [modelos_core::model::CacheChunk::EMPTY; 64];
-    let count = original.pack_cache(&index, &mut offsets, &mut chunks).unwrap();
+    let count = original
+        .pack_cache(&index, &mut offsets, &mut chunks)
+        .unwrap();
     for (c, chunk) in chunks[..count].iter().enumerate() {
         assert_eq!(model.cache_chunk(c).unwrap(), Some(*chunk));
         for slot in chunk.first..chunk.first + chunk.slots {
-            assert_eq!(model.cache_slot_offset(slot).unwrap(), offsets[slot as usize]);
+            assert_eq!(
+                model.cache_slot_offset(slot).unwrap(),
+                offsets[slot as usize]
+            );
             let mut parts = [modelos_core::model::CachePart::default(); 3];
             assert_eq!(model.cache_parts(slot, &mut parts).unwrap(), 3);
             for part in parts {
                 assert!(offsets[slot as usize] >= chunk.offset);
-                assert!(offsets[slot as usize] - chunk.offset + part.destination + part.bytes <= chunk.bytes);
+                assert!(
+                    offsets[slot as usize] - chunk.offset + part.destination + part.bytes
+                        <= chunk.bytes
+                );
             }
         }
     }
@@ -219,7 +237,11 @@ fn the_flash_context_reports_the_images_own_facts_body() {
         c += 1;
     }
     assert_eq!(default_slots, cache.slots);
-    eprintln!("factory compact_cache chunks={count} slots={} context_bytes={}", cache.slots, layout.size());
+    eprintln!(
+        "factory compact_cache chunks={count} slots={} context_bytes={}",
+        cache.slots,
+        layout.size()
+    );
     let facts = model.facts();
     let description = directory.description();
     // The Image's own numbers, not a caller's.
@@ -228,8 +250,10 @@ fn the_flash_context_reports_the_images_own_facts_body() {
     assert_eq!(facts.family, 2, "the graph family, not a native one");
     assert!(facts.layers > 0 && facts.hidden > 0, "geometry is read");
     assert!(facts.batch > 0, "the Live port's row count");
-    eprintln!("facts: key={} vocab={} layers={} hidden={} batch={}",
-        facts.key, facts.vocab, facts.layers, facts.hidden, facts.batch);
+    eprintln!(
+        "facts: key={} vocab={} layers={} hidden={} batch={}",
+        facts.key, facts.vocab, facts.layers, facts.hidden, facts.batch
+    );
     // A Qwen native Image must not be admitted by this same arm.
     assert!(
         !matches!(facts.family, 0 | 1),
@@ -272,15 +296,23 @@ fn the_flash_context_sizes_its_state_from_the_image_body() {
     assert_ne!(at, usize::MAX, "the layout's alignment is reachable");
     let bytes = unsafe { core::slice::from_raw_parts_mut(base.add(at), layout.size()) };
     let model = unsafe { FACTORY.bind_graph(&directory, bytes) }.unwrap();
-    let state = model.state_layout().expect("Flash sizes its state from the Image");
+    let state = model
+        .state_layout()
+        .expect("Flash sizes its state from the Image");
     assert!(state.kv_tokens > 0);
-    assert_eq!(state.page_tokens, 1, "Flash commits per token, not per page");
+    assert_eq!(
+        state.page_tokens, 1,
+        "Flash commits per token, not per page"
+    );
     assert!(state.kv_bytes > 0, "the running bank has bytes");
     // One GDN layer's extent, and the total over every running region
     // (GDN layers, PLE, and each QSA layer's index regions), so the total
     // exceeds any multiple of one layer.
     assert!(state.kv_stride > 0 && state.kv_stride < state.kv_bytes);
-    eprintln!("state: tokens={} layer={} bytes={}", state.kv_tokens, state.kv_stride, state.kv_bytes);
+    eprintln!(
+        "state: tokens={} layer={} bytes={}",
+        state.kv_tokens, state.kv_stride, state.kv_bytes
+    );
 }
 
 #[test]
@@ -295,8 +327,8 @@ fn a_flash_image_needs_every_kernel_it_names_in_the_registry() {
         .unwrap();
 }
 fn a_flash_image_needs_every_kernel_it_names_in_the_registry_body() {
-    use modelos_core::image::Directory;
     use modelos_core::image::modules::Registry;
+    use modelos_core::image::Directory;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
     let path = parts_path();
@@ -330,7 +362,10 @@ fn a_flash_image_needs_every_kernel_it_names_in_the_registry_body() {
             named += 1;
         }
     }
-    assert!(named > 0, "this assertion is not vacuous: the Image names kernels");
+    assert!(
+        named > 0,
+        "this assertion is not vacuous: the Image names kernels"
+    );
     assert!(
         model.validate_registry(empty).is_err(),
         "the Image names kernels, so an empty registry is missing all of them"
@@ -348,8 +383,8 @@ fn the_flash_context_reads_its_wire_counts_from_the_templates() {
         .unwrap();
 }
 fn the_flash_context_reads_its_wire_counts_from_the_templates_body() {
-    use modelos_core::image::Directory;
     use modelos_core::image::modules::Registry;
+    use modelos_core::image::Directory;
     use modelos_core::model::activation::{Factory as _, Model as _};
     use modelos_models::activation::FACTORY;
     let path = parts_path();
@@ -403,11 +438,23 @@ fn the_flash_context_reads_its_wire_counts_from_the_templates_body() {
     };
     let small = layout_at(1024);
     assert_eq!(small.kernels, qmds, "every template's QMDs are resident");
-    assert_eq!(small.push_words, layout_at(1 << 20).push_words,
-        "push words are the largest template's, not the bank's");
-    assert_eq!(layout_at(1024).descriptors, qmds * ((1024 + 255 & !255) + 512));
-    assert_eq!(layout_at(4096).descriptors, qmds * ((4096 + 255 & !255) + 512));
-    assert!(pushes > 0 && small.push_words > 0, "the Image declares a wire");
+    assert_eq!(
+        small.push_words,
+        layout_at(1 << 20).push_words,
+        "push words are the largest template's, not the bank's"
+    );
+    assert_eq!(
+        layout_at(1024).descriptors,
+        qmds * ((1024 + 255 & !255) + 512)
+    );
+    assert_eq!(
+        layout_at(4096).descriptors,
+        qmds * ((4096 + 255 & !255) + 512)
+    );
+    assert!(
+        pushes > 0 && small.push_words > 0,
+        "the Image declares a wire"
+    );
     eprintln!(
         "wire: templates={} qmds={} push_words={} descriptors@1024B={}",
         directory.graphs.count(),

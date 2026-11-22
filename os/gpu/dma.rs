@@ -35,12 +35,22 @@ fn method(offset: u32, count: u32) -> u32 {
 /// write16 bytes (time in the second u64); ordinary releases write one word.
 /// Matching NVIDIA UVM hopper_ce_semaphore_timestamp, without a transfer,
 /// replacement kernel, host wait or WFI. The caller retains the exact extent.
-pub fn semaphore(address:u64,value:u32,timestamp:bool)->Result<[u32;8]> {
-    let bytes=if timestamp {16}else{4};
-    if address & (bytes-1)!=0 {return Err(Error::Invalid);}
-    interval(address,bytes)?;
-    Ok([method(0,1),0xcab5,method(0x240,3),(address>>32) as u32,address as u32,value,
-        method(0x300,1),(1<<26)|(1<<2)|((if timestamp {2}else{1})<<3)])
+pub fn semaphore(address: u64, value: u32, timestamp: bool) -> Result<[u32; 8]> {
+    let bytes = if timestamp { 16 } else { 4 };
+    if address & (bytes - 1) != 0 {
+        return Err(Error::Invalid);
+    }
+    interval(address, bytes)?;
+    Ok([
+        method(0, 1),
+        0xcab5,
+        method(0x240, 3),
+        (address >> 32) as u32,
+        address as u32,
+        value,
+        method(0x300, 1),
+        (1 << 26) | (1 << 2) | ((if timestamp { 2 } else { 1 }) << 3),
+    ])
 }
 
 impl DmaCopy {
@@ -94,21 +104,31 @@ pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
     const TRANSFER: usize = 11;
     const RELEASE: usize = 6;
     let tail = copies.last().ok_or(Error::Invalid)?;
-    let words = copies.len().checked_mul(TRANSFER)
-        .and_then(|n| n.checked_add(RELEASE)).ok_or(Error::Bounds)?;
-    if words > out.len() { return Err(Error::Bounds); }
+    let words = copies
+        .len()
+        .checked_mul(TRANSFER)
+        .and_then(|n| n.checked_add(RELEASE))
+        .ok_or(Error::Bounds)?;
+    if words > out.len() {
+        return Err(Error::Bounds);
+    }
     let completed = |copy: &DmaCopy| DmaCopy {
-        source: copy.source, destination: copy.destination, bytes: copy.bytes,
-        release: tail.release, value: tail.value,
+        source: copy.source,
+        destination: copy.destination,
+        bytes: copy.bytes,
+        release: tail.release,
+        value: tail.value,
     };
     // Protect the actual final release against every transfer, not merely
     // against the last transfer. No intermediate release is emitted.
-    for copy in copies { completed(copy).build()?; }
+    for copy in copies {
+        completed(copy).build()?;
+    }
     for (i, copy) in copies.iter().enumerate() {
         let packet = completed(copy).build()?;
-        out[i*TRANSFER..(i+1)*TRANSFER].copy_from_slice(&packet[..TRANSFER]);
+        out[i * TRANSFER..(i + 1) * TRANSFER].copy_from_slice(&packet[..TRANSFER]);
     }
-    out[copies.len()*TRANSFER..words].copy_from_slice(&tail.build()?[TRANSFER..]);
+    out[copies.len() * TRANSFER..words].copy_from_slice(&tail.build()?[TRANSFER..]);
     Ok(words)
 }
 
@@ -134,11 +154,19 @@ pub fn timestamp_pushbuffer(address: u64) -> Result<[u32; 8]> {
 /// Add one owner-selected release1 to an unpublished QMDv5. Preserve release0,
 /// dependency edges and every unrelated field. An occupied release1 is never
 /// overwritten: its reader can still own a ring or timestamp signal.
-pub fn secondary_release(qmd: &mut [u32; 96], address: u64, value: u32,
-                         timestamp: bool) -> Result<()> {
+pub fn secondary_release(
+    qmd: &mut [u32; 96],
+    address: u64,
+    value: u32,
+    timestamp: bool,
+) -> Result<()> {
     let alignment = if timestamp { 15 } else { 3 };
-    if address == 0 || address & alignment != 0 || address >= 1 << 57
-        || (qmd[14] >> 20) & 15 != 5 || qmd[9] & (1 << 16) != 0 {
+    if address == 0
+        || address & alignment != 0
+        || address >= 1 << 57
+        || (qmd[14] >> 20) & 15 != 5
+        || qmd[9] & (1 << 16) != 0
+    {
         return Err(Error::Invalid);
     }
     qmd[9] = (qmd[9] & 0xffff) | ((if timestamp { 9 } else { 11 }) << 16);
@@ -151,24 +179,31 @@ mod rendezvous_tests {
     use super::*;
     #[test]
     fn secondary_preserves_primary_and_refuses_a_live_reader() {
-        let mut qmd = [0u32; 96];qmd[9]=11|512;qmd[14]=5<<20;
-        qmd[15]=0x2000;qmd[16]=5;qmd[17]=71;
-        let before=qmd;
-        secondary_release(&mut qmd,0x1fffffff0170,23,false).unwrap();
-        assert_eq!(&qmd[15..18],&before[15..18]);
-        assert_eq!(&qmd[24..28],&[0xffff0170,0x1fff,23,0]);
-        let occupied=qmd;
-        assert!(secondary_release(&mut qmd,0x10000,1,true).is_err());
-        assert_eq!(qmd,occupied);
-        for address in [0,0x10001,1<<57] {
-            let mut qmd=before;
-            assert!(secondary_release(&mut qmd,address,1,true).is_err());
-            assert_eq!(qmd,before);
+        let mut qmd = [0u32; 96];
+        qmd[9] = 11 | 512;
+        qmd[14] = 5 << 20;
+        qmd[15] = 0x2000;
+        qmd[16] = 5;
+        qmd[17] = 71;
+        let before = qmd;
+        secondary_release(&mut qmd, 0x1fffffff0170, 23, false).unwrap();
+        assert_eq!(&qmd[15..18], &before[15..18]);
+        assert_eq!(&qmd[24..28], &[0xffff0170, 0x1fff, 23, 0]);
+        let occupied = qmd;
+        assert!(secondary_release(&mut qmd, 0x10000, 1, true).is_err());
+        assert_eq!(qmd, occupied);
+        for address in [0, 0x10001, 1 << 57] {
+            let mut qmd = before;
+            assert!(secondary_release(&mut qmd, address, 1, true).is_err());
+            assert_eq!(qmd, before);
             assert!(timestamp_pushbuffer(address).is_err());
         }
-        let mut qmd=before;
-        secondary_release(&mut qmd,0x1fffffff0100,1,true).unwrap();
-        assert_eq!(qmd[9],(9<<16)|11|512);
-        assert_eq!(timestamp_pushbuffer(0x1fffffff0100).unwrap()[3..6],[0x1fff,0xffff0100,1]);
+        let mut qmd = before;
+        secondary_release(&mut qmd, 0x1fffffff0100, 1, true).unwrap();
+        assert_eq!(qmd[9], (9 << 16) | 11 | 512);
+        assert_eq!(
+            timestamp_pushbuffer(0x1fffffff0100).unwrap()[3..6],
+            [0x1fff, 0xffff0100, 1]
+        );
     }
 }

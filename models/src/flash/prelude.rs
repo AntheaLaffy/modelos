@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: MIT
 //! Original embedding and PLE launch recipes, not new GPU arithmetic.
 //! CPU PLE hash/lookups and activation remain existing owner/device work.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{
-    state,
     linear::{Input, Projection, WeightId},
     mmq,
     program::{self, Arguments as Args, Call, Program, Registry},
-    Model,
+    state, Model,
 };
-use modelos_core::{gpu::{
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},
-    },image::{BankBinding, Part},Work};
+    },
+    image::{BankBinding, Part},
+    Work,
+};
 type Result<T> = gpu::Result<T>;
 pub struct Embedding<'a> {
     /// Exact token IDs for the Work rows, copied into original kernel arguments.

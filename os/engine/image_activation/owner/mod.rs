@@ -10,7 +10,6 @@ pub(in crate::engine) use prefix::PrefixCache;
 
 use crate::log::puts;
 
-
 const STAGES: [unsafe fn(&mut Owner); 11] = [
     Owner::native_image,
     Owner::body_step,
@@ -25,7 +24,6 @@ const STAGES: [unsafe fn(&mut Owner); 11] = [
     Owner::native_acceptance,
 ];
 
-
 fn positions(flags: &[bool]) -> u32 {
     flags
         .iter()
@@ -39,14 +37,24 @@ pub(crate) struct Owner {
     /// Non-owning view of the driver's one pinned System; no copied catalogue.
     system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
     gpu_settled: bool,
-    gpu_space: Option<core::result::Result<
-        crate::gpu::device::space::Space<'static>,
-        (crate::resources::Error, Option<crate::gpu::device::space::Space<'static>>),
-    >>,
-    native_channels: Option<core::result::Result<
-        crate::gpu::device::channels::Channels<'static>,
-        (crate::gpu::Error, Option<crate::gpu::device::channels::Channels<'static>>),
-    >>,
+    gpu_space: Option<
+        core::result::Result<
+            crate::gpu::device::space::Space<'static>,
+            (
+                crate::resources::Error,
+                Option<crate::gpu::device::space::Space<'static>>,
+            ),
+        >,
+    >,
+    native_channels: Option<
+        core::result::Result<
+            crate::gpu::device::channels::Channels<'static>,
+            (
+                crate::gpu::Error,
+                Option<crate::gpu::device::channels::Channels<'static>>,
+            ),
+        >,
+    >,
     native_sources: image::loading::NativeSources,
     current_source: Option<u64>,
     source_publication: Option<crate::image::activation::registration::Source>,
@@ -54,25 +62,32 @@ pub(crate) struct Owner {
     restoring: Option<crate::step::PlacementRequest>,
     restore_failed: bool,
     restore_channel: Option<crate::gpu::device::channels::Taken<'static>>,
-    restore_tokens:u32,
-    restore_growth:Option<crate::image::activation::resources::ReservedState>,
+    restore_tokens: u32,
+    restore_growth: Option<crate::image::activation::resources::ReservedState>,
     next_activation_step: u64,
     retained_activations: Option<crate::engine::image_activation::Retained>,
-    cache_probed:bool,
+    cache_probed: bool,
     refused_activation: Option<crate::engine::image_activation::Completed>,
     native_catalogue_done: bool,
-    native_image: Option<core::result::Result<
-        image::activation::Activation,
-        (crate::engine::objects::Error, Option<image::activation::Activation>),
-    >>,
+    native_image: Option<
+        core::result::Result<
+            image::activation::Activation,
+            (
+                crate::engine::objects::Error,
+                Option<image::activation::Activation>,
+            ),
+        >,
+    >,
     native_image_done: bool,
     native_tokenizer: Option<&'static [u8]>,
     /// The Image's loaded parts, whichever format it named itself in: both
     /// read the same plan through the same reader and Step.
-    body: Option<core::result::Result<
-        image::activation::body::Body,
-        (crate::engine::objects::Error, image::activation::body::Body),
-    >>,
+    body: Option<
+        core::result::Result<
+            image::activation::body::Body,
+            (crate::engine::objects::Error, image::activation::body::Body),
+        >,
+    >,
     body_done: bool,
     /// Whether that body was a graph Image's, which the residency and
     /// programs stages below belong to.
@@ -83,10 +98,8 @@ pub(crate) struct Owner {
     graph_code_bindings: usize,
     /// The graph body's tensor and control arenas, mapped for the GPU in
     /// place; they stand where a native Image's uploaded parts stand.
-    graph_residency: Option<core::result::Result<
-        image::activation::residency::Residency,
-        crate::Error,
-    >>,
+    graph_residency:
+        Option<core::result::Result<image::activation::residency::Residency, crate::Error>>,
     graph_residency_done: bool,
     /// The VRAM that holds a graph Image's VRAM-tier banks (`vram_groups`).
     graph_vram: [Option<crate::memory::ObjectId>; 16],
@@ -99,28 +112,49 @@ pub(crate) struct Owner {
     graph_programs: Option<crate::platform::objects::RamBuffer>,
     /// The copy-engine probe, once the control plane asked for it.
     copy_probe: Option<copy_probe::CopyProbe>,
-    native_upload: Option<core::result::Result<
-        image::activation::upload::Upload<'static>,
-        (crate::engine::objects::Error, Option<image::activation::upload::Upload<'static>>, Option<crate::gpu::device::channels::Taken<'static>>),
-    >>,
+    native_upload: Option<
+        core::result::Result<
+            image::activation::upload::Upload<'static>,
+            (
+                crate::engine::objects::Error,
+                Option<image::activation::upload::Upload<'static>>,
+                Option<crate::gpu::device::channels::Taken<'static>>,
+            ),
+        >,
+    >,
     native_upload_started: bool,
     native_upload_done: bool,
-    native_code: Option<core::result::Result<
-        image::activation::code::Code<'static>,
-        (crate::engine::objects::Error, Option<image::activation::code::Code<'static>>),
-    >>,
+    native_code: Option<
+        core::result::Result<
+            image::activation::code::Code<'static>,
+            (
+                crate::engine::objects::Error,
+                Option<image::activation::code::Code<'static>>,
+            ),
+        >,
+    >,
     native_code_started: bool,
     native_code_done: bool,
-    native_resources: Option<core::result::Result<
-        image::activation::resources::Resources<'static>,
-        (crate::engine::objects::Error, Option<image::activation::resources::Resources<'static>>),
-    >>,
+    native_resources: Option<
+        core::result::Result<
+            image::activation::resources::Resources<'static>,
+            (
+                crate::engine::objects::Error,
+                Option<image::activation::resources::Resources<'static>>,
+            ),
+        >,
+    >,
     native_resources_started: bool,
     native_resources_done: bool,
-    native_acceptance: Option<core::result::Result<
-        image::activation::acceptance::Acceptance,
-        (crate::engine::objects::Error, Option<image::activation::acceptance::Acceptance>),
-    >>,
+    native_acceptance: Option<
+        core::result::Result<
+            image::activation::acceptance::Acceptance,
+            (
+                crate::engine::objects::Error,
+                Option<image::activation::acceptance::Acceptance>,
+            ),
+        >,
+    >,
     native_acceptance_started: bool,
     native_acceptance_done: bool,
     /// A wake's stage boundaries on the wall clock.
@@ -136,23 +170,43 @@ pub(crate) struct Owner {
 /// These are sequential owner wall intervals, including scheduling gaps and
 /// earlier-stage re-polls. Upload includes the body's streaming read work;
 /// they are not CPU-only counters or an extra activation Step.
-fn activation_stage(timing:&mut crate::image::activation::timing::Timing,
-    stage:crate::image::activation::timing::Stage,instance:u64,ticket:u64){
-    unsafe{
-        let Some(row)=timing.enter(stage,envelope::role_now_ns()) else{return};
-        use crate::log::{write_str,role_hex};
-        write_str(c"ROLE_IMAGE activation_stage instance=".as_ptr().cast());role_hex(instance);
-        write_str(c" ticket=".as_ptr().cast());role_hex(ticket);
-        write_str(c" stage=".as_ptr().cast());write_str(row.stage.name().as_ptr().cast());
-        write_str(c" start_ns=".as_ptr().cast());role_hex(row.start);
-        write_str(c" end_ns=".as_ptr().cast());role_hex(row.end);
-        write_str(c" elapsed_ns=".as_ptr().cast());role_hex(row.elapsed);
-        write_str(c" step_elapsed_ns=".as_ptr().cast());role_hex(row.total);
-        write_str(c"; owner_wall_interval_includes_poll_gaps\n".as_ptr().cast());
-        if row.ready{
-            write_str(c"ROLE_IMAGE activation_total instance=".as_ptr().cast());role_hex(instance);
-            write_str(c" ticket=".as_ptr().cast());role_hex(ticket);
-            write_str(c" elapsed_ns=".as_ptr().cast());role_hex(row.total);
+fn activation_stage(
+    timing: &mut crate::image::activation::timing::Timing,
+    stage: crate::image::activation::timing::Stage,
+    instance: u64,
+    ticket: u64,
+) {
+    unsafe {
+        let Some(row) = timing.enter(stage, envelope::role_now_ns()) else {
+            return;
+        };
+        use crate::log::{role_hex, write_str};
+        write_str(c"ROLE_IMAGE activation_stage instance=".as_ptr().cast());
+        role_hex(instance);
+        write_str(c" ticket=".as_ptr().cast());
+        role_hex(ticket);
+        write_str(c" stage=".as_ptr().cast());
+        write_str(row.stage.name().as_ptr().cast());
+        write_str(c" start_ns=".as_ptr().cast());
+        role_hex(row.start);
+        write_str(c" end_ns=".as_ptr().cast());
+        role_hex(row.end);
+        write_str(c" elapsed_ns=".as_ptr().cast());
+        role_hex(row.elapsed);
+        write_str(c" step_elapsed_ns=".as_ptr().cast());
+        role_hex(row.total);
+        write_str(
+            c"; owner_wall_interval_includes_poll_gaps\n"
+                .as_ptr()
+                .cast(),
+        );
+        if row.ready {
+            write_str(c"ROLE_IMAGE activation_total instance=".as_ptr().cast());
+            role_hex(instance);
+            write_str(c" ticket=".as_ptr().cast());
+            role_hex(ticket);
+            write_str(c" elapsed_ns=".as_ptr().cast());
+            role_hex(row.total);
             write_str(c"; prepare_through_ready_owner_wall\n".as_ptr().cast());
         }
     }
@@ -160,7 +214,10 @@ fn activation_stage(timing:&mut crate::image::activation::timing::Timing,
 
 impl Owner {
     /// The one Image pipeline, fed by startup and runtime catalogue requests.
-    pub(crate) unsafe fn new(system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>, models: &'static dyn crate::model::activation::Factory) -> Self {
+    pub(crate) unsafe fn new(
+        system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
+        models: &'static dyn crate::model::activation::Factory,
+    ) -> Self {
         Self {
             models,
             boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
@@ -172,10 +229,14 @@ impl Owner {
             current_source: None,
             source_publication: None,
             runtime_operation: None,
-            restoring: None, restore_failed:false, restore_channel: None,restore_tokens:0,restore_growth:None,
+            restoring: None,
+            restore_failed: false,
+            restore_channel: None,
+            restore_tokens: 0,
+            restore_growth: None,
             next_activation_step: 1,
             retained_activations: None,
-            cache_probed:false,
+            cache_probed: false,
             refused_activation: None,
             native_catalogue_done: false,
             native_image: None,
@@ -214,18 +275,27 @@ impl Owner {
 
     pub(crate) const STAGE_COUNT: usize = STAGES.len();
     /// Shared startup timing only; this carries no activation completion proof.
-    pub(crate) fn startup(&mut self) -> &mut crate::platform::boot::Boot { &mut self.boot }
-    pub(crate) unsafe fn start_catalogue(&mut self, tokenizer: Option<&'static [u8]>, free_step: u64) {
+    pub(crate) fn startup(&mut self) -> &mut crate::platform::boot::Boot {
+        &mut self.boot
+    }
+    pub(crate) unsafe fn start_catalogue(
+        &mut self,
+        tokenizer: Option<&'static [u8]>,
+        free_step: u64,
+    ) {
         self.native_tokenizer = tokenizer;
         let start = (|| {
-            let catalogue = (&*self.system_ptr).catalogue().map_err(|_| crate::Error::Invalid)?;
+            let catalogue = (&*self.system_ptr)
+                .catalogue()
+                .map_err(|_| crate::Error::Invalid)?;
             self.retained_activations = Some(super::Retained::new(&catalogue)?);
             self.start_next_image(free_step.checked_add(1).ok_or(crate::Error::Capacity)?)
         })();
         if let Err(code) = start {
             self.native_image_done = true;
             self.boot.fail(envelope::role_now_ns());
-            puts(c"ROLE_NATIVE_IMAGE source_error code="); envelope::role_hex(code as u64);
+            puts(c"ROLE_NATIVE_IMAGE source_error code=");
+            envelope::role_hex(code as u64);
             puts(c"; owners_retained\n");
         }
     }
@@ -259,23 +329,29 @@ impl Owner {
     /// which have finished. A pass that leaves it unchanged moved nothing,
     /// so the driver spins instead of re-polling devices that are idle.
     pub(crate) fn progress(&self) -> u32 {
-        positions([
-            self.native_image_done,
-            self.body_done,
-            self.graph_residency_done,
-            self.native_upload_started,
-            self.native_upload_done,
-            self.native_code_started,
-            self.native_code_done,
-            self.native_resources_started,
-            self.native_resources_done,
-            self.native_acceptance_started,
-            self.native_acceptance_done,
-        ].as_slice())
+        positions(
+            [
+                self.native_image_done,
+                self.body_done,
+                self.graph_residency_done,
+                self.native_upload_started,
+                self.native_upload_done,
+                self.native_code_started,
+                self.native_code_done,
+                self.native_resources_started,
+                self.native_resources_done,
+                self.native_acceptance_started,
+                self.native_acceptance_done,
+            ]
+            .as_slice(),
+        )
     }
 
     /// Consume the original restored GPU's Space/channel ports exactly once.
-    pub(crate) unsafe fn attach_gpu(&mut self, gpu: &mut crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>) {
+    pub(crate) unsafe fn attach_gpu(
+        &mut self,
+        gpu: &mut crate::gpu::device::Restore<'static, crate::disk::nvme_device::Disk>,
+    ) {
         self.gpu_space = Some(crate::gpu::device::space::Space::new(gpu));
         if matches!(self.gpu_space, Some(Ok(_))) {
             puts(c"ROLE_NATIVE_RESOURCES private_space_ready; model_image_pending\n");
@@ -283,7 +359,10 @@ impl Owner {
             // what each tier holds once the OS and the GPU are
             // up, before any model activates.
             let (vram, ram) = crate::platform::objects::with_memory(|m| {
-                (m.stats(crate::memory::Tier::Vram), m.stats(crate::memory::Tier::Ram))
+                (
+                    m.stats(crate::memory::Tier::Vram),
+                    m.stats(crate::memory::Tier::Ram),
+                )
             });
             puts(c"ROLE_MEMORY before_models vram_total=");
             envelope::role_hex(vram.total_bytes);
@@ -330,50 +409,87 @@ impl Owner {
         }
     }
 
-    pub(crate) fn parked_instances(&self)->impl Iterator<Item=u64>+'_ {
-        self.retained_activations.iter().flat_map(|retained|retained.parked_instances())
+    pub(crate) fn parked_instances(&self) -> impl Iterator<Item = u64> + '_ {
+        self.retained_activations
+            .iter()
+            .flat_map(|retained| retained.parked_instances())
     }
     /// Accept Engine's actual Instance/ticket, preserving wake priority
     /// and every original Image/channel/grown-capacity owner.
-    pub(crate) fn wake(&mut self,instance:u64,request:crate::step::PlacementRequest)->crate::Result<()> {
-        if !matches!(self.creation_state(),crate::image::activation::registration::CreationState::Vacant){return Err(crate::Error::State)}
-        let wake=self.retained_activations.as_mut().ok_or(crate::Error::State)?.take_wake(instance,request)?;
-        self.resume_wake(wake);Ok(())
+    pub(crate) fn wake(
+        &mut self,
+        instance: u64,
+        request: crate::step::PlacementRequest,
+    ) -> crate::Result<()> {
+        if !matches!(
+            self.creation_state(),
+            crate::image::activation::registration::CreationState::Vacant
+        ) {
+            return Err(crate::Error::State);
+        }
+        let wake = self
+            .retained_activations
+            .as_mut()
+            .ok_or(crate::Error::State)?
+            .take_wake(instance, request)?;
+        self.resume_wake(wake);
+        Ok(())
     }
     pub(crate) fn creation_state(&self) -> crate::image::activation::registration::CreationState {
         use crate::image::activation::registration::CreationState;
-        if !self.native_catalogue_done { CreationState::Catalogue }
-        else if self.runtime_operation.is_some() || self.native_image.is_some() {
+        if !self.native_catalogue_done {
+            CreationState::Catalogue
+        } else if self.runtime_operation.is_some() || self.native_image.is_some() {
             CreationState::Occupied(self.runtime_operation)
-        } else { CreationState::Vacant }
+        } else {
+            CreationState::Vacant
+        }
     }
     /// Accept exactly one Engine-selected operation, using this retained
     /// Image source. Partial failure retains its original stage owner.
     pub(crate) unsafe fn create(&mut self, source: u64, operation: u64) -> crate::Result<()> {
-        if !matches!(self.creation_state(), crate::image::activation::registration::CreationState::Vacant) {
+        if !matches!(
+            self.creation_state(),
+            crate::image::activation::registration::CreationState::Vacant
+        ) {
             return Err(crate::Error::State);
         }
-        let retained = self.retained_activations.as_ref().ok_or(crate::Error::State)?;
-        let image = retained.fork_source(source,self.next_activation_step,envelope::role_now_ns());
-        if let Err((error,None)) = &image { return Err(*error); }
-        self.current_source=Some(source); self.runtime_operation=Some(operation);
-        self.restore_failed=false; self.native_image=Some(image); self.reset_image_stages();
+        let retained = self
+            .retained_activations
+            .as_ref()
+            .ok_or(crate::Error::State)?;
+        let image =
+            retained.fork_source(source, self.next_activation_step, envelope::role_now_ns());
+        if let Err((error, None)) = &image {
+            return Err(*error);
+        }
+        self.current_source = Some(source);
+        self.runtime_operation = Some(operation);
+        self.restore_failed = false;
+        self.native_image = Some(image);
+        self.reset_image_stages();
         Ok(())
     }
-    pub(crate) fn source_publication(&mut self) -> Option<crate::image::activation::registration::Source> {
+    pub(crate) fn source_publication(
+        &mut self,
+    ) -> Option<crate::image::activation::registration::Source> {
         self.source_publication.take()
     }
     /// The same owner already retained every fenced stage. Engine verifies
     /// its Instance and marks the operation Ready before this input is cleared.
     pub(crate) fn completed_creation(&self) -> Option<u64> {
-        self.runtime_operation.filter(|_| !self.restore_failed && self.native_acceptance_done && self.native_image.is_none())
+        self.runtime_operation.filter(|_| {
+            !self.restore_failed && self.native_acceptance_done && self.native_image.is_none()
+        })
     }
     pub(crate) fn creation_completed(&mut self, result: crate::Result<()>) {
         match result {
-            Ok(()) => self.runtime_operation=None,
+            Ok(()) => self.runtime_operation = None,
             Err(error) => {
-                self.restore_failed=true; self.boot.fail(unsafe{envelope::role_now_ns()});
-                puts(c"ROLE_IMAGE_LOAD_RESULT_ERROR code="); unsafe{envelope::role_hex(error as u64)};
+                self.restore_failed = true;
+                self.boot.fail(unsafe { envelope::role_now_ns() });
+                puts(c"ROLE_IMAGE_LOAD_RESULT_ERROR code=");
+                unsafe { envelope::role_hex(error as u64) };
                 puts(c"; completed_owners_retained\n");
             }
         }
@@ -384,155 +500,317 @@ impl Owner {
     /// its park retained (its body, its parked Code and state, a graph
     /// Image's residency). The same stages run either way, as on first
     /// activation. wake checks that vacancy before taking another wake.
-    fn resume_wake(&mut self,wake:super::lifecycle::Wake) {
-        let now=unsafe{envelope::role_now_ns()};
-        self.current_source=Some(wake.source);self.restoring=Some(wake.request);
-        self.restore_failed=false;self.restore_channel=Some(wake.channel);
-        self.restore_tokens=wake.state_tokens;self.restore_growth=wake.growth;
-        self.next_activation_step=self.next_activation_step.max(wake.next).max(wake.request.ticket);
-        self.native_image=Some(Ok(wake.image));self.reset_image_stages();
+    fn resume_wake(&mut self, wake: super::lifecycle::Wake) {
+        let now = unsafe { envelope::role_now_ns() };
+        self.current_source = Some(wake.source);
+        self.restoring = Some(wake.request);
+        self.restore_failed = false;
+        self.restore_channel = Some(wake.channel);
+        self.restore_tokens = wake.state_tokens;
+        self.restore_growth = wake.growth;
+        self.next_activation_step = self
+            .next_activation_step
+            .max(wake.next)
+            .max(wake.request.ticket);
+        self.native_image = Some(Ok(wake.image));
+        self.reset_image_stages();
         self.timing.begin(now);
-        if let Some(mut body)=wake.body {
+        if let Some(mut body) = wake.body {
             // Admitted at first activation: its parts are the body's.
-            self.native_image_done=true;
-            self.graph_body=!body.is_native();
-            let resumed=if body.is_native(){body.resume_ram(self.next_activation_step,now)}else{Ok(())};
-            self.body=Some(match resumed{Ok(())=>Ok(body),Err(error)=>Err((error,body))});
+            self.native_image_done = true;
+            self.graph_body = !body.is_native();
+            let resumed = if body.is_native() {
+                body.resume_ram(self.next_activation_step, now)
+            } else {
+                Ok(())
+            };
+            self.body = Some(match resumed {
+                Ok(()) => Ok(body),
+                Err(error) => Err((error, body)),
+            });
         }
-        if let Some(graph)=wake.graph {
-            self.graph_residency=Some(Ok(graph.residency));self.graph_programs=Some(graph.programs);
-            self.graph_code_bindings=graph.bindings;self.graph_vram=graph.memory.banks;
-            self.graph_cache_vram=graph.memory.cache;self.graph_program_vram=graph.memory.programs;
-            self.graph_residency_done=true;self.resident_graph=true;
+        if let Some(graph) = wake.graph {
+            self.graph_residency = Some(Ok(graph.residency));
+            self.graph_programs = Some(graph.programs);
+            self.graph_code_bindings = graph.bindings;
+            self.graph_vram = graph.memory.banks;
+            self.graph_cache_vram = graph.memory.cache;
+            self.graph_program_vram = graph.memory.programs;
+            self.graph_residency_done = true;
+            self.resident_graph = true;
         }
-        self.native_code=wake.code.map(Ok);
-        self.native_resources=wake.resources.map(Ok);
+        self.native_code = wake.code.map(Ok);
+        self.native_resources = wake.resources.map(Ok);
     }
     /// A wake's stage boundary, read from the stage flags once a pass.
     fn mark_stages(&mut self) {
         use crate::image::activation::timing::Stage;
-        let Some(request)=self.restoring else {return};
-        let bind=self.native_acceptance.as_ref().is_some_and(|a|a.as_ref().is_ok_and(|a|a.is_prepared()&&a.has_binding()));
-        let stage=if bind {Stage::Bind}
-            else if self.native_acceptance_started {Stage::Acceptance}
-            else if self.native_resources_started {Stage::State}
-            else if self.native_code_started {Stage::Code}
-            else if self.native_upload_started {Stage::Upload}
-            else {return};
-        let instance=match self.body.as_ref(){Some(Ok(body))=>body.instance(),Some(Err((_,body)))=>body.instance(),None=>0};
-        activation_stage(&mut self.timing,stage,instance,request.ticket);
+        let Some(request) = self.restoring else {
+            return;
+        };
+        let bind = self
+            .native_acceptance
+            .as_ref()
+            .is_some_and(|a| a.as_ref().is_ok_and(|a| a.is_prepared() && a.has_binding()));
+        let stage = if bind {
+            Stage::Bind
+        } else if self.native_acceptance_started {
+            Stage::Acceptance
+        } else if self.native_resources_started {
+            Stage::State
+        } else if self.native_code_started {
+            Stage::Code
+        } else if self.native_upload_started {
+            Stage::Upload
+        } else {
+            return;
+        };
+        let instance = match self.body.as_ref() {
+            Some(Ok(body)) => body.instance(),
+            Some(Err((_, body))) => body.instance(),
+            None => 0,
+        };
+        activation_stage(&mut self.timing, stage, instance, request.ticket);
     }
 
     /// Return a stage refusal once; no control table is written by Image.
-    pub(crate) fn creation_failure(&mut self) -> Option<crate::image::activation::registration::Failure> {
-        if self.restore_failed || (self.runtime_operation.is_none() && self.restoring.is_none()) { return None; }
-        let error=self.native_image.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e)
-            .or_else(||self.body.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
-            .or_else(||self.native_upload.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_,_)|*e))
-            .or_else(||self.native_code.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
-            .or_else(||self.native_resources.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
-            .or_else(||self.native_acceptance.as_ref().and_then(|r|r.as_ref().err()).map(|(e,_)|*e))
-            .or_else(||self.boot.stopped().map(|_|crate::Error::State));
-        let error=error?; self.restore_failed=true;
-        Some(crate::image::activation::registration::Failure { operation:self.runtime_operation,
-            instance:self.native_image.as_ref().and_then(|r|r.as_ref().ok()).and_then(|i|i.instance()), error })
+    pub(crate) fn creation_failure(
+        &mut self,
+    ) -> Option<crate::image::activation::registration::Failure> {
+        if self.restore_failed || (self.runtime_operation.is_none() && self.restoring.is_none()) {
+            return None;
+        }
+        let error = self
+            .native_image
+            .as_ref()
+            .and_then(|r| r.as_ref().err())
+            .map(|(e, _)| *e)
+            .or_else(|| {
+                self.body
+                    .as_ref()
+                    .and_then(|r| r.as_ref().err())
+                    .map(|(e, _)| *e)
+            })
+            .or_else(|| {
+                self.native_upload
+                    .as_ref()
+                    .and_then(|r| r.as_ref().err())
+                    .map(|(e, _, _)| *e)
+            })
+            .or_else(|| {
+                self.native_code
+                    .as_ref()
+                    .and_then(|r| r.as_ref().err())
+                    .map(|(e, _)| *e)
+            })
+            .or_else(|| {
+                self.native_resources
+                    .as_ref()
+                    .and_then(|r| r.as_ref().err())
+                    .map(|(e, _)| *e)
+            })
+            .or_else(|| {
+                self.native_acceptance
+                    .as_ref()
+                    .and_then(|r| r.as_ref().err())
+                    .map(|(e, _)| *e)
+            })
+            .or_else(|| self.boot.stopped().map(|_| crate::Error::State));
+        let error = error?;
+        self.restore_failed = true;
+        Some(crate::image::activation::registration::Failure {
+            operation: self.runtime_operation,
+            instance: self
+                .native_image
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .and_then(|i| i.instance()),
+            error,
+        })
     }
 
     fn reset_image_stages(&mut self) {
-        self.native_image_done=false;self.body_done=false;
-        self.native_upload_started=false;self.native_upload_done=false;
-        self.native_code_started=false;self.native_code_done=false;
-        self.native_resources_started=false;self.native_resources_done=false;
-        self.native_acceptance_started=false;self.native_acceptance_done=false;
-        self.graph_body=false;self.graph_residency_done=false;self.resident_graph=false;
+        self.native_image_done = false;
+        self.body_done = false;
+        self.native_upload_started = false;
+        self.native_upload_done = false;
+        self.native_code_started = false;
+        self.native_code_done = false;
+        self.native_resources_started = false;
+        self.native_resources_done = false;
+        self.native_acceptance_started = false;
+        self.native_acceptance_done = false;
+        self.graph_body = false;
+        self.graph_residency_done = false;
+        self.resident_graph = false;
     }
 
     /// Start the next catalogue source with the same reader/stage pipeline.
     /// A fresh VA lease has no accepted users; earlier mappings and actual
     /// compiler/channel owners remain retained independently.
-    unsafe fn start_next_image(&mut self,first_step:u64)->crate::Result<()> {
-        let catalogue=(&*self.system_ptr).catalogue().map_err(|_|crate::Error::Invalid)?;
+    unsafe fn start_next_image(&mut self, first_step: u64) -> crate::Result<()> {
+        let catalogue = (&*self.system_ptr)
+            .catalogue()
+            .map_err(|_| crate::Error::Invalid)?;
         match self.native_sources.next(&catalogue)? {
-            Some((index,source))=>{
-                self.current_source=Some(u64::from(index)+1);
-                puts(c"ROLE_NATIVE_CATALOGUE source_index=");envelope::role_hex(index as u64);
+            Some((index, source)) => {
+                self.current_source = Some(u64::from(index) + 1);
+                puts(c"ROLE_NATIVE_CATALOGUE source_index=");
+                envelope::role_hex(index as u64);
                 puts(c"; same_activation_owner\n");
                 // Publish this source so the control plane can name it: a
                 // copy request names `slot + 1`, and the row carries the
                 // device and the admission the request will need.
                 let (device, bytes) = match source {
                     image::ModelSource::Native { image } => (image.device, image.bytes),
-                    image::ModelSource::Graph { initializer, .. } => (initializer.device, initializer.bytes),
+                    image::ModelSource::Graph { initializer, .. } => {
+                        (initializer.device, initializer.bytes)
+                    }
                 };
-                self.source_publication=Some(crate::image::activation::registration::Source {
-                    slot:u64::from(index), device:u64::from(device), bytes });
-                self.native_image=Some(image::activation::Activation::open(source,first_step,envelope::role_now_ns(),self.models));
-            },
-            None=>{
-                self.native_catalogue_done=true;
+                self.source_publication = Some(crate::image::activation::registration::Source {
+                    slot: u64::from(index),
+                    device: u64::from(device),
+                    bytes,
+                });
+                self.native_image = Some(image::activation::Activation::open(
+                    source,
+                    first_step,
+                    envelope::role_now_ns(),
+                    self.models,
+                ));
+            }
+            None => {
+                self.native_catalogue_done = true;
                 puts(c"ROLE_NATIVE_CATALOGUE exhausted loaded=");
-                envelope::role_hex(self.retained_activations.as_ref().map_or(0,|r|r.len()) as u64);
+                envelope::role_hex(self.retained_activations.as_ref().map_or(0, |r| r.len()) as u64);
                 puts(c"; unsupported_formats_unbound\n");
-            },
+            }
         }
         Ok(())
     }
 
     /// Preserve every completed owner before progressing another Image. Static
     /// views target each owner's charged immovable frame, not these handles.
-    unsafe fn continue_images(&mut self)->crate::Result<()> {
+    unsafe fn continue_images(&mut self) -> crate::Result<()> {
         // A graph Image's loaded parts are its body and in-place residency;
         // a native Image's are its body and upload. Code, Resources and
         // Acceptance are the same owners either way.
-        let graph=self.graph_residency_done;
-        let loaded=if graph {
-            matches!(self.body,Some(Ok(_))) && matches!(self.graph_residency,Some(Ok(_))) && self.graph_programs.is_some()
+        let graph = self.graph_residency_done;
+        let loaded = if graph {
+            matches!(self.body, Some(Ok(_)))
+                && matches!(self.graph_residency, Some(Ok(_)))
+                && self.graph_programs.is_some()
         } else {
-            matches!(self.body,Some(Ok(_))) && matches!(self.native_upload,Some(Ok(_)))
+            matches!(self.body, Some(Ok(_))) && matches!(self.native_upload, Some(Ok(_)))
         };
-        if self.retained_activations.is_none() || !loaded
-            || !matches!(self.native_image,Some(Ok(_))) || !matches!(self.native_code,Some(Ok(_)))
-            || !matches!(self.native_resources,Some(Ok(_))) || !matches!(self.native_acceptance,Some(Ok(_))) {
+        if self.retained_activations.is_none()
+            || !loaded
+            || !matches!(self.native_image, Some(Ok(_)))
+            || !matches!(self.native_code, Some(Ok(_)))
+            || !matches!(self.native_resources, Some(Ok(_)))
+            || !matches!(self.native_acceptance, Some(Ok(_)))
+        {
             return Err(crate::Error::State);
         }
-        let first_step=self.native_resources.as_ref().and_then(|r|r.as_ref().ok())
-            .ok_or(crate::Error::State)?.completed_id()?.checked_add(1).ok_or(crate::Error::Capacity)?;
-        let image=self.native_image.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
-        let code=self.native_code.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
-        let resources=self.native_resources.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
-        let acceptance=self.native_acceptance.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
+        let first_step = self
+            .native_resources
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .ok_or(crate::Error::State)?
+            .completed_id()?
+            .checked_add(1)
+            .ok_or(crate::Error::Capacity)?;
+        let image = self
+            .native_image
+            .take()
+            .ok_or(crate::Error::State)?
+            .ok()
+            .ok_or(crate::Error::State)?;
+        let code = self
+            .native_code
+            .take()
+            .ok_or(crate::Error::State)?
+            .ok()
+            .ok_or(crate::Error::State)?;
+        let resources = self
+            .native_resources
+            .take()
+            .ok_or(crate::Error::State)?
+            .ok()
+            .ok_or(crate::Error::State)?;
+        let acceptance = self
+            .native_acceptance
+            .take()
+            .ok_or(crate::Error::State)?
+            .ok()
+            .ok_or(crate::Error::State)?;
         // A graph Image retains its residency and the bank its programs are
         // read from; a native one retains the upload that staged it.
-        let body=self.body.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
-        let (upload,residency)=if graph {
-            let residency=self.graph_residency.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
-            let programs=self.graph_programs.take().ok_or(crate::Error::State)?;
-            let memory=super::GraphMemory {
-                banks:core::mem::replace(&mut self.graph_vram,[None;16]),
-                cache:core::mem::replace(&mut self.graph_cache_vram,[None;crate::model::MAX_CACHE_CHUNKS]),
-                programs:self.graph_program_vram.take(),
+        let body = self
+            .body
+            .take()
+            .ok_or(crate::Error::State)?
+            .ok()
+            .ok_or(crate::Error::State)?;
+        let (upload, residency) = if graph {
+            let residency = self
+                .graph_residency
+                .take()
+                .ok_or(crate::Error::State)?
+                .ok()
+                .ok_or(crate::Error::State)?;
+            let programs = self.graph_programs.take().ok_or(crate::Error::State)?;
+            let memory = super::GraphMemory {
+                banks: core::mem::replace(&mut self.graph_vram, [None; 16]),
+                cache: core::mem::replace(
+                    &mut self.graph_cache_vram,
+                    [None; crate::model::MAX_CACHE_CHUNKS],
+                ),
+                programs: self.graph_program_vram.take(),
             };
             let upload = match self.native_upload.take() {
                 Some(Ok(upload)) => Some(upload),
                 None => None,
-                Some(failed) => { self.native_upload = Some(failed); return Err(crate::Error::State); }
+                Some(failed) => {
+                    self.native_upload = Some(failed);
+                    return Err(crate::Error::State);
+                }
             };
-            (upload,Some((residency,programs,memory)))
+            (upload, Some((residency, programs, memory)))
         } else {
-            let upload=self.native_upload.take().ok_or(crate::Error::State)?.ok().ok_or(crate::Error::State)?;
-            (Some(upload),None)
+            let upload = self
+                .native_upload
+                .take()
+                .ok_or(crate::Error::State)?
+                .ok()
+                .ok_or(crate::Error::State)?;
+            (Some(upload), None)
         };
-        let held=crate::engine::image_activation::Completed::new(image,body,upload,code,resources,acceptance,residency)
-            .from_source(self.current_source.ok_or(crate::Error::State)?);
-        match self.retained_activations.as_mut().ok_or(crate::Error::State)?.push(held){
-            Ok(())=>{},Err((e,held))=>{self.refused_activation=Some(held);return Err(e);},
+        let held = crate::engine::image_activation::Completed::new(
+            image, body, upload, code, resources, acceptance, residency,
+        )
+        .from_source(self.current_source.ok_or(crate::Error::State)?);
+        match self
+            .retained_activations
+            .as_mut()
+            .ok_or(crate::Error::State)?
+            .push(held)
+        {
+            Ok(()) => {}
+            Err((e, held)) => {
+                self.refused_activation = Some(held);
+                return Err(e);
+            }
         }
-        self.next_activation_step=first_step;
+        self.next_activation_step = first_step;
         if self.runtime_operation.is_some() {
             // Engine consumes the completed outcome and checks actual Ready.
             return Ok(());
         }
-        if self.restoring.take().is_some(){self.restore_tokens=0;return Ok(())}
+        if self.restoring.take().is_some() {
+            self.restore_tokens = 0;
+            return Ok(());
+        }
         // The cursor, not a model/default ordinal, decides whether to continue.
         self.start_next_image(first_step)?;
         if !self.native_catalogue_done {
@@ -549,7 +827,9 @@ impl Owner {
                     Ok(true) => {
                         // Metadata can overlap firmware. Returning registration
                         // facts waits for the same original GPU startup seam.
-                        if !self.gpu_settled { return; }
+                        if !self.gpu_settled {
+                            return;
+                        }
                         self.native_image_done = true;
                     }
                     Ok(false) => {}
@@ -590,41 +870,68 @@ impl Owner {
                 }
                 None => {}
             }
-    }
+        }
     }
 
     /// Return original parsed Image facts; Engine owns publication, text and
     /// Instance registration. No body may consume the reader before its reply.
-    pub(crate) unsafe fn registration(&mut self)
-        -> Option<crate::Result<crate::image::activation::registration::Registration>>
-    {
-        if !self.native_image_done || self.body.is_some() || self.boot.stopped().is_some() { return None; }
+    pub(crate) unsafe fn registration(
+        &mut self,
+    ) -> Option<crate::Result<crate::image::activation::registration::Registration>> {
+        if !self.native_image_done || self.body.is_some() || self.boot.stopped().is_some() {
+            return None;
+        }
         let image = self.native_image.as_mut()?.as_mut().ok()?;
         Some((|| {
             use crate::image::activation::registration::{Description, Registration};
             let (description, name, weights, tokenizer) = if let Some(directory) = image.graph() {
                 let facts = directory.description();
-                let tokenizer = directory.part(crate::image::Part::Tokenizer)
-                    .map_err(crate::Error::from)?.or(self.native_tokenizer).ok_or(crate::Error::State)?;
-                (Description::Graph(image.graph_model()?.facts()), facts.name,
-                    image.graph_bytes()?, tokenizer)
+                let tokenizer = directory
+                    .part(crate::image::Part::Tokenizer)
+                    .map_err(crate::Error::from)?
+                    .or(self.native_tokenizer)
+                    .ok_or(crate::Error::State)?;
+                (
+                    Description::Graph(image.graph_model()?.facts()),
+                    facts.name,
+                    image.graph_bytes()?,
+                    tokenizer,
+                )
             } else {
                 let directory = image.directory()?;
-                (Description::Native(directory.envelope().map_err(|_|crate::Error::Invalid)?),
-                    directory.name().map_err(|_|crate::Error::Invalid)?, image.header()?.weights().bytes,
-                    self.native_tokenizer.ok_or(crate::Error::State)?)
+                (
+                    Description::Native(directory.envelope().map_err(|_| crate::Error::Invalid)?),
+                    directory.name().map_err(|_| crate::Error::Invalid)?,
+                    image.header()?.weights().bytes,
+                    self.native_tokenizer.ok_or(crate::Error::State)?,
+                )
             };
-            puts(if description.native() { c"ROLE_NATIVE_IMAGE admitted key=" } else { c"ROLE_NATIVE_IMAGE graph_admitted key=" });
-            envelope::role_hex(description.key()); puts(c" directory_bytes=");
+            puts(if description.native() {
+                c"ROLE_NATIVE_IMAGE admitted key="
+            } else {
+                c"ROLE_NATIVE_IMAGE graph_admitted key="
+            });
+            envelope::role_hex(description.key());
+            puts(c" directory_bytes=");
             if let Some(directory) = image.graph() {
                 envelope::role_hex(directory.initializer_bytes());
-                puts(c" context="); envelope::role_hex(directory.description().context);
-                puts(c" vocab="); envelope::role_hex(u64::from(directory.description().vocab));
-            } else { envelope::role_hex(image.header()?.directory().bytes); }
+                puts(c" context=");
+                envelope::role_hex(directory.description().context);
+                puts(c" vocab=");
+                envelope::role_hex(u64::from(directory.description().vocab));
+            } else {
+                envelope::role_hex(image.header()?.directory().bytes);
+            }
             puts(c"; activation_pending\n");
-            Ok(Registration { source: self.current_source.ok_or(crate::Error::State)?,
-                operation: self.runtime_operation, instance: image.instance(),
-                description, name, weights, tokenizer })
+            Ok(Registration {
+                source: self.current_source.ok_or(crate::Error::State)?,
+                operation: self.runtime_operation,
+                instance: image.instance(),
+                description,
+                name,
+                weights,
+                tokenizer,
+            })
         })())
     }
     /// Continue this same admitted Image with Engine's registered identity.
@@ -632,19 +939,37 @@ impl Owner {
     pub(crate) unsafe fn registered(&mut self, result: crate::Result<u64>) {
         let parts = (|| {
             let instance = result?;
-            let image = self.native_image.as_mut().and_then(|r|r.as_mut().ok()).ok_or(crate::Error::State)?;
+            let image = self
+                .native_image
+                .as_mut()
+                .and_then(|r| r.as_mut().ok())
+                .ok_or(crate::Error::State)?;
             self.graph_body = image.graph().is_some();
-            if self.graph_body { image.take_graph(instance) } else { image.take_parts(instance) }
+            if self.graph_body {
+                image.take_graph(instance)
+            } else {
+                image.take_parts(instance)
+            }
         })();
         match parts {
             Ok(parts) => {
-                puts(if self.graph_body { c"ROLE_GRAPH_INSTANCE registered id=" } else { c"ROLE_NATIVE_INSTANCE registered id=" });
-                envelope::role_hex(parts.instance); puts(c"; activating\n");
-                self.body = Some(image::activation::body::Body::new(parts, envelope::role_now_ns()));
+                puts(if self.graph_body {
+                    c"ROLE_GRAPH_INSTANCE registered id="
+                } else {
+                    c"ROLE_NATIVE_INSTANCE registered id="
+                });
+                envelope::role_hex(parts.instance);
+                puts(c"; activating\n");
+                self.body = Some(image::activation::body::Body::new(
+                    parts,
+                    envelope::role_now_ns(),
+                ));
             }
             Err(error) => {
-                self.body_done = true; self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_IMAGE_REGISTRATION_ERROR code="); envelope::role_hex(error as u64);
+                self.body_done = true;
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_IMAGE_REGISTRATION_ERROR code=");
+                envelope::role_hex(error as u64);
                 puts(c"; original_metadata_and_reader_retained\n");
             }
         }
@@ -654,52 +979,88 @@ impl Owner {
     /// before the same read lifecycle; allocation pressure and failures are
     /// handled once and retain the original Body and any accepted Step.
     unsafe fn body_step(&mut self) {
-        if self.body_done { return; }
+        if self.body_done {
+            return;
+        }
         if let Some(Ok(body)) = self.body.as_ref() {
-            if self.graph_body && body.failed_error().is_none()
-                && self.retained_activations.as_mut().is_some_and(|images|
-                    images.request_graph_aliases(body.instance(), &body.directory())) {
+            if self.graph_body
+                && body.failed_error().is_none()
+                && self.retained_activations.as_mut().is_some_and(|images| {
+                    images.request_graph_aliases(body.instance(), &body.directory())
+                })
+            {
                 if let Some(Ok(body)) = self.body.as_mut() {
                     body.wait_for_aliases(envelope::role_now_ns());
                 }
                 return;
             }
         }
-        let Some(result) = self.body.as_mut() else { return; };
+        let Some(result) = self.body.as_mut() else {
+            return;
+        };
         let (body, result, prepared) = match result {
-            Ok(body) => { let result = body.poll(envelope::role_now_ns()); (body, result, true) },
+            Ok(body) => {
+                let result = body.poll(envelope::role_now_ns());
+                (body, result, true)
+            }
             Err((error, body)) => (body, Err(*error), false),
         };
         match result {
             Ok(true) => {
                 self.body_done = true;
-                if self.graph_body { Self::report_graph_body(body); }
-                else {
+                if self.graph_body {
+                    Self::report_graph_body(body);
+                } else {
                     puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
                     envelope::role_hex(body.source(image::NativePart::Weights).bytes);
-                    puts(c" rotary_bytes="); envelope::role_hex(body.source(image::NativePart::Rotary).bytes);
-                    puts(c" programs_bytes="); envelope::role_hex(body.source(image::NativePart::Programs).bytes);
+                    puts(c" rotary_bytes=");
+                    envelope::role_hex(body.source(image::NativePart::Rotary).bytes);
+                    puts(c" programs_bytes=");
+                    envelope::role_hex(body.source(image::NativePart::Programs).bytes);
                     puts(c"; gpu_upload_pending\n");
                 }
             }
             Ok(false) => {
                 if body.ram_demand().is_some() {
-                    if let Some(images) = self.retained_activations.as_mut() { images.request_ram_reclaim(); }
+                    if let Some(images) = self.retained_activations.as_mut() {
+                        images.request_ram_reclaim();
+                    }
                 }
             }
             Err(error) => {
-                self.body_done = true; self.boot.fail(envelope::role_now_ns());
-                puts(if self.graph_body { c"ROLE_GRAPH_BODY_ERROR " } else { c"ROLE_NATIVE_BODY_ERROR " });
-                puts(if prepared { c"code=" } else { c"prepare_code=" }); envelope::role_hex(error as u64);
-                puts(c" phase="); for byte in body.phase().bytes() { envelope::write_byte(byte); }
-                puts(c" site="); envelope::role_hex(body.site() as u64);
-                puts(c" detail="); envelope::role_hex(body.diagnostic());
-                puts(c" span="); envelope::role_hex(body.span());
-                puts(c" extent_bytes="); envelope::role_hex(body.extent_bytes());
-                puts(c" ram_objects="); envelope::role_hex(crate::platform::objects::with_memory(|m|
-                    m.objects().filter(|o| o.location.tier==crate::memory::Tier::Ram).count()) as u64);
-                puts(c" objects="); envelope::role_hex(crate::platform::objects::with_memory(|m|m.objects().count()) as u64);
-                puts(c" object_capacity="); envelope::role_hex(crate::platform::objects::OBJECTS as u64);
+                self.body_done = true;
+                self.boot.fail(envelope::role_now_ns());
+                puts(if self.graph_body {
+                    c"ROLE_GRAPH_BODY_ERROR "
+                } else {
+                    c"ROLE_NATIVE_BODY_ERROR "
+                });
+                puts(if prepared { c"code=" } else { c"prepare_code=" });
+                envelope::role_hex(error as u64);
+                puts(c" phase=");
+                for byte in body.phase().bytes() {
+                    envelope::write_byte(byte);
+                }
+                puts(c" site=");
+                envelope::role_hex(body.site() as u64);
+                puts(c" detail=");
+                envelope::role_hex(body.diagnostic());
+                puts(c" span=");
+                envelope::role_hex(body.span());
+                puts(c" extent_bytes=");
+                envelope::role_hex(body.extent_bytes());
+                puts(c" ram_objects=");
+                envelope::role_hex(crate::platform::objects::with_memory(|m| {
+                    m.objects()
+                        .filter(|o| o.location.tier == crate::memory::Tier::Ram)
+                        .count()
+                }) as u64);
+                puts(c" objects=");
+                envelope::role_hex(
+                    crate::platform::objects::with_memory(|m| m.objects().count()) as u64,
+                );
+                puts(c" object_capacity=");
+                envelope::role_hex(crate::platform::objects::OBJECTS as u64);
                 puts(c"; owners_retained\n");
             }
         }
@@ -714,23 +1075,54 @@ impl Owner {
             ) {
                 let body = body else { return };
                 if !body.is_native() {
-                    if !self.graph_residency_done || !self.body_done { return; }
-                    if !self.graph_residency.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok())) { return; }
+                    if !self.graph_residency_done || !self.body_done {
+                        return;
+                    }
+                    if !self
+                        .graph_residency
+                        .as_ref()
+                        .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok()))
+                    {
+                        return;
+                    }
                 }
-                if body.is_native() && image::activation::upload::Upload::needs_room(body).unwrap_or(false) {
-                    if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(body.instance());}
+                if body.is_native()
+                    && image::activation::upload::Upload::needs_room(body).unwrap_or(false)
+                {
+                    if let Some(images) = self.retained_activations.as_mut() {
+                        images.request_pressure(body.instance());
+                    }
                     return;
                 }
                 self.native_upload_started = true;
-                let channel=match self.restore_channel.take(){Some(channel)=>Ok(channel),None=>channels.take_compute()};
+                let channel = match self.restore_channel.take() {
+                    Some(channel) => Ok(channel),
+                    None => channels.take_compute(),
+                };
                 match channel {
                     Ok(channel) => {
                         self.native_upload = Some(if body.is_native() {
-                            image::activation::upload::Upload::new(body, channel, space, envelope::role_now_ns())
+                            image::activation::upload::Upload::new(
+                                body,
+                                channel,
+                                space,
+                                envelope::role_now_ns(),
+                            )
                         } else {
-                            let mappings = self.graph_residency.as_ref().and_then(|r|r.as_ref().ok())
-                                .and_then(|r|r.mappings().ok()).expect("drained graph residency checked above");
-                            image::activation::upload::Upload::new_cache(body, mappings, channel, space, envelope::role_now_ns(), self.resident_graph)
+                            let mappings = self
+                                .graph_residency
+                                .as_ref()
+                                .and_then(|r| r.as_ref().ok())
+                                .and_then(|r| r.mappings().ok())
+                                .expect("drained graph residency checked above");
+                            image::activation::upload::Upload::new_cache(
+                                body,
+                                mappings,
+                                channel,
+                                space,
+                                envelope::role_now_ns(),
+                                self.resident_graph,
+                            )
                         })
                     }
                     Err(code) => {
@@ -742,15 +1134,17 @@ impl Owner {
                     }
                 }
             }
-    }
+        }
     }
 
     /// Poll the upload to its fence, or its error.
     unsafe fn native_upload(&mut self) {
         if !self.native_upload_done {
-            if let (Some(upload), Some(Ok(body)), Some(Ok(space))) =
-                (self.native_upload.as_mut(), self.body.as_mut(), self.gpu_space.as_mut())
-            {
+            if let (Some(upload), Some(Ok(body)), Some(Ok(space))) = (
+                self.native_upload.as_mut(),
+                self.body.as_mut(),
+                self.gpu_space.as_mut(),
+            ) {
                 let body = body else { return };
                 match upload {
                     Ok(upload) => match if body.is_native() {
@@ -765,7 +1159,8 @@ impl Owner {
                                 envelope::role_hex(body.cache_chunks() as u64);
                                 puts(c" banks=");
                                 envelope::role_hex(upload.banks_copied() as u64);
-                                puts(c" vram_chunks="); envelope::role_hex(body.cache_vram_chunks() as u64);
+                                puts(c" vram_chunks=");
+                                envelope::role_hex(body.cache_vram_chunks() as u64);
                                 puts(c"; one_reused_staging_original_channel\n");
                                 return;
                             }
@@ -808,13 +1203,15 @@ impl Owner {
                     }
                 }
             }
-    }
+        }
     }
 
     /// Start code once the upload fenced.
     unsafe fn native_code_start(&mut self) {
         if self.graph_residency_done && !self.native_code_started {
-            if !self.native_upload_done { return; }
+            if !self.native_upload_done {
+                return;
+            }
             if matches!(self.graph_residency, Some(Ok(_))) {
                 self.native_code_started = true;
                 if let Err(code) = self.graph_code_start() {
@@ -824,9 +1221,13 @@ impl Owner {
                     envelope::role_hex(code as u64);
                     puts(c" site=");
                     envelope::role_hex(self.graph_code_site as u64);
-                    let ram = crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Ram));
+                    let ram = crate::platform::objects::with_memory(|m| {
+                        m.stats(crate::memory::Tier::Ram)
+                    });
                     puts(c" objects=");
-                    envelope::role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
+                    envelope::role_hex(crate::platform::objects::with_memory(|m| {
+                        m.objects().count()
+                    }) as u64);
                     puts(c" ram_objects=");
                     envelope::role_hex(ram.allocations as u64);
                     puts(c" ram_free=");
@@ -847,10 +1248,22 @@ impl Owner {
         }
         // A parked native Code kept its modules in VRAM: it resumes over the
         // new pieces, joined to the same Step (`Code::resume_native`).
-        if self.body_done && self.native_upload_done && !self.native_code_started
-            && self.native_code.as_ref().is_some_and(|code| code.as_ref().is_ok_and(|code| code.parked())) {
-            let (Some(Ok(body)), Some(Ok(tensors))) = (self.body.as_mut(), self.native_upload.as_mut()) else { return };
-            let Some(Ok(mut code)) = self.native_code.take() else { return };
+        if self.body_done
+            && self.native_upload_done
+            && !self.native_code_started
+            && self
+                .native_code
+                .as_ref()
+                .is_some_and(|code| code.as_ref().is_ok_and(|code| code.parked()))
+        {
+            let (Some(Ok(body)), Some(Ok(tensors))) =
+                (self.body.as_mut(), self.native_upload.as_mut())
+            else {
+                return;
+            };
+            let Some(Ok(mut code)) = self.native_code.take() else {
+                return;
+            };
             self.native_code_started = true;
             self.native_code = Some(match code.resume_native(body, tensors) {
                 Ok(()) => Ok(code),
@@ -865,9 +1278,13 @@ impl Owner {
                 self.gpu_space.as_mut(),
             ) {
                 let body = body else { return };
-                if !body.is_native() { return };
-                if image::activation::code::Code::needs_room(body).unwrap_or(false){
-                    if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(body.instance());}
+                if !body.is_native() {
+                    return;
+                };
+                if image::activation::code::Code::needs_room(body).unwrap_or(false) {
+                    if let Some(images) = self.retained_activations.as_mut() {
+                        images.request_pressure(body.instance());
+                    }
                     return;
                 }
                 self.native_code_started = true;
@@ -879,14 +1296,19 @@ impl Owner {
                     self.models,
                 ));
             }
-    }
+        }
     }
 
     /// Poll code to its fence, or its error.
     unsafe fn native_code(&mut self) {
         if !self.native_code_done {
-            if let (Some(code), Some(Ok(space))) = (self.native_code.as_mut(), self.gpu_space.as_mut()) {
-                let body = match self.body.as_mut() { Some(Ok(body)) => Some(body), _ => None };
+            if let (Some(code), Some(Ok(space))) =
+                (self.native_code.as_mut(), self.gpu_space.as_mut())
+            {
+                let body = match self.body.as_mut() {
+                    Some(Ok(body)) => Some(body),
+                    _ => None,
+                };
                 match code {
                     Ok(code) => match code.poll(body, space, envelope::role_now_ns()) {
                         Ok(true) => {
@@ -942,18 +1364,29 @@ impl Owner {
                     }
                 }
             }
-    }
+        }
     }
 
     /// Start resources once code fenced.
     unsafe fn native_resources_start(&mut self) {
         // A parked state restores into the same Step (`Resources::resume_state`).
-        if self.native_code_done && !self.native_resources_started
-            && self.native_resources.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|r| r.parked_state())) {
-            let result = match (self.native_code.as_mut(), self.native_resources.as_mut(), self.gpu_space.as_mut()) {
+        if self.native_code_done
+            && !self.native_resources_started
+            && self
+                .native_resources
+                .as_ref()
+                .is_some_and(|r| r.as_ref().is_ok_and(|r| r.parked_state()))
+        {
+            let result = match (
+                self.native_code.as_mut(),
+                self.native_resources.as_mut(),
+                self.gpu_space.as_mut(),
+            ) {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
                     if resources.restore_needs_room().unwrap_or(false) {
-                        if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(code.instance());}
+                        if let Some(images) = self.retained_activations.as_mut() {
+                            images.request_pressure(code.instance());
+                        }
                         return;
                     }
                     self.native_resources_started = true;
@@ -972,17 +1405,29 @@ impl Owner {
             if let (Some(Ok(code)), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
-                if image::activation::resources::Resources::needs_room(code,self.restore_tokens,&self.restore_growth).unwrap_or(false){
-                    if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(code.instance());}
+                if image::activation::resources::Resources::needs_room(
+                    code,
+                    self.restore_tokens,
+                    &self.restore_growth,
+                )
+                .unwrap_or(false)
+                {
+                    if let Some(images) = self.retained_activations.as_mut() {
+                        images.request_pressure(code.instance());
+                    }
                     return;
                 }
                 self.native_resources_started = true;
                 self.native_resources =
                     Some(image::activation::resources::Resources::new_for_tokens(
-                        code,space,envelope::role_now_ns(),self.restore_tokens,&mut self.restore_growth,
+                        code,
+                        space,
+                        envelope::role_now_ns(),
+                        self.restore_tokens,
+                        &mut self.restore_growth,
                     ));
             }
-    }
+        }
     }
 
     /// Poll resources to their fence, or their error.
@@ -992,7 +1437,14 @@ impl Owner {
                 (self.native_resources.as_mut(), self.gpu_space.as_mut())
             {
                 match resources {
-                    Ok(resources) => match resources.poll(match self.body.as_mut() { Some(Ok(body)) => Some(body), _ => None }, space, envelope::role_now_ns()) {
+                    Ok(resources) => match resources.poll(
+                        match self.body.as_mut() {
+                            Some(Ok(body)) => Some(body),
+                            _ => None,
+                        },
+                        space,
+                        envelope::role_now_ns(),
+                    ) {
                         Ok(true) => {
                             self.native_resources_done = true;
                             // The activation's Step left the body with
@@ -1076,8 +1528,15 @@ impl Owner {
                             }
                             // Every size it computed, at once, so one boot
                             // names which allocation was too large.
-                            let names: [&core::ffi::CStr; 7] = [c" kv_bytes=", c" kv_tokens=", c" local_bytes=",
-                                c" local_thread=", c" templates_bytes=", c" input_bytes=", c" native_bytes="];
+                            let names: [&core::ffi::CStr; 7] = [
+                                c" kv_bytes=",
+                                c" kv_tokens=",
+                                c" local_bytes=",
+                                c" local_thread=",
+                                c" templates_bytes=",
+                                c" input_bytes=",
+                                c" native_bytes=",
+                            ];
                             for (name, value) in names.iter().zip(resources.sizes()) {
                                 puts(name);
                                 envelope::role_hex(value);
@@ -1089,78 +1548,133 @@ impl Owner {
                     }
                 }
             }
-    }
+        }
     }
 
     /// Start acceptance once resources fenced.
     unsafe fn native_acceptance_start(&mut self) {
         if self.native_resources_done && !self.native_acceptance_started {
-            if let (Some(Ok(resources)), Some(Ok(space))) = (self.native_resources.as_ref(), self.gpu_space.as_mut()) {
+            if let (Some(Ok(resources)), Some(Ok(space))) =
+                (self.native_resources.as_ref(), self.gpu_space.as_mut())
+            {
                 if resources.completed_step().is_ok() {
-                    if image::activation::acceptance::Acceptance::needs_room(resources).unwrap_or(false){
-                        if let Some(images)=self.retained_activations.as_mut(){images.request_pressure(resources.instance());}
+                    if image::activation::acceptance::Acceptance::needs_room(resources)
+                        .unwrap_or(false)
+                    {
+                        if let Some(images) = self.retained_activations.as_mut() {
+                            images.request_pressure(resources.instance());
+                        }
                         return;
                     }
                     self.native_acceptance_started = true;
                     self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
-                        resources, space, envelope::role_now_ns()));
+                        resources,
+                        space,
+                        envelope::role_now_ns(),
+                    ));
                 }
             }
-    }
+        }
     }
 
     /// Poll acceptance to its real fence. Engine consumes the prepared
     /// Binding; this stage alone cannot make its Instance Ready.
     unsafe fn native_acceptance(&mut self) {
-        if self.native_acceptance_done {return}
-        let error=match (self.native_acceptance.as_mut(),self.native_resources.as_mut(),self.gpu_space.as_mut()) {
-            (Some(Ok(acceptance)),Some(Ok(resources)),Some(Ok(space)))=>
-                acceptance.poll(resources,space,envelope::role_now_ns()).err(),
-            (Some(Err((error,retained))),_,_)=>{
-                self.native_acceptance_done=true;self.boot.fail(envelope::role_now_ns());
-                puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");envelope::role_hex(*error as u64);
-                if let Some(a)=retained.as_ref() {
-                    if let Some(m)=a.errors().1 {puts(c" mmu_code=");envelope::role_hex(m as u64);}
+        if self.native_acceptance_done {
+            return;
+        }
+        let error = match (
+            self.native_acceptance.as_mut(),
+            self.native_resources.as_mut(),
+            self.gpu_space.as_mut(),
+        ) {
+            (Some(Ok(acceptance)), Some(Ok(resources)), Some(Ok(space))) => acceptance
+                .poll(resources, space, envelope::role_now_ns())
+                .err(),
+            (Some(Err((error, retained))), _, _) => {
+                self.native_acceptance_done = true;
+                self.boot.fail(envelope::role_now_ns());
+                puts(c"ROLE_NATIVE_ACCEPTANCE prepare_error code=");
+                envelope::role_hex(*error as u64);
+                if let Some(a) = retained.as_ref() {
+                    if let Some(m) = a.errors().1 {
+                        puts(c" mmu_code=");
+                        envelope::role_hex(m as u64);
+                    }
                 }
-                puts(c"; owners_retained\n");None
+                puts(c"; owners_retained\n");
+                None
             }
-            _=>None,
+            _ => None,
         };
-        if let Some(error)=error {self.acceptance_failed(error);}
+        if let Some(error) = error {
+            self.acceptance_failed(error);
+        }
     }
-    unsafe fn acceptance_failed(&mut self,error:crate::Error) {
-        self.native_acceptance_done=true;self.boot.fail(envelope::role_now_ns());
-        puts(c"ROLE_NATIVE_ACCEPTANCE bind_error code=");envelope::role_hex(error as u64);
-        if let Some(Ok(a))=self.native_acceptance.as_ref() {
-            let (index,mmu)=a.errors();puts(c" map_index=");envelope::role_hex(index as u64);
-            if let Some(error)=mmu {puts(c" mmu_code=");envelope::role_hex(error as u64);}
+    unsafe fn acceptance_failed(&mut self, error: crate::Error) {
+        self.native_acceptance_done = true;
+        self.boot.fail(envelope::role_now_ns());
+        puts(c"ROLE_NATIVE_ACCEPTANCE bind_error code=");
+        envelope::role_hex(error as u64);
+        if let Some(Ok(a)) = self.native_acceptance.as_ref() {
+            let (index, mmu) = a.errors();
+            puts(c" map_index=");
+            envelope::role_hex(index as u64);
+            if let Some(error) = mmu {
+                puts(c" mmu_code=");
+                envelope::role_hex(error as u64);
+            }
         }
         puts(c"; owners_retained\n");
     }
-    pub(crate) fn prepared_binding(&mut self)
-        -> Option<(u64,crate::Result<crate::image::activation::registration::PreparedBinding<'_>>)> {
+    pub(crate) fn prepared_binding(
+        &mut self,
+    ) -> Option<(
+        u64,
+        crate::Result<crate::image::activation::registration::PreparedBinding<'_>>,
+    )> {
         if !self.native_acceptance_done {
-            if let Some(Ok(acceptance))=self.native_acceptance.as_mut() {
+            if let Some(Ok(acceptance)) = self.native_acceptance.as_mut() {
                 if acceptance.is_prepared() && acceptance.has_binding() {
-                    let instance=acceptance.instance();
-                    let result=match self.native_resources.as_ref() {
-                        Some(Ok(resources))=>crate::image::activation::registration::PreparedBinding::new(acceptance,resources,self.restoring.map(|r|r.ticket)),
-                        _=>Err(crate::Error::State),
+                    let instance = acceptance.instance();
+                    let result = match self.native_resources.as_ref() {
+                        Some(Ok(resources)) => {
+                            crate::image::activation::registration::PreparedBinding::new(
+                                acceptance,
+                                resources,
+                                self.restoring.map(|r| r.ticket),
+                            )
+                        }
+                        _ => Err(crate::Error::State),
                     };
-                    return Some((instance,result))
+                    return Some((instance, result));
                 }
             }
         }
         None
     }
-    pub(crate) unsafe fn binding_completed(&mut self,instance:u64,result:crate::Result<()>) -> crate::Result<()> {
-        let current=!self.native_acceptance_done && self.native_acceptance.as_ref()
-            .is_some_and(|a|a.as_ref().is_ok_and(|a|a.instance()==instance));
+    pub(crate) unsafe fn binding_completed(
+        &mut self,
+        instance: u64,
+        result: crate::Result<()>,
+    ) -> crate::Result<()> {
+        let current = !self.native_acceptance_done
+            && self
+                .native_acceptance
+                .as_ref()
+                .is_some_and(|a| a.as_ref().is_ok_and(|a| a.instance() == instance));
         if !current {
             return Err(crate::Error::Stale);
         }
-        if let Err(error)=result {self.acceptance_failed(error);return Err(error)}
-        let a=self.native_acceptance.as_ref().and_then(|a|a.as_ref().ok()).ok_or(crate::Error::State)?;
+        if let Err(error) = result {
+            self.acceptance_failed(error);
+            return Err(error);
+        }
+        let a = self
+            .native_acceptance
+            .as_ref()
+            .and_then(|a| a.as_ref().ok())
+            .ok_or(crate::Error::State)?;
         self.native_acceptance_done = true;
         puts(c"ROLE_NATIVE_ACCEPTANCE bound instance=");
         envelope::role_hex(a.instance());
@@ -1176,7 +1690,8 @@ impl Owner {
         }
         puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
         envelope::role_hex(a.instance());
-        puts(c" image=");envelope::role_hex(a.image_key());
+        puts(c" image=");
+        envelope::role_hex(a.image_key());
         puts(c" workspace_bytes=");
         envelope::role_hex(a.workspace_bytes());
         puts(c" compute_units=");
@@ -1188,134 +1703,318 @@ impl Owner {
         // them, so a reader could not see serving begin.
         let now = envelope::role_now_ns();
         if let Some(request) = self.restoring {
-            activation_stage(&mut self.timing, crate::image::activation::timing::Stage::Ready, instance, request.ticket);
+            activation_stage(
+                &mut self.timing,
+                crate::image::activation::timing::Stage::Ready,
+                instance,
+                request.ticket,
+            );
         }
-        let _ = self.boot.enter(crate::platform::boot::Stage::TextOwner, now);
+        let _ = self
+            .boot
+            .enter(crate::platform::boot::Stage::TextOwner, now);
         let _ = self.boot.enter(crate::platform::boot::Stage::Serving, now);
-        if let Err(code)=self.continue_images() {
-            self.native_catalogue_done=true;self.boot.fail(envelope::role_now_ns());
-            puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");envelope::role_hex(code as u64);
-            puts(c"; owners_retained\n");return Err(code)
+        if let Err(code) = self.continue_images() {
+            self.native_catalogue_done = true;
+            self.boot.fail(envelope::role_now_ns());
+            puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");
+            envelope::role_hex(code as u64);
+            puts(c"; owners_retained\n");
+            return Err(code);
         }
         Ok(())
     }
-
 }
-
 
 #[cfg(test)]
 mod cold_tests {
     extern crate std;
     use super::*;
-    use crate::{engine::objects::{Engine,Image,ActivationStep,ActivationState},
-        gpu::{channel::{Channel,Aliases,Pending,Table},device::channels::Taken},
-        engine::image_activation::lifecycle::Wake};
-    use std::{boxed::Box,vec};
+    use crate::{
+        engine::image_activation::lifecycle::Wake,
+        engine::objects::{ActivationState, ActivationStep, Engine, Image},
+        gpu::{
+            channel::{Aliases, Channel, Pending, Table},
+            device::channels::Taken,
+        },
+    };
+    use std::{boxed::Box, vec};
     struct Factory;
     impl crate::model::activation::Factory for Factory {
-        fn native_layout(&self,_:&crate::image::NativeDirectory<'_>)->crate::Result<core::alloc::Layout>{
+        fn native_layout(
+            &self,
+            _: &crate::image::NativeDirectory<'_>,
+        ) -> crate::Result<core::alloc::Layout> {
             panic!("handoff must not construct another model")
         }
-        unsafe fn bind_native<'a>(&self,_:crate::image::NativeBinding<'a>,_:&'a mut[u8])
-            ->crate::Result<&'a dyn crate::model::Model<'a>>{panic!("handoff is not Ready")}
+        unsafe fn bind_native<'a>(
+            &self,
+            _: crate::image::NativeBinding<'a>,
+            _: &'a mut [u8],
+        ) -> crate::Result<&'a dyn crate::model::Model<'a>> {
+            panic!("handoff is not Ready")
+        }
     }
-    static FACTORY:Factory=Factory;
+    static FACTORY: Factory = Factory;
     struct Fence;
     impl ActivationStep for Fence {
-        fn activation_id(&self)->u64{100}
-        fn activation_batch_empty(&self)->bool{true}
-        fn activation_state(&self)->ActivationState{ActivationState::Complete}
+        fn activation_id(&self) -> u64 {
+            100
+        }
+        fn activation_batch_empty(&self) -> bool {
+            true
+        }
+        fn activation_state(&self) -> ActivationState {
+            ActivationState::Complete
+        }
     }
     struct Entries(std::vec::Vec<u64>);
     impl Drop for Entries {
-        fn drop(&mut self){for id in &self.0{unsafe{let _=crate::engine::owner::registry::discard_unbound_fixture(*id);}}}
+        fn drop(&mut self) {
+            for id in &self.0 {
+                unsafe {
+                    let _ = crate::engine::owner::registry::discard_unbound_fixture(*id);
+                }
+            }
+        }
     }
-    unsafe fn wake(source:u64,tokens:u32,entries:&mut Entries)->Wake {
+    unsafe fn wake(source: u64, tokens: u32, entries: &mut Entries) -> Wake {
         use crate::engine::owner::registry;
-        let id=registry::prepare(source,crate::Policy::Deadline,|engine|{
-            let identity=crate::Identity{weights:[1;32],code:[2;32],layout:source,platform:1,adapter:0};
-            let bounds=crate::Envelope{host:2590,device:2590,weights_host:20,weights_device:20,
-                request_host:10,request_device:10,max_prompt:32768,max_output:32768,
-                max_sequence:65536,vocab:100,max_batch:4,prefill_quantum:16};
-            let mut image=Image::candidate(identity,bounds);image.validate(identity)?;
-            engine.load(&image)?;Ok((source,image))
-        }).unwrap();
+        let id = registry::prepare(source, crate::Policy::Deadline, |engine| {
+            let identity = crate::Identity {
+                weights: [1; 32],
+                code: [2; 32],
+                layout: source,
+                platform: 1,
+                adapter: 0,
+            };
+            let bounds = crate::Envelope {
+                host: 2590,
+                device: 2590,
+                weights_host: 20,
+                weights_device: 20,
+                request_host: 10,
+                request_device: 10,
+                max_prompt: 32768,
+                max_output: 32768,
+                max_sequence: 65536,
+                vocab: 100,
+                max_batch: 4,
+                prefill_quantum: 16,
+            };
+            let mut image = Image::candidate(identity, bounds);
+            image.validate(identity)?;
+            engine.load(&image)?;
+            Ok((source, image))
+        })
+        .unwrap();
         entries.0.push(id);
-        let instance=registry::get(id).unwrap();
-        instance.complete_activation(&Fence).unwrap();instance.quiesce().unwrap();instance.retain().unwrap();
+        let instance = registry::get(id).unwrap();
+        instance.complete_activation(&Fence).unwrap();
+        instance.quiesce().unwrap();
+        instance.retain().unwrap();
         instance.activate().unwrap();
-        let request=instance.placement_request().unwrap();
-        assert_eq!(instance.state(),crate::InstanceState::Restoring);
-        let image=match crate::image::activation::Activation::frame(1000+source,0,&FACTORY){
-            Ok(image)=>image,Err(_)=>panic!("real charged Image frame")};
+        let request = instance.placement_request().unwrap();
+        assert_eq!(instance.state(), crate::InstanceState::Restoring);
+        let image = match crate::image::activation::Activation::frame(1000 + source, 0, &FACTORY) {
+            Ok(image) => image,
+            Err(_) => panic!("real charged Image frame"),
+        };
         image.done_fixture(id);
-        assert!(image.graph().is_none(),"native cold wake was formerly excluded");
-        let fifo=Box::leak(Box::new([0u64;8]));
-        let userd=Box::leak(Box::new([0u32;0x90/4]));
-        let doorbell=Box::leak(Box::new([0u32;0x94/4]));
-        let pending=Box::leak(Box::new([Pending::FREE;7]));
-        let channel=Channel::inherit_fenced(Aliases{fifo:fifo.as_mut_ptr(),entries:8,
-            userd:userd.as_mut_ptr(),userd_bytes:0x90,doorbell:doorbell.as_mut_ptr(),
-            doorbell_bytes:0x94,token:source as u32},Table::from_raw_parts(pending.as_mut_ptr(),7)).unwrap();
-        Wake{image,source,channel:Taken{id:source as u32,rm_handle:77,compute:None,channel},
-            request,next:2000+source,state_tokens:tokens,growth:None,body:None,code:None,resources:None,graph:None}
+        assert!(
+            image.graph().is_none(),
+            "native cold wake was formerly excluded"
+        );
+        let fifo = Box::leak(Box::new([0u64; 8]));
+        let userd = Box::leak(Box::new([0u32; 0x90 / 4]));
+        let doorbell = Box::leak(Box::new([0u32; 0x94 / 4]));
+        let pending = Box::leak(Box::new([Pending::FREE; 7]));
+        let channel = Channel::inherit_fenced(
+            Aliases {
+                fifo: fifo.as_mut_ptr(),
+                entries: 8,
+                userd: userd.as_mut_ptr(),
+                userd_bytes: 0x90,
+                doorbell: doorbell.as_mut_ptr(),
+                doorbell_bytes: 0x94,
+                token: source as u32,
+            },
+            Table::from_raw_parts(pending.as_mut_ptr(), 7),
+        )
+        .unwrap();
+        Wake {
+            image,
+            source,
+            channel: Taken {
+                id: source as u32,
+                rm_handle: 77,
+                compute: None,
+                channel,
+            },
+            request,
+            next: 2000 + source,
+            state_tokens: tokens,
+            growth: None,
+            body: None,
+            code: None,
+            resources: None,
+            graph: None,
+        }
     }
     #[test]
-    fn native_cold_wakes_share_one_pipeline_without_losing_instance_channel_or_grown_capacity(){unsafe{
-        let _serial=crate::platform::objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
-        // Valid host backing, retained for this process just like registry tests;
-        // no numerical fake RAM can escape into another test's allocations.
-        let ram=Box::leak(vec![0u64;(32<<20)/8].into_boxed_slice());
-        crate::platform::objects::add_ram(crate::memory::Range{address:ram.as_mut_ptr()as u64,bytes:32<<20}).unwrap();
-        let before=crate::engine::owner::registry::next(0).unwrap().map(|info|info.id);
-        let mut entries=Entries(vec![]);
-        let first=wake(901,32768,&mut entries);let second=wake(902,16384,&mut entries);
-        let ids=[first.image.instance().unwrap(),second.image.instance().unwrap()];
-        let tickets=[first.request,second.request];
-        let mut owner=Owner::new(core::ptr::null_mut(),&FACTORY);
-        owner.native_catalogue_done=true;
-        owner.retained_activations=Some(crate::engine::image_activation::Retained::evicted_fixture(vec![first,second]));
-        let nonresident=crate::step::PlacementRequest{ticket:tickets[0].ticket,resident:false};
-        assert_eq!(owner.wake(ids[0],nonresident),Err(crate::Error::State));
-        assert_eq!(owner.wake(u64::MAX,tickets[0]),Err(crate::Error::Stale));
-        assert_eq!(owner.retained_activations.as_ref().unwrap().len(),2,
-            "refused Engine inputs leave both original Frames and channels retained");
-        assert!(owner.native_image.is_none());
-        assert!(crate::engine::image_activation::service_creation(&mut owner));
-        assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[0]));
-        assert_eq!(owner.restoring,Some(tickets[0]));assert_eq!(owner.restore_tokens,32768);
-        assert_eq!(owner.restore_channel.as_ref().unwrap().id,901);
-        assert_eq!(owner.retained_activations.as_ref().unwrap().len(),1);
-        assert_eq!(owner.wake(ids[1],tickets[1]),Err(crate::Error::State),
-            "an occupied pipeline refuses without taking the second cold owner");
-        assert_eq!(owner.progress(),0);assert!(!crate::engine::image_activation::service_creation(&mut owner),"busy cold pipeline cannot consume a second Image");
-        assert_eq!(owner.retained_activations.as_ref().unwrap().len(),1);
-        for id in ids {assert_eq!(crate::engine::owner::registry::get(id).unwrap().state(),crate::InstanceState::Restoring);}
-        // Remove only the handoff, without pretending the GPU stages completed.
-        // Keep every original owner for the fixture's failure/recovery lifetime.
-        let held=(owner.native_image.take(),owner.restore_channel.take(),owner.restoring.take());
-        assert!(crate::engine::image_activation::service_creation(&mut owner));
-        assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[1]));
-        assert_eq!(owner.restoring,Some(tickets[1]));assert_eq!(owner.restore_tokens,16384);
-        assert_eq!(owner.restore_channel.as_ref().unwrap().id,902);
-        assert!(owner.next_activation_step>=2902);assert_eq!(owner.progress(),0);
-        assert_eq!(held.0.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[0]));
-        // Image must report a stage failure even when its operation identifier
-        // belongs to an external Engine queue. It must not consult that queue
-        // or release the original Image/channel while reporting the refusal.
-        owner.runtime_operation=Some(u64::MAX);
-        owner.native_acceptance=Some(Err((crate::Error::Capacity,None)));
-        let failure=owner.creation_failure().expect("stage refusal is an Image result");
-        assert_eq!(failure.operation,Some(u64::MAX));
-        assert_eq!(failure.instance,Some(ids[1]));
-        assert_eq!(failure.error,crate::Error::Capacity);
-        assert!(owner.creation_failure().is_none(),"one refusal outcome per activation");
-        assert!(owner.completed_creation().is_none(),"a refusal cannot publish Ready");
-        assert_eq!(owner.native_image.as_ref().unwrap().as_ref().ok().unwrap().instance(),Some(ids[1]));
-        assert_eq!(owner.restore_channel.as_ref().unwrap().id,902);
-        assert_eq!(owner.restore_tokens,16384);
-        for id in ids {assert_eq!(crate::engine::owner::registry::get(id).unwrap().state(),crate::InstanceState::Restoring);}
-        drop(owner);drop(held);drop(entries);
-        assert_eq!(crate::engine::owner::registry::next(0).unwrap().map(|info|info.id),before);
-    }}
+    fn native_cold_wakes_share_one_pipeline_without_losing_instance_channel_or_grown_capacity() {
+        unsafe {
+            let _serial = crate::platform::objects::SERIAL
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            // Valid host backing, retained for this process just like registry tests;
+            // no numerical fake RAM can escape into another test's allocations.
+            let ram = Box::leak(vec![0u64; (32 << 20) / 8].into_boxed_slice());
+            crate::platform::objects::add_ram(crate::memory::Range {
+                address: ram.as_mut_ptr() as u64,
+                bytes: 32 << 20,
+            })
+            .unwrap();
+            let before = crate::engine::owner::registry::next(0)
+                .unwrap()
+                .map(|info| info.id);
+            let mut entries = Entries(vec![]);
+            let first = wake(901, 32768, &mut entries);
+            let second = wake(902, 16384, &mut entries);
+            let ids = [
+                first.image.instance().unwrap(),
+                second.image.instance().unwrap(),
+            ];
+            let tickets = [first.request, second.request];
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(
+                crate::engine::image_activation::Retained::evicted_fixture(vec![first, second]),
+            );
+            let nonresident = crate::step::PlacementRequest {
+                ticket: tickets[0].ticket,
+                resident: false,
+            };
+            assert_eq!(owner.wake(ids[0], nonresident), Err(crate::Error::State));
+            assert_eq!(owner.wake(u64::MAX, tickets[0]), Err(crate::Error::Stale));
+            assert_eq!(
+                owner.retained_activations.as_ref().unwrap().len(),
+                2,
+                "refused Engine inputs leave both original Frames and channels retained"
+            );
+            assert!(owner.native_image.is_none());
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(ids[0])
+            );
+            assert_eq!(owner.restoring, Some(tickets[0]));
+            assert_eq!(owner.restore_tokens, 32768);
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, 901);
+            assert_eq!(owner.retained_activations.as_ref().unwrap().len(), 1);
+            assert_eq!(
+                owner.wake(ids[1], tickets[1]),
+                Err(crate::Error::State),
+                "an occupied pipeline refuses without taking the second cold owner"
+            );
+            assert_eq!(owner.progress(), 0);
+            assert!(
+                !crate::engine::image_activation::service_creation(&mut owner),
+                "busy cold pipeline cannot consume a second Image"
+            );
+            assert_eq!(owner.retained_activations.as_ref().unwrap().len(), 1);
+            for id in ids {
+                assert_eq!(
+                    crate::engine::owner::registry::get(id).unwrap().state(),
+                    crate::InstanceState::Restoring
+                );
+            }
+            // Remove only the handoff, without pretending the GPU stages completed.
+            // Keep every original owner for the fixture's failure/recovery lifetime.
+            let held = (
+                owner.native_image.take(),
+                owner.restore_channel.take(),
+                owner.restoring.take(),
+            );
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(ids[1])
+            );
+            assert_eq!(owner.restoring, Some(tickets[1]));
+            assert_eq!(owner.restore_tokens, 16384);
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, 902);
+            assert!(owner.next_activation_step >= 2902);
+            assert_eq!(owner.progress(), 0);
+            assert_eq!(
+                held.0.as_ref().unwrap().as_ref().ok().unwrap().instance(),
+                Some(ids[0])
+            );
+            // Image must report a stage failure even when its operation identifier
+            // belongs to an external Engine queue. It must not consult that queue
+            // or release the original Image/channel while reporting the refusal.
+            owner.runtime_operation = Some(u64::MAX);
+            owner.native_acceptance = Some(Err((crate::Error::Capacity, None)));
+            let failure = owner
+                .creation_failure()
+                .expect("stage refusal is an Image result");
+            assert_eq!(failure.operation, Some(u64::MAX));
+            assert_eq!(failure.instance, Some(ids[1]));
+            assert_eq!(failure.error, crate::Error::Capacity);
+            assert!(
+                owner.creation_failure().is_none(),
+                "one refusal outcome per activation"
+            );
+            assert!(
+                owner.completed_creation().is_none(),
+                "a refusal cannot publish Ready"
+            );
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(ids[1])
+            );
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, 902);
+            assert_eq!(owner.restore_tokens, 16384);
+            for id in ids {
+                assert_eq!(
+                    crate::engine::owner::registry::get(id).unwrap().state(),
+                    crate::InstanceState::Restoring
+                );
+            }
+            drop(owner);
+            drop(held);
+            drop(entries);
+            assert_eq!(
+                crate::engine::owner::registry::next(0)
+                    .unwrap()
+                    .map(|info| info.id),
+                before
+            );
+        }
+    }
 }

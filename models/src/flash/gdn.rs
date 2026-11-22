@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash GDN projections, convolution and recurrence in one Program.
 //! Selected state is bound through actual retained bank owners, not a VA guess.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{
-    state,
     linear::{Input, Projection, WeightId},
     program::{self, Arguments as Args, Program, Registry},
-    Model,
+    state, Model,
 };
-use modelos_core::{gpu::{
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, Storage},
-    },image::{BankBinding, Part},Work};
+    },
+    image::{BankBinding, Part},
+    Work,
+};
 type Result<T> = gpu::Result<T>;
 pub struct Buffers<'a> {
     pub mixed_bf16: MappedRange<'a>,

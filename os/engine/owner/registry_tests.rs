@@ -5,208 +5,323 @@
 //! direct-map alias a guest sees.
 use super::*;
 extern crate std;
-use self::std::{boxed::Box,sync::Mutex};
+use self::std::{boxed::Box, sync::Mutex};
 /// The registry is one process-wide list and `NEXT`, so a test that publishes
 /// an Entry and a test that asserts the list is empty cannot interleave. It is
 /// the pool's lock too: both hold live objects in the same table.
 use crate::platform::objects::SERIAL;
 /// The pool is one table too, and its ranges may not overlap, so each test
 /// names its own range. 16 MiB holds every Entry and workspace here.
-const RAM_BYTES:usize=16<<20;
+const RAM_BYTES: usize = 16 << 20;
 /// The pool stores physical addresses and the caller adds the boot's direct
 /// map base, so a host range is registered at `pointer - DIRECT`: the alias
 /// the pool hands back is the host allocation itself.
 fn provision() {
     use crate::memory::Range;
     extern crate std;
-    use self::std::{vec,vec::Vec,sync::Mutex};
+    use self::std::{sync::Mutex, vec, vec::Vec};
     /// One range per test, kept alive: the pool does not own the host bytes,
     /// and a dropped range would leave a live object pointing at freed pages.
-    static RANGES:Mutex<Vec<usize>>=Mutex::new(Vec::new());
+    static RANGES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
     unsafe {
-        let mut ranges=RANGES.lock().unwrap_or_else(|e|e.into_inner());
-        let bytes=vec![0u64;RAM_BYTES/8].into_boxed_slice();
-        let pointer=bytes.as_ptr() as u64;
+        let mut ranges = RANGES.lock().unwrap_or_else(|e| e.into_inner());
+        let bytes = vec![0u64; RAM_BYTES / 8].into_boxed_slice();
+        let pointer = bytes.as_ptr() as u64;
         core::mem::forget(bytes);
         // A host test's base is zero, so a host pointer IS a physical
         // address and the pool hands back the allocation it was given.
         ranges.push(pointer as usize);
-        crate::platform::objects::add_ram(Range{address:pointer,bytes:RAM_BYTES as u64}).unwrap();
-    }
-}
-fn image()->Image {
-    use crate::{Envelope,Identity};
-    let id=Identity{weights:[1;32],code:[2;32],layout:1,platform:1,adapter:0};
-    let b=Envelope{host:2590,device:2590,weights_host:20,weights_device:20,request_host:10,request_device:10,
-        max_prompt:16,max_output:16,max_sequence:32,vocab:100,max_batch:257,prefill_quantum:16};
-    let mut image=Image::candidate(id,b);image.validate(id).unwrap();image
-}
-
-#[test]
-fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() { unsafe {
-    use std::{cell::RefCell,rc::Rc,vec::Vec};
-    let activation=|id:u64,turns:Rc<RefCell<Vec<u64>>>|->Box<dyn FnMut(u64)->bool>{
-        Box::new(move |now| {
-            assert_eq!(get(id).unwrap().state(),InstanceState::Ready);
-            let mut turns=turns.borrow_mut();
-            turns.push(now);
-            turns.len()==1
+        crate::platform::objects::add_ram(Range {
+            address: pointer,
+            bytes: RAM_BYTES as u64,
         })
-    };
-    let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
-    provision();
-    let img=image();
-    let id=prepare(1,Policy::Deadline,move |engine| {
-        engine.load(&img)?;Ok((1,img))
-    }).unwrap();
-    struct Fenced;
-    impl crate::engine::objects::ActivationStep for Fenced {
-        fn activation_id(&self)->u64 { 1 }
-        fn activation_batch_empty(&self)->bool { true }
-        fn activation_state(&self)->crate::engine::objects::ActivationState {
-            crate::engine::objects::ActivationState::Complete
-        }
+        .unwrap();
     }
-    // Host execution uses an explicit completed activation proof, as do the
-    // original Instance tests; registration itself must never imply Ready.
-    get(id).unwrap().complete_activation(&Fenced).unwrap();
-    let turns=Rc::new(RefCell::new(Vec::new()));
-    let mut live=crate::engine::OwnerLive::new();
-    assert!(live.install_activation(activation(id,turns.clone())).is_ok());
-    // A replacement cannot discard the owner of an accepted activation.
-    let rejected=live.install_activation(activation(id,turns.clone())).err().unwrap();
-    drop(rejected);
-    let first=crate::engine::pass_once(&mut live,10).unwrap();
-    assert!(first.activation && first.active());
-    assert_eq!((first.events,first.posted,first.lost),(0,0,0));
-    assert!(live.published(&first).is_empty());
-    let next=crate::engine::pass_once(&mut live,20).unwrap();
-    assert!(!next.activation && !next.active());
-    assert_eq!(&*turns.borrow(),&[10,20]);
-    assert_eq!(get(id).unwrap().state(),InstanceState::Ready);
-    get(id).unwrap().quiesce().unwrap();get(id).unwrap().retire().unwrap();
-    destroy(id).unwrap();
-}}
+}
+fn image() -> Image {
+    use crate::{Envelope, Identity};
+    let id = Identity {
+        weights: [1; 32],
+        code: [2; 32],
+        layout: 1,
+        platform: 1,
+        adapter: 0,
+    };
+    let b = Envelope {
+        host: 2590,
+        device: 2590,
+        weights_host: 20,
+        weights_device: 20,
+        request_host: 10,
+        request_device: 10,
+        max_prompt: 16,
+        max_output: 16,
+        max_sequence: 32,
+        vocab: 100,
+        max_batch: 257,
+        prefill_quantum: 16,
+    };
+    let mut image = Image::candidate(id, b);
+    image.validate(id).unwrap();
+    image
+}
 
 #[test]
-fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fence() {unsafe{
-    use crate::engine::owner::loading::{Queue,Select,State};
-    struct Fenced;
-    impl crate::engine::objects::ActivationStep for Fenced {
-        fn activation_id(&self)->u64 {11}
-        fn activation_batch_empty(&self)->bool {true}
-        fn activation_state(&self)->crate::ActivationState {crate::ActivationState::Complete}
-    }
-    let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
-    provision();
-    assert!(next(0).unwrap().is_none());
-    let header=crate::image::Envelope {key:17,bytes:1<<20,layers:8,hidden:512,kv_heads:2,vocab:1000,
-        family:1,programs:12,sequence:32,output:16,batch:2,rows:4};
-    let mut queue=Queue::new();queue.publish(7,17,b"runtime-image").unwrap();
-    queue.publish(3,18,b"other-image").unwrap();
-    let before=crate::platform::objects::free_bytes();
-    assert_eq!(queue.load(Select::Key(99)),Err(Error::Stale));
-    assert_eq!(queue.copy(Some(99)),Err(Error::Stale));
-    assert_eq!(crate::platform::objects::free_bytes(),before);
-    for copy in [false,true] {
-        // No registry Instance holds this published Image at entry.
-        assert!(next(0).unwrap().is_none());
-        let op=if copy {queue.copy(None).unwrap()} else {queue.load(Select::Name(b"runtime-image")).unwrap()};
-        assert_eq!(op.source,7,"default source is catalogue order, not device or newest registry id");
-        assert_eq!(op.state,State::Queued);assert_eq!(op.instance,0);
-        if !copy {assert_eq!(queue.load(Select::Key(17)).unwrap().operation,op.operation);}
-        queue.begin(op.operation).unwrap();
-        let id=queue.register(op.operation,super::super::Header::Native(&header),b"runtime-image",1<<18,Policy::Deadline).unwrap();
-        assert_eq!(image_key(id).unwrap(),17);assert_eq!(is_copy(id),copy);
-        assert_eq!(get(id).unwrap().state(),InstanceState::Activating);
-        assert_eq!(queue.get(op.operation).unwrap().state,State::Loading);
-        assert_eq!(queue.complete(op.operation),Err(Error::State));
-        assert_eq!(queue.register(op.operation,super::super::Header::Native(&header),b"runtime-image",1<<18,Policy::Deadline),Err(Error::State));
-        get(id).unwrap().complete_activation(&Fenced).unwrap();
-        queue.complete(op.operation).unwrap();
-        let done=queue.get(op.operation).unwrap();
-        assert_eq!(done.state,State::Ready);assert_eq!(done.instance,id);
-        if copy {
-            let name=std::format!("native-copy-{id}");
-            assert_eq!(id_by_name(name.as_bytes()),Ok(id));
+fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
+    unsafe {
+        use std::{cell::RefCell, rc::Rc, vec::Vec};
+        let activation = |id: u64, turns: Rc<RefCell<Vec<u64>>>| -> Box<dyn FnMut(u64) -> bool> {
+            Box::new(move |now| {
+                assert_eq!(get(id).unwrap().state(), InstanceState::Ready);
+                let mut turns = turns.borrow_mut();
+                turns.push(now);
+                turns.len() == 1
+            })
+        };
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let img = image();
+        let id = prepare(1, Policy::Deadline, move |engine| {
+            engine.load(&img)?;
+            Ok((1, img))
+        })
+        .unwrap();
+        struct Fenced;
+        impl crate::engine::objects::ActivationStep for Fenced {
+            fn activation_id(&self) -> u64 {
+                1
+            }
+            fn activation_batch_empty(&self) -> bool {
+                true
+            }
+            fn activation_state(&self) -> crate::engine::objects::ActivationState {
+                crate::engine::objects::ActivationState::Complete
+            }
         }
-        get(id).unwrap().quiesce().unwrap();get(id).unwrap().retire().unwrap();destroy(id).unwrap();
+        // Host execution uses an explicit completed activation proof, as do the
+        // original Instance tests; registration itself must never imply Ready.
+        get(id).unwrap().complete_activation(&Fenced).unwrap();
+        let turns = Rc::new(RefCell::new(Vec::new()));
+        let mut live = crate::engine::OwnerLive::new();
+        assert!(live
+            .install_activation(activation(id, turns.clone()))
+            .is_ok());
+        // A replacement cannot discard the owner of an accepted activation.
+        let rejected = live
+            .install_activation(activation(id, turns.clone()))
+            .err()
+            .unwrap();
+        drop(rejected);
+        let first = crate::engine::pass_once(&mut live, 10).unwrap();
+        assert!(first.activation && first.active());
+        assert_eq!((first.events, first.posted, first.lost), (0, 0, 0));
+        assert!(live.published(&first).is_empty());
+        let next = crate::engine::pass_once(&mut live, 20).unwrap();
+        assert!(!next.activation && !next.active());
+        assert_eq!(&*turns.borrow(), &[10, 20]);
+        assert_eq!(get(id).unwrap().state(), InstanceState::Ready);
+        get(id).unwrap().quiesce().unwrap();
+        get(id).unwrap().retire().unwrap();
+        destroy(id).unwrap();
     }
-    let failed=queue.copy(Some(3)).unwrap();queue.begin(failed.operation).unwrap();
-    assert_eq!(queue.register(failed.operation,super::super::Header::Native(&header),b"runtime-image",1<<18,Policy::Deadline),Err(Error::Stale));
-    queue.fail(failed.operation,Error::Stale).unwrap();
-    assert_eq!(queue.get(failed.operation).unwrap().state,State::Failed);
-    assert!(next(0).unwrap().is_none());
-}}
+}
+
 #[test]
-fn workspace_charge_survives_a_refused_free() {unsafe {
-    let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
-    provision();
-    // Never construct/use an uninitialized Instance/Gpu; only the registry's
-    // two explicitly initialized allocation fields participate in these ports.
-    let mut entry=Box::new(MaybeUninit::<Entry>::zeroed());let p=entry.as_mut_ptr();
-    (*p).workspace_bytes=0;let image=image();let expected=InstanceWorkspaceLayout::for_image(&image).unwrap();
-    assert_eq!(expected.slots,257);
-    let before=crate::platform::objects::free_bytes();
-    let storage=workspace(p,&image).unwrap();assert_eq!((*p).workspace_bytes,expected.bytes as u64);
-    // The pool charged exactly the layout and nothing else: the entry is the
-    // only object this call created, and the charge is its own bytes.
-    assert_eq!(crate::platform::objects::free_bytes()+expected.bytes as u64,before);
-    drop(storage);
-    // Release the Entry's own RAM so the free is the only owner left, then
-    // free the same workspace twice: the second one is a no-op, not a second
-    // release of a live object.
-    free_workspace(p).unwrap();assert_eq!((*p).workspace_bytes,0);
-    free_workspace(p).unwrap();
-    // The pool refuses an object larger than what is left; the registry
-    // reports the pool's own refusal class, and charges nothing.
-    let left=crate::platform::objects::free_bytes();
-    assert_eq!(allocate(left+4096,8),Err(Error::Engine));
-    assert_eq!((*p).workspace_bytes,0);
-    // Actual prepare/destroy: a live Instance's Entry is released whole.
-    let img=self::image();
-    let id=prepare(1,Policy::Deadline,move |engine| {
-        engine.load(&img)?;Ok((1,img))
-    }).unwrap();
-    let p=find(id).unwrap();
-    get(id).unwrap().quiesce().unwrap();get(id).unwrap().retire().unwrap();
-    destroy(id).unwrap();assert!(next(0).unwrap().is_none());
-}}
+fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fence() {
+    unsafe {
+        use crate::engine::owner::loading::{Queue, Select, State};
+        struct Fenced;
+        impl crate::engine::objects::ActivationStep for Fenced {
+            fn activation_id(&self) -> u64 {
+                11
+            }
+            fn activation_batch_empty(&self) -> bool {
+                true
+            }
+            fn activation_state(&self) -> crate::ActivationState {
+                crate::ActivationState::Complete
+            }
+        }
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        assert!(next(0).unwrap().is_none());
+        let header = crate::image::Envelope {
+            key: 17,
+            bytes: 1 << 20,
+            layers: 8,
+            hidden: 512,
+            kv_heads: 2,
+            vocab: 1000,
+            family: 1,
+            programs: 12,
+            sequence: 32,
+            output: 16,
+            batch: 2,
+            rows: 4,
+        };
+        let mut queue = Queue::new();
+        queue.publish(7, 17, b"runtime-image").unwrap();
+        queue.publish(3, 18, b"other-image").unwrap();
+        let before = crate::platform::objects::free_bytes();
+        assert_eq!(queue.load(Select::Key(99)), Err(Error::Stale));
+        assert_eq!(queue.copy(Some(99)), Err(Error::Stale));
+        assert_eq!(crate::platform::objects::free_bytes(), before);
+        for copy in [false, true] {
+            // No registry Instance holds this published Image at entry.
+            assert!(next(0).unwrap().is_none());
+            let op = if copy {
+                queue.copy(None).unwrap()
+            } else {
+                queue.load(Select::Name(b"runtime-image")).unwrap()
+            };
+            assert_eq!(
+                op.source, 7,
+                "default source is catalogue order, not device or newest registry id"
+            );
+            assert_eq!(op.state, State::Queued);
+            assert_eq!(op.instance, 0);
+            if !copy {
+                assert_eq!(queue.load(Select::Key(17)).unwrap().operation, op.operation);
+            }
+            queue.begin(op.operation).unwrap();
+            let id = queue
+                .register(
+                    op.operation,
+                    super::super::Header::Native(&header),
+                    b"runtime-image",
+                    1 << 18,
+                    Policy::Deadline,
+                )
+                .unwrap();
+            assert_eq!(image_key(id).unwrap(), 17);
+            assert_eq!(is_copy(id), copy);
+            assert_eq!(get(id).unwrap().state(), InstanceState::Activating);
+            assert_eq!(queue.get(op.operation).unwrap().state, State::Loading);
+            assert_eq!(queue.complete(op.operation), Err(Error::State));
+            assert_eq!(
+                queue.register(
+                    op.operation,
+                    super::super::Header::Native(&header),
+                    b"runtime-image",
+                    1 << 18,
+                    Policy::Deadline
+                ),
+                Err(Error::State)
+            );
+            get(id).unwrap().complete_activation(&Fenced).unwrap();
+            queue.complete(op.operation).unwrap();
+            let done = queue.get(op.operation).unwrap();
+            assert_eq!(done.state, State::Ready);
+            assert_eq!(done.instance, id);
+            if copy {
+                let name = std::format!("native-copy-{id}");
+                assert_eq!(id_by_name(name.as_bytes()), Ok(id));
+            }
+            get(id).unwrap().quiesce().unwrap();
+            get(id).unwrap().retire().unwrap();
+            destroy(id).unwrap();
+        }
+        let failed = queue.copy(Some(3)).unwrap();
+        queue.begin(failed.operation).unwrap();
+        assert_eq!(
+            queue.register(
+                failed.operation,
+                super::super::Header::Native(&header),
+                b"runtime-image",
+                1 << 18,
+                Policy::Deadline
+            ),
+            Err(Error::Stale)
+        );
+        queue.fail(failed.operation, Error::Stale).unwrap();
+        assert_eq!(queue.get(failed.operation).unwrap().state, State::Failed);
+        assert!(next(0).unwrap().is_none());
+    }
+}
+#[test]
+fn workspace_charge_survives_a_refused_free() {
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        // Never construct/use an uninitialized Instance/Gpu; only the registry's
+        // two explicitly initialized allocation fields participate in these ports.
+        let mut entry = Box::new(MaybeUninit::<Entry>::zeroed());
+        let p = entry.as_mut_ptr();
+        (*p).workspace_bytes = 0;
+        let image = image();
+        let expected = InstanceWorkspaceLayout::for_image(&image).unwrap();
+        assert_eq!(expected.slots, 257);
+        let before = crate::platform::objects::free_bytes();
+        let storage = workspace(p, &image).unwrap();
+        assert_eq!((*p).workspace_bytes, expected.bytes as u64);
+        // The pool charged exactly the layout and nothing else: the entry is the
+        // only object this call created, and the charge is its own bytes.
+        assert_eq!(
+            crate::platform::objects::free_bytes() + expected.bytes as u64,
+            before
+        );
+        drop(storage);
+        // Release the Entry's own RAM so the free is the only owner left, then
+        // free the same workspace twice: the second one is a no-op, not a second
+        // release of a live object.
+        free_workspace(p).unwrap();
+        assert_eq!((*p).workspace_bytes, 0);
+        free_workspace(p).unwrap();
+        // The pool refuses an object larger than what is left; the registry
+        // reports the pool's own refusal class, and charges nothing.
+        let left = crate::platform::objects::free_bytes();
+        assert_eq!(allocate(left + 4096, 8), Err(Error::Engine));
+        assert_eq!((*p).workspace_bytes, 0);
+        // Actual prepare/destroy: a live Instance's Entry is released whole.
+        let img = self::image();
+        let id = prepare(1, Policy::Deadline, move |engine| {
+            engine.load(&img)?;
+            Ok((1, img))
+        })
+        .unwrap();
+        let p = find(id).unwrap();
+        get(id).unwrap().quiesce().unwrap();
+        get(id).unwrap().retire().unwrap();
+        destroy(id).unwrap();
+        assert!(next(0).unwrap().is_none());
+    }
+}
 
 #[test]
 fn a_typed_instance_is_created_with_no_context_at_all() {
     // The engine has no C context. Everything the registry needs - format,
     // envelope, name - must come from the Image itself.
     unsafe {
-        let _serial=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
         let identity = img.identity();
         let img = img.named(b"typed-image").unwrap();
         assert!(img.publishes_prefix());
         let id = prepare(0, Policy::Deadline, |_engine| Ok((identity.layout, img)))
-        .expect("a typed Instance must be creatable");
+            .expect("a typed Instance must be creatable");
         let instance = get(id).expect("it is ready, not quarantined");
         assert!(instance.engine.publishes_prefix);
         let entry = find(id).unwrap();
-        let name = core::slice::from_raw_parts(
-            core::ptr::addr_of!((*entry).name) as *const u8, 12);
+        let name = core::slice::from_raw_parts(core::ptr::addr_of!((*entry).name) as *const u8, 12);
         assert_eq!(name, b"typed-image\0");
         // The registry is process-wide, so leave it as this test found it:
         // with no live Requests a typed Instance drains at once, then retires.
         let instance = get(id).unwrap();
         // Registered, not ready: no activation Step has fenced yet.
         assert_eq!(instance.state(), InstanceState::Activating);
-        let _=instance;
-        assert_eq!(super::super::manage(id,super::super::Management::FlushPrefix).err(),Some(Error::State));
+        let _ = instance;
+        assert_eq!(
+            super::super::manage(id, super::super::Management::FlushPrefix).err(),
+            Some(Error::State)
+        );
         // A management refusal did not activate or otherwise change this owner.
-        assert_eq!(get(id).unwrap().state(),InstanceState::Activating);
+        assert_eq!(get(id).unwrap().state(), InstanceState::Activating);
         get(id).unwrap().quiesce().unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).expect("a retired typed Instance is destroyable");
     }
 }
-
 
 #[test]
 fn an_instance_created_from_an_image_alone_awaits_its_activation() {
@@ -214,15 +329,29 @@ fn an_instance_created_from_an_image_alone_awaits_its_activation() {
     // Instance out, with no context anywhere in between - and no claim of
     // readiness, which needs an activation fence this path does not run.
     let header = crate::image::Envelope {
-        key:17,bytes: 1 << 20, layers: 8, hidden: 512, kv_heads: 2, vocab: 1000,
-        family: 1, programs: 12, sequence: 32, output: 16, batch: 2, rows: 4,
+        key: 17,
+        bytes: 1 << 20,
+        layers: 8,
+        hidden: 512,
+        kv_heads: 2,
+        vocab: 1000,
+        family: 1,
+        programs: 12,
+        sequence: 32,
+        output: 16,
+        batch: 2,
+        rows: 4,
     };
     unsafe {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let id = crate::engine::owner::create_from_image(
-            crate::engine::owner::Header::Native(&header), b"typed-from-image", 1 << 18, Policy::Deadline)
-            .expect("the Image alone must be enough");
+            crate::engine::owner::Header::Native(&header),
+            b"typed-from-image",
+            1 << 18,
+            Policy::Deadline,
+        )
+        .expect("the Image alone must be enough");
         let instance = get(id).unwrap();
         assert_eq!(instance.image().bounds().max_batch, 2);
         assert!(instance.image().publishes_prefix());
@@ -230,6 +359,9 @@ fn an_instance_created_from_an_image_alone_awaits_its_activation() {
         instance.quiesce().unwrap();
         instance.retire().unwrap();
         destroy(id).unwrap();
-        assert!(next(0).unwrap().is_none(), "the typed Instance left nothing behind");
+        assert!(
+            next(0).unwrap().is_none(),
+            "the typed Instance left nothing behind"
+        );
     }
 }

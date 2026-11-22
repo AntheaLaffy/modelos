@@ -127,7 +127,10 @@ impl Runlists {
                 continue;
             }
             // A tie keeps the earliest added, so the answer is stable.
-            if best.map(|(_, held)| held.priority >= list.priority).unwrap_or(false) {
+            if best
+                .map(|(_, held)| held.priority >= list.priority)
+                .unwrap_or(false)
+            {
                 continue;
             }
             best = Some((at, list));
@@ -186,7 +189,15 @@ impl Runlists {
     /// caller that has the set but not the channels.
     pub fn provisioned() -> Self {
         use crate::gpu::channel::Engine as Channel;
-        Self::of([Channel::Compute, Channel::Compute, Channel::Copy, Channel::Copy].into_iter())
+        Self::of(
+            [
+                Channel::Compute,
+                Channel::Compute,
+                Channel::Copy,
+                Channel::Copy,
+            ]
+            .into_iter(),
+        )
     }
     /// Whether a channel's own engine agrees with the runlist the owner gave
     /// the channel's index.
@@ -260,7 +271,11 @@ impl Runlists {
                 Preemption::Cta => super::rm::COMPUTE_CTA,
                 Preemption::Fence => super::rm::COMPUTE_WFI,
             };
-            out[count] = super::rm::Control::Preemption { at, channel: handle, mode };
+            out[count] = super::rm::Control::Preemption {
+                at,
+                channel: handle,
+                mode,
+            };
             count += 1;
         }
         (out, count)
@@ -315,7 +330,10 @@ fn a_channel_must_be_the_engine_its_runlist_describes() {
     assert_eq!(set.check(0, Channel::Copy), Err(Error::EngineMismatch));
     assert_eq!(set.check(2, Channel::Compute), Err(Error::EngineMismatch));
     // An index the owner never ranked has no priority at all.
-    assert_eq!(set.check(Runlists::MAX - 1, Channel::Copy), Err(Error::Unranked));
+    assert_eq!(
+        set.check(Runlists::MAX - 1, Channel::Copy),
+        Err(Error::Unranked)
+    );
 }
 
 #[cfg(test)]
@@ -350,7 +368,10 @@ mod tests {
         // its Steps to run to their fence.
         let high = Runlist::new(Engine::Copy(0), Priority::High, Preemption::Cta);
         let low = Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Fence);
-        assert!(high.preempts(&low), "the preempting list's granularity decides");
+        assert!(
+            high.preempts(&low),
+            "the preempting list's granularity decides"
+        );
         let choosy = Runlist::new(Engine::Copy(0), Priority::High, Preemption::Fence);
         assert!(!choosy.preempts(&low));
     }
@@ -370,11 +391,19 @@ mod tests {
     fn a_duplicate_engine_and_priority_is_refused() {
         let mut lists = set();
         assert_eq!(
-            lists.add(Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Cta)),
+            lists.add(Runlist::new(
+                Engine::Copy(0),
+                Priority::Low,
+                Preemption::Cta
+            )),
             Err(Error::Duplicate)
         );
         assert_eq!(
-            lists.add(Runlist::new(Engine::Copy(0), Priority::High, Preemption::Fence)),
+            lists.add(Runlist::new(
+                Engine::Copy(0),
+                Priority::High,
+                Preemption::Fence
+            )),
             Ok(4),
             "the same engine at another priority is another list"
         );
@@ -383,12 +412,28 @@ mod tests {
     #[test]
     fn a_full_set_reports_full() {
         let mut lists = set();
-        lists.add(Runlist::new(Engine::Copy(0), Priority::High, Preemption::Fence)).unwrap();
-        lists.add(Runlist::new(Engine::Copy(1), Priority::High, Preemption::Fence)).unwrap();
+        lists
+            .add(Runlist::new(
+                Engine::Copy(0),
+                Priority::High,
+                Preemption::Fence,
+            ))
+            .unwrap();
+        lists
+            .add(Runlist::new(
+                Engine::Copy(1),
+                Priority::High,
+                Preemption::Fence,
+            ))
+            .unwrap();
         // Every slot is taken; this engine has no list yet, so the answer is
         // "full", not "duplicate".
         assert_eq!(
-            lists.add(Runlist::new(Engine::Copy(2), Priority::Low, Preemption::Fence)),
+            lists.add(Runlist::new(
+                Engine::Copy(2),
+                Priority::Low,
+                Preemption::Fence
+            )),
             Err(Error::Full)
         );
     }
@@ -398,7 +443,10 @@ mod tests {
         let lists = set();
         // COPY4's ring is full; COPY5 is free.
         let picked = lists.free_copy(|l| l.engine == Engine::Copy(0));
-        assert_eq!(picked.map(|at| lists.get(at).unwrap().engine), Some(Engine::Copy(1)));
+        assert_eq!(
+            picked.map(|at| lists.get(at).unwrap().engine),
+            Some(Engine::Copy(1))
+        );
         // Both busy: nothing, rather than a wait.
         assert_eq!(lists.free_copy(|_| true), None);
     }
@@ -413,10 +461,24 @@ mod tests {
             &controls[..count],
             &[
                 crate::gpu::rm::Control::RunlistPolicy,
-                crate::gpu::rm::Control::Interleave { at: 0, level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW },
-                crate::gpu::rm::Control::Preemption { at: 0, channel: 0x11, mode: crate::gpu::rm::COMPUTE_CTA },
-                crate::gpu::rm::Control::Interleave { at: 1, level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH },
-                crate::gpu::rm::Control::Preemption { at: 1, channel: 0x22, mode: crate::gpu::rm::COMPUTE_CTA },
+                crate::gpu::rm::Control::Interleave {
+                    at: 0,
+                    level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW
+                },
+                crate::gpu::rm::Control::Preemption {
+                    at: 0,
+                    channel: 0x11,
+                    mode: crate::gpu::rm::COMPUTE_CTA
+                },
+                crate::gpu::rm::Control::Interleave {
+                    at: 1,
+                    level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH
+                },
+                crate::gpu::rm::Control::Preemption {
+                    at: 1,
+                    channel: 0x22,
+                    mode: crate::gpu::rm::COMPUTE_CTA
+                },
             ]
         );
     }
@@ -424,22 +486,51 @@ mod tests {
     #[test]
     fn a_copy_context_takes_no_control_of_its_own() {
         let lists = Runlists::of(
-            [crate::gpu::channel::Engine::Copy, crate::gpu::channel::Engine::Copy].into_iter(),
+            [
+                crate::gpu::channel::Engine::Copy,
+                crate::gpu::channel::Engine::Copy,
+            ]
+            .into_iter(),
         );
         let (controls, count) = lists.controls(|_| Some(1));
-        assert_eq!(&controls[..count], &[crate::gpu::rm::Control::RunlistPolicy]);
+        assert_eq!(
+            &controls[..count],
+            &[crate::gpu::rm::Control::RunlistPolicy]
+        );
     }
 
     #[test]
     fn a_fence_granularity_list_asks_for_wfi_and_a_cta_one_for_cta() {
         let mut lists = Runlists::empty();
-        lists.add(Runlist::new(Engine::Compute, Priority::Low, Preemption::Fence)).unwrap();
-        lists.add(Runlist::new(Engine::Compute, Priority::High, Preemption::Cta)).unwrap();
+        lists
+            .add(Runlist::new(
+                Engine::Compute,
+                Priority::Low,
+                Preemption::Fence,
+            ))
+            .unwrap();
+        lists
+            .add(Runlist::new(
+                Engine::Compute,
+                Priority::High,
+                Preemption::Cta,
+            ))
+            .unwrap();
         let (controls, count) = lists.controls(|at| Some(at as u32 + 1));
-        assert!(controls[..count]
-            .contains(&crate::gpu::rm::Control::Preemption { at: 0, channel: 1, mode: crate::gpu::rm::COMPUTE_WFI }));
-        assert!(controls[..count]
-            .contains(&crate::gpu::rm::Control::Preemption { at: 1, channel: 2, mode: crate::gpu::rm::COMPUTE_CTA }));
+        assert!(
+            controls[..count].contains(&crate::gpu::rm::Control::Preemption {
+                at: 0,
+                channel: 1,
+                mode: crate::gpu::rm::COMPUTE_WFI
+            })
+        );
+        assert!(
+            controls[..count].contains(&crate::gpu::rm::Control::Preemption {
+                at: 1,
+                channel: 2,
+                mode: crate::gpu::rm::COMPUTE_CTA
+            })
+        );
     }
 
     #[test]
@@ -450,8 +541,14 @@ mod tests {
             &controls[..count],
             &[
                 crate::gpu::rm::Control::RunlistPolicy,
-                crate::gpu::rm::Control::Interleave { at: 0, level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW },
-                crate::gpu::rm::Control::Interleave { at: 1, level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH },
+                crate::gpu::rm::Control::Interleave {
+                    at: 0,
+                    level: crate::gpu::rm::INTERLEAVE_LEVEL_LOW
+                },
+                crate::gpu::rm::Control::Interleave {
+                    at: 1,
+                    level: crate::gpu::rm::INTERLEAVE_LEVEL_HIGH
+                },
             ]
         );
     }

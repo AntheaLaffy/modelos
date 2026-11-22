@@ -2,7 +2,10 @@
 //! Same-owner publication from coherent RAM to mapped GPU operands.
 //! Uses the original metadata serializer and Memory KV reservations.
 use super::*;
-use qwen3::{native::metadata::{KvAssignment, Metadata}, program::InputUpload};
+use qwen3::{
+    native::metadata::{KvAssignment, Metadata},
+    program::InputUpload,
+};
 pub(super) struct PreparedInputs<'a> {
     pub config: model::ForwardConfig,
     pub upload: Option<InputUpload<'a>>,
@@ -31,8 +34,8 @@ impl<'a> NativeInputs<'a> {
         range: MappedRange<'a>,
         pool: &'a Mapping,
     ) -> Result<Self> {
-        let coherent = core::ptr::eq(source.mapping(), range.mapping())
-            && source.address() == range.address();
+        let coherent =
+            core::ptr::eq(source.mapping(), range.mapping()) && source.address() == range.address();
         if cpu.is_empty()
             || cpu.len() as u64 > source.bytes()
             || cpu.len() as u64 > range.bytes()
@@ -43,10 +46,19 @@ impl<'a> NativeInputs<'a> {
         {
             return Err(Error::Invalid);
         }
-        Ok(Self { range, source, cpu, pool })
+        Ok(Self {
+            range,
+            source,
+            cpu,
+            pool,
+        })
     }
-    pub(super) fn source_range(&self) -> MappedRange<'a> { self.source }
-    pub(super) fn range(&self) -> MappedRange<'a> { self.range }
+    pub(super) fn source_range(&self) -> MappedRange<'a> {
+        self.source
+    }
+    pub(super) fn range(&self) -> MappedRange<'a> {
+        self.range
+    }
     pub(super) fn pool(&self) -> &'a Mapping {
         self.pool
     }
@@ -68,7 +80,8 @@ impl<'a> NativeInputs<'a> {
             .ok_or(Error::Capacity)?;
         for a in assignments {
             if a.pool().object() == self.range.mapping().object()
-                || a.pool().object() == self.source.mapping().object() {
+                || a.pool().object() == self.source.mapping().object()
+            {
                 return Err(Error::Invalid);
             }
             if !core::ptr::eq(a.pool(), assignments[0].pool()) {
@@ -125,10 +138,19 @@ impl<'a> NativeInputs<'a> {
         bound.counter_zero = address(layout.counter_zero)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         let upload = if core::ptr::eq(self.source.mapping(), self.range.mapping())
-            && self.source.address() == self.range.address() { None } else {
-            Some(InputUpload { source: self.source, destination: self.range,
-                bytes: u32::try_from(layout.bytes).map_err(|_| Error::Capacity)? })
+            && self.source.address() == self.range.address()
+        {
+            None
+        } else {
+            Some(InputUpload {
+                source: self.source,
+                destination: self.range,
+                bytes: u32::try_from(layout.bytes).map_err(|_| Error::Capacity)?,
+            })
         };
-        Ok(PreparedInputs { config: bound, upload })
+        Ok(PreparedInputs {
+            config: bound,
+            upload,
+        })
     }
 }

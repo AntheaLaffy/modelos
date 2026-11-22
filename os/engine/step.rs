@@ -9,10 +9,12 @@
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
 use crate::model::runtime::{Binding, Native, ProgramInfo, Round};
-use core::mem::MaybeUninit;
-use crate::{Error, Handle, Result, Work};
-pub use crate::resources::{Rows, Producer, Release, Frame, Op, Ticket, Posted, Completion, Device, Status};
+pub use crate::resources::{
+    Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket,
+};
 use crate::{ActivationState, ActivationStep, Phase};
+use crate::{Error, Handle, Result, Work};
+use core::mem::MaybeUninit;
 
 /// The largest node count one round may publish: every stage the planner can
 /// place, since a graph round's Ops follow its stages one for one.
@@ -104,7 +106,16 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             }
             let owned = core::ptr::addr_of_mut!((*p).owned_batch).cast::<Work>();
             for i in 0..B {
-                owned.add(i).write(Work { handle: Handle { slot: 0, generation: 0 }, request: 0, position: 0, token: 0, count: 0 });
+                owned.add(i).write(Work {
+                    handle: Handle {
+                        slot: 0,
+                        generation: 0,
+                    },
+                    request: 0,
+                    position: 0,
+                    token: 0,
+                    count: 0,
+                });
             }
             core::ptr::addr_of_mut!((*p).id).write(id);
             core::ptr::addr_of_mut!((*p).count).write(0);
@@ -361,15 +372,22 @@ impl<const N: usize, const B: usize> crate::ActivationStep for Step<'_, N, B> {
 
 /// A placement request in the existing Instance, progressed by its Image owner.
 /// This is not a completion: only original disk/GPU/MMU Steps can finish it.
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct PlacementRequest{pub ticket:u64,pub resident:bool}
-struct Placement{request:PlacementRequest,complete:bool,error:Option<Error>}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlacementRequest {
+    pub ticket: u64,
+    pub resident: bool,
+}
+struct Placement {
+    request: PlacementRequest,
+    complete: bool,
+    error: Option<Error>,
+}
 /// One Instance's model binding and the Step each round compiles through the
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
     pub(crate) native: Option<Native<'a>>,
-    pub(crate) prefix:crate::memory::tier::Store,
-    placement:Option<Placement>,
+    pub(crate) prefix: crate::memory::tier::Store,
+    placement: Option<Placement>,
     /// The table the Instance's policy wrote last; the owner reads its
     /// `prefill` bit when it picks each Step's prompt round.
     pub(crate) table: crate::engine::policy::Placement,
@@ -405,9 +423,13 @@ impl<'a> Gpu<'a> {
     pub const fn new() -> Self {
         Self {
             native: None,
-            prefix:crate::memory::tier::Store::new(),
-            placement:None,
-            table: crate::engine::policy::Placement { lru: false, pcie_share: 0, prefill: false },
+            prefix: crate::memory::tier::Store::new(),
+            placement: None,
+            table: crate::engine::policy::Placement {
+                lru: false,
+                pcie_share: 0,
+                prefill: false,
+            },
             pending: None,
             released: None,
             publishes_prefix: true,
@@ -485,24 +507,63 @@ impl<'a> Gpu<'a> {
     /// # Safety
     /// One owner serializes all Image/model/Store users and retains every
     /// mapping and frame until its exact accepted copy/unmap users drain.
-    #[cfg(feature="kernel")]
-    pub(crate) unsafe fn service_prefix(&mut self,space:&mut crate::gpu::device::space::Space<'_>,live:&'static[&'static crate::gpu::page_tables::Mapping],owner:crate::memory::ObjectId,retired:bool,
-        copy:&mut crate::memory::tier::CopyEngine)->Result<bool>{
-        if let Some(identity)=self.identity{if !retired{self.prefix.enable(owner,self.image_key,identity)?;}}
-        if self.task.is_some(){return Ok(false)}
-        self.prefix.poll(space,self.native.as_mut(),live,&mut self.serial,retired,copy)
+    #[cfg(feature = "kernel")]
+    pub(crate) unsafe fn service_prefix(
+        &mut self,
+        space: &mut crate::gpu::device::space::Space<'_>,
+        live: &'static [&'static crate::gpu::page_tables::Mapping],
+        owner: crate::memory::ObjectId,
+        retired: bool,
+        copy: &mut crate::memory::tier::CopyEngine,
+    ) -> Result<bool> {
+        if let Some(identity) = self.identity {
+            if !retired {
+                self.prefix.enable(owner, self.image_key, identity)?;
+            }
+        }
+        if self.task.is_some() {
+            return Ok(false);
+        }
+        self.prefix.poll(
+            space,
+            self.native.as_mut(),
+            live,
+            &mut self.serial,
+            retired,
+            copy,
+        )
     }
     /// Query the bound model's state codec while no execution Step owns it.
     /// The returned layout grants no snapshot, transfer fence or cache hit.
-    pub fn request_checkpoint_layout(&self,work:Work,copy:crate::model::StateCopy)->Result<Option<crate::model::CheckpointLayout>>{
-        if self.task.is_some(){return Err(Error::State)}
-        self.native.as_ref().ok_or(Error::State)?.checkpoint_layout(work,copy)
+    pub fn request_checkpoint_layout(
+        &self,
+        work: Work,
+        copy: crate::model::StateCopy,
+    ) -> Result<Option<crate::model::CheckpointLayout>> {
+        if self.task.is_some() {
+            return Err(Error::State);
+        }
+        self.native
+            .as_ref()
+            .ok_or(Error::State)?
+            .checkpoint_layout(work, copy)
     }
     /// Fill caller-charged schema/ranges. The owning Flight keeps this Request
     /// and the same Mapping/Version frozen through all later transfer fences.
-    pub fn encode_request_checkpoint(&self,work:Work,copy:crate::model::StateCopy,schema:&mut[u8],regions:&mut[crate::memory::Region])->Result<crate::model::CheckpointLayout>{
-        if self.task.is_some(){return Err(Error::State)}
-        self.native.as_ref().ok_or(Error::State)?.checkpoint(work,copy,schema,regions)
+    pub fn encode_request_checkpoint(
+        &self,
+        work: Work,
+        copy: crate::model::StateCopy,
+        schema: &mut [u8],
+        regions: &mut [crate::memory::Region],
+    ) -> Result<crate::model::CheckpointLayout> {
+        if self.task.is_some() {
+            return Err(Error::State);
+        }
+        self.native
+            .as_ref()
+            .ok_or(Error::State)?
+            .checkpoint(work, copy, schema, regions)
     }
     /// # Safety
     /// The exact known-input KV prefix was restored into this private span and
@@ -545,11 +606,14 @@ impl<'a> Gpu<'a> {
     /// Returns whether the round already completed.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
         if self.task.is_some() {
-            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
-                use crate::log::{put,put_hex};
-                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_BUSY serial=");
-                at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b" task=1\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 96];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_BUSY serial=");
+                at = put_hex(&mut line, at, self.serial);
+                at = put(&mut line, at, b" task=1\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
             }
             return Err(Error::State);
         }
@@ -559,11 +623,14 @@ impl<'a> Gpu<'a> {
         let native = match self.native.as_mut() {
             Some(native) => native,
             None => {
-                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
-                    use crate::log::{put,put_hex};
-                    let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NONATIVE serial=");
-                    at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                    use crate::log::{put, put_hex};
+                    let mut line = [0u8; 96];
+                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_NONATIVE serial=");
+                    at = put_hex(&mut line, at, self.serial);
+                    at = put(&mut line, at, b"\n");
+                    unsafe { crate::log::write_bytes(&line[..at]) };
                 }
                 return Err(Error::State);
             }
@@ -594,9 +661,8 @@ impl<'a> Gpu<'a> {
         if filled == 0 || filled > ROUND_NODES {
             return Err(Error::Invalid);
         }
-        let nodes: &[Node<'static>] = unsafe {
-            core::slice::from_raw_parts(buffer.as_ptr().cast::<Node<'static>>(), filled)
-        };
+        let nodes: &[Node<'static>] =
+            unsafe { core::slice::from_raw_parts(buffer.as_ptr().cast::<Node<'static>>(), filled) };
         self.count = batch.len();
         // This Step's occupancy, not the previous one's: every node that
         // completes below adds its own device's report.
@@ -606,11 +672,13 @@ impl<'a> Gpu<'a> {
         match native.devices_mut() {
             (gpu, Some(cpu)) => {
                 if let Err(error) = task.post_ready(&mut [gpu, cpu]) {
-                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
-                        use crate::log::{put,put_hex};
-                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POST_READY code=");
-                        at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                        use crate::log::{put, put_hex};
+                        let mut line = [0u8; 96];
+                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_POST_READY code=");
+                        at = put_hex(&mut line, at, error as u64);
+                        at = put(&mut line, at, b"\n");
                         unsafe { crate::log::write_bytes(&line[..at]) };
                     }
                     return Err(error);
@@ -618,11 +686,13 @@ impl<'a> Gpu<'a> {
             }
             (gpu, None) => {
                 if let Err(error) = task.post_ready(&mut [gpu]) {
-                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
-                        use crate::log::{put,put_hex};
-                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_POST_READY code=");
-                        at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                        use crate::log::{put, put_hex};
+                        let mut line = [0u8; 96];
+                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_POST_READY code=");
+                        at = put_hex(&mut line, at, error as u64);
+                        at = put(&mut line, at, b"\n");
                         unsafe { crate::log::write_bytes(&line[..at]) };
                     }
                     return Err(error);
@@ -640,11 +710,14 @@ impl<'a> Gpu<'a> {
         let native = match self.native.as_mut() {
             Some(native) => native,
             None => {
-                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
-                    use crate::log::{put,put_hex};
-                    let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NONATIVE_POLL serial=");
-                    at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                    use crate::log::{put, put_hex};
+                    let mut line = [0u8; 96];
+                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_NONATIVE_POLL serial=");
+                    at = put_hex(&mut line, at, self.serial);
+                    at = put(&mut line, at, b"\n");
+                    unsafe { crate::log::write_bytes(&line[..at]) };
                 }
                 return Err(Error::State);
             }
@@ -652,22 +725,27 @@ impl<'a> Gpu<'a> {
         let task = match self.task.as_mut() {
             Some(task) => task,
             None => {
-                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
-                    use crate::log::{put,put_hex};
-                    let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NOTASK serial=");
-                    at=put_hex(&mut line,at,self.serial);at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                    use crate::log::{put, put_hex};
+                    let mut line = [0u8; 96];
+                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_NOTASK serial=");
+                    at = put_hex(&mut line, at, self.serial);
+                    at = put(&mut line, at, b"\n");
+                    unsafe { crate::log::write_bytes(&line[..at]) };
                 }
                 return Err(Error::State);
             }
         };
         // Owner-pass work the round depends on, before its devices.
         if let Err(error) = native.service() {
-            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
-                use crate::log::{put,put_hex};
-                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_SERVICE code=");
-                at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 96];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_SERVICE code=");
+                at = put_hex(&mut line, at, error as u64);
+                at = put(&mut line, at, b"\n");
                 unsafe { crate::log::write_bytes(&line[..at]) };
             }
             task.quarantine();
@@ -683,15 +761,15 @@ impl<'a> Gpu<'a> {
         if !task.is_drained() {
             match gpu.poll() {
                 Ok(Some(completion)) => {
-                    self.device_busy_ns = self
-                        .device_busy_ns
-                        .saturating_add(completion.busy_ns);
+                    self.device_busy_ns = self.device_busy_ns.saturating_add(completion.busy_ns);
                     if let Err(error) = task.complete(0, completion) {
-                        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                         {
-                            use crate::log::{put,put_hex};
-                            let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_TASK_COMPLETE code=");
-                            at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                            use crate::log::{put, put_hex};
+                            let mut line = [0u8; 96];
+                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_TASK_COMPLETE code=");
+                            at = put_hex(&mut line, at, error as u64);
+                            at = put(&mut line, at, b"\n");
                             unsafe { crate::log::write_bytes(&line[..at]) };
                         }
                         return Err(error);
@@ -699,11 +777,13 @@ impl<'a> Gpu<'a> {
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
-                        use crate::log::{put,put_hex};
-                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_GPU_POLL code=");
-                        at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                        use crate::log::{put, put_hex};
+                        let mut line = [0u8; 96];
+                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_GPU_POLL code=");
+                        at = put_hex(&mut line, at, error as u64);
+                        at = put(&mut line, at, b"\n");
                         unsafe { crate::log::write_bytes(&line[..at]) };
                     }
                     task.quarantine();
@@ -716,15 +796,16 @@ impl<'a> Gpu<'a> {
                         // The CPU ring's occupancy is the Step's too: reading
                         // only device 0 leaves a CPU-only round reporting a
                         // zero, which a policy reads as "the device was idle".
-                        self.device_busy_ns = self
-                            .device_busy_ns
-                            .saturating_add(completion.busy_ns);
+                        self.device_busy_ns =
+                            self.device_busy_ns.saturating_add(completion.busy_ns);
                         if let Err(error) = task.complete(1, completion) {
-                            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                             {
-                                use crate::log::{put,put_hex};
-                                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_CPU_COMPLETE code=");
-                                at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                                use crate::log::{put, put_hex};
+                                let mut line = [0u8; 96];
+                                let mut at = put(&mut line, 0, b"ROLE_ENGINE_CPU_COMPLETE code=");
+                                at = put_hex(&mut line, at, error as u64);
+                                at = put(&mut line, at, b"\n");
                                 unsafe { crate::log::write_bytes(&line[..at]) };
                             }
                             return Err(error);
@@ -732,11 +813,13 @@ impl<'a> Gpu<'a> {
                     }
                     Ok(None) => {}
                     Err(error) => {
-                        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                         {
-                            use crate::log::{put,put_hex};
-                            let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_CPU_POLL code=");
-                            at=put_hex(&mut line,at,error as u64);at=put(&mut line,at,b"\n");
+                            use crate::log::{put, put_hex};
+                            let mut line = [0u8; 96];
+                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_CPU_POLL code=");
+                            at = put_hex(&mut line, at, error as u64);
+                            at = put(&mut line, at, b"\n");
                             unsafe { crate::log::write_bytes(&line[..at]) };
                         }
                         task.quarantine();
@@ -754,11 +837,13 @@ impl<'a> Gpu<'a> {
         let publish = task.status() == Status::Complete;
         let result = native.retire(task, output, publish);
         if !native.is_idle() {
-            #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
-                use crate::log::{put,put_hex};
-                let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_NOT_IDLE code=");
-                at=put_hex(&mut line,at,result.err().map_or(0,|e|e as u64));at=put(&mut line,at,b"\n");
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 96];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_NOT_IDLE code=");
+                at = put_hex(&mut line, at, result.err().map_or(0, |e| e as u64));
+                at = put(&mut line, at, b"\n");
                 unsafe { crate::log::write_bytes(&line[..at]) };
             }
             task.quarantine();
@@ -769,33 +854,81 @@ impl<'a> Gpu<'a> {
         Ok(true)
     }
 
-    pub(crate) fn post_placement(&mut self,resident:bool)->Result<u64>{
-        if self.placement.is_some()||self.task.is_some()||self.pending.is_some(){return Err(Error::State)}
+    pub(crate) fn post_placement(&mut self, resident: bool) -> Result<u64> {
+        if self.placement.is_some() || self.task.is_some() || self.pending.is_some() {
+            return Err(Error::State);
+        }
         if resident {
-            if self.native.is_some(){return Err(Error::State)}
-        }else if self.native.as_ref().is_none_or(|n|!n.is_idle()){return Err(Error::State)}
-        let last=self.native.as_ref().map_or(0,|n|n.activation_id());
-        let ticket=self.serial.max(last).checked_add(1).ok_or(Error::Capacity)?;
-        self.serial=ticket;self.placement=Some(Placement{request:PlacementRequest{ticket,resident},complete:false,error:None});Ok(ticket)
+            if self.native.is_some() {
+                return Err(Error::State);
+            }
+        } else if self.native.as_ref().is_none_or(|n| !n.is_idle()) {
+            return Err(Error::State);
+        }
+        let last = self.native.as_ref().map_or(0, |n| n.activation_id());
+        let ticket = self
+            .serial
+            .max(last)
+            .checked_add(1)
+            .ok_or(Error::Capacity)?;
+        self.serial = ticket;
+        self.placement = Some(Placement {
+            request: PlacementRequest { ticket, resident },
+            complete: false,
+            error: None,
+        });
+        Ok(ticket)
     }
-    pub(crate) fn poll_placement(&mut self,ticket:u64)->Result<bool>{
-        let p=self.placement.as_ref().ok_or(Error::State)?;
-        if p.request.ticket!=ticket{return Err(Error::Stale)}
-        if let Some(e)=p.error{return Err(e)}
-        if !p.complete{return Ok(false)}
-        self.placement=None;Ok(true)
+    pub(crate) fn poll_placement(&mut self, ticket: u64) -> Result<bool> {
+        let p = self.placement.as_ref().ok_or(Error::State)?;
+        if p.request.ticket != ticket {
+            return Err(Error::Stale);
+        }
+        if let Some(e) = p.error {
+            return Err(e);
+        }
+        if !p.complete {
+            return Ok(false);
+        }
+        self.placement = None;
+        Ok(true)
     }
-    fn placement_request(&self)->Option<PlacementRequest>{self.placement.as_ref().filter(|p|!p.complete&&p.error.is_none()).map(|p|p.request)}
-    fn complete_placement(&mut self,ticket:u64,step:&dyn ActivationStep)->Result<()>{
-        let p=self.placement.as_mut().ok_or(Error::State)?;
-        if p.request.ticket!=ticket||p.complete||p.error.is_some()||step.activation_id()<ticket
-            ||!step.activation_batch_empty()||step.activation_state()!=ActivationState::Complete{return Err(Error::State)}
-        self.serial=self.serial.max(step.activation_id());p.complete=true;Ok(())
+    fn placement_request(&self) -> Option<PlacementRequest> {
+        self.placement
+            .as_ref()
+            .filter(|p| !p.complete && p.error.is_none())
+            .map(|p| p.request)
     }
-    fn detach_model(&mut self)->Result<crate::gpu::channel::Channel<'a>>{
-        if self.task.is_some(){return Err(Error::State)}
-        let native=self.native.take().ok_or(Error::State)?;
-        match native.detach(){Ok(channel)=>{self.mixed=false;Ok(channel)},Err((error,native))=>{self.native=Some(native);Err(error)}}
+    fn complete_placement(&mut self, ticket: u64, step: &dyn ActivationStep) -> Result<()> {
+        let p = self.placement.as_mut().ok_or(Error::State)?;
+        if p.request.ticket != ticket
+            || p.complete
+            || p.error.is_some()
+            || step.activation_id() < ticket
+            || !step.activation_batch_empty()
+            || step.activation_state() != ActivationState::Complete
+        {
+            return Err(Error::State);
+        }
+        self.serial = self.serial.max(step.activation_id());
+        p.complete = true;
+        Ok(())
+    }
+    fn detach_model(&mut self) -> Result<crate::gpu::channel::Channel<'a>> {
+        if self.task.is_some() {
+            return Err(Error::State);
+        }
+        let native = self.native.take().ok_or(Error::State)?;
+        match native.detach() {
+            Ok(channel) => {
+                self.mixed = false;
+                Ok(channel)
+            }
+            Err((error, native)) => {
+                self.native = Some(native);
+                Err(error)
+            }
+        }
     }
     /// Drop the binding and any model, keeping the model's channel for the
     /// rebuild a later `load` performs over the same retained Image stages.
@@ -812,7 +945,9 @@ impl<'a> Gpu<'a> {
         // the next `load` finds it again; the Image owner then reports the
         // rebuild's own `State` rather than this pass guessing.
         if self.native.is_some() {
-            if let Ok(channel) = self.detach_model() { self.released = Some(channel); }
+            if let Ok(channel) = self.detach_model() {
+                self.released = Some(channel);
+            }
         }
         self.native = None;
         self.pending = None;
@@ -829,46 +964,101 @@ impl Default for Gpu<'_> {
 /// Serialized owner data port over the existing Instance and native compiler.
 impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
     /// The same Instance's requested park/restore, without publishing completion.
-    pub fn placement_request(&self)->Option<PlacementRequest>{self.engine.placement_request()}
+    pub fn placement_request(&self) -> Option<PlacementRequest> {
+        self.engine.placement_request()
+    }
     /// Detach only after the original park request and all Request/output work
     /// drained. Refusal leaves the same model runtime and backing retained.
-    pub fn detach_placement_channel(&mut self,ticket:u64)->Result<crate::gpu::channel::Channel<'a>>{
-        if self.state()!=crate::InstanceState::Parking||self.accounting().live!=0||self.step_in_flight()
-            ||self.placement_ticket()!=Some(ticket)||self.engine.placement_request()!=Some(PlacementRequest{ticket,resident:false}){return Err(Error::State)}
+    pub fn detach_placement_channel(
+        &mut self,
+        ticket: u64,
+    ) -> Result<crate::gpu::channel::Channel<'a>> {
+        if self.state() != crate::InstanceState::Parking
+            || self.accounting().live != 0
+            || self.step_in_flight()
+            || self.placement_ticket() != Some(ticket)
+            || self.engine.placement_request()
+                != Some(PlacementRequest {
+                    ticket,
+                    resident: false,
+                })
+        {
+            return Err(Error::State);
+        }
         self.engine.detach_model()
     }
     /// Finish a park only with the Image owner's final real retirement Step.
-    pub(crate) fn complete_model_park(&mut self,ticket:u64,step:&dyn ActivationStep)->Result<()>{
-        if self.state()!=crate::InstanceState::Parking||self.engine.native.is_some()||self.placement_ticket()!=Some(ticket){return Err(Error::State)}
-        self.engine.complete_placement(ticket,step)?;
-        if !self.poll_placement()?{return Err(Error::State)}
-        self.placement_weights(0,0)?;Ok(())
+    pub(crate) fn complete_model_park(
+        &mut self,
+        ticket: u64,
+        step: &dyn ActivationStep,
+    ) -> Result<()> {
+        if self.state() != crate::InstanceState::Parking
+            || self.engine.native.is_some()
+            || self.placement_ticket() != Some(ticket)
+        {
+            return Err(Error::State);
+        }
+        self.engine.complete_placement(ticket, step)?;
+        if !self.poll_placement()? {
+            return Err(Error::State);
+        }
+        self.placement_weights(0, 0)?;
+        Ok(())
     }
-    pub(crate) fn fail_model_placement(&mut self,error:Error){
-        if let Some(p)=self.engine.placement.as_mut(){p.error=Some(error);}
-        let _=self.poll_placement();
+    pub(crate) fn fail_model_placement(&mut self, error: Error) {
+        if let Some(p) = self.engine.placement.as_mut() {
+            p.error = Some(error);
+        }
+        let _ = self.poll_placement();
     }
     /// Bind a newly rebuilt Image to this SAME retained Instance. The original
     /// completed resource Step must match its returned runtime binding.
-    pub(crate) fn bind_model_reactivation(&mut self,binding:Binding<'a>,step:&dyn ActivationStep,ticket:u64)
-        ->core::result::Result<(),(Error,Binding<'a>)>{
-        if self.state()!=crate::InstanceState::Restoring||self.placement_ticket()!=Some(ticket)
-            ||self.engine.placement_request()!=Some(PlacementRequest{ticket,resident:true})
-            ||!self.engine.can_bind_model()||self.step_in_flight()||step.activation_id()!=binding.activation_id()
-            ||step.activation_id()<ticket||!step.activation_batch_empty()||step.activation_state()!=ActivationState::Complete{return Err((Error::State,binding))}
-        let activation_id=binding.activation_id();
-        let native=match binding.load(self.image()){Ok(n)=>n,Err(pair)=>return Err(pair)};
-        if let Err(error)=self.engine.complete_placement(ticket,step){return Err((error,native.into_binding(activation_id)))}
-        self.engine.mixed=native.mixed();self.engine.native=Some(native);
-        // The bound model reads its Instance's policy table from the first Step.
-        let table=self.policy().placement();crate::engine::objects::Engine::set_placement(&mut self.engine,table);
-        if let Err(error)=self.poll_placement(){
-            let native=self.engine.native.take().unwrap();return Err((error,native.into_binding(activation_id)))
+    pub(crate) fn bind_model_reactivation(
+        &mut self,
+        binding: Binding<'a>,
+        step: &dyn ActivationStep,
+        ticket: u64,
+    ) -> core::result::Result<(), (Error, Binding<'a>)> {
+        if self.state() != crate::InstanceState::Restoring
+            || self.placement_ticket() != Some(ticket)
+            || self.engine.placement_request()
+                != Some(PlacementRequest {
+                    ticket,
+                    resident: true,
+                })
+            || !self.engine.can_bind_model()
+            || self.step_in_flight()
+            || step.activation_id() != binding.activation_id()
+            || step.activation_id() < ticket
+            || !step.activation_batch_empty()
+            || step.activation_state() != ActivationState::Complete
+        {
+            return Err((Error::State, binding));
         }
-        let bounds=self.image().bounds();
-        if let Err(error)=self.placement_weights(bounds.weights_host,bounds.weights_device){
-            let native=self.engine.native.take().unwrap();return Err((error,native.into_binding(activation_id)))
-        }Ok(())
+        let activation_id = binding.activation_id();
+        let native = match binding.load(self.image()) {
+            Ok(n) => n,
+            Err(pair) => return Err(pair),
+        };
+        if let Err(error) = self.engine.complete_placement(ticket, step) {
+            return Err((error, native.into_binding(activation_id)));
+        }
+        self.engine.mixed = native.mixed();
+        self.engine.native = Some(native);
+        // The bound model reads its Instance's policy table from the first Step.
+        let table = self.policy().placement();
+        crate::engine::objects::Engine::set_placement(&mut self.engine, table);
+        if let Err(error) = self.poll_placement() {
+            let native = self.engine.native.take().unwrap();
+            return Err((error, native.into_binding(activation_id)));
+        }
+        let bounds = self.image().bounds();
+        if let Err(error) = self.placement_weights(bounds.weights_host, bounds.weights_device) {
+            let native = self.engine.native.take().unwrap();
+            return Err((error, native.into_binding(activation_id)));
+        }
+        Ok(())
     }
 
     /// Deliver actual fenced model resources to THIS registered Image Instance.

@@ -2,19 +2,23 @@
 //! Original Flash invocations -> same retained device Program and Engine Op.
 //! Architecture stages share this recorder; full forward composition remains
 //! unfinished. No owner loop, allocator, transport, GPU arithmetic or Commit.
-use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::image::GraphTemplate as Template;
 use super::{
     decision::{self, ChoiceInput, ChoiceOp, RowsInput},
     Model, Prompt,
 };
-use modelos_core::{engine::{Node, Op, Step},gpu::{
+use modelos_core::image::GraphTemplate as Template;
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    engine::{Node, Op, Step},
+    gpu::{
         self,
         entry::{DriverWindows, Prepared},
         execution::{Key, Submission},
         page_tables::Mapping,
         program::{overlap, CoherentFlag, KernelBinding, Recording, Sequence, Storage},
-    },Work};
+    },
+    Work,
+};
 type Result<T> = gpu::Result<T>;
 
 /// The QMDs to test for launch `rank`, in the order the rank-by-rank scan
@@ -53,9 +57,7 @@ const ROW_BYTES: u32 = 4;
 fn row_source(words: &mut [u32], source: u64, signal: u64) -> Result<()> {
     let at = (0..words.len().saturating_sub(4))
         .find(|&i| {
-            words[i] == COPY_SOURCE
-                && words[i + 3] == COPY_LENGTH
-                && words[i + 4] == ROW_BYTES
+            words[i] == COPY_SOURCE && words[i + 3] == COPY_LENGTH && words[i + 4] == ROW_BYTES
         })
         .ok_or(gpu::Error::Missing)?;
     words[at + 1] = (source >> 32) as u32;
@@ -198,7 +200,11 @@ pub struct Rows {
 pub fn replay_words(template: &Template<'_>, packets: (u32, u32)) -> Result<usize> {
     let mut total = 0usize;
     for p in packets.0..packets.0.saturating_add(packets.1) {
-        let bytes = template.push(p).map_err(|_| gpu::Error::Invalid)?.bytes.len();
+        let bytes = template
+            .push(p)
+            .map_err(|_| gpu::Error::Invalid)?
+            .bytes
+            .len();
         total = total.checked_add(bytes / 4).ok_or(gpu::Error::Bounds)?;
     }
     Ok(total)
@@ -211,14 +217,21 @@ pub fn replay_words(template: &Template<'_>, packets: (u32, u32)) -> Result<usiz
 pub fn packet_run(template: &Template<'_>, budget: usize) -> Result<u32> {
     let mut total = 0usize;
     for p in 0..template.pushes() {
-        let bytes = template.push(p).map_err(|_| gpu::Error::Invalid)?.bytes.len() / 4;
+        let bytes = template
+            .push(p)
+            .map_err(|_| gpu::Error::Invalid)?
+            .bytes
+            .len()
+            / 4;
         // Each replayed packet is rooted and flushed on its own, so the run
         // spends a frame a packet as well as the packet's words. Counting
         // only the words made a run that fitted the budget overflow the
         // submission by 181,899 words once its 5,144 frames were added.
         let frames = super::runtime::packet_frame().saturating_mul(p as usize + 1);
         match total.checked_add(bytes).and_then(|n| n.checked_add(frames)) {
-            Some(next) if next <= budget => total = total.checked_add(bytes).ok_or(gpu::Error::Bounds)?,
+            Some(next) if next <= budget => {
+                total = total.checked_add(bytes).ok_or(gpu::Error::Bounds)?
+            }
             _ => return Ok(p.max(1)),
         }
     }
@@ -234,7 +247,9 @@ pub use modelos_core::image::modules::{Entry, Function, Registry};
 /// base this Image places them at, at identical offsets (`commit`
 /// 0x37c45000, `out` 0x37c59200 on both sides; capture `0x7fb300000000`,
 /// Live `0x7fae00000000`).
-pub(crate) fn capture_delta(model: &Model<'_>) -> u64 { capture_base(model) }
+pub(crate) fn capture_delta(model: &Model<'_>) -> u64 {
+    capture_base(model)
+}
 
 fn capture_base(model: &Model<'_>) -> u64 {
     const CAPTURED_BASE: u64 = 0x7fb3_0000_0000;
@@ -291,7 +306,9 @@ impl<'a, 'image> Program<'a, 'image> {
         self._bank = Some(bank);
         self
     }
-    pub fn release(&self) -> u64 { self.storage.signal.address() }
+    pub fn release(&self) -> u64 {
+        self.storage.signal.address()
+    }
     pub fn recording(&self) -> Recording {
         self.recording
     }
@@ -360,7 +377,8 @@ impl<'a, 'image> Program<'a, 'image> {
     pub fn progress(&self) -> Option<u32> {
         // The cell is in this Program's own descriptor staging, retained
         // with it; the device writes it with a SYS membar.
-        self.progress.map(|cell| unsafe { core::ptr::read_volatile((*cell).get()) })
+        self.progress
+            .map(|cell| unsafe { core::ptr::read_volatile((*cell).get()) })
     }
     /// The staging this Program was recorded into, for the next round.
     pub fn into_storage(self) -> Storage<'a> {
@@ -547,7 +565,10 @@ impl<'image> Model<'image> {
             .chunk()
             .checked_mul(g.top_k)
             .ok_or(gpu::Error::Bounds)?;
-        let (roles, place) = self.prompt().routing_roles().map_err(|_| gpu::Error::Invalid)?;
+        let (roles, place) = self
+            .prompt()
+            .routing_roles()
+            .map_err(|_| gpu::Error::Invalid)?;
         if input.roles != roles
             || rows.place_role != place
             || input.cpu_patches > g.experts
@@ -678,7 +699,8 @@ impl<'image> Model<'image> {
             .program();
         let mut found = registry.entries.iter().filter(|e| e.source() == source);
         let e = found.next().ok_or(gpu::Error::Missing)?;
-        if found.next().is_some() || call.parameters.len() != e.resources().parameter_bytes as usize {
+        if found.next().is_some() || call.parameters.len() != e.resources().parameter_bytes as usize
+        {
             return Err(gpu::Error::Arguments);
         }
         sequence.kernel(
@@ -718,14 +740,22 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
         copies: &[(u64, u64, u64)],
-        rendezvous: Option<(u32, &gpu::program::CoherentFlag<'_>, &gpu::program::CoherentFlag<'_>)>,
+        rendezvous: Option<(
+            u32,
+            &gpu::program::CoherentFlag<'_>,
+            &gpu::program::CoherentFlag<'_>,
+        )>,
         then: Option<u32>,
         rows: Option<Rows>,
         packets: Option<(u32, u32)>,
         capture_delta: u64,
         relocate_base: bool,
     ) -> Result<Program<'a, 'image>> {
-        let template = self.image().graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
+        let template = self
+            .image()
+            .graphs
+            .get(index)
+            .map_err(|_| gpu::Error::Invalid)?;
         let count = template.qmds();
         // Only a prefill template publishes: every one of its publications is
         // part of the forward, and each carries its own copies and launches.
@@ -743,188 +773,238 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Bounds);
         }
         let cell_at = length - 64;
-        let cell = unsafe { storage.descriptor_bytes.as_mut_ptr().add(cell_at) }.cast::<core::cell::UnsafeCell<u32>>();
+        let cell = unsafe { storage.descriptor_bytes.as_mut_ptr().add(cell_at) }
+            .cast::<core::cell::UnsafeCell<u32>>();
         let cell_va = storage.descriptors.address() + cell_at as u64;
         let mut ordinal = 0u32;
-        let mut program = self.record_sequence(registry, storage, key, batch, operands, relocate_base, |sequence| {
-            for &(source, destination, bytes) in copies {
-                sequence.copy(source, destination, u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?)?;
-            }
-            if let Some(rows) = rows.filter(|_| publishing) {
-                // A prefill row reaches the round through the 4-byte copy its
-                // own publication carries; the capture's source for that copy
-                // is a host slot the Image does not map (`0x2_06a37c4<..>`),
-                // so it is rewritten to this round's staging. Everything else
-                // in the packet is the template's own.
-                let mut words = [0u32; PACKET_WORDS];
-                // Every publication is part of the forward: it copies one
-                // row's token to the destination and then runs its own
-                // launches, which are 24 of the template's QMDs. So a round
-                // replays all 6,804 of them whatever its row count, and the
-                // packet words are 2,746,487 — past the 2^21 a `Submission`
-                // takes. A prefill forward therefore runs in `packets` runs,
-                // each a contiguous slice of publications; `packets` is the
-                // whole set otherwise.
-                let (first_packet, packet_count) = packets.unwrap_or((0, template.pushes()));
-                // What the round's copies take the signal to: `value()`
-                // starts at 2 (1 is the final value it skips), so the last of
-                // `copies.len()` copies writes `copies.len() + 1`.
-                let reached = (copies.len() as u32).saturating_add(1);
-                let mut packet_words = 0usize;
-                for p in first_packet..first_packet.saturating_add(packet_count) {
-                    let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
-                    let n = push.bytes.len() / 4;
-                    if push.bytes.len() % 4 != 0 || n > words.len() {
-                        return Err(gpu::Error::Bounds);
-                    }
-                    for (w, b) in words[..n].iter_mut().zip(push.bytes.chunks_exact(4)) {
-                        *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                    }
-                    let row = (p % rows.count.max(1)) as u64;
-                    row_source(&mut words[..n], rows.at + 4 * row, rows.wait_at)
-                        .inspect_err(|e| crate::flash::runtime::layout_note(
-                            b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"row", *e as u64), (b" packet=", p as u64)]))?;
-                    // The publication's own copies from the capture's
-                    // constant region move to the base this Image maps.
-                    // Measured: with this shift on, a slot round's pick is 0
-                    // where the build before it (`2484d7bd`, "Pack decode
-                    // rows") produced real token ids (`picks=c8ecc8eec8ee02df`,
-                    // streams `uniq` 33). Off until a measurement says
-                    // otherwise; the function stays for that experiment.
-                    const SHIFT_COPY_SOURCES: bool = false;
-                    if SHIFT_COPY_SOURCES {
-                        copy_sources(&mut words[..n], capture_delta);
-                    }
-                    // The packet's last four words wait on the driver's own
-                    // work-completion count for its publication. In the
-                    // capture that word is a host address the Image does not
-                    // map, so it is rewritten to the round's own word, which
-                    // the runtime raises to the run's highest count before
-                    // posting: the whole run's rows are staged by then.
-                    // Every row of the run is staged before it posts, so
-                    // one value satisfies all of them: the run's own copy
-                    // count, which is what the programs's copies reach.
-                    row_wait(&mut words[..n], rows.wait_at, reached)
-                        .inspect_err(|e| crate::flash::runtime::layout_note(
-                            b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"wait", *e as u64), (b" packet=", p as u64)]))?;
-                    // The packet's inline QMD is replayed verbatim, so it
-                    // keeps the capture's own `q[9]` (0x3, no SYS membar) and
-                    // its QMD-scope dependency word. `launch::captured` runs
-                    // `immutable_inputs` on a staged QMD for exactly this;
-                    // the packet path did not, and the prefill round's
-                    // release was never ordered against its writes
-                    // (`rel=0x13f00000001`, `completed=0`).
-                    if let Err(error) = row_inline_qmd(&mut words[..n]) {
-                        crate::flash::runtime::layout_note(b"ROLE_GRAPH_PACKET_REFUSE step=",
-                            &[(b"qmd", error as u64), (b" packet=", p as u64)]);
-                        return Err(error);
-                    }
-                    packet_words += n;
-                    sequence.packet(&mut words[..n])
-                        .inspect_err(|e| crate::flash::runtime::layout_note(
-                            b"ROLE_GRAPH_PACKET_REFUSE step=", &[(b"packet", *e as u64), (b" packet=", p as u64)]))?;
+        let mut program = self.record_sequence(
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            relocate_base,
+            |sequence| {
+                for &(source, destination, bytes) in copies {
+                    sequence.copy(
+                        source,
+                        destination,
+                        u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+                    )?;
                 }
-                {
-                    // The packet's own words at publish time: the first
-                    // eight and its last six, which is where a root, a
-                    // join, an acquire, a release and the trailing wait
-                    // live. One line a run, so it costs nothing at scale.
-                    let n = packet_words.min(words.len());
-                    let head = &words[..8.min(n)];
-                    let tail = &words[n.saturating_sub(6)..n];
-                    crate::flash::runtime::layout_note(b"ROLE_GRAPH_PACKET_HEAD w=", &[
-                        (b"h0=", u64::from(head[0])), (b"h1=", u64::from(head[1])),
-                        (b"h2=", u64::from(head[2])), (b"h5=", u64::from(head[5])),
-                        (b"t0=", u64::from(tail[0])), (b"t1=", u64::from(tail[1])),
-                        (b"t2=", u64::from(tail[2])), (b"t3=", u64::from(tail[3])),
-                        (b"t4=", u64::from(tail[4])), (b"t5=", u64::from(tail[5])),
-                        (
-                        b" n=", n as u64)]);
+                if let Some(rows) = rows.filter(|_| publishing) {
+                    // A prefill row reaches the round through the 4-byte copy its
+                    // own publication carries; the capture's source for that copy
+                    // is a host slot the Image does not map (`0x2_06a37c4<..>`),
+                    // so it is rewritten to this round's staging. Everything else
+                    // in the packet is the template's own.
+                    let mut words = [0u32; PACKET_WORDS];
+                    // Every publication is part of the forward: it copies one
+                    // row's token to the destination and then runs its own
+                    // launches, which are 24 of the template's QMDs. So a round
+                    // replays all 6,804 of them whatever its row count, and the
+                    // packet words are 2,746,487 — past the 2^21 a `Submission`
+                    // takes. A prefill forward therefore runs in `packets` runs,
+                    // each a contiguous slice of publications; `packets` is the
+                    // whole set otherwise.
+                    let (first_packet, packet_count) = packets.unwrap_or((0, template.pushes()));
+                    // What the round's copies take the signal to: `value()`
+                    // starts at 2 (1 is the final value it skips), so the last of
+                    // `copies.len()` copies writes `copies.len() + 1`.
+                    let reached = (copies.len() as u32).saturating_add(1);
+                    let mut packet_words = 0usize;
+                    for p in first_packet..first_packet.saturating_add(packet_count) {
+                        let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
+                        let n = push.bytes.len() / 4;
+                        if push.bytes.len() % 4 != 0 || n > words.len() {
+                            return Err(gpu::Error::Bounds);
+                        }
+                        for (w, b) in words[..n].iter_mut().zip(push.bytes.chunks_exact(4)) {
+                            *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                        }
+                        let row = (p % rows.count.max(1)) as u64;
+                        row_source(&mut words[..n], rows.at + 4 * row, rows.wait_at).inspect_err(
+                            |e| {
+                                crate::flash::runtime::layout_note(
+                                    b"ROLE_GRAPH_PACKET_REFUSE step=",
+                                    &[(b"row", *e as u64), (b" packet=", p as u64)],
+                                )
+                            },
+                        )?;
+                        // The publication's own copies from the capture's
+                        // constant region move to the base this Image maps.
+                        // Measured: with this shift on, a slot round's pick is 0
+                        // where the build before it (`2484d7bd`, "Pack decode
+                        // rows") produced real token ids (`picks=c8ecc8eec8ee02df`,
+                        // streams `uniq` 33). Off until a measurement says
+                        // otherwise; the function stays for that experiment.
+                        const SHIFT_COPY_SOURCES: bool = false;
+                        if SHIFT_COPY_SOURCES {
+                            copy_sources(&mut words[..n], capture_delta);
+                        }
+                        // The packet's last four words wait on the driver's own
+                        // work-completion count for its publication. In the
+                        // capture that word is a host address the Image does not
+                        // map, so it is rewritten to the round's own word, which
+                        // the runtime raises to the run's highest count before
+                        // posting: the whole run's rows are staged by then.
+                        // Every row of the run is staged before it posts, so
+                        // one value satisfies all of them: the run's own copy
+                        // count, which is what the programs's copies reach.
+                        row_wait(&mut words[..n], rows.wait_at, reached).inspect_err(|e| {
+                            crate::flash::runtime::layout_note(
+                                b"ROLE_GRAPH_PACKET_REFUSE step=",
+                                &[(b"wait", *e as u64), (b" packet=", p as u64)],
+                            )
+                        })?;
+                        // The packet's inline QMD is replayed verbatim, so it
+                        // keeps the capture's own `q[9]` (0x3, no SYS membar) and
+                        // its QMD-scope dependency word. `launch::captured` runs
+                        // `immutable_inputs` on a staged QMD for exactly this;
+                        // the packet path did not, and the prefill round's
+                        // release was never ordered against its writes
+                        // (`rel=0x13f00000001`, `completed=0`).
+                        if let Err(error) = row_inline_qmd(&mut words[..n]) {
+                            crate::flash::runtime::layout_note(
+                                b"ROLE_GRAPH_PACKET_REFUSE step=",
+                                &[(b"qmd", error as u64), (b" packet=", p as u64)],
+                            );
+                            return Err(error);
+                        }
+                        packet_words += n;
+                        sequence.packet(&mut words[..n]).inspect_err(|e| {
+                            crate::flash::runtime::layout_note(
+                                b"ROLE_GRAPH_PACKET_REFUSE step=",
+                                &[(b"packet", *e as u64), (b" packet=", p as u64)],
+                            )
+                        })?;
+                    }
+                    {
+                        // The packet's own words at publish time: the first
+                        // eight and its last six, which is where a root, a
+                        // join, an acquire, a release and the trailing wait
+                        // live. One line a run, so it costs nothing at scale.
+                        let n = packet_words.min(words.len());
+                        let head = &words[..8.min(n)];
+                        let tail = &words[n.saturating_sub(6)..n];
+                        crate::flash::runtime::layout_note(
+                            b"ROLE_GRAPH_PACKET_HEAD w=",
+                            &[
+                                (b"h0=", u64::from(head[0])),
+                                (b"h1=", u64::from(head[1])),
+                                (b"h2=", u64::from(head[2])),
+                                (b"h5=", u64::from(head[5])),
+                                (b"t0=", u64::from(tail[0])),
+                                (b"t1=", u64::from(tail[1])),
+                                (b"t2=", u64::from(tail[2])),
+                                (b"t3=", u64::from(tail[3])),
+                                (b"t4=", u64::from(tail[4])),
+                                (b"t5=", u64::from(tail[5])),
+                                (b" n=", n as u64),
+                            ],
+                        );
+                    }
+                    crate::flash::runtime::layout_note(
+                        b"ROLE_GRAPH_PACKETS words=",
+                        &[(b"", packet_words as u64)],
+                    );
                 }
-                crate::flash::runtime::layout_note(b"ROLE_GRAPH_PACKETS words=",
-                    &[(b"", packet_words as u64)]);
-            }
-            let meet = |sequence: &mut gpu::program::Sequence<'_>| -> gpu::Result<()> {
-                if let Some((_, forward, verdict)) = rendezvous {
-                    sequence.publish(forward)?;
-                    sequence.wait_external(verdict)?;
-                }
-                Ok(())
-            };
-            let split = rendezvous.map(|(launch, _, _)| launch);
-            let mut local = 0u32;
-            // A window replays its QMDs one by one: its handful of waits were
-            // lowered to device semaphores, so the CPU owns the order and the
-            // rendezvous sits between two launches. A prefill publication is
-            // the opposite: it carries its copies, schedules the waits it
-            // needs in its own words and launches one QMD inline, and the
-            // hardware follows the waits' own continuation edges from there.
-            // Replaying that template's QMDs as well launches each of them a
-            // second time, on a schedule edge its packet already consumed,
-            // so every launch after the first waits forever.
-            for rank in if publishing { 0..0 } else { 0..count } {
-                // One QMD carries each rank (the ranks are a permutation of
-                // the QMD indices), so the first QMD of that rank in the
-                // in-order scan is the launch. Stopping at it is what makes
-                // the scan cost one comparison a launch instead of a pass
-                // over the whole template.
-                let Some(q) = rank_scan(rank, count)
-                    .find(|&q| template.rank(q).map(|r| r == rank).unwrap_or(false))
-                else {
-                    continue;
+                let meet = |sequence: &mut gpu::program::Sequence<'_>| -> gpu::Result<()> {
+                    if let Some((_, forward, verdict)) = rendezvous {
+                        sequence.publish(forward)?;
+                        sequence.wait_external(verdict)?;
+                    }
+                    Ok(())
                 };
-                let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
-                if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
-                    continue;
-                }
-                local += 1;
-                if split == Some(local) {
-                    meet(sequence)?;
-                }
-                ordinal += 1;
-                // The launch before the rendezvous publishes `forward`
-                // through its second release, so it reports no ordinal.
-                // Every `PROGRESS_EVERY`th launch reports its ordinal, not
-                // every one: each report is a release with a memory
-                // barrier (03 UTC audit on 11-17, G9).
-                let progress = if split == Some(local + 1) || ordinal % PROGRESS_EVERY != 0 {
-                    None
-                } else {
-                    Some((cell_va, ordinal))
-                };
-                sequence.captured(&words, progress)?;
-            }
-            if split == Some(local + 1) {
-                meet(sequence)?;
-            }
-            if let Some(draft) = then {
-                let head = self.image().graphs.get(draft).map_err(|_| gpu::Error::Invalid)?;
-                let n = head.qmds();
-                for rank in 0..n {
-                    // As above: one QMD carries each rank.
-                    let Some(q) = rank_scan(rank, n)
-                        .find(|&q| head.rank(q).map(|r| r == rank).unwrap_or(false))
+                let split = rendezvous.map(|(launch, _, _)| launch);
+                let mut local = 0u32;
+                // A window replays its QMDs one by one: its handful of waits were
+                // lowered to device semaphores, so the CPU owns the order and the
+                // rendezvous sits between two launches. A prefill publication is
+                // the opposite: it carries its copies, schedules the waits it
+                // needs in its own words and launches one QMD inline, and the
+                // hardware follows the waits' own continuation edges from there.
+                // Replaying that template's QMDs as well launches each of them a
+                // second time, on a schedule edge its packet already consumed,
+                // so every launch after the first waits forever.
+                for rank in if publishing { 0..0 } else { 0..count } {
+                    // One QMD carries each rank (the ranks are a permutation of
+                    // the QMD indices), so the first QMD of that rank in the
+                    // in-order scan is the launch. Stopping at it is what makes
+                    // the scan cost one comparison a launch instead of a pass
+                    // over the whole template.
+                    let Some(q) = rank_scan(rank, count)
+                        .find(|&q| template.rank(q).map(|r| r == rank).unwrap_or(false))
                     else {
                         continue;
                     };
-                    {
-                        let words = head.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
-                        if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
+                    let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
+                    if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
+                        continue;
+                    }
+                    local += 1;
+                    if split == Some(local) {
+                        meet(sequence)?;
+                    }
+                    ordinal += 1;
+                    // The launch before the rendezvous publishes `forward`
+                    // through its second release, so it reports no ordinal.
+                    // Every `PROGRESS_EVERY`th launch reports its ordinal, not
+                    // every one: each report is a release with a memory
+                    // barrier (03 UTC audit on 11-17, G9).
+                    let progress = if split == Some(local + 1) || ordinal % PROGRESS_EVERY != 0 {
+                        None
+                    } else {
+                        Some((cell_va, ordinal))
+                    };
+                    sequence.captured(&words, progress)?;
+                }
+                if split == Some(local + 1) {
+                    meet(sequence)?;
+                }
+                if let Some(draft) = then {
+                    let head = self
+                        .image()
+                        .graphs
+                        .get(draft)
+                        .map_err(|_| gpu::Error::Invalid)?;
+                    let n = head.qmds();
+                    for rank in 0..n {
+                        // As above: one QMD carries each rank.
+                        let Some(q) = rank_scan(rank, n)
+                            .find(|&q| head.rank(q).map(|r| r == rank).unwrap_or(false))
+                        else {
                             continue;
+                        };
+                        {
+                            let words = head.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
+                            if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0
+                            {
+                                continue;
+                            }
+                            ordinal += 1;
+                            let progress =
+                                (ordinal % PROGRESS_EVERY == 0).then_some((cell_va, ordinal));
+                            sequence.captured(&words, progress)?;
                         }
-                        ordinal += 1;
-                        let progress = (ordinal % PROGRESS_EVERY == 0).then_some((cell_va, ordinal));
-                        sequence.captured(&words, progress)?;
                     }
                 }
-            }
-            Ok(())
-        })?;
-        crate::flash::runtime::note(b"ROLE_GRAPH_ENC ", &[(b" packets=", u64::from(program.recording.packets)),
-            (b" kernels=", u64::from(program.recording.kernels)), (b" roots=", u64::from(program.recording.roots)),
-            (b" copies=", u64::from(program.recording.copies)), (b" words=", program.recording.words as u64),
-            (b" bytes=", program.recording.bytes as u64), (b" cell=", cell_at as u64),
-            (b" signal=", program.release())]);
+                Ok(())
+            },
+        )?;
+        crate::flash::runtime::note(
+            b"ROLE_GRAPH_ENC ",
+            &[
+                (b" packets=", u64::from(program.recording.packets)),
+                (b" kernels=", u64::from(program.recording.kernels)),
+                (b" roots=", u64::from(program.recording.roots)),
+                (b" copies=", u64::from(program.recording.copies)),
+                (b" words=", program.recording.words as u64),
+                (b" bytes=", program.recording.bytes as u64),
+                (b" cell=", cell_at as u64),
+                (b" signal=", program.release()),
+            ],
+        );
         if program.recording.bytes > cell_at {
             return Err(gpu::Error::Bounds);
         }
@@ -958,7 +1038,13 @@ impl<'image> Model<'image> {
                 .import_binding(module, name)
                 .map_err(|_| gpu::Error::Invalid)?
                 .program();
-            if registry.functions.iter().filter(|f| f.source() == source).count() != 1 {
+            if registry
+                .functions
+                .iter()
+                .filter(|f| f.source() == source)
+                .count()
+                != 1
+            {
                 return Err(gpu::Error::Missing);
             }
         }
@@ -969,7 +1055,9 @@ impl<'image> Model<'image> {
         storage.validate()?;
         // These bindings currently retain coherent staging only. A descriptor
         // source needs to enter every operand/exchange exclusion first.
-        if storage.descriptor_source.is_some() { return Err(gpu::Error::Unsupported); }
+        if storage.descriptor_source.is_some() {
+            return Err(gpu::Error::Unsupported);
+        }
         let mut sequence = Sequence::new(
             storage.descriptor_bytes,
             storage.descriptors.address(),
@@ -1035,7 +1123,10 @@ mod tests {
     use super::*;
     /// The r10 Image: a 505-row prefill template and an 8-row Live port.
     fn probe() -> Option<std::vec::Vec<u8>> {
-        std::fs::read("/workspaces/core/g2-probe/cold-w8-slots-prefill-r10/strata-model-initialization.bin").ok()
+        std::fs::read(
+            "/workspaces/core/g2-probe/cold-w8-slots-prefill-r10/strata-model-initialization.bin",
+        )
+        .ok()
     }
     #[test]
     fn every_prefill_publication_copies_one_row_word_from_a_ring_the_image_lacks() {
@@ -1065,15 +1156,27 @@ mod tests {
             assert_eq!(push.bytes.len() % 4, 0);
             // Exactly one 4-byte copy, so exactly one row source to rewrite.
             let copies = (0..n.saturating_sub(4))
-                .filter(|&i| words[i] == COPY_SOURCE && words[i + 3] == COPY_LENGTH && words[i + 4] == ROW_BYTES)
+                .filter(|&i| {
+                    words[i] == COPY_SOURCE
+                        && words[i + 3] == COPY_LENGTH
+                        && words[i + 4] == ROW_BYTES
+                })
                 .count();
             assert_eq!(copies, 1, "publication {p} carries one row word");
             let at = (0..n.saturating_sub(4))
-                .find(|&i| words[i] == COPY_SOURCE && words[i + 3] == COPY_LENGTH && words[i + 4] == ROW_BYTES)
+                .find(|&i| {
+                    words[i] == COPY_SOURCE
+                        && words[i + 3] == COPY_LENGTH
+                        && words[i + 4] == ROW_BYTES
+                })
                 .unwrap();
             let captured = (u64::from(words[at + 1]) << 32) | u64::from(words[at + 2]);
             // The capture's ring: 8 slots `0x206a37c44..7c`, cycled by publication.
-            assert_eq!(captured >> 32, 0x2, "publication {p} reads the capture's host ring");
+            assert_eq!(
+                captured >> 32,
+                0x2,
+                "publication {p} reads the capture's host ring"
+            );
             let slot = ((captured & 0xff) as usize).wrapping_sub(0x44) / 8;
             assert!(slot < 8, "publication {p} names slot {slot}");
             ring[slot] = true;
@@ -1088,8 +1191,14 @@ mod tests {
                 }
             }
             assert_eq!(changed, 2);
-            assert_eq!((u64::from(words[at + 1]) << 32) | u64::from(words[at + 2]), 0x7fb3_0000_1000);
+            assert_eq!(
+                (u64::from(words[at + 1]) << 32) | u64::from(words[at + 2]),
+                0x7fb3_0000_1000
+            );
         }
-        assert_eq!(ring, [true; 8], "the publications cycle all eight ring slots");
+        assert_eq!(
+            ring, [true; 8],
+            "the publications cycle all eight ring slots"
+        );
     }
 }

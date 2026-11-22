@@ -4,10 +4,20 @@
 //! not an Instance registry, text service or an activation completion proof.
 use crate::image::{Envelope, Header};
 
-pub(crate) enum Description { Native(Envelope), Graph(Header) }
+pub(crate) enum Description {
+    Native(Envelope),
+    Graph(Header),
+}
 impl Description {
-    pub fn key(&self) -> u64 { match self { Self::Native(h)=>h.key, Self::Graph(h)=>h.key } }
-    pub fn native(&self) -> bool { matches!(self,Self::Native(_)) }
+    pub fn key(&self) -> u64 {
+        match self {
+            Self::Native(h) => h.key,
+            Self::Graph(h) => h.key,
+        }
+    }
+    pub fn native(&self) -> bool {
+        matches!(self, Self::Native(_))
+    }
 }
 pub(crate) struct Registration {
     pub source: u64,
@@ -19,14 +29,23 @@ pub(crate) struct Registration {
     pub tokenizer: &'static [u8],
 }
 
-
 /// Original catalogue source geometry; Engine publishes it for control clients.
-pub(crate) struct Source { pub slot: u64, pub device: u64, pub bytes: u64 }
+pub(crate) struct Source {
+    pub slot: u64,
+    pub device: u64,
+    pub bytes: u64,
+}
 /// Whether the original stage owners can accept one explicit creation input.
-pub(crate) enum CreationState { Catalogue, Occupied(Option<u64>), Vacant }
+pub(crate) enum CreationState {
+    Catalogue,
+    Occupied(Option<u64>),
+    Vacant,
+}
 /// A failed Image keeps all accepted stages; Engine changes its control view.
 pub(crate) struct Failure {
-    pub operation: Option<u64>, pub instance: Option<u64>, pub error: crate::Error,
+    pub operation: Option<u64>,
+    pub instance: Option<u64>,
+    pub error: crate::Error,
 }
 
 /// The exact prepared command owner and resource fence, borrowed for Engine's
@@ -37,10 +56,18 @@ pub(crate) struct PreparedBinding<'a> {
     pub reactivation: Option<u64>,
 }
 impl<'a> PreparedBinding<'a> {
-    pub(crate) fn new(acceptance: &'a mut super::acceptance::Acceptance,
-        resources: &'a super::resources::Resources<'static>, reactivation: Option<u64>)
-        -> crate::Result<Self> {
-        if acceptance.instance()!=resources.instance() {return Err(crate::Error::Stale)}
-        Ok(Self{acceptance,step:resources.completed_step()?,reactivation})
+    pub(crate) fn new(
+        acceptance: &'a mut super::acceptance::Acceptance,
+        resources: &'a super::resources::Resources<'static>,
+        reactivation: Option<u64>,
+    ) -> crate::Result<Self> {
+        if acceptance.instance() != resources.instance() {
+            return Err(crate::Error::Stale);
+        }
+        Ok(Self {
+            acceptance,
+            step: resources.completed_step()?,
+            reactivation,
+        })
     }
 }

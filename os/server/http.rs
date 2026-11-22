@@ -68,13 +68,18 @@ pub enum Route {
     /// `GET /modelos_stats`.
     Stats,
     /// `POST /modelos_profile/reset`, `POST /modelos_profile/kernels`.
-    ProfileReset { kernels: bool },
+    ProfileReset {
+        kernels: bool,
+    },
     /// `POST /modelos_gpu_path/<mode>`: auto, captured, native.
     GpuPath(u32),
     /// `POST /modelos/control/policy/<instance>/<name>`: select the policy
     /// this Instance runs, answering the name and the placement table it
     /// now holds.
-    Policy { instance: u64, policy: crate::engine::Policy },
+    Policy {
+        instance: u64,
+        policy: crate::engine::Policy,
+    },
     /// `POST /flush_cache`: the SGLang dialect's cache reset, which the
     /// harness posts before every measured batch. The C server ran the
     /// prefix flush and answered `{}`; the Rust port dropped the route, so a
@@ -141,7 +146,11 @@ pub enum Progress {
     Pending,
     /// A complete head was parsed. `used` bytes belong to it, so the owner can
     /// keep a pipelined request that followed it.
-    Complete { route: Route, used: usize, body: usize },
+    Complete {
+        route: Route,
+        used: usize,
+        body: usize,
+    },
     /// The head is malformed, or too long to complete.
     Invalid,
 }
@@ -229,13 +238,24 @@ pub fn body_length(head: &[u8]) -> Result<usize, ()> {
 
 /// Classify a request line. `line` runs from the method to the last path byte.
 pub fn route(line: &[u8]) -> Route {
-    if after(line,b"POST /modelos/control/copies/post ").is_some() {return Route::Copy(None);}
-    for (prefix,copy) in [(b"POST /modelos/control/copies/post/".as_slice(),true),
-        (b"GET /modelos/control/loads/".as_slice(),false)] {
-        if let Some(rest)=after(line,prefix) {
-            let end=rest.iter().position(|b|*b==b' ').unwrap_or(rest.len());
-            return ordinal(&rest[..end]).filter(|id|*id!=0).map_or(Route::Unknown,|id|
-                if copy {Route::Copy(Some(id))} else {Route::LoadOperation(id)});
+    if after(line, b"POST /modelos/control/copies/post ").is_some() {
+        return Route::Copy(None);
+    }
+    for (prefix, copy) in [
+        (b"POST /modelos/control/copies/post/".as_slice(), true),
+        (b"GET /modelos/control/loads/".as_slice(), false),
+    ] {
+        if let Some(rest) = after(line, prefix) {
+            let end = rest.iter().position(|b| *b == b' ').unwrap_or(rest.len());
+            return ordinal(&rest[..end])
+                .filter(|id| *id != 0)
+                .map_or(Route::Unknown, |id| {
+                    if copy {
+                        Route::Copy(Some(id))
+                    } else {
+                        Route::LoadOperation(id)
+                    }
+                });
         }
     }
     if after(line, b"POST /generate ").is_some() {
@@ -250,18 +270,45 @@ pub fn route(line: &[u8]) -> Route {
     // name form is what a scene writes (`/modelos/control/park/Qwen3.8-Flash-Next`),
     // and the number the registry gave that Instance is only knowable once the
     // head is complete, so `Named` carries the name and `Connection` keeps it.
-    for(prefix,kind)in[(b"POST /modelos/control/park/".as_slice(),0),(b"POST /modelos/control/activate/".as_slice(),1),(b"GET /modelos/control/state/".as_slice(),2),(b"POST /modelos/control/prefix-flush/".as_slice(),3),(b"POST /modelos/control/load/".as_slice(),4),(b"POST /modelos/control/unload/".as_slice(),5),(b"POST /modelos/control/prefix-spill/".as_slice(),6)]{
-        if let Some(rest)=after(line,prefix){
-            let end=rest.iter().position(|b|*b==b' ').unwrap_or(rest.len());
-            let key=&rest[..end];
-            if let Some(id)=ordinal(key).filter(|id|*id!=0){
-                return match kind{0=>Route::Park(Name::Id(id)),1=>Route::Activate(Name::Id(id)),2=>Route::Instance(Name::Id(id)),3=>Route::PrefixFlush(Name::Id(id)),4=>Route::Load(Name::Id(id)),5=>Route::Unload(Name::Id(id)),_=>Route::PrefixSpill(Name::Id(id))};
+    for (prefix, kind) in [
+        (b"POST /modelos/control/park/".as_slice(), 0),
+        (b"POST /modelos/control/activate/".as_slice(), 1),
+        (b"GET /modelos/control/state/".as_slice(), 2),
+        (b"POST /modelos/control/prefix-flush/".as_slice(), 3),
+        (b"POST /modelos/control/load/".as_slice(), 4),
+        (b"POST /modelos/control/unload/".as_slice(), 5),
+        (b"POST /modelos/control/prefix-spill/".as_slice(), 6),
+    ] {
+        if let Some(rest) = after(line, prefix) {
+            let end = rest.iter().position(|b| *b == b' ').unwrap_or(rest.len());
+            let key = &rest[..end];
+            if let Some(id) = ordinal(key).filter(|id| *id != 0) {
+                return match kind {
+                    0 => Route::Park(Name::Id(id)),
+                    1 => Route::Activate(Name::Id(id)),
+                    2 => Route::Instance(Name::Id(id)),
+                    3 => Route::PrefixFlush(Name::Id(id)),
+                    4 => Route::Load(Name::Id(id)),
+                    5 => Route::Unload(Name::Id(id)),
+                    _ => Route::PrefixSpill(Name::Id(id)),
+                };
             } else if key.iter().all(u8::is_ascii_digit) {
                 // Digits that are not an ordinal are not a model name either:
                 // `park/0` names no Instance, which the owner answers 404 to.
                 return Route::Unknown;
-            } else if !key.is_empty() && key.len()<=crate::server::stage::NAMED_BYTES && !key.contains(&b'/') {
-                return match kind{0=>Route::Park(Name::Key),1=>Route::Activate(Name::Key),2=>Route::Instance(Name::Key),3=>Route::PrefixFlush(Name::Key),4=>Route::Load(Name::Key),5=>Route::Unload(Name::Key),_=>Route::PrefixSpill(Name::Key)};
+            } else if !key.is_empty()
+                && key.len() <= crate::server::stage::NAMED_BYTES
+                && !key.contains(&b'/')
+            {
+                return match kind {
+                    0 => Route::Park(Name::Key),
+                    1 => Route::Activate(Name::Key),
+                    2 => Route::Instance(Name::Key),
+                    3 => Route::PrefixFlush(Name::Key),
+                    4 => Route::Load(Name::Key),
+                    5 => Route::Unload(Name::Key),
+                    _ => Route::PrefixSpill(Name::Key),
+                };
             }
             return Route::Unknown;
         }
@@ -296,9 +343,17 @@ pub fn route(line: &[u8]) -> Route {
     }
     // The bare verb names no Instance: a scene writes it for the one Instance
     // a single-model boot created, and `first_instance` is that Instance.
-    for(verb,route)in[(b"POST /modelos/control/park ".as_slice(),0),(b"POST /modelos/control/load ".as_slice(),1),(b"POST /modelos/control/unload ".as_slice(),2)]{
-        if after(line,verb).is_some(){
-            return match route{0=>Route::Park(Name::First),1=>Route::Load(Name::First),_=>Route::Unload(Name::First)};
+    for (verb, route) in [
+        (b"POST /modelos/control/park ".as_slice(), 0),
+        (b"POST /modelos/control/load ".as_slice(), 1),
+        (b"POST /modelos/control/unload ".as_slice(), 2),
+    ] {
+        if after(line, verb).is_some() {
+            return match route {
+                0 => Route::Park(Name::First),
+                1 => Route::Load(Name::First),
+                _ => Route::Unload(Name::First),
+            };
         }
     }
     if after(line, b"POST /modelos/control/probe/copy ").is_some() {
@@ -338,11 +393,17 @@ pub fn route(line: &[u8]) -> Route {
 /// the segment after the verb's own prefix and before the version or query.
 pub fn named_key(line: &[u8]) -> &[u8] {
     // `line` runs from the method to the version: `POST <path> HTTP/1.1`.
-    let Some(first) = line.iter().position(|b| *b == b' ') else { return &[] };
+    let Some(first) = line.iter().position(|b| *b == b' ') else {
+        return &[];
+    };
     let rest = &line[first + 1..];
-    let Some(end) = rest.iter().position(|b| *b == b' ') else { return &[] };
+    let Some(end) = rest.iter().position(|b| *b == b' ') else {
+        return &[];
+    };
     let path = &rest[..end];
-    let Some(at) = path.iter().rposition(|b| *b == b'/') else { return &[] };
+    let Some(at) = path.iter().rposition(|b| *b == b'/') else {
+        return &[];
+    };
     &path[at + 1..]
 }
 
@@ -414,13 +475,15 @@ pub const CHUNK_END: &[u8] = b"0\r\n\r\n";
 /// written: header, payload, then the chunk delimiter. The payload is the
 /// caller's already-serialized `data: ...\n\n`.
 pub fn chunk(payload: &[u8], out: &mut [u8]) -> Option<usize> {
-    chunk_parts(&[payload],out)
+    chunk_parts(&[payload], out)
 }
 
 /// Frame borrowed payload pieces through the same HTTP encoder, without a
 /// temporary allocation. The fallback SSE producer supplies prefix/text/tail.
-pub fn chunk_parts(parts:&[&[u8]],out:&mut[u8])->Option<usize> {
-    let payload_bytes=parts.iter().try_fold(0usize,|n,p|n.checked_add(p.len()))?;
+pub fn chunk_parts(parts: &[&[u8]], out: &mut [u8]) -> Option<usize> {
+    let payload_bytes = parts
+        .iter()
+        .try_fold(0usize, |n, p| n.checked_add(p.len()))?;
     let mut digits = [0u8; 8];
     let mut at = digits.len();
     let mut value = payload_bytes;
@@ -439,8 +502,11 @@ pub fn chunk_parts(parts:&[&[u8]],out:&mut[u8])->Option<usize> {
     out[..size.len()].copy_from_slice(size);
     out[size.len()..size.len() + 2].copy_from_slice(b"\r\n");
     let start = size.len() + 2;
-    let mut end=start;
-    for part in parts {out[end..end+part.len()].copy_from_slice(part);end+=part.len();}
-    out[end..end+2].copy_from_slice(b"\r\n");
-    Some(end+2)
+    let mut end = start;
+    for part in parts {
+        out[end..end + part.len()].copy_from_slice(part);
+        end += part.len();
+    }
+    out[end..end + 2].copy_from_slice(b"\r\n");
+    Some(end + 2)
 }

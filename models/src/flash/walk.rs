@@ -30,15 +30,15 @@
 //! rewrites IDs past the actual filled prefix as misses before the activation
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
-use modelos_core::{
-    engine::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
-    Error, Result,
-};
-#[cfg(feature = "kernel")]
-use modelos_core::image::{FileRange, activation::body::WeightReader};
 use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{fence, AtomicU32, AtomicU64, Ordering},
+};
+#[cfg(feature = "kernel")]
+use modelos_core::image::{activation::body::WeightReader, FileRange};
+use modelos_core::{
+    engine::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
+    Error, Result,
 };
 
 /// The walk's kernel id in its own CPU ring.
@@ -301,7 +301,11 @@ impl Filler {
         self.ple_out.set(out);
         self.ple_cursor.set(0);
         // No table: nothing to read, and the round is ready as staged.
-        self.ple_count.set(if self.ple_base.get() == 0 { 0 } else { rows.len() as u32 });
+        self.ple_count.set(if self.ple_base.get() == 0 {
+            0
+        } else {
+            rows.len() as u32
+        });
         let round = self.fills.ple_round.load(Ordering::Relaxed).wrapping_add(1);
         if self.ple_count.get() == 0 {
             self.fills.ple_ready.store(round, Ordering::Release);
@@ -311,15 +315,21 @@ impl Filler {
     }
     /// The pool chunks' addresses, as the walk's kernels read them.
     fn addresses(&self) -> modelos_core::memory::tier::ChunkAddresses<'_> {
-        modelos_core::memory::tier::ChunkAddresses { cpu: &self.fills.chunks, gpu: &self.fills.gpu_chunks }
+        modelos_core::memory::tier::ChunkAddresses {
+            cpu: &self.fills.chunks,
+            gpu: &self.fills.gpu_chunks,
+        }
     }
     /// Keep the weight source disk and size the tier from the model's grid.
     ///
     /// # Safety
     /// Owner core; nothing reads the pool before this returns.
-    #[cfg(feature="kernel")]
-    pub unsafe fn release_reader(&self)->modelos_core::Result<Option<WeightReader>> {
-        if (*self.reader.get()).as_ref().is_some_and(|reader|reader.busy()) {
+    #[cfg(feature = "kernel")]
+    pub unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
+        if (*self.reader.get())
+            .as_ref()
+            .is_some_and(|reader| reader.busy())
+        {
             return Err(modelos_core::Error::State);
         }
         self.tier.retire()?;
@@ -328,7 +338,11 @@ impl Filler {
         Ok((*self.reader.get()).take())
     }
     #[cfg(feature = "kernel")]
-    pub unsafe fn adopt(&self, model: &super::Model<'_>, reader: WeightReader) -> core::result::Result<(), WeightReader> {
+    pub unsafe fn adopt(
+        &self,
+        model: &super::Model<'_>,
+        reader: WeightReader,
+    ) -> core::result::Result<(), WeightReader> {
         let mut stride = 0u64;
         for layer in 0..model.live().residency.layers {
             match model.experts().format(layer) {
@@ -350,11 +364,19 @@ impl Filler {
         self.timing_reported.set(false);
         self.replacement_timing_reported.set(false);
         *self.reader.get() = Some(reader);
-        super::runtime::note(b"ROLE_GRAPH_RAM_TIER slots=", &[(b"", u64::from(self.tier.slots())),
-            (b" stride=", self.tier.stride()),
-            (b" free=", modelos_core::platform::objects::with_memory(|m| {
-                m.stats(modelos_core::memory::Tier::Ram).free_bytes
-            }))]);
+        super::runtime::note(
+            b"ROLE_GRAPH_RAM_TIER slots=",
+            &[
+                (b"", u64::from(self.tier.slots())),
+                (b" stride=", self.tier.stride()),
+                (
+                    b" free=",
+                    modelos_core::platform::objects::with_memory(|m| {
+                        m.stats(modelos_core::memory::Tier::Ram).free_bytes
+                    }),
+                ),
+            ],
+        );
         // The PLE table, and its first read: the original's own probe row.
         if let Ok(ple) = model.ple_object() {
             self.ple_base.set(ple.logical);
@@ -375,8 +397,13 @@ impl Filler {
         let addresses = self.addresses();
         let added = self.tier.grow(&addresses);
         if added != 0 {
-            super::runtime::note(b"ROLE_GRAPH_RAM_TIER grown=", &[(b"", u64::from(added)),
-                (b" slots=", u64::from(self.tier.slots()))]);
+            super::runtime::note(
+                b"ROLE_GRAPH_RAM_TIER grown=",
+                &[
+                    (b"", u64::from(added)),
+                    (b" slots=", u64::from(self.tier.slots())),
+                ],
+            );
         }
         added
     }
@@ -405,7 +432,9 @@ impl Filler {
     /// default share is 0.
     pub fn set_placement(&self, table: modelos_core::engine::policy::Placement) {
         self.tier.set_lru(table.lru);
-        self.fills.pcie_share.store(u32::from(table.pcie_share.min(8)), Ordering::Relaxed);
+        self.fills
+            .pcie_share
+            .store(u32::from(table.pcie_share.min(8)), Ordering::Relaxed);
     }
     /// The CPU address of pool slot `slot`.
     fn slot_address(&self, slot: u32) -> Option<*mut u8> {
@@ -416,12 +445,18 @@ impl Filler {
     /// indexes that need a read, and its length count is the return.
     fn assign(&self, layer: u32, count: u32) -> Result<()> {
         let fills = &self.fills;
-        let entries: [u32; MAX_MISSES] = core::array::from_fn(|k| fills.entries[k].load(Ordering::Relaxed));
+        let entries: [u32; MAX_MISSES] =
+            core::array::from_fn(|k| fills.entries[k].load(Ordering::Relaxed));
         let mut slots = [0u32; MAX_MISSES];
         let need = unsafe { &mut *self.need.get() };
         let needed = self
             .tier
-            .assign(layer, &entries[..count as usize], &mut slots[..count as usize], need)
+            .assign(
+                layer,
+                &entries[..count as usize],
+                &mut slots[..count as usize],
+                need,
+            )
             .map_err(|_| Error::State)?;
         for k in 0..count as usize {
             fills.slots[k].store(slots[k], Ordering::Relaxed);
@@ -433,7 +468,8 @@ impl Filler {
     /// failed read, the slots it was reading hold nothing.
     fn release(&self, count: u32, failed: bool) {
         let fills = &self.fills;
-        let slots: [u32; MAX_MISSES] = core::array::from_fn(|k| fills.slots[k].load(Ordering::Relaxed));
+        let slots: [u32; MAX_MISSES] =
+            core::array::from_fn(|k| fills.slots[k].load(Ordering::Relaxed));
         let need = unsafe { &*self.need.get() };
         self.tier.release(
             &slots[..count as usize],
@@ -444,7 +480,14 @@ impl Filler {
     pub fn state(&self) -> FillState {
         let f = &self.fills;
         #[cfg(feature = "kernel")]
-        let (reads, site) = unsafe { (*self.reader.get()).as_ref().map_or((0, 0), |r| (r.reads().saturating_sub(self.read_base.get()), u32::from(r.site()))) };
+        let (reads, site) = unsafe {
+            (*self.reader.get()).as_ref().map_or((0, 0), |r| {
+                (
+                    r.reads().saturating_sub(self.read_base.get()),
+                    u32::from(r.site()),
+                )
+            })
+        };
         #[cfg(not(feature = "kernel"))]
         let (reads, site) = (0, 0);
         FillState {
@@ -501,7 +544,10 @@ impl Filler {
                         self.inflight.set(0);
                         let at = self.ple_cursor.get() as usize;
                         let out = unsafe {
-                            core::slice::from_raw_parts_mut(self.ple_out.get().add(at * ple::HEAD_DIM), ple::HEAD_DIM)
+                            core::slice::from_raw_parts_mut(
+                                self.ple_out.get().add(at * ple::HEAD_DIM),
+                                ple::HEAD_DIM,
+                            )
                         };
                         ple::dequant(raw, out);
                         self.ple_cursor.set(at as u32 + 1);
@@ -510,12 +556,21 @@ impl Filler {
                         self.inflight.set(0);
                         let out = unsafe { &mut *self.probe_out.get() };
                         ple::dequant(raw, out);
-                        let matches = out[..8] == ple::PROBE_HEAD[..] && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
-                        fills.probe.store(if matches { 1 } else { 2 }, Ordering::Relaxed);
+                        let matches = out[..8] == ple::PROBE_HEAD[..]
+                            && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
+                        fills
+                            .probe
+                            .store(if matches { 1 } else { 2 }, Ordering::Relaxed);
                         self.probe_pending.set(false);
-                        super::runtime::note(b"ROLE_GRAPH_PLE_PROBE row=", &[(b"", u64::from(ple::PROBE_ROW)),
-                            (b" match=", u64::from(matches)), (b" first_bits=", u64::from(out[0].to_bits())),
-                            (b" last_bits=", u64::from(out[ple::HEAD_DIM - 1].to_bits()))]);
+                        super::runtime::note(
+                            b"ROLE_GRAPH_PLE_PROBE row=",
+                            &[
+                                (b"", u64::from(ple::PROBE_ROW)),
+                                (b" match=", u64::from(matches)),
+                                (b" first_bits=", u64::from(out[0].to_bits())),
+                                (b" last_bits=", u64::from(out[ple::HEAD_DIM - 1].to_bits())),
+                            ],
+                        );
                     }
                     _ => self.landed.set(self.landed.get() + 1),
                 }
@@ -525,7 +580,16 @@ impl Filler {
             let raw = unsafe { (*self.ple_raw.get()).as_mut_ptr() };
             if self.inflight.get() == 0 && self.probe_pending.get() {
                 let offset = table + u64::from(ple::PROBE_ROW) * ple::ROW_BYTES;
-                if unsafe { reader.read(FileRange { offset, bytes: ple::ROW_BYTES }, raw, TAG_PROBE) }? {
+                if unsafe {
+                    reader.read(
+                        FileRange {
+                            offset,
+                            bytes: ple::ROW_BYTES,
+                        },
+                        raw,
+                        TAG_PROBE,
+                    )
+                }? {
                     self.inflight.set(3);
                 }
                 return Ok(());
@@ -534,7 +598,16 @@ impl Filler {
                 if self.inflight.get() == 0 {
                     let row = unsafe { (*self.ple_rows.get())[self.ple_cursor.get() as usize] };
                     let offset = table + u64::from(row) * ple::ROW_BYTES;
-                    if unsafe { reader.read(FileRange { offset, bytes: ple::ROW_BYTES }, raw, TAG_PLE) }? {
+                    if unsafe {
+                        reader.read(
+                            FileRange {
+                                offset,
+                                bytes: ple::ROW_BYTES,
+                            },
+                            raw,
+                            TAG_PLE,
+                        )
+                    }? {
                         self.inflight.set(1);
                     }
                 }
@@ -568,11 +641,20 @@ impl Filler {
                 let evictions = self.tier.evictions();
                 self.assign(layer, count)?;
                 let replacing = self.tier.evictions() > evictions;
-                let report = if replacing { !self.replacement_timing_reported.get() } else { !self.timing_reported.get() };
+                let report = if replacing {
+                    !self.replacement_timing_reported.get()
+                } else {
+                    !self.timing_reported.get()
+                };
                 if report && self.need_count.get() != 0 {
                     self.timing.set(Some(FillTiming {
-                        start, assign_ns: super::runtime::now_ns().saturating_sub(start),
-                        selection, evictions, replacing, reads: reader.reads(), disk: reader.timing(),
+                        start,
+                        assign_ns: super::runtime::now_ns().saturating_sub(start),
+                        selection,
+                        evictions,
+                        replacing,
+                        reads: reader.reads(),
+                        disk: reader.timing(),
                     }));
                 }
             }
@@ -585,10 +667,25 @@ impl Filler {
                 let k = unsafe { (*self.need.get())[i as usize] } as usize;
                 let expert = fills.entries[k].load(Ordering::Relaxed);
                 let slot = fills.slots[k].load(Ordering::Relaxed);
-                let expert_parts = model.expert_parts(layer, expert).map_err(|_| Error::Invalid)?;
+                let expert_parts = model
+                    .expert_parts(layer, expert)
+                    .map_err(|_| Error::Invalid)?;
                 let p = expert_parts[part];
-                let to = unsafe { self.slot_address(slot).ok_or(Error::Invalid)?.add(p.destination as usize) };
-                if !unsafe { reader.read(FileRange { offset: p.logical, bytes: p.bytes }, to, TAG_PART) }? {
+                let to = unsafe {
+                    self.slot_address(slot)
+                        .ok_or(Error::Invalid)?
+                        .add(p.destination as usize)
+                };
+                if !unsafe {
+                    reader.read(
+                        FileRange {
+                            offset: p.logical,
+                            bytes: p.bytes,
+                        },
+                        to,
+                        TAG_PART,
+                    )
+                }? {
                     break;
                 }
                 self.cursor.set(cursor + 1);
@@ -607,18 +704,39 @@ impl Filler {
                 let elapsed = super::runtime::now_ns().saturating_sub(before.start);
                 let selection = self.tier.selection_cost();
                 let disk = reader.timing();
-                if before.replacing { self.replacement_timing_reported.set(true); }
-                else { self.timing_reported.set(true); }
-                super::runtime::note(b"ROLE_GRAPH_FILL_TIMING layer=", &[
-                    (b"", u64::from(layer)), (b" replacing=", u64::from(before.replacing)),
-                    (b" evictions=", self.tier.evictions().saturating_sub(before.evictions)), (b" blobs=", u64::from(self.need_count.get())),
-                    (b" parts=", reader.reads().saturating_sub(before.reads)),
-                    (b" wall_ns=", elapsed), (b" assign_ns=", before.assign_ns),
-                    (b" victim_ns=", selection.0.saturating_sub(before.selection.0)),
-                    (b" disk_busy_ns_sum=", disk.busy_ns_sum.saturating_sub(before.disk.busy_ns_sum)),
-                    (b" copy_ns=", disk.copy_ns.saturating_sub(before.disk.copy_ns)),
-                    (b" bytes=", disk.bytes.saturating_sub(before.disk.bytes)),
-                ]);
+                if before.replacing {
+                    self.replacement_timing_reported.set(true);
+                } else {
+                    self.timing_reported.set(true);
+                }
+                super::runtime::note(
+                    b"ROLE_GRAPH_FILL_TIMING layer=",
+                    &[
+                        (b"", u64::from(layer)),
+                        (b" replacing=", u64::from(before.replacing)),
+                        (
+                            b" evictions=",
+                            self.tier.evictions().saturating_sub(before.evictions),
+                        ),
+                        (b" blobs=", u64::from(self.need_count.get())),
+                        (b" parts=", reader.reads().saturating_sub(before.reads)),
+                        (b" wall_ns=", elapsed),
+                        (b" assign_ns=", before.assign_ns),
+                        (
+                            b" victim_ns=",
+                            selection.0.saturating_sub(before.selection.0),
+                        ),
+                        (
+                            b" disk_busy_ns_sum=",
+                            disk.busy_ns_sum.saturating_sub(before.disk.busy_ns_sum),
+                        ),
+                        (
+                            b" copy_ns=",
+                            disk.copy_ns.saturating_sub(before.disk.copy_ns),
+                        ),
+                        (b" bytes=", disk.bytes.saturating_sub(before.disk.bytes)),
+                    ],
+                );
             }
             Ok(())
         })();
@@ -629,8 +747,12 @@ impl Filler {
                 self.serving.set(0);
             }
             fills.failed.store(1, Ordering::Release);
-            fills.filled.store(fills.requested.load(Ordering::Acquire), Ordering::Release);
-            fills.ple_ready.store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
+            fills
+                .filled
+                .store(fills.requested.load(Ordering::Acquire), Ordering::Release);
+            fills
+                .ple_ready
+                .store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
         }
         result
     }
@@ -707,7 +829,8 @@ pub fn mark_misses(model: &super::Model<'_>, mappings: &[&Mapping], filled: u32)
     if entries == 0 || entries * 4 > residency.bytes {
         return Err(Error::Invalid);
     }
-    let table = super::runtime::host_view(model, mappings, residency.va, residency.bytes)?.cast::<i32>();
+    let table =
+        super::runtime::host_view(model, mappings, residency.va, residency.bytes)?.cast::<i32>();
     for entry in 0..entries as usize {
         unsafe {
             if table.add(entry).read_volatile() >= filled as i32 {
@@ -732,14 +855,21 @@ impl Walk {
         filler: &Filler,
         scratch: *mut Scratch,
     ) -> Result<Self> {
-        if filled as usize > cache_offsets.len() { return Err(Error::Invalid); }
+        if filled as usize > cache_offsets.len() {
+            return Err(Error::Invalid);
+        }
         let live = model.live();
         let roles = &live.roles;
         let plan = &live.plan;
         let residency = &live.residency;
         let cap = plan.cap;
-        if cap == 0 || cap as usize > MAX_MISSES || live.top_k == 0 || cap / live.top_k > MAX_ROWS as u32
-            || residency.experts == 0 || residency.layers == 0 || residency.layers > 64
+        if cap == 0
+            || cap as usize > MAX_MISSES
+            || live.top_k == 0
+            || cap / live.top_k > MAX_ROWS as u32
+            || residency.experts == 0
+            || residency.layers == 0
+            || residency.layers > 64
             || residency.bytes < u64::from(residency.layers) * u64::from(residency.experts) * 4
         {
             return Err(Error::Invalid);
@@ -755,9 +885,16 @@ impl Walk {
             if filler.ready() && f.bytes > filler.tier.stride() {
                 return Err(Error::Invalid);
             }
-            formats[layer as usize] = LayerFormat { gate_up: f.gu_type, down: f.down_type, bytes: f.bytes };
+            formats[layer as usize] = LayerFormat {
+                gate_up: f.gu_type,
+                down: f.down_type,
+                bytes: f.bytes,
+            };
         }
-        if width == 0 || inner == 0 || width > 4096 || inner > 1024
+        if width == 0
+            || inner == 0
+            || width > 4096
+            || inner > 1024
             || roles.x.bytes < (MAX_ROWS * width * 4) as u64
             || roles.ymiss.bytes < u64::from(cap) * width as u64 * 4
         {
@@ -835,7 +972,9 @@ impl Walk {
         // was still writing (`late` 18 and 23 in graph-native-route-co11
         // and co12; picks differing at 1 to 3 of 256 positions a boot).
         let generation = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
-        fills.board.store(generation << 32 | (count as u64) << 16, Ordering::Release);
+        fills
+            .board
+            .store(generation << 32 | (count as u64) << 16, Ordering::Release);
         self.take(generation);
         while fills.board_done.load(Ordering::Acquire) < count as u32 {
             core::hint::spin_loop();
@@ -863,7 +1002,11 @@ impl Walk {
             if entry >= count || entry as usize >= MAX_MISSES {
                 return;
             }
-            if fills.board.compare_exchange(cursor, cursor + 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            if fills
+                .board
+                .compare_exchange(cursor, cursor + 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
                 continue;
             }
             let expert = fills.entries[entry as usize].load(Ordering::Relaxed) as i32;
@@ -881,7 +1024,9 @@ impl Walk {
         let fills = unsafe { &*self.fills };
         let until = args & ((1 << 48) - 1);
         loop {
-            if fills.walked.load(Ordering::Acquire) >= until || fills.abort.load(Ordering::Acquire) != 0 {
+            if fills.walked.load(Ordering::Acquire) >= until
+                || fills.abort.load(Ordering::Acquire) != 0
+            {
                 return Ok(());
             }
             self.take(fills.board.load(Ordering::Acquire) >> 32);
@@ -912,21 +1057,40 @@ impl Walk {
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
     /// through the layer's CPU half (`cpu_layer::gathered`).
     #[cfg(all(feature = "kernel", target_os = "none"))]
-    fn compute(&self, step: u32, slot: usize, expert: i32, tokens: usize, pairs: usize) -> Result<()> {
+    fn compute(
+        &self,
+        step: u32,
+        slot: usize,
+        expert: i32,
+        tokens: usize,
+        pairs: usize,
+    ) -> Result<()> {
         use modelos_core::engine::cpu::Format;
         let f = self.formats[step as usize];
-        let format = Format { input: self.width, hidden: self.inner, gate_up: f.gate_up, down: f.down };
+        let format = Format {
+            input: self.width,
+            hidden: self.inner,
+            gate_up: f.gate_up,
+            down: f.down,
+        };
         let layout = format.layout()?;
         if layout.blob_bytes as u64 != f.bytes {
             return Err(Error::Invalid);
         }
         let blob = unsafe {
             let fills = &*self.fills;
-            let chunk = fills.chunks.get(slot / POOL_CHUNK).ok_or(Error::Invalid)?.load(Ordering::Acquire) as *const u8;
+            let chunk = fills
+                .chunks
+                .get(slot / POOL_CHUNK)
+                .ok_or(Error::Invalid)?
+                .load(Ordering::Acquire) as *const u8;
             if chunk.is_null() {
                 return Err(Error::Invalid);
             }
-            core::slice::from_raw_parts(chunk.add((slot % POOL_CHUNK) * self.stride as usize), layout.blob_bytes)
+            core::slice::from_raw_parts(
+                chunk.add((slot % POOL_CHUNK) * self.stride as usize),
+                layout.blob_bytes,
+            )
         };
         let window = super::cpu_layer::Window {
             ids: self.ids,
@@ -941,7 +1105,14 @@ impl Walk {
     }
     /// The production CPU kernels link into the kernel image only.
     #[cfg(not(all(feature = "kernel", target_os = "none")))]
-    fn compute(&self, _step: u32, _slot: usize, _expert: i32, _tokens: usize, _pairs: usize) -> Result<()> {
+    fn compute(
+        &self,
+        _step: u32,
+        _slot: usize,
+        _expert: i32,
+        _tokens: usize,
+        _pairs: usize,
+    ) -> Result<()> {
         Err(Error::Engine)
     }
 }
@@ -957,7 +1128,10 @@ impl CpuKernels for Walk {
             let fills = unsafe { &*self.fills };
             fills.abort.store(1, Ordering::Release);
             let at = fills.progress.load(Ordering::Relaxed);
-            fills.refused.store(1 << 31 | (at & !0xff) | (e as u32 & 0xff), Ordering::Relaxed);
+            fills.refused.store(
+                1 << 31 | (at & !0xff) | (e as u32 & 0xff),
+                Ordering::Relaxed,
+            );
         }
         result
     }
@@ -966,7 +1140,10 @@ impl CpuKernels for Walk {
 impl Walk {
     /// Where the walk is: `step << 16 | phase << 8 | slot`.
     fn mark(&self, step: u32, phase: u32, slot: usize) {
-        unsafe { &*self.fills }.progress.store(step << 16 | phase << 8 | (slot as u32 & 0xff), Ordering::Relaxed);
+        unsafe { &*self.fills }.progress.store(
+            step << 16 | phase << 8 | (slot as u32 & 0xff),
+            Ordering::Relaxed,
+        );
     }
     fn walk(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
         if kernel == ROUND {
@@ -974,7 +1151,9 @@ impl Walk {
         }
         let result = self.walk_step(kernel, args, rows);
         if result.is_ok() && kernel == WALK {
-            unsafe { &*self.fills }.walked.fetch_max(args + 1, Ordering::Release);
+            unsafe { &*self.fills }
+                .walked
+                .fetch_max(args + 1, Ordering::Release);
         }
         result
     }
@@ -999,7 +1178,9 @@ impl Walk {
                 fills.spent_gpu.fetch_add(waited, Ordering::Relaxed);
             }
             self.walk_step(WALK, round | u64::from(k), rows)?;
-            unsafe { &*self.fills }.walked.fetch_max(round | u64::from(k + 1), Ordering::Release);
+            unsafe { &*self.fills }
+                .walked
+                .fetch_max(round | u64::from(k + 1), Ordering::Release);
             fence(Ordering::SeqCst);
             flag.store(k + 1, Ordering::Release);
             raised = super::runtime::now_ns();
@@ -1039,7 +1220,8 @@ impl Walk {
             fills.bad_y.store(0, Ordering::Relaxed);
         }
         if fills.bad_x.load(Ordering::Relaxed) == 0
-            && (0..tokens * self.width).any(|i| !unsafe { self.x.add(i).read_volatile() }.is_finite())
+            && (0..tokens * self.width)
+                .any(|i| !unsafe { self.x.add(i).read_volatile() }.is_finite())
         {
             fills.bad_x.store(step + 1, Ordering::Relaxed);
         }
@@ -1063,12 +1245,16 @@ impl Walk {
                 continue;
             }
             unsafe {
-                self.ptr.add(groups).write_volatile(self.cache_base + self.cache_offsets.add(slot as usize).read());
+                self.ptr
+                    .add(groups)
+                    .write_volatile(self.cache_base + self.cache_offsets.add(slot as usize).read());
                 self.start.add(groups).write_volatile(entries as i32);
                 for i in first..n {
                     if id(i) == expert {
                         self.dst.add(entries).write_volatile(i as i32);
-                        self.tok.add(entries).write_volatile((i / self.top_k as usize) as i32);
+                        self.tok
+                            .add(entries)
+                            .write_volatile((i / self.top_k as usize) as i32);
                         // A hit's row belongs to the GPU: zero, not stale.
                         core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
                         entries += 1;
@@ -1090,7 +1276,13 @@ impl Walk {
         let mut fill_spent = 0u64;
         let mut filled_early = false;
         let share = fills.pcie_share.load(Ordering::Relaxed) as usize;
-        if missed != 0 && share != 0 && fills.gpu_chunks.iter().any(|c| c.load(Ordering::Acquire) != 0) {
+        if missed != 0
+            && share != 0
+            && fills
+                .gpu_chunks
+                .iter()
+                .any(|c| c.load(Ordering::Acquire) != 0)
+        {
             if fills.chunks[0].load(Ordering::Acquire) == 0 {
                 return Err(Error::Engine);
             }
@@ -1103,17 +1295,28 @@ impl Walk {
             for k in 0..missed {
                 let expert = misses[k];
                 let slot = fills.slots[k].load(Ordering::Acquire);
-                let base = fills.gpu_chunks.get(slot as usize / POOL_CHUNK).map_or(0, |c| c.load(Ordering::Acquire));
+                let base = fills
+                    .gpu_chunks
+                    .get(slot as usize / POOL_CHUNK)
+                    .map_or(0, |c| c.load(Ordering::Acquire));
                 if taken < budget && base != 0 {
                     unsafe {
-                        self.ptr.add(groups).write_volatile(base + (slot as u64 % POOL_CHUNK as u64) * self.stride as u64);
+                        self.ptr.add(groups).write_volatile(
+                            base + (slot as u64 % POOL_CHUNK as u64) * self.stride as u64,
+                        );
                         self.start.add(groups).write_volatile(entries as i32);
                         for i in 0..n {
                             if unsafe { self.ids.add(i).read_volatile() } == expert as i32 {
                                 self.dst.add(entries).write_volatile(i as i32);
-                                self.tok.add(entries).write_volatile((i / self.top_k as usize) as i32);
+                                self.tok
+                                    .add(entries)
+                                    .write_volatile((i / self.top_k as usize) as i32);
                                 // The GPU's row, as a hit's.
-                                core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
+                                core::ptr::write_bytes(
+                                    self.ymiss.add(i * self.width),
+                                    0,
+                                    self.width,
+                                );
                                 entries += 1;
                             }
                         }
@@ -1144,7 +1347,10 @@ impl Walk {
         }
         self.mark(step, 2, cpu);
         let planned = super::runtime::now_ns();
-        fills.spent_plan.fetch_add(planned.saturating_sub(started).saturating_sub(fill_spent), Ordering::Relaxed);
+        fills.spent_plan.fetch_add(
+            planned.saturating_sub(started).saturating_sub(fill_spent),
+            Ordering::Relaxed,
+        );
         fills.spent_fill.fetch_add(fill_spent, Ordering::Relaxed);
         if cpu != 0 {
             if !filled_early {
@@ -1152,7 +1358,10 @@ impl Walk {
                     return Err(Error::Engine);
                 }
                 self.fill(step, &misses[..cpu])?;
-                fills.spent_fill.fetch_add(super::runtime::now_ns().saturating_sub(planned), Ordering::Relaxed);
+                fills.spent_fill.fetch_add(
+                    super::runtime::now_ns().saturating_sub(planned),
+                    Ordering::Relaxed,
+                );
             }
             let filled = super::runtime::now_ns();
             if self.helpers > 0 && cpu > 1 {
@@ -1164,9 +1373,13 @@ impl Walk {
                     self.compute(step, slot, expert as i32, tokens, n)?;
                 }
             }
-            fills.spent_compute.fetch_add(super::runtime::now_ns().saturating_sub(filled), Ordering::Relaxed);
+            fills.spent_compute.fetch_add(
+                super::runtime::now_ns().saturating_sub(filled),
+                Ordering::Relaxed,
+            );
             if fills.bad_y.load(Ordering::Relaxed) == 0
-                && (0..n * self.width).any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())
+                && (0..n * self.width)
+                    .any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())
             {
                 fills.bad_y.store(step + 1, Ordering::Relaxed);
             }

@@ -24,7 +24,12 @@ impl Model<'_> {
             .ok_or(Error::Bounds)?;
         self.staging_bound(registry, kernels, f.batch as usize + 1)
     }
-    fn staging_bound(&self,registry:Registry<'_>,kernels:usize,copies:usize)->Result<StagingLayout>{
+    fn staging_bound(
+        &self,
+        registry: Registry<'_>,
+        kernels: usize,
+        copies: usize,
+    ) -> Result<StagingLayout> {
         let bank = registry
             .entries
             .iter()

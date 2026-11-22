@@ -28,9 +28,14 @@ pub struct SchemaWorkspace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameLayout {
     pub space: SchemaWorkspace,
-    pub maps: u64, pub copies: u64, pub commands: u64,
-    pub release: u64, pub payload: u64, pub bytes: u64,
-    pub copy_capacity: u32, pub command_capacity: u32,
+    pub maps: u64,
+    pub copies: u64,
+    pub commands: u64,
+    pub release: u64,
+    pub payload: u64,
+    pub bytes: u64,
+    pub copy_capacity: u32,
+    pub command_capacity: u32,
 }
 
 /// A model-declared state extent. Memory and copy engines treat its role and

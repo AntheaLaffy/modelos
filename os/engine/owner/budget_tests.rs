@@ -5,31 +5,58 @@ extern crate std;
 fn gpu() -> ModelGpu<'static> {
     let mut gpu = ModelGpu::new();
     gpu.bounds = Some(Envelope {
-        host:100,device:100,weights_host:20,weights_device:20,
-        request_host:10,request_device:10,max_prompt:8192,max_output:128,
-        max_sequence:8320,vocab:152064,max_batch:16,prefill_quantum:128,
+        host: 100,
+        device: 100,
+        weights_host: 20,
+        weights_device: 20,
+        request_host: 10,
+        request_device: 10,
+        max_prompt: 8192,
+        max_output: 128,
+        max_sequence: 8320,
+        vocab: 152064,
+        max_batch: 16,
+        prefill_quantum: 128,
     });
     gpu
 }
-fn work(slot:u32, position:u32) -> Work {
-    Work {handle:Handle{slot,generation:1},request:slot+1,position,count:128,token:17}
+fn work(slot: u32, position: u32) -> Work {
+    Work {
+        handle: Handle {
+            slot,
+            generation: 1,
+        },
+        request: slot + 1,
+        position,
+        count: 128,
+        token: 17,
+    }
 }
 #[test]
 fn prompts_share_the_images_total_rows() {
-    let mut gpu=gpu();
-    for batch in [1,2,3,15,16] {
-        let work: std::vec::Vec<_>=(0..batch).map(|slot|work(slot,0)).collect();
-        assert_eq!(Engine::prefill_quantum(&mut gpu,u32::MAX,128,&work),Ok(128/batch));
-        assert!(work.iter().all(|w|w.count==128));
+    let mut gpu = gpu();
+    for batch in [1, 2, 3, 15, 16] {
+        let work: std::vec::Vec<_> = (0..batch).map(|slot| work(slot, 0)).collect();
+        assert_eq!(
+            Engine::prefill_quantum(&mut gpu, u32::MAX, 128, &work),
+            Ok(128 / batch)
+        );
+        assert!(work.iter().all(|w| w.count == 128));
     }
 }
 #[test]
 fn decode_rows_leave_the_remainder_for_prompts() {
-    let mut gpu=gpu();
-    let mut batch: std::vec::Vec<_>=(0..15).map(|slot|work(slot,128)).collect();
-    batch.push(work(15,0));
-    assert_eq!(Engine::prefill_quantum(&mut gpu,u32::MAX,128,&batch),Ok(113));
-    assert_eq!(Engine::prefill_quantum(&mut gpu,8,128,&batch),Ok(8));
-    batch[14].position=0;
-    assert_eq!(Engine::prefill_quantum(&mut gpu,u32::MAX,128,&batch),Ok(57));
+    let mut gpu = gpu();
+    let mut batch: std::vec::Vec<_> = (0..15).map(|slot| work(slot, 128)).collect();
+    batch.push(work(15, 0));
+    assert_eq!(
+        Engine::prefill_quantum(&mut gpu, u32::MAX, 128, &batch),
+        Ok(113)
+    );
+    assert_eq!(Engine::prefill_quantum(&mut gpu, 8, 128, &batch), Ok(8));
+    batch[14].position = 0;
+    assert_eq!(
+        Engine::prefill_quantum(&mut gpu, u32::MAX, 128, &batch),
+        Ok(57)
+    );
 }

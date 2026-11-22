@@ -71,9 +71,15 @@ fn decoder_ids_are_not_bounded_by_the_bodys_row_capacity() {
     // Row/storage bounds and duplicate identities still have their original
     // meaning; accepting a large identifier grants no extra rows.
     let mut storage = buffers();
-    assert_eq!(decode(&body(&[(129, 1, &[1]), (137, 1, &[2])]), 1, &mut storage), Err(Error::Invalid));
+    assert_eq!(
+        decode(&body(&[(129, 1, &[1]), (137, 1, &[2])]), 1, &mut storage),
+        Err(Error::Invalid)
+    );
     let mut storage = buffers();
-    assert_eq!(decode(&body(&[(137, 1, &[1]), (137, 1, &[2])]), 2, &mut storage), Err(Error::Invalid));
+    assert_eq!(
+        decode(&body(&[(137, 1, &[1]), (137, 1, &[2])]), 2, &mut storage),
+        Err(Error::Invalid)
+    );
 }
 
 #[test]
@@ -103,7 +109,10 @@ fn a_body_whose_length_is_not_whole_words_is_refused() {
     let mut slots = buffers();
     let raw = body(&[(1, 1, &[1])]);
     let mut b5 = buffers();
-    assert_eq!(decode(&raw[..raw.len() - 1], 16, &mut b5), Err(Error::Invalid));
+    assert_eq!(
+        decode(&raw[..raw.len() - 1], 16, &mut b5),
+        Err(Error::Invalid)
+    );
     let mut b6 = buffers();
     assert_eq!(decode(&raw[..12], 16, &mut b6), Err(Error::Invalid));
 }
@@ -115,7 +124,11 @@ fn a_count_of_zero_or_over_capacity_is_refused() {
     assert_eq!(decode(&body(&[]), 16, &mut b7), Err(Error::Invalid));
     let two = body(&[(1, 1, &[1]), (2, 1, &[2])]);
     let mut b8 = buffers();
-    assert_eq!(decode(&two, 1, &mut b8), Err(Error::Invalid), "over the Instance's batch");
+    assert_eq!(
+        decode(&two, 1, &mut b8),
+        Err(Error::Invalid),
+        "over the Instance's batch"
+    );
     let mut b9 = buffers();
     assert_eq!(decode(&two, 2, &mut b9).unwrap().requests.len(), 2);
 }
@@ -184,33 +197,33 @@ fn a_prompt_of_the_exact_batch_width_decodes() {
     let decoded = decode(&raw, 16, &mut b14).unwrap();
     assert_eq!(decoded.requests[0].prompt, &prompt[..]);
 
-#[test]
-fn a_body_the_text_component_writes_decodes_unchanged() {
-    // `os/server/text` writes this exact word sequence: magic, version,
-    // payload, count, then `id=0, tokens, budget, prompt` per row. The ids
-    // stay 0 until adoption assigns them.
-    let prompt: Vec<u32> = vec![100, 200, 300];
-    let words: Vec<u32> = vec![
-        MAGIC,
-        VERSION,
-        (4 + 3 + prompt.len() as u32) * 4,
-        1,
-        0,
-        prompt.len() as u32,
-        64,
-    ]
-    .into_iter()
-    .chain(prompt.iter().copied())
-    .collect();
-    let mut raw = Vec::new();
-    for word in &words {
-        raw.extend_from_slice(&word.to_le_bytes());
+    #[test]
+    fn a_body_the_text_component_writes_decodes_unchanged() {
+        // `os/server/text` writes this exact word sequence: magic, version,
+        // payload, count, then `id=0, tokens, budget, prompt` per row. The ids
+        // stay 0 until adoption assigns them.
+        let prompt: Vec<u32> = vec![100, 200, 300];
+        let words: Vec<u32> = vec![
+            MAGIC,
+            VERSION,
+            (4 + 3 + prompt.len() as u32) * 4,
+            1,
+            0,
+            prompt.len() as u32,
+            64,
+        ]
+        .into_iter()
+        .chain(prompt.iter().copied())
+        .collect();
+        let mut raw = Vec::new();
+        for word in &words {
+            raw.extend_from_slice(&word.to_le_bytes());
+        }
+        let mut buffer = buffers();
+        let decoded = decode(&raw, 16, &mut buffer).unwrap();
+        assert_eq!(decoded.requests.len(), 1);
+        let row = decoded.requests[0];
+        assert_eq!((row.id, row.budget), (0, 64));
+        assert_eq!(row.prompt, &prompt[..]);
     }
-    let mut buffer = buffers();
-    let decoded = decode(&raw, 16, &mut buffer).unwrap();
-    assert_eq!(decoded.requests.len(), 1);
-    let row = decoded.requests[0];
-    assert_eq!((row.id, row.budget), (0, 64));
-    assert_eq!(row.prompt, &prompt[..]);
-}
 }

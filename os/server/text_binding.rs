@@ -106,19 +106,19 @@ pub fn init(part: &[u8], slots: usize, binding: usize, name: &[u8]) -> Result<()
         use crate::platform::envelope::{role_hex, write_str};
         let elapsed = unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
         unsafe {
-        write_str(c"ROLE_TEXT_INIT elapsed_ns=".as_ptr().cast());
-        role_hex(elapsed);
-        write_str(c" bytes=".as_ptr().cast());
-        role_hex(part.len() as u64);
-        write_str(c" allocations=".as_ptr().cast());
-        role_hex(allocations.wrapping_sub(before.0));
-        write_str(c" releases=".as_ptr().cast());
-        role_hex(releases.wrapping_sub(before.1));
-        write_str(c" heap_retained=".as_ptr().cast());
-        role_hex(retained as u64);
-        write_str(c" heap_free=".as_ptr().cast());
-        role_hex(free as u64);
-        write_str(c"\n".as_ptr().cast());
+            write_str(c"ROLE_TEXT_INIT elapsed_ns=".as_ptr().cast());
+            role_hex(elapsed);
+            write_str(c" bytes=".as_ptr().cast());
+            role_hex(part.len() as u64);
+            write_str(c" allocations=".as_ptr().cast());
+            role_hex(allocations.wrapping_sub(before.0));
+            write_str(c" releases=".as_ptr().cast());
+            role_hex(releases.wrapping_sub(before.1));
+            write_str(c" heap_retained=".as_ptr().cast());
+            role_hex(retained as u64);
+            write_str(c" heap_free=".as_ptr().cast());
+            role_hex(free as u64);
+            write_str(c"\n".as_ptr().cast());
         }
     }
     if status == 0 {
@@ -169,7 +169,11 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
 /// This does not parse a tokenizer, adopt a wire, or change a live stream.
 pub fn reserve(slots: usize) -> Result<()> {
     let status = unsafe { mos_text_http_reserve(slots) };
-    if status == 0 { Ok(()) } else { Err(status_of(status)) }
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(status_of(status))
+    }
 }
 
 /// Slots still available for a new request.
@@ -498,9 +502,9 @@ pub fn memory_stats() -> (usize, usize) {
 mod tests {
     #[test]
     fn decoder_credit_refusal_remains_retryable_capacity() {
-        assert_eq!(super::status_of(-11),crate::Error::Capacity);
-        assert_eq!(super::status_of(-5),crate::Error::Capacity);
-        assert_eq!(super::status_of(-6),crate::Error::State);
-        assert_eq!(super::status_of(-7),crate::Error::Invalid);
+        assert_eq!(super::status_of(-11), crate::Error::Capacity);
+        assert_eq!(super::status_of(-5), crate::Error::Capacity);
+        assert_eq!(super::status_of(-6), crate::Error::State);
+        assert_eq!(super::status_of(-7), crate::Error::Invalid);
     }
 }

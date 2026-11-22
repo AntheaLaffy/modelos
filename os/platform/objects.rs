@@ -148,20 +148,24 @@ pub unsafe fn ram_cpu_address(id: ObjectId, need: u64) -> *mut u8 {
 /// The base the CPU alias adds to a physical address. In the guest it is the
 /// one direct map; a host test's ranges are its own host allocations, so
 /// there the physical address IS the CPU address and the base is zero.
-#[cfg(all(feature="kernel",not(test)))]
+#[cfg(all(feature = "kernel", not(test)))]
 const fn map_base() -> u64 {
     crate::platform::entry::zero_page::DIRECT
 }
-#[cfg(any(not(feature="kernel"),test))]
+#[cfg(any(not(feature = "kernel"), test))]
 const fn map_base() -> u64 {
     0
 }
 
-fn ram_extent_valid(address:u64,bytes:u64)->bool {
-    #[cfg(all(feature="kernel",not(test)))]
-    { address < 64<<40 && bytes <= (64<<40)-address }
-    #[cfg(any(not(feature="kernel"),test))]
-    { address.checked_add(bytes).is_some() }
+fn ram_extent_valid(address: u64, bytes: u64) -> bool {
+    #[cfg(all(feature = "kernel", not(test)))]
+    {
+        address < 64 << 40 && bytes <= (64 << 40) - address
+    }
+    #[cfg(any(not(feature = "kernel"), test))]
+    {
+        address.checked_add(bytes).is_some()
+    }
 }
 
 /// Release one object's extent.
@@ -212,7 +216,7 @@ impl RamBuffer {
             if need == 0
                 || o.location.tier != Tier::Ram
                 || need > o.bytes
-                || !ram_extent_valid(o.location.address,o.bytes)
+                || !ram_extent_valid(o.location.address, o.bytes)
             {
                 return Err(crate::resources::Error::Invalid);
             }
@@ -233,7 +237,9 @@ impl RamBuffer {
     /// # Safety
     /// Every CPU, GPU mapping and DMA user has actually drained. The caller
     /// retains the returned pin through admission or a terminal Move/reset.
-    pub unsafe fn into_lease(mut self) -> core::result::Result<crate::memory::Lease, (crate::resources::Error, Self)> {
+    pub unsafe fn into_lease(
+        mut self,
+    ) -> core::result::Result<crate::memory::Lease, (crate::resources::Error, Self)> {
         match self.lease.take() {
             Some(lease) => Ok(lease),
             None => Err((crate::resources::Error::Stale, self)),
@@ -244,16 +250,27 @@ impl RamBuffer {
     /// through from_object, after ObjectMemory publishes the RAM destination.
     /// # Safety
     /// As for from_object: exclusive serialized owner and actual direct map.
-    pub unsafe fn from_lease(lease: crate::memory::Lease) -> core::result::Result<Self, (crate::resources::Error, crate::memory::Lease)> {
+    pub unsafe fn from_lease(
+        lease: crate::memory::Lease,
+    ) -> core::result::Result<Self, (crate::resources::Error, crate::memory::Lease)> {
         let object = match with_memory(|m| m.pinned(&lease)) {
-            Ok(object) => object, Err(error) => return Err((error, lease)),
+            Ok(object) => object,
+            Err(error) => return Err((error, lease)),
         };
-        if object.location.tier != Tier::Ram || !ram_extent_valid(object.location.address,object.bytes) {
+        if object.location.tier != Tier::Ram
+            || !ram_extent_valid(object.location.address, object.bytes)
+        {
             return Err((crate::resources::Error::Invalid, lease));
         }
-        Ok(Self { id: object.id, lease: Some(lease),
-            range: Range { address: object.location.address, bytes: object.bytes },
-            cpu: (map_base() + object.location.address) as *mut u8 })
+        Ok(Self {
+            id: object.id,
+            lease: Some(lease),
+            range: Range {
+                address: object.location.address,
+                bytes: object.bytes,
+            },
+            cpu: (map_base() + object.location.address) as *mut u8,
+        })
     }
     /// Original current Object identity; copying it does not copy this pin.
     pub fn object(&self) -> ObjectId {
@@ -300,9 +317,12 @@ impl RamBuffer {
 /// A refusal restores the same owner, pin and address for recovery.
 /// # Safety
 /// No CPU/device/Move or mapping can still use the backing.
-pub(crate) unsafe fn retire_buffer(slot:&mut Option<RamBuffer>)->crate::memory::Result<()> {
-    if let Some(owner)=slot.take() {
-        if let Err((error,owner))=owner.retire() {*slot=Some(owner);return Err(error)}
+pub(crate) unsafe fn retire_buffer(slot: &mut Option<RamBuffer>) -> crate::memory::Result<()> {
+    if let Some(owner) = slot.take() {
+        if let Err((error, owner)) = owner.retire() {
+            *slot = Some(owner);
+            return Err(error);
+        }
     }
     Ok(())
 }
@@ -326,10 +346,16 @@ mod tests {
         fn new() -> Self {
             let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
             unsafe {
-                let saved = core::mem::replace(&mut *core::ptr::addr_of_mut!(MEMORY),
-                    ObjectMemory::new(NAMESPACE));
+                let saved = core::mem::replace(
+                    &mut *core::ptr::addr_of_mut!(MEMORY),
+                    ObjectMemory::new(NAMESPACE),
+                );
                 let next_slot = core::mem::replace(&mut *core::ptr::addr_of_mut!(NEXT_SLOT), 0);
-                Self { saved: Some(saved), next_slot, _serial: serial }
+                Self {
+                    saved: Some(saved),
+                    next_slot,
+                    _serial: serial,
+                }
             }
         }
     }
@@ -373,21 +399,35 @@ mod tests {
         }
     }
 
-
     #[test]
     fn ram_owner_hands_off_its_exact_pin_without_freeing_and_recovers_without_repinning() {
         let _pool = PoolFixture::new();
         unsafe {
-            add_ram(Range{address:0xa0000000,bytes:0x100000}).unwrap();
-            let buffer=RamBuffer::allocate(4,4096,4096).unwrap();
-            let id=buffer.object();let physical=buffer.physical();let pointer=buffer.pointer();
-            let before=free_bytes();let lease=buffer.into_lease().ok().unwrap();
-            assert_eq!(lease.object(),id);assert_eq!(object_free(id),Err(Error::Busy));
-            assert!(with_memory(|m|m.begin_move(id,Tier::Ram,4096)).is_err());
-            let buffer=RamBuffer::from_lease(lease).ok().unwrap();
-            assert_eq!(buffer.object(),id);assert_eq!(buffer.physical(),physical);assert_eq!(buffer.pointer(),pointer);
-            assert_eq!(free_bytes(),before);buffer.retire().ok().unwrap();
-            assert_eq!(free_bytes(),before+4096,"recovery did not duplicate or leak the original pin");
+            add_ram(Range {
+                address: 0xa0000000,
+                bytes: 0x100000,
+            })
+            .unwrap();
+            let buffer = RamBuffer::allocate(4, 4096, 4096).unwrap();
+            let id = buffer.object();
+            let physical = buffer.physical();
+            let pointer = buffer.pointer();
+            let before = free_bytes();
+            let lease = buffer.into_lease().ok().unwrap();
+            assert_eq!(lease.object(), id);
+            assert_eq!(object_free(id), Err(Error::Busy));
+            assert!(with_memory(|m| m.begin_move(id, Tier::Ram, 4096)).is_err());
+            let buffer = RamBuffer::from_lease(lease).ok().unwrap();
+            assert_eq!(buffer.object(), id);
+            assert_eq!(buffer.physical(), physical);
+            assert_eq!(buffer.pointer(), pointer);
+            assert_eq!(free_bytes(), before);
+            buffer.retire().ok().unwrap();
+            assert_eq!(
+                free_bytes(),
+                before + 4096,
+                "recovery did not duplicate or leak the original pin"
+            );
         }
     }
 
@@ -408,10 +448,7 @@ mod tests {
             assert!(!at.is_null());
             // The alias is the physical address plus this build's map base:
             // the guest's direct map, or zero in a host test.
-            assert_eq!(
-                ram_cpu_address(first, 4096) as u64,
-                map_base() + at as u64
-            );
+            assert_eq!(ram_cpu_address(first, 4096) as u64, map_base() + at as u64);
             assert!(ram_cpu_address(second, 4096).is_null());
             // An object of 256 bytes is not a 4096-byte one: the address
             // port answers only for what the object actually owns.
@@ -452,7 +489,10 @@ mod tests {
             let before = free_bytes();
             let first = ram_alloc(4, 4096, 4096).expect("fits");
             let charged = before - free_bytes();
-            assert!(charged >= 4096 && charged <= 4096 + 4095, "charged {charged}");
+            assert!(
+                charged >= 4096 && charged <= 4096 + 4095,
+                "charged {charged}"
+            );
             object_free(first).unwrap();
             assert_eq!(free_bytes(), before, "the extent came back to the pool");
             let second = ram_alloc(4, 4096, 4096).expect("fits again");

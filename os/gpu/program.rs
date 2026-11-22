@@ -4,14 +4,14 @@
 mod kernel;
 pub use kernel::KernelBinding;
 mod timing;
-pub use timing::{Timing,Duration};
+pub use timing::{Duration, Timing};
 mod storage;
-pub use storage::Storage;
 pub use storage::overlap;
+pub use storage::Storage;
 mod flag;
 pub use flag::CoherentFlag;
 mod sequence;
-pub use sequence::{CopySlot, Sequence,Recording};
+pub use sequence::{CopySlot, Recording, Sequence};
 
 use super::{launch, Result};
 
@@ -57,14 +57,20 @@ impl StagingLayout {
         if descriptors > isize::MAX as usize {
             return Err(Error::Bounds);
         }
-        Ok(Self { descriptors, push_words, kernels })
+        Ok(Self {
+            descriptors,
+            push_words,
+            kernels,
+        })
     }
 }
 
 /// Publish a root for already uploaded immutable descriptors. The first root
 /// keeps global instruction/constant/data refresh; later roots keep data.
-pub fn root(address:u64, first:bool) -> Result<[u32;10]> {
-    let mut words=launch::pushbuffer(address)?;
-    if !first { words[5]&=!((1<<0)|(1<<12)); }
+pub fn root(address: u64, first: bool) -> Result<[u32; 10]> {
+    let mut words = launch::pushbuffer(address)?;
+    if !first {
+        words[5] &= !((1 << 0) | (1 << 12));
+    }
     Ok(words)
 }

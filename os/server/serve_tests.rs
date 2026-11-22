@@ -40,7 +40,11 @@ impl Transport for Wired {
 }
 impl Flush for Wired {
     fn flush(&mut self) -> Result<()> {
-        if self.fail_flush { Err(Error::State) } else { Ok(()) }
+        if self.fail_flush {
+            Err(Error::State)
+        } else {
+            Ok(())
+        }
     }
 }
 fn wired(head: &[u8]) -> Wired {
@@ -62,7 +66,10 @@ fn a_complete_head_moves_the_connection_to_its_body() {
     assert_eq!(read(&mut t, &mut connections, &mut input, 2), Ok(1));
     assert_eq!(connections[0].phase, Phase::Body);
     assert_eq!(connections[0].body, 4, "the head's Content-Length");
-    assert!(body_range(&connections[0]).is_none(), "a head alone grants no body");
+    assert!(
+        body_range(&connections[0]).is_none(),
+        "a head alone grants no body"
+    );
 }
 
 #[test]
@@ -129,10 +136,17 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
         written: std::vec::Vec::new(),
         fail_flush: false,
     };
-    let written = drain(&mut t, &mut connections, &events, &mut output, |_, out| {
-        out[..2].copy_from_slice(b"hi");
-        Some(2)
-    }, |_, _| Ok(()))
+    let written = drain(
+        &mut t,
+        &mut connections,
+        &events,
+        &mut output,
+        |_, out| {
+            out[..2].copy_from_slice(b"hi");
+            Some(2)
+        },
+        |_, _| Ok(()),
+    )
     .unwrap();
     assert!(written > 0, "something left");
     assert!(t.written.starts_with(http::SSE_HEAD), "the head goes first");
@@ -152,9 +166,14 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
     assert_eq!(connections[0].ended, 1);
     // Draining again writes no second head and no second terminal frame.
     let before = t.written.len();
-    drain(&mut t, &mut connections, &events, &mut output, |_, _| {
-        Some(0)
-    }, |_, _| Ok(()))
+    drain(
+        &mut t,
+        &mut connections,
+        &events,
+        &mut output,
+        |_, _| Some(0),
+        |_, _| Ok(()),
+    )
     .unwrap();
     assert_eq!(t.written.len(), before, "nothing more left");
 }
@@ -188,7 +207,15 @@ fn a_hook_that_yields_nothing_writes_no_event() {
         written: std::vec::Vec::new(),
         fail_flush: false,
     };
-    let written = drain(&mut t, &mut connections, &events, &mut output, |_, _| None, |_, _| Ok(())).unwrap();
+    let written = drain(
+        &mut t,
+        &mut connections,
+        &events,
+        &mut output,
+        |_, _| None,
+        |_, _| Ok(()),
+    )
+    .unwrap();
     assert_eq!(written, http::SSE_HEAD.len(), "the head and no event");
     assert_eq!(&t.written, http::SSE_HEAD);
 }
@@ -222,8 +249,8 @@ fn a_terminal_event_frames_as_the_stream_s_end() {
 
 #[test]
 fn a_body_after_its_head_decodes_and_admits() {
-    use crate::server::stage::{Connection, Phase};
     use crate::server::body::{MAGIC, VERSION};
+    use crate::server::stage::{Connection, Phase};
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
     let words: [u32; 8] = [MAGIC, VERSION, 16, 1, 7, 1, 3, 42];
     let head = b"POST /generate HTTP/1.1\r\n\r\n";
@@ -260,7 +287,10 @@ fn a_body_after_its_head_decodes_and_admits() {
         &mut handles,
     );
     assert_eq!(got, Ok((1, 0)));
-    assert_eq!(conn.instance,19,"resolved registry ID retained for terminal release");
+    assert_eq!(
+        conn.instance, 19,
+        "resolved registry ID retained for terminal release"
+    );
 }
 
 #[test]
@@ -312,7 +342,8 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     }
     let body = b"{\"control_plane\":true}";
     let mut expected = [0u8; 256];
-    let n = crate::server::http::content_length(crate::server::http::OK, body.len(), &mut expected).unwrap();
+    let n = crate::server::http::content_length(crate::server::http::OK, body.len(), &mut expected)
+        .unwrap();
     expected[n..n + body.len()].copy_from_slice(body);
     assert_eq!(t.bytes, &expected[..n + body.len()]);
     assert!(c[0].served);
@@ -324,49 +355,90 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
 
 #[test]
 fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
-    let _serial=crate::platform::objects::SERIAL.lock().unwrap_or_else(|e|e.into_inner());
-    unsafe{crate::engine::owner::loading::publish(71,701,b"http-created-image").unwrap();}
-    struct Short { bytes:std::vec::Vec<u8>,again:bool }
+    let _serial = crate::platform::objects::SERIAL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        crate::engine::owner::loading::publish(71, 701, b"http-created-image").unwrap();
+    }
+    struct Short {
+        bytes: std::vec::Vec<u8>,
+        again: bool,
+    }
     impl Transport for Short {
-        fn accept(&mut self)->Option<u32>{None}
-        fn read(&mut self,_:u32,_:&mut[u8])->Result<usize>{Err(Error::State)}
-        fn eof(&mut self,_:u32)->bool{false}
-        fn write(&mut self,_:u32,bytes:&[u8])->Result<usize>{
-            if core::mem::take(&mut self.again){return Err(Error::State)}
-            let n=bytes.len().min(7);self.bytes.extend_from_slice(&bytes[..n]);Ok(n)
+        fn accept(&mut self) -> Option<u32> {
+            None
+        }
+        fn read(&mut self, _: u32, _: &mut [u8]) -> Result<usize> {
+            Err(Error::State)
+        }
+        fn eof(&mut self, _: u32) -> bool {
+            false
+        }
+        fn write(&mut self, _: u32, bytes: &[u8]) -> Result<usize> {
+            if core::mem::take(&mut self.again) {
+                return Err(Error::State);
+            }
+            let n = bytes.len().min(7);
+            self.bytes.extend_from_slice(&bytes[..n]);
+            Ok(n)
         }
     }
-    let mut c=[Connection::EMPTY];c[0].used=true;c[0].phase=Phase::Body;
-    c[0].route=crate::server::http::Route::Copy(Some(71));
-    let mut t=Short{bytes:std::vec::Vec::new(),again:true};let mut out=[0u8;512];
-    assert_eq!(control_reply(&mut t,&mut c,&mut out),Ok(0));
-    let op=c[0].activation_reply.unwrap().unwrap();
-    unsafe{crate::engine::owner::loading::begin(op.operation).unwrap();}
-    for _ in 0..200 {
-        control_reply(&mut t,&mut c,&mut out).unwrap();
-        if c[0].phase==Phase::Head {break;}
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::Copy(Some(71));
+    let mut t = Short {
+        bytes: std::vec::Vec::new(),
+        again: true,
+    };
+    let mut out = [0u8; 512];
+    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    let op = c[0].activation_reply.unwrap().unwrap();
+    unsafe {
+        crate::engine::owner::loading::begin(op.operation).unwrap();
     }
-    assert_eq!(c[0].phase,Phase::Head);
-    let response=std::string::String::from_utf8(t.bytes).unwrap();
+    for _ in 0..200 {
+        control_reply(&mut t, &mut c, &mut out).unwrap();
+        if c[0].phase == Phase::Head {
+            break;
+        }
+    }
+    assert_eq!(c[0].phase, Phase::Head);
+    let response = std::string::String::from_utf8(t.bytes).unwrap();
     assert!(response.starts_with("HTTP/1.1 200 OK"));
     assert!(response.contains("\"state\":\"queued\""));
     assert!(!response.contains("\"state\":\"loading\""));
-    assert_eq!(crate::engine::load_operation(op.operation+1),Err(Error::Stale));
+    assert_eq!(
+        crate::engine::load_operation(op.operation + 1),
+        Err(Error::Stale)
+    );
     // A later GET observes progress, while the earlier response stayed stable.
-    c[0].phase=Phase::Body;c[0].route=crate::server::http::Route::LoadOperation(op.operation);
-    let mut query=wired(b"");
-    control_reply(&mut query,&mut c,&mut out).unwrap();
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::LoadOperation(op.operation);
+    let mut query = wired(b"");
+    control_reply(&mut query, &mut c, &mut out).unwrap();
     assert!(std::string::String::from_utf8_lossy(&query.written).contains("\"state\":\"loading\""));
     // The load route reaches the same queue even though no Instance holds
     // this published Image. It creates an ordinary Instance, not a copy.
-    c[0].phase=Phase::Body;c[0].route=crate::server::http::Route::Load(crate::server::http::Name::Key);
-    let name=b"http-created-image";c[0].name[..name.len()].copy_from_slice(name);c[0].named=name.len();
-    let mut load=wired(b"");control_reply(&mut load,&mut c,&mut out).unwrap();
-    let loaded=crate::engine::load_operation(op.operation+1).unwrap();
-    assert_eq!(loaded.source,71);assert!(!loaded.copy);assert_eq!(loaded.instance,0);
+    c[0].phase = Phase::Body;
+    c[0].route = crate::server::http::Route::Load(crate::server::http::Name::Key);
+    let name = b"http-created-image";
+    c[0].name[..name.len()].copy_from_slice(name);
+    c[0].named = name.len();
+    let mut load = wired(b"");
+    control_reply(&mut load, &mut c, &mut out).unwrap();
+    let loaded = crate::engine::load_operation(op.operation + 1).unwrap();
+    assert_eq!(loaded.source, 71);
+    assert!(!loaded.copy);
+    assert_eq!(loaded.instance, 0);
     assert!(std::string::String::from_utf8_lossy(&load.written).contains("\"state\":\"queued\""));
-    unsafe{crate::engine::owner::loading::fail(op.operation,Error::State);}
-    unsafe{crate::engine::owner::loading::fail(loaded.operation,Error::State);}
+    unsafe {
+        crate::engine::owner::loading::fail(op.operation, Error::State);
+    }
+    unsafe {
+        crate::engine::owner::loading::fail(loaded.operation, Error::State);
+    }
 }
 #[test]
 fn an_unhandled_control_path_answers_404_and_no_receipt() {
@@ -401,7 +473,8 @@ fn the_native_images_route_lists_what_the_boot_published() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    c[0].route = crate::server::http::Route::Control(crate::server::http::ControlPath::NativeImages);
+    c[0].route =
+        crate::server::http::Route::Control(crate::server::http::ControlPath::NativeImages);
     let mut t = wired(b"");
     let mut out = [0u8; 512];
     for _ in 0..100 {
@@ -412,13 +485,11 @@ fn the_native_images_route_lists_what_the_boot_published() {
     }
     let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
     assert!(
-        text.contains(
-            concat!(
-                "{\"native_sources\":[",
-                "{\"source\":5,\"slot\":4,\"device\":1,\"bytes\":1381466112},",
-                "{\"source\":6,\"slot\":5,\"device\":2,\"bytes\":16453160960}]}"
-            )
-        ),
+        text.contains(concat!(
+            "{\"native_sources\":[",
+            "{\"source\":5,\"slot\":4,\"device\":1,\"bytes\":1381466112},",
+            "{\"source\":6,\"slot\":5,\"device\":2,\"bytes\":16453160960}]}"
+        )),
         "reply was {text}"
     );
 }
@@ -446,82 +517,193 @@ fn stats_reply_does_not_admit_generate_or_claim_model_readiness() {
 #[test]
 fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     use crate::server::body::{MAGIC, VERSION};
-    let body:std::vec::Vec<u8>=[MAGIC,VERSION,16,1,7,1,3,42]
-        .into_iter().flat_map(u32::to_le_bytes).collect();
-    let head=b"POST /generate HTTP/1.1\r\nContent-Length: 32\r\n\r\n";
-    let next=b"GET /modelos_stats HTTP/1.1\r\n\r\n";
-    let mut t=wired(head);
-    let mut input=[0u8;512];let mut connections=[Connection::EMPTY;1];
-    accept(&mut t,&mut connections,1,41).unwrap();
-    read(&mut t,&mut connections,&mut input,2).unwrap();
-    assert_eq!(connections[0].length,head.len());
+    let body: std::vec::Vec<u8> = [MAGIC, VERSION, 16, 1, 7, 1, 3, 42]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let head = b"POST /generate HTTP/1.1\r\nContent-Length: 32\r\n\r\n";
+    let next = b"GET /modelos_stats HTTP/1.1\r\n\r\n";
+    let mut t = wired(head);
+    let mut input = [0u8; 512];
+    let mut connections = [Connection::EMPTY; 1];
+    accept(&mut t, &mut connections, 1, 41).unwrap();
+    read(&mut t, &mut connections, &mut input, 2).unwrap();
+    assert_eq!(connections[0].length, head.len());
     assert!(body_range(&connections[0]).is_none());
     t.streams[0].extend_from_slice(&body[..12]);
-    read(&mut t,&mut connections,&mut input,3).unwrap();
+    read(&mut t, &mut connections, &mut input, 3).unwrap();
     assert!(body_range(&connections[0]).is_none());
-    let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,2);
-    let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};2];
-    let mut words=[0u32;128];let mut handles=[Handle{slot:0,generation:0};2];
-    assert_eq!(admit_body((19,&mut instance),41,3,&mut connections[0],&mut input,
-        &mut requests,&mut words,&mut handles),Err(Error::State));
-    assert_eq!(instance.accounting().live,0);
-    t.streams[0].extend_from_slice(&body[12..]);t.streams[0].extend_from_slice(next);
-    read(&mut t,&mut connections,&mut input,4).unwrap();
-    let end=head.len()+body.len();
-    assert_eq!(body_range(&connections[0]),Some(head.len()..end));
-    assert_ne!(connections[0].have,connections[0].body,
-        "header and pipelined bytes are not body bytes");
-    assert_eq!(admit_body((19,&mut instance),41,4,&mut connections[0],&mut input,
-        &mut requests,&mut words,&mut handles),Ok((1,0)));
-    assert_eq!(connections[0].phase,Phase::Stream);
-    assert_eq!(instance.accounting().live,1);
-    assert_eq!(&input[end..end+next.len()],next);
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
+    let mut requests = [Request {
+        id: 0,
+        tokens: 0,
+        budget: 0,
+        prompt: &[],
+    }; 2];
+    let mut words = [0u32; 128];
+    let mut handles = [Handle {
+        slot: 0,
+        generation: 0,
+    }; 2];
+    assert_eq!(
+        admit_body(
+            (19, &mut instance),
+            41,
+            3,
+            &mut connections[0],
+            &mut input,
+            &mut requests,
+            &mut words,
+            &mut handles
+        ),
+        Err(Error::State)
+    );
+    assert_eq!(instance.accounting().live, 0);
+    t.streams[0].extend_from_slice(&body[12..]);
+    t.streams[0].extend_from_slice(next);
+    read(&mut t, &mut connections, &mut input, 4).unwrap();
+    let end = head.len() + body.len();
+    assert_eq!(body_range(&connections[0]), Some(head.len()..end));
+    assert_ne!(
+        connections[0].have, connections[0].body,
+        "header and pipelined bytes are not body bytes"
+    );
+    assert_eq!(
+        admit_body(
+            (19, &mut instance),
+            41,
+            4,
+            &mut connections[0],
+            &mut input,
+            &mut requests,
+            &mut words,
+            &mut handles
+        ),
+        Ok((1, 0))
+    );
+    assert_eq!(connections[0].phase, Phase::Stream);
+    assert_eq!(instance.accounting().live, 1);
+    assert_eq!(&input[end..end + next.len()], next);
 }
-
 
 #[test]
 fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
-    let event = Event { handle: Handle { slot: 4, generation: 8 }, request: 9,
-        session: 7, token: 3, sequence: 128, terminal: true, cancelled: false };
+    let event = Event {
+        handle: Handle {
+            slot: 4,
+            generation: 8,
+        },
+        request: 9,
+        session: 7,
+        token: 3,
+        sequence: 128,
+        terminal: true,
+        cancelled: false,
+    };
     let mut connections = [Connection::EMPTY];
-    connections[0].used = true; connections[0].phase = Phase::Stream;
-    connections[0].instance = 2; connections[0].session = 7; connections[0].live = 1;
-    let mut t = wired(b""); t.fail_flush = true;
-    let mut output = [0u8; 1024]; let mut attempts = 0;
-    assert_eq!(drain(&mut t, &mut connections, &[Some(event)], &mut output,
-        |_, _| Some(0), |_, _| { attempts += 1; Ok(()) }), Err(Error::State));
-    assert_eq!(attempts, 0); assert_eq!(connections[0].live, 1);
+    connections[0].used = true;
+    connections[0].phase = Phase::Stream;
+    connections[0].instance = 2;
+    connections[0].session = 7;
+    connections[0].live = 1;
+    let mut t = wired(b"");
+    t.fail_flush = true;
+    let mut output = [0u8; 1024];
+    let mut attempts = 0;
+    assert_eq!(
+        drain(
+            &mut t,
+            &mut connections,
+            &[Some(event)],
+            &mut output,
+            |_, _| Some(0),
+            |_, _| {
+                attempts += 1;
+                Ok(())
+            }
+        ),
+        Err(Error::State)
+    );
+    assert_eq!(attempts, 0);
+    assert_eq!(connections[0].live, 1);
     assert_eq!(connections[0].retiring.unwrap().handle, event.handle);
-    let framed = t.written.clone(); t.fail_flush = false;
-    assert_eq!(drain(&mut t, &mut connections, &[], &mut output,
-        |_, _| None, |id, e| { assert_eq!(id, 2); assert_eq!(e.handle, event.handle);
-            attempts += 1; Err(Error::State) }), Err(Error::State));
-    assert_eq!(connections[0].live, 1); assert!(connections[0].retiring.is_some());
-    drain(&mut t, &mut connections, &[], &mut output, |_, _| None,
-        |id, e| { assert_eq!((id, e.session, e.handle), (2, 7, event.handle)); attempts += 1; Ok(()) }).unwrap();
-    assert_eq!(attempts, 2); assert_eq!(connections[0].live, 0);
-    assert!(connections[0].retiring.is_none()); assert_eq!(t.written, framed);
-    drain(&mut t, &mut connections, &[], &mut output, |_, _| None,
-        |_, _| panic!("terminal released twice")).unwrap();
+    let framed = t.written.clone();
+    t.fail_flush = false;
+    assert_eq!(
+        drain(
+            &mut t,
+            &mut connections,
+            &[],
+            &mut output,
+            |_, _| None,
+            |id, e| {
+                assert_eq!(id, 2);
+                assert_eq!(e.handle, event.handle);
+                attempts += 1;
+                Err(Error::State)
+            }
+        ),
+        Err(Error::State)
+    );
+    assert_eq!(connections[0].live, 1);
+    assert!(connections[0].retiring.is_some());
+    drain(
+        &mut t,
+        &mut connections,
+        &[],
+        &mut output,
+        |_, _| None,
+        |id, e| {
+            assert_eq!((id, e.session, e.handle), (2, 7, event.handle));
+            attempts += 1;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(attempts, 2);
+    assert_eq!(connections[0].live, 0);
+    assert!(connections[0].retiring.is_none());
+    assert_eq!(t.written, framed);
+    drain(
+        &mut t,
+        &mut connections,
+        &[],
+        &mut output,
+        |_, _| None,
+        |_, _| panic!("terminal released twice"),
+    )
+    .unwrap();
 }
 
 #[test]
 fn interleaved_bodies_keep_each_connections_original_bytes() {
-    let heads=[b"POST /generate/1 HTTP/1.1\r\nContent-Length: 4\r\n\r\n".as_slice(),
-        b"POST /generate/3 HTTP/1.1\r\nContent-Length: 7\r\n\r\n".as_slice()];
-    let mut t=Wired{streams:heads.iter().map(|h|h.to_vec()).collect(),accepted:std::vec::Vec::new(),written:std::vec::Vec::new(),fail_flush:false};
-    let mut connections=[Connection::EMPTY;2];let mut input=[0u8;1024];
-    assert_eq!(accept(&mut t,&mut connections,1,100),Ok(2));
-    read(&mut t,&mut connections,&mut input,2).unwrap();
-    t.streams[0].extend_from_slice(b"AB");t.streams[1].extend_from_slice(b"1234567");
-    read(&mut t,&mut connections,&mut input,3).unwrap();
+    let heads = [
+        b"POST /generate/1 HTTP/1.1\r\nContent-Length: 4\r\n\r\n".as_slice(),
+        b"POST /generate/3 HTTP/1.1\r\nContent-Length: 7\r\n\r\n".as_slice(),
+    ];
+    let mut t = Wired {
+        streams: heads.iter().map(|h| h.to_vec()).collect(),
+        accepted: std::vec::Vec::new(),
+        written: std::vec::Vec::new(),
+        fail_flush: false,
+    };
+    let mut connections = [Connection::EMPTY; 2];
+    let mut input = [0u8; 1024];
+    assert_eq!(accept(&mut t, &mut connections, 1, 100), Ok(2));
+    read(&mut t, &mut connections, &mut input, 2).unwrap();
+    t.streams[0].extend_from_slice(b"AB");
+    t.streams[1].extend_from_slice(b"1234567");
+    read(&mut t, &mut connections, &mut input, 3).unwrap();
     assert!(body_range(&connections[0]).is_none());
     assert!(body_range(&connections[1]).is_some());
     t.streams[0].extend_from_slice(b"CD");
-    read(&mut t,&mut connections,&mut input,4).unwrap();
-    for (i,expected) in [b"ABCD".as_slice(),b"1234567".as_slice()].iter().enumerate() {
-        let own=&input[i*512..(i+1)*512];
-        assert_eq!(&own[body_range(&connections[i]).unwrap()],*expected);
+    read(&mut t, &mut connections, &mut input, 4).unwrap();
+    for (i, expected) in [b"ABCD".as_slice(), b"1234567".as_slice()]
+        .iter()
+        .enumerate()
+    {
+        let own = &input[i * 512..(i + 1) * 512];
+        assert_eq!(&own[body_range(&connections[i]).unwrap()], *expected);
     }
 }
 
@@ -530,8 +712,18 @@ fn a_keep_alive_socket_reads_its_next_request_after_a_terminal_response() {
     // The response head says keep-alive, so the client reuses the socket. A
     // connection left in `Response` is one `read` skips, and the client then
     // waits out its timeout on bytes nobody reads.
-    let event = Event { handle: Handle { slot: 4, generation: 8 }, request: 9,
-        session: 7, token: 3, sequence: 128, terminal: true, cancelled: false };
+    let event = Event {
+        handle: Handle {
+            slot: 4,
+            generation: 8,
+        },
+        request: 9,
+        session: 7,
+        token: 3,
+        sequence: 128,
+        terminal: true,
+        cancelled: false,
+    };
     let mut connections = [Connection::EMPTY];
     connections[0].used = true;
     connections[0].served = true;
@@ -541,262 +733,681 @@ fn a_keep_alive_socket_reads_its_next_request_after_a_terminal_response() {
     connections[0].live = 1;
     let mut t = wired(b"");
     let mut output = [0u8; 1024];
-    drain(&mut t, &mut connections, &[Some(event)], &mut output,
-        |_, _| Some(0), |_, _| Ok(())).unwrap();
-    assert_eq!(connections[0].phase, Phase::Head,
-        "a completed keep-alive response leaves the socket readable");
+    drain(
+        &mut t,
+        &mut connections,
+        &[Some(event)],
+        &mut output,
+        |_, _| Some(0),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(
+        connections[0].phase,
+        Phase::Head,
+        "a completed keep-alive response leaves the socket readable"
+    );
     assert_eq!(connections[0].live, 0);
-    assert!(!connections[0].head_sent, "the next request writes its own head");
+    assert!(
+        !connections[0].head_sent,
+        "the next request writes its own head"
+    );
     assert!(connections[0].served, "the socket stays served");
     // The second request on the same socket must also finish: `drain` writes
     // one terminal per response, and leaving `ended` set from the first would
     // drop the second's, so its client waits out its timeout on a stream that
     // never ends.
-    let next = Event { handle: Handle { slot: 4, generation: 9 }, request: 10,
-        session: 7, token: 4, sequence: 3, terminal: true, cancelled: false };
+    let next = Event {
+        handle: Handle {
+            slot: 4,
+            generation: 9,
+        },
+        request: 10,
+        session: 7,
+        token: 4,
+        sequence: 3,
+        terminal: true,
+        cancelled: false,
+    };
     connections[0].phase = Phase::Stream;
     connections[0].count = 1;
     connections[0].live = 1;
     let sent = t.written.len();
-    drain(&mut t, &mut connections, &[Some(next)], &mut output,
-        |_, _| Some(0), |_, _| Ok(())).unwrap();
-    assert_eq!(connections[0].ended, 0,
-        "the second response's terminal left and the socket recycled again");
-    assert!(t.written.len() > sent, "the second response wrote its terminator");
-    assert!(t.written[sent..].ends_with(b"0\r\n\r\n"),
-        "the client's stream ends a second time");
+    drain(
+        &mut t,
+        &mut connections,
+        &[Some(next)],
+        &mut output,
+        |_, _| Some(0),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(
+        connections[0].ended, 0,
+        "the second response's terminal left and the socket recycled again"
+    );
+    assert!(
+        t.written.len() > sent,
+        "the second response wrote its terminator"
+    );
+    assert!(
+        t.written[sent..].ends_with(b"0\r\n\r\n"),
+        "the client's stream ends a second time"
+    );
 }
 
 #[test]
 fn accept_uses_the_transports_socket_index_and_reuses_a_drained_slot() {
-    struct SocketOrder{order:std::collections::VecDeque<u32>}
-    impl Transport for SocketOrder {
-        fn accept(&mut self)->Option<u32>{self.order.pop_front()}
-        fn read(&mut self,_:u32,_:&mut[u8])->Result<usize>{Err(Error::State)}
-        fn write(&mut self,_:u32,bytes:&[u8])->Result<usize>{Ok(bytes.len())}
-        fn eof(&mut self,_:u32)->bool{false}
+    struct SocketOrder {
+        order: std::collections::VecDeque<u32>,
     }
-    let mut t=SocketOrder{order:[2,0].into_iter().collect()};
-    let mut connections=[Connection::EMPTY;3];
-    assert_eq!(accept(&mut t,&mut connections,1,100),Ok(2));
-    assert_eq!(connections[2].session,100);
-    assert_eq!(connections[0].session,101);
+    impl Transport for SocketOrder {
+        fn accept(&mut self) -> Option<u32> {
+            self.order.pop_front()
+        }
+        fn read(&mut self, _: u32, _: &mut [u8]) -> Result<usize> {
+            Err(Error::State)
+        }
+        fn write(&mut self, _: u32, bytes: &[u8]) -> Result<usize> {
+            Ok(bytes.len())
+        }
+        fn eof(&mut self, _: u32) -> bool {
+            false
+        }
+    }
+    let mut t = SocketOrder {
+        order: [2, 0].into_iter().collect(),
+    };
+    let mut connections = [Connection::EMPTY; 3];
+    assert_eq!(accept(&mut t, &mut connections, 1, 100), Ok(2));
+    assert_eq!(connections[2].session, 100);
+    assert_eq!(connections[0].session, 101);
     assert!(!connections[1].used);
-    connections[2].phase=Phase::Response;connections[2].served=true;
+    connections[2].phase = Phase::Response;
+    connections[2].served = true;
     t.order.push_back(2);
-    assert_eq!(accept(&mut t,&mut connections,2,102),Ok(1));
-    assert_eq!(connections[2].session,102);
-    assert_eq!(connections[2].phase,Phase::Head);
+    assert_eq!(accept(&mut t, &mut connections, 2, 102), Ok(1));
+    assert_eq!(connections[2].session, 102);
+    assert_eq!(connections[2].phase, Phase::Head);
     assert!(!connections[2].served);
 }
-
 
 #[test]
 fn a_full_instance_retains_the_original_body_until_a_slot_is_released() {
     use crate::engine::Admission;
-    let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,1);
-    let mut occupied=std::vec::Vec::new();
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 1);
+    let mut occupied = std::vec::Vec::new();
     for request in 1..=8 {
-        occupied.push(instance.admit(Admission{session:1,sharing_scope:0,request,output:1,
-            first_deadline:100,token_interval:1},&[1]).unwrap());
+        occupied.push(
+            instance
+                .admit(
+                    Admission {
+                        session: 1,
+                        sharing_scope: 0,
+                        request,
+                        output: 1,
+                        first_deadline: 100,
+                        token_interval: 1,
+                    },
+                    &[1],
+                )
+                .unwrap(),
+        );
     }
-    let wire=[body::MAGIC,body::VERSION,16,1,7,1,3,42];
-    let mut input=[0u8;512];input[0]=b'H';
-    for(at,word)in wire.iter().enumerate(){input[1+at*4..1+at*4+4].copy_from_slice(&word.to_le_bytes());}
-    let original=input;
-    let mut conn=Connection::EMPTY;conn.used=true;conn.phase=Phase::Body;conn.session=41;
-    conn.length=1;conn.have=33;conn.body=32;conn.arrival=9;
-    let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};1];
-    let mut words=[0u32;128];let mut handles=[Handle{slot:0,generation:0};1];
-    assert_eq!(admit_body((19,&mut instance),41,10,&mut conn,&mut input,&mut requests,&mut words,&mut handles),Ok((0,1)));
-    assert_eq!(body_range(&conn),Some(1..33),"a refused POST still owns its original body");
-    assert_eq!(conn.session,41);assert_eq!(conn.arrival,9);assert_eq!(conn.instance,19);assert_eq!(instance.accounting().live,8);
-    assert_eq!(conn.state_tokens,4);
-    assert_eq!(crate::server::stage::pending_state_tokens(&[conn],19),4);
-    assert_eq!(instance.reserved_state_tokens(1),Ok(16));
-    assert_eq!(instance.reserved_state_tokens(16),Ok(128));
-    instance.withdraw_admission(1,occupied[0]).unwrap();
+    let wire = [body::MAGIC, body::VERSION, 16, 1, 7, 1, 3, 42];
+    let mut input = [0u8; 512];
+    input[0] = b'H';
+    for (at, word) in wire.iter().enumerate() {
+        input[1 + at * 4..1 + at * 4 + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    let original = input;
+    let mut conn = Connection::EMPTY;
+    conn.used = true;
+    conn.phase = Phase::Body;
+    conn.session = 41;
+    conn.length = 1;
+    conn.have = 33;
+    conn.body = 32;
+    conn.arrival = 9;
+    let mut requests = [Request {
+        id: 0,
+        tokens: 0,
+        budget: 0,
+        prompt: &[],
+    }; 1];
+    let mut words = [0u32; 128];
+    let mut handles = [Handle {
+        slot: 0,
+        generation: 0,
+    }; 1];
+    assert_eq!(
+        admit_body(
+            (19, &mut instance),
+            41,
+            10,
+            &mut conn,
+            &mut input,
+            &mut requests,
+            &mut words,
+            &mut handles
+        ),
+        Ok((0, 1))
+    );
+    assert_eq!(
+        body_range(&conn),
+        Some(1..33),
+        "a refused POST still owns its original body"
+    );
+    assert_eq!(conn.session, 41);
+    assert_eq!(conn.arrival, 9);
+    assert_eq!(conn.instance, 19);
+    assert_eq!(instance.accounting().live, 8);
+    assert_eq!(conn.state_tokens, 4);
+    assert_eq!(crate::server::stage::pending_state_tokens(&[conn], 19), 4);
+    assert_eq!(instance.reserved_state_tokens(1), Ok(16));
+    assert_eq!(instance.reserved_state_tokens(16), Ok(128));
+    instance.withdraw_admission(1, occupied[0]).unwrap();
     words.fill(0xdeadbeef);
-    assert_eq!(admit_body((19,&mut instance),41,11,&mut conn,&mut input,&mut requests,&mut words,&mut handles),Ok((1,0)));
-    assert_eq!(conn.phase,Phase::Stream);assert_eq!(conn.instance,19);
-    assert_eq!(instance.accounting().live,8);assert_eq!(input,original);
-    assert_eq!(instance.reserved_state_tokens(1),Ok(18));
-    assert_eq!(crate::server::stage::pending_state_tokens(&[conn],19),0);
+    assert_eq!(
+        admit_body(
+            (19, &mut instance),
+            41,
+            11,
+            &mut conn,
+            &mut input,
+            &mut requests,
+            &mut words,
+            &mut handles
+        ),
+        Ok((1, 0))
+    );
+    assert_eq!(conn.phase, Phase::Stream);
+    assert_eq!(conn.instance, 19);
+    assert_eq!(instance.accounting().live, 8);
+    assert_eq!(input, original);
+    assert_eq!(instance.reserved_state_tokens(1), Ok(18));
+    assert_eq!(crate::server::stage::pending_state_tokens(&[conn], 19), 0);
 }
 
-
 #[test]
-fn a_waiting_adopter_reuses_its_exact_wire_and_text_slot(){
-    let wire=[body::MAGIC,body::VERSION,16,1,7,1,3,42];
-    let mut input=[0u8;512];input[0]=b'H';input[1..3].copy_from_slice(b"{}");
-    let mut conn=Connection::EMPTY;conn.used=true;conn.phase=Phase::Body;
-    conn.length=1;conn.body=2;conn.have=3;conn.session=41;
-    let mut words=[0u32;128];let mut encodes=0;
-    assert_eq!(retain_wire(&mut conn,&mut input,&mut words,|json,out|{
-        encodes+=1;assert_eq!(json,b"{}");out[..wire.len()].copy_from_slice(&wire);Ok((wire.len(),43))
-    }),Ok(wire.len()));
-    assert_eq!(conn.phase,Phase::Adopt);assert_eq!(conn.text_id,43);
+fn a_waiting_adopter_reuses_its_exact_wire_and_text_slot() {
+    let wire = [body::MAGIC, body::VERSION, 16, 1, 7, 1, 3, 42];
+    let mut input = [0u8; 512];
+    input[0] = b'H';
+    input[1..3].copy_from_slice(b"{}");
+    let mut conn = Connection::EMPTY;
+    conn.used = true;
+    conn.phase = Phase::Body;
+    conn.length = 1;
+    conn.body = 2;
+    conn.have = 3;
+    conn.session = 41;
+    let mut words = [0u32; 128];
+    let mut encodes = 0;
+    assert_eq!(
+        retain_wire(&mut conn, &mut input, &mut words, |json, out| {
+            encodes += 1;
+            assert_eq!(json, b"{}");
+            out[..wire.len()].copy_from_slice(&wire);
+            Ok((wire.len(), 43))
+        }),
+        Ok(wire.len())
+    );
+    assert_eq!(conn.phase, Phase::Adopt);
+    assert_eq!(conn.text_id, 43);
     words.fill(0xdeadbeef);
-    assert_eq!(retain_wire(&mut conn,&mut input,&mut words,|_,_|panic!("already prepared/adopted")),Ok(wire.len()));
-    assert_eq!(&words[..wire.len()],&wire);assert_eq!(conn.text_id,43);assert_eq!(encodes,1);
+    assert_eq!(
+        retain_wire(&mut conn, &mut input, &mut words, |_, _| panic!(
+            "already prepared/adopted"
+        )),
+        Ok(wire.len())
+    );
+    assert_eq!(&words[..wire.len()], &wire);
+    assert_eq!(conn.text_id, 43);
+    assert_eq!(encodes, 1);
 }
 
 #[test]
-fn completed_http_eof_reuses_one_slot_beyond_the_service_capacity(){
-    let mut connections=[Connection::EMPTY];
-    let mut input=[0u8;512];let mut output=[0u8;1024];
-    let mut closed=std::vec::Vec::new();
-    for session in 1..=crate::server::stage::MIN_CONNECTIONS*3 {
-        let mut t=wired(b"GET /server_info HTTP/1.1\r\n\r\n");
-        assert_eq!(accept(&mut t,&mut connections,session as u64,session as u64),Ok(1));
-        assert_eq!(connections[0].session,session as u64);
-        read(&mut t,&mut connections,&mut input,session as u64).unwrap();
-        assert!(control_reply(&mut t,&mut connections,&mut output).unwrap()>0);
-        assert_eq!(connections[0].phase,Phase::Head);
-        read(&mut t,&mut connections,&mut input,session as u64).unwrap();
+fn completed_http_eof_reuses_one_slot_beyond_the_service_capacity() {
+    let mut connections = [Connection::EMPTY];
+    let mut input = [0u8; 512];
+    let mut output = [0u8; 1024];
+    let mut closed = std::vec::Vec::new();
+    for session in 1..=crate::server::stage::MIN_CONNECTIONS * 3 {
+        let mut t = wired(b"GET /server_info HTTP/1.1\r\n\r\n");
+        assert_eq!(
+            accept(&mut t, &mut connections, session as u64, session as u64),
+            Ok(1)
+        );
+        assert_eq!(connections[0].session, session as u64);
+        read(&mut t, &mut connections, &mut input, session as u64).unwrap();
+        assert!(control_reply(&mut t, &mut connections, &mut output).unwrap() > 0);
+        assert_eq!(connections[0].phase, Phase::Head);
+        read(&mut t, &mut connections, &mut input, session as u64).unwrap();
         assert!(connections[0].read_eof);
-        assert_eq!(retire_connections(&mut connections,|index,reset|{
-            assert!(!reset);closed.push(index);Ok(())
-        }, |_|panic!("EOF closes gracefully before pressure reclamation")),1);
+        assert_eq!(
+            retire_connections(
+                &mut connections,
+                |index, reset| {
+                    assert!(!reset);
+                    closed.push(index);
+                    Ok(())
+                },
+                |_| panic!("EOF closes gracefully before pressure reclamation")
+            ),
+            1
+        );
         assert!(!connections[0].used);
     }
-    assert_eq!(closed.len(),crate::server::stage::MIN_CONNECTIONS*3);
+    assert_eq!(closed.len(), crate::server::stage::MIN_CONNECTIONS * 3);
 }
 
 #[test]
-fn connection_retirement_preserves_waiting_wires_live_and_terminal_owners(){
-    let mut base=Connection::EMPTY;base.used=true;base.served=true;base.read_eof=true;
-    let mut live=base;live.phase=Phase::Stream;live.live=1;
-    let mut wire=base;wire.phase=Phase::Adopt;wire.have=16;
-    let mut decoder=base;decoder.text_id=7;
-    let mut partial=base;partial.have=3;
-    let mut queued=base;queued.tx_have=10;queued.tx_sent=4;
-    let mut terminal=base;terminal.retiring=Some(Event{handle:Handle{slot:1,generation:3},request:9,session:2,
-        token:17,sequence:128,terminal:true,cancelled:false});
-    let mut connections=[live,wire,decoder,partial,queued,terminal];
-    assert_eq!(retire_connections(&mut connections,|_,_|panic!("retained owner"),|_|panic!("retained owner")),0);
-    assert!(connections.iter().all(|c|c.used));
-    assert_eq!(connections[2].text_id,7);assert_eq!(connections[5].retiring.unwrap().handle.generation,3);
+fn connection_retirement_preserves_waiting_wires_live_and_terminal_owners() {
+    let mut base = Connection::EMPTY;
+    base.used = true;
+    base.served = true;
+    base.read_eof = true;
+    let mut live = base;
+    live.phase = Phase::Stream;
+    live.live = 1;
+    let mut wire = base;
+    wire.phase = Phase::Adopt;
+    wire.have = 16;
+    let mut decoder = base;
+    decoder.text_id = 7;
+    let mut partial = base;
+    partial.have = 3;
+    let mut queued = base;
+    queued.tx_have = 10;
+    queued.tx_sent = 4;
+    let mut terminal = base;
+    terminal.retiring = Some(Event {
+        handle: Handle {
+            slot: 1,
+            generation: 3,
+        },
+        request: 9,
+        session: 2,
+        token: 17,
+        sequence: 128,
+        terminal: true,
+        cancelled: false,
+    });
+    let mut connections = [live, wire, decoder, partial, queued, terminal];
+    assert_eq!(
+        retire_connections(
+            &mut connections,
+            |_, _| panic!("retained owner"),
+            |_| panic!("retained owner")
+        ),
+        0
+    );
+    assert!(connections.iter().all(|c| c.used));
+    assert_eq!(connections[2].text_id, 7);
+    assert_eq!(connections[5].retiring.unwrap().handle.generation, 3);
 }
 
 #[test]
-fn failed_close_and_unacknowledged_keepalive_retry_without_losing_the_slot(){
-    let mut c=Connection::EMPTY;c.used=true;c.served=true;c.read_eof=true;c.session=19;
-    let mut connections=[c];
-    assert_eq!(retire_connections(&mut connections,|_,_|Err(Error::State),|_|panic!()),0);
-    assert_eq!(connections[0].session,19);assert!(connections[0].read_eof);
-    connections[0].read_eof=false;
-    assert_eq!(retire_connections(&mut connections,|_,_|panic!(),|_|Ok(false)),0);
+fn failed_close_and_unacknowledged_keepalive_retry_without_losing_the_slot() {
+    let mut c = Connection::EMPTY;
+    c.used = true;
+    c.served = true;
+    c.read_eof = true;
+    c.session = 19;
+    let mut connections = [c];
+    assert_eq!(
+        retire_connections(&mut connections, |_, _| Err(Error::State), |_| panic!()),
+        0
+    );
+    assert_eq!(connections[0].session, 19);
+    assert!(connections[0].read_eof);
+    connections[0].read_eof = false;
+    assert_eq!(
+        retire_connections(&mut connections, |_, _| panic!(), |_| Ok(false)),
+        0
+    );
     assert!(connections[0].used);
-    assert_eq!(retire_connections(&mut connections,|_,_|panic!(),|index|{assert_eq!(index,0);Ok(true)}),1);
+    assert_eq!(
+        retire_connections(
+            &mut connections,
+            |_, _| panic!(),
+            |index| {
+                assert_eq!(index, 0);
+                Ok(true)
+            }
+        ),
+        1
+    );
     assert!(!connections[0].used);
-    connections[0]=c;connections[0].phase=Phase::Lost;
-    assert_eq!(retire_connections(&mut connections,|index,reset|{assert_eq!(index,0);assert!(reset);Ok(())},|_|panic!()),1);
+    connections[0] = c;
+    connections[0].phase = Phase::Lost;
+    assert_eq!(
+        retire_connections(
+            &mut connections,
+            |index, reset| {
+                assert_eq!(index, 0);
+                assert!(reset);
+                Ok(())
+            },
+            |_| panic!()
+        ),
+        1
+    );
 }
 
 #[test]
 fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     use std::cell::RefCell;
-    let mut c=Connection::EMPTY;c.used=true;c.phase=Phase::Stream;
-    c.session=77;c.instance=19;c.count=16;c.live=16;c.admitted_rows=16;c.text_id=101;
-    let mut connections=[c];let mut t=wired(b"");let mut output=[0u8;4096];
-    let seen=RefCell::new([0u32;16]);let finished=RefCell::new([false;16]);
-    let released=RefCell::new(std::vec::Vec::new());let dropped=RefCell::new(std::vec::Vec::new());
-    let decode=|id:u32,op:u32,value:u32,out:&mut[u8]|->Result<Option<usize>>{
-        let at=(id-101)as usize;assert!(at<16);
-        if op==16 {seen.borrow_mut()[at]+=1;assert!(seen.borrow()[at]<=128);assert_eq!(value,at as u32);}
-        else {assert_eq!(op,17);assert!(!finished.borrow()[at]);finished.borrow_mut()[at]=true;}
-        out[..10].copy_from_slice(b"data: {}\n\n");Ok(Some(10))
+    let mut c = Connection::EMPTY;
+    c.used = true;
+    c.phase = Phase::Stream;
+    c.session = 77;
+    c.instance = 19;
+    c.count = 16;
+    c.live = 16;
+    c.admitted_rows = 16;
+    c.text_id = 101;
+    let mut connections = [c];
+    let mut t = wired(b"");
+    let mut output = [0u8; 4096];
+    let seen = RefCell::new([0u32; 16]);
+    let finished = RefCell::new([false; 16]);
+    let released = RefCell::new(std::vec::Vec::new());
+    let dropped = RefCell::new(std::vec::Vec::new());
+    let decode = |id: u32, op: u32, value: u32, out: &mut [u8]| -> Result<Option<usize>> {
+        let at = (id - 101) as usize;
+        assert!(at < 16);
+        if op == 16 {
+            seen.borrow_mut()[at] += 1;
+            assert!(seen.borrow()[at] <= 128);
+            assert_eq!(value, at as u32);
+        } else {
+            assert_eq!(op, 17);
+            assert!(!finished.borrow()[at]);
+            finished.borrow_mut()[at] = true;
+        }
+        out[..10].copy_from_slice(b"data: {}\n\n");
+        Ok(Some(10))
     };
-    let drop_row=|id|{assert!(released.borrow().contains(&id));assert!(!dropped.borrow().contains(&id));dropped.borrow_mut().push(id);};
-    let mut duplicate=None;
+    let drop_row = |id| {
+        assert!(released.borrow().contains(&id));
+        assert!(!dropped.borrow().contains(&id));
+        dropped.borrow_mut().push(id);
+    };
+    let mut duplicate = None;
     for step in 0..128 {
-        let mut events=std::vec::Vec::new();
+        let mut events = std::vec::Vec::new();
         for row in (0..16).rev() {
-            if row==0 && step!=0 {continue;}
-            let event=Event{handle:Handle{slot:row,generation:9},request:101+row,session:77,
-                token:row,sequence:step+1,terminal:row==0 || step==127,cancelled:false};
-            if row==0 {duplicate=Some(event);}
+            if row == 0 && step != 0 {
+                continue;
+            }
+            let event = Event {
+                handle: Handle {
+                    slot: row,
+                    generation: 9,
+                },
+                request: 101 + row,
+                session: 77,
+                token: row,
+                sequence: step + 1,
+                terminal: row == 0 || step == 127,
+                cancelled: false,
+            };
+            if row == 0 {
+                duplicate = Some(event);
+            }
             events.push(Some(event));
         }
-        if step>0 {events.push(duplicate);}
-        t.fail_flush=step==127;
-        let result=drain_with_decoder(&mut t,&mut connections,&events,&mut output,|_,_|panic!("JSON decoder"),
-            |instance,e|{assert_eq!(instance,19);released.borrow_mut().push(e.request);Ok(())},decode,drop_row);
-        if step==127 {assert_eq!(result,Err(Error::State));}else{result.unwrap();}
-        if step==0 {assert_eq!(connections[0].phase,Phase::Stream);assert_eq!(connections[0].live,15);
-            assert!(!t.written.windows(6).any(|w|w==b"[DONE]"));}
+        if step > 0 {
+            events.push(duplicate);
+        }
+        t.fail_flush = step == 127;
+        let result = drain_with_decoder(
+            &mut t,
+            &mut connections,
+            &events,
+            &mut output,
+            |_, _| panic!("JSON decoder"),
+            |instance, e| {
+                assert_eq!(instance, 19);
+                released.borrow_mut().push(e.request);
+                Ok(())
+            },
+            decode,
+            drop_row,
+        );
+        if step == 127 {
+            assert_eq!(result, Err(Error::State));
+        } else {
+            result.unwrap();
+        }
+        if step == 0 {
+            assert_eq!(connections[0].phase, Phase::Stream);
+            assert_eq!(connections[0].live, 15);
+            assert!(!t.written.windows(6).any(|w| w == b"[DONE]"));
+        }
     }
-    assert_eq!(seen.borrow()[0],1);assert!(seen.borrow()[1..].iter().all(|n|*n==128));
-    assert!(finished.borrow().iter().all(|v|*v));assert_eq!(released.borrow().len(),1);
-    assert_eq!(connections[0].ended,16);assert_eq!(connections[0].live,15);
-    let framed=t.written.clone();t.fail_flush=false;
-    assert_eq!(drain_with_decoder(&mut t,&mut connections,&[],&mut output,|_,_|None,
-        |_,e|{if e.request==108{return Err(Error::State);}released.borrow_mut().push(e.request);Ok(())},decode,drop_row),Err(Error::State));
+    assert_eq!(seen.borrow()[0], 1);
+    assert!(seen.borrow()[1..].iter().all(|n| *n == 128));
+    assert!(finished.borrow().iter().all(|v| *v));
+    assert_eq!(released.borrow().len(), 1);
+    assert_eq!(connections[0].ended, 16);
+    assert_eq!(connections[0].live, 15);
+    let framed = t.written.clone();
+    t.fail_flush = false;
+    assert_eq!(
+        drain_with_decoder(
+            &mut t,
+            &mut connections,
+            &[],
+            &mut output,
+            |_, _| None,
+            |_, e| {
+                if e.request == 108 {
+                    return Err(Error::State);
+                }
+                released.borrow_mut().push(e.request);
+                Ok(())
+            },
+            decode,
+            drop_row
+        ),
+        Err(Error::State)
+    );
     assert!(connections[0].has_retiring());
-    drain_with_decoder(&mut t,&mut connections,&[],&mut output,|_,_|None,
-        |_,e|{assert!(!released.borrow().contains(&e.request));released.borrow_mut().push(e.request);Ok(())},decode,drop_row).unwrap();
-    assert_eq!(released.borrow().len(),16);assert_eq!(dropped.borrow().len(),16);
-    assert_eq!(t.written,framed);assert_eq!(connections[0].phase,Phase::Head);
-    assert_eq!(connections[0].text_id,0);assert!(!connections[0].has_retiring());
-    assert_eq!(t.written.windows(http::SSE_HEAD.len()).filter(|w|*w==http::SSE_HEAD).count(),1);
-    assert_eq!(t.written.windows(6).filter(|w|*w==b"[DONE]").count(),1);
+    drain_with_decoder(
+        &mut t,
+        &mut connections,
+        &[],
+        &mut output,
+        |_, _| None,
+        |_, e| {
+            assert!(!released.borrow().contains(&e.request));
+            released.borrow_mut().push(e.request);
+            Ok(())
+        },
+        decode,
+        drop_row,
+    )
+    .unwrap();
+    assert_eq!(released.borrow().len(), 16);
+    assert_eq!(dropped.borrow().len(), 16);
+    assert_eq!(t.written, framed);
+    assert_eq!(connections[0].phase, Phase::Head);
+    assert_eq!(connections[0].text_id, 0);
+    assert!(!connections[0].has_retiring());
+    assert_eq!(
+        t.written
+            .windows(http::SSE_HEAD.len())
+            .filter(|w| *w == http::SSE_HEAD)
+            .count(),
+        1
+    );
+    assert_eq!(t.written.windows(6).filter(|w| *w == b"[DONE]").count(), 1);
     assert!(t.written.ends_with(b"0\r\n\r\n"));
 }
 
 #[test]
 fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
     use crate::engine::Admission;
-    let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,1);
-    let mut occupied=std::vec::Vec::new();
-    for request in 1..=7 {occupied.push(instance.admit(Admission{session:1,sharing_scope:0,request,
-        output:1,first_deadline:100,token_interval:1},&[1]).unwrap());}
-    let wire=[body::MAGIC,body::VERSION,32,2,101,1,3,42,102,1,4,43];
-    let mut input=[0u8;512];input[0]=b'H';
-    for(at,w)in wire.iter().enumerate(){input[1+4*at..5+4*at].copy_from_slice(&w.to_le_bytes());}
-    let original=input;let mut c=Connection::EMPTY;c.used=true;c.phase=Phase::Body;
-    c.session=41;c.length=1;c.body=wire.len()*4;c.have=1+c.body;
-    let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};2];
-    let mut words=[0u32;128];let mut handles=[Handle{slot:0,generation:0};2];
-    assert_eq!(admit_body((19,&mut instance),41,10,&mut c,&mut input,&mut requests,&mut words,&mut handles),Ok((1,1)));
-    let first=handles[0];assert_eq!(c.admitted_rows,1);assert_eq!(c.count,2);assert_eq!(c.live,1);
-    assert_eq!(c.phase,Phase::Stream);assert!(body_range(&c).is_some());
-    assert_eq!(crate::server::stage::pending_state_tokens(&[c],19),5);
-    instance.withdraw_admission(1,occupied[0]).unwrap();words.fill(0xdeadbeef);
-    assert_eq!(admit_body((19,&mut instance),41,11,&mut c,&mut input,&mut requests,&mut words,&mut handles),Ok((1,0)));
-    assert_ne!(first,handles[0]);assert_eq!(c.admitted_rows,2);assert_eq!(c.live,2);
-    assert_eq!(input,original);assert!(body_range(&c).is_none());
-    assert_eq!(crate::server::stage::pending_state_tokens(&[c],19),0);
-    assert_eq!(instance.accounting().live,8);
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 1);
+    let mut occupied = std::vec::Vec::new();
+    for request in 1..=7 {
+        occupied.push(
+            instance
+                .admit(
+                    Admission {
+                        session: 1,
+                        sharing_scope: 0,
+                        request,
+                        output: 1,
+                        first_deadline: 100,
+                        token_interval: 1,
+                    },
+                    &[1],
+                )
+                .unwrap(),
+        );
+    }
+    let wire = [
+        body::MAGIC,
+        body::VERSION,
+        32,
+        2,
+        101,
+        1,
+        3,
+        42,
+        102,
+        1,
+        4,
+        43,
+    ];
+    let mut input = [0u8; 512];
+    input[0] = b'H';
+    for (at, w) in wire.iter().enumerate() {
+        input[1 + 4 * at..5 + 4 * at].copy_from_slice(&w.to_le_bytes());
+    }
+    let original = input;
+    let mut c = Connection::EMPTY;
+    c.used = true;
+    c.phase = Phase::Body;
+    c.session = 41;
+    c.length = 1;
+    c.body = wire.len() * 4;
+    c.have = 1 + c.body;
+    let mut requests = [Request {
+        id: 0,
+        tokens: 0,
+        budget: 0,
+        prompt: &[],
+    }; 2];
+    let mut words = [0u32; 128];
+    let mut handles = [Handle {
+        slot: 0,
+        generation: 0,
+    }; 2];
+    assert_eq!(
+        admit_body(
+            (19, &mut instance),
+            41,
+            10,
+            &mut c,
+            &mut input,
+            &mut requests,
+            &mut words,
+            &mut handles
+        ),
+        Ok((1, 1))
+    );
+    let first = handles[0];
+    assert_eq!(c.admitted_rows, 1);
+    assert_eq!(c.count, 2);
+    assert_eq!(c.live, 1);
+    assert_eq!(c.phase, Phase::Stream);
+    assert!(body_range(&c).is_some());
+    assert_eq!(crate::server::stage::pending_state_tokens(&[c], 19), 5);
+    instance.withdraw_admission(1, occupied[0]).unwrap();
+    words.fill(0xdeadbeef);
+    assert_eq!(
+        admit_body(
+            (19, &mut instance),
+            41,
+            11,
+            &mut c,
+            &mut input,
+            &mut requests,
+            &mut words,
+            &mut handles
+        ),
+        Ok((1, 0))
+    );
+    assert_ne!(first, handles[0]);
+    assert_eq!(c.admitted_rows, 2);
+    assert_eq!(c.live, 2);
+    assert_eq!(input, original);
+    assert!(body_range(&c).is_none());
+    assert_eq!(crate::server::stage::pending_state_tokens(&[c], 19), 0);
+    assert_eq!(instance.accounting().live, 8);
 }
 
 #[test]
 fn decoder_ids_from_grown_credit_reach_the_original_instance() {
-    let mut instance=crate::engine::objects::tests::instance(crate::Policy::Deadline,1);
-    let mut requests=[Request{id:0,tokens:0,budget:0,prompt:&[]};1];
-    let mut words=[0u32;16];let mut handles=[Handle{slot:0,generation:0};1];
-    for id in [129,137,257,u32::MAX] {
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 1);
+    let mut requests = [Request {
+        id: 0,
+        tokens: 0,
+        budget: 0,
+        prompt: &[],
+    }; 1];
+    let mut words = [0u32; 16];
+    let mut handles = [Handle {
+        slot: 0,
+        generation: 0,
+    }; 1];
+    for id in [129, 137, 257, u32::MAX] {
         // The text side already adopted this single row. Only its identifier
         // is large, not its row count or the receiving Image's envelope.
-        let wire=[body::MAGIC,body::VERSION,16,1,id,1,3,42];
-        let mut input=[0u8;128];
-        for(at,word)in wire.iter().enumerate(){input[1+at*4..5+at*4].copy_from_slice(&word.to_le_bytes());}
-        let original=input;
-        let mut connection=Connection::EMPTY;connection.used=true;
-        connection.phase=Phase::Adopt;connection.route=http::Route::Generate(19);
-        connection.session=41;connection.length=1;connection.body=wire.len()*4;
-        connection.wire=wire.len()*4;connection.have=1+connection.wire;
-        assert_eq!(admit_body((19,&mut instance),41,10,&mut connection,&mut input,
-            &mut requests,&mut words,&mut handles),Ok((1,0)));
-        assert_eq!(connection.phase,Phase::Stream);
-        assert_eq!(connection.admitted_rows,1);assert_eq!(connection.count,1);
-        assert_eq!(instance.accounting().live,1);assert_eq!(words[4],id);
-        assert_eq!(input,original,"admission retains the exact adopted wire");
-        instance.withdraw_admission(41,handles[0]).unwrap();
-        assert_eq!(instance.accounting().live,0);
+        let wire = [body::MAGIC, body::VERSION, 16, 1, id, 1, 3, 42];
+        let mut input = [0u8; 128];
+        for (at, word) in wire.iter().enumerate() {
+            input[1 + at * 4..5 + at * 4].copy_from_slice(&word.to_le_bytes());
+        }
+        let original = input;
+        let mut connection = Connection::EMPTY;
+        connection.used = true;
+        connection.phase = Phase::Adopt;
+        connection.route = http::Route::Generate(19);
+        connection.session = 41;
+        connection.length = 1;
+        connection.body = wire.len() * 4;
+        connection.wire = wire.len() * 4;
+        connection.have = 1 + connection.wire;
+        assert_eq!(
+            admit_body(
+                (19, &mut instance),
+                41,
+                10,
+                &mut connection,
+                &mut input,
+                &mut requests,
+                &mut words,
+                &mut handles
+            ),
+            Ok((1, 0))
+        );
+        assert_eq!(connection.phase, Phase::Stream);
+        assert_eq!(connection.admitted_rows, 1);
+        assert_eq!(connection.count, 1);
+        assert_eq!(instance.accounting().live, 1);
+        assert_eq!(words[4], id);
+        assert_eq!(input, original, "admission retains the exact adopted wire");
+        instance.withdraw_admission(41, handles[0]).unwrap();
+        assert_eq!(instance.accounting().live, 0);
     }
-    assert_eq!(instance.accounting().admitted,4);
-    assert_eq!(instance.accounting().released,4);
+    assert_eq!(instance.accounting().admitted, 4);
+    assert_eq!(instance.accounting().released, 4);
 }
 #[test]
 fn a_policy_reply_parses_as_the_json_the_client_reads() {
@@ -807,7 +1418,10 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    c[0].route = crate::server::http::Route::Policy { instance: 3, policy: crate::engine::Policy::Lru };
+    c[0].route = crate::server::http::Route::Policy {
+        instance: 3,
+        policy: crate::engine::Policy::Lru,
+    };
     c[0].policy_reply = Some(crate::server::stage::PolicyReply {
         instance: 3,
         policy: crate::engine::Policy::Lru,
@@ -838,7 +1452,10 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
         assert!(depth >= 0, "no closing brace precedes its opener: {body}");
     }
     assert_eq!(depth, 0, "every brace closes: {body}");
-    assert!(!body.contains("}},"), "one brace continues the object: {body}");
+    assert!(
+        !body.contains("}},"),
+        "one brace continues the object: {body}"
+    );
     assert_eq!(
         body,
         "{\"accepted\":true,\"instance\":3,\"policy\":\"lru\",\"placement\":{\"lru\":true,\"pcie_share\":0},\"error\":0}",

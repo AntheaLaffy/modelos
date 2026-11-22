@@ -2,8 +2,8 @@
 //! Claim the Program's actual PCI function, size its BARs with decoding off,
 //! and obtain UC windows through the one retained CPU MMIO mapper. This does
 //! not execute bootstrap, initialize model memory, or grant GPU/Model Ready.
-use crate::platform::mmio::{self, Cache, Mapping};
 use crate::pci;
+use crate::platform::mmio::{self, Cache, Mapping};
 use crate::{
     gpu::{
         bootstrap::{
@@ -244,11 +244,11 @@ mod restore;
 /// Actual system/PCI/RTC bootstrap resource producer over the existing Step.
 pub use restore::Restore;
 
-/// Actual private domain and original Memory/PTE resource ownership.
-pub mod space;
 pub mod events;
 /// `Op::Move` on a channel's copy engine, over the owner's mappings.
 pub mod mover;
+/// Actual private domain and original Memory/PTE resource ownership.
+pub mod space;
 
 /// Charged one-time handoff of the actual original compute/copy channel set.
 pub mod channels;

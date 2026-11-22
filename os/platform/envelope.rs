@@ -15,7 +15,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 // The boot-facing names refer to the one shared log implementation.
-pub use crate::log::{COM1, write_byte, write_str, put, put_hex, role_puts, role_hex, ring};
+pub use crate::log::{put, put_hex, ring, role_hex, role_puts, write_byte, write_str, COM1};
 
 /// TSC ticks per second, calibrated once at boot. Zero until then.
 #[cfg(not(test))]
@@ -39,9 +39,13 @@ pub fn set_ticks_per_second(hz: u64) {
 /// The calibrated frequency, or zero before calibration.
 pub fn ticks_per_second() -> u64 {
     #[cfg(not(test))]
-    { TSC_HZ.load(Ordering::Acquire) }
+    {
+        TSC_HZ.load(Ordering::Acquire)
+    }
     #[cfg(test)]
-    { TSC_HZ.with(core::cell::Cell::get) }
+    {
+        TSC_HZ.with(core::cell::Cell::get)
+    }
 }
 
 /// The TSC, for the elapsed figures a boot reports.
@@ -112,8 +116,10 @@ pub fn boot_params() -> *const u8 {
 }
 
 static mut BOOT_ENTRIES: usize = 0;
-static mut BOOT_RANGES: [crate::resources::Range; zero_page::E820_MAX] =
-    [crate::resources::Range { address: 0, bytes: 0 }; zero_page::E820_MAX];
+static mut BOOT_RANGES: [crate::resources::Range; zero_page::E820_MAX] = [crate::resources::Range {
+    address: 0,
+    bytes: 0,
+}; zero_page::E820_MAX];
 
 /// Copy the zero page's usable ranges into the boot's own storage.
 ///
@@ -132,7 +138,10 @@ pub unsafe fn role_boot_params_store(physical: *mut core::ffi::c_void) {
         let bytes = core::ptr::read_unaligned(entry.add(8) as *const u64);
         let kind = core::ptr::read_unaligned(entry.add(16) as *const u32);
         if kind == 1 && bytes != 0 {
-            BOOT_RANGES[kept] = crate::resources::Range { address: start, bytes };
+            BOOT_RANGES[kept] = crate::resources::Range {
+                address: start,
+                bytes,
+            };
             kept += 1;
         }
     }
@@ -147,9 +156,9 @@ pub unsafe fn ram_contains(start: u64, bytes: u64) -> bool {
     if bytes == 0 || start.checked_add(bytes).is_none() {
         return false;
     }
-    BOOT_RANGES[..BOOT_ENTRIES].iter().any(|range| {
-        range.address <= start && start + bytes <= range.address + range.bytes
-    })
+    BOOT_RANGES[..BOOT_ENTRIES]
+        .iter()
+        .any(|range| range.address <= start && start + bytes <= range.address + range.bytes)
 }
 
 /// Whether ANY usable E820 RAM overlaps a proposed whole MMIO leaf.
@@ -247,8 +256,6 @@ pub unsafe fn mos_net_panic() -> ! {
     crate::platform::processor::halt()
 }
 
-
-
 #[cfg(test)]
 mod clock_tests {
     extern crate std;
@@ -257,9 +264,11 @@ mod clock_tests {
         super::set_ticks_per_second(2_500_000_000);
         std::thread::spawn(|| {
             super::set_ticks_per_second(0);
-            assert_eq!(super::ticks_per_second(),0);
-        }).join().unwrap();
-        assert_eq!(super::ticks_per_second(),2_500_000_000);
+            assert_eq!(super::ticks_per_second(), 0);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(super::ticks_per_second(), 2_500_000_000);
         super::set_ticks_per_second(0);
     }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Independent original driver calls, never a run-time parameter template.
-use modelos_models::qwen3::native as native;
+use modelos_models::qwen3::native;
 use native::{
     gemm::{WmmaGemm, WmmaVariant},
     gemv::Gemv,
@@ -166,16 +166,27 @@ for n in r['launches']:
 
 #[test]
 fn library_cost_rule_accepts_image_geometry_and_partial_rows() {
-    use native::model::{linear_recipe,Role};
+    use native::model::{linear_recipe, Role};
     // Real8B linears plus unrelated aligned geometry; no model/row whitelist.
-    for m in [1,3,7,31,63,127,2032,8128] {
-        for (n,k) in [(6144,4096),(4096,4096),(28672,4096),(4096,14336),
-                      (151936,4096),(1536,768),(768,2304),(196608,3072)] {
-            let (role,splits)=linear_recipe(m,n,k,170,8).unwrap();
+    for m in [1, 3, 7, 31, 63, 127, 2032, 8128] {
+        for (n, k) in [
+            (6144, 4096),
+            (4096, 4096),
+            (28672, 4096),
+            (4096, 14336),
+            (151936, 4096),
+            (1536, 768),
+            (768, 2304),
+            (196608, 3072),
+        ] {
+            let (role, splits) = linear_recipe(m, n, k, 170, 8).unwrap();
             assert!((1..=8).contains(&splits));
-            if m==1 {assert_eq!(role,Role::Gemv);assert_eq!(splits,1);}
+            if m == 1 {
+                assert_eq!(role, Role::Gemv);
+                assert_eq!(splits, 1);
+            }
         }
     }
-    assert!(linear_recipe(127,6144,4096,0,8).is_err());
-    assert!(linear_recipe(127,6144,0,170,8).is_err());
+    assert!(linear_recipe(127, 6144, 4096, 0, 8).is_err());
+    assert!(linear_recipe(127, 6144, 0, 170, 8).is_err());
 }

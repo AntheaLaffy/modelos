@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: MIT
 //! Original SGLang Qwen calls and copies, one prepared channel Program.
 //! Engine still owns placement, upload, readback, cancellation and Commit.
-use super::{native, overlap, Compiled, Encoding, Idle, InputUpload, Model, Product, Registry, Result, Storage,Source,retained_range as range};
-use modelos_core::{gpu::{self, execution::Key, page_tables::Mapping, program::Sequence},Work};
+use super::{
+    native, overlap, retained_range as range, Compiled, Encoding, Idle, InputUpload, Model,
+    Product, Registry, Result, Source, Storage,
+};
+use modelos_core::{
+    gpu::{self, execution::Key, page_tables::Mapping, program::Sequence},
+    Work,
+};
 
 impl<'image> Model<'image> {
     /// Compile the original backend's entire forward, gather and sampling plan.
@@ -59,26 +65,44 @@ impl<'image> Model<'image> {
         sample: bool,
         upload: Option<InputUpload<'a>>,
     ) -> Result<Compiled<'a, 'image>> {
-        let Idle { mut storage, encoding } = idle;
-        if let Some(input) = &upload { input.validate(&storage, operands)?; }
-        if let Some(encoding) = encoding.filter(|e|
-            sample && e.signature.as_ref() == Some(&plan.config)
+        let Idle {
+            mut storage,
+            encoding,
+        } = idle;
+        if let Some(input) = &upload {
+            input.validate(&storage, operands)?;
+        }
+        if let Some(encoding) = encoding.filter(|e| {
+            sample
+                && e.signature.as_ref() == Some(&plan.config)
                 && e.input.is_some() == upload.is_some()
-                && e.timing == storage.timing.map(|t|t.range().address())
+                && e.timing == storage.timing.map(|t| t.range().address())
                 && e._model.same_qwen(self)
                 && core::ptr::eq(e.registry.entries, registry.entries)
                 && core::ptr::eq(e.registry.functions, registry.functions)
-                && core::ptr::eq(e.operands, operands))
-        {
+                && core::ptr::eq(e.operands, operands)
+        }) {
             self.validate_native_plan(plan, last_rows, batch)?;
             storage.validate()?;
             if let (Some(slot), Some(input)) = (encoding.input, upload) {
-                slot.refresh(input.source.address(), input.destination.address(),
-                    input.bytes, &mut storage.push_words)?;
+                slot.refresh(
+                    input.source.address(),
+                    input.destination.address(),
+                    input.bytes,
+                    &mut storage.push_words,
+                )?;
             }
-            return Ok(Compiled { encoding, storage, key, batch, reused: true });
+            return Ok(Compiled {
+                encoding,
+                storage,
+                key,
+                batch,
+                reused: true,
+            });
         }
-        self.compile_native_mode(plan, last_rows, registry, storage, key, batch, operands, sample, upload)
+        self.compile_native_mode(
+            plan, last_rows, registry, storage, key, batch, operands, sample, upload,
+        )
     }
     fn validate_native_plan(
         &self,
@@ -203,7 +227,9 @@ impl<'image> Model<'image> {
         let f = &plan.config;
         self.validate_registry(registry)?;
         storage.validate()?;
-        if let Some(input) = &upload { input.validate(&storage, operands)?; }
+        if let Some(input) = &upload {
+            input.validate(&storage, operands)?;
+        }
         let descriptors = storage.descriptors;
         let push = storage.push;
         let signal = storage.signal;
@@ -220,9 +246,18 @@ impl<'image> Model<'image> {
         if let Some(source) = storage.descriptor_source {
             sequence.upload_descriptors(source.address())?;
         }
-        if let Some(timing)=storage.timing {sequence.time_interval(timing.range().address())?;}
-        let input = upload.map(|data| sequence.copy_slot(
-            data.source.address(), data.destination.address(), data.bytes)).transpose()?;
+        if let Some(timing) = storage.timing {
+            sequence.time_interval(timing.range().address())?;
+        }
+        let input = upload
+            .map(|data| {
+                sequence.copy_slot(
+                    data.source.address(),
+                    data.destination.address(),
+                    data.bytes,
+                )
+            })
+            .transpose()?;
         let mut sink = |op: native::model::Op<'_>| match op {
             native::model::Op::Kernel(call) => {
                 let mut found = registry
@@ -264,7 +299,9 @@ impl<'image> Model<'image> {
                 let b = range(operands, destination, bytes as u64)?;
                 if overlap(a, b)
                     || [descriptors, push, signal]
-                        .into_iter().chain(storage.timing.map(|t|t.range())).chain(storage.descriptor_source)
+                        .into_iter()
+                        .chain(storage.timing.map(|t| t.range()))
+                        .chain(storage.descriptor_source)
                         .any(|private| overlap(a, private) || overlap(b, private))
                 {
                     return Err(gpu::Error::Invalid);
@@ -284,8 +321,11 @@ impl<'image> Model<'image> {
         // A separate immutable CPU source is essential: hardware may write
         // its destination QMD. Every reuse still restores that destination by
         // the original CE prefix, so no device-immutability premise is needed.
-        let signature = (sample && f.phase == 1 && !storage.initialize_context
-            && storage.descriptor_source.is_some()).then_some(*f);
+        let signature = (sample
+            && f.phase == 1
+            && !storage.initialize_context
+            && storage.descriptor_source.is_some())
+        .then_some(*f);
         Ok(Compiled {
             encoding: Encoding {
                 _model: Source::Qwen(self),
@@ -295,12 +335,16 @@ impl<'image> Model<'image> {
                 used: done.bytes,
                 words: done.words,
                 kernels: done.kernels,
-                product: if sample { Product::Tokens(f.tokens) } else { Product::Hidden(f.hidden) },
+                product: if sample {
+                    Product::Tokens(f.tokens)
+                } else {
+                    Product::Hidden(f.hidden)
+                },
                 operands,
                 roots: done.roots,
                 copies: done.copies,
                 input,
-                timing: storage.timing.map(|t|t.range().address()),
+                timing: storage.timing.map(|t| t.range().address()),
             },
             storage,
             key,

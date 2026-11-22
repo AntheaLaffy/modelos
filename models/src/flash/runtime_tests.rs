@@ -3,10 +3,10 @@
 use super::*;
 use crate::flash::forward::{Expert, Forward, Phase as ForwardPhase};
 use crate::flash::prompt_step::{self, Stage};
-use modelos_core::engine::prompt::{MAX_LAYERS, MAX_STAGES};
 use crate::flash::weights::Geometry;
+use modelos_core::engine::prompt::{MAX_LAYERS, MAX_STAGES};
 use modelos_core::engine::step::{
-    Completion, Device, Op, Posted, Producer, Release, Rows, Step, Status, Ticket,
+    Completion, Device, Op, Posted, Producer, Release, Rows, Status, Step, Ticket,
 };
 use modelos_core::Handle;
 
@@ -69,7 +69,11 @@ fn slot() -> FlashSlot<'static> {
         longest_prompt: MAX_PROMPT,
         request_capacity: MAX_REQUESTS,
         prepared: None,
-        stages: [Stage { layer: 0, program: 0, kind: crate::flash::Layer::Gdn }; MAX_STAGES],
+        stages: [Stage {
+            layer: 0,
+            program: 0,
+            kind: crate::flash::Layer::Gdn,
+        }; MAX_STAGES],
         walks: [Expert::EMPTY; MAX_LAYERS],
         serial: 0,
         registry: None,
@@ -101,7 +105,10 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
     assert!(slot.reserve(work(5, 6), &[], 16).is_err());
     assert!(slot.reserve(work(7, 8), &prompt, 0).is_err());
     slot.release(w).unwrap();
-    assert!(slot.prompt(w).is_err(), "a released request is not readable");
+    assert!(
+        slot.prompt(w).is_err(),
+        "a released request is not readable"
+    );
     assert!(slot.release(w).is_err());
 }
 
@@ -116,7 +123,9 @@ fn an_admitted_request_always_fits_the_storage() {
     slot.request_capacity = usize::MAX;
     assert_eq!(slot.longest_prompt, usize::MAX, "the field is the limit");
     // A prompt one past the array is refused by the guard, not copied past it.
-    assert!(slot.reserve(work(1, 1), &[1u32; MAX_PROMPT + 1], 4).is_err());
+    assert!(slot
+        .reserve(work(1, 1), &[1u32; MAX_PROMPT + 1], 4)
+        .is_err());
     for i in 0..MAX_REQUESTS as u32 {
         slot.reserve(work(i, i), &[1u32], 4).unwrap();
     }
@@ -130,7 +139,10 @@ fn the_slot_holds_exactly_its_declared_requests() {
     for i in 0..MAX_REQUESTS as u32 {
         slot.reserve(work(i, i), &[1u32], 4).unwrap();
     }
-    assert!(slot.reserve(work(99, 99), &[1u32], 4).is_err(), "the bound holds");
+    assert!(
+        slot.reserve(work(99, 99), &[1u32], 4).is_err(),
+        "the bound holds"
+    );
     slot.release(work(0, 0)).unwrap();
     slot.reserve(work(99, 99), &[1u32], 4).unwrap();
 }
@@ -146,10 +158,7 @@ fn a_round_publishes_one_node_per_stage_in_order() {
     }; 32];
     let count = prompt_step::stages(&g, 0, &mut stages).unwrap();
     let stages = &stages[..count];
-    let rows = Rows {
-        first: 0,
-        count: 1,
-    };
+    let rows = Rows { first: 0, count: 1 };
     // One walk per Expert stage, which `Forward::new` requires.
     let walks = std::vec![
         Expert {
@@ -182,7 +191,10 @@ fn a_round_publishes_one_node_per_stage_in_order() {
     let published = slot
         .prepare(Phase::Decode, &batch, 1, &mut nodes)
         .expect("the model's own round is published");
-    assert_eq!(published, count, "one node per stage, in the planner's order");
+    assert_eq!(
+        published, count,
+        "one node per stage, in the planner's order"
+    );
     for index in 0..published {
         let expected_gpu = !matches!(stages[index].kind, crate::flash::Layer::Expert);
         assert_eq!(
@@ -196,15 +208,25 @@ fn a_round_publishes_one_node_per_stage_in_order() {
             "an Expert stage is the CPU queue"
         );
         if index == 0 {
-            assert!(nodes[index].after.is_empty(), "the first Op waits on nothing");
+            assert!(
+                nodes[index].after.is_empty(),
+                "the first Op waits on nothing"
+            );
         } else {
             assert_eq!(nodes[index].after, &[(index - 1) as u16], "the chain");
         }
         if let Op::Gpu { program, .. } = nodes[index].op {
-            assert_eq!(program, u64::from(stages[index].program), "the stage's own program");
+            assert_eq!(
+                program,
+                u64::from(stages[index].program),
+                "the stage's own program"
+            );
         }
     }
-    assert!(slot.is_idle(), "a published round leaves the slot's staging empty");
+    assert!(
+        slot.is_idle(),
+        "a published round leaves the slot's staging empty"
+    );
 }
 
 #[test]
@@ -257,7 +279,10 @@ fn publishing_is_refused_without_the_os_output_cells() {
     let mut slot = slot();
     let mut out = [0u32; 1];
     slot.retire(&step, &mut out, false).expect("a clean drain");
-    assert!(slot.retire(&step, &mut out, true).is_err(), "no cells to publish");
+    assert!(
+        slot.retire(&step, &mut out, true).is_err(),
+        "no cells to publish"
+    );
 }
 
 struct One {
@@ -346,13 +371,30 @@ fn a_prompt_wider_than_every_window_selects_the_prefill_template() {
     // 512 rows has its own template, and anything between 9 and 505 takes
     // the 505-row one rather than failing at the window's 8.
     for (rows, expected) in [(9u32, 505u32), (505, 505), (512, 512)] {
-        let index = slot.template_for(rows).expect("a template holds these rows");
-        let template = model.image().graphs.get(index).expect("the index is a template");
-        assert_eq!(template.kind(), modelos_core::image::TEMPLATE_PREFILL, "rows {rows}");
-        assert_eq!(template.rows(), expected, "the fewest rows that holds {rows}");
+        let index = slot
+            .template_for(rows)
+            .expect("a template holds these rows");
+        let template = model
+            .image()
+            .graphs
+            .get(index)
+            .expect("the index is a template");
+        assert_eq!(
+            template.kind(),
+            modelos_core::image::TEMPLATE_PREFILL,
+            "rows {rows}"
+        );
+        assert_eq!(
+            template.rows(),
+            expected,
+            "the fewest rows that holds {rows}"
+        );
     }
     // One row past the widest template still refuses.
-    assert!(slot.template_for(513).is_err(), "no template holds 513 rows");
+    assert!(
+        slot.template_for(513).is_err(),
+        "no template holds 513 rows"
+    );
 }
 
 #[test]
@@ -373,10 +415,22 @@ fn a_prefill_round_is_wider_than_the_port_it_never_writes() {
     let slot = FlashSlot::device_less(6, &model);
     let port = model.live().roles.tok.bytes / 4;
     let index = slot.template_for(128).expect("a 128-row round is servable");
-    let template = model.image().graphs.get(index).expect("the index is a template");
+    let template = model
+        .image()
+        .graphs
+        .get(index)
+        .expect("the index is a template");
     assert_eq!(template.kind(), modelos_core::image::TEMPLATE_PREFILL);
-    assert!(u64::from(template.rows()) > port, "the prefill is wider than the port: {} vs {}", template.rows(), port);
-    assert!(template.rows() as usize <= MAX_PREFILL, "the round storage holds it");
+    assert!(
+        u64::from(template.rows()) > port,
+        "the prefill is wider than the port: {} vs {}",
+        template.rows(),
+        port
+    );
+    assert!(
+        template.rows() as usize <= MAX_PREFILL,
+        "the round storage holds it"
+    );
 }
 
 #[test]
@@ -394,27 +448,51 @@ fn the_admitted_prompt_is_the_images_own_context() {
     let facts = model.facts();
     let bounds = modelos_core::engine::objects::Envelope::declared(
         &modelos_core::image::Envelope {
-            key: facts.key, bytes: facts.bytes, layers: facts.layers,
-            hidden: facts.hidden, kv_heads: facts.kv_heads, vocab: facts.vocab,
-            family: facts.family, programs: facts.programs, sequence: facts.sequence,
-            output: facts.output, batch: facts.batch, rows: facts.rows,
+            key: facts.key,
+            bytes: facts.bytes,
+            layers: facts.layers,
+            hidden: facts.hidden,
+            kv_heads: facts.kv_heads,
+            vocab: facts.vocab,
+            family: facts.family,
+            programs: facts.programs,
+            sequence: facts.sequence,
+            output: facts.output,
+            batch: facts.batch,
+            rows: facts.rows,
         },
         0,
     )
     .expect("the declared envelope");
     let image = Image::graph(&facts, bounds.weights_device).expect("a graph Image identity");
-    let declared = usize::try_from(model.image().description().context).expect("a declared context");
+    let declared =
+        usize::try_from(model.image().description().context).expect("a declared context");
     let mut slot = FlashSlot::device_less(6, &model);
     slot.load(&image).expect("the build's own Image loads");
-    assert_eq!(slot.longest_prompt, declared - 1, "every declared position but the next token's");
-    assert_eq!(slot.request_capacity, model.live().slots.count as usize, "the Live port's own slots");
+    assert_eq!(
+        slot.longest_prompt,
+        declared - 1,
+        "every declared position but the next token's"
+    );
+    assert_eq!(
+        slot.request_capacity,
+        model.live().slots.count as usize,
+        "the Live port's own slots"
+    );
     // The last row the Image admits is a prompt this slot stores and hands back.
     let longest = std::vec![7u32; slot.longest_prompt];
-    slot.reserve(work(1, 1), &longest, 4).expect("the Image's own longest prompt is admitted");
-    assert_eq!(slot.prompt(work(1, 1)).expect("the retained copy").len(), longest.len());
+    slot.reserve(work(1, 1), &longest, 4)
+        .expect("the Image's own longest prompt is admitted");
+    assert_eq!(
+        slot.prompt(work(1, 1)).expect("the retained copy").len(),
+        longest.len()
+    );
     slot.release(work(1, 1)).unwrap();
-    assert!(slot.reserve(work(2, 2), &std::vec![7u32; slot.longest_prompt + 1], 4).is_err(),
-        "one position past the Image's context is refused");
+    assert!(
+        slot.reserve(work(2, 2), &std::vec![7u32; slot.longest_prompt + 1], 4)
+            .is_err(),
+        "one position past the Image's context is refused"
+    );
 }
 
 #[test]
@@ -446,7 +524,8 @@ fn the_slots_image_is_the_one_the_model_parsed() {
     .expect("the declared envelope");
     let image = Image::graph(&facts, bounds.weights_device).expect("a graph Image identity");
     let mut slot = FlashSlot::device_less(6, &model);
-    slot.validate_image(&image).expect("the Image the model parsed is its own");
+    slot.validate_image(&image)
+        .expect("the Image the model parsed is its own");
     // `Identity` is placement-blind, so two placements of the same weights
     // share it: the format and the placement are both the runtime's to
     // compare, not something `identity()` names.
@@ -509,14 +588,23 @@ fn several_requests_share_one_slot_round() {
     let mut banks = [None; MAX_SLOTS];
     let mut reset = [0usize; MAX_SLOTS];
     let mut resets = 0usize;
-    slot.slot_rows(&mut banks, &mut reset, &mut resets).expect("two Requests fit");
-    let taken: std::vec::Vec<usize> = banks.iter().enumerate()
-        .filter(|(_, b)| b.is_some()).map(|(k, _)| k).collect();
+    slot.slot_rows(&mut banks, &mut reset, &mut resets)
+        .expect("two Requests fit");
+    let taken: std::vec::Vec<usize> = banks
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.is_some())
+        .map(|(k, _)| k)
+        .collect();
     assert_eq!(taken.len(), 2, "one row each");
     assert_ne!(taken[0], taken[1], "each Request is in its own slot");
     assert!(taken.iter().all(|&k| k < slots), "every slot is declared");
     assert_eq!(resets, 2, "both Requests are new, so both slots are reset");
-    assert_eq!(&reset[..2], &taken[..], "each reset names the slot it clears");
+    assert_eq!(
+        &reset[..2],
+        &taken[..],
+        "each reset names the slot it clears"
+    );
     // Each row is that Request's own first token, at its frontier.
     for (r, (_, at, token)) in banks.iter().flatten().copied().enumerate() {
         let expected = if r == 0 { 5 } else { 8 };
@@ -527,15 +615,24 @@ fn several_requests_share_one_slot_round() {
     // count is the live Requests', and a Request with nothing left is not
     // one of them.
     for request in [first, second] {
-        if let Some(held) = slot.requests.iter_mut().flatten().find(|r| r.work.handle == request.handle) {
+        if let Some(held) = slot
+            .requests
+            .iter_mut()
+            .flatten()
+            .find(|r| r.work.handle == request.handle)
+        {
             held.frontier = 1000;
         }
     }
     let mut banks = [None; MAX_SLOTS];
     let mut reset = [0usize; MAX_SLOTS];
     let mut resets = 0usize;
-    slot.slot_rows(&mut banks, &mut reset, &mut resets).expect("no live rows is not an error");
-    assert!(banks.iter().all(|b| b.is_none()), "no Request has a row left");
+    slot.slot_rows(&mut banks, &mut reset, &mut resets)
+        .expect("no live rows is not an error");
+    assert!(
+        banks.iter().all(|b| b.is_none()),
+        "no Request has a row left"
+    );
 }
 
 #[test]
@@ -550,7 +647,11 @@ fn a_slot_builds_the_round_itself_when_none_was_queued() {
         return;
     };
     let model = Model::parse(&input).expect("the build's own Flash Image is admitted");
-    let geometry = model.prompt().weights().geometry().expect("a parsed geometry");
+    let geometry = model
+        .prompt()
+        .weights()
+        .geometry()
+        .expect("a parsed geometry");
     let mut slot = FlashSlot::device_less(6, &model);
     let batch = [work(1, 2)];
     let mut nodes: [Node<'static>; MAX_STAGES] = [Node {
@@ -565,7 +666,11 @@ fn a_slot_builds_the_round_itself_when_none_was_queued() {
     let published = slot
         .prepare(Phase::Decode, &batch, 3, &mut nodes)
         .expect("the slot builds its own round");
-    let mut planned = [Stage { layer: 0, program: 0, kind: crate::flash::Layer::Gdn }; MAX_STAGES];
+    let mut planned = [Stage {
+        layer: 0,
+        program: 0,
+        kind: crate::flash::Layer::Gdn,
+    }; MAX_STAGES];
     let count = prompt_step::stages(&geometry, 1, &mut planned).unwrap();
     assert_eq!(published, count, "the planner's own stage count");
     // The stages are the planner's, in its order, with the same device split
@@ -575,7 +680,11 @@ fn a_slot_builds_the_round_itself_when_none_was_queued() {
         match nodes[index].op {
             Op::Gpu { program, .. } => {
                 assert!(!expert, "stage {index} is an Expert stage");
-                assert_eq!(program, u64::from(planned[index].program), "stage {index}'s program");
+                assert_eq!(
+                    program,
+                    u64::from(planned[index].program),
+                    "stage {index}'s program"
+                );
             }
             Op::Cpu { kernel, .. } => {
                 assert!(expert, "stage {index} is not an Expert stage");
@@ -584,7 +693,11 @@ fn a_slot_builds_the_round_itself_when_none_was_queued() {
             }
             _ => panic!("stage {index} is neither a program nor a walk"),
         }
-        assert_eq!(nodes[index].device, usize::from(expert), "stage {index}'s device");
+        assert_eq!(
+            nodes[index].device,
+            usize::from(expert),
+            "stage {index}'s device"
+        );
     }
     assert!(slot.is_idle(), "the staging is empty after publication");
 }

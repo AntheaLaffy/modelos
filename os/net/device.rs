@@ -8,14 +8,12 @@ use super::{Flush, Transport};
 use crate::nic;
 use crate::{Error, Result};
 
-
 /// The address the guest is given, its gateway and its port: the same three
 /// the harness configures, so a Request reaches the server it dials.
 const ADDRESS: [u8; 4] = [10, 0, 2, 15];
 const GATEWAY: [u8; 4] = [10, 0, 2, 2];
 const PREFIX: u8 = 24;
 const PORT: u16 = 8000;
-
 
 /// Bring the device and the stack up, once, over storage from the one pool.
 ///
@@ -53,10 +51,16 @@ pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
 
 /// Grow the same stack from the server's Image-derived connection demand.
 /// Before bring-up, its eventual initial count is supplied by that server.
-pub unsafe fn grow(slots:usize)->Result<()> {
-    let slots=u32::try_from(slots).map_err(|_|Error::Capacity)?;
-    let code=stack::grow(slots);
-    if code == -12 {Err(Error::Capacity)} else if code<0 {Err(status(code))}else{Ok(())}
+pub unsafe fn grow(slots: usize) -> Result<()> {
+    let slots = u32::try_from(slots).map_err(|_| Error::Capacity)?;
+    let code = stack::grow(slots);
+    if code == -12 {
+        Err(Error::Capacity)
+    } else if code < 0 {
+        Err(status(code))
+    } else {
+        Ok(())
+    }
 }
 
 /// The NIC crate's "nothing yet" code.
@@ -164,16 +168,24 @@ pub fn close(index: u32) -> Result<()> {
 }
 
 /// Release a failed, unowned HTTP transport; no model lifetime is decided here.
-pub fn abort(index:u32)->Result<()> {
-    let code=unsafe{stack::abort(index)};
-    if code<0{Err(status(code))}else{Ok(())}
+pub fn abort(index: u32) -> Result<()> {
+    let code = unsafe { stack::abort(index) };
+    if code < 0 {
+        Err(status(code))
+    } else {
+        Ok(())
+    }
 }
 
 /// The HTTP stage established an empty between-Request slot. The original
 /// stack decides whether pressure and acknowledged buffers allow yielding it.
-pub fn reclaim_idle(index:u32)->Result<bool> {
-    let code=unsafe{stack::reclaim_idle(index)};
-    if code<0{Err(status(code))}else{Ok(code!=0)}
+pub fn reclaim_idle(index: u32) -> Result<bool> {
+    let code = unsafe { stack::reclaim_idle(index) };
+    if code < 0 {
+        Err(status(code))
+    } else {
+        Ok(code != 0)
+    }
 }
 
 /// Passive opens the stack deferred because its table was full, since the

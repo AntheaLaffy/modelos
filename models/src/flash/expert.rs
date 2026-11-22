@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: MIT
 //! Original shared Expert and frozen-blob GPU group composition.
 //! Transfers and CPU-Expert rendezvous stay on the Engine's existing devices.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{
     linear::{Input, Projection, WeightId},
     mmq::{self, Phase, Product, Quantize},
     program::{Arguments as Args, Call, Program, Registry},
     Model,
 };
-use modelos_core::{gpu::{
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
         program::{overlap, CoherentFlag, Storage},
-    },Work};
+    },
+    Work,
+};
 type Result<T> = gpu::Result<T>;
 pub struct Shared<'a> {
     pub layer: u32,

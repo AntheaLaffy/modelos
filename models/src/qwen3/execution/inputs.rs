@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: MIT
 //! One charged arena owns known prompts, private Memory pins, current model
 //! argument views and canonical Commit scratch. No allocator or polling loop.
-use modelos_core::memory::state::transfer::MappedRange;
 use super::{kv_error, qwen3};
-use modelos_core::{gpu::{ page_tables::Mapping},memory::state::{
-        commit_batch,
-        kv::{KvReservation, ReservationSource},
-        Commit, Version,
-    },Error,Result,Work};
 use core::{
     mem::{align_of, size_of, MaybeUninit},
     ptr, slice,
+};
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::page_tables::Mapping,
+    memory::state::{
+        commit_batch,
+        kv::{KvReservation, ReservationSource},
+        Commit, Version,
+    },
+    Error, Result, Work,
 };
 use qwen3::native::metadata::KvAssignment;
 struct InputSlot {
@@ -381,7 +385,9 @@ impl<'a> Inputs<'a> {
         &mut self,
         step: &dyn modelos_core::model::DrainedStep,
     ) -> Result<()> {
-        if step.status() != modelos_core::step::Status::Complete || step.batch().len() != self.assigned {
+        if step.status() != modelos_core::step::Status::Complete
+            || step.batch().len() != self.assigned
+        {
             return Err(Error::State);
         }
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
@@ -412,7 +418,9 @@ impl<'a> Inputs<'a> {
             return Err(Error::Engine);
         }
         for a in self.assignments() {
-            a.reservation().finish_commit(step.step_id()).map_err(kv_error)?;
+            a.reservation()
+                .finish_commit(step.step_id())
+                .map_err(kv_error)?;
         }
         Ok(())
     }

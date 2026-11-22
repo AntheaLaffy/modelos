@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Device Program staging borrowed from charged retained Mapping owners.
 //! No model facts, allocator, upload or submission loop.
+use crate::gpu::{entry::DriverWindows, launch::LocalStorage, Error, Result};
 use crate::memory::state::transfer::MappedRange;
-use crate::gpu::{
-     entry::DriverWindows, launch::LocalStorage, Error, Result,
-};
 use core::cell::UnsafeCell;
 /// All are slices of charged private storage supplied by the existing owner.
 /// CPU aliases are unpublished while compiling. Stage/commands/signal cannot
@@ -53,9 +51,12 @@ impl Storage<'_> {
         {
             return Err(Error::Invalid);
         }
-        if let Some(timing)=self.timing {
-            if [self.descriptors,self.push,self.signal].into_iter()
-                .chain(self.descriptor_source).any(|range|overlap(range,timing.range())) {
+        if let Some(timing) = self.timing {
+            if [self.descriptors, self.push, self.signal]
+                .into_iter()
+                .chain(self.descriptor_source)
+                .any(|range| overlap(range, timing.range()))
+            {
                 return Err(Error::Invalid);
             }
         }
@@ -69,8 +70,17 @@ impl Storage<'_> {
             }
         }
         let words = if self.initialize_context { 21 } else { 8 };
-        let words = words + if self.descriptor_source.is_some() { 23 } else { 0 }
-            + if self.timing.is_some() {super::Timing::PUSH_WORDS}else{0};
+        let words = words
+            + if self.descriptor_source.is_some() {
+                23
+            } else {
+                0
+            }
+            + if self.timing.is_some() {
+                super::Timing::PUSH_WORDS
+            } else {
+                0
+            };
         if self.push_words.len() < words {
             return Err(Error::Bounds);
         }

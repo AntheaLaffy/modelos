@@ -16,30 +16,47 @@ use crate::{
     memory::{self, AddressLease, AddressReservations, Kind, Location, ObjectId, Range, Tier},
     platform::objects::{self, RamBuffer},
 };
-use core::{
-    mem::{align_of, size_of},
-};
+use core::mem::{align_of, size_of};
 type ActualMmu<'a> = Mmu<'a, ArenaRam<'a>, Shared<'a>>;
 /// Keep one original VA ledger while avoiding retained small-leaf directories
 /// for an aligned large Object. There are no PTE writes or physical grants.
-fn reserve_mapping<const A:usize,const T:usize,const O:usize,const R:usize,H:crate::gpu::page_tables::Hardware>(
-    addresses:&mut AddressReservations<A>,tables:&mut PageTables<T>,
-    memory:&mut crate::memory::ObjectMemory<O,R>,hw:&mut H,
-    object:crate::memory::Object,alignment:u64,
-)->memory::Result<AddressLease>{
-    const LARGE:u64=2<<20;
-    let mut minimum=0;
+fn reserve_mapping<
+    const A: usize,
+    const T: usize,
+    const O: usize,
+    const R: usize,
+    H: crate::gpu::page_tables::Hardware,
+>(
+    addresses: &mut AddressReservations<A>,
+    tables: &mut PageTables<T>,
+    memory: &mut crate::memory::ObjectMemory<O, R>,
+    hw: &mut H,
+    object: crate::memory::Object,
+    alignment: u64,
+) -> memory::Result<AddressLease> {
+    const LARGE: u64 = 2 << 20;
+    let mut minimum = 0;
     loop {
-        let lease=addresses.reserve_from(object.bytes,alignment,minimum)?;
-        if alignment<LARGE||object.bytes<LARGE||object.location.address&(LARGE-1)!=0{return Ok(lease)}
-        let conflict=tables.large_slot_conflict(memory,hw,lease.range.address,object.bytes&!(LARGE-1));
+        let lease = addresses.reserve_from(object.bytes, alignment, minimum)?;
+        if alignment < LARGE || object.bytes < LARGE || object.location.address & (LARGE - 1) != 0 {
+            return Ok(lease);
+        }
+        let conflict = tables.large_slot_conflict(
+            memory,
+            hw,
+            lease.range.address,
+            object.bytes & !(LARGE - 1),
+        );
         match conflict {
-            Ok(None)=>return Ok(lease),
-            other=>{
+            Ok(None) => return Ok(lease),
+            other => {
                 // This was an unposted VA candidate only. Return its SAME
                 // ticket before searching or propagating the read refusal.
                 addresses.release(lease.ticket)?;
-                minimum=other?.unwrap().checked_add(LARGE).ok_or(memory::Error::NoSpace)?;
+                minimum = other?
+                    .unwrap()
+                    .checked_add(LARGE)
+                    .ok_or(memory::Error::NoSpace)?;
             }
         }
     }
@@ -71,114 +88,312 @@ mod tests {
     use crate::gpu::page_tables::Hardware;
     use std::collections::BTreeMap;
     #[derive(Default)]
-    struct Mmu {words:BTreeMap<(u32,u64),u64>,refuse_read:bool}
+    struct Mmu {
+        words: BTreeMap<(u32, u64), u64>,
+        refuse_read: bool,
+    }
     impl Hardware for Mmu {
-        type Fence=u64;
-        fn read(&mut self,p:Location)->memory::Result<u64>{
-            if self.refuse_read{return Err(memory::Error::Uncertain)}
-            Ok(*self.words.get(&(p.tier as u32,p.address)).unwrap_or(&0))
+        type Fence = u64;
+        fn read(&mut self, p: Location) -> memory::Result<u64> {
+            if self.refuse_read {
+                return Err(memory::Error::Uncertain);
+            }
+            Ok(*self.words.get(&(p.tier as u32, p.address)).unwrap_or(&0))
         }
-        fn write(&mut self,p:Location,value:u64)->memory::Result<()>{self.words.insert((p.tier as u32,p.address),value);Ok(())}
-        fn flush(&mut self)->memory::Result<()>{Ok(())}
-        fn invalidate(&mut self,_:Location)->memory::Result<u64>{Ok(1)}
-        fn completed(&mut self,_:&u64)->memory::Result<bool>{Ok(true)}
+        fn write(&mut self, p: Location, value: u64) -> memory::Result<()> {
+            self.words.insert((p.tier as u32, p.address), value);
+            Ok(())
+        }
+        fn flush(&mut self) -> memory::Result<()> {
+            Ok(())
+        }
+        fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
+            Ok(1)
+        }
+        fn completed(&mut self, _: &u64) -> memory::Result<bool> {
+            Ok(true)
+        }
     }
     #[test]
-    fn pressure_reuse_keeps_small_tables_and_live_neighbors_without_exhausting_object_metadata(){
-        pressure_reuse(128<<20,1<<30);
-        pressure_reuse(16<<30,32<<30);
+    fn pressure_reuse_keeps_small_tables_and_live_neighbors_without_exhausting_object_metadata() {
+        pressure_reuse(128 << 20, 1 << 30);
+        pressure_reuse(16 << 30, 32 << 30);
     }
     #[test]
-    fn aligned_ram_snapshot_keeps_large_body_small_tail_and_exact_charge(){
-        let mut memory=memory::ObjectMemory::<64,128>::new(97);
-        memory.add_range(Tier::Ram,Range{address:2<<20,bytes:256<<20}).unwrap();
-        let bytes=(75<<21)+4096;
-        let id=memory.allocate(Kind::Program,Tier::Ram,bytes,2<<20).unwrap();
-        let before=memory.stats(Tier::Ram).free_bytes;
-        let managed=Range{address:1<<30,bytes:1<<30};
-        let mut addresses=AddressReservations::<64>::new(managed).unwrap();
-        let mut tables=PageTables::<64>::new_in(Location{tier:Tier::Ram,address:0x1000},managed,Tier::Ram).unwrap();
-        let mut hw=Mmu::default();let quiet=unsafe{Quiescent::after_work_fence()};
-        let object=memory.get(id).unwrap();
-        let lease=reserve_mapping(&mut addresses,&mut tables,&mut memory,&mut hw,object,2<<20).unwrap();
-        let mapping=tables.map(&mut memory,&mut hw,id,lease.range.address,&quiet).unwrap()
-            .finish(&mut tables,&mut hw).ok().unwrap();
-        assert_eq!(mapping.granule_bytes(),2<<20);
-        assert_eq!(mapping.bytes(),bytes,"no2MiB payload rounding or budget increase");
-        assert!(memory.objects().count()<12,"RAM payload does not need75 small-page tables");
-        assert_eq!(memory.free(id),Err(memory::Error::Busy));
-        tables.unmap(&mut memory,&mut hw,mapping,&quiet).ok().unwrap()
-            .finish(&mut memory,&mut tables,&mut hw).ok().unwrap();
-        addresses.release(lease.ticket).unwrap();memory.free(id).unwrap();
-        assert!(memory.stats(Tier::Ram).free_bytes>=before,"original payload is returned after its fence");
+    fn aligned_ram_snapshot_keeps_large_body_small_tail_and_exact_charge() {
+        let mut memory = memory::ObjectMemory::<64, 128>::new(97);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 << 20,
+                    bytes: 256 << 20,
+                },
+            )
+            .unwrap();
+        let bytes = (75 << 21) + 4096;
+        let id = memory
+            .allocate(Kind::Program, Tier::Ram, bytes, 2 << 20)
+            .unwrap();
+        let before = memory.stats(Tier::Ram).free_bytes;
+        let managed = Range {
+            address: 1 << 30,
+            bytes: 1 << 30,
+        };
+        let mut addresses = AddressReservations::<64>::new(managed).unwrap();
+        let mut tables = PageTables::<64>::new_in(
+            Location {
+                tier: Tier::Ram,
+                address: 0x1000,
+            },
+            managed,
+            Tier::Ram,
+        )
+        .unwrap();
+        let mut hw = Mmu::default();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        let object = memory.get(id).unwrap();
+        let lease = reserve_mapping(
+            &mut addresses,
+            &mut tables,
+            &mut memory,
+            &mut hw,
+            object,
+            2 << 20,
+        )
+        .unwrap();
+        let mapping = tables
+            .map(&mut memory, &mut hw, id, lease.range.address, &quiet)
+            .unwrap()
+            .finish(&mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        assert_eq!(mapping.granule_bytes(), 2 << 20);
+        assert_eq!(
+            mapping.bytes(),
+            bytes,
+            "no2MiB payload rounding or budget increase"
+        );
+        assert!(
+            memory.objects().count() < 12,
+            "RAM payload does not need75 small-page tables"
+        );
+        assert_eq!(memory.free(id), Err(memory::Error::Busy));
+        tables
+            .unmap(&mut memory, &mut hw, mapping, &quiet)
+            .ok()
+            .unwrap()
+            .finish(&mut memory, &mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        addresses.release(lease.ticket).unwrap();
+        memory.free(id).unwrap();
+        assert!(
+            memory.stats(Tier::Ram).free_bytes >= before,
+            "original payload is returned after its fence"
+        );
     }
-    fn pressure_reuse(payload:u64,capacity:u64){
-        let mut memory=memory::ObjectMemory::<64,128>::new(91);
-        memory.add_range(Tier::Ram,Range{address:0x200000,bytes:4<<20}).unwrap();
-        memory.add_range(Tier::Vram,Range{address:0x200000,bytes:capacity}).unwrap();
-        let managed=Range{address:1<<30,bytes:capacity};
-        let mut addresses=AddressReservations::<64>::new(managed).unwrap();
-        let mut tables=PageTables::<64>::new_in(Location{tier:Tier::Ram,address:0x1000},managed,Tier::Ram).unwrap();
-        let mut hw=Mmu::default();let quiet=unsafe{Quiescent::after_work_fence()};
+    fn pressure_reuse(payload: u64, capacity: u64) {
+        let mut memory = memory::ObjectMemory::<64, 128>::new(91);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 0x200000,
+                    bytes: 4 << 20,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 0x200000,
+                    bytes: capacity,
+                },
+            )
+            .unwrap();
+        let managed = Range {
+            address: 1 << 30,
+            bytes: capacity,
+        };
+        let mut addresses = AddressReservations::<64>::new(managed).unwrap();
+        let mut tables = PageTables::<64>::new_in(
+            Location {
+                tier: Tier::Ram,
+                address: 0x1000,
+            },
+            managed,
+            Tier::Ram,
+        )
+        .unwrap();
+        let mut hw = Mmu::default();
+        let quiet = unsafe { Quiescent::after_work_fence() };
         // A neighboring Ready Instance is still mapped. Pressure may reclaim
         // the second small mapping, but neither replace its retained directory
         // nor reuse the live neighbor's original VA lease.
-        let live=memory.allocate(Kind::Program,Tier::Vram,4096,4096).unwrap();
-        let live_va=addresses.reserve(4096,4096).unwrap();
-        let live_map=tables.map(&mut memory,&mut hw,live,live_va.range.address,&quiet).unwrap()
-            .finish(&mut tables,&mut hw).ok().unwrap();
-        let small=memory.allocate(Kind::Program,Tier::Vram,4096,4096).unwrap();
-        let old_va=addresses.reserve(4096,2<<20).unwrap();
-        let small_map=tables.map(&mut memory,&mut hw,small,old_va.range.address,&quiet).unwrap()
-            .finish(&mut tables,&mut hw).ok().unwrap();
-        tables.unmap(&mut memory,&mut hw,small_map,&quiet).ok().unwrap()
-            .finish(&mut memory,&mut tables,&mut hw).ok().unwrap();
-        memory.free(small).unwrap();addresses.release(old_va.ticket).unwrap();
-        let big=memory.allocate(Kind::Tensor,Tier::Vram,payload,2<<20).unwrap();
-        let object=memory.get(big).unwrap();
-        let naive=addresses.reserve(object.bytes,2<<20).unwrap();
-        assert_eq!(naive.range.address,old_va.range.address);
-        let tables_before=memory.objects().filter(|o|o.location.tier==Tier::Ram).count();
-        assert_eq!(tables.map(&mut memory,&mut hw,big,naive.range.address,&quiet).err(),Some(memory::Error::Capacity),
-            "a retired small directory must not force a cold target into small pages");
-        assert_eq!(memory.objects().filter(|o|o.location.tier==Tier::Ram).count(),tables_before,
-            "unpublished table admission rolled back every temporary reservation");
+        let live = memory
+            .allocate(Kind::Program, Tier::Vram, 4096, 4096)
+            .unwrap();
+        let live_va = addresses.reserve(4096, 4096).unwrap();
+        let live_map = tables
+            .map(&mut memory, &mut hw, live, live_va.range.address, &quiet)
+            .unwrap()
+            .finish(&mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        let small = memory
+            .allocate(Kind::Program, Tier::Vram, 4096, 4096)
+            .unwrap();
+        let old_va = addresses.reserve(4096, 2 << 20).unwrap();
+        let small_map = tables
+            .map(&mut memory, &mut hw, small, old_va.range.address, &quiet)
+            .unwrap()
+            .finish(&mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        tables
+            .unmap(&mut memory, &mut hw, small_map, &quiet)
+            .ok()
+            .unwrap()
+            .finish(&mut memory, &mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        memory.free(small).unwrap();
+        addresses.release(old_va.ticket).unwrap();
+        let big = memory
+            .allocate(Kind::Tensor, Tier::Vram, payload, 2 << 20)
+            .unwrap();
+        let object = memory.get(big).unwrap();
+        let naive = addresses.reserve(object.bytes, 2 << 20).unwrap();
+        assert_eq!(naive.range.address, old_va.range.address);
+        let tables_before = memory
+            .objects()
+            .filter(|o| o.location.tier == Tier::Ram)
+            .count();
+        assert_eq!(
+            tables
+                .map(&mut memory, &mut hw, big, naive.range.address, &quiet)
+                .err(),
+            Some(memory::Error::Capacity),
+            "a retired small directory must not force a cold target into small pages"
+        );
+        assert_eq!(
+            memory
+                .objects()
+                .filter(|o| o.location.tier == Tier::Ram)
+                .count(),
+            tables_before,
+            "unpublished table admission rolled back every temporary reservation"
+        );
         addresses.release(naive.ticket).unwrap();
-        let chosen=reserve_mapping(&mut addresses,&mut tables,&mut memory,&mut hw,object,2<<20).unwrap();
-        assert!(chosen.range.address>old_va.range.address);
-        assert_eq!(addresses.release(old_va.ticket),Err(memory::Error::Stale));
-        let mapping=tables.map(&mut memory,&mut hw,big,chosen.range.address,&quiet).unwrap()
-            .finish(&mut tables,&mut hw).ok().unwrap();
-        assert_eq!(mapping.granule_bytes(),2<<20);
-        assert!(memory.objects().filter(|o|o.location.tier==Tier::Ram).count()
-            <=tables_before+2*(payload>>30) as usize,
-            "large payloads add their normal upper directories, never one small table per2MiB");
-        assert_eq!(memory.free(big),Err(memory::Error::Busy));
-        assert_eq!(tables.map(&mut memory,&mut hw,live,live_va.range.address,&quiet).err(),Some(memory::Error::Busy),
-            "the neighboring Ready mapping has never been overwritten");
-        tables.unmap(&mut memory,&mut hw,mapping,&quiet).ok().unwrap()
-            .finish(&mut memory,&mut tables,&mut hw).ok().unwrap();
-        addresses.release(chosen.ticket).unwrap();memory.free(big).unwrap();
-        tables.unmap(&mut memory,&mut hw,live_map,&quiet).ok().unwrap()
-            .finish(&mut memory,&mut tables,&mut hw).ok().unwrap();
-        addresses.release(live_va.ticket).unwrap();memory.free(live).unwrap();
-        assert!(addresses.is_empty());assert_eq!(memory.stats(Tier::Vram).free_bytes,capacity);
+        let chosen = reserve_mapping(
+            &mut addresses,
+            &mut tables,
+            &mut memory,
+            &mut hw,
+            object,
+            2 << 20,
+        )
+        .unwrap();
+        assert!(chosen.range.address > old_va.range.address);
+        assert_eq!(addresses.release(old_va.ticket), Err(memory::Error::Stale));
+        let mapping = tables
+            .map(&mut memory, &mut hw, big, chosen.range.address, &quiet)
+            .unwrap()
+            .finish(&mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        assert_eq!(mapping.granule_bytes(), 2 << 20);
+        assert!(
+            memory
+                .objects()
+                .filter(|o| o.location.tier == Tier::Ram)
+                .count()
+                <= tables_before + 2 * (payload >> 30) as usize,
+            "large payloads add their normal upper directories, never one small table per2MiB"
+        );
+        assert_eq!(memory.free(big), Err(memory::Error::Busy));
+        assert_eq!(
+            tables
+                .map(&mut memory, &mut hw, live, live_va.range.address, &quiet)
+                .err(),
+            Some(memory::Error::Busy),
+            "the neighboring Ready mapping has never been overwritten"
+        );
+        tables
+            .unmap(&mut memory, &mut hw, mapping, &quiet)
+            .ok()
+            .unwrap()
+            .finish(&mut memory, &mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        addresses.release(chosen.ticket).unwrap();
+        memory.free(big).unwrap();
+        tables
+            .unmap(&mut memory, &mut hw, live_map, &quiet)
+            .ok()
+            .unwrap()
+            .finish(&mut memory, &mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        addresses.release(live_va.ticket).unwrap();
+        memory.free(live).unwrap();
+        assert!(addresses.is_empty());
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, capacity);
     }
     #[test]
-    fn mapping_topology_read_failure_returns_unposted_va_lease(){
-        let mut memory=memory::ObjectMemory::<8,8>::new(92);
-        memory.add_range(Tier::Vram,Range{address:2<<20,bytes:4<<20}).unwrap();
-        let id=memory.allocate(Kind::KvBlock,Tier::Vram,2<<20,2<<20).unwrap();
-        let object=memory.get(id).unwrap();
-        let managed=Range{address:1<<30,bytes:1<<30};
-        let mut addresses=AddressReservations::<8>::new(managed).unwrap();
-        let mut tables=PageTables::<8>::new_in(Location{tier:Tier::Ram,address:0x1000},managed,Tier::Ram).unwrap();
-        let mut hw=Mmu{refuse_read:true,..Mmu::default()};
-        assert_eq!(reserve_mapping(&mut addresses,&mut tables,&mut memory,&mut hw,object,2<<20).err(),Some(memory::Error::Uncertain));
-        assert!(addresses.is_empty());assert!(hw.words.is_empty());
-        let lease=addresses.reserve(object.bytes,2<<20).unwrap();
-        assert_eq!(lease.range.address,managed.address);
-        addresses.release(lease.ticket).unwrap();memory.free(id).unwrap();
+    fn mapping_topology_read_failure_returns_unposted_va_lease() {
+        let mut memory = memory::ObjectMemory::<8, 8>::new(92);
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 2 << 20,
+                    bytes: 4 << 20,
+                },
+            )
+            .unwrap();
+        let id = memory
+            .allocate(Kind::KvBlock, Tier::Vram, 2 << 20, 2 << 20)
+            .unwrap();
+        let object = memory.get(id).unwrap();
+        let managed = Range {
+            address: 1 << 30,
+            bytes: 1 << 30,
+        };
+        let mut addresses = AddressReservations::<8>::new(managed).unwrap();
+        let mut tables = PageTables::<8>::new_in(
+            Location {
+                tier: Tier::Ram,
+                address: 0x1000,
+            },
+            managed,
+            Tier::Ram,
+        )
+        .unwrap();
+        let mut hw = Mmu {
+            refuse_read: true,
+            ..Mmu::default()
+        };
+        assert_eq!(
+            reserve_mapping(
+                &mut addresses,
+                &mut tables,
+                &mut memory,
+                &mut hw,
+                object,
+                2 << 20
+            )
+            .err(),
+            Some(memory::Error::Uncertain)
+        );
+        assert!(addresses.is_empty());
+        assert!(hw.words.is_empty());
+        let lease = addresses.reserve(object.bytes, 2 << 20).unwrap();
+        assert_eq!(lease.range.address, managed.address);
+        addresses.release(lease.ticket).unwrap();
+        memory.free(id).unwrap();
     }
 }
 impl<'a> Space<'a> {
@@ -254,7 +469,8 @@ impl<'a> Space<'a> {
     pub unsafe fn service_events(&mut self) -> memory::Result<super::events::Counts> {
         self.live()?;
         let s = &mut *self.state;
-        let mut port = super::events::Port(s.mmu.as_mut().ok_or(memory::Error::Uncertain)?.registers());
+        let mut port =
+            super::events::Port(s.mmu.as_mut().ok_or(memory::Error::Uncertain)?.registers());
         if s.events.is_none() {
             s.events = Some(super::events::Events::start(&mut port)?);
         }
@@ -302,15 +518,26 @@ impl<'a> Space<'a> {
     /// Reserve for this actual Object, using its physical alignment and the
     /// existing PTE topology. Logical driver windows still use `reserve`.
     /// No mapping/fence is granted and no retained directory is overwritten.
-    pub fn reserve_object(&mut self,id:ObjectId,alignment:u64)->memory::Result<Reservation>{
+    pub fn reserve_object(&mut self, id: ObjectId, alignment: u64) -> memory::Result<Reservation> {
         self.live()?;
-        let s=unsafe{&mut*self.state};
-        let lease=unsafe{objects::with_memory(|memory|{
-            let object=memory.get(id)?;
-            reserve_mapping(s.addresses.as_mut().unwrap(),s.tables.as_mut().unwrap(),
-                memory,s.mmu.as_mut().unwrap(),object,alignment)
-        })}?;
-        Ok(Reservation{lease,owner:self.metadata.object()})
+        let s = unsafe { &mut *self.state };
+        let lease = unsafe {
+            objects::with_memory(|memory| {
+                let object = memory.get(id)?;
+                reserve_mapping(
+                    s.addresses.as_mut().unwrap(),
+                    s.tables.as_mut().unwrap(),
+                    memory,
+                    s.mmu.as_mut().unwrap(),
+                    object,
+                    alignment,
+                )
+            })
+        }?;
+        Ok(Reservation {
+            lease,
+            owner: self.metadata.object(),
+        })
     }
     /// Reserve the exact VA range the Image names, in the same broker.
     ///
@@ -549,31 +776,58 @@ impl Mapped {
     /// # Safety
     /// Every compiler, CPU view and accepted user has drained and will not
     /// run again. Keep physical backing through retirement or recovery.
-    pub unsafe fn into_unmap(self)->(crate::gpu::retirement::Unmap<u64>,Reservation){
-        (crate::gpu::retirement::Unmap::after_work_fence(self.mapping),self.reservation)
+    pub unsafe fn into_unmap(self) -> (crate::gpu::retirement::Unmap<u64>, Reservation) {
+        (
+            crate::gpu::retirement::Unmap::after_work_fence(self.mapping),
+            self.reservation,
+        )
     }
 }
-impl Space<'_>{
+impl Space<'_> {
     /// Return an unmapped original VA capability to the same address owner.
-    pub fn release(&mut self,reservation:Reservation)->core::result::Result<(),(memory::Error,Reservation)>{
-        let result=(||{
+    pub fn release(
+        &mut self,
+        reservation: Reservation,
+    ) -> core::result::Result<(), (memory::Error, Reservation)> {
+        let result = (|| {
             self.live()?;
-            if reservation.owner!=self.metadata.object(){return Err(memory::Error::Stale)}
-            unsafe{(*self.state).addresses.as_mut().unwrap().release(reservation.lease.ticket)}
-        })();result.map_err(|e|(e,reservation))
+            if reservation.owner != self.metadata.object() {
+                return Err(memory::Error::Stale);
+            }
+            unsafe {
+                (*self.state)
+                    .addresses
+                    .as_mut()
+                    .unwrap()
+                    .release(reservation.lease.ticket)
+            }
+        })();
+        result.map_err(|e| (e, reservation))
     }
     /// Borrow the original unmap Device for one serialized owner pass.
     /// The caller owns scheduling and exact completion routing in its Step;
     /// this mechanism neither builds a graph nor publishes VA retirement.
-    pub fn with_unmap_device<T>(&mut self,unmap:&mut crate::gpu::retirement::Unmap<u64>,
-        action:impl FnOnce(&mut dyn crate::resources::Device)->crate::Result<T>)->crate::Result<T>{
-        self.live().map_err(|_|crate::Error::Quarantined)?;
-        let state=unsafe{&mut*self.state};
-        unsafe{objects::with_memory(|memory|{
-            let mut device=unmap.device(memory,state.tables.as_mut().unwrap(),state.mmu.as_mut().unwrap());
-            action(&mut device)
-        })}
+    pub fn with_unmap_device<T>(
+        &mut self,
+        unmap: &mut crate::gpu::retirement::Unmap<u64>,
+        action: impl FnOnce(&mut dyn crate::resources::Device) -> crate::Result<T>,
+    ) -> crate::Result<T> {
+        self.live().map_err(|_| crate::Error::Quarantined)?;
+        let state = unsafe { &mut *self.state };
+        unsafe {
+            objects::with_memory(|memory| {
+                let mut device = unmap.device(
+                    memory,
+                    state.tables.as_mut().unwrap(),
+                    state.mmu.as_mut().unwrap(),
+                );
+                action(&mut device)
+            })
+        }
     }
     /// Free only the original unpinned backing after its users/MMU fenced.
-    pub fn free(&mut self,id:ObjectId)->memory::Result<()>{self.live()?;unsafe{objects::with_memory(|m|m.free(id))}}
+    pub fn free(&mut self, id: ObjectId) -> memory::Result<()> {
+        self.live()?;
+        unsafe { objects::with_memory(|m| m.free(id)) }
+    }
 }

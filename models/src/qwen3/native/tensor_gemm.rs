@@ -18,12 +18,17 @@ pub enum Variant {
 }
 impl Variant {
     /// Tile and iterator facts of the loaded library entry, shared with dispatch.
-    pub fn layout(self) -> (u32,u32,u32,i64,i64,[i64;8],u32,u32) {
+    pub fn layout(self) -> (u32, u32, u32, i64, i64, [i64; 8], u32, u32) {
         match self {
             Self::Tile256x64K32FourStage => (
-                256, 64, 32, 16, 112,
+                256,
+                64,
+                32,
+                16,
+                112,
                 [2, 4, 2, 2, 16, 0, 128, 16],
-                128, 81920,
+                128,
+                81920,
             ),
             Self::Tile128x128K32FourStage => (
                 128u32,
@@ -106,9 +111,14 @@ impl Variant {
                 73728,
             ),
             Self::Tile64x256K32FourStage => (
-                64, 256, 32, 112, 16,
+                64,
+                256,
+                32,
+                112,
+                16,
                 [2, 8, -6, -6, 16, 384, 512, 64],
-                128, 81920,
+                128,
+                81920,
             ),
             Self::Tile128x256K32ThreeStage => (
                 128,
@@ -120,7 +130,6 @@ impl Variant {
                 256,
                 73728,
             ),
-        
         }
     }
 }

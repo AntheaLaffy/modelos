@@ -2,11 +2,14 @@
 //! Original native causal payload over actual Memory/Mapping owners. No GPU
 //! arithmetic, payload initialization or physical MMU evidence. KV reservations
 //! and parent Object pins are the actual sole Memory implementation.
-use modelos_core::{memory::{
+use modelos_core::{
+    memory::{
         self,
         state::kv::{KvPool, KvReservation},
-    },Handle,Work};
-use modelos_models::{qwen3::native::metadata::{KvAssignment, Layout, Metadata}};
+    },
+    Handle, Work,
+};
+use modelos_models::qwen3::native::metadata::{KvAssignment, Layout, Metadata};
 #[path = "support/gpu_program.rs"]
 mod support;
 fn work(slot: u32, request: u32, position: u32, count: u32) -> Work {
@@ -262,54 +265,108 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
     broker.retire(&mut owner.memory).ok().unwrap();
 }
 
-
 #[test]
 fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     let mut owner = support::Owner::new();
     let mut broker = pool::<2>(&mut owner);
     let mapped = owner.map_object(broker.object(), 0x100000000);
     let prefill = [work(0, 17, 0, 128)];
-    let reservation = broker.reserve(&mut owner.memory, prefill[0].handle, 17, 128, 2).unwrap();
+    let reservation = broker
+        .reserve(&mut owner.memory, prefill[0].handle, 17, 128, 2)
+        .unwrap();
     advance(&reservation, 0); // Pool initialization/visibility is simulated.
     let slots = ids(&reservation);
     let assignments = [KvAssignment::from_memory(&reservation, &slots, &mapped).unwrap()];
     let prompt: Vec<_> = (0..256).map(|i| i % 50).collect();
     let bytes = Layout::capacity(128, 1, broker.tokens()).unwrap() as usize;
     let mut output = vec![0xa5; bytes + 16];
-    let metadata = Metadata {work:&prefill,decode_rows:0,vocabulary:50,context:256,
-        kv_slots:1025,prompt_words:&prompt,prompt_stride:256,assignments:&assignments};
+    let metadata = Metadata {
+        work: &prefill,
+        decode_rows: 0,
+        vocabulary: 50,
+        context: 256,
+        kv_slots: 1025,
+        prompt_words: &prompt,
+        prompt_stride: 256,
+        assignments: &assignments,
+    };
     let layout = metadata.write(&mut output[..bytes]).unwrap();
-    assert_eq!((layout.rows,layout.index_count),(128,0));
-    assert_eq!((wide(&output,layout.ids),wide(&output,layout.ids+127*8)),(0,27));
-    assert!(output[bytes..].iter().all(|&b|b==0xa5));
-    drop(metadata);drop(assignments);
-    reservation.begin_write(33,0,128).unwrap();
-    unsafe{reservation.commit_after_fence(33,&prompt[..128].iter().map(|&t|t as i32).collect::<Vec<_>>(),128)}.unwrap();
-    assert_eq!(reservation.version().position,128);
-    let decode = [work(0,17,128,1)];
-    let assignments = [KvAssignment::from_memory(&reservation,&slots,&mapped).unwrap()];
-    let metadata = Metadata{work:&decode,decode_rows:1,vocabulary:50,context:256,
-        kv_slots:1025,prompt_words:&prompt,prompt_stride:256,assignments:&assignments};
+    assert_eq!((layout.rows, layout.index_count), (128, 0));
+    assert_eq!(
+        (
+            wide(&output, layout.ids),
+            wide(&output, layout.ids + 127 * 8)
+        ),
+        (0, 27)
+    );
+    assert!(output[bytes..].iter().all(|&b| b == 0xa5));
+    drop(metadata);
+    drop(assignments);
+    reservation.begin_write(33, 0, 128).unwrap();
+    unsafe {
+        reservation.commit_after_fence(
+            33,
+            &prompt[..128].iter().map(|&t| t as i32).collect::<Vec<_>>(),
+            128,
+        )
+    }
+    .unwrap();
+    assert_eq!(reservation.version().position, 128);
+    let decode = [work(0, 17, 128, 1)];
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, &mapped).unwrap()];
+    let metadata = Metadata {
+        work: &decode,
+        decode_rows: 1,
+        vocabulary: 50,
+        context: 256,
+        kv_slots: 1025,
+        prompt_words: &prompt,
+        prompt_stride: 256,
+        assignments: &assignments,
+    };
     let layout = metadata.write(&mut output[..bytes]).unwrap();
-    assert_eq!((layout.rows,layout.index_count),(1,129));
-    assert_eq!((wide(&output,layout.ids),wide(&output,layout.positions)),(41,128));
-    assert!(layout.bytes as usize<=bytes);
-    assert!(output[bytes..].iter().all(|&b|b==0xa5));
-    drop(metadata);drop(assignments);
-    broker.release(&mut owner.memory,reservation).ok().unwrap();
-    owner.unmap(mapped);broker.retire(&mut owner.memory).ok().unwrap();
+    assert_eq!((layout.rows, layout.index_count), (1, 129));
+    assert_eq!(
+        (wide(&output, layout.ids), wide(&output, layout.positions)),
+        (41, 128)
+    );
+    assert!(layout.bytes as usize <= bytes);
+    assert!(output[bytes..].iter().all(|&b| b == 0xa5));
+    drop(metadata);
+    drop(assignments);
+    broker.release(&mut owner.memory, reservation).ok().unwrap();
+    owner.unmap(mapped);
+    broker.retire(&mut owner.memory).ok().unwrap();
 }
-
 
 #[test]
 fn decode_operand_addresses_stay_fixed_while_causal_indices_grow() {
     let first = Layout::for_work(&[work(0, 7, 1, 1), work(1, 8, 6, 1)], 2).unwrap();
     for position in [2, 3, 32, 4095] {
-        let next = Layout::for_work(&[work(0, 7, position, 1), work(1, 8, position + 5, 1)], 2).unwrap();
-        assert_eq!((next.ids, next.positions, next.slots, next.lengths, next.indptr,
-            next.qo, next.counter_zero, next.indices),
-            (first.ids, first.positions, first.slots, first.lengths, first.indptr,
-            first.qo, first.counter_zero, first.indices));
+        let next =
+            Layout::for_work(&[work(0, 7, position, 1), work(1, 8, position + 5, 1)], 2).unwrap();
+        assert_eq!(
+            (
+                next.ids,
+                next.positions,
+                next.slots,
+                next.lengths,
+                next.indptr,
+                next.qo,
+                next.counter_zero,
+                next.indices
+            ),
+            (
+                first.ids,
+                first.positions,
+                first.slots,
+                first.lengths,
+                first.indptr,
+                first.qo,
+                first.counter_zero,
+                first.indices
+            )
+        );
         assert_eq!(next.index_count, 2 * position + 7);
         assert_eq!(next.bytes, next.indices + u64::from(next.index_count) * 8);
         assert!(next.indices >= next.counter_zero + 4096);

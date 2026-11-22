@@ -36,9 +36,7 @@ impl<'a> Entry<'a> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Self> {
-        unsafe {
-            Self::at_offset(source, payload, code, 0, template, template_va, windows)
-        }
+        unsafe { Self::at_offset(source, payload, code, 0, template, template_va, windows) }
     }
     /// The same admission for a module that begins at `offset` inside `code`.
     ///
@@ -60,7 +58,13 @@ impl<'a> Entry<'a> {
         windows: &DriverWindows,
     ) -> Result<Self> {
         Self::at_offset_described(
-            source, payload, code, offset, template, template_va, windows,
+            source,
+            payload,
+            code,
+            offset,
+            template,
+            template_va,
+            windows,
             crate::gpu::entry::template,
         )
     }
@@ -81,7 +85,13 @@ impl<'a> Entry<'a> {
         windows: &DriverWindows,
     ) -> Result<Self> {
         Self::at_offset_described(
-            source, payload, code, offset, template, template_va, windows,
+            source,
+            payload,
+            code,
+            offset,
+            template,
+            template_va,
+            windows,
             crate::gpu::entry::template_in_place,
         )
     }
@@ -94,7 +104,12 @@ impl<'a> Entry<'a> {
         template_va: u64,
         windows: &DriverWindows,
         describe: fn(
-            crate::gpu::Cubin<'_>, &str, u64, u64, &mut [u8], &DriverWindows,
+            crate::gpu::Cubin<'_>,
+            &str,
+            u64,
+            u64,
+            &mut [u8],
+            &DriverWindows,
         ) -> Result<crate::gpu::entry::Prepared>,
     ) -> Result<Self> {
         if source.function_only {
@@ -114,7 +129,8 @@ impl<'a> Entry<'a> {
             template_va,
             windows,
             describe,
-        ).inspect_err(|e| {
+        )
+        .inspect_err(|e| {
             use core::sync::atomic::Ordering::Relaxed;
             crate::gpu::entry::ENTRY_SITE.store(7, Relaxed);
             crate::gpu::entry::ENTRY_LEFT.store(*e as u64, Relaxed);

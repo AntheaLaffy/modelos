@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Real ObjectMemory/range/pin and canonical Commit lifecycle; device data and
 //! fences are simulated. No physical KV, COW sharing, GPU or serving evidence.
-use modelos_core::{engine::{CpuKernels, CpuQueue},memory::{state::kv::KvPool, Error, ObjectMemory, Range, Tier},resources::Handle,step::{Device, Node, Op, Producer, Release, Rows, Status, Step}};
+use modelos_core::{
+    engine::{CpuKernels, CpuQueue},
+    memory::{state::kv::KvPool, Error, ObjectMemory, Range, Tier},
+    resources::Handle,
+    step::{Device, Node, Op, Producer, Release, Rows, Status, Step},
+};
 fn memory() -> ObjectMemory<16, 32> {
     let mut m = ObjectMemory::new(71);
     for tier in [Tier::Ram, Tier::Vram] {
@@ -112,7 +117,9 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(step.status(), Status::Running);
     assert_eq!(r.version(), initial);
     assert_eq!(
-        unsafe { modelos_models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) },
+        unsafe {
+            modelos_models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2)
+        },
         Err(modelos_core::Error::State)
     );
     assert_eq!(r.version(), initial);
@@ -165,7 +172,9 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         .unwrap();
     assert_eq!(cancelled.status(), Status::Cancelled);
     assert_eq!(
-        unsafe { modelos_models::qwen3::execution::commit_kv_for_step(&cancelled, &r, &[12, 13], 2) },
+        unsafe {
+            modelos_models::qwen3::execution::commit_kv_for_step(&cancelled, &r, &[12, 13], 2)
+        },
         Err(modelos_core::Error::State)
     );
     unsafe { modelos_models::qwen3::execution::abort_kv_for_step(&cancelled, &r) }.unwrap();
@@ -221,8 +230,8 @@ fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
 mod support;
 #[test]
 fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position() {
-    use modelos_models::{qwen3::native::metadata::{KvAssignment, Layout, Metadata}};
-use modelos_core::{Work};
+    use modelos_core::Work;
+    use modelos_models::qwen3::native::metadata::{KvAssignment, Layout, Metadata};
     let mut owner = support::Owner::new();
     let mut pool =
         KvPool::<4>::allocate(&mut owner.memory, Tier::Vram, 4096, 4096, 32, 16).unwrap();
@@ -335,48 +344,70 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
     assert_eq!(m.stats(Tier::Vram), initial);
 }
 
-
 #[test]
-fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool(){
+fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool() {
     use modelos_core::memory::KvBacking;
-    let mut m=memory();
-    let mut old=KvPool::<8>::allocate(&mut m,Tier::Vram,4096,4096,64,1).unwrap();
-    let old_id=old.object();let live=old.reserve(&mut m,handle(0),7,32,32).unwrap();
-    let before=m.stats(Tier::Vram).allocated_bytes;
-    let backing=KvBacking::reserve(&mut m,Tier::Vram,8192,4096,128,1).unwrap();
-    let new_id=backing.object();assert_ne!(old_id,new_id);
-    assert_eq!(m.stats(Tier::Vram).allocated_bytes,before+8192);
-    let pressure=old.reserve(&mut m,handle(1),8,1,1).err().unwrap();assert_eq!(pressure,Error::NoSpace);
-    old.release(&mut m,live).ok().unwrap();old.retire(&mut m).ok().unwrap();
-    let charge=m.stats(Tier::Vram).allocated_bytes;
-    let mut grown=KvPool::<8>::from_backing(&m,backing).ok().unwrap();
-    assert_eq!(grown.object(),new_id);assert_eq!(grown.tokens(),128);
-    assert_eq!(m.stats(Tier::Vram).allocated_bytes,charge,"handoff does not allocate again");
-    let live=grown.reserve(&mut m,handle(0),9,64,64).unwrap();
-    grown.release(&mut m,live).ok().unwrap();grown.retire(&mut m).ok().unwrap();
-    assert_eq!(m.stats(Tier::Vram).allocated_bytes,0);
+    let mut m = memory();
+    let mut old = KvPool::<8>::allocate(&mut m, Tier::Vram, 4096, 4096, 64, 1).unwrap();
+    let old_id = old.object();
+    let live = old.reserve(&mut m, handle(0), 7, 32, 32).unwrap();
+    let before = m.stats(Tier::Vram).allocated_bytes;
+    let backing = KvBacking::reserve(&mut m, Tier::Vram, 8192, 4096, 128, 1).unwrap();
+    let new_id = backing.object();
+    assert_ne!(old_id, new_id);
+    assert_eq!(m.stats(Tier::Vram).allocated_bytes, before + 8192);
+    let pressure = old.reserve(&mut m, handle(1), 8, 1, 1).err().unwrap();
+    assert_eq!(pressure, Error::NoSpace);
+    old.release(&mut m, live).ok().unwrap();
+    old.retire(&mut m).ok().unwrap();
+    let charge = m.stats(Tier::Vram).allocated_bytes;
+    let mut grown = KvPool::<8>::from_backing(&m, backing).ok().unwrap();
+    assert_eq!(grown.object(), new_id);
+    assert_eq!(grown.tokens(), 128);
+    assert_eq!(
+        m.stats(Tier::Vram).allocated_bytes,
+        charge,
+        "handoff does not allocate again"
+    );
+    let live = grown.reserve(&mut m, handle(0), 9, 64, 64).unwrap();
+    grown.release(&mut m, live).ok().unwrap();
+    grown.retire(&mut m).ok().unwrap();
+    assert_eq!(m.stats(Tier::Vram).allocated_bytes, 0);
 }
 
 #[test]
-fn an_unaffordable_growth_leaves_old_pool_and_other_backing_untouched(){
-    use modelos_core::memory::{state::kv::KvBacking,Kind};
-    let mut m=memory();let other=m.allocate(Kind::Tensor,Tier::Vram,1<<19,4096).unwrap();
-    let mut pool=KvPool::<8>::allocate(&mut m,Tier::Vram,4096,4096,64,1).unwrap();
-    let before=m.stats(Tier::Vram).allocated_bytes;
-    assert!(matches!(KvBacking::reserve(&mut m,Tier::Vram,1<<20,4096,128,1),Err(Error::NoSpace)));
-    assert_eq!(m.stats(Tier::Vram).allocated_bytes,before);assert!(m.get(other).is_ok());
-    let live=pool.reserve(&mut m,handle(0),7,32,32).unwrap();pool.release(&mut m,live).ok().unwrap();
-    pool.retire(&mut m).ok().unwrap();m.free(other).unwrap();
+fn an_unaffordable_growth_leaves_old_pool_and_other_backing_untouched() {
+    use modelos_core::memory::{state::kv::KvBacking, Kind};
+    let mut m = memory();
+    let other = m.allocate(Kind::Tensor, Tier::Vram, 1 << 19, 4096).unwrap();
+    let mut pool = KvPool::<8>::allocate(&mut m, Tier::Vram, 4096, 4096, 64, 1).unwrap();
+    let before = m.stats(Tier::Vram).allocated_bytes;
+    assert!(matches!(
+        KvBacking::reserve(&mut m, Tier::Vram, 1 << 20, 4096, 128, 1),
+        Err(Error::NoSpace)
+    ));
+    assert_eq!(m.stats(Tier::Vram).allocated_bytes, before);
+    assert!(m.get(other).is_ok());
+    let live = pool.reserve(&mut m, handle(0), 7, 32, 32).unwrap();
+    pool.release(&mut m, live).ok().unwrap();
+    pool.retire(&mut m).ok().unwrap();
+    m.free(other).unwrap();
 }
 
 #[test]
-fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim(){
+fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim() {
     use modelos_core::memory::KvBacking;
-    let mut m=memory();let backing=KvBacking::reserve(&mut m,Tier::Vram,4096,4096,64,1).unwrap();
-    let id=backing.object();let pin=m.pin(id).unwrap();
-    let(error,backing)=backing.retire(&mut m).err().unwrap();assert_eq!(error,Error::Busy);assert_eq!(backing.object(),id);
+    let mut m = memory();
+    let backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 64, 1).unwrap();
+    let id = backing.object();
+    let pin = m.pin(id).unwrap();
+    let (error, backing) = backing.retire(&mut m).err().unwrap();
+    assert_eq!(error, Error::Busy);
+    assert_eq!(backing.object(), id);
     m.try_unpin(pin).ok().unwrap();
-    let foreign=ObjectMemory::<16,32>::new(72);
-    let(error,backing)=KvPool::<8>::from_backing(&foreign,backing).err().unwrap();assert_eq!(error,Error::Stale);
-    assert_eq!(backing.object(),id);backing.retire(&mut m).ok().unwrap();
+    let foreign = ObjectMemory::<16, 32>::new(72);
+    let (error, backing) = KvPool::<8>::from_backing(&foreign, backing).err().unwrap();
+    assert_eq!(error, Error::Stale);
+    assert_eq!(backing.object(), id);
+    backing.retire(&mut m).ok().unwrap();
 }

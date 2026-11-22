@@ -52,18 +52,31 @@ impl Move {
     /// `len` entries reach it. Never posted, never drained.
     pub const EMPTY: Move = Move {
         object: Object {
-            id: ObjectId { namespace: 0, slot: 0, generation: 0 },
+            id: ObjectId {
+                namespace: 0,
+                slot: 0,
+                generation: 0,
+            },
             kind: Kind::Tensor,
-            location: Location { tier: Tier::Ram, address: 0 },
+            location: Location {
+                tier: Tier::Ram,
+                address: 0,
+            },
             bytes: 0,
             version: 0,
         },
-        destination: Location { tier: Tier::Ram, address: 0 },
+        destination: Location {
+            tier: Tier::Ram,
+            address: 0,
+        },
     };
     /// Only OS mechanisms construct a plan after retaining its backing. The
     /// Memory transaction still validates its exact pending Object/version.
     pub(crate) fn reserved(object: Object, destination: Location) -> Self {
-        Self { object, destination }
+        Self {
+            object,
+            destination,
+        }
     }
     /// Original retained Object/version described by this token.
     pub fn object(&self) -> Object {
@@ -74,4 +87,3 @@ impl Move {
         self.destination
     }
 }
-

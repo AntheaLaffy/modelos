@@ -11,54 +11,93 @@ pub struct MappedPart<'a> {
     pub mapping: &'a Mapping,
 }
 #[derive(Clone, Copy, Debug)]
-pub struct BoundTensor<'a> { pub source: Tensor<'a>, pub address: u64 }
+pub struct BoundTensor<'a> {
+    pub source: Tensor<'a>,
+    pub address: u64,
+}
 pub struct NativeBinding<'a> {
     directory: NativeDirectory<'a>,
     parts: &'a [MappedPart<'a>],
 }
 impl<'a> NativeBinding<'a> {
     pub fn new(directory: NativeDirectory<'a>, parts: &'a [MappedPart<'a>]) -> Result<Self> {
-        if parts.is_empty() { return Err(Error::Invalid); }
+        if parts.is_empty() {
+            return Err(Error::Invalid);
+        }
         for (i, p) in parts.iter().enumerate() {
             let m = p.mapping;
             let object = m.object();
-            let (namespace,generation) = (object.namespace,object.generation);
-            if namespace == 0 || generation == 0
-                || !m.granule_bytes().is_power_of_two() || m.virtual_address() % m.granule_bytes() != 0
-                || m.bytes() == 0 || m.bytes() % 4096 != 0
-                || p.source.bytes == 0 || p.source.bytes > m.bytes()
+            let (namespace, generation) = (object.namespace, object.generation);
+            if namespace == 0
+                || generation == 0
+                || !m.granule_bytes().is_power_of_two()
+                || m.virtual_address() % m.granule_bytes() != 0
+                || m.bytes() == 0
+                || m.bytes() % 4096 != 0
+                || p.source.bytes == 0
+                || p.source.bytes > m.bytes()
                 || p.source.offset.checked_add(p.source.bytes).is_none()
-                || m.virtual_address().checked_add(m.bytes()).is_none() { return Err(Error::Invalid); }
+                || m.virtual_address().checked_add(m.bytes()).is_none()
+            {
+                return Err(Error::Invalid);
+            }
             for previous in &parts[..i] {
                 let q = previous.source;
-                if p.source.offset < q.offset + q.bytes && q.offset < p.source.offset + p.source.bytes {
+                if p.source.offset < q.offset + q.bytes
+                    && q.offset < p.source.offset + p.source.bytes
+                {
                     return Err(Error::Invalid);
                 }
                 let n = previous.mapping;
-                if m.virtual_address() < n.virtual_address() + n.bytes() && n.virtual_address() < m.virtual_address() + m.bytes() { return Err(Error::Invalid); }
+                if m.virtual_address() < n.virtual_address() + n.bytes()
+                    && n.virtual_address() < m.virtual_address() + m.bytes()
+                {
+                    return Err(Error::Invalid);
+                }
             }
         }
         let binding = Self { directory, parts };
-        for i in 0..directory.metadata().tensor_count { binding.tensor(directory.tensor(i)?)?; }
+        for i in 0..directory.metadata().tensor_count {
+            binding.tensor(directory.tensor(i)?)?;
+        }
         Ok(binding)
     }
-    pub fn directory(&self) -> &NativeDirectory<'a> { &self.directory }
-    pub fn mappings(&self)->impl Iterator<Item=&'a Mapping>+'_ {self.parts.iter().map(|p|p.mapping)}
+    pub fn directory(&self) -> &NativeDirectory<'a> {
+        &self.directory
+    }
+    pub fn mappings(&self) -> impl Iterator<Item = &'a Mapping> + '_ {
+        self.parts.iter().map(|p| p.mapping)
+    }
     pub fn tensor_named(&self, name: &[u8]) -> Result<BoundTensor<'a>> {
         self.tensor(self.directory.tensor_named(name)?)
     }
     fn tensor(&self, source: Tensor<'a>) -> Result<BoundTensor<'a>> {
-        let end = source.offset.checked_add(source.bytes).ok_or(Error::Invalid)?;
+        let end = source
+            .offset
+            .checked_add(source.bytes)
+            .ok_or(Error::Invalid)?;
         let mut at = source.offset;
         let mut address = None;
         while at < end {
-            let part = self.parts.iter().find(|p| p.source.offset <= at
-                && at - p.source.offset < p.source.bytes).ok_or(Error::Invalid)?;
-            let va = part.mapping.virtual_address().checked_add(at - part.source.offset).ok_or(Error::Invalid)?;
+            let part = self
+                .parts
+                .iter()
+                .find(|p| p.source.offset <= at && at - p.source.offset < p.source.bytes)
+                .ok_or(Error::Invalid)?;
+            let va = part
+                .mapping
+                .virtual_address()
+                .checked_add(at - part.source.offset)
+                .ok_or(Error::Invalid)?;
             let first = *address.get_or_insert(va);
-            if va.checked_sub(first) != Some(at - source.offset) { return Err(Error::Invalid); }
+            if va.checked_sub(first) != Some(at - source.offset) {
+                return Err(Error::Invalid);
+            }
             at = end.min(part.source.offset + part.source.bytes);
         }
-        Ok(BoundTensor { source, address: address.ok_or(Error::Invalid)? })
+        Ok(BoundTensor {
+            source,
+            address: address.ok_or(Error::Invalid)?,
+        })
     }
 }

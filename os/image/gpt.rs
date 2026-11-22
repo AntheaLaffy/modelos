@@ -2,8 +2,8 @@
 //! Original firmware disk partition admission. Checks the primary GPT and
 //! complete entry array before exposing the one ModelOS Image extent. No
 //! filesystem, disk loop, source copy, alternate driver or allocation lives here.
-use super::{Error, Result};
 use super::checksum::{crc, Crc32};
+use super::{Error, Result};
 use crate::resources::{Range, SourceExtent};
 const INVALID: Error = Error::Invalid;
 /// The partition type written by the existing firmware disk packager.

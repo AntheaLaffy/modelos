@@ -6,10 +6,13 @@ use crate::qwen3::native::{Error, Result};
 /// Partition capacity the decode and metadata kernels were compiled with
 /// (MAX_KV_SPLITS); an Image's split policy may ask for at most this many.
 pub const MAX_KV_SPLITS: u32 = 8;
-pub(crate) fn scale(dim:u32)->f32 {
-    let x=dim as f64;let mut root=x;
-    for _ in 0..32 {root=(root+x/root)*0.5;}
-    (1.0/root) as f32
+pub(crate) fn scale(dim: u32) -> f32 {
+    let x = dim as f64;
+    let mut root = x;
+    for _ in 0..32 {
+        root = (root + x / root) * 0.5;
+    }
+    (1.0 / root) as f32
 }
 #[repr(C)]
 pub struct DecodeAttention {
@@ -66,11 +69,23 @@ impl DecodeAttention {
     /// policy. Eight is the compiled storage capacity, not a requirement to
     /// launch empty CTAs. Keep all partial/reduction strides unchanged.
     pub fn build_with_maximum(&self, stage: u32, maximum: u32) -> Result<AttentionLaunch> {
-        let q=self.query_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
-        let kv=self.kv_heads.checked_mul(self.head_dim).ok_or(Error::Bounds)?;
-        let packed=q.checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?).ok_or(Error::Bounds)?;
-        if self.head_dim==0 || self.kv_heads==0 || self.query_heads%self.kv_heads!=0 {return Err(Error::Invalid);}
-        if maximum == 0 || maximum > MAX_KV_SPLITS { return Err(Error::Invalid); }
+        let q = self
+            .query_heads
+            .checked_mul(self.head_dim)
+            .ok_or(Error::Bounds)?;
+        let kv = self
+            .kv_heads
+            .checked_mul(self.head_dim)
+            .ok_or(Error::Bounds)?;
+        let packed = q
+            .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
+            .ok_or(Error::Bounds)?;
+        if self.head_dim == 0 || self.kv_heads == 0 || self.query_heads % self.kv_heads != 0 {
+            return Err(Error::Invalid);
+        }
+        if maximum == 0 || maximum > MAX_KV_SPLITS {
+            return Err(Error::Invalid);
+        }
         if stage != 1 && stage != 2 {
             return Err(Error::Unsupported);
         }
@@ -106,7 +121,11 @@ impl DecodeAttention {
             count: 0,
             grid: [
                 self.rows,
-                if stage == 1 { self.kv_heads } else { self.query_heads },
+                if stage == 1 {
+                    self.kv_heads
+                } else {
+                    self.query_heads
+                },
                 if stage == 1 { maximum } else { 1 },
             ],
             block: [128, 1, 1],
@@ -141,8 +160,8 @@ impl DecodeAttention {
                 l.wide(at, p);
             }
             l.word(24, scale(self.head_dim).to_bits()); // float32(1/sqrt(128)), model attention scale
-                                     // Strides in elements, not bytes. Page strides are unused at
-                                     // PAGE_SIZE1 but initialized as in the source's contiguous views.
+                                                        // Strides in elements, not bytes. Page strides are unused at
+                                                        // PAGE_SIZE1 but initialized as in the source's contiguous views.
             for (i, v) in [
                 packed,
                 self.head_dim,
@@ -191,9 +210,15 @@ impl DecodeAttention {
                 l.wide(at, p);
             }
             l.word(24, 1.0f32.to_bits()); // v_scale
-            for (i, v) in [self.query_heads * MAX_KV_SPLITS * self.head_dim, MAX_KV_SPLITS * self.head_dim, self.head_dim, q, self.head_dim]
-                .into_iter()
-                .enumerate()
+            for (i, v) in [
+                self.query_heads * MAX_KV_SPLITS * self.head_dim,
+                MAX_KV_SPLITS * self.head_dim,
+                self.head_dim,
+                q,
+                self.head_dim,
+            ]
+            .into_iter()
+            .enumerate()
             {
                 l.word(48 + 4 * i, v);
             }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Flash weight roles and GGUF facts admitted from the selected Image.
-use modelos_core::{Error, Result};
 use super::record as read;
 use core::mem::size_of;
+use modelos_core::{Error, Result};
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Header {
@@ -97,7 +97,10 @@ pub struct StateOperands {
     pub gdn_conv_offset: u64,
     pub ple_conv: u64,
 }
-pub struct Weights<'a> { data: &'a [u8], header: Header }
+pub struct Weights<'a> {
+    data: &'a [u8],
+    header: Header,
+}
 pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     let h: Header = read(data, 0)?;
     if h.magic != *b"MOSWGT01"
@@ -144,15 +147,23 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     }
     let state_at = cursor.checked_add(7).ok_or(Error::Invalid)? & !7;
     if u64::from(h.state) != state_at
-        || state_at.checked_add(size_of::<StateOperands>() as u64).ok_or(Error::Invalid)? != h.bytes
-        || data[cursor as usize..state_at as usize].iter().any(|&b| b != 0)
+        || state_at
+            .checked_add(size_of::<StateOperands>() as u64)
+            .ok_or(Error::Invalid)?
+            != h.bytes
+        || data[cursor as usize..state_at as usize]
+            .iter()
+            .any(|&b| b != 0)
     {
         return Err(Error::Invalid);
     }
     let state: StateOperands = read(data, state_at)?;
-    if state.rotary.reserved != 0 || state.rotary.max_pos == 0
-        || state.gdn_conv_offset == 0 || state.gdn_conv_offset & 3 != 0
-        || state.ple_conv == 0 || state.ple_conv & 3 != 0
+    if state.rotary.reserved != 0
+        || state.rotary.max_pos == 0
+        || state.gdn_conv_offset == 0
+        || state.gdn_conv_offset & 3 != 0
+        || state.ple_conv == 0
+        || state.ple_conv & 3 != 0
     {
         return Err(Error::Invalid);
     }
@@ -245,27 +256,60 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     Ok(Weights { data, header: h })
 }
 impl Weights<'_> {
-    pub fn geometry(&self) -> Result<Geometry> { read(self.data,u64::from(self.header.geometry)) }
-    pub fn tensor(&self,layer:u32,role:u32)->Result<Weight> {
-        if layer>=self.header.layers || role>=self.header.roles {return Err(Error::Invalid);}
-        read(self.data,u64::from(self.header.tensor_at)+(u64::from(layer)*u64::from(self.header.roles)+u64::from(role))*size_of::<Weight>() as u64)
+    pub fn geometry(&self) -> Result<Geometry> {
+        read(self.data, u64::from(self.header.geometry))
     }
-    pub fn global(&self,role:u32)->Result<Weight> {
-        if role>=self.header.globals {return Err(Error::Invalid);}
-        read(self.data,u64::from(self.header.global_at)+u64::from(role)*size_of::<Weight>() as u64)
+    pub fn tensor(&self, layer: u32, role: u32) -> Result<Weight> {
+        if layer >= self.header.layers || role >= self.header.roles {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            u64::from(self.header.tensor_at)
+                + (u64::from(layer) * u64::from(self.header.roles) + u64::from(role))
+                    * size_of::<Weight>() as u64,
+        )
     }
-    pub fn roles(&self)->u32 {self.header.roles}
-    pub fn globals(&self)->u32 {self.header.globals}
-    pub fn sources(&self)->u32 {self.header.sources}
-    pub fn source(&self,index:u32)->Result<WeightSource> {
-        if index>=self.sources(){return Err(Error::Invalid);}
-        read(self.data,u64::from(self.header.source_at)+u64::from(index)*size_of::<WeightSource>() as u64)
+    pub fn global(&self, role: u32) -> Result<Weight> {
+        if role >= self.header.globals {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            u64::from(self.header.global_at) + u64::from(role) * size_of::<Weight>() as u64,
+        )
     }
-    pub fn blocks(&self)->u32 {self.header.blocks}
-    pub fn block(&self,index:u32)->Result<Block> {
-        if index>=self.blocks(){return Err(Error::Invalid);}
-        read(self.data,u64::from(self.header.block_at)+u64::from(index)*size_of::<Block>() as u64)
+    pub fn roles(&self) -> u32 {
+        self.header.roles
     }
-    pub fn state(&self)->Result<StateOperands> {read(self.data,u64::from(self.header.state))}
+    pub fn globals(&self) -> u32 {
+        self.header.globals
+    }
+    pub fn sources(&self) -> u32 {
+        self.header.sources
+    }
+    pub fn source(&self, index: u32) -> Result<WeightSource> {
+        if index >= self.sources() {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            u64::from(self.header.source_at) + u64::from(index) * size_of::<WeightSource>() as u64,
+        )
+    }
+    pub fn blocks(&self) -> u32 {
+        self.header.blocks
+    }
+    pub fn block(&self, index: u32) -> Result<Block> {
+        if index >= self.blocks() {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            u64::from(self.header.block_at) + u64::from(index) * size_of::<Block>() as u64,
+        )
+    }
+    pub fn state(&self) -> Result<StateOperands> {
+        read(self.data, u64::from(self.header.state))
+    }
 }
-

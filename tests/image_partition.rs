@@ -51,8 +51,14 @@ fn declared_dynamic_table_selects_one_original_extent_and_keeps_metadata_reads_b
     assert_eq!((p.range().address, p.range().bytes), (2 << 20, 2 << 20));
     assert_eq!((p.extent().logical, p.extent().physical), (0, 2 << 20));
     assert_eq!(p.translate(512, 512), Ok((2 << 20) + 512));
-    assert_eq!(p.translate(2 << 20, 1), Err(modelos_core::image::Error::Invalid));
-    assert_eq!(p.translate(u64::MAX, 2), Err(modelos_core::image::Error::Invalid));
+    assert_eq!(
+        p.translate(2 << 20, 1),
+        Err(modelos_core::image::Error::Invalid)
+    );
+    assert_eq!(
+        p.translate(u64::MAX, 2),
+        Err(modelos_core::image::Error::Invalid)
+    );
 }
 #[test]
 fn corrupt_header_array_or_namespace_geometry_never_admits_a_partition() {

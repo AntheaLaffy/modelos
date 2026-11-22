@@ -1,20 +1,26 @@
 // SPDX-License-Identifier: MIT
 //! Actual 0.6B Image -> original SGLang calls/copies -> ONE Program/Step.
 //! Full original CUBIN relocation is real CPU work; upload/execution are mock.
-use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::gpu::page_tables::Mapping;
-use modelos_core::{gpu::{
+use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::{
+    gpu::{
         self,
         channel::{Aliases, Channel, Pending},
         entry::DriverWindows,
         execution::{Flight, GpuDevice, Key},
         launch::LocalStorage,
-    },image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},memory,step::{Device, Status},Handle,Work};
-use modelos_models::{qwen3::{
-        self,
-        native::model::{Forward, ForwardConfig, Layer, Op},
-        program::Storage,
-    }};
+    },
+    image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
+    memory,
+    step::{Device, Status},
+    Handle, Work,
+};
+use modelos_models::qwen3::{
+    self,
+    native::model::{Forward, ForwardConfig, Layer, Op},
+    program::Storage,
+};
 use std::cell::UnsafeCell;
 #[path = "support/model_modules.rs"]
 mod model_modules;
@@ -61,22 +67,74 @@ fn staging<'a>(
             local: 0x5800000000,
         },
         local,
-        timing, initialize_context: true,
+        timing,
+        initialize_context: true,
     }
 }
-fn actual(counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
-    actual_image(&paths::present(paths::native_image("0.6b")), counts, sample, automatic, bridge);
+fn actual(counts: &[u32], sample: bool, automatic: bool, bridge: bool) {
+    actual_image(
+        &paths::present(paths::native_image("0.6b")),
+        counts,
+        sample,
+        automatic,
+        bridge,
+    );
 }
-fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool) {
-    actual_image_budget(path,counts,sample,automatic,bridge,2);
+fn actual_image(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge: bool) {
+    actual_image_budget(path, counts, sample, automatic, bridge, 2);
 }
-fn actual_image_budget(path: &str, counts: &[u32], sample: bool, automatic: bool, bridge:bool, automatic_budget:u32) {
-    actual_image_pool(path,counts,sample,automatic,bridge,automatic_budget,false,None);
+fn actual_image_budget(
+    path: &str,
+    counts: &[u32],
+    sample: bool,
+    automatic: bool,
+    bridge: bool,
+    automatic_budget: u32,
+) {
+    actual_image_pool(
+        path,
+        counts,
+        sample,
+        automatic,
+        bridge,
+        automatic_budget,
+        false,
+        None,
+    );
 }
-fn actual_image_pool(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:bool,automatic_budget:u32,retained_pool:bool,state_tokens:Option<u32>){
-    actual_image_projection(path,counts,sample,automatic,bridge,automatic_budget,retained_pool,state_tokens,false)
+fn actual_image_pool(
+    path: &str,
+    counts: &[u32],
+    sample: bool,
+    automatic: bool,
+    bridge: bool,
+    automatic_budget: u32,
+    retained_pool: bool,
+    state_tokens: Option<u32>,
+) {
+    actual_image_projection(
+        path,
+        counts,
+        sample,
+        automatic,
+        bridge,
+        automatic_budget,
+        retained_pool,
+        state_tokens,
+        false,
+    )
 }
-fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,bridge:bool,automatic_budget:u32,retained_pool:bool,state_tokens:Option<u32>,projection:bool){
+fn actual_image_projection(
+    path: &str,
+    counts: &[u32],
+    sample: bool,
+    automatic: bool,
+    bridge: bool,
+    automatic_budget: u32,
+    retained_pool: bool,
+    state_tokens: Option<u32>,
+    projection: bool,
+) {
     let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
     let mut owner = Owner::new();
@@ -92,20 +150,37 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
             mapping: &rotary,
         },
     ];
-    let selected = modelos_models::activation::Qwen::bind(
-        NativeBinding::new(directory, &parts).unwrap(),
-    ).unwrap();
+    let selected =
+        modelos_models::activation::Qwen::bind(NativeBinding::new(directory, &parts).unwrap())
+            .unwrap();
     use modelos_core::model::activation::Factory;
-    let context_layout=modelos_models::activation::FACTORY.native_layout(&directory).unwrap();
-    assert!(context_layout.align()<=std::mem::align_of::<u64>());
-    let mut context_words=vec![0xa5a5_a5a5_a5a5_a5a5u64;context_layout.size().div_ceil(8)];
-    let context_bytes=unsafe{std::slice::from_raw_parts_mut(context_words.as_mut_ptr().cast::<u8>(),context_layout.size())};
-    assert!(unsafe{modelos_models::activation::FACTORY.bind_native(
-        NativeBinding::new(directory,&parts).unwrap(),&mut context_bytes[..context_layout.size()-1])}.is_err());
-    assert!(context_bytes.iter().all(|b|*b==0xa5));
-    let os_model=unsafe{modelos_models::activation::FACTORY.bind_native(
-        NativeBinding::new(directory,&parts).unwrap(),context_bytes)}.unwrap();
-    let model=selected.model();
+    let context_layout = modelos_models::activation::FACTORY
+        .native_layout(&directory)
+        .unwrap();
+    assert!(context_layout.align() <= std::mem::align_of::<u64>());
+    let mut context_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; context_layout.size().div_ceil(8)];
+    let context_bytes = unsafe {
+        std::slice::from_raw_parts_mut(
+            context_words.as_mut_ptr().cast::<u8>(),
+            context_layout.size(),
+        )
+    };
+    assert!(unsafe {
+        modelos_models::activation::FACTORY.bind_native(
+            NativeBinding::new(directory, &parts).unwrap(),
+            &mut context_bytes[..context_layout.size() - 1],
+        )
+    }
+    .is_err());
+    assert!(context_bytes.iter().all(|b| *b == 0xa5));
+    let os_model = unsafe {
+        modelos_models::activation::FACTORY.bind_native(
+            NativeBinding::new(directory, &parts).unwrap(),
+            context_bytes,
+        )
+    }
+    .unwrap();
+    let model = selected.model();
     let facts = model.facts();
     let payload = ProgramPayload::new(h.programs(), &data).unwrap();
     payload.validate(&directory).unwrap();
@@ -148,7 +223,8 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
         templates.push(vec![0; bytes]);
     }
     let code_refs: Vec<_> = slot.iter().map(|&k| &code[k]).collect();
-    let modules = modelos_core::image::modules::upload::Modules::new(programs, payload, &code_refs).unwrap();
+    let modules =
+        modelos_core::image::modules::upload::Modules::new(programs, payload, &code_refs).unwrap();
     let uploaded = model_modules::upload(&mut owner, modules);
     let functions: Vec<_> = sources
         .iter()
@@ -226,29 +302,52 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
         .map(|w| model_owner::prompt_length(*w, !sample))
         .collect();
     let output_budget = if automatic { automatic_budget } else { 1 };
-    let kv_slots = retained_pool.then(||{
-        let target=state_tokens.unwrap_or(selected.state_layout().unwrap().kv_tokens);
-        let state=modelos_core::model::activation::Model::state_layout_for_tokens(os_model,target).unwrap();
-        assert!(state.kv_tokens<=facts.kv_slots-1);
-        u64::from(state.kv_tokens)+1
-    }).unwrap_or_else(||
-        3 + prompt_lengths.iter().map(|n| u64::from(n + output_budget)).sum::<u64>());
+    let kv_slots = retained_pool
+        .then(|| {
+            let target = state_tokens.unwrap_or(selected.state_layout().unwrap().kv_tokens);
+            let state =
+                modelos_core::model::activation::Model::state_layout_for_tokens(os_model, target)
+                    .unwrap();
+            assert!(state.kv_tokens <= facts.kv_slots - 1);
+            u64::from(state.kv_tokens) + 1
+        })
+        .unwrap_or_else(|| {
+            3 + prompt_lengths
+                .iter()
+                .map(|n| u64::from(n + output_budget))
+                .sum::<u64>()
+        });
     let tensor_bytes = (kv_slots * kv * 2 + 255) & !255;
-    let mut kv_pool=if state_tokens.is_some(){
-        let backing=memory::KvBacking::reserve(&mut owner.memory,memory::Tier::Vram,
-            (tensor_bytes*2*u64::from(facts.layers)+4095)&!4095,2<<20,(kv_slots-1)as u32,1).unwrap();
-        let charge=owner.memory.stats(memory::Tier::Vram).allocated_bytes;
-        let pool=memory::KvPool::<1024>::from_backing(&owner.memory,backing).ok().unwrap();
-        assert_eq!(owner.memory.stats(memory::Tier::Vram).allocated_bytes,charge);pool
-    }else{memory::KvPool::<1024>::allocate(
-        &mut owner.memory,
-        memory::Tier::Vram,
-        (tensor_bytes * 2 * u64::from(facts.layers) + 4095) & !4095,
-        2 << 20,
-        (kv_slots - 1) as u32,
-        1,
-    )
-    .unwrap()};
+    let mut kv_pool = if state_tokens.is_some() {
+        let backing = memory::KvBacking::reserve(
+            &mut owner.memory,
+            memory::Tier::Vram,
+            (tensor_bytes * 2 * u64::from(facts.layers) + 4095) & !4095,
+            2 << 20,
+            (kv_slots - 1) as u32,
+            1,
+        )
+        .unwrap();
+        let charge = owner.memory.stats(memory::Tier::Vram).allocated_bytes;
+        let pool = memory::KvPool::<1024>::from_backing(&owner.memory, backing)
+            .ok()
+            .unwrap();
+        assert_eq!(
+            owner.memory.stats(memory::Tier::Vram).allocated_bytes,
+            charge
+        );
+        pool
+    } else {
+        memory::KvPool::<1024>::allocate(
+            &mut owner.memory,
+            memory::Tier::Vram,
+            (tensor_bytes * 2 * u64::from(facts.layers) + 4095) & !4095,
+            2 << 20,
+            (kv_slots - 1) as u32,
+            1,
+        )
+        .unwrap()
+    };
     let kv_map = owner.map_object(kv_pool.object(), 0x9800000000);
     let mut kv_scratch = Scratch {
         base: kv_map.virtual_address(),
@@ -362,10 +461,22 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     let mut stage = vec![0; 4 << 20];
     let mut push = vec![0; 8192];
     let signal = UnsafeCell::new(0);
-    #[repr(align(16))] struct Reports([UnsafeCell<u64>;4]);
-    let reports=Reports(std::array::from_fn(|_|UnsafeCell::new(0)));
-    let timing=if bridge {Some(unsafe{modelos_core::gpu::program::Timing::after_mapping(
-        MappedRange::new(&frame,(4<<20)+32768+16,32).unwrap(),&reports.0)}.unwrap())} else {None};
+    #[repr(align(16))]
+    struct Reports([UnsafeCell<u64>; 4]);
+    let reports = Reports(std::array::from_fn(|_| UnsafeCell::new(0)));
+    let timing = if bridge {
+        Some(
+            unsafe {
+                modelos_core::gpu::program::Timing::after_mapping(
+                    MappedRange::new(&frame, (4 << 20) + 32768 + 16, 32).unwrap(),
+                    &reports.0,
+                )
+            }
+            .unwrap(),
+        )
+    } else {
+        None
+    };
     let key = Key {
         program: 19,
         segment: 0,
@@ -419,7 +530,7 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
         &f,
         &wrong_last,
         registry,
-        staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
+        staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
         &work,
         &operands
     )
@@ -429,7 +540,7 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
             &f,
             &last,
             registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
             &work,
             &[]
         )
@@ -447,7 +558,7 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
             &truncated,
             &last,
             registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
             &work,
             &operands
         )
@@ -457,7 +568,7 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
         &f,
         &last,
         registry,
-        staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
+        staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
         &work,
         &operands,
     )
@@ -469,19 +580,35 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     assert!(compiled.push_words().len() <= capacity.push_words);
     assert_eq!(compiled.copy_count(), copies + 1);
     if sample && contiguous {
-        assert_eq!(compiled.root_count(), 1, "original dependent forward stays one compute root");
-        assert!(copies <= 1, "only a required independent sampler-counter copy remains");
+        assert_eq!(
+            compiled.root_count(),
+            1,
+            "original dependent forward stays one compute root"
+        );
+        assert!(
+            copies <= 1,
+            "only a required independent sampler-counter copy remains"
+        );
     }
-    if !sample { assert_eq!(copies, 0); }
-    if sample && !contiguous { assert!(copies > 0); }
+    if !sample {
+        assert_eq!(copies, 0);
+    }
+    if sample && !contiguous {
+        assert!(copies > 0);
+    }
     assert_eq!(
         compiled.tokens_address(),
         if sample { Some(f.tokens) } else { None }
     );
     assert_eq!(
         compiled.push_words().len(),
-        23 + ((compiled.root_count() - 1) as usize) * 16 + (copies as usize + 1) * 23
-            + if timing.is_some() {modelos_core::gpu::program::Timing::PUSH_WORDS} else {0}
+        23 + ((compiled.root_count() - 1) as usize) * 16
+            + (copies as usize + 1) * 23
+            + if timing.is_some() {
+                modelos_core::gpu::program::Timing::PUSH_WORDS
+            } else {
+                0
+            }
     );
     if !sample {
         assert_eq!(
@@ -529,13 +656,13 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
         assert_eq!(step.status(), Status::Running);
     }
     unsafe {
-        std::ptr::write_volatile(reports.0[1].get(),100);
-        std::ptr::write_volatile(reports.0[3].get(),350);
-        std::ptr::write_volatile(signal.get(),91);
+        std::ptr::write_volatile(reports.0[1].get(), 100);
+        std::ptr::write_volatile(reports.0[3].get(), 350);
+        std::ptr::write_volatile(signal.get(), 91);
     }
-    let completion=device.poll().unwrap().unwrap();
-    assert_eq!(completion.busy_ns,if timing.is_some(){250}else{0});
-    step.complete(0,completion).unwrap();
+    let completion = device.poll().unwrap().unwrap();
+    assert_eq!(completion.busy_ns, if timing.is_some() { 250 } else { 0 });
+    step.complete(0, completion).unwrap();
     assert_eq!(step.status(), Status::Complete);
     assert!(device.into_channel().is_ok());
     println!("actual native model key={} {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",facts.key,kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
@@ -557,7 +684,7 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
             &aliased,
             &last,
             registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
+            staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
             &work,
             &aliased_operands
         )
@@ -596,19 +723,30 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     // Actual ObjectMemory allocation/pins and PTE mapping, but physical pool
     // initialization, its CPU alias and device/MMU visibility are EMULATED.
     let mut kv_source =
-        unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }
-            .unwrap();
-    let inputs=if bridge {
-        unsafe{modelos_core::model::activation::Model::initialize_inputs(os_model,
-            MappedRange::new(&prompt_map,0,prompt_bytes as u64).unwrap(),&mut prompt_cells,&mut kv_source)}.unwrap();None
-    }else{Some(unsafe {
-        selected.initialize_inputs(
-            MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
-            &mut prompt_cells,
-            &mut kv_source,
+        unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }.unwrap();
+    let inputs = if bridge {
+        unsafe {
+            modelos_core::model::activation::Model::initialize_inputs(
+                os_model,
+                MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
+                &mut prompt_cells,
+                &mut kv_source,
+            )
+        }
+        .unwrap();
+        None
+    } else {
+        Some(
+            unsafe {
+                selected.initialize_inputs(
+                    MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
+                    &mut prompt_cells,
+                    &mut kv_source,
+                )
+            }
+            .unwrap(),
         )
-    }
-    .unwrap())};
+    };
 
     let decode_rows = if phase == 1 {
         work.len() as u32
@@ -618,14 +756,15 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     let input_layout = qwen3::native::metadata::Layout::for_work(&work, decode_rows).unwrap();
     // Automatic successor shapes use the same Image/pool upper footprint as
     // activation, not just the first manual Work's serialized byte count.
-    let input_bytes=if automatic {
-        qwen3::native::metadata::Layout::capacity(facts.rows,facts.batch,(kv_slots-1)as u32).unwrap()
-    }else{input_layout.bytes};
+    let input_bytes = if automatic {
+        qwen3::native::metadata::Layout::capacity(facts.rows, facts.batch, (kv_slots - 1) as u32)
+            .unwrap()
+    } else {
+        input_layout.bytes
+    };
     let input_map = owner.map_in(memory::Tier::Ram, 0xd000000000, input_bytes);
     let metadata_map = owner.map(0xe000000000, input_bytes);
-    let input_cells: Vec<_> = (0..input_bytes)
-        .map(|_| UnsafeCell::new(0xa5u8))
-        .collect();
+    let input_cells: Vec<_> = (0..input_bytes).map(|_| UnsafeCell::new(0xa5u8)).collect();
     // Expected logical IDs follow the SAME broker's admission order, including
     // its page granularity; these tables are observations, never reservations.
     let mut next_slot = 1u32;
@@ -639,15 +778,28 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
         })
         .collect();
     let alias = owner.alias(&input_map, 0xf000000000);
-    assert!(unsafe { selected.initialize_metadata(
-        MappedRange::new(&input_map, 0, input_bytes).unwrap(), &input_cells,
-        MappedRange::new(&alias, 0, input_bytes).unwrap(), &kv_map,
-    ) }.is_err(), "different VA of the same physical source cannot become a copy target");
+    assert!(
+        unsafe {
+            selected.initialize_metadata(
+                MappedRange::new(&input_map, 0, input_bytes).unwrap(),
+                &input_cells,
+                MappedRange::new(&alias, 0, input_bytes).unwrap(),
+                &kv_map,
+            )
+        }
+        .is_err(),
+        "different VA of the same physical source cannot become a copy target"
+    );
     owner.unmap(alias);
-    assert!(unsafe { selected.initialize_metadata(
-        MappedRange::new(&input_map, 0, input_bytes).unwrap(), &input_cells,
-        MappedRange::new(&metadata_map, 0, input_bytes - 1).unwrap(), &kv_map,
-    ) }.is_err());
+    assert!(unsafe {
+        selected.initialize_metadata(
+            MappedRange::new(&input_map, 0, input_bytes).unwrap(),
+            &input_cells,
+            MappedRange::new(&metadata_map, 0, input_bytes - 1).unwrap(),
+            &kv_map,
+        )
+    }
+    .is_err());
     let metadata = unsafe {
         selected.initialize_metadata(
             MappedRange::new(&input_map, 0, input_bytes).unwrap(),
@@ -661,18 +813,37 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     retained.push(&input_map);
     retained.push(&metadata_map);
     let activation = model_owner::activation();
-    let readback=if bridge {
-        unsafe{modelos_core::model::activation::Model::initialize_metadata(os_model,MappedRange::new(&input_map,0,input_bytes).unwrap(),&input_cells,
-            MappedRange::new(&metadata_map,0,input_bytes).unwrap(),&kv_map)}.unwrap();
-        unsafe{modelos_core::model::activation::Model::initialize_output(os_model,
-            MappedRange::new(&token_map,0,u64::from(facts.batch)*8).unwrap(),&token_cells)}.unwrap();None
-    }else{Some(unsafe {
-        selected.initialize_output(
-            MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
-            &token_cells,
+    let readback = if bridge {
+        unsafe {
+            modelos_core::model::activation::Model::initialize_metadata(
+                os_model,
+                MappedRange::new(&input_map, 0, input_bytes).unwrap(),
+                &input_cells,
+                MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
+                &kv_map,
+            )
+        }
+        .unwrap();
+        unsafe {
+            modelos_core::model::activation::Model::initialize_output(
+                os_model,
+                MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
+                &token_cells,
+            )
+        }
+        .unwrap();
+        None
+    } else {
+        Some(
+            unsafe {
+                selected.initialize_output(
+                    MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
+                    &token_cells,
+                )
+            }
+            .unwrap(),
         )
-    }
-    .unwrap())};
+    };
 
     let image = modelos_core::Image::native(&model.envelope().unwrap(), h.weights().bytes)
         .unwrap()
@@ -681,79 +852,162 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     let recipe = selected.execution_layout(registry).unwrap();
     let state = selected.state_layout().unwrap();
     assert_eq!(state.kv_tokens, facts.sequence.min(facts.kv_slots - 1));
-    let limit=modelos_core::model::activation::Model::state_layout_for_tokens(os_model,u32::MAX).unwrap();
-    assert_eq!(limit.kv_tokens,facts.kv_slots-1);
-    assert!(limit.kv_bytes>=state.kv_bytes && limit.metadata_bytes>=state.metadata_bytes);
-    assert!(modelos_core::model::activation::Model::state_layout_for_tokens(os_model,0).is_err());
-    assert_eq!(state.kv_bytes, state.kv_stride * 2 * u64::from(facts.layers));
-    assert_eq!(recipe.staging().descriptors, model.native_staging_layout(registry).unwrap().descriptors);
+    let limit = modelos_core::model::activation::Model::state_layout_for_tokens(os_model, u32::MAX)
+        .unwrap();
+    assert_eq!(limit.kv_tokens, facts.kv_slots - 1);
+    assert!(limit.kv_bytes >= state.kv_bytes && limit.metadata_bytes >= state.metadata_bytes);
+    assert!(modelos_core::model::activation::Model::state_layout_for_tokens(os_model, 0).is_err());
+    assert_eq!(
+        state.kv_bytes,
+        state.kv_stride * 2 * u64::from(facts.layers)
+    );
+    assert_eq!(
+        recipe.staging().descriptors,
+        model.native_staging_layout(registry).unwrap().descriptors
+    );
     assert!(recipe.frame().align() <= core::mem::align_of::<u64>());
     let mut argument_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; recipe.frame().size().div_ceil(8)];
-    let argument_bytes = unsafe { core::slice::from_raw_parts_mut(
-        argument_words.as_mut_ptr().cast::<u8>(), argument_words.len() * 8,
-    ) };
+    let argument_bytes = unsafe {
+        core::slice::from_raw_parts_mut(
+            argument_words.as_mut_ptr().cast::<u8>(),
+            argument_words.len() * 8,
+        )
+    };
     // Refuse undersized CPU and KV extents before writing the caller's frame.
-    assert!(unsafe { recipe.initialize(&selected, &mut argument_bytes[..recipe.frame().size()-1],
-        MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(), tensor_bytes) }.is_err());
-    assert!(unsafe { recipe.initialize(&selected, argument_bytes,
-        MappedRange::new(&kv_map,0,tensor_bytes).unwrap(), tensor_bytes) }.is_err());
+    assert!(unsafe {
+        recipe.initialize(
+            &selected,
+            &mut argument_bytes[..recipe.frame().size() - 1],
+            MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
+            tensor_bytes,
+        )
+    }
+    .is_err());
+    assert!(unsafe {
+        recipe.initialize(
+            &selected,
+            argument_bytes,
+            MappedRange::new(&kv_map, 0, tensor_bytes).unwrap(),
+            tensor_bytes,
+        )
+    }
+    .is_err());
     assert!(argument_bytes.iter().all(|b| *b == 0xa5));
-    let arguments=if bridge {
-        unsafe{modelos_core::model::activation::Model::initialize_arguments(os_model,registry,
-            argument_bytes,MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),tensor_bytes)}.unwrap();None
-    }else{Some(unsafe{recipe.initialize(&selected,argument_bytes,
-        MappedRange::new(&kv_map,0,kv_map.bytes()).unwrap(),tensor_bytes)}.unwrap())};
-    let generated_forward=arguments.as_ref().map(|arguments| {
-        let modelos_models::activation::Arguments::Qwen3(qwen_arguments)=arguments;
-        assert_eq!(qwen_arguments.layers.len(),layers.len());
-        for(actual,expected)in qwen_arguments.layers.iter().zip(&layers){
-            assert_eq!((actual.k,actual.v,actual.down_weight),(expected.k,expected.v,expected.down_weight));
+    let arguments = if bridge {
+        unsafe {
+            modelos_core::model::activation::Model::initialize_arguments(
+                os_model,
+                registry,
+                argument_bytes,
+                MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
+                tensor_bytes,
+            )
+        }
+        .unwrap();
+        None
+    } else {
+        Some(
+            unsafe {
+                recipe.initialize(
+                    &selected,
+                    argument_bytes,
+                    MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
+                    tensor_bytes,
+                )
+            }
+            .unwrap(),
+        )
+    };
+    let generated_forward = arguments.as_ref().map(|arguments| {
+        let modelos_models::activation::Arguments::Qwen3(qwen_arguments) = arguments;
+        assert_eq!(qwen_arguments.layers.len(), layers.len());
+        for (actual, expected) in qwen_arguments.layers.iter().zip(&layers) {
+            assert_eq!(
+                (actual.k, actual.v, actual.down_weight),
+                (expected.k, expected.v, expected.down_weight)
+            );
         }
         qwen_arguments.forward
     });
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
-    let mut manual_runtime=std::mem::MaybeUninit::uninit();
+    let mut manual_runtime = std::mem::MaybeUninit::uninit();
     let binding = if bridge {
-            unsafe {modelos_core::model::activation::Model::bind_execution(os_model,
-                &activation,channel_for_owner(),37,&mut flights_for_owner,registry,
-                staging(&frame, &resident,&mut stage,&mut push,&signal,local,timing),&retained,
-                MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),kv_slots as u32,simulated_compute_units)
-            }.ok().unwrap()
-    }else if automatic {
-        let rounds = unsafe { arguments.unwrap().rounds(
-            &selected, registry, MappedRange::new(&work_map,0,work_map.bytes()).unwrap(),
-            &metadata, kv_slots as u32, simulated_compute_units) }.unwrap();
+        unsafe {
+            modelos_core::model::activation::Model::bind_execution(
+                os_model,
+                &activation,
+                channel_for_owner(),
+                37,
+                &mut flights_for_owner,
+                registry,
+                staging(
+                    &frame, &resident, &mut stage, &mut push, &signal, local, timing,
+                ),
+                &retained,
+                MappedRange::new(&work_map, 0, work_map.bytes()).unwrap(),
+                kv_slots as u32,
+                simulated_compute_units,
+            )
+        }
+        .ok()
+        .unwrap()
+    } else if automatic {
+        let rounds = unsafe {
+            arguments.unwrap().rounds(
+                &selected,
+                registry,
+                MappedRange::new(&work_map, 0, work_map.bytes()).unwrap(),
+                &metadata,
+                kv_slots as u32,
+                simulated_compute_units,
+            )
+        }
+        .unwrap();
         (unsafe {
-        selected.bind_execution(
-            &activation,
-            channel_for_owner(),
-            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
-            &mut flights_for_owner,
-            registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
-            &retained,
-            readback.unwrap(),
-            inputs.unwrap(),
-        )
-    }
-    .ok()
-    .unwrap()).with_automatic(rounds).ok().unwrap()
-    } else { manual_runtime.write(qwen3::execution::RuntimeSlot::new(unsafe {
-        selected.bind_execution(
-            &activation,
-            channel_for_owner(),
-            37, // Synthetic fixture ID; production supplies the OS/runlist ID.
-            &mut flights_for_owner,
-            registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local,timing),
-            &retained,
-            readback.unwrap(),
-            inputs.unwrap(),
-        )
-    }
-    .ok()
-    .unwrap())).binding().unwrap() };
+            selected.bind_execution(
+                &activation,
+                channel_for_owner(),
+                37, // Synthetic fixture ID; production supplies the OS/runlist ID.
+                &mut flights_for_owner,
+                registry,
+                staging(
+                    &frame, &resident, &mut stage, &mut push, &signal, local, timing,
+                ),
+                &retained,
+                readback.unwrap(),
+                inputs.unwrap(),
+            )
+        }
+        .ok()
+        .unwrap())
+        .with_automatic(rounds)
+        .ok()
+        .unwrap()
+    } else {
+        manual_runtime
+            .write(qwen3::execution::RuntimeSlot::new(
+                unsafe {
+                    selected.bind_execution(
+                        &activation,
+                        channel_for_owner(),
+                        37, // Synthetic fixture ID; production supplies the OS/runlist ID.
+                        &mut flights_for_owner,
+                        registry,
+                        staging(
+                            &frame, &resident, &mut stage, &mut push, &signal, local, timing,
+                        ),
+                        &retained,
+                        readback.unwrap(),
+                        inputs.unwrap(),
+                    )
+                }
+                .ok()
+                .unwrap(),
+            ))
+            .binding()
+            .unwrap()
+    };
     let round = modelos_models::qwen3::execution::Round {
         phase: if phase == 1 {
             modelos_core::Phase::Decode
@@ -770,79 +1024,129 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
     };
     if automatic {
         if projection {
-            model_owner::drive_checkpoint(binding,image,round,kernels,&signal,&token_cells);
-        }else if retained_pool{
-            model_owner::drive_automatic_pressure(binding,image,round,&signal,&token_cells,output_budget,state_tokens.is_none());
-        }else{model_owner::drive_automatic(binding,image,round,&signal,&token_cells,output_budget);}
-        if bridge{unsafe{os_model.retire()};assert_eq!(os_model.facts().key,facts.key);assert!(os_model.state_layout().is_err());}
+            model_owner::drive_checkpoint(binding, image, round, kernels, &signal, &token_cells);
+        } else if retained_pool {
+            model_owner::drive_automatic_pressure(
+                binding,
+                image,
+                round,
+                &signal,
+                &token_cells,
+                output_budget,
+                state_tokens.is_none(),
+            );
+        } else {
+            model_owner::drive_automatic(
+                binding,
+                image,
+                round,
+                &signal,
+                &token_cells,
+                output_budget,
+            );
+        }
+        if bridge {
+            unsafe { os_model.retire() };
+            assert_eq!(os_model.facts().key, facts.key);
+            assert!(os_model.state_layout().is_err());
+        }
 
-        if work.len()==1 && !projection {
-        if let Some(generated_forward)=generated_forward {
-        let f=unsafe{(&*generated_forward.get()).as_ref().unwrap()};
-        assert_eq!((f.rows,f.outputs,f.phase,f.decode_rows,f.device_cores),(1,1,1,0,simulated_compute_units));
-        assert_eq!(f.down_splits, qwen3::native::workspace::DOWN_SPLITS);
-        assert_eq!(f.selected, f.hidden, "automatic decode head reads the actual normalized row view");
-        assert_eq!(f.layers.len(),facts.layers as usize);
-        }
-        // The actual serializer consumed generated token17 at position128,
-        // while the prior canonical Commit had consumed only the known prompt.
-        let layout=qwen3::native::metadata::Layout::for_work(&[Work{position:128,count:1,token:17,..work[0]}],1).unwrap();
-        let wide=|offset:u64|u64::from_le_bytes((0..8).map(|i|unsafe{*input_cells[(offset+i) as usize].get()}).collect::<Vec<_>>().try_into().unwrap());
-        assert_eq!((wide(layout.ids),wide(layout.positions),wide(layout.slots)),(17,128,129));
-        }
-    } else {model_owner::drive(binding, image, round, kernels, &signal, &token_cells);}
-    if !automatic {
-    // The first active CB0 belongs to the original embedding (bank offset0).
-    // Decode its REAL Image parameter base, rather than searching stale padding
-    // for an address. Its TensorInfo input must name the newly prepared buffer.
-    let embedding = entries
-        .iter()
-        .find(|entry| entry.source().role == b"embedding")
-        .unwrap();
-    let parameter = embedding.resources().parameter_base as usize + 432;
-    assert_eq!(
-        u64::from_le_bytes(stage[parameter..parameter + 8].try_into().unwrap()),
-        metadata_map.virtual_address() + input_layout.ids
-    );
-    assert_ne!(metadata_map.virtual_address() + input_layout.ids, f.ids);
-    // Inspect the input bytes the actual Engine prepared from reserve-owned
-    // prompts, not the fixture's old scratch metadata or initial token=0.
-    let bytes: Vec<_> = input_cells
-        .iter()
-        .map(|c| unsafe { std::ptr::read_volatile(c.get()) })
-        .collect();
-    let wide =
-        |at: u64| u64::from_le_bytes(bytes[at as usize..at as usize + 8].try_into().unwrap());
-    let mut row = 0;
-    for (i, w) in work.iter().enumerate() {
-        for p in w.position..w.position + w.count {
+        if work.len() == 1 && !projection {
+            if let Some(generated_forward) = generated_forward {
+                let f = unsafe { (&*generated_forward.get()).as_ref().unwrap() };
+                assert_eq!(
+                    (f.rows, f.outputs, f.phase, f.decode_rows, f.device_cores),
+                    (1, 1, 1, 0, simulated_compute_units)
+                );
+                assert_eq!(f.down_splits, qwen3::native::workspace::DOWN_SPLITS);
+                assert_eq!(
+                    f.selected, f.hidden,
+                    "automatic decode head reads the actual normalized row view"
+                );
+                assert_eq!(f.layers.len(), facts.layers as usize);
+            }
+            // The actual serializer consumed generated token17 at position128,
+            // while the prior canonical Commit had consumed only the known prompt.
+            let layout = qwen3::native::metadata::Layout::for_work(
+                &[Work {
+                    position: 128,
+                    count: 1,
+                    token: 17,
+                    ..work[0]
+                }],
+                1,
+            )
+            .unwrap();
+            let wide = |offset: u64| {
+                u64::from_le_bytes(
+                    (0..8)
+                        .map(|i| unsafe { *input_cells[(offset + i) as usize].get() })
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .unwrap(),
+                )
+            };
             assert_eq!(
-                wide(input_layout.ids + row * 8),
-                if i < (decode_rows as usize) {
-                    w.token as u64
-                } else {
-                    ((p + 7) % facts.vocab) as u64
-                }
+                (wide(layout.ids), wide(layout.positions), wide(layout.slots)),
+                (17, 128, 129)
             );
-            assert_eq!(wide(input_layout.positions + row * 8), p as u64);
-            assert_eq!(
-                wide(input_layout.slots + row * 8),
-                slot_tables[i][p as usize] as u64
-            );
-            row += 1;
         }
+    } else {
+        model_owner::drive(binding, image, round, kernels, &signal, &token_cells);
     }
-    assert!(bytes[input_layout.counter_zero as usize..input_layout.counter_zero as usize + 4096]
-        .iter()
-        .all(|&b| b == 0));
-    drop(native_inputs);
-    drop(kv_source);
-    assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
-    owner.unmap(kv_map);
-    kv_pool.retire(&mut owner.memory).ok().unwrap();
-    owner.retire(input_map);
-    owner.retire(metadata_map);
-    owner.retire(token_map);
+    if !automatic {
+        // The first active CB0 belongs to the original embedding (bank offset0).
+        // Decode its REAL Image parameter base, rather than searching stale padding
+        // for an address. Its TensorInfo input must name the newly prepared buffer.
+        let embedding = entries
+            .iter()
+            .find(|entry| entry.source().role == b"embedding")
+            .unwrap();
+        let parameter = embedding.resources().parameter_base as usize + 432;
+        assert_eq!(
+            u64::from_le_bytes(stage[parameter..parameter + 8].try_into().unwrap()),
+            metadata_map.virtual_address() + input_layout.ids
+        );
+        assert_ne!(metadata_map.virtual_address() + input_layout.ids, f.ids);
+        // Inspect the input bytes the actual Engine prepared from reserve-owned
+        // prompts, not the fixture's old scratch metadata or initial token=0.
+        let bytes: Vec<_> = input_cells
+            .iter()
+            .map(|c| unsafe { std::ptr::read_volatile(c.get()) })
+            .collect();
+        let wide =
+            |at: u64| u64::from_le_bytes(bytes[at as usize..at as usize + 8].try_into().unwrap());
+        let mut row = 0;
+        for (i, w) in work.iter().enumerate() {
+            for p in w.position..w.position + w.count {
+                assert_eq!(
+                    wide(input_layout.ids + row * 8),
+                    if i < (decode_rows as usize) {
+                        w.token as u64
+                    } else {
+                        ((p + 7) % facts.vocab) as u64
+                    }
+                );
+                assert_eq!(wide(input_layout.positions + row * 8), p as u64);
+                assert_eq!(
+                    wide(input_layout.slots + row * 8),
+                    slot_tables[i][p as usize] as u64
+                );
+                row += 1;
+            }
+        }
+        assert!(bytes
+            [input_layout.counter_zero as usize..input_layout.counter_zero as usize + 4096]
+            .iter()
+            .all(|&b| b == 0));
+        drop(native_inputs);
+        drop(kv_source);
+        assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
+        owner.unmap(kv_map);
+        kv_pool.retire(&mut owner.memory).ok().unwrap();
+        owner.retire(input_map);
+        owner.retire(metadata_map);
+        owner.retire(token_map);
     }
     owner.retire(prompt_map);
     drop(entries);
@@ -863,7 +1167,7 @@ fn actual_image_projection(path:&str,counts:&[u32],sample:bool,automatic:bool,br
 fn run(counts: Vec<u32>, sample: bool) {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(move || actual(&counts, sample, false,false))
+        .spawn(move || actual(&counts, sample, false, false))
         .unwrap()
         .join()
         .unwrap();
@@ -892,96 +1196,208 @@ fn actual_native_continuation4097() {
 
 #[test]
 fn actual_native_single_prefill128() {
-    std::thread::Builder::new().stack_size(16 << 20)
-        .spawn(||actual(&[128],true,true,false)).unwrap().join().unwrap();
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| actual(&[128], true, true, false))
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
-fn actual_image_factory_context_prefill128_decode1(){
-    std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual(&[128],true,true,true)).unwrap().join().unwrap();
+fn actual_image_factory_context_prefill128_decode1() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| actual(&[128], true, true, true))
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 /// The same original factory, compiler and owner fixture on the sole 8B Image.
 /// This is command/metadata and simulated-release coverage, not GPU arithmetic.
 #[test]
-fn actual_image_8b_factory_context_prefill128_decode1(){
-    std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image(&paths::present(paths::native_image("8b")), &[128],true,true,true))
-        .unwrap().join().unwrap();
+fn actual_image_8b_factory_context_prefill128_decode1() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            actual_image(
+                &paths::present(paths::native_image("8b")),
+                &[128],
+                true,
+                true,
+                true,
+            )
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
-
 
 /// Real 8B Image/schema/module ABI and one owner Step; device math is emulated.
 #[test]
 fn actual_image_8b_batch16_decode() {
-    std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image(&paths::present(paths::native_image("8b")), &[1;16],true,false,false))
-        .unwrap().join().unwrap();
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            actual_image(
+                &paths::present(paths::native_image("8b")),
+                &[1; 16],
+                true,
+                false,
+                false,
+            )
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
 fn actual_image_8b_batch16_prefill_rows128() {
-    std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image(&paths::present(paths::native_image("8b")), &[8;16],true,false,false))
-        .unwrap().join().unwrap();
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            actual_image(
+                &paths::present(paths::native_image("8b")),
+                &[8; 16],
+                true,
+                false,
+                false,
+            )
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
 fn actual_image_8b_automatic_late_prefill_with_decode() {
-    std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image(&paths::present(paths::native_image("8b")), &[8;16],true,true,true))
-        .unwrap().join().unwrap();
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            actual_image(
+                &paths::present(paths::native_image("8b")),
+                &[8; 16],
+                true,
+                true,
+                true,
+            )
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 /// A caller-sized owner event arena handles the actual 0.6B Image's B128.
 /// Activation visibility, kernel math and release signals remain emulated.
 #[test]
 fn actual_image_06b_automatic_batch128_late_prefill_with_decode() {
-    std::thread::Builder::new().stack_size(16<<20)
-        .spawn(||actual_image(&paths::present(paths::native_image("0.6b")), &[2;128],true,true,true))
-        .unwrap().join().unwrap();
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            actual_image(
+                &paths::present(paths::native_image("0.6b")),
+                &[2; 128],
+                true,
+                true,
+                true,
+            )
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 /// Unequal functional prompts and a 32-token completion budget fit the same
 /// private KV reservation demand as the first physical short-shape cohort.
 #[test]
 fn actual_image_06b_automatic_batch128_unequal_short_prompts() {
-    std::thread::Builder::new().stack_size(16<<20).spawn(|| {
-        let lengths=[1,2,3,7,17,31,32];
-        let counts:Vec<_>=(0..128).map(|i|lengths[i%lengths.len()]).collect();
-        actual_image_budget(&paths::present(paths::native_image("0.6b")),&counts,true,true,true,32);
-    }).unwrap().join().unwrap();
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let lengths = [1, 2, 3, 7, 17, 31, 32];
+            let counts: Vec<_> = (0..128).map(|i| lengths[i % lengths.len()]).collect();
+            actual_image_budget(
+                &paths::present(paths::native_image("0.6b")),
+                &counts,
+                true,
+                true,
+                true,
+                32,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
-
 
 /// Original 128/128 admission geometry over the actual Image's initial KV
 /// footprint. The original owner/compiler and Memory release all reservations;
 /// HTTP decoding is binary here and GPU math/MMU remain emulated.
 #[test]
-fn actual_image_06b_http128_waits_for_the_original_kv_pool(){
-    std::thread::Builder::new().stack_size(16<<20).spawn(||{
-        actual_image_pool(&paths::present(paths::native_image("0.6b")),
-            &[128;32],true,true,true,128,true,None);
-    }).unwrap().join().unwrap();
+fn actual_image_06b_http128_waits_for_the_original_kv_pool() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            actual_image_pool(
+                &paths::present(paths::native_image("0.6b")),
+                &[128; 32],
+                true,
+                true,
+                true,
+                128,
+                true,
+                None,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
-
 
 /// Owner-selected physical capacity covers all original-length reservations.
 /// Initial template rows obey the same Image bound; actual successors are
 /// chunked by the automatic owner. Math/MMU/releases remain CPU-emulated.
 #[test]
-fn actual_image_06b_http128_uses_owner_selected_state_capacity(){
-    std::thread::Builder::new().stack_size(16<<20).spawn(||{
-        actual_image_pool(&paths::present(paths::native_image("0.6b")),
-            &[128;64],true,true,true,128,true,Some(128*(128+128)));
-    }).unwrap().join().unwrap();
+fn actual_image_06b_http128_uses_owner_selected_state_capacity() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            actual_image_pool(
+                &paths::present(paths::native_image("0.6b")),
+                &[128; 64],
+                true,
+                true,
+                true,
+                128,
+                true,
+                Some(128 * (128 + 128)),
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
-fn actual_image_06b_checkpoint_uses_the_bound_runtime_state_codec(){
-    std::thread::Builder::new().stack_size(32<<20).spawn(||{
-        actual_image_projection(&paths::present(paths::native_image("0.6b")),
-            &[128],false,true,true,1,false,None,true);
-    }).unwrap().join().unwrap();
+fn actual_image_06b_checkpoint_uses_the_bound_runtime_state_codec() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            actual_image_projection(
+                &paths::present(paths::native_image("0.6b")),
+                &[128],
+                false,
+                true,
+                true,
+                1,
+                false,
+                None,
+                true,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }

@@ -10,12 +10,12 @@
 //! come from each Image/Request; a refused submit is never retried with a
 //! guessed shape. This module contains no transport, allocator or device loop.
 
-use crate::engine::objects::{Admission, Handle};
 /// The event a pass publishes; public because the serving stage frames it.
 pub use crate::engine::objects::Event;
+use crate::engine::objects::{Admission, Handle};
 use crate::engine::policy::Observation;
 use crate::{Error, Result};
-use alloc::{vec,vec::Vec};
+use alloc::{vec, vec::Vec};
 
 /// The most Instances one pass visits. The registry's own limit is smaller;
 /// a pass that meets more reports the rest as overflow rather than truncating
@@ -59,98 +59,123 @@ pub fn pass<S>(
 ) -> Result<Pass> {
     let mut pass = Pass::default();
     events.fill(None);
-    let count=candidates.len().min(MAX_INSTANCES);
-    pass.overflow=candidates.len()>MAX_INSTANCES;
-    let ids=core::array::from_fn::<_,MAX_INSTANCES,_>(|i|candidates.get(i).map_or(0,|c|c.id));
+    let count = candidates.len().min(MAX_INSTANCES);
+    pass.overflow = candidates.len() > MAX_INSTANCES;
+    let ids =
+        core::array::from_fn::<_, MAX_INSTANCES, _>(|i| candidates.get(i).map_or(0, |c| c.id));
     // Service compute and admission/restore receipts before choosing the
     // next post. Compute-channel occupancy remains a separate observation.
     for index in 0..count {
-        let candidate=&mut candidates[index];
-        let Some(instance)=lookup(storage,candidate.id)else {
-            pass.lost_ids[pass.lost]=candidate.id;pass.lost+=1;continue;
+        let candidate = &mut candidates[index];
+        let Some(instance) = lookup(storage, candidate.id) else {
+            pass.lost_ids[pass.lost] = candidate.id;
+            pass.lost += 1;
+            continue;
         };
-        let was_in_flight=instance.in_flight();
+        let was_in_flight = instance.in_flight();
         if instance.needs_poll() {
-            let emitted=match poll(instance,&mut events[pass.events..],now){
-                Ok(emitted)=>emitted,
-                Err(error)=>{
-                    #[cfg(all(feature="kernel",target_os="none",not(test)))]
+            let emitted = match poll(instance, &mut events[pass.events..], now) {
+                Ok(emitted) => emitted,
+                Err(error) => {
+                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
-                        use crate::log::{put,put_hex};
-                        let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_PASS_POLL id=");
-                        at=put_hex(&mut line,at,candidate.id);
-                        at=put(&mut line,at,b" code=");at=put_hex(&mut line,at,error as u64);
-                        at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                        use crate::log::{put, put_hex};
+                        let mut line = [0u8; 96];
+                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_POLL id=");
+                        at = put_hex(&mut line, at, candidate.id);
+                        at = put(&mut line, at, b" code=");
+                        at = put_hex(&mut line, at, error as u64);
+                        at = put(&mut line, at, b"\n");
+                        unsafe { crate::log::write_bytes(&line[..at]) };
                     }
                     return Err(error);
                 }
             };
-            pass.polled+=emitted;pass.events+=emitted;
+            pass.polled += emitted;
+            pass.events += emitted;
             // A Step is observed on the poll that answers it, which is its
             // compute fence: one that answers before its prompt checkpoints
             // land keeps its flight for them, and its later poll answers
             // nothing (`Instance::poll_step`).
-            if was_in_flight && (emitted!=0 || !instance.in_flight()) {
-                let since=posted_at[index];
-                if since!=0 && emitted!=0 {
+            if was_in_flight && (emitted != 0 || !instance.in_flight()) {
+                let since = posted_at[index];
+                if since != 0 && emitted != 0 {
                     // `elapsed_ns` is post-to-fence, which the owner times.
                     // `busy_ns` is what the device itself reported for the
                     // Op that fenced: a GPU publishes it in a timestamp
                     // release, and a device with no clock reports 0. Zero
                     // says "unknown", not "idle" - a policy must not read it
                     // as an idle device and route away on it.
-                    let busy_ns=instance.device_busy_ns();
-                    instance.observe(&Observation{tokens:emitted as u32,
-                        elapsed_ns:now.saturating_sub(since),busy_ns});
+                    let busy_ns = instance.device_busy_ns();
+                    instance.observe(&Observation {
+                        tokens: emitted as u32,
+                        elapsed_ns: now.saturating_sub(since),
+                        busy_ns,
+                    });
                 }
-                posted_at[index]=0;
+                posted_at[index] = 0;
             }
         }
-        candidate.in_flight=u32::from(instance.in_flight());
+        candidate.in_flight = u32::from(instance.in_flight());
     }
     order_events(&mut events[..pass.events]);
     if pass.may_dispatch() {
-        pass.posted=post_ranked(
-            &mut candidates[..count],cursor,
-            |candidate|runlist_of(runlists,candidate.channel),
-            |list|runlists.get(list).map(|held|match held.priority {
-                crate::gpu::runlist::Priority::High=>0,
-                crate::gpu::runlist::Priority::Low=>1,
-            }).unwrap_or(u8::MAX),
-            |mine,theirs|match(runlists.get(mine),runlists.get(theirs)) {
-                (Some(mine),Some(theirs))=>mine.preempts(&theirs),_=>false,
+        pass.posted = post_ranked(
+            &mut candidates[..count],
+            cursor,
+            |candidate| runlist_of(runlists, candidate.channel),
+            |list| {
+                runlists
+                    .get(list)
+                    .map(|held| match held.priority {
+                        crate::gpu::runlist::Priority::High => 0,
+                        crate::gpu::runlist::Priority::Low => 1,
+                    })
+                    .unwrap_or(u8::MAX)
+            },
+            |mine, theirs| match (runlists.get(mine), runlists.get(theirs)) {
+                (Some(mine), Some(theirs)) => mine.preempts(&theirs),
+                _ => false,
             },
             |id| {
-                let instance=match lookup(storage,id){
-                    Some(instance)=>instance,
-                    None=>{
-                        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                let instance = match lookup(storage, id) {
+                    Some(instance) => instance,
+                    None => {
+                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                         {
-                            use crate::log::{put,put_hex};
-                            let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_PASS_LOOKUP id=");
-                            at=put_hex(&mut line,at,id);at=put(&mut line,at,b"\n");
+                            use crate::log::{put, put_hex};
+                            let mut line = [0u8; 96];
+                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_LOOKUP id=");
+                            at = put_hex(&mut line, at, id);
+                            at = put(&mut line, at, b"\n");
                             unsafe { crate::log::write_bytes(&line[..at]) };
                         }
                         return Err(Error::State);
                     }
                 };
-                let posted=match post(instance,now){
-                    Ok(posted)=>posted,
-                    Err(error)=>{
-                        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+                let posted = match post(instance, now) {
+                    Ok(posted) => posted,
+                    Err(error) => {
+                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                         {
-                            use crate::log::{put,put_hex};
-                            let mut line=[0u8;96];let mut at=put(&mut line,0,b"ROLE_ENGINE_PASS_POST id=");
-                            at=put_hex(&mut line,at,id);
-                            at=put(&mut line,at,b" code=");at=put_hex(&mut line,at,error as u64);
-                            at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                            use crate::log::{put, put_hex};
+                            let mut line = [0u8; 96];
+                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_POST id=");
+                            at = put_hex(&mut line, at, id);
+                            at = put(&mut line, at, b" code=");
+                            at = put_hex(&mut line, at, error as u64);
+                            at = put(&mut line, at, b"\n");
+                            unsafe { crate::log::write_bytes(&line[..at]) };
                         }
                         return Err(error);
                     }
                 };
-                if posted!=0 {
-                    let index=ids[..count].iter().position(|known|*known==id).ok_or(Error::State)?;
-                    posted_at[index]=now;
+                if posted != 0 {
+                    let index = ids[..count]
+                        .iter()
+                        .position(|known| *known == id)
+                        .ok_or(Error::State)?;
+                    posted_at[index] = now;
                 }
                 Ok(posted as u64)
             },
@@ -158,8 +183,11 @@ pub fn pass<S>(
         // A synchronous submit may already have retired its Step; a post
         // counter is not authoritative channel ownership.
         for candidate in &mut candidates[..count] {
-            candidate.in_flight=u32::from(lookup(storage,candidate.id)
-                .ok_or(Error::State)?.in_flight());
+            candidate.in_flight = u32::from(
+                lookup(storage, candidate.id)
+                    .ok_or(Error::State)?
+                    .in_flight(),
+            );
         }
     }
     // A copy engine that is free can take a copy now. A runlist the owner
@@ -268,7 +296,9 @@ pub trait Instance {
     fn in_flight(&self) -> bool;
     /// Pending admission/restore/cancellation receipts also need service
     /// before a compute Step exists. They grant no compute-channel occupancy.
-    fn needs_poll(&self)->bool{self.in_flight()}
+    fn needs_poll(&self) -> bool {
+        self.in_flight()
+    }
     fn ready(&self) -> Result<Ready>;
     /// Whether the Instance's gather window has passed for this `ready` set.
     fn gather(&mut self, ready: Ready, now: u64) -> bool;
@@ -565,14 +595,15 @@ mod tests;
 /// sequence, so a peer reads a request's tokens in the order the model made
 /// them and sees its terminal event last.
 pub fn order(events: &mut [Event]) -> usize {
-    order_by(events, |e| (e.request,e.sequence));
+    order_by(events, |e| (e.request, e.sequence));
     events.len()
 }
-fn order_by<T>(events:&mut[T],key:impl Fn(&T)->(u32,u32)) {
+fn order_by<T>(events: &mut [T], key: impl Fn(&T) -> (u32, u32)) {
     for at in 1..events.len() {
-        let mut cursor=at;
-        while cursor>0 && key(&events[cursor-1])>key(&events[cursor]) {
-            events.swap(cursor-1,cursor);cursor-=1;
+        let mut cursor = at;
+        while cursor > 0 && key(&events[cursor - 1]) > key(&events[cursor]) {
+            events.swap(cursor - 1, cursor);
+            cursor -= 1;
         }
     }
 }
@@ -592,8 +623,9 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
         }
     }
     slots[written..].fill(None);
-    order_by(&mut slots[..written],|e| {
-        let e=e.as_ref().expect("packed above");(e.request,e.sequence)
+    order_by(&mut slots[..written], |e| {
+        let e = e.as_ref().expect("packed above");
+        (e.request, e.sequence)
     });
     written
 }
@@ -695,9 +727,10 @@ impl Live {
     /// post, fence and acknowledge like any Instance's Steps (training.rs:
     /// "Kernel Ops use the same Step/Device interface as serving"). One
     /// at a time; a second is handed back.
-    pub fn install_training(&mut self, job: alloc::boxed::Box<dyn Instance>)
-        -> core::result::Result<(), alloc::boxed::Box<dyn Instance>>
-    {
+    pub fn install_training(
+        &mut self,
+        job: alloc::boxed::Box<dyn Instance>,
+    ) -> core::result::Result<(), alloc::boxed::Box<dyn Instance>> {
         if self.training.is_some() {
             return Err(job);
         }
@@ -715,10 +748,13 @@ impl Live {
     /// The callback retains its owners and runs only under `pass_once`'s
     /// single-core serialization. Its bool reports progress, never a fenced
     /// ActivationStep receipt. A second installation returns its owner intact.
-    pub fn install_activation(&mut self, turn: alloc::boxed::Box<dyn FnMut(u64) -> bool>)
-        -> core::result::Result<(), alloc::boxed::Box<dyn FnMut(u64) -> bool>>
-    {
-        if self.activation.is_some() { return Err(turn); }
+    pub fn install_activation(
+        &mut self,
+        turn: alloc::boxed::Box<dyn FnMut(u64) -> bool>,
+    ) -> core::result::Result<(), alloc::boxed::Box<dyn FnMut(u64) -> bool>> {
+        if self.activation.is_some() {
+            return Err(turn);
+        }
         self.activation = Some(turn);
         Ok(())
     }
@@ -764,10 +800,9 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         candidates[count] = Candidate {
             id: info.id,
             state: info.state as u8,
-            channel:
-                <crate::step::Gpu as crate::engine::objects::Engine>::channel(
-                    &instance.engine,
-                ),
+            channel: <crate::step::Gpu as crate::engine::objects::Engine>::channel(
+                &instance.engine,
+            ),
             in_flight: u32::from(instance.step_in_flight()),
         };
         count += 1;
@@ -786,14 +821,19 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     }
     if count == 0 {
         live.events.fill(None);
-        return Ok(Pass { activation, ..Pass::default() });
+        return Ok(Pass {
+            activation,
+            ..Pass::default()
+        });
     }
     let mut result = pass(
         &mut candidates[..count],
         &mut live.training,
         |training, id| {
             if id == TRAINING {
-                return training.as_deref_mut().map(|job| job as &mut (dyn Instance + '_));
+                return training
+                    .as_deref_mut()
+                    .map(|job| job as &mut (dyn Instance + '_));
             }
             crate::engine::owner::registry::get(id)
                 .ok()
@@ -806,13 +846,16 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         now,
     );
     if let Err(error) = result.as_ref() {
-        #[cfg(all(feature="kernel",target_os="none",not(test)))]
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         {
-            use crate::log::{put,put_hex};
-            let mut line=[0u8;160];let mut at=put(&mut line,0,b"ROLE_ENGINE_PASS_SITE code=");
-            at=put_hex(&mut line,at,*error as u64);
-            at=put(&mut line,at,b" count=");at=put_hex(&mut line,at,count as u64);
-            at=put(&mut line,at,b" act=");at=put_hex(&mut line,at,u64::from(activation));
+            use crate::log::{put, put_hex};
+            let mut line = [0u8; 160];
+            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_SITE code=");
+            at = put_hex(&mut line, at, *error as u64);
+            at = put(&mut line, at, b" count=");
+            at = put_hex(&mut line, at, count as u64);
+            at = put(&mut line, at, b" act=");
+            at = put_hex(&mut line, at, u64::from(activation));
             unsafe { crate::log::write_bytes(&line[..at]) };
         }
     }
@@ -820,4 +863,3 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     result.activation = activation;
     Ok(result)
 }
-

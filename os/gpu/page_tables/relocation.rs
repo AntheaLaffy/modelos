@@ -290,10 +290,16 @@ impl Relocation {
                         let count = leaf_count(va + offset, start + length - offset, leaf);
                         let stride = leaf_stride(leaf);
                         hw.read_entries(slot, &mut entries[..count * stride])?;
-                        for (index, entry) in entries[..count * stride].chunks_exact(stride).enumerate() {
-                            if entry[0] != pte(at(location.tier,
-                                location.address + offset + index as u64 * leaf))
-                                || entry[1..].iter().any(|v| *v != 0) {
+                        for (index, entry) in
+                            entries[..count * stride].chunks_exact(stride).enumerate()
+                        {
+                            if entry[0]
+                                != pte(at(
+                                    location.tier,
+                                    location.address + offset + index as u64 * leaf,
+                                ))
+                                || entry[1..].iter().any(|v| *v != 0)
+                            {
                                 return Err(Error::Stale);
                             }
                         }

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-use modelos_models::qwen3::native as native;
+use modelos_models::qwen3::native;
 use native::{extend::ExtendAttention, Error};
 fn config() -> ExtendAttention {
     ExtendAttention {
-        query_heads:16,kv_heads:8,head_dim:128,
+        query_heads: 16,
+        kv_heads: 8,
+        head_dim: 128,
         rows: 325,
         requests: 5,
         max_extend: 65,
@@ -85,7 +87,9 @@ for n in json.load(open(sys.argv[1]))['frames']['prefill_512_p0']:
         let x: Vec<_> = line.split_whitespace().collect();
         let v: Vec<u64> = x[..9].iter().map(|n| n.parse().unwrap()).collect();
         let c = ExtendAttention {
-        query_heads:16,kv_heads:8,head_dim:128,
+            query_heads: 16,
+            kv_heads: 8,
+            head_dim: 128,
             rows: 512,
             requests: 4,
             max_extend: 128,

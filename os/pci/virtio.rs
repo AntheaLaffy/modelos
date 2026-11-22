@@ -11,9 +11,9 @@
 //! signals only through the used ring and the owner makes progress by
 //! reaching deadlines, never by waiting on an interrupt.
 
-use crate::platform::objects;
 #[cfg(feature = "kernel")]
 use crate::pci;
+use crate::platform::objects;
 
 /// One MMIO window a capability names: which BAR, at what offset, how many
 /// bytes.
@@ -495,8 +495,12 @@ pub unsafe fn bind_queue(
 /// As for `bind_queue`; every live ring has a distinct, aligned extent and
 /// the whole Object stays pinned through device drainage or reset.
 pub unsafe fn bind_queue_at(
-    device: &Device, index: u16, maximum_entries: u16,
-    ring: &objects::RamBuffer, offset: u64, queue: &mut Queue,
+    device: &Device,
+    index: u16,
+    maximum_entries: u16,
+    ring: &objects::RamBuffer,
+    offset: u64,
+    queue: &mut Queue,
 ) -> Result<u16, i32> {
     registers::write16(device.common, common::QUEUE_SELECT, index);
     let offered = registers::read16(device.common, common::QUEUE_SIZE);
@@ -504,12 +508,18 @@ pub unsafe fn bind_queue_at(
         return Err(-19);
     }
     let num = offered.min(maximum_entries);
-    if num < 2 || offset & 4095 != 0 || offset.checked_add(Queue::ring_bytes(num) as u64)
-        .is_none_or(|end| end > ring.physical().bytes) {
+    if num < 2
+        || offset & 4095 != 0
+        || offset
+            .checked_add(Queue::ring_bytes(num) as u64)
+            .is_none_or(|end| end > ring.physical().bytes)
+    {
         return Err(-22);
     }
     let base = ring.physical().address.checked_add(offset).ok_or(-22)?;
-    let pointer = ring.pointer().add(usize::try_from(offset).map_err(|_| -22)?);
+    let pointer = ring
+        .pointer()
+        .add(usize::try_from(offset).map_err(|_| -22)?);
     queue.bind(num, pointer, base);
     queue.queue_index = index;
     queue.notify_multiplier = device.notify_multiplier;
@@ -564,12 +574,14 @@ pub unsafe fn driver_ok(device: &mut Device) {
 /// # Safety
 /// `device` is live, and `offset + out.len()` is inside the window.
 pub unsafe fn read_config(device: &Device, offset: u32, out: &mut [u8]) -> Result<(), i32> {
-    if device.config.is_null()
-        || offset as u64 + out.len() as u64 > device.config_bytes as u64
-    {
+    if device.config.is_null() || offset as u64 + out.len() as u64 > device.config_bytes as u64 {
         return Err(-22);
     }
-    core::ptr::copy_nonoverlapping(device.config.add(offset as usize), out.as_mut_ptr(), out.len());
+    core::ptr::copy_nonoverlapping(
+        device.config.add(offset as usize),
+        out.as_mut_ptr(),
+        out.len(),
+    );
     Ok(())
 }
 

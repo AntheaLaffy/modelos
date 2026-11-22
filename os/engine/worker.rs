@@ -621,7 +621,10 @@ mod tests {
         assert!(worker_a.run_one(&mut kernels));
         assert!(worker_b.run_one(&mut kernels));
         assert_eq!(kernels.0, 2, "one Op ran on each core");
-        let mut seen = [pool.poll().unwrap().unwrap().ticket.op, pool.poll().unwrap().unwrap().ticket.op];
+        let mut seen = [
+            pool.poll().unwrap().unwrap().ticket.op,
+            pool.poll().unwrap().unwrap().ticket.op,
+        ];
         seen.sort_unstable();
         assert_eq!(seen, [0, 1], "each completion keeps its own ticket");
     }

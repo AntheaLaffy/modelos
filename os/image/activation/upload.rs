@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Original immutable tensor payloads -> real VRAM through the SAME private
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
-use super::retirement::Allocation;
 use super::body::{LoadedPart, Placed};
+use super::retirement::Allocation;
 use crate::{
-    gpu::device::{
-        channels::Taken,
-        space::Space,
-    },
+    gpu::device::{channels::Taken, space::Space},
     gpu::{
         dma::DmaCopy,
         execution::{Flight, GpuDevice, Key},
@@ -15,7 +12,7 @@ use crate::{
     },
     image::{MappedPart, NativePart},
     memory::{self, Kind, ObjectId, Tier},
-    platform::objects::{self,RamBuffer},
+    platform::objects::{self, RamBuffer},
     Error, Result,
 };
 use core::{
@@ -61,15 +58,25 @@ struct CacheStream {
 /// each one it copied up in a table this long.
 pub(crate) const MAX_PROGRAM_BANKS: usize = 64;
 
-unsafe fn bank_copy(body: &Placed, mappings: &[&Mapping], index: usize) -> Result<Option<(u64, u64, u64)>> {
+unsafe fn bank_copy(
+    body: &Placed,
+    mappings: &[&Mapping],
+    index: usize,
+) -> Result<Option<(u64, u64, u64)>> {
     let directory = body.directory();
-    let in_vram = |va: u64| mappings.iter().find(|m| m.virtual_address() == va).is_some_and(|m| {
-        crate::platform::objects::with_memory(|memory| memory.get(m.object()))
-            .is_ok_and(|object| object.location.tier == Tier::Vram)
-    });
+    let in_vram = |va: u64| {
+        mappings
+            .iter()
+            .find(|m| m.virtual_address() == va)
+            .is_some_and(|m| {
+                crate::platform::objects::with_memory(|memory| memory.get(m.object()))
+                    .is_ok_and(|object| object.location.tier == Tier::Vram)
+            })
+    };
     let staging = |class: usize| -> Result<u64> {
         let (object, bytes) = body.arena(class)?;
-        mappings.iter()
+        mappings
+            .iter()
             .find(|m| m.object() == object && m.object_offset() == 0 && m.bytes() >= bytes)
             .map(|m| m.virtual_address())
             .ok_or(Error::State)
@@ -84,9 +91,17 @@ unsafe fn bank_copy(body: &Placed, mappings: &[&Mapping], index: usize) -> Resul
         }
         banks[b] = true;
         if seen == index {
-            let base = crate::image::program_base(&directory, alias.bank).map_err(|_| Error::Invalid)?;
-            let bytes = directory.bank(alias.bank).map_err(|_| Error::Invalid)?.bytes;
-            return Ok(Some((staging(0)?.checked_add(base).ok_or(Error::Capacity)?, alias.va, bytes)));
+            let base =
+                crate::image::program_base(&directory, alias.bank).map_err(|_| Error::Invalid)?;
+            let bytes = directory
+                .bank(alias.bank)
+                .map_err(|_| Error::Invalid)?
+                .bytes;
+            return Ok(Some((
+                staging(0)?.checked_add(base).ok_or(Error::Capacity)?,
+                alias.va,
+                bytes,
+            )));
         }
         seen += 1;
     }
@@ -102,7 +117,11 @@ unsafe fn bank_copy(body: &Placed, mappings: &[&Mapping], index: usize) -> Resul
             }
             if seen == index {
                 let base = crate::image::bank_base(tensors, b).map_err(|_| Error::Invalid)?;
-                return Ok(Some((staging(class)?.checked_add(base).ok_or(Error::Capacity)?, va, bank.bytes)));
+                return Ok(Some((
+                    staging(class)?.checked_add(base).ok_or(Error::Capacity)?,
+                    va,
+                    bank.bytes,
+                )));
             }
             seen += 1;
         }
@@ -161,34 +180,49 @@ impl<'c> Upload<'c> {
     /// The two actual VRAM allocations this upload will request. The owner
     /// uses their existing alignment/extent to ask idle Images for room before
     /// taking a channel or leaving a partly admitted upload on refusal.
-    pub(crate) fn device_bytes(body:&Placed)->Result<[u64;2]>{
-        Self::aligned_device_bytes(body.source(NativePart::Weights).bytes,body.source(NativePart::Rotary).bytes)
+    pub(crate) fn device_bytes(body: &Placed) -> Result<[u64; 2]> {
+        Self::aligned_device_bytes(
+            body.source(NativePart::Weights).bytes,
+            body.source(NativePart::Rotary).bytes,
+        )
     }
-    fn aligned_device_bytes(weights:u64,rotary:u64)->Result<[u64;2]>{
-        let bytes=|n:u64|
-            n.checked_add((2<<20)-1)
-                .map(|bytes|bytes&!((2<<20)-1)).ok_or(Error::Capacity);
-        Ok([bytes(weights)?,bytes(rotary)?])
+    fn aligned_device_bytes(weights: u64, rotary: u64) -> Result<[u64; 2]> {
+        let bytes = |n: u64| {
+            n.checked_add((2 << 20) - 1)
+                .map(|bytes| bytes & !((2 << 20) - 1))
+                .ok_or(Error::Capacity)
+        };
+        Ok([bytes(weights)?, bytes(rotary)?])
     }
     #[cfg(test)]
-    fn needs_room_bytes(bytes:[u64;2],stats:memory::Stats)->Result<bool>{
-        let total=bytes[0].checked_add(bytes[1]).ok_or(Error::Capacity)?;
-        Ok(total>stats.free_bytes||bytes.into_iter().max().unwrap_or(0)>stats.largest_free)
+    fn needs_room_bytes(bytes: [u64; 2], stats: memory::Stats) -> Result<bool> {
+        let total = bytes[0].checked_add(bytes[1]).ok_or(Error::Capacity)?;
+        Ok(total > stats.free_bytes || bytes.into_iter().max().unwrap_or(0) > stats.largest_free)
     }
-    pub(crate) fn needs_room(body:&Placed)->Result<bool>{
-        let bytes=Self::device_bytes(body)?;
-        unsafe{objects::with_memory(|m|Self::target_demand(m,bytes))}
+    pub(crate) fn needs_room(body: &Placed) -> Result<bool> {
+        let bytes = Self::device_bytes(body)?;
+        unsafe { objects::with_memory(|m| Self::target_demand(m, bytes)) }
     }
-    fn target_demand<const O:usize,const R:usize>(memory:&memory::ObjectMemory<O,R>,bytes:[u64;2])->Result<bool>{
-        memory.needs_room_for(Tier::Vram,bytes.map(|n|Ok((n,2<<20))))
-            .map_err(|_|Error::Capacity)
+    fn target_demand<const O: usize, const R: usize>(
+        memory: &memory::ObjectMemory<O, R>,
+        bytes: [u64; 2],
+    ) -> Result<bool> {
+        memory
+            .needs_room_for(Tier::Vram, bytes.map(|n| Ok((n, 2 << 20))))
+            .map_err(|_| Error::Capacity)
     }
     /// Pressure may have returned every Body buffer to the Image. Its same
     /// admitted header still names the exact two target allocations, before
     /// rebuilding Body or consuming the retained placement channel.
     #[cfg(test)]
-    pub(crate) fn needs_room_for(header:crate::image::NativeHeader,stats:memory::Stats)->Result<bool>{
-        Self::needs_room_bytes(Self::aligned_device_bytes(header.weights().bytes,header.rotary().bytes)?,stats)
+    pub(crate) fn needs_room_for(
+        header: crate::image::NativeHeader,
+        stats: memory::Stats,
+    ) -> Result<bool> {
+        Self::needs_room_bytes(
+            Self::aligned_device_bytes(header.weights().bytes, header.rotary().bytes)?,
+            stats,
+        )
     }
     /// Reserve target resources while Body reads. Source mappings and CE work
     /// are admitted only after each exact disk Step fences. Consume one actual
@@ -279,7 +313,9 @@ impl<'c> Upload<'c> {
             appended: 0,
             fence: None,
         };
-        if this.moves.try_reserve_exact(source_count).is_err() || this.nodes.try_reserve_exact(source_count).is_err() {
+        if this.moves.try_reserve_exact(source_count).is_err()
+            || this.nodes.try_reserve_exact(source_count).is_err()
+        {
             return Err((Error::Capacity, Some(this), None));
         }
         match this.prepare(body, space) {
@@ -417,9 +453,14 @@ impl<'c> Upload<'c> {
     /// A `resident` cache and banks stayed in VRAM through a park: nothing
     /// is copied, and the upload only brings the channel's copy engine into
     /// the body's new Step for the stages after it.
-    pub unsafe fn new_cache(body: &Placed, mappings: &'static [&'static Mapping],
-        taken: Taken<'c>, space: &mut Space<'_>, now: u64, resident: bool)
-        -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
+    pub unsafe fn new_cache(
+        body: &Placed,
+        mappings: &'static [&'static Mapping],
+        taken: Taken<'c>,
+        space: &mut Space<'_>,
+        now: u64,
+        resident: bool,
+    ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
         let (owner, id) = match (body.upload_identity(), body.next_step_id()) {
             (Ok(owner), Ok(id)) if id != 0 => (owner, id),
             _ => return Err((Error::State, None, Some(taken))),
@@ -434,48 +475,132 @@ impl<'c> Upload<'c> {
                 Err(e) => return Err((e, None, Some(taken))),
             }
         }
-        let moves = if resident { 0 } else { body.cache_vram_chunks() + banks };
+        let moves = if resident {
+            0
+        } else {
+            body.cache_vram_chunks() + banks
+        };
         let mut this = Self {
             cache: Some(if resident {
-                CacheStream { mappings, chunk: body.cache_chunks(), cursor: 0, landed: 0, ready: false, initial: true, bank: banks }
+                CacheStream {
+                    mappings,
+                    chunk: body.cache_chunks(),
+                    cursor: 0,
+                    landed: 0,
+                    ready: false,
+                    initial: true,
+                    bank: banks,
+                }
             } else {
-                CacheStream { mappings, chunk: 0, cursor: 0, landed: 0, ready: false, initial: false, bank: 0 }
+                CacheStream {
+                    mappings,
+                    chunk: 0,
+                    cursor: 0,
+                    landed: 0,
+                    ready: false,
+                    initial: false,
+                    bank: 0,
+                }
             }),
-            owner, ranges: [crate::image::FileRange { offset: 0, bytes: 0 }; 2],
-            sources: ptr::null_mut(), source_count: 0, weights_count: 0, copied: 0,
-            map_count: 1, metadata: None, command: None, slots: ptr::null_mut(),
-            refs: ptr::null_mut(), copies: ptr::null_mut(), flights: ptr::null_mut(), copy_count: 1,
-            depth: taken.channel.depth(), queue: taken.id, rm_handle: taken.rm_handle, compute: taken.compute,
-            taken: Some(taken), device: None, mapped: 0, id,
-            failed: None, mmu_error: None, done: false, started: now, first_post: None,
-            posted: false, bytes_uploaded: 0, disk_outstanding_at_posts: 0,
-            moves: alloc::vec::Vec::new(), nodes: alloc::vec::Vec::new(), appended: 0, fence: None,
+            owner,
+            ranges: [crate::image::FileRange {
+                offset: 0,
+                bytes: 0,
+            }; 2],
+            sources: ptr::null_mut(),
+            source_count: 0,
+            weights_count: 0,
+            copied: 0,
+            map_count: 1,
+            metadata: None,
+            command: None,
+            slots: ptr::null_mut(),
+            refs: ptr::null_mut(),
+            copies: ptr::null_mut(),
+            flights: ptr::null_mut(),
+            copy_count: 1,
+            depth: taken.channel.depth(),
+            queue: taken.id,
+            rm_handle: taken.rm_handle,
+            compute: taken.compute,
+            taken: Some(taken),
+            device: None,
+            mapped: 0,
+            id,
+            failed: None,
+            mmu_error: None,
+            done: false,
+            started: now,
+            first_post: None,
+            posted: false,
+            bytes_uploaded: 0,
+            disk_outstanding_at_posts: 0,
+            moves: alloc::vec::Vec::new(),
+            nodes: alloc::vec::Vec::new(),
+            appended: 0,
+            fence: None,
         };
-        if this.moves.try_reserve_exact(moves).is_err() || this.nodes.try_reserve_exact(moves).is_err() {
+        if this.moves.try_reserve_exact(moves).is_err()
+            || this.nodes.try_reserve_exact(moves).is_err()
+        {
             this.failed = Some(Error::Capacity);
             return Err((Error::Capacity, Some(this), None));
         }
         let result = this.prepare_cache(space);
-        match result { Ok(()) => Ok(this), Err(e) => { this.failed = Some(e); Err((e, Some(this), None)) } }
+        match result {
+            Ok(()) => Ok(this),
+            Err(e) => {
+                this.failed = Some(e);
+                Err((e, Some(this), None))
+            }
+        }
     }
     unsafe fn prepare_cache(&mut self, space: &mut Space<'_>) -> Result<()> {
         let external = self.cache.as_ref().ok_or(Error::State)?.mappings;
         let (slots, end) = layout(0, size_of::<Allocation>(), align_of::<Allocation>())?;
-        let (refs, end) = layout(end, (external.len() + 1).checked_mul(size_of::<&Mapping>()).ok_or(Error::Capacity)?, align_of::<&Mapping>())?;
+        let (refs, end) = layout(
+            end,
+            (external.len() + 1)
+                .checked_mul(size_of::<&Mapping>())
+                .ok_or(Error::Capacity)?,
+            align_of::<&Mapping>(),
+        )?;
         let (copies, end) = layout(end, size_of::<DmaCopy>(), align_of::<DmaCopy>())?;
-        let (flights, end) = layout(end, self.depth.checked_mul(size_of::<Flight>()).ok_or(Error::Capacity)?, align_of::<Flight>())?;
-        self.metadata = Some(RamBuffer::allocate(4, end as u64, align_of::<Allocation>().max(align_of::<Flight>()) as u64).map_err(|_| Error::Capacity)?);
+        let (flights, end) = layout(
+            end,
+            self.depth
+                .checked_mul(size_of::<Flight>())
+                .ok_or(Error::Capacity)?,
+            align_of::<Flight>(),
+        )?;
+        self.metadata = Some(
+            RamBuffer::allocate(
+                4,
+                end as u64,
+                align_of::<Allocation>().max(align_of::<Flight>()) as u64,
+            )
+            .map_err(|_| Error::Capacity)?,
+        );
         let base = self.metadata.as_ref().unwrap().pointer();
-        self.slots = base.add(slots).cast(); self.refs = base.add(refs).cast();
-        self.copies = base.add(copies).cast(); self.flights = base.add(flights).cast();
+        self.slots = base.add(slots).cast();
+        self.refs = base.add(refs).cast();
+        self.copies = base.add(copies).cast();
+        self.flights = base.add(flights).cast();
         self.slots.write(Allocation::new());
-        for i in 0..self.depth { self.flights.add(i).write(Flight::FREE); }
-        for (i, mapping) in external.iter().enumerate() { self.refs.add(1 + i).write(*mapping); }
+        for i in 0..self.depth {
+            self.flights.add(i).write(Flight::FREE);
+        }
+        for (i, mapping) in external.iter().enumerate() {
+            self.refs.add(1 + i).write(*mapping);
+        }
         self.command = Some(RamBuffer::allocate(4, 4096, 4096).map_err(|_| Error::Capacity)?);
         let id = self.command.as_ref().unwrap().object();
         let slot = &mut *self.slots;
         slot.id = Some(id);
-        slot.reservation = Some(space.reserve_object(id, 4096).map_err(|e| { self.mmu_error = Some(e); Error::Capacity })?);
+        slot.reservation = Some(space.reserve_object(id, 4096).map_err(|e| {
+            self.mmu_error = Some(e);
+            Error::Capacity
+        })?);
         Ok(())
     }
     /// The banks copied up so far.
@@ -484,22 +609,45 @@ impl<'c> Upload<'c> {
     }
     /// The command mapping, then the residency's mappings.
     unsafe fn maps(&self) -> Result<&'static [&'static Mapping]> {
-        Ok(core::slice::from_raw_parts(self.refs, self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1))
+        Ok(core::slice::from_raw_parts(
+            self.refs,
+            self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1,
+        ))
     }
     /// One cache chunk's copy: from the reused staging chunk to its VRAM
     /// chunk at the cache's VA.
     unsafe fn chunk_copy(&self, body: &Placed, chunk: usize) -> Result<(u64, u64, u64)> {
         let maps = self.maps()?;
         let stage = body.cache_staging().ok_or(Error::State)?;
-        let source = maps.iter().find(|m| m.object() == stage).ok_or(Error::State)?;
+        let source = maps
+            .iter()
+            .find(|m| m.object() == stage)
+            .ok_or(Error::State)?;
         let (bytes, offset) = body.cache_target_chunk(chunk).ok_or(Error::State)?;
-        let va = body.model().cache().ok_or(Error::State)?.va.checked_add(offset).ok_or(Error::Capacity)?;
-        let destination = maps.iter().find(|m| m.virtual_address() == va && m.bytes() >= bytes).ok_or(Error::State)?;
-        if bytes > source.bytes() { return Err(Error::Invalid); }
-        Ok((source.virtual_address(), destination.virtual_address(), bytes))
+        let va = body
+            .model()
+            .cache()
+            .ok_or(Error::State)?
+            .va
+            .checked_add(offset)
+            .ok_or(Error::Capacity)?;
+        let destination = maps
+            .iter()
+            .find(|m| m.virtual_address() == va && m.bytes() >= bytes)
+            .ok_or(Error::State)?;
+        if bytes > source.bytes() {
+            return Err(Error::Invalid);
+        }
+        Ok((
+            source.virtual_address(),
+            destination.virtual_address(),
+            bytes,
+        ))
     }
     pub(crate) fn cache_mappings(&self) -> Result<&'static [&'static Mapping]> {
-        if !self.done || self.failed.is_some() { return Err(Error::State); }
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
         let count = self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1;
         Ok(unsafe { core::slice::from_raw_parts(self.refs, count) })
     }
@@ -546,7 +694,14 @@ impl<'c> Upload<'c> {
     }
     /// The channel's queue, handle, compute and depth, for a stage that
     /// joins the body's Step instead of taking the channel.
-    pub(crate) fn channel_facts(&self) -> (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize) {
+    pub(crate) fn channel_facts(
+        &self,
+    ) -> (
+        u32,
+        u32,
+        Option<crate::gpu::bootstrap::topology::Compute>,
+        usize,
+    ) {
         (self.queue, self.rm_handle, self.compute, self.depth)
     }
     /// Return the same inherited Channel only after all actual accepted work.
@@ -597,13 +752,26 @@ impl<'c> Upload<'c> {
 }
 
 impl Upload<'static> {
-    pub fn poll_cache(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
-        if body.upload_identity()? != self.owner || self.cache.is_none() { return Err(Error::Stale); }
-        if let Some(error) = self.failed { return Err(error); }
-        if self.done { return Ok(true); }
+    pub fn poll_cache(
+        &mut self,
+        body: &mut Placed,
+        space: &mut Space<'_>,
+        now: u64,
+    ) -> Result<bool> {
+        if body.upload_identity()? != self.owner || self.cache.is_none() {
+            return Err(Error::Stale);
+        }
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        if self.done {
+            return Ok(true);
+        }
         let result = if now.saturating_sub(self.started) > 120_000_000_000 {
             Err(Error::Quarantined)
-        } else { unsafe { self.advance_cache(body, space, now) } };
+        } else {
+            unsafe { self.advance_cache(body, space, now) }
+        };
         if let Err(error) = result {
             self.failed = Some(error);
         }
@@ -613,24 +781,38 @@ impl Upload<'static> {
     /// Step (design: "Activating a model is itself a Step of disk and DMA
     /// Ops"): each chunk's reads on the weight lanes, its copy from the one
     /// staging chunk on the channel's copy engine, then each bank's copy.
-    unsafe fn advance_cache(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
+    unsafe fn advance_cache(
+        &mut self,
+        body: &mut Placed,
+        space: &mut Space<'_>,
+        now: u64,
+    ) -> Result<bool> {
         if self.mapped == 0 {
             let slot = &mut *self.slots;
             if let Some(pending) = slot.pending.take() {
                 match pending.finish(space) {
                     Ok(mapped) => {
                         slot.mapped = Some(mapped);
-                        self.refs.write(slot.mapped.as_ref().ok_or(Error::State)?.mapping());
+                        self.refs
+                            .write(slot.mapped.as_ref().ok_or(Error::State)?.mapping());
                         self.mapped = 1;
                     }
                     Err((memory::Error::Busy, pending)) => slot.pending = Some(pending),
-                    Err((error, pending)) => { slot.pending = Some(pending); self.mmu_error = Some(error); return Err(Error::Engine); }
+                    Err((error, pending)) => {
+                        slot.pending = Some(pending);
+                        self.mmu_error = Some(error);
+                        return Err(Error::Engine);
+                    }
                 }
             } else {
                 let reservation = slot.reservation.take().ok_or(Error::State)?;
                 match space.map(slot.id.ok_or(Error::State)?, reservation) {
                     Ok(pending) => slot.pending = Some(pending),
-                    Err((error, reservation)) => { slot.reservation = Some(reservation); self.mmu_error = Some(error); return Err(Error::Engine); }
+                    Err((error, reservation)) => {
+                        slot.reservation = Some(reservation);
+                        self.mmu_error = Some(error);
+                        return Err(Error::Engine);
+                    }
                 }
             }
             return Ok(false);
@@ -670,11 +852,16 @@ impl Upload<'static> {
                     return Ok(false);
                 }
                 self.copied += 1;
-                self.bytes_uploaded = self.bytes_uploaded
-                    .checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0).ok_or(Error::Capacity)?;
+                self.bytes_uploaded = self
+                    .bytes_uploaded
+                    .checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0)
+                    .ok_or(Error::Capacity)?;
             }
             let cache = self.cache.as_mut().ok_or(Error::State)?;
-            cache.chunk += 1; cache.cursor = 0; cache.landed = 0; cache.ready = false;
+            cache.chunk += 1;
+            cache.cursor = 0;
+            cache.landed = 0;
+            cache.ready = false;
         }
         // Every chunk is in. The model writes what its first round reads
         // into the banks' RAM copies, then each bank placed in VRAM goes up
@@ -690,15 +877,19 @@ impl Upload<'static> {
                 Some(cache) => (cache.bank, cache.mappings),
                 None => return Err(Error::State),
             };
-            let Some(copy) = bank_copy(body, mappings, bank)? else { break };
+            let Some(copy) = bank_copy(body, mappings, bank)? else {
+                break;
+            };
             let movement = self.va_move(copy)?;
             self.append_move(body, movement)?;
             self.cache.as_mut().ok_or(Error::State)?.bank += 1;
         }
         body.step_pass()?;
         while self.copied < self.appended && body.gpu_node_done(self.nodes[self.copied]) {
-            self.bytes_uploaded = self.bytes_uploaded
-                .checked_add(self.moves[self.copied].object().bytes).ok_or(Error::Capacity)?;
+            self.bytes_uploaded = self
+                .bytes_uploaded
+                .checked_add(self.moves[self.copied].object().bytes)
+                .ok_or(Error::Capacity)?;
             self.copied += 1;
         }
         if self.copied < self.appended {
@@ -723,12 +914,22 @@ impl Upload<'static> {
     }
     /// A copy between two VAs this upload maps, as a Memory Move between
     /// the objects those mappings name.
-    unsafe fn va_move(&self, (source, destination, bytes): (u64, u64, u64)) -> Result<memory::Move> {
+    unsafe fn va_move(
+        &self,
+        (source, destination, bytes): (u64, u64, u64),
+    ) -> Result<memory::Move> {
         let live = self.maps()?;
-        let at = |va: u64| live.iter()
-            .find(|m| va >= m.virtual_address() && (va - m.virtual_address()).checked_add(bytes).is_some_and(|end| end <= m.bytes()))
-            .map(|m| (m.object(), m.object_offset() + (va - m.virtual_address())))
-            .ok_or(Error::State);
+        let at = |va: u64| {
+            live.iter()
+                .find(|m| {
+                    va >= m.virtual_address()
+                        && (va - m.virtual_address())
+                            .checked_add(bytes)
+                            .is_some_and(|end| end <= m.bytes())
+                })
+                .map(|m| (m.object(), m.object_offset() + (va - m.virtual_address())))
+                .ok_or(Error::State)
+        };
         let ((from, from_offset), (to, to_offset)) = (at(source)?, at(destination)?);
         objects::with_memory(|m| {
             let source = m.pin(from)?;
@@ -765,7 +966,12 @@ impl Upload<'static> {
     /// copies are one Step of disk and DMA Ops, the copies on the channel's
     /// copy engine (`gpu::device::mover`). Targets and command map first;
     /// each source maps once its own load fenced.
-    unsafe fn advance(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
+    unsafe fn advance(
+        &mut self,
+        body: &mut Placed,
+        space: &mut Space<'_>,
+        now: u64,
+    ) -> Result<bool> {
         if self.mapped < 3 + self.source_count {
             self.map_next(body, space)?;
         }
@@ -874,30 +1080,72 @@ impl Upload<'static> {
     /// Every mapping so far, in slot order: targets, command, sources.
     unsafe fn live(&self) -> Result<&'static [&'static Mapping]> {
         for i in 0..self.mapped {
-            let mapping: &'static Mapping = (*self.slots.add(i)).mapped.as_ref().ok_or(Error::State)?.mapping();
+            let mapping: &'static Mapping = (*self.slots.add(i))
+                .mapped
+                .as_ref()
+                .ok_or(Error::State)?
+                .mapping();
             self.refs.add(i).write(mapping);
         }
         Ok(core::slice::from_raw_parts(self.refs, self.mapped))
     }
     /// The channel's copy engine over this upload's command buffer (mapped
     /// at `live[push_at]`), copies and flights.
-    unsafe fn mover(&mut self, live: &'static [&'static Mapping], push_at: usize) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
+    unsafe fn mover(
+        &mut self,
+        live: &'static [&'static Mapping],
+        push_at: usize,
+    ) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
         let command = self.command.as_ref().ok_or(Error::State)?;
         let signal_offset = command.physical().bytes - 4;
-        let signal = &*command.pointer().add(signal_offset as usize).cast::<UnsafeCell<u32>>();
-        let commands = core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), signal_offset as usize / 4);
+        let signal = &*command
+            .pointer()
+            .add(signal_offset as usize)
+            .cast::<UnsafeCell<u32>>();
+        let commands = core::slice::from_raw_parts_mut(
+            command.pointer().cast::<u32>(),
+            signal_offset as usize / 4,
+        );
         let copies = core::slice::from_raw_parts_mut(self.copies, self.copy_count);
         let push = live.get(push_at).ok_or(Error::State)?.virtual_address();
-        let key = Key { program: self.id, segment: 0, bindings: self.id };
-        let Taken { id, rm_handle, compute, channel } = self.taken.take().ok_or(Error::State)?;
-        let device = match GpuDevice::new(channel, &[], core::slice::from_raw_parts_mut(self.flights, self.depth)) {
+        let key = Key {
+            program: self.id,
+            segment: 0,
+            bindings: self.id,
+        };
+        let Taken {
+            id,
+            rm_handle,
+            compute,
+            channel,
+        } = self.taken.take().ok_or(Error::State)?;
+        let device = match GpuDevice::new(
+            channel,
+            &[],
+            core::slice::from_raw_parts_mut(self.flights, self.depth),
+        ) {
             Ok(device) => device,
             Err((e, channel)) => {
-                self.taken = Some(Taken { id, rm_handle, compute, channel });
+                self.taken = Some(Taken {
+                    id,
+                    rm_handle,
+                    compute,
+                    channel,
+                });
                 return Err(e);
             }
         };
-        match crate::gpu::device::mover::Mover::new(device, live, commands, push, signal, push + signal_offset, copies, key, u32::MAX as u64) {
+        match crate::gpu::device::mover::Mover::new(
+            device,
+            live,
+            commands,
+            push,
+            signal,
+            push + signal_offset,
+            copies,
+            key,
+            u32::MAX as u64,
+        ) {
             Ok(mover) => Ok(mover),
             Err((e, device)) => {
                 self.device = Some(device);
@@ -910,13 +1158,20 @@ impl Upload<'static> {
     unsafe fn piece_move(&self, index: usize) -> Result<memory::Move> {
         let part = &*self.sources.add(index);
         let target = usize::from(index >= self.weights_count);
-        let base = crate::image::loading::StagingRanges::destination(self.ranges[target], part.source)?;
+        let base =
+            crate::image::loading::StagingRanges::destination(self.ranges[target], part.source)?;
         let from = (*self.slots.add(3 + index)).id.ok_or(Error::State)?;
         let to = (*self.slots.add(target)).id.ok_or(Error::State)?;
         objects::with_memory(|m| {
             let source = m.pin(from)?;
             let destination = m.pin(to)?;
-            let movement = m.copy_range(&source, &destination, part.offset(), base, part.source.bytes);
+            let movement = m.copy_range(
+                &source,
+                &destination,
+                part.offset(),
+                base,
+                part.source.bytes,
+            );
             let _ = m.unpin(destination);
             let _ = m.unpin(source);
             movement
@@ -929,53 +1184,115 @@ impl Upload<'static> {
 mod pressure_tests {
     extern crate std;
     use super::*;
-    use std::{fs::File,io::Read};
-    mod paths {extern crate std;include!(concat!(env!("CARGO_MANIFEST_DIR"),"/../tests/support/paths.rs"));}
-
-    #[test]
-    fn aligned_upload_demand_owns_no_target_and_clears_after_real_reclaim(){
-        let mut memory=memory::ObjectMemory::<16,16>::new(94);
-        memory.add_range(Tier::Vram,memory::Range{address:2<<20,bytes:10<<20}).unwrap();
-        let live=memory.allocate(Kind::Tensor,Tier::Vram,1<<20,1<<20).unwrap();
-        let bytes=[8<<20,1<<20];
-        let before=memory.stats(Tier::Vram);
-        assert!(!Upload::needs_room_bytes(bytes,before).unwrap(),"raw largest and total miss alignment padding");
-        assert!(Upload::target_demand(&memory,bytes).unwrap());
-        assert_eq!(memory.stats(Tier::Vram),before,"demand owns no targets, channel or VA");
-        memory.free(live).unwrap();
-        assert!(!Upload::target_demand(&memory,bytes).unwrap());
-        let targets=bytes.map(|n|memory.allocate(Kind::Tensor,Tier::Vram,n,2<<20).unwrap());
-        for id in targets {memory.free(id).unwrap();}
-        assert_eq!(memory.stats(Tier::Vram).free_bytes,10<<20);
+    use std::{fs::File, io::Read};
+    mod paths {
+        extern crate std;
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/support/paths.rs"
+        ));
     }
 
     #[test]
-    fn cold_wake_checks_retained_header_without_rebuilding_body_or_taking_channel(){
+    fn aligned_upload_demand_owns_no_target_and_clears_after_real_reclaim() {
+        let mut memory = memory::ObjectMemory::<16, 16>::new(94);
+        memory
+            .add_range(
+                Tier::Vram,
+                memory::Range {
+                    address: 2 << 20,
+                    bytes: 10 << 20,
+                },
+            )
+            .unwrap();
+        let live = memory
+            .allocate(Kind::Tensor, Tier::Vram, 1 << 20, 1 << 20)
+            .unwrap();
+        let bytes = [8 << 20, 1 << 20];
+        let before = memory.stats(Tier::Vram);
+        assert!(
+            !Upload::needs_room_bytes(bytes, before).unwrap(),
+            "raw largest and total miss alignment padding"
+        );
+        assert!(Upload::target_demand(&memory, bytes).unwrap());
+        assert_eq!(
+            memory.stats(Tier::Vram),
+            before,
+            "demand owns no targets, channel or VA"
+        );
+        memory.free(live).unwrap();
+        assert!(!Upload::target_demand(&memory, bytes).unwrap());
+        let targets = bytes.map(|n| {
+            memory
+                .allocate(Kind::Tensor, Tier::Vram, n, 2 << 20)
+                .unwrap()
+        });
+        for id in targets {
+            memory.free(id).unwrap();
+        }
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 10 << 20);
+    }
+
+    #[test]
+    fn cold_wake_checks_retained_header_without_rebuilding_body_or_taking_channel() {
         // Read only the SAME original 8B Image's metadata. There is no Body,
         // upload, payload read, placement channel or new physical backing.
-        let mut file=File::open(paths::present(paths::native_image("8b"))).unwrap();
-        let mut page=[0;4096];file.read_exact(&mut page).unwrap();
-        let header=crate::image::NativeHeader::parse(&page,file.metadata().unwrap().len()).unwrap();
-        let bytes=Upload::aligned_device_bytes(header.weights().bytes,header.rotary().bytes).unwrap();
-        assert!(bytes[0]>12<<30);
-        let mut memory=memory::ObjectMemory::<16,16>::new(93);
-        memory.add_range(Tier::Vram,memory::Range{address:2<<20,bytes:32<<30}).unwrap();
-        let other=memory.allocate(Kind::Tensor,Tier::Vram,20<<30,2<<20).unwrap();
+        let mut file = File::open(paths::present(paths::native_image("8b"))).unwrap();
+        let mut page = [0; 4096];
+        file.read_exact(&mut page).unwrap();
+        let header =
+            crate::image::NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
+        let bytes =
+            Upload::aligned_device_bytes(header.weights().bytes, header.rotary().bytes).unwrap();
+        assert!(bytes[0] > 12 << 30);
+        let mut memory = memory::ObjectMemory::<16, 16>::new(93);
+        memory
+            .add_range(
+                Tier::Vram,
+                memory::Range {
+                    address: 2 << 20,
+                    bytes: 32 << 30,
+                },
+            )
+            .unwrap();
+        let other = memory
+            .allocate(Kind::Tensor, Tier::Vram, 20 << 30, 2 << 20)
+            .unwrap();
         assert!(Upload::needs_room_for(header,memory.stats(Tier::Vram)).unwrap(),
             "a fully evicted Instance still asks an idle victim for room before reconstructing Body");
-        assert_eq!(memory.allocate(Kind::Tensor,Tier::Vram,bytes[0],2<<20),Err(memory::Error::NoSpace));
+        assert_eq!(
+            memory.allocate(Kind::Tensor, Tier::Vram, bytes[0], 2 << 20),
+            Err(memory::Error::NoSpace)
+        );
         memory.free(other).unwrap();
-        assert!(!Upload::needs_room_for(header,memory.stats(Tier::Vram)).unwrap());
-        let weights=memory.allocate(Kind::Tensor,Tier::Vram,bytes[0],2<<20).unwrap();
-        let rotary=memory.allocate(Kind::Tensor,Tier::Vram,bytes[1],2<<20).unwrap();
-        memory.free(rotary).unwrap();memory.free(weights).unwrap();
-        let mut blocks=[None;4];
-        for block in &mut blocks{*block=Some(memory.allocate(Kind::Tensor,Tier::Vram,8<<30,2<<20).unwrap());}
-        memory.free(blocks[0].take().unwrap()).unwrap();memory.free(blocks[2].take().unwrap()).unwrap();
-        let stats=memory.stats(Tier::Vram);
-        assert!(stats.free_bytes>=bytes[0]+bytes[1]);
-        assert!(Upload::needs_room_for(header,stats).unwrap(),"fragmented free bytes also need pressure");
-        for block in blocks.into_iter().flatten(){memory.free(block).unwrap();}
-        assert!(!Upload::needs_room_for(header,memory.stats(Tier::Vram)).unwrap());
+        assert!(!Upload::needs_room_for(header, memory.stats(Tier::Vram)).unwrap());
+        let weights = memory
+            .allocate(Kind::Tensor, Tier::Vram, bytes[0], 2 << 20)
+            .unwrap();
+        let rotary = memory
+            .allocate(Kind::Tensor, Tier::Vram, bytes[1], 2 << 20)
+            .unwrap();
+        memory.free(rotary).unwrap();
+        memory.free(weights).unwrap();
+        let mut blocks = [None; 4];
+        for block in &mut blocks {
+            *block = Some(
+                memory
+                    .allocate(Kind::Tensor, Tier::Vram, 8 << 30, 2 << 20)
+                    .unwrap(),
+            );
+        }
+        memory.free(blocks[0].take().unwrap()).unwrap();
+        memory.free(blocks[2].take().unwrap()).unwrap();
+        let stats = memory.stats(Tier::Vram);
+        assert!(stats.free_bytes >= bytes[0] + bytes[1]);
+        assert!(
+            Upload::needs_room_for(header, stats).unwrap(),
+            "fragmented free bytes also need pressure"
+        );
+        for block in blocks.into_iter().flatten() {
+            memory.free(block).unwrap();
+        }
+        assert!(!Upload::needs_room_for(header, memory.stats(Tier::Vram)).unwrap());
     }
 }

@@ -9,7 +9,12 @@
 //! deadline reports. An access notification is drained and counted, so the
 //! hot spans the counters name reach the policy's tables.
 use crate::{
-    gpu::{access, fault::Fault, fault_buffer::{self, FaultBuffer, Progress}, gsp},
+    gpu::{
+        access,
+        fault::Fault,
+        fault_buffer::{self, FaultBuffer, Progress},
+        gsp,
+    },
     memory::{Error, Result},
     platform::objects::RamBuffer,
 };
@@ -85,11 +90,23 @@ impl Events {
     /// `port` is the domain MMU's own BAR0 port, serialized with it.
     pub unsafe fn start<B: gsp::Registers>(port: &mut Port<'_, B>) -> Result<Self> {
         let fault_ring = ring(FAULT_ENTRIES)?;
-        let words = core::slice::from_raw_parts_mut(fault_ring.pointer().cast::<[u32; 8]>(), FAULT_ENTRIES);
-        let faults = FaultBuffer::bind(words, fault_ring.physical().address).map_err(|(error, _)| error)?;
-        let mut events = Self { _fault_ring: fault_ring, faults: Some(faults), _counter_ring: None, counters: None, counts: Counts::default(), reported: false };
+        let words =
+            core::slice::from_raw_parts_mut(fault_ring.pointer().cast::<[u32; 8]>(), FAULT_ENTRIES);
+        let faults =
+            FaultBuffer::bind(words, fault_ring.physical().address).map_err(|(error, _)| error)?;
+        let mut events = Self {
+            _fault_ring: fault_ring,
+            faults: Some(faults),
+            _counter_ring: None,
+            counters: None,
+            counts: Counts::default(),
+            reported: false,
+        };
         let counter_ring = ring(access::GB100_ENTRIES)?;
-        let words = core::slice::from_raw_parts_mut(counter_ring.pointer().cast::<[u32; 8]>(), access::GB100_ENTRIES);
+        let words = core::slice::from_raw_parts_mut(
+            counter_ring.pointer().cast::<[u32; 8]>(),
+            access::GB100_ENTRIES,
+        );
         let physical = counter_ring.physical().address;
         events._counter_ring = Some(counter_ring);
         match access::program(words, physical, port) {

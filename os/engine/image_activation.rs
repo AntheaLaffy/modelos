@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
 //! Engine consumes Image outcomes; registry and text publication stay here.
-use crate::{Error, Result, Policy};
+use crate::{Error, Policy, Result};
+/// Retained stage owners, park/wake and exact fenced binding publication:
+/// the Instance placement lifecycle over an Image's stages.
+mod lifecycle;
 /// The Image stages' one owner, driven by the owner pass: it opens and
 /// activates Images through `image::activation` and registers their
 /// Instances, so it is the engine's, and `os/image` never names the
 /// registry.
 pub(crate) mod owner;
-/// Retained stage owners, park/wake and exact fenced binding publication:
-/// the Instance placement lifecycle over an Image's stages.
-mod lifecycle;
-pub use lifecycle::{Completed, Retained};
-pub(crate) use lifecycle::GraphMemory;
-pub(super) use owner::PrefixCache;
 use crate::image::activation::registration::{Description, Registration};
+pub(crate) use lifecycle::GraphMemory;
+pub use lifecycle::{Completed, Retained};
+pub(super) use owner::PrefixCache;
 
 /// # Safety
 /// The one engine pass; all views borrow Image's retained pinned metadata.
@@ -20,35 +20,60 @@ use crate::image::activation::registration::{Description, Registration};
 pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
     let key = registration.description.key();
     super::owner::loading::publish(registration.source, key, registration.name)?;
-    if let Some(instance) = registration.instance { return Ok(instance); }
+    if let Some(instance) = registration.instance {
+        return Ok(instance);
+    }
     if registration.operation.is_none() {
-        crate::server::register_text(registration.tokenizer, key, registration.name,
-            registration.description.native())?;
+        crate::server::register_text(
+            registration.tokenizer,
+            key,
+            registration.name,
+            registration.description.native(),
+        )?;
     }
     let header = match &registration.description {
         Description::Native(header) => super::owner::Header::Native(header),
         Description::Graph(header) => super::owner::Header::Graph(header),
     };
     match registration.operation {
-        Some(operation) => super::owner::loading::register(operation, header,
-            registration.name, registration.weights, Policy::RoundRobin),
-        None => super::owner::create_from_image(header, registration.name,
-            registration.weights, Policy::RoundRobin),
-    }.and_then(|instance| if instance==0 { Err(Error::State) } else { Ok(instance) })
+        Some(operation) => super::owner::loading::register(
+            operation,
+            header,
+            registration.name,
+            registration.weights,
+            Policy::RoundRobin,
+        ),
+        None => super::owner::create_from_image(
+            header,
+            registration.name,
+            registration.weights,
+            Policy::RoundRobin,
+        ),
+    }
+    .and_then(|instance| {
+        if instance == 0 {
+            Err(Error::State)
+        } else {
+            Ok(instance)
+        }
+    })
 }
-
 
 /// Engine alone selects/starts queued creation. Image only accepts that one
 /// source/operation input; a failed owner continues holding accepted device work.
 pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
-    use crate::image::activation::registration::CreationState;
     use super::owner::loading;
+    use crate::image::activation::registration::CreationState;
     match images.creation_state() {
         CreationState::Catalogue => return false,
         CreationState::Occupied(current) => {
-            if current.is_some_and(|id|loading::load_operation(id)
-                .is_ok_and(|op|op.state==loading::State::Failed)) {
-                if let Some(next)=loading::next() { loading::fail(next.operation,Error::Quarantined); return true; }
+            if current.is_some_and(|id| {
+                loading::load_operation(id).is_ok_and(|op| op.state == loading::State::Failed)
+            }) {
+                if let Some(next) = loading::next() {
+                    loading::fail(next.operation, Error::Quarantined);
+                    return true;
+                }
             }
             return false;
         }
@@ -56,80 +81,107 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     }
     // A wake precedes new copies, using the actual registered Instance
     // request. Image only returns its original retained owners.
-    let cold=images.parked_instances().find_map(|id|{
-        let request=super::owner::registry::get(id).ok()?.placement_request()?;
-        request.resident.then_some((id,request))
+    let cold = images.parked_instances().find_map(|id| {
+        let request = super::owner::registry::get(id).ok()?.placement_request()?;
+        request.resident.then_some((id, request))
     });
-    if let Some((instance,request))=cold {
-        if let Err(error)=images.wake(instance,request) {
-            if let Ok(owner)=super::owner::registry::get(instance){owner.fail_model_placement(error);}
+    if let Some((instance, request)) = cold {
+        if let Err(error) = images.wake(instance, request) {
+            if let Ok(owner) = super::owner::registry::get(instance) {
+                owner.fail_model_placement(error);
+            }
         }
         return true;
     }
-    let Some(operation)=loading::next() else { return false; };
-    if loading::begin(operation.operation).is_err() { return false; }
-    if let Err(error)=images.create(operation.source,operation.operation) {
-        loading::fail(operation.operation,error);
+    let Some(operation) = loading::next() else {
+        return false;
+    };
+    if loading::begin(operation.operation).is_err() {
+        return false;
+    }
+    if let Err(error) = images.create(operation.source, operation.operation) {
+        loading::fail(operation.operation, error);
     }
     true
 }
 /// Consume Image results in the same original engine turn, before another
 /// Request can observe their control state. No extra queue or owner is created.
 pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
-    let mut changed=false;
-    if let Some(source)=images.source_publication() {
-        super::owner::publish_source(source.slot,source.device,source.bytes); changed=true;
+    let mut changed = false;
+    if let Some(source) = images.source_publication() {
+        super::owner::publish_source(source.slot, source.device, source.bytes);
+        changed = true;
     }
-    if let Some(registration)=images.registration() {
-        let result=registration.and_then(|facts|register(&facts));
-        images.registered(result); changed=true;
+    if let Some(registration) = images.registration() {
+        let result = registration.and_then(|facts| register(&facts));
+        images.registered(result);
+        changed = true;
     }
-    if let Some((instance,prepared))=images.prepared_binding() {
-        let result=prepared.and_then(|prepared|bind(prepared));
-        if let Err(error)=images.binding_completed(instance,result) {
-            if let Ok(owner)=super::owner::registry::get(instance) {owner.fail_model_placement(error);}
+    if let Some((instance, prepared)) = images.prepared_binding() {
+        let result = prepared.and_then(|prepared| bind(prepared));
+        if let Err(error) = images.binding_completed(instance, result) {
+            if let Ok(owner) = super::owner::registry::get(instance) {
+                owner.fail_model_placement(error);
+            }
         }
-        changed=true;
+        changed = true;
     }
-    if let Some(operation)=images.completed_creation() {
-        let result=super::owner::loading::complete(operation);
-        if let Err(error)=result { super::owner::loading::fail(operation,error); }
-        images.creation_completed(result); changed=true;
-    }
-    if let Some(failure)=images.creation_failure() {
-        if let Some(operation)=failure.operation { super::owner::loading::fail(operation,failure.error); }
-        else if let Some(instance)=failure.instance {
-            if let Ok(owner)=super::owner::registry::get(instance) { owner.fail_model_placement(failure.error); }
+    if let Some(operation) = images.completed_creation() {
+        let result = super::owner::loading::complete(operation);
+        if let Err(error) = result {
+            super::owner::loading::fail(operation, error);
         }
-        changed=true;
+        images.creation_completed(result);
+        changed = true;
+    }
+    if let Some(failure) = images.creation_failure() {
+        if let Some(operation) = failure.operation {
+            super::owner::loading::fail(operation, failure.error);
+        } else if let Some(instance) = failure.instance {
+            if let Ok(owner) = super::owner::registry::get(instance) {
+                owner.fail_model_placement(failure.error);
+            }
+        }
+        changed = true;
     }
     changed
 }
 
 /// The registered Engine consumes the same prepared Binding for first load and
 /// wake. Refusal returns it to Acceptance, with every original mapping intact.
-pub(crate) fn bind_to(instance: &mut crate::Instance<super::ModelGpu<'static>>,
-    prepared: crate::image::activation::registration::PreparedBinding<'_>) -> Result<()> {
-    let acceptance=prepared.acceptance;
-    let binding=acceptance.take_binding()?;
-    let result=match prepared.reactivation {
-        Some(ticket)=>instance.bind_model_reactivation(binding,prepared.step,ticket),
-        None=>instance.bind_model_activation(binding,prepared.step),
+pub(crate) fn bind_to(
+    instance: &mut crate::Instance<super::ModelGpu<'static>>,
+    prepared: crate::image::activation::registration::PreparedBinding<'_>,
+) -> Result<()> {
+    let acceptance = prepared.acceptance;
+    let binding = acceptance.take_binding()?;
+    let result = match prepared.reactivation {
+        Some(ticket) => instance.bind_model_reactivation(binding, prepared.step, ticket),
+        None => instance.bind_model_activation(binding, prepared.step),
     };
     match result {
-        Ok(())=>Ok(()),
-        Err((error,binding))=>{acceptance.refuse_binding(error,binding);Err(error)}
+        Ok(()) => Ok(()),
+        Err((error, binding)) => {
+            acceptance.refuse_binding(error, binding);
+            Err(error)
+        }
     }
 }
-unsafe fn bind(prepared: crate::image::activation::registration::PreparedBinding<'_>) -> Result<()> {
-    let id=prepared.acceptance.instance();
-    let instance=super::owner::registry::get(id)?;
-    bind_to(instance,prepared)?;
+unsafe fn bind(
+    prepared: crate::image::activation::registration::PreparedBinding<'_>,
+) -> Result<()> {
+    let id = prepared.acceptance.instance();
+    let instance = super::owner::registry::get(id)?;
+    bind_to(instance, prepared)?;
     // Publish prefixes at the real binding handoff, before first admission.
     // Graph running-state banks do not publish native KV prefixes.
     if instance.engine.publishes_prefix {
-        let owner=super::owner::registry::object(id)?;
-        instance.engine.prefix.enable(owner,instance.engine.image_key,instance.image().identity())?;
+        let owner = super::owner::registry::object(id)?;
+        instance.engine.prefix.enable(
+            owner,
+            instance.engine.image_key,
+            instance.image().identity(),
+        )?;
     }
     Ok(())
 }

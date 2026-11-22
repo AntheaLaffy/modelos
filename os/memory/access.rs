@@ -2,43 +2,97 @@
 //! KV access observations belong to the same Object and placement version.
 //! Caller charges one row per observed KV Object; these rows are policy data,
 //! not a cache, placement table or independent allocator.
-use crate::memory::{Error,Kind,Object,ObjectId,Result};
-#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
-pub struct AccessCounts {pub notifications:u64,pub accesses:u64,pub subregions:u32}
-pub struct KvUsage {object:ObjectId,version:u64,counts:AccessCounts}
+use crate::memory::{Error, Kind, Object, ObjectId, Result};
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AccessCounts {
+    pub notifications: u64,
+    pub accesses: u64,
+    pub subregions: u32,
+}
+pub struct KvUsage {
+    object: ObjectId,
+    version: u64,
+    counts: AccessCounts,
+}
 impl KvUsage {
-    pub fn new(object:Object)->Result<Self> {
-        if object.kind!=Kind::KvBlock{return Err(Error::Invalid);}
-        Ok(Self{object:object.id,version:object.version,counts:AccessCounts::default()})
+    pub fn new(object: Object) -> Result<Self> {
+        if object.kind != Kind::KvBlock {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            object: object.id,
+            version: object.version,
+            counts: AccessCounts::default(),
+        })
     }
-    pub fn object(&self)->ObjectId {self.object}
-    pub fn version(&self)->u64 {self.version}
-    pub fn counts(&self)->AccessCounts {self.counts}
-    pub fn record(&mut self,object:Object,accesses:u16,subregions:u32)->Result<()> {
-        if object.kind!=Kind::KvBlock{return Err(Error::Invalid);}
-        if object.id!=self.object||object.version!=self.version{return Err(Error::Stale);}
-        self.counts.notifications=self.counts.notifications.saturating_add(1);
-        self.counts.accesses=self.counts.accesses.saturating_add(accesses as u64);
-        self.counts.subregions|=subregions;Ok(())
+    pub fn object(&self) -> ObjectId {
+        self.object
+    }
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+    pub fn counts(&self) -> AccessCounts {
+        self.counts
+    }
+    pub fn record(&mut self, object: Object, accesses: u16, subregions: u32) -> Result<()> {
+        if object.kind != Kind::KvBlock {
+            return Err(Error::Invalid);
+        }
+        if object.id != self.object || object.version != self.version {
+            return Err(Error::Stale);
+        }
+        self.counts.notifications = self.counts.notifications.saturating_add(1);
+        self.counts.accesses = self.counts.accesses.saturating_add(accesses as u64);
+        self.counts.subregions |= subregions;
+        Ok(())
     }
     /// Start a fresh observation interval for this exact currently published
     /// Object. A relocation advances its version; late old events stay stale.
-    pub fn reset(&mut self,object:Object)->Result<AccessCounts> {
-        if object.id!=self.object||object.kind!=Kind::KvBlock{return Err(Error::Stale);}
-        self.version=object.version;Ok(core::mem::take(&mut self.counts))
+    pub fn reset(&mut self, object: Object) -> Result<AccessCounts> {
+        if object.id != self.object || object.kind != Kind::KvBlock {
+            return Err(Error::Stale);
+        }
+        self.version = object.version;
+        Ok(core::mem::take(&mut self.counts))
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::{Location,Tier};
+    use crate::memory::{Location, Tier};
     #[test]
     fn observations_cannot_cross_object_or_placement_versions() {
-        let object=Object{id:ObjectId{namespace:7,slot:0,generation:1},kind:Kind::KvBlock,bytes:4096,location:Location{tier:Tier::Ram,address:0x2000},version:4};
-        let mut usage=KvUsage::new(object).unwrap();usage.record(object,17,5).unwrap();
-        let mut stale=object;stale.version+=1;assert_eq!(usage.record(stale,123,2),Err(Error::Stale));
-        assert_eq!(usage.counts(),AccessCounts{notifications:1,accesses:17,subregions:5});
-        assert_eq!(usage.reset(stale).unwrap().accesses,17);usage.record(stale,11,2).unwrap();assert_eq!(usage.counts().accesses,11);
-        stale.id.generation+=1;assert_eq!(usage.reset(stale),Err(Error::Stale));
+        let object = Object {
+            id: ObjectId {
+                namespace: 7,
+                slot: 0,
+                generation: 1,
+            },
+            kind: Kind::KvBlock,
+            bytes: 4096,
+            location: Location {
+                tier: Tier::Ram,
+                address: 0x2000,
+            },
+            version: 4,
+        };
+        let mut usage = KvUsage::new(object).unwrap();
+        usage.record(object, 17, 5).unwrap();
+        let mut stale = object;
+        stale.version += 1;
+        assert_eq!(usage.record(stale, 123, 2), Err(Error::Stale));
+        assert_eq!(
+            usage.counts(),
+            AccessCounts {
+                notifications: 1,
+                accesses: 17,
+                subregions: 5
+            }
+        );
+        assert_eq!(usage.reset(stale).unwrap().accesses, 17);
+        usage.record(stale, 11, 2).unwrap();
+        assert_eq!(usage.counts().accesses, 11);
+        stale.id.generation += 1;
+        assert_eq!(usage.reset(stale), Err(Error::Stale));
     }
 }

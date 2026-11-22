@@ -389,11 +389,18 @@ mod overlap_tests {
         let mut device = Device::new();
         let fifo = device.fifo.as_ptr();
         let userd = device.userd.as_ptr();
-        let mut share = Share { outstanding: 0, views: 2 };
+        let mut share = Share {
+            outstanding: 0,
+            views: 2,
+        };
         let mut other = [Pending::FREE; 7];
         let mut first = unsafe { device.channel() };
         let mut second = unsafe {
-            Channel::inherit_engine(first.aliases(), Table::from_raw_parts(other.as_mut_ptr(), 7), Engine::Compute)
+            Channel::inherit_engine(
+                first.aliases(),
+                Table::from_raw_parts(other.as_mut_ptr(), 7),
+                Engine::Compute,
+            )
         }
         .unwrap();
         unsafe {

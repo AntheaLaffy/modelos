@@ -1,5 +1,5 @@
-use modelos_core::memory::{Error as MemoryError, Kind, ObjectMemory, Range, Tier};
 use modelos_core::engine::{Completion, Device, Node, Op, Posted, Status, Ticket};
+use modelos_core::memory::{Error as MemoryError, Kind, ObjectMemory, Range, Tier};
 use modelos_core::training::{Error, Job, Parameter};
 
 fn fixture() -> (ObjectMemory<16, 16>, [Parameter; 1]) {
@@ -77,7 +77,8 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
         round
             .complete(
                 0,
-                Completion { busy_ns: 0,
+                Completion {
+                    busy_ns: 0,
                     ticket,
                     result: Ok(()),
                 },
@@ -120,7 +121,8 @@ fn cancellation_drains_and_quarantine_never_reclaims() {
             round
                 .complete(
                     0,
-                    Completion { busy_ns: 0,
+                    Completion {
+                        busy_ns: 0,
                         ticket: queue.0[0],
                         result: Err(modelos_core::Error::Engine),
                     },
@@ -166,7 +168,12 @@ fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
 /// poll, so one `owner_loop::turn` can post and the next can drain.
 struct Latch(Vec<Ticket>, Option<Ticket>);
 impl Device for Latch {
-    fn post(&mut self, ticket: Ticket, _: &Op<'_>, batch: &[modelos_core::Work]) -> modelos_core::Result<Posted> {
+    fn post(
+        &mut self,
+        ticket: Ticket,
+        _: &Op<'_>,
+        batch: &[modelos_core::Work],
+    ) -> modelos_core::Result<Posted> {
         assert!(batch.is_empty());
         self.0.push(ticket);
         // Accepted, and fenced as soon as the owner next polled this device.
@@ -174,7 +181,11 @@ impl Device for Latch {
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> modelos_core::Result<Option<Completion>> {
-        Ok(self.1.take().map(|ticket| Completion { busy_ns: 7, ticket, result: Ok(()) }))
+        Ok(self.1.take().map(|ticket| Completion {
+            busy_ns: 7,
+            ticket,
+            result: Ok(()),
+        }))
     }
 }
 
@@ -194,17 +205,30 @@ fn the_owner_loop_posts_and_drains_a_training_round() {
             // The Round is open, so the loop sees one ready unit and posts it.
             let mut events = [None; 4];
             let posted = owner_loop::turn(&mut training, &mut events, 0).unwrap();
-            assert_eq!(posted, owner_loop::Turn { polled: 0, posted: 1 });
+            assert_eq!(
+                posted,
+                owner_loop::Turn {
+                    polled: 0,
+                    posted: 1
+                }
+            );
             // The device has not completed yet: the Step is still in flight.
             assert!(training.in_flight());
             let polled = owner_loop::turn(&mut training, &mut events, 1).unwrap();
-            assert_eq!(polled.posted, 0, "a Step with a fence outstanding blocks the next");
+            assert_eq!(
+                polled.posted, 0,
+                "a Step with a fence outstanding blocks the next"
+            );
             assert!(!training.in_flight(), "the completion drained the Step");
             assert_eq!(training.finish().unwrap(), Status::Complete);
             assert_eq!(training.fenced_updates(), 1);
         }
     }
     let gradient_was_freed = memory.stats(Tier::Ram).allocated_bytes;
-    assert_eq!(gradient_was_freed, 3 * 1024, "only the parameter objects remain");
+    assert_eq!(
+        gradient_was_freed,
+        3 * 1024,
+        "only the parameter objects remain"
+    );
     assert!(!job.active());
 }

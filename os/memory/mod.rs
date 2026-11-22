@@ -8,11 +8,13 @@
 //! Alignment belongs to each object/engine; neither size nor alignment is tied
 //! to a page. Metadata capacity is a deployment bound, not a fixed placement.
 
-pub use crate::resources::{table, Error, ObjectId, Range, Result, Kind, Tier, TIERS, Location, Object, Move};
+pub use crate::resources::{
+    table, Error, Kind, Location, Move, Object, ObjectId, Range, Result, Tier, TIERS,
+};
 
+pub mod access;
 /// Coalescing byte allocations over retained original RAM Objects.
 pub mod heap;
-pub mod access;
 pub mod tier;
 
 /// Sorted allocations within caller-declared ranges, not a buddy or page map.
@@ -310,22 +312,42 @@ impl<const R: usize> AddressReservations<R> {
         Ok(())
     }
     pub fn reserve(&mut self, bytes: u64, alignment: u64) -> Result<AddressLease> {
-        self.reserve_within(bytes,alignment,None)
+        self.reserve_within(bytes, alignment, None)
     }
     /// Reserve through the same domain/ledger, excluding addresses below a
     /// caller's read-only mapping-topology observation. No second allocator.
-    pub fn reserve_from(&mut self,bytes:u64,alignment:u64,minimum:u64)->Result<AddressLease>{
-        let bytes_after=u64::MAX.checked_sub(minimum).filter(|bytes|*bytes!=0).ok_or(Error::NoSpace)?;
-        self.reserve_within(bytes,alignment,Some(Range{address:minimum,bytes:bytes_after}))
+    pub fn reserve_from(
+        &mut self,
+        bytes: u64,
+        alignment: u64,
+        minimum: u64,
+    ) -> Result<AddressLease> {
+        let bytes_after = u64::MAX
+            .checked_sub(minimum)
+            .filter(|bytes| *bytes != 0)
+            .ok_or(Error::NoSpace)?;
+        self.reserve_within(
+            bytes,
+            alignment,
+            Some(Range {
+                address: minimum,
+                bytes: bytes_after,
+            }),
+        )
     }
-    fn reserve_within(&mut self,bytes:u64,alignment:u64,within:Option<Range>)->Result<AddressLease>{
+    fn reserve_within(
+        &mut self,
+        bytes: u64,
+        alignment: u64,
+        within: Option<Range>,
+    ) -> Result<AddressLease> {
         let index = self
             .leases
             .iter()
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
         let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
-        let range = self.ranges.take_within(bytes, alignment,within)?;
+        let range = self.ranges.take_within(bytes, alignment, within)?;
         let lease = AddressLease { ticket, range };
         self.next = ticket;
         self.leases[index] = Some(lease);
@@ -465,15 +487,27 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// This issues no ObjectIds, physical grants, mappings or reservations.
     /// Actual calls still admit their Objects against the live ledger.
     /// Zero bytes describe an absent role, not a physical allocation.
-    pub fn needs_room_for(&self,tier:Tier,requests:impl IntoIterator<Item=Result<(u64,u64)>>)->Result<bool>{
-        let pool=&self.pools[tier as usize];
-        let mut snapshot=RangeAllocator{regions:pool.regions,region_count:pool.region_count,
-            live:pool.live,live_count:pool.live_count};
-        for request in requests{
-            let (bytes,alignment)=request?;
-            if bytes==0{continue}
-            match snapshot.take(bytes,alignment){
-                Ok(_)=>{},Err(Error::NoSpace)=>return Ok(true),Err(error)=>return Err(error),
+    pub fn needs_room_for(
+        &self,
+        tier: Tier,
+        requests: impl IntoIterator<Item = Result<(u64, u64)>>,
+    ) -> Result<bool> {
+        let pool = &self.pools[tier as usize];
+        let mut snapshot = RangeAllocator {
+            regions: pool.regions,
+            region_count: pool.region_count,
+            live: pool.live,
+            live_count: pool.live_count,
+        };
+        for request in requests {
+            let (bytes, alignment) = request?;
+            if bytes == 0 {
+                continue;
+            }
+            match snapshot.take(bytes, alignment) {
+                Ok(_) => {}
+                Err(Error::NoSpace) => return Ok(true),
+                Err(error) => return Err(error),
             }
         }
         Ok(false)
@@ -499,15 +533,13 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// `Capacity` from an allocation names which of the two ran out only if
     /// the caller can see both numbers.
     pub fn occupancy(&self) -> (usize, usize) {
-        self.entries
-            .iter()
-            .fold((0, 0), |(used, free), e| {
-                if e.object.is_some() {
-                    (used + 1, free)
-                } else {
-                    (used, free + 1)
-                }
-            })
+        self.entries.iter().fold((0, 0), |(used, free), e| {
+            if e.object.is_some() {
+                (used + 1, free)
+            } else {
+                (used, free + 1)
+            }
+        })
     }
     fn index(&self, id: ObjectId) -> Result<usize> {
         let at = id.slot as usize;
@@ -1386,8 +1418,10 @@ pub mod prefix;
 
 pub mod state;
 pub use state::abi as state_abi;
+pub use state::kv::{KvBacking, KvPool, KvReservation, PoolSource, ReservationSource};
 /// The state layer's names, at the root a model reads them by: a model
 /// speaks of Banks, Regions and Versions, not of the module that holds them.
-pub use state::{Bank, BankError, BankRange, Commit, Region, SchemaWorkspace, Version, commit_batch, copy_version, initialize};
-pub use state::kv::{KvBacking, KvPool, KvReservation, PoolSource, ReservationSource};
-
+pub use state::{
+    commit_batch, copy_version, initialize, Bank, BankError, BankRange, Commit, Region,
+    SchemaWorkspace, Version,
+};

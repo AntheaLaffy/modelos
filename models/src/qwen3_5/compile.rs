@@ -1,53 +1,138 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
-use modelos_core::{gpu::{program::{Storage,Sequence,StagingLayout,overlap},execution::Key,page_tables::Mapping,Error,Result},image::modules::Registry,Work};
-use crate::qwen3::program::{Compiled,Idle,InputUpload,Product,Source,retained_range};
-use super::{Model,forward::Wave,prompt,commands::Command,workspace::Buffer};
-#[derive(Clone,Copy)]
-enum Recipe<'w,'m,'a>{Decode(&'w Wave<'m,'a>),Prompt(&'w prompt::Wave<'m,'a>),Draft(&'w super::mtp::Draft<'m,'a>)}
-impl<'w,'m,'a> Recipe<'w,'m,'a>{
-    fn wave(self)->&'w Wave<'m,'a>{match self{Self::Decode(w)=>w,Self::Prompt(p)=>&p.wave,Self::Draft(d)=>&d.wave}}
-    fn prompt(self)->Option<&'w prompt::Wave<'m,'a>>{match self{Self::Decode(_)|Self::Draft(_)=>None,Self::Prompt(p)=>Some(p)}}
-    fn draft(self)->Option<&'w super::mtp::Draft<'m,'a>>{match self{Self::Draft(d)=>Some(d),_=>None}}
+use super::{commands::Command, forward::Wave, prompt, workspace::Buffer, Model};
+use crate::qwen3::program::{retained_range, Compiled, Idle, InputUpload, Product, Source};
+use modelos_core::{
+    gpu::{
+        execution::Key,
+        page_tables::Mapping,
+        program::{overlap, Sequence, StagingLayout, Storage},
+        Error, Result,
+    },
+    image::modules::Registry,
+    Work,
+};
+#[derive(Clone, Copy)]
+enum Recipe<'w, 'm, 'a> {
+    Decode(&'w Wave<'m, 'a>),
+    Prompt(&'w prompt::Wave<'m, 'a>),
+    Draft(&'w super::mtp::Draft<'m, 'a>),
+}
+impl<'w, 'm, 'a> Recipe<'w, 'm, 'a> {
+    fn wave(self) -> &'w Wave<'m, 'a> {
+        match self {
+            Self::Decode(w) => w,
+            Self::Prompt(p) => &p.wave,
+            Self::Draft(d) => &d.wave,
+        }
+    }
+    fn prompt(self) -> Option<&'w prompt::Wave<'m, 'a>> {
+        match self {
+            Self::Decode(_) | Self::Draft(_) => None,
+            Self::Prompt(p) => Some(p),
+        }
+    }
+    fn draft(self) -> Option<&'w super::mtp::Draft<'m, 'a>> {
+        match self {
+            Self::Draft(d) => Some(d),
+            _ => None,
+        }
+    }
 }
 impl Model<'_> {
-    pub fn validate_registry(&self,registry:Registry<'_>)->Result<()> {
-        let d=self.directory();
-        if registry.entries.len()+registry.functions.len()!=d.metadata().program_count as usize {return Err(Error::Missing);}
+    pub fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
+        let d = self.directory();
+        if registry.entries.len() + registry.functions.len() != d.metadata().program_count as usize
+        {
+            return Err(Error::Missing);
+        }
         for p in d.programs() {
-            let p=p.map_err(|_|Error::Invalid)?;
-            let count=if p.function_only {registry.functions.iter().filter(|f|f.source()==p).count()}else {registry.entries.iter().filter(|e|e.source()==p).count()};
-            if count!=1 {return Err(Error::Missing);}
+            let p = p.map_err(|_| Error::Invalid)?;
+            let count = if p.function_only {
+                registry
+                    .functions
+                    .iter()
+                    .filter(|f| f.source() == p)
+                    .count()
+            } else {
+                registry.entries.iter().filter(|e| e.source() == p).count()
+            };
+            if count != 1 {
+                return Err(Error::Missing);
+            }
         }
         for f in registry.functions {
-            if registry.functions.iter().any(|other|other.source().entry==f.source().entry && other.address()!=f.address()) {return Err(Error::Invalid);}
-        }Ok(())
+            if registry.functions.iter().any(|other| {
+                other.source().entry == f.source().entry && other.address() != f.address()
+            }) {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
     }
     /// Cover decode and full prompt recipes, including bounded matrix/head
     /// padding and conservative cold-state clears for every retained row.
-    pub fn staging_layout(&self,registry:Registry<'_>)->Result<StagingLayout> {
+    pub fn staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
         self.validate_registry(registry)?;
-        let f=self.facts();
-        let counts=super::state::Layout::for_tokens(self.schema(),1)?.layer_counts();
-        let kernels=(counts[0] as usize).checked_mul(24).and_then(|n|(counts[1] as usize).checked_mul(20)?.checked_add(n)).and_then(|n|n.checked_add(6)).ok_or(Error::Bounds)?;
-        let [conv,recurrent]=super::state::Layout::for_tokens(self.schema(),1)?.cell_bytes();
-        let copies_for=|n:u64|->Result<usize>{let mut covered=n.min(4096);let mut count=1usize;while covered<n {covered=covered.checked_add(covered.min(n-covered).min(u32::MAX as u64)).ok_or(Error::Bounds)?;count+=1;}Ok(count)};
-        let clears=copies_for(conv)?.checked_add(copies_for(recurrent)?).and_then(|n|n.checked_mul(counts[0] as usize)).and_then(|n|n.checked_mul(f.batch as usize)).ok_or(Error::Bounds)?;
-        let [_,vh,_,vd,_]=self.schema().linear_geometry()?;
-        let chunk=self.compiled()?.prefill(self.schema())?.1.chunk;
-        let matrix=u64::from(f.rows).checked_mul(u64::from(vh)).and_then(|n|n.checked_mul(u64::from(chunk))).and_then(|n|n.checked_mul(2)).ok_or(Error::Bounds)?;
-        let resets=copies_for(matrix)?.checked_mul(counts[0] as usize).ok_or(Error::Bounds)?;
-        let columns=(f.query_heads as u64*f.head_dim as u64).max(vh as u64*vd as u64);
-        let tails=copies_for(f.rows as u64*columns*2)?.checked_mul(f.layers as usize).ok_or(Error::Bounds)?;
-        let copies=clears.checked_add(resets).and_then(|n|n.checked_add((counts[0] as usize+counts[1] as usize).checked_mul(2)?))
-            .and_then(|n|n.checked_add(tails)).and_then(|n|n.checked_add(f.batch as usize))
-            .and_then(|n|n.checked_add(copies_for(f.batch as u64*f.hidden as u64*2).ok()?)).and_then(|n|n.checked_add(1)).ok_or(Error::Bounds)?;
+        let f = self.facts();
+        let counts = super::state::Layout::for_tokens(self.schema(), 1)?.layer_counts();
+        let kernels = (counts[0] as usize)
+            .checked_mul(24)
+            .and_then(|n| (counts[1] as usize).checked_mul(20)?.checked_add(n))
+            .and_then(|n| n.checked_add(6))
+            .ok_or(Error::Bounds)?;
+        let [conv, recurrent] = super::state::Layout::for_tokens(self.schema(), 1)?.cell_bytes();
+        let copies_for = |n: u64| -> Result<usize> {
+            let mut covered = n.min(4096);
+            let mut count = 1usize;
+            while covered < n {
+                covered = covered
+                    .checked_add(covered.min(n - covered).min(u32::MAX as u64))
+                    .ok_or(Error::Bounds)?;
+                count += 1;
+            }
+            Ok(count)
+        };
+        let clears = copies_for(conv)?
+            .checked_add(copies_for(recurrent)?)
+            .and_then(|n| n.checked_mul(counts[0] as usize))
+            .and_then(|n| n.checked_mul(f.batch as usize))
+            .ok_or(Error::Bounds)?;
+        let [_, vh, _, vd, _] = self.schema().linear_geometry()?;
+        let chunk = self.compiled()?.prefill(self.schema())?.1.chunk;
+        let matrix = u64::from(f.rows)
+            .checked_mul(u64::from(vh))
+            .and_then(|n| n.checked_mul(u64::from(chunk)))
+            .and_then(|n| n.checked_mul(2))
+            .ok_or(Error::Bounds)?;
+        let resets = copies_for(matrix)?
+            .checked_mul(counts[0] as usize)
+            .ok_or(Error::Bounds)?;
+        let columns = (f.query_heads as u64 * f.head_dim as u64).max(vh as u64 * vd as u64);
+        let tails = copies_for(f.rows as u64 * columns * 2)?
+            .checked_mul(f.layers as usize)
+            .ok_or(Error::Bounds)?;
+        let copies = clears
+            .checked_add(resets)
+            .and_then(|n| n.checked_add((counts[0] as usize + counts[1] as usize).checked_mul(2)?))
+            .and_then(|n| n.checked_add(tails))
+            .and_then(|n| n.checked_add(f.batch as usize))
+            .and_then(|n| n.checked_add(copies_for(f.batch as u64 * f.hidden as u64 * 2).ok()?))
+            .and_then(|n| n.checked_add(1))
+            .ok_or(Error::Bounds)?;
         #[cfg(modelos_observe_stages)]
-        let copies=copies.checked_add(super::observation::Geometry::of(self.schema())?.count())
-            .and_then(|n|n.checked_add(super::observation::PREFILL_VIEWS*2)).ok_or(Error::Bounds)?;
-        let bank=registry.entries.iter().map(|e|e.resources().constant0_bytes).max().ok_or(Error::Missing)?;
-        StagingLayout::for_launches(bank,kernels,kernels,copies)
+        let copies = copies
+            .checked_add(super::observation::Geometry::of(self.schema())?.count())
+            .and_then(|n| n.checked_add(super::observation::PREFILL_VIEWS * 2))
+            .ok_or(Error::Bounds)?;
+        let bank = registry
+            .entries
+            .iter()
+            .map(|e| e.resources().constant0_bytes)
+            .max()
+            .ok_or(Error::Missing)?;
+        StagingLayout::for_launches(bank, kernels, kernels, copies)
     }
 }
 impl<'image> Model<'image> {
@@ -55,67 +140,305 @@ impl<'image> Model<'image> {
     /// code/data and the exact immutable Work through the final GPU fence.
     /// Sampling=false is a prompt continuation; it produces hidden state only.
     #[allow(clippy::too_many_arguments)]
-    pub fn compile_wave<'a>(&'a self,wave:&Wave<'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool)->Result<Compiled<'a,'image>> {
-        self.compile_mode(Recipe::Decode(wave),registry,storage,key,batch,operands,sample,None)
+    pub fn compile_wave<'a>(
+        &'a self,
+        wave: &Wave<'_, 'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        sample: bool,
+    ) -> Result<Compiled<'a, 'image>> {
+        self.compile_mode(
+            Recipe::Decode(wave),
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            sample,
+            None,
+        )
     }
     /// Compile proposals into the same retained Program/Step. The caller
     /// retains phase-specific MTP metadata and treats these tokens as drafts;
     /// this compilation neither accepts nor publishes a target Version.
     #[allow(clippy::too_many_arguments)]
-    pub fn compile_draft<'a>(&'a self,draft:&super::mtp::Draft<'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping])->Result<Compiled<'a,'image>> {
-        self.compile_mode(Recipe::Draft(draft),registry,storage,key,batch,operands,true,None)
+    pub fn compile_draft<'a>(
+        &'a self,
+        draft: &super::mtp::Draft<'_, 'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> Result<Compiled<'a, 'image>> {
+        self.compile_mode(
+            Recipe::Draft(draft),
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            true,
+            None,
+        )
     }
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_wave<'a>(&'a self,wave:&Wave<'_,'a>,registry:Registry<'a>,idle:Idle<'a,'image>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>> {
-        self.compile_mode(Recipe::Decode(wave),registry,idle.into_storage(),key,batch,operands,sample,upload)
+    pub(crate) fn prepare_wave<'a>(
+        &'a self,
+        wave: &Wave<'_, 'a>,
+        registry: Registry<'a>,
+        idle: Idle<'a, 'image>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        sample: bool,
+        upload: Option<InputUpload<'a>>,
+    ) -> Result<Compiled<'a, 'image>> {
+        self.compile_mode(
+            Recipe::Decode(wave),
+            registry,
+            idle.into_storage(),
+            key,
+            batch,
+            operands,
+            sample,
+            upload,
+        )
     }
     /// Parallel known prompt operands lowered to the SAME retained Program.
     /// The caller holds actual reservations for all Work::count tokens; the
     /// staged plan or command bytes confer no writer/Version ownership.
     #[allow(clippy::too_many_arguments)]
-    pub fn compile_prompt<'a>(&'a self,wave:&prompt::Wave<'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool)->Result<Compiled<'a,'image>> {
-        self.compile_mode(Recipe::Prompt(wave),registry,storage,key,batch,operands,sample,None)
+    pub fn compile_prompt<'a>(
+        &'a self,
+        wave: &prompt::Wave<'_, 'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        sample: bool,
+    ) -> Result<Compiled<'a, 'image>> {
+        self.compile_mode(
+            Recipe::Prompt(wave),
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            sample,
+            None,
+        )
     }
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_prompt<'a>(&'a self,wave:&prompt::Wave<'_,'a>,registry:Registry<'a>,idle:Idle<'a,'image>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>>{
-        self.compile_mode(Recipe::Prompt(wave),registry,idle.into_storage(),key,batch,operands,sample,upload)
+    pub(crate) fn prepare_prompt<'a>(
+        &'a self,
+        wave: &prompt::Wave<'_, 'a>,
+        registry: Registry<'a>,
+        idle: Idle<'a, 'image>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        sample: bool,
+        upload: Option<InputUpload<'a>>,
+    ) -> Result<Compiled<'a, 'image>> {
+        self.compile_mode(
+            Recipe::Prompt(wave),
+            registry,
+            idle.into_storage(),
+            key,
+            batch,
+            operands,
+            sample,
+            upload,
+        )
     }
     #[allow(clippy::too_many_arguments)]
-    fn compile_mode<'a>(&'a self,recipe:Recipe<'_,'_,'a>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],sample:bool,upload:Option<InputUpload<'a>>)->Result<Compiled<'a,'image>> {
-        let wave=recipe.wave();let prompt=recipe.prompt();let draft=recipe.draft();
-        if let Some(p)=prompt {
-            if p.plan.shape().sequences as usize!=batch.len(){return Err(Error::Invalid);}
-            for (i,w)in batch.iter().enumerate(){let row=p.plan.request(i as u32)?;
-                if row.slot!=wave.state_layout.canonical_slot(w.handle.slot)?||row.tokens!=w.count||row.has_initial!=(w.position!=0){return Err(Error::Invalid);}
+    fn compile_mode<'a>(
+        &'a self,
+        recipe: Recipe<'_, '_, 'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        sample: bool,
+        upload: Option<InputUpload<'a>>,
+    ) -> Result<Compiled<'a, 'image>> {
+        let wave = recipe.wave();
+        let prompt = recipe.prompt();
+        let draft = recipe.draft();
+        if let Some(p) = prompt {
+            if p.plan.shape().sequences as usize != batch.len() {
+                return Err(Error::Invalid);
             }
-        }else if super::workspace::padded_rows(u32::try_from(batch.len()).map_err(|_|Error::Bounds)?)?!=wave.scratch.rows()||batch.iter().any(|w|w.count!=1){return Err(Error::Invalid);}
-        if !core::ptr::eq(self,wave.model) || key.program!=self.facts().key
-            || batch.iter().any(|w|w.count==0 || w.handle.generation==0 || w.request==0 || w.position.checked_add(w.count).is_none_or(|end|end>self.facts().sequence))
-            || wave.initialize_slots.len()!=batch.iter().filter(|w|w.position==0).count()
-            || batch.iter().filter(|w|w.position==0).any(|w|!wave.initialize_slots.contains(&w.handle.slot)) {return Err(Error::Invalid);}
-        if draft.is_some() && (batch.iter().any(|w|w.position==0)||!wave.initialize_slots.is_empty()){return Err(Error::Invalid);}
-        self.validate_registry(registry)?;storage.validate()?;
-        for required in self.mappings().chain([wave.state.mapping(),wave.scratch.range().mapping(),wave.scratch.get(Buffer::Zeros)?.mapping(),wave.scratch.get(Buffer::Tokens)?.mapping(),wave.inputs.ids.mapping(),wave.inputs.positions.mapping(),wave.inputs.gdn_indices.mapping(),wave.inputs.store_indices.mapping(),wave.inputs.expert_mask.mapping(),wave.inputs.tables.query_indptr.mapping(),wave.inputs.tables.kv_indptr.mapping(),wave.inputs.tables.indices.mapping(),wave.inputs.tables.last_page.mapping(),wave.inputs.tables.requests.mapping(),wave.inputs.tables.query_tiles.mapping(),wave.inputs.tables.kv_tiles.mapping(),wave.inputs.tables.merge_indptr.mapping(),wave.inputs.tables.output_indptr.mapping(),wave.inputs.tables.valid.mapping(),wave.inputs.tables.chunk_size.mapping(),wave.inputs.tables.total_rows.mapping()]).chain(prompt.into_iter().flat_map(|p|[p.tables.indices.mapping(),p.tables.has_initial.mapping(),p.tables.indptr.mapping(),p.tables.chunk_indices.mapping(),p.tables.chunk_offsets.mapping()])).chain(draft.into_iter().flat_map(|d|[d.ids.mapping(),d.hidden.mapping()])) {
-            if !operands.iter().any(|m|core::ptr::eq(*m,required)) {return Err(Error::Missing);}
+            for (i, w) in batch.iter().enumerate() {
+                let row = p.plan.request(i as u32)?;
+                if row.slot != wave.state_layout.canonical_slot(w.handle.slot)?
+                    || row.tokens != w.count
+                    || row.has_initial != (w.position != 0)
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+        } else if super::workspace::padded_rows(
+            u32::try_from(batch.len()).map_err(|_| Error::Bounds)?,
+        )? != wave.scratch.rows()
+            || batch.iter().any(|w| w.count != 1)
+        {
+            return Err(Error::Invalid);
         }
-        if let Some(data)=&upload {data.validate(&storage,operands)?;}
-        let descriptors=storage.descriptors;let push=storage.push;let signal=storage.signal;
-        let mut sequence=Sequence::new(storage.descriptor_bytes,descriptors.address(),storage.push_words,&storage.windows,&storage.local,signal.address(),storage.value,storage.initialize_context)?;
-
-        if let Some(source)=storage.descriptor_source {sequence.upload_descriptors(source.address())?;}
-        if let Some(timing)=storage.timing {sequence.time_interval(timing.range().address())?;}
-        if let Some(data)=upload {sequence.copy(data.source.address(),data.destination.address(),data.bytes)?;}
-        let mut sink=|command:Command<'_>|->Result<()> {
-            if let Command::Copy{source,destination,bytes}=command {
-                let a=retained_range(operands,source,bytes as u64)?;let b=retained_range(operands,destination,bytes as u64)?;
-                if overlap(a,b) || [descriptors,push,signal].into_iter().chain(storage.descriptor_source).chain(storage.timing.map(|t|t.range())).any(|p|overlap(a,p)||overlap(b,p)) {return Err(Error::Invalid);}
+        if !core::ptr::eq(self, wave.model)
+            || key.program != self.facts().key
+            || batch.iter().any(|w| {
+                w.count == 0
+                    || w.handle.generation == 0
+                    || w.request == 0
+                    || w.position
+                        .checked_add(w.count)
+                        .is_none_or(|end| end > self.facts().sequence)
+            })
+            || wave.initialize_slots.len() != batch.iter().filter(|w| w.position == 0).count()
+            || batch
+                .iter()
+                .filter(|w| w.position == 0)
+                .any(|w| !wave.initialize_slots.contains(&w.handle.slot))
+        {
+            return Err(Error::Invalid);
+        }
+        if draft.is_some()
+            && (batch.iter().any(|w| w.position == 0) || !wave.initialize_slots.is_empty())
+        {
+            return Err(Error::Invalid);
+        }
+        self.validate_registry(registry)?;
+        storage.validate()?;
+        for required in self
+            .mappings()
+            .chain([
+                wave.state.mapping(),
+                wave.scratch.range().mapping(),
+                wave.scratch.get(Buffer::Zeros)?.mapping(),
+                wave.scratch.get(Buffer::Tokens)?.mapping(),
+                wave.inputs.ids.mapping(),
+                wave.inputs.positions.mapping(),
+                wave.inputs.gdn_indices.mapping(),
+                wave.inputs.store_indices.mapping(),
+                wave.inputs.expert_mask.mapping(),
+                wave.inputs.tables.query_indptr.mapping(),
+                wave.inputs.tables.kv_indptr.mapping(),
+                wave.inputs.tables.indices.mapping(),
+                wave.inputs.tables.last_page.mapping(),
+                wave.inputs.tables.requests.mapping(),
+                wave.inputs.tables.query_tiles.mapping(),
+                wave.inputs.tables.kv_tiles.mapping(),
+                wave.inputs.tables.merge_indptr.mapping(),
+                wave.inputs.tables.output_indptr.mapping(),
+                wave.inputs.tables.valid.mapping(),
+                wave.inputs.tables.chunk_size.mapping(),
+                wave.inputs.tables.total_rows.mapping(),
+            ])
+            .chain(prompt.into_iter().flat_map(|p| {
+                [
+                    p.tables.indices.mapping(),
+                    p.tables.has_initial.mapping(),
+                    p.tables.indptr.mapping(),
+                    p.tables.chunk_indices.mapping(),
+                    p.tables.chunk_offsets.mapping(),
+                ]
+            }))
+            .chain(
+                draft
+                    .into_iter()
+                    .flat_map(|d| [d.ids.mapping(), d.hidden.mapping()]),
+            )
+        {
+            if !operands.iter().any(|m| core::ptr::eq(*m, required)) {
+                return Err(Error::Missing);
             }
-            command.record(self.directory(),registry,&mut sequence)
+        }
+        if let Some(data) = &upload {
+            data.validate(&storage, operands)?;
+        }
+        let descriptors = storage.descriptors;
+        let push = storage.push;
+        let signal = storage.signal;
+        let mut sequence = Sequence::new(
+            storage.descriptor_bytes,
+            descriptors.address(),
+            storage.push_words,
+            &storage.windows,
+            &storage.local,
+            signal.address(),
+            storage.value,
+            storage.initialize_context,
+        )?;
+
+        if let Some(source) = storage.descriptor_source {
+            sequence.upload_descriptors(source.address())?;
+        }
+        if let Some(timing) = storage.timing {
+            sequence.time_interval(timing.range().address())?;
+        }
+        if let Some(data) = upload {
+            sequence.copy(
+                data.source.address(),
+                data.destination.address(),
+                data.bytes,
+            )?;
+        }
+        let mut sink = |command: Command<'_>| -> Result<()> {
+            if let Command::Copy {
+                source,
+                destination,
+                bytes,
+            } = command
+            {
+                let a = retained_range(operands, source, bytes as u64)?;
+                let b = retained_range(operands, destination, bytes as u64)?;
+                if overlap(a, b)
+                    || [descriptors, push, signal]
+                        .into_iter()
+                        .chain(storage.descriptor_source)
+                        .chain(storage.timing.map(|t| t.range()))
+                        .any(|p| overlap(a, p) || overlap(b, p))
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+            command.record(self.directory(), registry, &mut sequence)
         };
-        if let Some(d)=draft{d.build(&mut sink)?;}else if let Some(p)=prompt{if sample{p.build(&mut sink)?;}else{p.build_hidden(&mut sink)?;}}
-        else if sample {wave.build(&mut sink)?;}else {wave.build_hidden(&mut sink)?;}
-        let done=sequence.finish()?;
-        let product=if sample {Product::Tokens(wave.scratch.get(Buffer::Tokens)?.address())}else {Product::Hidden(wave.scratch.get(Buffer::Hidden)?.address())};
-        Ok(Compiled::from_recording(Source::Hybrid(self),registry,storage,key,batch,operands,done,product))
+        if let Some(d) = draft {
+            d.build(&mut sink)?;
+        } else if let Some(p) = prompt {
+            if sample {
+                p.build(&mut sink)?;
+            } else {
+                p.build_hidden(&mut sink)?;
+            }
+        } else if sample {
+            wave.build(&mut sink)?;
+        } else {
+            wave.build_hidden(&mut sink)?;
+        }
+        let done = sequence.finish()?;
+        let product = if sample {
+            Product::Tokens(wave.scratch.get(Buffer::Tokens)?.address())
+        } else {
+            Product::Hidden(wave.scratch.get(Buffer::Hidden)?.address())
+        };
+        Ok(Compiled::from_recording(
+            Source::Hybrid(self),
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            done,
+            product,
+        ))
     }
 }

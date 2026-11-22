@@ -2,10 +2,16 @@
 //! One Engine GPU Op posts one already linked Program on an exclusive Channel.
 //! This adapter routes exact Step tickets. It does not build model graphs,
 //! publish Versions, wait, allocate, or turn several host posts into one post.
-use super::{channel::{Channel,Engine}, page_tables::Mapping};
-use crate::resources::{Completion, Device, Op, Posted, Ticket, Work, ExecutionError as Error, ExecutionResult as Result};
+use super::program::{Duration, Timing};
+use super::{
+    channel::{Channel, Engine},
+    page_tables::Mapping,
+};
+use crate::resources::{
+    Completion, Device, ExecutionError as Error, ExecutionResult as Result, Op, Posted, Ticket,
+    Work,
+};
 use core::cell::UnsafeCell;
-use super::program::{Timing,Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
@@ -19,7 +25,7 @@ pub struct Key {
 pub struct Submission<'a> {
     timing: Option<Timing<'a>>,
     key: Key,
-    needs_compute:bool,
+    needs_compute: bool,
     push: u64,
     words: u32,
     release: &'a UnsafeCell<u32>,
@@ -41,158 +47,293 @@ impl<'a> Submission<'a> {
     /// producer, allocation, alias and mapping until all of that Step drains,
     /// including on cancellation,
     /// quarantine or dropping the adapter. A timeout is not a release fence.
-    pub unsafe fn new(key: Key, push: u64, words: u32,
-        release: &'a UnsafeCell<u32>, value: u32,
-        mappings: &'a [&'a Mapping]) -> Result<Self>
-    {
-        let end=push.checked_add(words as u64*4).ok_or(Error::Invalid)?;
-        if push&3!=0 || words==0 || words>=1<<21 || end>1<<40
-            || !mappings.iter().any(|m| push>=m.virtual_address()
-                && end<=m.virtual_address().saturating_add(m.bytes())) {
+    pub unsafe fn new(
+        key: Key,
+        push: u64,
+        words: u32,
+        release: &'a UnsafeCell<u32>,
+        value: u32,
+        mappings: &'a [&'a Mapping],
+    ) -> Result<Self> {
+        let end = push.checked_add(words as u64 * 4).ok_or(Error::Invalid)?;
+        if push & 3 != 0
+            || words == 0
+            || words >= 1 << 21
+            || end > 1 << 40
+            || !mappings.iter().any(|m| {
+                push >= m.virtual_address() && end <= m.virtual_address().saturating_add(m.bytes())
+            })
+        {
             return Err(Error::Invalid);
         }
-        Ok(Self {timing:None,key,needs_compute:true,push,words,release,value,_mappings:mappings})
+        Ok(Self {
+            timing: None,
+            key,
+            needs_compute: true,
+            push,
+            words,
+            release,
+            value,
+            _mappings: mappings,
+        })
     }
     /// A pure original CE Program may run on either inherited engine role.
     /// # Safety
     /// All new() contracts hold, and commands contain no compute methods/QMDs.
-    pub unsafe fn copy(key:Key,push:u64,words:u32,release:&'a UnsafeCell<u32>,value:u32,mappings:&'a[&'a Mapping])->Result<Self>{
-        let mut s=Self::new(key,push,words,release,value,mappings)?;s.needs_compute=false;Ok(s)
+    pub unsafe fn copy(
+        key: Key,
+        push: u64,
+        words: u32,
+        release: &'a UnsafeCell<u32>,
+        value: u32,
+        mappings: &'a [&'a Mapping],
+    ) -> Result<Self> {
+        let mut s = Self::new(key, push, words, release, value, mappings)?;
+        s.needs_compute = false;
+        Ok(s)
     }
     /// Attach the original Program's two reports, never a timer-based fence.
     /// # Safety
     /// The SAME commands write both reports before their final SYS release.
     /// cpu is the real coherent alias; no unrelated writer or reuse is allowed
     /// until that release, including when the Step is cancelled or uncertain.
-    pub unsafe fn with_timing(mut self,timing:Timing<'a>)->Result<Self> {
-        let range=timing.range();
-        if !self._mappings.iter().any(|m|core::ptr::eq(*m,range.mapping()))
-            || range.address()<self.push+self.words as u64*4 && self.push<range.address()+range.bytes() {
+    pub unsafe fn with_timing(mut self, timing: Timing<'a>) -> Result<Self> {
+        let range = timing.range();
+        if !self
+            ._mappings
+            .iter()
+            .any(|m| core::ptr::eq(*m, range.mapping()))
+            || range.address() < self.push + self.words as u64 * 4
+                && self.push < range.address() + range.bytes()
+        {
             return Err(Error::Invalid);
         }
-        self.timing=Some(timing);Ok(self)
+        self.timing = Some(timing);
+        Ok(self)
     }
-    pub fn key(&self)->Key {self.key}
+    pub fn key(&self) -> Key {
+        self.key
+    }
 }
 /// Caller-charged ticket metadata; capacity is the actual Channel's FIFO depth.
 #[derive(Clone, Copy)]
-pub struct Flight {step:Option<Ticket>, native:u64, source:Option<usize>}
-impl Flight {pub const FREE:Self=Self{step:None,native:0,source:None};}
+pub struct Flight {
+    step: Option<Ticket>,
+    native: u64,
+    source: Option<usize>,
+}
+impl Flight {
+    pub const FREE: Self = Self {
+        step: None,
+        native: 0,
+        source: None,
+    };
+}
 
 /// Operation metadata ('a) and the original Channel resources ('c) have
 /// independent borrows. Admission failure and hand-back preserve 'c exactly.
-pub struct GpuDevice<'a,'c> {
+pub struct GpuDevice<'a, 'c> {
     last_duration: Option<Duration>,
     channel: Channel<'c>,
     submissions: &'a [Submission<'a>],
-    prepared:Option<Submission<'a>>,
+    prepared: Option<Submission<'a>>,
     flights: &'a mut [Flight],
     quarantined: bool,
 }
-impl<'a,'c> GpuDevice<'a,'c> {
+impl<'a, 'c> GpuDevice<'a, 'c> {
     /// `flights` is exclusive metadata storage from the owner's charged RAM
     /// Object. Admission errors return the original Channel without mutation.
-    pub fn new(channel:Channel<'c>, submissions:&'a [Submission<'a>],
-        flights:&'a mut [Flight]) -> core::result::Result<Self,(Error,Channel<'c>)>
-    {
-        if channel.in_flight() || flights.len()!=channel.depth()
-            || submissions.iter().any(|s|s.needs_compute&&channel.engine()!=Engine::Compute)
-            || submissions.iter().enumerate().any(|(i,s)|
-                submissions[..i].iter().any(|old| old.key==s.key)) {
-            return Err((Error::Invalid,channel));
+    pub fn new(
+        channel: Channel<'c>,
+        submissions: &'a [Submission<'a>],
+        flights: &'a mut [Flight],
+    ) -> core::result::Result<Self, (Error, Channel<'c>)> {
+        if channel.in_flight()
+            || flights.len() != channel.depth()
+            || submissions
+                .iter()
+                .any(|s| s.needs_compute && channel.engine() != Engine::Compute)
+            || submissions
+                .iter()
+                .enumerate()
+                .any(|(i, s)| submissions[..i].iter().any(|old| old.key == s.key))
+        {
+            return Err((Error::Invalid, channel));
         }
         flights.fill(Flight::FREE);
-        Ok(Self{last_duration:None,channel,submissions,prepared:None,flights,quarantined:false})
+        Ok(Self {
+            last_duration: None,
+            channel,
+            submissions,
+            prepared: None,
+            flights,
+            quarantined: false,
+        })
     }
     /// Install the current owner-built Program on this SAME Device. A new
     /// round cannot replace accepted work or an uncertain Channel's resources.
     /// The unsafe Submission publisher retains its model/compiler/storage until
     /// clear_prepared succeeds after the actual final fence.
-    pub fn prepare(&mut self,submission:Submission<'a>)->Result<()> {
-        if self.quarantined {return Err(Error::Quarantined);}
-        if self.in_flight()!=0 || self.channel.in_flight() {return Err(Error::State);}
-        if submission.needs_compute&&self.channel.engine()!=Engine::Compute{return Err(Error::Invalid);}
-        if self.submissions.iter().any(|old|old.key==submission.key) {return Err(Error::Invalid);}
-        self.prepared=Some(submission);Ok(())
+    pub fn prepare(&mut self, submission: Submission<'a>) -> Result<()> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if self.in_flight() != 0 || self.channel.in_flight() {
+            return Err(Error::State);
+        }
+        if submission.needs_compute && self.channel.engine() != Engine::Compute {
+            return Err(Error::Invalid);
+        }
+        if self.submissions.iter().any(|old| old.key == submission.key) {
+            return Err(Error::Invalid);
+        }
+        self.prepared = Some(submission);
+        Ok(())
     }
-    pub fn clear_prepared(&mut self)->Result<()> {
-        if self.quarantined {return Err(Error::Quarantined);}
-        if self.in_flight()!=0 || self.channel.in_flight() {return Err(Error::State);}
-        self.prepared=None;Ok(())
+    pub fn clear_prepared(&mut self) -> Result<()> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if self.in_flight() != 0 || self.channel.in_flight() {
+            return Err(Error::State);
+        }
+        self.prepared = None;
+        Ok(())
     }
     /// The last actually fenced Op's device-clock interval, or None if no
     /// valid report exists. Not an idle indication or a host-clock duration.
-    pub fn last_duration(&self)->Option<Duration> {self.last_duration}
-    pub fn depth(&self)->usize {self.flights.len()}
-    pub fn in_flight(&self)->usize {self.flights.iter().filter(|f|f.step.is_some()).count()}
-    pub fn release_word(&self)->(*mut u32,u32) {self.channel.release_word()}
+    pub fn last_duration(&self) -> Option<Duration> {
+        self.last_duration
+    }
+    pub fn depth(&self) -> usize {
+        self.flights.len()
+    }
+    pub fn in_flight(&self) -> usize {
+        self.flights.iter().filter(|f| f.step.is_some()).count()
+    }
+    pub fn release_word(&self) -> (*mut u32, u32) {
+        self.channel.release_word()
+    }
     /// The Channel this device drives, borrowed for a caller that must keep
     /// ownership across posts. `into_channel` is the checked hand-back; this is
     /// for the case where something is still in flight and the ring must stay
     /// readable, so it does not consume the device.
-    pub fn channel(&self)->&Channel<'c> {&self.channel}
+    pub fn channel(&self) -> &Channel<'c> {
+        &self.channel
+    }
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
-    pub fn into_channel(self)->core::result::Result<Channel<'c>,Self> {
-        if self.quarantined || self.in_flight()!=0 || self.channel.in_flight() {Err(self)}
-        else {Ok(self.channel)}
+    pub fn into_channel(self) -> core::result::Result<Channel<'c>, Self> {
+        if self.quarantined || self.in_flight() != 0 || self.channel.in_flight() {
+            Err(self)
+        } else {
+            Ok(self.channel)
+        }
     }
 }
-impl Device for GpuDevice<'_,'_> {
-    fn post(&mut self,ticket:Ticket,op:&Op<'_>,_batch:&[Work])->Result<Posted> {
-        if self.quarantined {return Err(Error::Quarantined);}
-        let key=match *op {Op::Gpu{program,segment,bindings}=>Key{program,segment,bindings},
-            _=>return Err(Error::Invalid)};
-        if ticket.step==0 || self.flights.iter().any(|f|f.step==Some(ticket)) {
+impl Device for GpuDevice<'_, '_> {
+    fn post(&mut self, ticket: Ticket, op: &Op<'_>, _batch: &[Work]) -> Result<Posted> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        let key = match *op {
+            Op::Gpu {
+                program,
+                segment,
+                bindings,
+            } => Key {
+                program,
+                segment,
+                bindings,
+            },
+            _ => return Err(Error::Invalid),
+        };
+        if ticket.step == 0 || self.flights.iter().any(|f| f.step == Some(ticket)) {
             return Err(Error::Stale);
         }
-        let (submission,source)=if let Some(s)=self.prepared.as_ref().filter(|s|s.key==key) {
-            (s,None)
+        let (submission, source) = if let Some(s) = self.prepared.as_ref().filter(|s| s.key == key)
+        {
+            (s, None)
         } else {
-            let (index,s)=self.submissions.iter().enumerate().find(|(_,s)|s.key==key).ok_or(Error::Invalid)?;
-            (s,Some(index))
+            let (index, s) = self
+                .submissions
+                .iter()
+                .enumerate()
+                .find(|(_, s)| s.key == key)
+                .ok_or(Error::Invalid)?;
+            (s, Some(index))
         };
-        let slot=match self.flights.iter().position(|f|f.step.is_none()) {
-            Some(slot)=>slot,None=>return Ok(Posted::Busy),
+        let slot = match self.flights.iter().position(|f| f.step.is_none()) {
+            Some(slot) => slot,
+            None => return Ok(Posted::Busy),
         };
         // Every error in Channel::post precedes its first device-visible store.
         // Once posted, the native ticket and Step ticket retire together only
         // at the final Program release, never at GPPut/GPGet or a timer.
-        let native=match unsafe{self.channel.post(submission.push,submission.words,
-            submission.release.get(),submission.value)} {
-            Ok(ticket)=>ticket,Err(super::Error::Busy)=>return Ok(Posted::Busy),
-            Err(error)=>{
-                #[cfg(all(feature="kernel",target_os="none",not(test)))]
+        let native = match unsafe {
+            self.channel.post(
+                submission.push,
+                submission.words,
+                submission.release.get(),
+                submission.value,
+            )
+        } {
+            Ok(ticket) => ticket,
+            Err(super::Error::Busy) => return Ok(Posted::Busy),
+            Err(error) => {
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
-                    use crate::log::{put,put_hex};
-                    let mut line=[0u8;128];let mut at=put(&mut line,0,b"ROLE_GPU_POST code=");
-                    at=put_hex(&mut line,at,error as u64);
-                    at=put(&mut line,at,b" push=");at=put_hex(&mut line,at,submission.push);
-                    at=put(&mut line,at,b" words=");at=put_hex(&mut line,at,u64::from(submission.words));
-                    at=put(&mut line,at,b"\n");unsafe { crate::log::write_bytes(&line[..at]) };
+                    use crate::log::{put, put_hex};
+                    let mut line = [0u8; 128];
+                    let mut at = put(&mut line, 0, b"ROLE_GPU_POST code=");
+                    at = put_hex(&mut line, at, error as u64);
+                    at = put(&mut line, at, b" push=");
+                    at = put_hex(&mut line, at, submission.push);
+                    at = put(&mut line, at, b" words=");
+                    at = put_hex(&mut line, at, u64::from(submission.words));
+                    at = put(&mut line, at, b"\n");
+                    unsafe { crate::log::write_bytes(&line[..at]) };
                 }
                 return Err(Error::Engine);
             }
         };
-        self.flights[slot]=Flight{step:Some(ticket),native,source};
+        self.flights[slot] = Flight {
+            step: Some(ticket),
+            native,
+            source,
+        };
         Ok(Posted::Accepted)
     }
-    fn poll(&mut self)->Result<Option<Completion>> {
-        if self.quarantined {return Err(Error::Quarantined);}
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
         for flight in self.flights.iter_mut() {
-            let Some(ticket)=flight.step else {continue};
+            let Some(ticket) = flight.step else { continue };
             match self.channel.poll(flight.native) {
-                Ok(false)=>{},
-                Ok(true)=>{
+                Ok(false) => {}
+                Ok(true) => {
                     // The prepared view cannot change while any flight exists;
                     // static-table views are borrowed for this Device's life.
-                    let submission=match flight.source {Some(i)=>self.submissions.get(i),None=>self.prepared.as_ref()};
-                    self.last_duration=submission.and_then(|s|s.timing).and_then(|t|unsafe{t.after_fence()});
-                    let busy_ns=self.last_duration.map_or(0,Duration::elapsed_ns);
-                    *flight=Flight::FREE;
-                    return Ok(Some(Completion{ticket,result:Ok(()),busy_ns}));
-                },
-                Err(_)=>{self.quarantined=true;return Err(Error::Quarantined);},
+                    let submission = match flight.source {
+                        Some(i) => self.submissions.get(i),
+                        None => self.prepared.as_ref(),
+                    };
+                    self.last_duration = submission
+                        .and_then(|s| s.timing)
+                        .and_then(|t| unsafe { t.after_fence() });
+                    let busy_ns = self.last_duration.map_or(0, Duration::elapsed_ns);
+                    *flight = Flight::FREE;
+                    return Ok(Some(Completion {
+                        ticket,
+                        result: Ok(()),
+                        busy_ns,
+                    }));
+                }
+                Err(_) => {
+                    self.quarantined = true;
+                    return Err(Error::Quarantined);
+                }
             }
         }
         Ok(None)

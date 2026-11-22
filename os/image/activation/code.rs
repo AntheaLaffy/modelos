@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: MIT
 //! Bind the actual tensor mappings, relocate the Image's original full modules
 //! with the one loader, then upload through the SAME GpuDevice and whole Step.
-use crate::memory::state::transfer::MappedRange;
 use super::retirement::Allocation;
 use super::{body::Placed, upload::Upload};
+use crate::memory::state::transfer::MappedRange;
 use crate::{
     engine::{Device, Status, Step},
+    gpu::device::{channels::Taken, space::Space},
     gpu::{
         self,
         execution::{Flight, GpuDevice, Key},
     },
-    image::{modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded}, MappedPart, NativeBinding, NativeDirectory, ProgramPayload},
-    memory::{self, Kind, Tier},
-    model::activation::{Factory,Model},
-    gpu::device::{channels::Taken,space::Space},
-    platform::{
-        objects::{self,RamBuffer},
+    image::{
+        modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded},
+        MappedPart, NativeBinding, NativeDirectory, ProgramPayload,
     },
+    memory::{self, Kind, Tier},
+    model::activation::{Factory, Model},
+    platform::objects::{self, RamBuffer},
     Error, Result,
 };
 use core::{
@@ -96,37 +97,51 @@ pub struct Code<'c> {
     fence: Option<u64>,
 }
 impl<'c> Code<'c> {
-    fn needs_room_in<const O:usize,const R:usize>(programs:crate::image::Programs<'_>,payload:ProgramPayload<'_>,
-        memory:&memory::ObjectMemory<O,R>)->Result<bool>{
-        let requests=programs.iter().map(|source|{
-            let source=source.map_err(|_|memory::Error::Invalid)?;
-            let cubin=gpu::Cubin::parse(payload.module(source).map_err(|_|memory::Error::Invalid)?)
-                .map_err(|_|memory::Error::Invalid)?;
-            let bytes=large(cubin.image_bytes().map_err(|_|memory::Error::Invalid)?as u64)
-                .map_err(|_|memory::Error::Capacity)?;
-            Ok((bytes,2<<20))
+    fn needs_room_in<const O: usize, const R: usize>(
+        programs: crate::image::Programs<'_>,
+        payload: ProgramPayload<'_>,
+        memory: &memory::ObjectMemory<O, R>,
+    ) -> Result<bool> {
+        let requests = programs.iter().map(|source| {
+            let source = source.map_err(|_| memory::Error::Invalid)?;
+            let cubin =
+                gpu::Cubin::parse(payload.module(source).map_err(|_| memory::Error::Invalid)?)
+                    .map_err(|_| memory::Error::Invalid)?;
+            let bytes = large(cubin.image_bytes().map_err(|_| memory::Error::Invalid)? as u64)
+                .map_err(|_| memory::Error::Capacity)?;
+            Ok((bytes, 2 << 20))
         });
-        memory.needs_room_for(Tier::Vram,requests).map_err(|_|Error::Capacity)
+        memory
+            .needs_room_for(Tier::Vram, requests)
+            .map_err(|_| Error::Capacity)
     }
     /// Exact future allocations, not captured source-bank sizes. The same
     /// owner(module) identity and Cubin image extent drive prepare below.
-    pub(crate) fn device_requests(programs:crate::image::Programs<'_>,payload:ProgramPayload<'_>,
-        out:&mut[(u64,u64)])->Result<(usize,u32)>{
-        let layout=Layout::for_image(&programs,payload).map_err(|_|Error::Invalid)?;
-        let mut count=0;
+    pub(crate) fn device_requests(
+        programs: crate::image::Programs<'_>,
+        payload: ProgramPayload<'_>,
+        out: &mut [(u64, u64)],
+    ) -> Result<(usize, u32)> {
+        let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
+        let mut count = 0;
         for i in 0..layout.modules {
-            if crate::image::modules::upload::owner(&programs,i).map_err(|_|Error::Invalid)?!=i{continue}
-            let source=programs.program(i as u32).map_err(|_|Error::Invalid)?;
-            let cubin=gpu::Cubin::parse(payload.module(source).map_err(|_|Error::Invalid)?).map_err(|_|Error::Invalid)?;
-            let bytes=large(cubin.image_bytes().map_err(|_|Error::Invalid)?as u64)?;
-            *out.get_mut(count).ok_or(Error::Capacity)?=(bytes,2<<20);
-            count+=1;
+            if crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i
+            {
+                continue;
+            }
+            let source = programs.program(i as u32).map_err(|_| Error::Invalid)?;
+            let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?;
+            let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
+            *out.get_mut(count).ok_or(Error::Capacity)? = (bytes, 2 << 20);
+            count += 1;
         }
-        Ok((count,layout.local_bytes))
+        Ok((count, layout.local_bytes))
     }
-    pub(crate) fn needs_room(body:&Placed)->Result<bool>{
-        let programs=crate::image::Programs::Native(body.native_directory()?);let payload=body.program_payload()?;
-        unsafe{objects::with_memory(|memory|Self::needs_room_in(programs,payload,memory))}
+    pub(crate) fn needs_room(body: &Placed) -> Result<bool> {
+        let programs = crate::image::Programs::Native(body.native_directory()?);
+        let payload = body.program_payload()?;
+        unsafe { objects::with_memory(|memory| Self::needs_room_in(programs, payload, memory)) }
     }
     /// Consume the exact tensor-initialized owner's channel only after its whole
     /// Step, using the same retained Image bytes and tensor Mapping identities.
@@ -152,11 +167,26 @@ impl<'c> Code<'c> {
         let after = tensors.completed_step().map_err(|e| (e, None))?;
         let (id, taken, depth, queue, rm_handle, compute) = if joined {
             let (queue, rm_handle, compute, depth) = tensors.channel_facts();
-            (body.step_id().ok_or((Error::State, None))?, None, depth, queue, rm_handle, compute)
+            (
+                body.step_id().ok_or((Error::State, None))?,
+                None,
+                depth,
+                queue,
+                rm_handle,
+                compute,
+            )
         } else {
-            let id = after.checked_add(1).filter(|n| *n < u64::MAX).ok_or((Error::Capacity, None))?;
+            let id = after
+                .checked_add(1)
+                .filter(|n| *n < u64::MAX)
+                .ok_or((Error::Capacity, None))?;
             let taken = tensors.take_channel().map_err(|e| (e, None))?;
-            let (depth, queue, rm_handle, compute) = (taken.channel.depth(), taken.id, taken.rm_handle, taken.compute);
+            let (depth, queue, rm_handle, compute) = (
+                taken.channel.depth(),
+                taken.id,
+                taken.rm_handle,
+                taken.compute,
+            );
             (id, Some(taken), depth, queue, rm_handle, compute)
         };
         let mut code = Self {
@@ -236,10 +266,20 @@ impl<'c> Code<'c> {
         }
         let (taken, depth, queue, rm_handle, compute) = match channel {
             CodeChannel::Own(taken) => {
-                let (depth, queue, rm_handle, compute) = (taken.channel.depth(), taken.id, taken.rm_handle, taken.compute);
+                let (depth, queue, rm_handle, compute) = (
+                    taken.channel.depth(),
+                    taken.id,
+                    taken.rm_handle,
+                    taken.compute,
+                );
                 (Some(taken), depth, queue, rm_handle, compute)
             }
-            CodeChannel::Joined { queue, rm_handle, compute, depth } => (None, depth, queue, rm_handle, compute),
+            CodeChannel::Joined {
+                queue,
+                rm_handle,
+                compute,
+                depth,
+            } => (None, depth, queue, rm_handle, compute),
         };
         let joined = taken.is_none();
         let mut code = Self {
@@ -298,7 +338,7 @@ impl<'c> Code<'c> {
             Some(directory) => self.factory.native_layout(&directory)?,
             None => core::alloc::Layout::new::<u8>(),
         };
-        let (_,end)=region(0,1,model_layout.size(),model_layout.align())?;
+        let (_, end) = region(0, 1, model_layout.size(), model_layout.align())?;
         let (_, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
         let (_, end) = region(
             end,
@@ -306,7 +346,12 @@ impl<'c> Code<'c> {
             size_of::<&gpu::page_tables::Mapping>(),
             align_of::<&gpu::page_tables::Mapping>(),
         )?;
-        let (slots, end) = region(end, count, size_of::<Allocation>(), align_of::<Allocation>())?;
+        let (slots, end) = region(
+            end,
+            count,
+            size_of::<Allocation>(),
+            align_of::<Allocation>(),
+        )?;
         let (refs, end) = region(
             end,
             count,
@@ -341,7 +386,9 @@ impl<'c> Code<'c> {
         self.flights = base.add(flights).cast();
         // Binding the model is separate from uploading immutable modules.
         // A native wake reuses this frame with its NEW fenced tensor mappings.
-        if let Some(parts) = self.parts.take() { self.bind_native_parts(parts)?; }
+        if let Some(parts) = self.parts.take() {
+            self.bind_native_parts(parts)?;
+        }
         self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
@@ -373,7 +420,8 @@ impl<'c> Code<'c> {
         let programs = self.programs;
         for i in 0..count {
             if i < self.layout.modules
-                && crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i
+                && crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)?
+                    != i
             {
                 continue;
             }
@@ -426,56 +474,91 @@ impl<'c> Code<'c> {
     }
     /// Reconstruct only the private model view. Uploaded holds module mappings,
     /// never these tensor references; its original upload proof stays untouched.
-    unsafe fn bind_native_parts(&mut self, parts:[MappedPart<'static>;2])->Result<()> {
-        if self.model.is_some(){return Err(Error::State)}
-        let directory=self.native.ok_or(Error::State)?;
-        let layout=self.factory.native_layout(&directory)?;
-        let (model,end)=region(0,1,layout.size(),layout.align())?;
-        let (bound,end)=region(end,2,size_of::<MappedPart>(),align_of::<MappedPart>())?;
-        let (refs,_)=region(end,2,size_of::<&gpu::page_tables::Mapping>(),align_of::<&gpu::page_tables::Mapping>())?;
-        let base=self.metadata.as_ref().ok_or(Error::State)?.pointer();
-        let bound=base.add(bound).cast::<MappedPart>();
-        let refs=base.add(refs).cast::<&'static gpu::page_tables::Mapping>();
-        for (i,p) in parts.iter().enumerate(){
-            bound.add(i).write(MappedPart{source:p.source,mapping:p.mapping});
+    unsafe fn bind_native_parts(&mut self, parts: [MappedPart<'static>; 2]) -> Result<()> {
+        if self.model.is_some() {
+            return Err(Error::State);
+        }
+        let directory = self.native.ok_or(Error::State)?;
+        let layout = self.factory.native_layout(&directory)?;
+        let (model, end) = region(0, 1, layout.size(), layout.align())?;
+        let (bound, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
+        let (refs, _) = region(
+            end,
+            2,
+            size_of::<&gpu::page_tables::Mapping>(),
+            align_of::<&gpu::page_tables::Mapping>(),
+        )?;
+        let base = self.metadata.as_ref().ok_or(Error::State)?.pointer();
+        let bound = base.add(bound).cast::<MappedPart>();
+        let refs = base.add(refs).cast::<&'static gpu::page_tables::Mapping>();
+        for (i, p) in parts.iter().enumerate() {
+            bound.add(i).write(MappedPart {
+                source: p.source,
+                mapping: p.mapping,
+            });
             refs.add(i).write(p.mapping);
         }
-        let binding=NativeBinding::new(directory,core::slice::from_raw_parts(bound,2))
-            .map_err(|_|Error::Invalid)?;
-        self.model=Some(self.factory.bind_native(binding,
-            core::slice::from_raw_parts_mut(base.add(model),layout.size()))?);
-        self.operands=core::slice::from_raw_parts(refs,2);self.parts=Some(parts);Ok(())
+        let binding = NativeBinding::new(directory, core::slice::from_raw_parts(bound, 2))
+            .map_err(|_| Error::Invalid)?;
+        self.model = Some(self.factory.bind_native(
+            binding,
+            core::slice::from_raw_parts_mut(base.add(model), layout.size()),
+        )?);
+        self.operands = core::slice::from_raw_parts(refs, 2);
+        self.parts = Some(parts);
+        Ok(())
     }
     /// Keep immutable uploaded modules at their original VA while parking an
     /// Instance of either Image kind. Caller has drained/retired Acceptance
     /// and Resources, and called Model::retire before releasing any tensor
     /// mapping.
-    pub(crate) fn park(&mut self)->Result<()> {
-        if !self.done || self.failed.is_some()
-            || self.device.is_some() || self.taken.is_some()
-            || self.completed_step().is_err(){return Err(Error::State)}
-        self.model=None;self.operands=&[];self.parts=None;self.parked=true;Ok(())
+    pub(crate) fn park(&mut self) -> Result<()> {
+        if !self.done
+            || self.failed.is_some()
+            || self.device.is_some()
+            || self.taken.is_some()
+            || self.completed_step().is_err()
+        {
+            return Err(Error::State);
+        }
+        self.model = None;
+        self.operands = &[];
+        self.parts = None;
+        self.parked = true;
+        Ok(())
     }
-    pub(crate) fn parked(&self)->bool{self.parked}
+    pub(crate) fn parked(&self) -> bool {
+        self.parked
+    }
     /// Actual charged module objects kept in VRAM; shared module slots are
     /// empty and counted once. Staging/control RAM is not included here.
-    pub(crate) unsafe fn resident_modules(&self)->Result<(usize,u64)>{
-        if !self.done || self.failed.is_some(){return Err(Error::State)}
-        let mut count=0;let mut bytes=0u64;
-        for i in 0..self.layout.modules{
-            if let Some(id)=(*self.slots.add(i)).id{
-                let object=crate::platform::objects::with_memory(|m|m.get(id)).map_err(|_|Error::Stale)?;
-                if object.location.tier!=Tier::Vram{return Err(Error::State)}
-                count+=1;bytes=bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
+    pub(crate) unsafe fn resident_modules(&self) -> Result<(usize, u64)> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        let mut count = 0;
+        let mut bytes = 0u64;
+        for i in 0..self.layout.modules {
+            if let Some(id) = (*self.slots.add(i)).id {
+                let object = crate::platform::objects::with_memory(|m| m.get(id))
+                    .map_err(|_| Error::Stale)?;
+                if object.location.tier != Tier::Vram {
+                    return Err(Error::State);
+                }
+                count += 1;
+                bytes = bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
             }
         }
-        Ok((count,bytes))
+        Ok((count, bytes))
     }
     /// New state initialization follows both the retained modules' original
     /// upload and the current tensor upload. Reuse creates no synthetic fence.
-    pub(crate) fn next_step_id(&self)->Result<u64>{
-        self.completed_step()?.max(self.tensors_step).checked_add(1)
-            .filter(|n|*n<u64::MAX).ok_or(Error::Capacity)
+    pub(crate) fn next_step_id(&self) -> Result<u64> {
+        self.completed_step()?
+            .max(self.tensors_step)
+            .checked_add(1)
+            .filter(|n| *n < u64::MAX)
+            .ok_or(Error::Capacity)
     }
     /// Whether this Code's upload is a node of the body's activation Step,
     /// whose copy engine still holds the channel.
@@ -484,12 +567,25 @@ impl<'c> Code<'c> {
     }
     /// The channel's queue, handle, compute and depth, for a stage joining
     /// the activation Step instead of taking the channel.
-    pub(crate) fn channel_facts(&self) -> (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize) {
+    pub(crate) fn channel_facts(
+        &self,
+    ) -> (
+        u32,
+        u32,
+        Option<crate::gpu::bootstrap::topology::Compute>,
+        usize,
+    ) {
         (self.queue, self.rm_handle, self.compute, self.depth)
     }
-    pub(crate) fn channel_metadata(&self)->(u32,u32,Option<crate::gpu::bootstrap::topology::Compute>){(self.queue,self.rm_handle,self.compute)}
+    pub(crate) fn channel_metadata(
+        &self,
+    ) -> (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>) {
+        (self.queue, self.rm_handle, self.compute)
+    }
     /// The program list this Code was built over, for a rebuild after park.
-    pub(crate) fn programs(&self)->crate::image::Programs<'static>{self.programs}
+    pub(crate) fn programs(&self) -> crate::image::Programs<'static> {
+        self.programs
+    }
     /// Exact source model over tensor mappings qualified by their prior CE Step.
     /// The immutable Model lives in the original retained charged metadata frame.
     pub fn model(&self) -> Result<&'static dyn Model<'static>> {
@@ -519,7 +615,12 @@ impl<'c> Code<'c> {
     /// or a joined native Code's own id once the body's Step drained.
     pub fn completed_step(&self) -> Result<u64> {
         // A Code with a Step of its own counts only once that Step fenced.
-        if !self.done || self.step.as_ref().is_some_and(|step| step.status() != Status::Complete) {
+        if !self.done
+            || self
+                .step
+                .as_ref()
+                .is_some_and(|step| step.status() != Status::Complete)
+        {
             return Err(Error::State);
         }
         self.fence.ok_or(Error::State)
@@ -554,8 +655,12 @@ impl<'c> Code<'c> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        if self.parked{return Err(Error::State)}
-        if let Some(taken)=self.taken.take(){return Ok(taken)}
+        if self.parked {
+            return Err(Error::State);
+        }
+        if let Some(taken) = self.taken.take() {
+            return Ok(taken);
+        }
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
             Ok(channel) => Ok(Taken {
@@ -574,23 +679,38 @@ impl<'c> Code<'c> {
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
     /// original frame and every refused owner through uncertainty or reset.
-    pub(crate) unsafe fn retire(&mut self,space:&mut Space<'_>,next:&mut u64,last:&mut Option<super::retirement::Retirement>)->Result<bool>{
-        if self.device.is_some()||self.taken.is_some(){return Err(Error::State)}
-        if self.step.as_ref().is_some_and(|s|s.status()!=Status::Complete){return Err(Error::State)}
-        self.done=false;
-        self.model=None;
+    pub(crate) unsafe fn retire(
+        &mut self,
+        space: &mut Space<'_>,
+        next: &mut u64,
+        last: &mut Option<super::retirement::Retirement>,
+    ) -> Result<bool> {
+        if self.device.is_some() || self.taken.is_some() {
+            return Err(Error::State);
+        }
+        if self
+            .step
+            .as_ref()
+            .is_some_and(|s| s.status() != Status::Complete)
+        {
+            return Err(Error::State);
+        }
+        self.done = false;
+        self.model = None;
         // End uploaded/prepared views before moving any original Mapping.
-        self.uploaded.write(None);self.prepared.write(None);self.storage=None;
-        if !super::retirement::allocations(self.slots,&mut self.mapped,space,next,last)?{return Ok(false)}
-        self.step=None;
+        self.uploaded.write(None);
+        self.prepared.write(None);
+        self.storage = None;
+        if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
+            return Ok(false);
+        }
+        self.step = None;
         super::retirement::buffer(&mut self.source)?;
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
     }
-
 }
-
 
 impl Code<'static> {
     /// Reuse the same Uploaded/module/relocation owners after a NEW tensor
@@ -598,38 +718,70 @@ impl Code<'static> {
     /// # Safety
     /// Original Code maps/source/metadata stayed retained; no old Model,
     /// Resources or Acceptance reader remains. Body is the same Image owner.
-    pub(crate) unsafe fn resume_native(&mut self,body:&mut Placed,tensors:&mut Upload<'static>)->Result<()> {
-        if !self.parked || self.instance!=body.instance() || self.queue!=tensors.queue_id()
-            || self.native.ok_or(Error::State)?.metadata().key!=body.native_directory()?.metadata().key
-            || self.device.is_some() || self.taken.is_some(){return Err(Error::State)}
-        let after=tensors.completed_step()?;
-        let parts=tensors.tensor_parts()?;
+    pub(crate) unsafe fn resume_native(
+        &mut self,
+        body: &mut Placed,
+        tensors: &mut Upload<'static>,
+    ) -> Result<()> {
+        if !self.parked
+            || self.instance != body.instance()
+            || self.queue != tensors.queue_id()
+            || self.native.ok_or(Error::State)?.metadata().key
+                != body.native_directory()?.metadata().key
+            || self.device.is_some()
+            || self.taken.is_some()
+        {
+            return Err(Error::State);
+        }
+        let after = tensors.completed_step()?;
+        let parts = tensors.tensor_parts()?;
         self.bind_native_parts(parts)?;
         // A wake's piece copies run in the body's Step and the retained
         // modules need no upload: Code stays joined to that Step, where
         // Resources' copy follows the pieces.
         if body.gpu_attached() {
-            self.joined=true;
+            self.joined = true;
         } else {
-            self.joined=false;
-            self.taken=Some(tensors.take_channel()?);
+            self.joined = false;
+            self.taken = Some(tensors.take_channel()?);
         }
-        self.tensors_step=after;self.parked=false;Ok(())
+        self.tensors_step = after;
+        self.parked = false;
+        Ok(())
     }
     /// A parked graph Code over its Image's model and the residency's
     /// mappings again; the retained modules need no upload, so Code stays
     /// joined to the body's Step, where Resources' copy follows.
     /// # Safety
     /// As `resume_native`: the same Image owner, no old reader left.
-    pub(crate) unsafe fn resume_graph(&mut self,body:&Placed,operands:&'static [&'static gpu::page_tables::Mapping])->Result<()> {
-        if !self.parked || self.native.is_some() || self.instance!=body.instance() || !body.gpu_attached()
-            || self.device.is_some() || self.taken.is_some(){return Err(Error::State)}
-        self.model=Some(body.model());self.operands=operands;
-        self.joined=true;self.parked=false;Ok(())
+    pub(crate) unsafe fn resume_graph(
+        &mut self,
+        body: &Placed,
+        operands: &'static [&'static gpu::page_tables::Mapping],
+    ) -> Result<()> {
+        if !self.parked
+            || self.native.is_some()
+            || self.instance != body.instance()
+            || !body.gpu_attached()
+            || self.device.is_some()
+            || self.taken.is_some()
+        {
+            return Err(Error::State);
+        }
+        self.model = Some(body.model());
+        self.operands = operands;
+        self.joined = true;
+        self.parked = false;
+        Ok(())
     }
     /// One original map/fence or GPU Step action on the existing owner pass.
     /// A timer only quarantines; it cannot complete or retire code/DMA ownership.
-    pub fn poll(&mut self, body: Option<&mut Placed>, space: &mut Space<'_>, now: u64) -> Result<bool> {
+    pub fn poll(
+        &mut self,
+        body: Option<&mut Placed>,
+        space: &mut Space<'_>,
+        now: u64,
+    ) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -654,13 +806,21 @@ impl Code<'static> {
         }
         result
     }
-    unsafe fn advance(&mut self, mut body: Option<&mut Placed>, space: &mut Space<'_>) -> Result<bool> {
+    unsafe fn advance(
+        &mut self,
+        mut body: Option<&mut Placed>,
+        space: &mut Space<'_>,
+    ) -> Result<bool> {
         let count = self.layout.modules + 2;
         while self.mapped < count {
             let slot = &mut *self.slots.add(self.mapped);
             // A shared module's slot holds nothing: it maps through its first
             // program's slot, which is already fenced.
-            if slot.id.is_none() && slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
+            if slot.id.is_none()
+                && slot.reservation.is_none()
+                && slot.pending.is_none()
+                && slot.mapped.is_none()
+            {
                 self.mapped += 1;
                 continue;
             }
@@ -841,9 +1001,14 @@ pub enum CodeChannel<'c> {
     Own(Taken<'c>),
     /// A node of the body's activation Step, whose copy engine holds the
     /// channel: the channel's queue, handle, compute and depth.
-    Joined { queue: u32, rm_handle: u32, compute: Option<crate::gpu::bootstrap::topology::Compute>, depth: usize },
+    Joined {
+        queue: u32,
+        rm_handle: u32,
+        compute: Option<crate::gpu::bootstrap::topology::Compute>,
+        depth: usize,
+    },
 }
 
 #[cfg(test)]
-#[path="code_tests.rs"]
+#[path = "code_tests.rs"]
 mod tests;

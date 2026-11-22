@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Original cubin entry resources and constant-bank binding. Direct Rust
 //! slices replace the retired C pointer/count and model-owner wrappers.
-use super::{cubin::{Cubin, Kernel}, launch::ConstantBank, Error, Result};
+use super::{
+    cubin::{Cubin, Kernel},
+    launch::ConstantBank,
+    Error, Result,
+};
 #[repr(C)]
 pub struct DriverWindows {
     pub shared: u64,
@@ -26,8 +30,16 @@ pub struct Prepared {
 /// address is the module's own file offset rather than its loaded-image
 /// layout. Both are the same numbers for a module that was uploaded; they
 /// differ wherever a section's alignment moved it (`Cubin::file_offset`).
-fn describe_in_place(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
-    let constant0_bytes = k.constant(0)?.size.max(k.parameter_base as usize + k.parameter_bytes as usize);
+fn describe_in_place(
+    c: Cubin<'_>,
+    k: Kernel<'_>,
+    program_va: u64,
+    constant_va: u64,
+) -> Result<Prepared> {
+    let constant0_bytes = k
+        .constant(0)?
+        .size
+        .max(k.parameter_base as usize + k.parameter_bytes as usize);
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank {
         address: constant_va,
@@ -55,7 +67,10 @@ fn describe_in_place(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: 
     Ok(prepared)
 }
 fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
-    let constant0_bytes = k.constant(0)?.size.max(k.parameter_base as usize + k.parameter_bytes as usize);
+    let constant0_bytes = k
+        .constant(0)?
+        .size
+        .max(k.parameter_base as usize + k.parameter_bytes as usize);
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank {
         address: constant_va,
@@ -127,15 +142,21 @@ fn driver_bank(
     // original CUDA driver controls; no opaque driver pointers are copied.
     for at in [0x200, 0x2a0] {
         for axis in 0..3 {
-            bank[at+axis*4..at+axis*4+4].copy_from_slice(&1u32.to_le_bytes());
-            bank[at+16+axis*4..at+20+axis*4].copy_from_slice(&1f32.to_bits().to_le_bytes());
+            bank[at + axis * 4..at + axis * 4 + 4].copy_from_slice(&1u32.to_le_bytes());
+            bank[at + 16 + axis * 4..at + 20 + axis * 4]
+                .copy_from_slice(&1f32.to_bits().to_le_bytes());
         }
     }
     bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
     Ok(())
 }
-pub fn rebind(p: &Prepared, constant_va: u64, bank: &mut [u8],
-                     data: &[u8], windows: &DriverWindows) -> Result<Prepared> {
+pub fn rebind(
+    p: &Prepared,
+    constant_va: u64,
+    bank: &mut [u8],
+    data: &[u8],
+    windows: &DriverWindows,
+) -> Result<Prepared> {
     let begin = p.parameter_base as usize;
     let end = begin
         .checked_add(p.parameter_bytes as usize)
@@ -210,8 +231,14 @@ pub fn requirements(c: Cubin<'_>, name: &str) -> Result<Prepared> {
     describe(c, c.kernel(name)?, 0, 0)
 }
 /// Build an immutable zero-parameter entry template in unpublished staging.
-pub fn template(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
-    bank: &mut [u8], windows: &DriverWindows) -> Result<Prepared> {
+pub fn template(
+    c: Cubin<'_>,
+    name: &str,
+    program_va: u64,
+    constant_va: u64,
+    bank: &mut [u8],
+    windows: &DriverWindows,
+) -> Result<Prepared> {
     assemble(c, name, program_va, constant_va, bank, windows, describe)
 }
 /// The same template over a module bound where it lies, with no upload.
@@ -219,13 +246,33 @@ pub fn template(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
 /// A graph Image's arena holds the module's own file bytes, so every
 /// address the descriptor carries is a file offset; an uploaded module's
 /// addresses are its laid-out image's. `template` is the uploaded case.
-pub fn template_in_place(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
-    bank: &mut [u8], windows: &DriverWindows) -> Result<Prepared> {
-    assemble(c, name, program_va, constant_va, bank, windows, describe_in_place)
+pub fn template_in_place(
+    c: Cubin<'_>,
+    name: &str,
+    program_va: u64,
+    constant_va: u64,
+    bank: &mut [u8],
+    windows: &DriverWindows,
+) -> Result<Prepared> {
+    assemble(
+        c,
+        name,
+        program_va,
+        constant_va,
+        bank,
+        windows,
+        describe_in_place,
+    )
 }
-fn assemble(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
-    bank: &mut [u8], windows: &DriverWindows,
-    describe: fn(Cubin<'_>, Kernel<'_>, u64, u64) -> Result<Prepared>) -> Result<Prepared> {
+fn assemble(
+    c: Cubin<'_>,
+    name: &str,
+    program_va: u64,
+    constant_va: u64,
+    bank: &mut [u8],
+    windows: &DriverWindows,
+    describe: fn(Cubin<'_>, Kernel<'_>, u64, u64) -> Result<Prepared>,
+) -> Result<Prepared> {
     program_range(c, program_va)?;
     let k = c.kernel(name)?;
     let prepared = describe(c, k, program_va, constant_va).inspect_err(|_| {
@@ -240,29 +287,55 @@ fn assemble(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
         note(6, prepared.program, 128);
         return Err(Error::Arguments);
     }
-    if constant_va == 0 || constant_va & 63 != 0
-        || constant_va.checked_add(prepared.constant0_bytes as u64).is_none_or(|end| end > 1 << 57) {
+    if constant_va == 0
+        || constant_va & 63 != 0
+        || constant_va
+            .checked_add(prepared.constant0_bytes as u64)
+            .is_none_or(|end| end > 1 << 57)
+    {
         note(4, constant_va, prepared.constant0_bytes as u64);
         return Err(Error::Bounds);
     }
-    k.constant_template(bank).inspect_err(|_| note(5, constant_va, bank.len() as u64))?;
+    k.constant_template(bank)
+        .inspect_err(|_| note(5, constant_va, bank.len() as u64))?;
     for p in k.parameters() {
         let p = p?;
         let begin = k.parameter_base as usize + p.offset as usize;
-        bank[begin..begin+p.bytes as usize].fill(0);
+        bank[begin..begin + p.bytes as usize].fill(0);
     }
-    driver_bank(bank, constant_va, k.parameter_base as u32, k.parameter_bytes as u32, windows)?;
+    driver_bank(
+        bank,
+        constant_va,
+        k.parameter_base as u32,
+        k.parameter_bytes as u32,
+        windows,
+    )?;
     Ok(prepared)
 }
 /// Bind fresh semantic arguments to an already loaded original module.
 /// The owner publishes staging only after success and retains every operand
 /// through its actual channel release. This function posts no work.
-pub fn bind(c: Cubin<'_>, name: &str, program_va: u64, constant_va: u64,
-    bank: &mut [u8], args: &[&[u8]], windows: &DriverWindows) -> Result<Prepared> {
+pub fn bind(
+    c: Cubin<'_>,
+    name: &str,
+    program_va: u64,
+    constant_va: u64,
+    bank: &mut [u8],
+    args: &[&[u8]],
+    windows: &DriverWindows,
+) -> Result<Prepared> {
     let prepared = template(c, name, program_va, constant_va, bank, windows)?;
     let k = c.kernel(name)?;
-    k.arguments_with(bank, args.len(), |i| args.get(i).copied().ok_or(Error::Arguments))?;
-    driver_bank(bank, constant_va, k.parameter_base as u32, k.parameter_bytes as u32, windows)?;
+    k.arguments_with(bank, args.len(), |i| {
+        args.get(i).copied().ok_or(Error::Arguments)
+    })?;
+    driver_bank(
+        bank,
+        constant_va,
+        k.parameter_base as u32,
+        k.parameter_bytes as u32,
+        windows,
+    )?;
     Ok(prepared)
 }
 
@@ -276,19 +349,32 @@ mod tests {
         // Provenance and the CUTLASS SR_CgaSize def-use chain sit beside it.
         let original = include_bytes!("../../tests/fixtures/cuda-single-cta-cluster.bin");
         let mut bank = [0xa5; 0xc80];
-        let windows = DriverWindows { shared: 0xb00000000, local: 0xa00000000 };
+        let windows = DriverWindows {
+            shared: 0xb00000000,
+            local: 0xa00000000,
+        };
         driver_bank(&mut bank, 0xeb4b2700, 896, 2304, &windows).unwrap();
         for (i, at) in [0x200, 0x210, 0x2a0, 0x2b0].into_iter().enumerate() {
-            assert_eq!(&bank[at..at+12], &original[i*12..(i+1)*12]);
-            assert_eq!(&bank[at+12..at+16], &[0xa5; 4], "adjacent opaque driver fields stay untouched");
+            assert_eq!(&bank[at..at + 12], &original[i * 12..(i + 1) * 12]);
+            assert_eq!(
+                &bank[at + 12..at + 16],
+                &[0xa5; 4],
+                "adjacent opaque driver fields stay untouched"
+            );
         }
-        assert_eq!(&bank[896..], &[0xa5; 2304], "no model parameter is overwritten");
+        assert_eq!(
+            &bank[896..],
+            &[0xa5; 2304],
+            "no model parameter is overwritten"
+        );
         // CUTLASS indexes either ABI slot by SR_CgaSize. Both describe the
         // generated QMD's single-CTA cluster and its nonzero divisors.
         for cga_size in [0, 1] {
             let at = 0x2a0 - 0xa0 * cga_size;
-            let dim = u32::from_le_bytes(bank[at..at+4].try_into().unwrap());
-            let inv = f32::from_bits(u32::from_le_bytes(bank[at+16..at+20].try_into().unwrap()));
+            let dim = u32::from_le_bytes(bank[at..at + 4].try_into().unwrap());
+            let inv = f32::from_bits(u32::from_le_bytes(
+                bank[at + 16..at + 20].try_into().unwrap(),
+            ));
             assert_eq!(dim, 1);
             assert_eq!((169.0 * inv) as u32, 169);
         }

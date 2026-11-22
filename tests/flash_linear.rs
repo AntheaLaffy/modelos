@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash CUTLASS parameter ABI; no device execution or new math.
-use modelos_core::{gpu::Error};
-use modelos_models::{flash::linear::{Matrix, Precision, BF16_NARROW, BF16_WIDE, F16_NARROW, F16_WIDE}};
+use modelos_core::gpu::Error;
+use modelos_models::flash::linear::{
+    Matrix, Precision, BF16_NARROW, BF16_WIDE, F16_NARROW, F16_WIDE,
+};
 fn matrix() -> Matrix {
     Matrix {
         precision: Precision::Bf16,

@@ -11,10 +11,8 @@
 // this file with `include!`, which cannot carry inner doc comments.
 use std::{
     collections::BTreeMap,
-    eprintln, format,
-    fs,
+    eprintln, format, fs, panic,
     path::{Path, PathBuf},
-    panic,
     string::{String, ToString},
     sync::LazyLock,
     vec::Vec,
@@ -30,8 +28,8 @@ static PATHS: LazyLock<Table> = LazyLock::new(|| {
         .parent()
         .expect("a crate manifest has a parent");
     let file = root.join("paths.toml");
-    let text = fs::read_to_string(&file)
-        .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+    let text =
+        fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
     let mut table: Table = BTreeMap::new();
     let mut section = false;
     for line in text.lines() {
@@ -55,7 +53,9 @@ static PATHS: LazyLock<Table> = LazyLock::new(|| {
         let mut rest = value;
         while let Some(at) = rest.find('{') {
             resolved.push_str(&rest[..at]);
-            let Some(end) = rest[at..].find('}') else { break };
+            let Some(end) = rest[at..].find('}') else {
+                break;
+            };
             let name = &rest[at + 1..at + end];
             match table.get(name) {
                 Some(inner) => resolved.push_str(inner),

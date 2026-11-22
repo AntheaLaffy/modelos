@@ -163,17 +163,23 @@ impl LoraTape {
     // This is an entry ABI, not the hidden width or row count of a model.
     const PADDED_RANK: u64 = 128;
     fn hidden_bytes(forward: &Forward<'_>) -> Result<u64> {
-        u64::from(forward.rows).checked_mul(u64::from(forward.hidden_size))
-            .and_then(|n| n.checked_mul(2)).ok_or(Error::Bounds)
+        u64::from(forward.rows)
+            .checked_mul(u64::from(forward.hidden_size))
+            .and_then(|n| n.checked_mul(2))
+            .ok_or(Error::Bounds)
     }
     fn reduced_bytes(forward: &Forward<'_>) -> Result<u64> {
-        u64::from(forward.rows).checked_mul(Self::PADDED_RANK)
-            .and_then(|n| n.checked_mul(2)).ok_or(Error::Bounds)
+        u64::from(forward.rows)
+            .checked_mul(Self::PADDED_RANK)
+            .and_then(|n| n.checked_mul(2))
+            .ok_or(Error::Bounds)
     }
     fn layer_bytes(forward: &Forward<'_>) -> Result<u64> {
         let hidden = Self::hidden_bytes(forward)?;
-        Self::reduced_bytes(forward)?.checked_mul(2)
-            .and_then(|n| n.checked_add(hidden)).ok_or(Error::Bounds)
+        Self::reduced_bytes(forward)?
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(hidden))
+            .ok_or(Error::Bounds)
     }
     /// Bytes for saved hidden and both adapter intermediates across the
     /// selected Image's layers. This sizes storage; it does not admit kernels
@@ -373,8 +379,11 @@ impl Lora<'_> {
                     if let Some(base) = base {
                         sink(Op::Copy {
                             source: self.z,
-                            destination: base + LoraTape::hidden_bytes(f)? + projection as u64 * LoraTape::reduced_bytes(f)?,
-                            bytes: u32::try_from(LoraTape::reduced_bytes(f)?).map_err(|_| Error::Bounds)?,
+                            destination: base
+                                + LoraTape::hidden_bytes(f)?
+                                + projection as u64 * LoraTape::reduced_bytes(f)?,
+                            bytes: u32::try_from(LoraTape::reduced_bytes(f)?)
+                                .map_err(|_| Error::Bounds)?,
                         })?;
                     }
                 }
@@ -762,32 +771,44 @@ impl Forward<'_> {
         // split the dependent forward into another host-visible root. The
         // original ReduceConfig, argument bytes and numerical order stay intact.
         let reduce = if sample {
-            Some(TensorKernel {
-                kind: ARGMAX,
-                rows: outputs,
-                device_cores: 1,
-                max_threads_per_sm: 512,
-                input: f.logits_f32,
-                output: f.tokens,
-                weight: 0,
-                workspace: f.partial,
-                semaphores: f.counters,
-                hidden_size: f.hidden_size,
-                vocab_size: f.vocab_size,
-            }.build()?)
-        } else { None };
+            Some(
+                TensorKernel {
+                    kind: ARGMAX,
+                    rows: outputs,
+                    device_cores: 1,
+                    max_threads_per_sm: 512,
+                    input: f.logits_f32,
+                    output: f.tokens,
+                    weight: 0,
+                    workspace: f.partial,
+                    semaphores: f.counters,
+                    hidden_size: f.hidden_size,
+                    vocab_size: f.vocab_size,
+                }
+                .build()?,
+            )
+        } else {
+            None
+        };
         if let Some(reduce) = &reduce {
             if reduce.semaphore_bytes != 0 {
                 let bytes = u32::try_from(reduce.semaphore_bytes).map_err(|_| Error::Bounds)?;
                 let (source, destination) = (f.counter_zero, f.counters);
                 let a = source.checked_add(bytes as u64).ok_or(Error::Bounds)?;
                 let b = destination.checked_add(bytes as u64).ok_or(Error::Bounds)?;
-                if source == 0 || destination == 0 || a > 1 << 57 || b > 1 << 57
+                if source == 0
+                    || destination == 0
+                    || a > 1 << 57
+                    || b > 1 << 57
                     || source < b && destination < a
                 {
                     return Err(Error::Invalid);
                 }
-                sink(Op::Copy { source, destination, bytes })?;
+                sink(Op::Copy {
+                    source,
+                    destination,
+                    bytes,
+                })?;
             }
         }
         use crate::qwen3::forward::{self, Op as ForwardOp};
@@ -850,13 +871,7 @@ impl Forward<'_> {
                     if i != 0 {
                         t.save(i, f, t.saved.input_hidden, f.hidden, &mut sink)?;
                     }
-                    t.save(
-                        i,
-                        f,
-                        t.saved.input_residual,
-                        f.residual,
-                        &mut sink,
-                    )?;
+                    t.save(i, f, t.saved.input_residual, f.residual, &mut sink)?;
                 }
                 if i == 0 {
                     helper(
@@ -1042,13 +1057,7 @@ impl Forward<'_> {
                 let l = &f.layers[i];
                 if let Some(t) = tape {
                     t.save(i, f, t.saved.post_hidden, f.hidden, &mut sink)?;
-                    t.save(
-                        i,
-                        f,
-                        t.saved.post_residual,
-                        f.residual,
-                        &mut sink,
-                    )?;
+                    t.save(i, f, t.saved.post_residual, f.residual, &mut sink)?;
                 }
                 if i + 1 == f.layers.len() {
                     if let Some(t) = tape.filter(|t| t.final_inputs != 0) {

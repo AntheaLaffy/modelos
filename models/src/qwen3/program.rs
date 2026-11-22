@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 //! Original Qwen calls -> private CB/QMD chain -> one Engine GPU Op.
 //! No allocator, device submission, alternate owner loop or new GPU arithmetic.
-use super::{
-    native,
-    Model,
-};
-use modelos_core::{engine::{Node, Op, Step},gpu::{
+use super::{native, Model};
+use modelos_core::{
+    engine::{Node, Op, Step},
+    gpu::{
         self,
         execution::{Key, Submission},
         page_tables::Mapping,
-    },image::modules::Registry,Work};
+    },
+    image::modules::Registry,
+    Work,
+};
 mod native_program;
 mod staging;
 type Result<T> = gpu::Result<T>;
@@ -26,24 +28,58 @@ pub enum Product {
 }
 /// Borrow the original model input through the same common Compiled lifetime.
 /// Only model recipes differ; Storage, Submission and Step remain shared.
-#[derive(Clone,Copy)]
-pub(crate) enum Source<'a,'image> {
+#[derive(Clone, Copy)]
+pub(crate) enum Source<'a, 'image> {
     Qwen(&'a Model<'image>),
     Hybrid(&'a crate::qwen3_5::Model<'image>),
 }
-impl Source<'_,'_> {
-    pub(crate) fn same_qwen(&self,model:&Model<'_>)->bool {matches!(self,Self::Qwen(m) if core::ptr::eq(*m,model))}
-    pub(crate) fn same_hybrid(&self,model:&crate::qwen3_5::Model<'_>)->bool {matches!(self,Self::Hybrid(m) if core::ptr::eq(*m,model))}
-    pub(crate) fn hybrid(&self)->bool {matches!(self,Self::Hybrid(_))}
-    pub(crate) fn facts(&self)->modelos_core::image::Header {match self {Self::Qwen(m)=>m.facts(),Self::Hybrid(m)=>m.facts()}}
-    pub(crate) fn envelope(&self)->modelos_core::image::Result<modelos_core::image::Envelope> {match self {Self::Qwen(m)=>m.envelope(),Self::Hybrid(m)=>m.envelope()}}
-    pub(crate) fn name(&self)->modelos_core::image::Result<&[u8]> {match self {Self::Qwen(m)=>m.name(),Self::Hybrid(m)=>m.name()}}
-    pub(crate) fn validate_registry(&self,r:Registry<'_>)->Result<()> {match self {Self::Qwen(m)=>m.validate_registry(r),Self::Hybrid(m)=>m.validate_registry(r)}}
+impl Source<'_, '_> {
+    pub(crate) fn same_qwen(&self, model: &Model<'_>) -> bool {
+        matches!(self,Self::Qwen(m) if core::ptr::eq(*m,model))
+    }
+    pub(crate) fn same_hybrid(&self, model: &crate::qwen3_5::Model<'_>) -> bool {
+        matches!(self,Self::Hybrid(m) if core::ptr::eq(*m,model))
+    }
+    pub(crate) fn hybrid(&self) -> bool {
+        matches!(self, Self::Hybrid(_))
+    }
+    pub(crate) fn facts(&self) -> modelos_core::image::Header {
+        match self {
+            Self::Qwen(m) => m.facts(),
+            Self::Hybrid(m) => m.facts(),
+        }
+    }
+    pub(crate) fn envelope(&self) -> modelos_core::image::Result<modelos_core::image::Envelope> {
+        match self {
+            Self::Qwen(m) => m.envelope(),
+            Self::Hybrid(m) => m.envelope(),
+        }
+    }
+    pub(crate) fn name(&self) -> modelos_core::image::Result<&[u8]> {
+        match self {
+            Self::Qwen(m) => m.name(),
+            Self::Hybrid(m) => m.name(),
+        }
+    }
+    pub(crate) fn validate_registry(&self, r: Registry<'_>) -> Result<()> {
+        match self {
+            Self::Qwen(m) => m.validate_registry(r),
+            Self::Hybrid(m) => m.validate_registry(r),
+        }
+    }
 }
-impl<'a,'image> Source<'a,'image> {
-    pub(crate) fn mappings(self)->impl Iterator<Item=&'image Mapping>+'a where 'image:'a {
-        let (q,h)=match self {Self::Qwen(m)=>(Some(m),None),Self::Hybrid(m)=>(None,Some(m))};
-        q.into_iter().flat_map(|m|m.mappings()).chain(h.into_iter().flat_map(|m|m.mappings()))
+impl<'a, 'image> Source<'a, 'image> {
+    pub(crate) fn mappings(self) -> impl Iterator<Item = &'image Mapping> + 'a
+    where
+        'image: 'a,
+    {
+        let (q, h) = match self {
+            Self::Qwen(m) => (Some(m), None),
+            Self::Hybrid(m) => (None, Some(m)),
+        };
+        q.into_iter()
+            .flat_map(|m| m.mappings())
+            .chain(h.into_iter().flat_map(|m| m.mappings()))
     }
 }
 /// Retains the admitted Image, all code/template entries and staging borrows.
@@ -58,7 +94,7 @@ pub struct Compiled<'a, 'image> {
 // The encoded command shape contains no Work, Version, KV assignment or
 // borrowed mutable Forward/last-row record. It is never an executable Step.
 struct Encoding<'a, 'image> {
-    _model: Source<'a,'image>,
+    _model: Source<'a, 'image>,
     registry: Registry<'a>,
     signature: Option<native::model::ForwardConfig>,
     root: u64,
@@ -82,15 +118,23 @@ pub(crate) struct InputUpload<'a> {
 }
 impl InputUpload<'_> {
     pub(crate) fn validate(&self, storage: &Storage<'_>, operands: &[&Mapping]) -> Result<()> {
-        if self.bytes == 0 || u64::from(self.bytes) > self.source.bytes()
+        if self.bytes == 0
+            || u64::from(self.bytes) > self.source.bytes()
             || u64::from(self.bytes) > self.destination.bytes()
             || overlap(self.source, self.destination)
-        { return Err(gpu::Error::Invalid); }
+        {
+            return Err(gpu::Error::Invalid);
+        }
         for data in [self.source, self.destination] {
             if !operands.iter().any(|m| core::ptr::eq(*m, data.mapping()))
-                || [storage.descriptors, storage.push, storage.signal].into_iter()
-                    .chain(storage.descriptor_source).chain(storage.timing.map(|t|t.range())).any(|private| overlap(data, private))
-            { return Err(gpu::Error::Invalid); }
+                || [storage.descriptors, storage.push, storage.signal]
+                    .into_iter()
+                    .chain(storage.descriptor_source)
+                    .chain(storage.timing.map(|t| t.range()))
+                    .any(|private| overlap(data, private))
+            {
+                return Err(gpu::Error::Invalid);
+            }
         }
         Ok(())
     }
@@ -104,16 +148,50 @@ pub(crate) struct Idle<'a, 'image> {
 }
 impl<'a, 'image> Idle<'a, 'image> {
     pub(crate) fn new(storage: Storage<'a>) -> Self {
-        Self { storage, encoding: None }
+        Self {
+            storage,
+            encoding: None,
+        }
     }
-    pub(crate) fn into_storage(self)->Storage<'a> {self.storage}
+    pub(crate) fn into_storage(self) -> Storage<'a> {
+        self.storage
+    }
 }
 impl<'a, 'image> Compiled<'a, 'image> {
     /// Construct the same retained Program from another native architecture's
     /// completed common recorder. This grants no upload/completion or Ready.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn from_recording(source:Source<'a,'image>,registry:Registry<'a>,storage:Storage<'a>,key:Key,batch:&'a[Work],operands:&'a[&'a Mapping],done:gpu::program::Recording,product:Product)->Self {
-        Self{encoding:Encoding{_model:source,registry,signature:None,root:done.first_root,used:done.bytes,words:done.words,kernels:done.kernels,product,operands,roots:done.roots,copies:done.copies,input:None,timing:storage.timing.map(|t|t.range().address())},storage,key,batch,reused:false}
+    pub(crate) fn from_recording(
+        source: Source<'a, 'image>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        done: gpu::program::Recording,
+        product: Product,
+    ) -> Self {
+        Self {
+            encoding: Encoding {
+                _model: source,
+                registry,
+                signature: None,
+                root: done.first_root,
+                used: done.bytes,
+                words: done.words,
+                kernels: done.kernels,
+                product,
+                operands,
+                roots: done.roots,
+                copies: done.copies,
+                input: None,
+                timing: storage.timing.map(|t| t.range().address()),
+            },
+            storage,
+            key,
+            batch,
+            reused: false,
+        }
     }
     /// # Safety
     /// Every accepted reader is fenced, the owning Step drained and the
@@ -121,12 +199,18 @@ impl<'a, 'image> Compiled<'a, 'image> {
     pub(crate) unsafe fn into_idle(self) -> Idle<'a, 'image> {
         Idle {
             storage: self.storage,
-            encoding: if self.encoding.signature.is_some() { Some(self.encoding) } else { None },
+            encoding: if self.encoding.signature.is_some() {
+                Some(self.encoding)
+            } else {
+                None
+            },
         }
     }
     /// Whether this round reuses its same compiler's drained decode encoding.
     /// The original descriptor upload and final completion still run.
-    pub fn encoding_reused(&self) -> bool { self.reused }
+    pub fn encoding_reused(&self) -> bool {
+        self.reused
+    }
     pub fn root(&self) -> u64 {
         self.encoding.root
     }
@@ -152,7 +236,11 @@ impl<'a, 'image> Compiled<'a, 'image> {
     /// Used descriptor bytes transferred from the retained CPU source by this
     /// same Program; zero when descriptors already have coherent CPU aliases.
     pub fn descriptor_upload_bytes(&self) -> usize {
-        if self.storage.descriptor_source.is_some() { self.encoding.used } else { 0 }
+        if self.storage.descriptor_source.is_some() {
+            self.encoding.used
+        } else {
+            0
+        }
     }
     pub fn descriptor_bytes(&self) -> &[u8] {
         &self.storage.descriptor_bytes[..self.encoding.used]
@@ -220,32 +308,67 @@ impl<'a, 'image> Compiled<'a, 'image> {
             self.storage.signal.mapping(),
         ]
         .into_iter()
-        .chain(self.storage.descriptor_source.map(|source| source.mapping()))
-        .chain(self.storage.timing.map(|t|t.range().mapping()))
-        .chain(self.encoding.registry.entries.iter().map(|entry| entry.code()))
-        .chain(self.encoding.registry.functions.iter().map(|function| function.code()))
+        .chain(
+            self.storage
+                .descriptor_source
+                .map(|source| source.mapping()),
+        )
+        .chain(self.storage.timing.map(|t| t.range().mapping()))
+        .chain(
+            self.encoding
+                .registry
+                .entries
+                .iter()
+                .map(|entry| entry.code()),
+        )
+        .chain(
+            self.encoding
+                .registry
+                .functions
+                .iter()
+                .map(|function| function.code()),
+        )
         .chain(self.encoding.operands.iter().copied())
         {
             if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                 return Err(modelos_core::Error::Invalid);
             }
         }
-        let submission=Submission::new(
-            self.key,self.storage.push.address(),self.encoding.words as u32,
-            self.storage.signal_cpu,self.storage.value,mappings)?;
-        match self.storage.timing {Some(timing)=>submission.with_timing(timing),None=>Ok(submission)}
+        let submission = Submission::new(
+            self.key,
+            self.storage.push.address(),
+            self.encoding.words as u32,
+            self.storage.signal_cpu,
+            self.storage.value,
+            mappings,
+        )?;
+        match self.storage.timing {
+            Some(timing) => submission.with_timing(timing),
+            None => Ok(submission),
+        }
     }
 }
 /// Exact retained Mapping lookup for copy operands, shared by native recipes.
-pub(crate) fn retained_range<'a>(maps:&[&'a Mapping],address:u64,bytes:u64)->Result<modelos_core::memory::state::transfer::MappedRange<'a>> {
-    let mut result=None;
-    for &mapping in maps {if address>=mapping.virtual_address() {
-        let offset=address-mapping.virtual_address();
-        if offset<mapping.bytes() && bytes<=mapping.bytes()-offset {
-            if result.is_some() {return Err(gpu::Error::Invalid);}
-            result=Some(modelos_core::memory::state::transfer::MappedRange::new(mapping,offset,bytes)?);
+pub(crate) fn retained_range<'a>(
+    maps: &[&'a Mapping],
+    address: u64,
+    bytes: u64,
+) -> Result<modelos_core::memory::state::transfer::MappedRange<'a>> {
+    let mut result = None;
+    for &mapping in maps {
+        if address >= mapping.virtual_address() {
+            let offset = address - mapping.virtual_address();
+            if offset < mapping.bytes() && bytes <= mapping.bytes() - offset {
+                if result.is_some() {
+                    return Err(gpu::Error::Invalid);
+                }
+                result = Some(modelos_core::memory::state::transfer::MappedRange::new(
+                    mapping, offset, bytes,
+                )?);
+            }
         }
-    }}result.ok_or(gpu::Error::Missing)
+    }
+    result.ok_or(gpu::Error::Missing)
 }
 impl Model<'_> {
     pub(crate) fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
@@ -274,7 +397,8 @@ impl Model<'_> {
                 return Err(gpu::Error::Invalid);
             }
             if registry.functions.iter().any(|other| {
-                other.source().entry == function.source().entry && other.address() != function.address()
+                other.source().entry == function.source().entry
+                    && other.address() != function.address()
             }) {
                 return Err(gpu::Error::Invalid);
             }

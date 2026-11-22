@@ -11,10 +11,10 @@ use modelos_core::{
     step::{Device, Node, Op, Step},
 };
 use std::cell::UnsafeCell;
-#[path = "support/gpu_program.rs"]
-mod support;
 #[path = "support/paths.rs"]
 mod paths;
+#[path = "support/gpu_program.rs"]
+mod support;
 /// The boot base's compiled plan, from `paths.toml`.
 fn plan() -> String {
     paths::present(paths::boot_asset("compiled/plan.bin"))

@@ -138,8 +138,7 @@ extern "C" {
 /// exists only where the kernel's own `extern` blocks were skipped.
 #[cfg(all(feature = "kernel", test))]
 use super::host_stubs::{
-    ROLE_AP_BEGIN as role_ap_begin, ROLE_AP_END as role_ap_end,
-    ROLE_PHYS_DELTA as role_phys_delta,
+    ROLE_AP_BEGIN as role_ap_begin, ROLE_AP_END as role_ap_end, ROLE_PHYS_DELTA as role_phys_delta,
 };
 /// `head.S` declares `role_pml4` as the table itself, so it is reached as a
 /// `[u64; 512]`; the stub is the same array inside a page-aligned cell.
@@ -501,14 +500,15 @@ pub fn core_slot() -> Option<u32> {
     let id = (unsafe { apic_read(LAPIC_ID) } >> 24) as u8;
     // Startup writes each AP entry before publishing CPUS and releases APs
     // after initializing the BSP entry. No published entry changes afterward.
-    let ids = unsafe {
-        core::slice::from_raw_parts(core::ptr::addr_of!(APIC_IDS).cast::<u8>(), count)
-    };
+    let ids =
+        unsafe { core::slice::from_raw_parts(core::ptr::addr_of!(APIC_IDS).cast::<u8>(), count) };
     core_slot_in(ids, id)
 }
 
 fn core_slot_in(ids: &[u8], id: u8) -> Option<u32> {
-    ids.iter().position(|stored| *stored == id).map(|slot| slot as u32)
+    ids.iter()
+        .position(|stored| *stored == id)
+        .map(|slot| slot as u32)
 }
 
 /// Serve this core's cache/TLB request, if one is pending; true when it did.
@@ -612,14 +612,19 @@ pub unsafe fn wake(core: u32) -> crate::resources::Result<()> {
         return Err(Error::Invalid);
     }
     let hz = envelope::ticks_per_second();
-    let deadline = envelope::tsc().checked_add(hz.max(1)).ok_or(Error::Uncertain)?;
+    let deadline = envelope::tsc()
+        .checked_add(hz.max(1))
+        .ok_or(Error::Uncertain)?;
     while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
         if envelope::tsc() >= deadline {
             return Err(Error::Uncertain);
         }
         core::hint::spin_loop();
     }
-    apic_write(LAPIC_ICR_HIGH, ((*core::ptr::addr_of!(APIC_IDS))[slot] as u32) << 24);
+    apic_write(
+        LAPIC_ICR_HIGH,
+        ((*core::ptr::addr_of!(APIC_IDS))[slot] as u32) << 24,
+    );
     apic_write(LAPIC_ICR_LOW, 0xf1);
     Ok(())
 }

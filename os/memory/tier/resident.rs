@@ -23,7 +23,12 @@ pub struct CacheChunk {
     pub bytes: u64,
 }
 impl CacheChunk {
-    pub const EMPTY: Self = Self { first: 0, slots: 0, offset: 0, bytes: 0 };
+    pub const EMPTY: Self = Self {
+        first: 0,
+        slots: 0,
+        offset: 0,
+        bytes: 0,
+    };
 }
 /// One part of a cache blob: `bytes` at `logical` on the weight source disk,
 /// placed `destination` bytes into the blob.
@@ -40,10 +45,10 @@ pub use tier::{Resident, SlotReads};
 mod tier {
     use super::{CacheChunk, CachePart, MAX_CACHE_CHUNKS};
     use crate::{
-        Error, Result,
         image::FileRange,
         memory::Tier,
         platform::objects::{self, RamBuffer},
+        Error, Result,
     };
 
     const LARGE: u64 = 2 << 20;
@@ -93,10 +98,20 @@ mod tier {
         /// Admit the model's next chunk: consecutive slots after the last one,
         /// a 2 MiB-aligned offset past its end, within the cache's `total` slots.
         pub fn admit(&mut self, chunk: CacheChunk, total: u32) -> Result<()> {
-            let end = self.wanted.checked_sub(1).map_or(0, |last| self.layout[last].offset + self.layout[last].bytes);
-            if self.wanted == MAX_CACHE_CHUNKS || chunk.first != self.wanted_slots || chunk.slots == 0
-                || chunk.bytes == 0 || chunk.offset < end || chunk.offset % LARGE != 0
-                || chunk.first.checked_add(chunk.slots).is_none_or(|n| n > total)
+            let end = self
+                .wanted
+                .checked_sub(1)
+                .map_or(0, |last| self.layout[last].offset + self.layout[last].bytes);
+            if self.wanted == MAX_CACHE_CHUNKS
+                || chunk.first != self.wanted_slots
+                || chunk.slots == 0
+                || chunk.bytes == 0
+                || chunk.offset < end
+                || chunk.offset % LARGE != 0
+                || chunk
+                    .first
+                    .checked_add(chunk.slots)
+                    .is_none_or(|n| n > total)
                 || chunk.offset.checked_add(chunk.bytes).is_none()
             {
                 return Err(Error::Invalid);
@@ -125,20 +140,31 @@ mod tier {
                 return Err(Error::State);
             }
             if vram != 0 {
-                let bytes = self.layout[..vram].iter().map(|chunk| chunk.bytes).max().ok_or(Error::Invalid)?;
+                let bytes = self.layout[..vram]
+                    .iter()
+                    .map(|chunk| chunk.bytes)
+                    .max()
+                    .ok_or(Error::Invalid)?;
                 let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
-                self.staging = Some(RamBuffer::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?);
+                self.staging =
+                    Some(RamBuffer::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?);
             }
             self.vram = vram;
             self.active = vram;
             self.slots = self.layout[..vram].iter().map(|chunk| chunk.slots).sum();
             for c in vram..self.wanted {
-                let bytes = self.layout[c].bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+                let bytes = self.layout[c]
+                    .bytes
+                    .checked_add(LARGE - 1)
+                    .ok_or(Error::Capacity)?
+                    & !(LARGE - 1);
                 let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
                 if free < bytes.saturating_add(reserve) {
                     break;
                 }
-                let Ok(buffer) = RamBuffer::allocate(2, bytes, LARGE) else { break };
+                let Ok(buffer) = RamBuffer::allocate(2, bytes, LARGE) else {
+                    break;
+                };
                 self.chunks[c] = Some(buffer);
                 self.slots += self.layout[c].slots;
                 self.active += 1;
@@ -184,7 +210,11 @@ mod tier {
         /// # Safety
         /// No reader, Move or GPU alias still borrows the buffers.
         pub unsafe fn retire_next(&mut self) -> Result<bool> {
-            for chunk in self.chunks.iter_mut().chain(core::iter::once(&mut self.staging)) {
+            for chunk in self
+                .chunks
+                .iter_mut()
+                .chain(core::iter::once(&mut self.staging))
+            {
                 if chunk.is_some() {
                     objects::retire_buffer(chunk).map_err(|_| Error::State)?;
                     return Ok(true);
@@ -213,8 +243,12 @@ mod tier {
             }
             let layout = self.layout[index];
             let (first, slots) = (layout.first, layout.slots);
-            let target = if index < self.vram { self.staging.as_ref() } else { self.chunks[index].as_ref() }
-                .ok_or(Error::State)?;
+            let target = if index < self.vram {
+                self.staging.as_ref()
+            } else {
+                self.chunks[index].as_ref()
+            }
+            .ok_or(Error::State)?;
             while let Some(tag) = reader.landed()? {
                 if tag >= slots * 3 {
                     return Err(Error::Stale);
@@ -228,21 +262,34 @@ mod tier {
                     return Err(Error::Invalid);
                 }
                 let part = blob[(*cursor % 3) as usize];
-                let base = offset(slot)?.checked_sub(layout.offset).ok_or(Error::Invalid)?;
+                let base = offset(slot)?
+                    .checked_sub(layout.offset)
+                    .ok_or(Error::Invalid)?;
                 let end = if slot + 1 < first + slots {
-                    offset(slot + 1)?.checked_sub(layout.offset).ok_or(Error::Invalid)?
+                    offset(slot + 1)?
+                        .checked_sub(layout.offset)
+                        .ok_or(Error::Invalid)?
                 } else {
                     layout.bytes
                 };
                 let at = base.checked_add(part.destination).ok_or(Error::Capacity)?;
-                if part.bytes == 0 || end > layout.bytes || base >= end
-                    || at.checked_add(part.bytes).is_none_or(|n| n > end || n > target.physical().bytes)
+                if part.bytes == 0
+                    || end > layout.bytes
+                    || base >= end
+                    || at
+                        .checked_add(part.bytes)
+                        .is_none_or(|n| n > end || n > target.physical().bytes)
                 {
                     return Err(Error::Invalid);
                 }
-                let posted = reader
-                    .read(FileRange { offset: part.logical, bytes: part.bytes }, target.pointer().add(at as usize), *cursor)
-                    ?;
+                let posted = reader.read(
+                    FileRange {
+                        offset: part.logical,
+                        bytes: part.bytes,
+                    },
+                    target.pointer().add(at as usize),
+                    *cursor,
+                )?;
                 if !posted {
                     break;
                 }
@@ -259,14 +306,79 @@ mod tier {
         #[test]
         fn chunks_are_admitted_in_slot_order_at_aligned_offsets_past_the_last() {
             let mut tier = Resident::new();
-            tier.admit(CacheChunk { first: 0, slots: 4, offset: 0, bytes: 3 << 20 }, 10).unwrap();
+            tier.admit(
+                CacheChunk {
+                    first: 0,
+                    slots: 4,
+                    offset: 0,
+                    bytes: 3 << 20,
+                },
+                10,
+            )
+            .unwrap();
             // The next chunk starts at the next slot, past the last chunk's end.
-            assert_eq!(tier.admit(CacheChunk { first: 3, slots: 2, offset: 4 << 20, bytes: 1 << 20 }, 10), Err(Error::Invalid));
-            assert_eq!(tier.admit(CacheChunk { first: 4, slots: 2, offset: 2 << 20, bytes: 1 << 20 }, 10), Err(Error::Invalid));
-            assert_eq!(tier.admit(CacheChunk { first: 4, slots: 2, offset: 5 << 19, bytes: 1 << 20 }, 10), Err(Error::Invalid));
-            assert_eq!(tier.admit(CacheChunk { first: 4, slots: 7, offset: 4 << 20, bytes: 1 << 20 }, 10), Err(Error::Invalid));
-            tier.admit(CacheChunk { first: 4, slots: 6, offset: 4 << 20, bytes: 1 << 20 }, 10).unwrap();
-            assert_eq!((tier.wanted_chunks(), tier.target(1)), (2, Some((1 << 20, 4 << 20))));
+            assert_eq!(
+                tier.admit(
+                    CacheChunk {
+                        first: 3,
+                        slots: 2,
+                        offset: 4 << 20,
+                        bytes: 1 << 20
+                    },
+                    10
+                ),
+                Err(Error::Invalid)
+            );
+            assert_eq!(
+                tier.admit(
+                    CacheChunk {
+                        first: 4,
+                        slots: 2,
+                        offset: 2 << 20,
+                        bytes: 1 << 20
+                    },
+                    10
+                ),
+                Err(Error::Invalid)
+            );
+            assert_eq!(
+                tier.admit(
+                    CacheChunk {
+                        first: 4,
+                        slots: 2,
+                        offset: 5 << 19,
+                        bytes: 1 << 20
+                    },
+                    10
+                ),
+                Err(Error::Invalid)
+            );
+            assert_eq!(
+                tier.admit(
+                    CacheChunk {
+                        first: 4,
+                        slots: 7,
+                        offset: 4 << 20,
+                        bytes: 1 << 20
+                    },
+                    10
+                ),
+                Err(Error::Invalid)
+            );
+            tier.admit(
+                CacheChunk {
+                    first: 4,
+                    slots: 6,
+                    offset: 4 << 20,
+                    bytes: 1 << 20,
+                },
+                10,
+            )
+            .unwrap();
+            assert_eq!(
+                (tier.wanted_chunks(), tier.target(1)),
+                (2, Some((1 << 20, 4 << 20)))
+            );
             assert_eq!(tier.target(2), None);
             assert!(tier.is_empty());
         }
