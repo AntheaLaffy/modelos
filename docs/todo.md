@@ -94,6 +94,17 @@ Each item says what is there now, what changes, and when it is done.
   6. The GPU check in step 3's verification run.
 - Done when: a Step runs a Program the composer built from a graph, and a model
   whose kernels are registered needs only a catalogue entry and a graph.
+- Progress on 11-22:
+  - The graph format and the composer, `os/model/graph.rs` (`a1b4439a`).
+  - Every layer's attention half from Flash's graph: hyper-connection read,
+    GDN or QSA, fused write (`0fced235`, `a05e9af1`). Host checks show the
+    same launches as the stage builders compiled one by one, for 1 to 512 rows.
+    QSA had no host check before this.
+  - Next, the feed-forward half. Its expert groups need the routing the same
+    pass computes on the device, so it is item 5's Join. The route groups rows
+    by Expert on the device, resident Experts run grouped MMQ from those
+    tables, and the CPU walk takes the rest through the exchange. Then the
+    embedding, PLE and the head.
 
 ### 4a. Policies and kernels added at run time (quote 399)
 
