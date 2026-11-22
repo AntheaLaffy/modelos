@@ -188,6 +188,11 @@ pub struct Resources<'c> {
     state_cursor:usize,
     state_restored:bool,
     state_copy_started:u64,
+    /// The Version of the state of record in VRAM, and of its RAM backup:
+    /// a park's or restore's Moves are shadow state until their fence,
+    /// then a Commit (`memory::state::copy_version`) publishes them.
+    state_version:crate::memory::state::Version,
+    parked_version:crate::memory::state::Version,
     depth: usize,
     id: u64,
     instance: u64,
@@ -340,7 +345,7 @@ impl<'c> Resources<'c> {
             templates_bytes,
             local_thread,
             local_bytes,
-            copy_count,copy_capacity,backup:None,state_phase:StatePhase::Active,state_cursor:0,state_restored:false,state_copy_started:0,
+            copy_count,copy_capacity,backup:None,state_phase:StatePhase::Active,state_cursor:0,state_restored:false,state_copy_started:0,state_version:Default::default(),parked_version:Default::default(),
             depth,
             id,
             instance,
@@ -703,6 +708,7 @@ impl<'c> Resources<'c> {
             self.device = Some(device);
             self.activation = Some(Fenced::of(&step)?);
             self.attach_model_views()?;
+            self.commit_initial()?;
             self.done = true;
             return Ok(true);
         }
@@ -727,7 +733,13 @@ impl<'c> Resources<'c> {
             return Err(Error::Stale);
         }
         self.attach_model_views()?;
+        self.commit_initial()?;
         self.done=true;Ok(true)
+    }
+    /// The initial state is the first committed Version of record.
+    fn commit_initial(&mut self)->Result<()>{
+        if unsafe{crate::memory::state::initialize(&mut self.state_version)}!=0{return Err(Error::Capacity)}
+        Ok(())
     }
     unsafe fn attach_model_views(&mut self)->Result<()> {
         // Only this actual whole initialization Step may expose the original

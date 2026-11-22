@@ -74,6 +74,8 @@ pub struct Events {
     _counter_ring: Option<RamBuffer>,
     counters: Option<access::Buffer<'static>>,
     counts: Counts,
+    /// Whether the fault ring's coming up was reported.
+    reported: bool,
 }
 impl Events {
     /// Allocate both rings and hand them to the device: the fault ring comes
@@ -85,13 +87,16 @@ impl Events {
         let fault_ring = ring(FAULT_ENTRIES)?;
         let words = core::slice::from_raw_parts_mut(fault_ring.pointer().cast::<[u32; 8]>(), FAULT_ENTRIES);
         let faults = FaultBuffer::bind(words, fault_ring.physical().address).map_err(|(error, _)| error)?;
-        let mut events = Self { _fault_ring: fault_ring, faults: Some(faults), _counter_ring: None, counters: None, counts: Counts::default() };
+        let mut events = Self { _fault_ring: fault_ring, faults: Some(faults), _counter_ring: None, counters: None, counts: Counts::default(), reported: false };
         let counter_ring = ring(access::GB100_ENTRIES)?;
         let words = core::slice::from_raw_parts_mut(counter_ring.pointer().cast::<[u32; 8]>(), access::GB100_ENTRIES);
         let physical = counter_ring.physical().address;
         events._counter_ring = Some(counter_ring);
         match access::program(words, physical, port) {
-            Ok(buffer) => events.counters = Some(buffer),
+            Ok(buffer) => {
+                events.counters = Some(buffer);
+                crate::log::puts(c"ROLE_GPU_EVENTS access_counters_programmed\n");
+            }
             Err((_error, _)) => {
                 crate::log::puts(c"ROLE_GPU_EVENTS access_counters_refused\n");
             }
@@ -104,6 +109,10 @@ impl Events {
         if let Some(faults) = self.faults.as_mut() {
             match faults.progress(port) {
                 Ok(Progress::Live) => {
+                    if !self.reported {
+                        self.reported = true;
+                        crate::log::puts(c"ROLE_GPU_EVENTS fault_ring_live\n");
+                    }
                     for _ in 0..PER_PASS {
                         match faults.poll(port) {
                             Ok(Some(fault)) => {
@@ -120,7 +129,12 @@ impl Events {
                     }
                 }
                 Ok(_) => {}
-                Err(_) => {}
+                Err(_) => {
+                    if !self.reported {
+                        self.reported = true;
+                        crate::log::puts(c"ROLE_GPU_EVENTS fault_ring_refused\n");
+                    }
+                }
             }
         }
         if let Some(counters) = self.counters.as_mut() {

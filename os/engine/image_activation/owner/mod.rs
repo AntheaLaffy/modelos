@@ -129,6 +129,8 @@ pub(crate) struct Owner {
     resident_graph: bool,
     /// The copy engine every Instance's prompt checkpoints move to RAM on.
     prefix_copy: crate::memory::tier::CopyEngine,
+    /// Whether the GPU event rings' refusal was reported.
+    events_refused: bool,
 }
 
 /// These are sequential owner wall intervals, including scheduling gaps and
@@ -206,6 +208,7 @@ impl Owner {
             timing: Default::default(),
             resident_graph: false,
             prefix_copy: crate::memory::tier::CopyEngine::Absent,
+            events_refused: false,
         }
     }
 
@@ -236,7 +239,14 @@ impl Owner {
         // The GPU's fault ring and access counters, every pass: a fault is
         // reported as it lands, not only by the Step deadline it stalls.
         if let Some(Ok(space)) = self.gpu_space.as_mut() {
-            let _ = space.service_events();
+            if let Err(code) = space.service_events() {
+                if !self.events_refused {
+                    self.events_refused = true;
+                    puts(c"ROLE_GPU_EVENTS start_refused code=");
+                    envelope::role_hex(code as u64);
+                    puts(c"\n");
+                }
+            }
         }
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
             (Some(images), Some(Ok(space))) => images.poll(space, &mut self.prefix_copy),

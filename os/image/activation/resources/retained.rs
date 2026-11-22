@@ -91,6 +91,8 @@ impl<'c> Resources<'c>{
         }
         if self.state_phase==Phase::SaveCopy{
             if !self.poll_state_copy()?{return Ok(false)}
+            // The backup's Moves fenced: Commit them as the state's Version.
+            if crate::memory::state::copy_version(&mut self.parked_version,&self.state_version)!=0{return Err(Error::Stale)}
             *channel=Some(self.detach_completed_channel()?);
             // No Request survives park. End the old broker/pool and every
             // current Program reference BEFORE retiring their physical VRAM.
@@ -112,6 +114,8 @@ impl<'c> Resources<'c>{
         let model=code.model()?;let state=model.state_layout_for_tokens(self.kv_tokens)?;
         if state.kv_tokens!=self.kv_tokens||state.kv_stride!=self.kv_stride
             ||state.kv_bytes.checked_add(ZERO_BYTES-1).map(|v|v&!(ZERO_BYTES-1)).ok_or(Error::Capacity)?!=self.kv_bytes||state.input_bytes!=self.input_bytes||state.metadata_bytes!=self.native_bytes{return Err(Error::Stale)}
+        // Only a committed backup restores.
+        if self.parked_version.valid!=1{return Err(Error::Stale)}
         let buffer=self.backup.as_ref().ok_or(Error::State)?;
         let object=objects::with_memory(|m|m.get(buffer.object())).map_err(|_|Error::Stale)?;
         if object.location.tier!=Tier::Ram||object.location.address!=buffer.physical().address||object.bytes<self.state_layout()?.bytes{return Err(Error::Stale)}
@@ -152,6 +156,9 @@ impl<'c> Resources<'c>{
             if !self.take_state_step(body.ok_or(Error::State)?)?{return Ok(false)}
         }else if !self.poll_state_copy()?{return Ok(false)}
         self.attach_model_views()?;
+        // The restore's Moves fenced: Commit the backup's Version as the
+        // state of record again.
+        if crate::memory::state::copy_version(&mut self.state_version,&self.parked_version)!=0{return Err(Error::Stale)}
         self.state_restored=true;self.state_phase=Phase::Active;self.done=true;Ok(true)
     }
     /// Park and restore as Memory Moves: one a state span, between the state
@@ -265,6 +272,8 @@ impl<'c> Resources<'c>{
             write_str(if self.state_phase==Phase::SaveCopy{c"save"}else{c"restore"}.as_ptr().cast());
             write_str(c" step=".as_ptr().cast());role_hex(self.id);
             write_str(c" bytes=".as_ptr().cast());role_hex(self.state_layout().map_or(0,|p|p.bytes));
+            write_str(c" version_epoch=".as_ptr().cast());role_hex(self.state_version.epoch);
+            write_str(c" parked_epoch=".as_ptr().cast());role_hex(self.parked_version.epoch);
             write_str(c" elapsed_ns=".as_ptr().cast());role_hex(crate::platform::envelope::role_now_ns().saturating_sub(self.state_copy_started));
             write_str(c"; actual_copy_step_complete_includes_owner_poll_gaps\n".as_ptr().cast());
         }
