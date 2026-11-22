@@ -753,9 +753,10 @@ agree (quotes 395, 396).
   loader edit; the full increment's required checks were blocked by that edit's
   unresolved `engine::policy_abi` import in `policy/loaded.rs`. The new runtime
   transport was not qualified by those suites. A subsequent rerun passes the
-  model/Program, native-owner and GPU host suites; OS lib tests hit the loader
-  owner's concurrent control-reply signature transition. Its input API and
-  diagnostics are in the lane handoff; final confirmation is still pending.
+  model/Program, native-owner and GPU host suites; OS lib tests initially hit
+  the loader owner's concurrent control-reply signature transition. The final
+  state-row run passes both OS lib modes and the 16 native-owner cases too.
+  Its input API and diagnostics are in the lane handoff.
 
 - Progress (2026-11-22): the existing Flash composition frame now charges
   one counter row for every schema-declared physical state view and slot.
@@ -770,9 +771,20 @@ agree (quotes 395, 396).
   All mandatory host test suites now pass, including both OS lib modes. A
   separate freestanding check compiles (rc=0), with the loader owner's retained
   `Loaded.object` field producing its remaining warning; the whole build is not
-  yet warning-free. Additional native-owner confirmation is detached. Shared
+  yet warning-free. All 16 additional native-owner cases pass as well. Shared
   Engine/loader consumption remains the peer integration; no physical counter
   or arithmetic is qualified here.
+
+- Progress (2026-11-22): native KV-pool observations now reset their reported
+  counts when the domain's cleared sampling epoch changes even if the KV
+  Object and Mapping have not moved. Previously old counts survived with a
+  new epoch label. The actual ObjectMemory/PageTables fixture checks that
+  unchanged Mapping/version case, accumulation within one epoch, unchanged
+  earlier snapshots and subsequent retirement/move/remap. Flash's independent
+  view rows already reset by epoch. The public input fields and policy choices
+  are unchanged; shared ABI consumption remains open. All mandatory host test
+  suites pass; freestanding compiles with the same retained loader-field warning
+  above. The extra native-owner confirmation is detached.
 
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large

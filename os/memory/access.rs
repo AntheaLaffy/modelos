@@ -12,6 +12,7 @@ pub struct AccessCounts {
 pub struct KvUsage {
     object: ObjectId,
     version: u64,
+    epoch: u64,
     counts: AccessCounts,
 }
 impl KvUsage {
@@ -22,6 +23,7 @@ impl KvUsage {
         Ok(Self {
             object: object.id,
             version: object.version,
+            epoch: 0,
             counts: AccessCounts::default(),
         })
     }
@@ -53,6 +55,7 @@ impl KvUsage {
             return Err(Error::Stale);
         }
         self.version = object.version;
+        self.epoch = 0;
         Ok(core::mem::take(&mut self.counts))
     }
 }
@@ -156,7 +159,8 @@ fn a_clear_for_an_old_kv_mapping_epoch_cannot_rearm_attribution() {
 }
 
 /// Read-only policy input for one exact KV Object/placement version. These
-/// are sums of reported counter values, not a count of every memory access.
+/// are sums of reported counter values in this sampling epoch, not a count
+/// of every memory access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Usage {
     pub object: ObjectId,
@@ -189,11 +193,12 @@ pub unsafe fn observe<const O: usize, const R: usize>(
     if object.kind != Kind::KvBlock {
         return Ok(None);
     }
-    if usage
-        .as_ref()
-        .is_none_or(|old| old.object() != object.id || old.version() != object.version)
-    {
-        *usage = Some(KvUsage::new(object)?);
+    if usage.as_ref().is_none_or(|old| {
+        old.object() != object.id || old.version() != object.version || old.epoch != epoch
+    }) {
+        let mut interval = KvUsage::new(object)?;
+        interval.epoch = epoch;
+        *usage = Some(interval);
     }
     let usage = usage.as_mut().unwrap();
     usage.record(object, observation.count(), observation.subregions())?;
