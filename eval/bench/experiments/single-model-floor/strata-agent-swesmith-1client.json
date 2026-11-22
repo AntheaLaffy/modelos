@@ -1,6 +1,6 @@
 {
  "strata_baseline": {
-  "bundle": "/workspaces/modelos/assets/offload-original-worker-r2",
+  "bundle": "/local-nvme/assets/offload-original-worker-r2",
   "disk": "{data:strata_pack}",
   "producer_commit": "20453130396430e139e062fbf5e9087a69b88b5c",
   "client": {
