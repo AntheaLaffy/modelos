@@ -148,6 +148,12 @@ pub trait Runtime<'a> {
     fn validate_image(&self, image: &Image) -> Result<()>;
     /// Reserve private prompt/Version/KV ownership in the existing broker.
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()>;
+    /// Prompt tokens a just reserved Request's state already holds (a kept
+    /// conversation it resumed); the engine starts the Request past them.
+    fn resumed(&self, work: Work) -> u32 {
+        let _ = work;
+        0
+    }
     /// Read the reserve-owned prompt, never the scheduler's reusable buffer.
     fn prompt(&self, work: Work) -> Result<&[u32]>;
     /// Retire a drained request's original prompt and KV ownership.
@@ -296,6 +302,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
         self.port.reserve(w, p, b)
+    }
+    pub(crate) fn resumed(&self, w: Work) -> u32 {
+        self.port.resumed(w)
     }
     pub(crate) fn prompt(&self, w: Work) -> Result<&[u32]> {
         self.port.prompt(w)

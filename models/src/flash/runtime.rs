@@ -2523,6 +2523,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         });
         Ok(())
     }
+    /// A Request that resumed the turn checkpoint starts at its length; the
+    /// engine's Steps then begin where its state stands.
+    fn resumed(&self, work: Work) -> u32 {
+        self.slot(work)
+            .ok()
+            .and_then(|index| self.requests[index].as_ref())
+            .filter(|request| request.bank == Some(CHECKPOINT_BANK))
+            .map_or(0, |request| request.frontier)
+    }
     /// The retained copy, never the scheduler's reusable buffer.
     fn prompt(&self, work: Work) -> Result<&[u32]> {
         let index = self.slot(work)?;

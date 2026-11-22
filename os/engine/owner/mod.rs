@@ -34,6 +34,9 @@ impl Engine for ModelGpu<'_> {
             .ok_or(Error::State)?
             .reserve(w, prompt, budget)
     }
+    fn resumed(&self, w: Work) -> u32 {
+        self.native.as_ref().map_or(0, |native| native.resumed(w))
+    }
     fn run_batch(&mut self, _p: Phase, w: &[Work], _out: &mut [u32]) -> Result<()> {
         if w.is_empty() || w.len() > u32::MAX as usize {
             return Err(Error::Invalid);

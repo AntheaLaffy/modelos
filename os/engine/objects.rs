@@ -500,6 +500,13 @@ pub trait Engine {
     /// Own one Request's prompt and output budget. A failure must leave no
     /// engine state behind.
     fn reserve(&mut self, work: Work, prompt: &[u32], output: u32) -> Result<()>;
+    /// Prompt tokens a just reserved Request's model already holds, from a
+    /// conversation it kept (Flash's turn checkpoint): the Request starts
+    /// past them, as after a prefix restore. 0 for none.
+    fn resumed(&self, work: Work) -> u32 {
+        let _ = work;
+        0
+    }
     /// Run one bounded Step to completion, writing one output token per Work row.
     fn run_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<()>;
     /// Metadata-only planning, before submission. Return a supported nonzero
@@ -1597,7 +1604,7 @@ impl<E: Engine> Instance<E> {
             slot: slot as u32,
             generation: self.generations[slot],
         };
-        let r = Request {
+        let mut r = Request {
             cacheable,
             restoring: None,
             admission: a,
@@ -1610,6 +1617,13 @@ impl<E: Engine> Instance<E> {
             deadline: a.first_deadline,
         };
         self.engine.reserve(r.work(), prompt, a.output)?;
+        // A model that resumed a kept conversation reads only the rest, so
+        // the Request's Steps start where the model's state stands.
+        let resumed = self.engine.resumed(r.work());
+        if resumed > 0 && resumed < n {
+            r.position = resumed;
+            r.state = RequestState::Prefill;
+        }
         self.requests[slot] = Some(r);
         self.admission_cursor = (slot + 1) % limit;
         self.accounting.live += 1;
@@ -1617,7 +1631,8 @@ impl<E: Engine> Instance<E> {
         self.accounting.peak = self.accounting.peak.max(self.accounting.live);
         self.accounting.host = host;
         self.accounting.device = device;
-        if a.sharing_scope != 0 && self.prefix.as_ref().map_or(true, |c| c.enabled) {
+        if resumed == 0 && a.sharing_scope != 0 && self.prefix.as_ref().map_or(true, |c| c.enabled)
+        {
             let result = self
                 .engine
                 .start_prefix_restore(r.work(), prompt, a.sharing_scope);
