@@ -550,6 +550,18 @@ agree (quotes 395, 396).
   exhaustion and reuse after release. The actual tier-backed Scan controller
   also completes after this fix; payloads and GPU execution remain emulated.
 
+- Composed Scan now walks complete sixteen-id intervals in layer order,
+  including intervals with no routed members. After each full CE stage fences,
+  it releases that RAM fill and posts the next fill alongside original
+  gather/MMQ/hidden compute on the held VRAM ring. The next copy cannot overwrite
+  the ring before those compute readers drain. Active rows intersect the same
+  stable routing tables; interval-relative down bounds use the charged frame.
+  Scan currently requires all routed destinations to be GPU streaming targets.
+  Host coverage uses actual RAM-tier slot assignment and accepted CPU queues,
+  with disk payloads/CE writes/GPU arithmetic emulated, and cancellation at
+  source, staging and overlapped compute. Captured-walk transport and binding
+  the policy-owned writer remain open; item 5 is not complete.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

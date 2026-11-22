@@ -60,12 +60,24 @@ fn published_resident_join(
     JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     Ok(Strategy::Resident)
 }
+fn published_scan_join(
+    _: &[i32],
+    _: &[bool],
+    _: &[bool],
+    _: u32,
+    _: usize,
+    out: &mut [u32],
+) -> Result<modelos_core::model::join::Strategy> {
+    out.fill(modelos_core::model::join::Target::Probe as u32);
+    JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    Ok(modelos_core::model::join::Strategy::Scan)
+}
 impl CpuKernels for Source<'_> {
     fn run(&mut self, kernel: u64, args: u64, _: Rows) -> Result<()> {
         assert_eq!(kernel, crate::flash::walk::PROMPT_SOURCE);
         // Same mailbox executed by Walk::run; no PLE payload, Expert
         // arithmetic or GPU result is supplied by this control fixture.
-        unsafe { self.0.run_prompt_source(args) }
+        unsafe { self.0.test_run_prompt_source(args) }
     }
 }
 #[test]
@@ -320,15 +332,16 @@ fn complete_prompt_prefix_retires_only_after_all_layers_and_mtp_fence() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(|| {
-            whole_prefix(false, false);
-            whole_prefix(true, false);
-            whole_prefix(true, true);
+            whole_prefix(false, false, false);
+            whole_prefix(true, false, false);
+            whole_prefix(true, true, false);
+            whole_prefix(true, false, true);
         })
         .unwrap()
         .join()
         .unwrap();
 }
-fn whole_prefix(other_bank: bool, resident_join: bool) {
+fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -512,6 +525,18 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
         timing: None,
         initialize_context: true,
     };
+    let filler = crate::flash::walk::Filler::new();
+    let pool = scan_join.then(|| unsafe { filler.test_source_pool(&model) });
+    let pool_mapping = pool.as_ref().map(|pool| {
+        owner.memory.add_range(Tier::Ram, pool.range).unwrap();
+        let object = owner
+            .memory
+            .import(Kind::Program, Tier::Ram, pool.range)
+            .unwrap();
+        let map = owner.map_object(object, 0x7700000000);
+        pool.bind_gpu(map.virtual_address());
+        map
+    });
     let mut mappings: Vec<_> = originals
         .iter()
         .chain(&aliases)
@@ -519,6 +544,7 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
         .chain(&code)
         .collect();
     mappings.extend([&host, &arena, &cache, &local_map, &command]);
+    mappings.extend(pool_mapping.iter());
     let selected = if other_bank {
         model.live().slots.count as usize - 1
     } else {
@@ -530,7 +556,6 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
     let resident =
         unsafe { ResidentSources::after_activation(&model, &table, &offsets, slots, &mappings) }
             .unwrap();
-    let filler = crate::flash::walk::Filler::new();
     let mut fifo = [0; 8];
     let mut userd = [0; 36];
     let mut bell = [0; 37];
@@ -561,7 +586,9 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
     slot.bind_composition(composition);
     slot.bind_resident_sources(resident);
     if other_bank {
-        slot.bind_join_writer(if resident_join {
+        slot.bind_join_writer(if scan_join {
+            published_scan_join
+        } else if resident_join {
             published_resident_join
         } else {
             published_probe_join
@@ -606,13 +633,21 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
             bindings: 0,
         },
         after: &[],
-    }];
+    }; 2];
     let mut cancellations = std::vec![
         Some(super::Phase::Route),
         Some(super::Phase::GroupGpu),
         Some(super::Phase::Mtp),
         None,
     ];
+    if scan_join {
+        cancellations = std::vec![
+            Some(super::Phase::ScanSource),
+            Some(super::Phase::ScanStage),
+            Some(super::Phase::ScanCompute),
+            None
+        ];
+    }
     if resident_join {
         cancellations.insert(1, Some(super::Phase::JoinRows));
     }
@@ -621,17 +656,19 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
         let before = JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed);
         slot.prepare_prompt(&batch, serial, &mut nodes).unwrap();
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
-        let mut step = Step::<512>::open(serial, &batch).unwrap();
+        let mut step = Step::<8192>::open(serial, &batch).unwrap();
         step.append(nodes[0]).unwrap();
         let mut queue = CpuQueue::<1>::new();
         let (mut cpu_device, mut worker) = queue.split().unwrap();
         let mut completed = 0;
+        let mut current_nodes = 1;
+        let (mut scan_stages, mut overlaps) = (0, 0);
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let mut output = [0xdeadbeef];
         loop {
             assert_eq!(
                 step.post_ready(&mut [slot.device.as_mut().unwrap(), &mut cpu_device]),
-                Ok(1)
+                Ok(current_nodes)
             );
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
@@ -639,7 +676,7 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
             assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
             assert_eq!(output, [0xdeadbeef]);
             let phase = slot.native.as_ref().unwrap().phase;
-            if other_bank && phase == super::Phase::GroupGpu {
+            if other_bank && !scan_join && phase == super::Phase::GroupGpu {
                 let published = unsafe {
                     slot.composition.as_ref().unwrap().join_policy(
                         slot.native.as_ref().unwrap().layer,
@@ -658,6 +695,15 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
                 step.cancel();
                 assert_eq!(step.status(), Status::Draining);
                 assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+            }
+            if current_nodes == 2 {
+                overlaps += 1;
+                assert_eq!(phase, super::Phase::ScanCompute);
+                assert!(worker.run_one(&mut Source(&filler)));
+                step.complete(1, cpu_device.poll().unwrap().unwrap())
+                    .unwrap();
+                assert!(!step.is_drained());
+                assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
             }
             if nodes[0].device == 1 {
                 assert!(worker.run_one(&mut Source(&filler)));
@@ -729,25 +775,35 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
                             }
                         }
                     }
-                    super::Phase::GroupGpu => groups += 1,
+                    super::Phase::ScanStage => {
+                        scan_stages += 1;
+                        assert_eq!(slot.program.as_ref().unwrap().recording().copies, 16);
+                    }
+                    super::Phase::ScanCompute | super::Phase::GroupGpu => groups += 1,
                     super::Phase::Tail => tails += 1,
                     super::Phase::Mtp => mtp += 1,
                     _ => panic!("unexpected GPU phase {phase:?}"),
                 }
             }
-            completed += 1;
+            completed += current_nodes;
             if cancel_at == Some(phase) {
                 assert!(step.is_drained());
                 break;
             }
             assert!(!step.is_drained());
-            let stage = slot.continue_round(serial, completed, &mut nodes).unwrap();
+            let stage = slot.continue_round(serial, completed, &mut nodes).unwrap_or_else(|e| {
+                let r=slot.native.as_ref().unwrap();
+                panic!("continuation {phase:?} layer{} scan{} nodes{current_nodes}: {e:?}, fill {:?}, claimed {:?} source {:?}",r.layer,r.scan_first,filler.state(),r.fill,r.source);
+            });
             if stage.sealed {
                 step.seal().unwrap();
                 break;
             }
-            assert_eq!(stage.nodes, 1);
-            step.append(nodes[0]).unwrap();
+            assert!((1..=2).contains(&stage.nodes));
+            current_nodes = stage.nodes;
+            for &node in &nodes[..stage.nodes] {
+                step.append(node).unwrap();
+            }
         }
         assert!(step.is_drained());
         if cancel_at.is_some() {
@@ -767,6 +823,13 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
                     1
                 )
             );
+            if scan_join {
+                assert_eq!(scan_stages, g.layers * g.experts.div_ceil(16));
+                assert_eq!(
+                    overlaps, groups,
+                    "next source fills behind every active ring group in this fixture"
+                );
+            }
             slot.retire(&step, &mut output, true).unwrap();
             assert_eq!(output, [9]);
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + 2);
@@ -774,7 +837,9 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
         }
         assert!(slot.is_idle());
         if other_bank {
-            let expected = if cancel_at == Some(super::Phase::Route) {
+            let expected = if scan_join && cancel_at.is_some() {
+                1
+            } else if cancel_at == Some(super::Phase::Route) {
                 0
             } else if matches!(
                 cancel_at,
@@ -870,6 +935,10 @@ fn whole_prefix(other_bank: bool, resident_join: bool) {
     drop(slot);
     drop(bank);
     drop(mappings);
+    if let Some(map) = pool_mapping {
+        owner.retire(map);
+    }
+    drop(pool);
     owner.retire(command);
     owner.retire(local_map);
     owner.retire(cache);

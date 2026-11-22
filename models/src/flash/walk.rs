@@ -2328,3 +2328,6 @@ mod prompt_fill_tests {
         assert_eq!(f.begin(0, &[]).unwrap().generation, 1);
     }
 }
+
+#[cfg(test)]
+mod test_sources;

@@ -21,6 +21,9 @@ enum Phase {
     Inputs,
     Route,
     JoinRows,
+    ScanSource,
+    ScanStage,
+    ScanCompute,
     GroupSource,
     GroupGpu,
     CpuSource,
@@ -55,6 +58,8 @@ pub(super) struct PromptRound<'a> {
     fill: Option<PromptFill>,
     compute: Option<PromptCompute>,
     sequence: u32,
+    scan_first: u32,
+    scan_quantized: bool,
 }
 fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
     *nodes.first_mut().ok_or(Error::Capacity)? = Node {
@@ -284,6 +289,8 @@ impl<'a> FlashSlot<'a> {
             fill: None,
             compute: None,
             sequence: 0,
+            scan_first: 0,
+            scan_quantized: false,
         });
         self.serial = serial;
         note(
@@ -435,15 +442,26 @@ impl<'a> FlashSlot<'a> {
         round.cpu = 0;
         match policy.table.strategy {
             Strategy::Resident => return Ok(Strategy::Resident),
-            Strategy::Probe => {}
-            Strategy::Scan => return Err(Error::Invalid),
+            Strategy::Probe | Strategy::Scan => {}
         }
         let (ids, mut tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
         policy
             .table
             .cpu_mask(ids, &mut round.on_cpu[..g.experts as usize])?;
         round.summary = tables.build(ids, g.top_k, &round.on_cpu[..g.experts as usize])?;
-        Ok(Strategy::Probe)
+        if policy.table.strategy == Strategy::Scan {
+            if round.summary.cpu_rows != 0 {
+                return Err(Error::State);
+            }
+            for &e in &tables.order[..round.summary.experts] {
+                if policy.table.target(e)? != Target::Probe {
+                    return Err(Error::State);
+                }
+            }
+            round.scan_first = 0;
+            round.scan_quantized = false;
+        }
+        Ok(policy.table.strategy)
     }
     fn prompt_next(
         &mut self,
@@ -503,6 +521,14 @@ impl<'a> FlashSlot<'a> {
             round.phase = Phase::CpuSource;
             return node(nodes, 1, source.op());
         }
+        self.prompt_tail(round, nodes)
+    }
+    fn prompt_tail(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        let c = self.composition.as_ref().ok_or(Error::State)?;
         round.phase = Phase::Tail;
         let plan = GroupPlan {
             layer: round.layer,
@@ -655,7 +681,9 @@ impl<'a> FlashSlot<'a> {
                         modelos_core::model::join::Strategy::Probe => {
                             self.prompt_next(&mut r, nodes)
                         }
-                        modelos_core::model::join::Strategy::Scan => Err(Error::Invalid),
+                        modelos_core::model::join::Strategy::Scan => {
+                            self.prompt_scan_source(&mut r, nodes)
+                        }
                     }
                 }
                 Phase::JoinRows => {
@@ -682,6 +710,16 @@ impl<'a> FlashSlot<'a> {
                     }
                     r.on_cpu.fill(false);
                     self.prompt_next(&mut r, nodes)
+                }
+                Phase::ScanSource => self.prompt_scan_stage(&mut r, nodes),
+                Phase::ScanStage => self.prompt_scan_after_stage(&mut r, nodes),
+                Phase::ScanCompute => {
+                    if r.source.is_some() {
+                        r.scan_first += GROUP as u32;
+                        self.prompt_scan_stage(&mut r, nodes)
+                    } else {
+                        self.prompt_tail(&mut r, nodes)
+                    }
                 }
                 Phase::GroupSource => {
                     r.fill =
@@ -820,3 +858,6 @@ impl<'a> FlashSlot<'a> {
 #[cfg(test)]
 #[path = "prompt_tests.rs"]
 mod tests;
+
+#[path = "scan.rs"]
+mod scan;

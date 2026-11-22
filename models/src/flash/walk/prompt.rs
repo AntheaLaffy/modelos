@@ -72,6 +72,51 @@ impl Summary {
     }
 }
 impl Tables<'_> {
+    /// Intersect the existing stable GPU order with one complete Scan interval.
+    /// Empty intervals still transfer their weights; they have no matrix work.
+    pub fn scan_group(
+        &mut self,
+        summary: Summary,
+        first: u32,
+        experts: u32,
+    ) -> Result<Option<GroupRows>> {
+        if first as usize % GROUP != 0
+            || experts == 0
+            || experts as usize > GROUP
+            || first
+                .checked_add(experts)
+                .is_none_or(|end| end > self.counts.len() as u32)
+            || summary.cpu_rows != 0
+            || summary.experts > self.order.len()
+            || self.bounds.len() < bounds_words(self.counts.len())?
+        {
+            return Err(Error::Invalid);
+        }
+        let order = &self.order[..summary.experts];
+        let begin = order.partition_point(|&e| e < first);
+        let end = order.partition_point(|&e| e < first + experts);
+        if begin == end {
+            return Ok(None);
+        }
+        let row = self.bounds[begin];
+        let down = summary.experts + 1 + (first as usize / GROUP) * (GROUP + 1);
+        for i in 0..=GROUP {
+            self.bounds[down + i] = self.bounds[(begin + i).min(end)] - row;
+        }
+        Ok(Some(GroupRows {
+            first: begin,
+            experts: end - begin,
+            row: row as u32,
+            rows: (self.bounds[end] - row) as u32,
+            max_rows: order[begin..end]
+                .iter()
+                .map(|&e| self.counts[e as usize])
+                .max()
+                .ok_or(Error::Invalid)?,
+            gate_up_bounds: begin,
+            down_bounds: down,
+        }))
+    }
     /// `on_cpu` is the placement decision, not a share selected here. The
     /// CPU's rows form the final block; GPU Experts keep ascending ids, and
     /// each Expert's rows keep the original token/top-k traversal order.
@@ -272,6 +317,54 @@ mod tests {
         assert_eq!(t.bounds[0], 0);
         assert_eq!(t.slots, &[5, 2, 0, 6, 3, 4, 7, 1]);
         assert!(s.group(&t, 0).is_err());
+    }
+    #[test]
+    fn scan_intervals_keep_id_order_gaps_and_relative_rows() {
+        let mut counts = [0; 64];
+        let mut offsets = [0; 65];
+        let mut order = [0; 64];
+        let mut slots = [0; 10];
+        let mut source = [0; 10];
+        let mut identity = [0; 10];
+        let mut bounds = [0; 133];
+        let mut tables = Tables {
+            counts: &mut counts,
+            offsets: &mut offsets,
+            order: &mut order,
+            slots: &mut slots,
+            source: &mut source,
+            bounds: &mut bounds,
+            identity: &mut identity,
+        };
+        let summary = tables
+            .build(&[1, 1, 15, 17, 17, 20, 47, 47, 47, 47], 2, &[false; 64])
+            .unwrap();
+        for (first, rank, members, row, rows, max_rows, down) in [
+            (0, 0, 2, 0, 3, 2, 6),
+            (16, 2, 2, 3, 3, 2, 23),
+            (32, 4, 1, 6, 4, 4, 40),
+        ] {
+            let group = tables.scan_group(summary, first, 16).unwrap().unwrap();
+            assert_eq!(
+                group,
+                GroupRows {
+                    first: rank,
+                    experts: members,
+                    row,
+                    rows,
+                    max_rows,
+                    gate_up_bounds: rank,
+                    down_bounds: down
+                }
+            );
+            assert_eq!(tables.bounds[down], 0);
+            assert_eq!(tables.bounds[down + members], rows as i32);
+            assert!(tables.bounds[down + members..down + 17]
+                .iter()
+                .all(|&v| v == rows as i32));
+        }
+        assert_eq!(tables.scan_group(summary, 48, 16).unwrap(), None);
+        assert_eq!(&tables.order[..5], &[1, 15, 17, 20, 47]);
     }
     #[test]
     fn fenced_device_tables_keep_device_membership_slots_and_order() {
