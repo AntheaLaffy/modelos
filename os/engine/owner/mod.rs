@@ -109,8 +109,9 @@ impl Engine for ModelGpu<'_> {
         if requested == 0 || quantum == 0 {
             return Err(Error::Invalid);
         }
-        self.quantum = requested.min(quantum);
-        Ok(self.quantum)
+        let quantum = self.normalized_quantum(work, requested.min(quantum))?;
+        self.quantum = quantum;
+        Ok(quantum)
     }
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
         // Use the bound native compiler/Channel and the one asynchronous Step.

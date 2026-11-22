@@ -626,6 +626,7 @@ mod continuation {
         fail_continue: Cell<bool>,
         oversized: Cell<bool>,
         rounds: Cell<usize>,
+        normalized: Cell<u32>,
         posts: Cell<usize>,
         advances: Cell<usize>,
         retired: Cell<usize>,
@@ -719,7 +720,13 @@ mod continuation {
         fn release(&mut self, _: Work) -> Result<()> {
             Err(Error::State)
         }
-        fn normalize(&self, _: &mut [Work], _: u32) -> Result<()> {
+        fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
+            let cap = self.cpu.counts.normalized.get();
+            if cap != 0 {
+                for work in batch {
+                    work.count = work.count.min(quantum).min(cap);
+                }
+            }
             Ok(())
         }
         fn mixed(&self) -> bool {
@@ -901,6 +908,40 @@ mod continuation {
         (gpu, counts)
     }
 
+    #[test]
+    fn normalized_prefix_quantum_keeps_the_sampled_cell_for_the_next_step() {
+        use crate::engine::objects::Engine;
+        let (mut gpu, counts) = fixture(false);
+        gpu.bounds = Some(crate::Envelope {
+            host: 60,
+            device: 60,
+            weights_host: 20,
+            weights_device: 20,
+            request_host: 10,
+            request_device: 10,
+            max_prompt: 16,
+            max_output: 16,
+            max_sequence: 32,
+            vocab: 100,
+            max_batch: 1,
+            prefill_quantum: 8,
+        });
+        counts.normalized.set(4);
+        let mut work = work();
+        work.count = 5;
+        Engine::plan_step(&mut gpu, 1, &[work]).unwrap();
+        assert_eq!(Engine::prefill_quantum(&mut gpu, 8, 8, &[work]), Ok(4));
+        assert_eq!(work.count, 5, "the scheduler's original Work stays intact");
+        assert_eq!(gpu.post_gpu(Phase::Prefill, &[work]), Ok(false));
+        assert_eq!(gpu.task.as_ref().unwrap().batch()[0].count, 4);
+        assert_eq!(
+            gpu.quantum, 4,
+            "Flight and the accepted Step consume the same prefix"
+        );
+        counts.ready.set(true);
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
+        assert!(counts.published.get());
+    }
     #[test]
     fn owner_keeps_the_step_open_until_route_dependent_work_fences() {
         let (mut gpu, c) = fixture(true);

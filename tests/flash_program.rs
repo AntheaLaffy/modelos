@@ -3225,7 +3225,15 @@ fn actual() {
                             bytes: u64::from(d.max_rows) * u64::from(g.n) * u64::from(g.hc) * 4,
                         });
                         let input_base = input.va & !4095;
-                        let input_map = owner.map(input_base, input.va - input_base + input.bytes);
+                        let retained_input = composed_operands.iter().find_map(|&mapping| {
+                            let offset = input.va.checked_sub(mapping.virtual_address())?;
+                            MappedRange::new(mapping, offset, input.bytes).ok()
+                        });
+                        let input_map = if retained_input.is_some() {
+                            None
+                        } else {
+                            Some(owner.map(input_base, input.va - input_base + input.bytes))
+                        };
                         let port_start = d.ports[..3].iter().map(|p| p.va).min().unwrap() & !4095;
                         let port_end = d.ports[..3].iter().map(|p| p.va + p.bytes).max().unwrap();
                         let ports = owner.map_in(Tier::Ram, port_start, port_end - port_start);
@@ -3263,8 +3271,14 @@ fn actual() {
                         // Upload and payload values are emulated, as elsewhere
                         // in this fixture. Actual kernel execution is not run.
                         let places = DraftPlaces {
-                            input: MappedRange::new(&input_map, input.va - input_base, input.bytes)
-                                .unwrap(),
+                            input: retained_input.unwrap_or_else(|| {
+                                MappedRange::new(
+                                    input_map.as_ref().unwrap(),
+                                    input.va - input_base,
+                                    input.bytes,
+                                )
+                                .unwrap()
+                            }),
                             records: MappedRange::new(&records_map, 0, record_words as u64 * 4)
                                 .unwrap(),
                         };
@@ -3276,7 +3290,8 @@ fn actual() {
                         };
                         assert_eq!(p.residual.bytes(), residual_bytes);
                         let mut operands = composed_operands.clone();
-                        operands.extend([&records_map, &input_map, &ports]);
+                        operands.extend([&records_map, &ports]);
+                        operands.extend(input_map.iter());
                         // Retain the original captured code and CB0 mappings
                         // as well as the newly relocated prompt-module entries.
                         // Upload contents remain CPU emulation in this fixture.
@@ -3458,9 +3473,8 @@ fn actual() {
                         drop(t);
                         drop(retained);
                         drop(operands);
-                        for mapping in captured_maps.into_iter().chain([
+                        for mapping in captured_maps.into_iter().chain(input_map).chain([
                             records_map,
-                            input_map,
                             ports,
                             frame_mtp,
                         ]) {

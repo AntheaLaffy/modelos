@@ -123,11 +123,35 @@ impl<'a> FlashSlot<'a> {
     /// Compose initial or resumed slot-0 prompt prefixes with known next
     /// tokens. The captured one-row boundary still supplies final sampling.
     pub(super) fn composed_prefix(&self, batch: &[Work]) -> Result<bool> {
+        self.composed_for(batch, self.planned)
+    }
+    /// Capability only; the owner's policy still chooses this Step's round.
+    pub(super) fn composed_rows(&self) -> u32 {
+        let Some(request) = self.requests.iter().flatten().next() else {
+            return 0;
+        };
+        let mut work = request.work;
+        work.position = request.frontier;
+        work.count = 1;
+        if self
+            .composed_for(&[work], modelos_core::engine::policy::StepRound::Prefill)
+            .unwrap_or(false)
+        {
+            self.composition.as_ref().unwrap().layout().rows
+        } else {
+            0
+        }
+    }
+    fn composed_for(
+        &self,
+        batch: &[Work],
+        round: modelos_core::engine::policy::StepRound,
+    ) -> Result<bool> {
         if self.native.is_some()
             || self.round.is_some()
             || batch.len() != 1
             || self.requests.iter().flatten().count() != 1
-            || self.planned != modelos_core::engine::policy::StepRound::Prefill
+            || round != modelos_core::engine::policy::StepRound::Prefill
             || self.composition.is_none()
             || self.resident.is_none()
             || self.cpu.is_none()

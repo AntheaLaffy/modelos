@@ -179,11 +179,17 @@ impl<'a> Model<'a> {
     /// and context, its weights' geometry, and its Live port's token and slot
     /// counts — so a caller comparing an admitted `Image` against this is
     /// comparing it against the Image, not against a formula.
-    /// The widest round the Image runs: the prefill template's rows, or
-    /// the Live port's window rows (Strata's kVerifyMaxT) without one.
+    /// The widest admitted round: the v5 prompt graph's chunk, any captured
+    /// prefill template, and the Live port's window rows (kVerifyMaxT).
     fn widest_round(&self) -> u32 {
         let graphs = &self.image.graphs;
         let mut rows = self.live.max_tokens;
+        // A v5 declaration binds the original drafter input for the composed
+        // prompt. Its charged graph arena supports the prompt module's rows
+        // even when the capture itself only carries narrow windows.
+        if self.draft_input().ok().flatten().is_some() {
+            rows = rows.max(self.prompt.chunk());
+        }
         for index in 0..graphs.count() {
             if let Ok(template) = graphs.get(index) {
                 if template.kind() == modelos_core::image::TEMPLATE_PREFILL {
@@ -228,10 +234,9 @@ impl<'a> Model<'a> {
             // One Request a single-sequence round, one a state slot in a slot
             // window (`Live::slots`).
             batch: self.live.slots.count.max(1),
-            // The widest round the Image runs: its prefill template's rows
-            // when it has one, else the window's. The Instance's envelope
-            // bounds each Step's prompt rows by it, so the owner can pick
-            // the prefill round (`policy::prompt_round`).
+            // Charge the widest supported prompt graph/template or window.
+            // The Instance bounds each Step's rows by this capacity; the
+            // runtime offers its currently usable shape to the policy.
             rows: self.widest_round(),
             kv_slots: self.live.slots.count,
             attention_backend: g.attention_interval,

@@ -718,6 +718,18 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     let model = crate::flash::Model::parse(&data).unwrap();
     let mut slot = FlashSlot::device_less(73, &model);
     slot.planned = modelos_core::engine::policy::StepRound::Prefill;
+    if model.draft_input().unwrap().is_some() {
+        assert!(
+            model.facts().rows >= model.prompt().chunk(),
+            "v5 admission charges the graph's widest supported prompt"
+        );
+    }
+    assert_eq!(
+        slot.composed_rows(),
+        0,
+        "missing source/bank/CPU bindings offer no graph capacity"
+    );
+    assert_eq!(slot.shape().prefill, slot.largest_window().unwrap());
     let index = slot.template_for(1).unwrap();
     let template = model.image().graphs.get(index).unwrap();
     assert_eq!(template.rows(), 1);

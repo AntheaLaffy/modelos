@@ -281,11 +281,9 @@ agree (quotes 395, 396).
     Host checks cover exact reset-copy ordering/acquires followed by the graph
     readback at all six row shapes, snapshot retention/post/drain, PLE staged
     cancellation, and the exact one-row window at the final sampled cell.
-    The reset subset passed (45 library tests; original Program comparisons
-    and bindings passed before the concurrent HTTP edit). All mandatory final
-    checks ran but are currently blocked by unresolved `itoa` in flash-owned
-    `os/server/http.rs` and `os/lib.rs`; rerun after its manifest update. Full
-    composed execution remains unmeasured.
+    All required host checks now pass, including the earlier reset increment
+    after the concurrent formatting-library dependencies were completed.
+    Full composed execution remains unmeasured.
   - The sole Flash parts disk now declares the original MTP Rin_ (v5 Live
     role), read directly from field16 of all six retained draft protocols.
     Existing `live.encode`, `flash_descriptor.encode` and `flash_parts.prepare`
@@ -295,9 +293,20 @@ agree (quotes 395, 396).
     Receipt: `results/flash-composer/v5-parts.json`. The MTP host fixture now
     retains the declared view, including its actual page offset; legacy v4
     fixtures still supply an explicit emulated view. Python parts checks pass
-    (3 tests). All required Rust checks were rerun after publication and remain
-    blocked by the same concurrent `itoa` dependency edit above; the updated
-    fixture is not yet verified. Packaging used no GPU.
+    (3 tests), and all required Rust checks now pass against this v5 disk.
+    Packaging used no GPU.
+  - A v5 Image's admission rows now include its prompt module's chunk, and
+    runtime Shape offers that charged width only for an eligible single-Request
+    context. The owner still picks the round through its existing policy.
+    Native Work normalization now runs before the owner records the Flight's
+    quantum, using the same charged Work storage; the accepted Step is then
+    normalized with that quantum. Deferring the final sampled input therefore
+    advances the Request only through the known prefix. A real owner/Runtime/
+    Step regression covers five input cells consuming four and leaving the
+    scheduler's Work unchanged. The v5 MTP fixture reuses Rin_'s existing state
+    mapping and offset rather than map the same VA twice; the full original
+    command comparison passes again, including both slots/all six row shapes.
+    All mandatory host checks pass; freestanding reports rc=0, warnings=0.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

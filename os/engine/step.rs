@@ -672,6 +672,31 @@ impl<'a> Gpu<'a> {
         self.batch = batch;
         self.capacity = capacity;
     }
+    /// The Flight must advance by the rows the model actually keeps. Some
+    /// models defer a prompt's final input to their sampled window. Use the
+    /// existing charged Work storage, before any Step accepts its readers.
+    pub(crate) fn normalized_quantum(&self, work: &[Work], mut quantum: u32) -> Result<u32> {
+        let Some(native) = self.native.as_ref() else {
+            return Ok(quantum);
+        };
+        if self.task.is_some() || self.batch.is_null() || work.len() > self.capacity {
+            return Err(Error::State);
+        }
+        let rows = unsafe {
+            core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
+            core::slice::from_raw_parts_mut(self.batch, work.len())
+        };
+        native.normalize(rows, quantum)?;
+        for (original, normalized) in work.iter().zip(rows.iter()) {
+            if original.position < original.count {
+                quantum = quantum.min(normalized.count);
+            }
+        }
+        if quantum == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(quantum)
+    }
     /// Compile and post one round over `work`, copied into the bound storage.
     /// Returns whether the round already completed.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {

@@ -2691,8 +2691,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// What Flash's rounds hold (`policy::Shape`): one Request's window
     /// round, as wide as its widest window template inside the Live port's
-    /// own token count; the prefill template, offered once this build sizes
-    /// its arena (`Policy::any_prefill`); and the slot window, a row of each
+    /// own token count; a bound prompt graph or prefill template, offered
+    /// inside its charged arena (`Policy::any_prefill`); and the slot window, a row of each
     /// of `MAX_SLOTS` Requests in its own state slot, as at `4ca8f338`. The
     /// `batch` hook picks among them for each Step (`policy::step_plan`).
     fn shape(&self) -> modelos_core::engine::policy::Shape {
@@ -2701,7 +2701,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             window,
             each: window,
             prefill: if modelos_core::engine::Policy::any_prefill() {
-                self.largest_window().unwrap_or(0)
+                self.largest_window().unwrap_or(0).max(self.composed_rows())
             } else {
                 0
             },
@@ -2750,7 +2750,20 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // The `batch` hook planned this Step's round (`plan_round`); the
         // bound is that round's widest template.
         let window = match self.planned {
-            modelos_core::engine::policy::StepRound::Prefill => self.largest_window()?,
+            modelos_core::engine::policy::StepRound::Prefill => {
+                let graph = if batch.len() == 1 {
+                    let mut candidate = batch[0];
+                    candidate.count = 1;
+                    if self.composed_prefix(&[candidate])? {
+                        self.composed_rows()
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                };
+                self.largest_window()?.max(graph)
+            }
             modelos_core::engine::policy::StepRound::Window
             | modelos_core::engine::policy::StepRound::Slots => self.widest_window()?,
         };
