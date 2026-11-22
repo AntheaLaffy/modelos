@@ -112,6 +112,15 @@ backs = "docs/todo.md (G2: a prompt through the prefill template)"
 baseline = "flash-sharegpt-1client: the same corpus and scene on the shipped Image, which has no prefill template"
 note = "Only the inputs file differs: kernels/capture/image/inputs-flash-prefill.json names the capture's prefill parts disk. The shipped inputs.json is unchanged."
 
+[experiment.flash-two-turns-1client]
+claim = "Single-model floor"
+kind = "perf"
+case = "flash-two-turns-1client"
+runtime = "~15 min"
+tolerance = "functional: the second turn resumes from the first turn's checkpoint and answers coherently"
+backs = "docs/algorithms.md F9 (Strata's turn checkpoint)"
+baseline = "flash-sharegpt-1client: the same Image; its first prompt is this scene's first turn"
+
 [experiment.flash-sharegpt-4clients]
 claim = "Single-model floor"
 kind = "perf"
