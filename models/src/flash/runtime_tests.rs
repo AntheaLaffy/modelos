@@ -86,6 +86,7 @@ fn slot() -> FlashSlot<'static> {
         draft_policy: crate::flash::spec::DraftPolicy::new(crate::flash::spec::MAX_T),
         pcie_auto: crate::flash::pcie::PcieAuto::new(),
         pcie_started: false,
+        checkpoint: None,
         cpu: None,
         walk_round: 0,
         filler: None,

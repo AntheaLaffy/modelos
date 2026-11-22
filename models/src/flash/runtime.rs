@@ -157,6 +157,20 @@ struct Round {
 /// State slots a slot window runs (the Image's `Live::slots`).
 const MAX_SLOTS: usize = 4;
 
+/// The state slot that holds the conversation checkpoint: a whole slot (its
+/// recurrent states, indexer tails, PLE history and its own K/V cells), the
+/// last one, which a lone Request never runs in.
+const CHECKPOINT_BANK: usize = MAX_SLOTS - 1;
+
+/// Strata's conversation cache, its turn checkpoint (`--prompt-cache`,
+/// `docs/algorithms.md` F9): the state after a lone Request's prompt, taken
+/// at the start of its answer, and the tokens it holds. A later Request
+/// whose prompt starts with them resumes there and reads only the rest.
+struct Checkpoint {
+    len: usize,
+    tokens: [u32; MAX_PROMPT],
+}
+
 /// Storage for one request's prompt. This is an array's length, not a
 /// policy: the admitted limit is the Image's own context, read at `load`.
 /// Both Images shipped so far declare context 8192, so the array must hold
@@ -230,6 +244,9 @@ pub struct FlashSlot<'a> {
     /// the link's rate is known.
     pcie_auto: super::pcie::PcieAuto,
     pcie_started: bool,
+    /// The conversation checkpoint in `CHECKPOINT_BANK`, while that slot
+    /// holds it.
+    checkpoint: Option<Checkpoint>,
 }
 
 /// A Flash slot's CPU device: the walk's ring (0) and one ring a helper. A
@@ -537,6 +554,7 @@ impl<'a> FlashSlot<'a> {
             draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
             pcie_auto: super::pcie::PcieAuto::new(),
             pcie_started: false,
+            checkpoint: None,
             cpu: cpu.map(CpuRings::new),
             // Rounds go on from the walk's last one: its helpers stop at a
             // round's last step by that count, which a park does not reset.
@@ -958,6 +976,7 @@ impl<'a> FlashSlot<'a> {
     fn round_copies(
         &self,
         moved: Option<(usize, usize)>,
+        saved: Option<(usize, usize)>,
         reset: &[usize],
         copies: &mut [(u64, u64, u64)],
     ) -> Result<usize> {
@@ -972,7 +991,7 @@ impl<'a> FlashSlot<'a> {
         if !self.uploaded.get() {
             self.keep_tables()?;
         }
-        if let Some((from, to)) = moved {
+        for (from, to) in moved.into_iter().chain(saved) {
             let (a, b) = (
                 model.slot_schema(from as u32)?,
                 model.slot_schema(to as u32)?,
@@ -1792,10 +1811,37 @@ impl<'a> FlashSlot<'a> {
             );
             round.rows = MAX_SLOTS;
         }
+        // Strata's turn checkpoint: the first decode round of a lone
+        // Request copies its slot, which holds the state after the whole
+        // prompt, into `CHECKPOINT_BANK` before it runs.
+        let mut saved = None;
+        if lone && !round.slots && !round.prompt && moved.is_none() {
+            if let Some(request) = self.requests[round.request].as_ref() {
+                let holder = self
+                    .requests
+                    .iter()
+                    .flatten()
+                    .any(|r| r.bank == Some(CHECKPOINT_BANK));
+                if request.bank == Some(0)
+                    && round.position as usize == request.count
+                    && request.count < MAX_PROMPT
+                    && !holder
+                {
+                    saved = Some((0, CHECKPOINT_BANK));
+                }
+            }
+        }
+        // A checkpoint ends when its slot is reset, moved into, or runs a row.
+        if reset[..resets].contains(&CHECKPOINT_BANK)
+            || matches!(moved, Some((_, to)) if to == CHECKPOINT_BANK)
+            || (round.slots && round.banks[CHECKPOINT_BANK].is_some())
+        {
+            self.checkpoint = None;
+        }
         // A move between slots, and the slots Requests start in.
         let mut copies = [(0u64, 0u64, 0u64); MAX_COPIES];
         let copied = self
-            .round_copies(moved, &reset[..resets], &mut copies)
+            .round_copies(moved, saved, &reset[..resets], &mut copies)
             .inspect_err(|e| refuse(8, *e as u64))?;
         let uploading = !self.uploaded.get();
         if uploading {
@@ -2093,6 +2139,20 @@ impl<'a> FlashSlot<'a> {
                 request.bank = Some(to);
             }
         }
+        if saved.is_some() {
+            if let Some(request) = self.requests[round.request].as_ref() {
+                let mut tokens = [0u32; MAX_PROMPT];
+                tokens[..request.count].copy_from_slice(&request.prompt[..request.count]);
+                self.checkpoint = Some(Checkpoint {
+                    len: request.count,
+                    tokens,
+                });
+                note(
+                    b"ROLE_GRAPH_CHECKPOINT saved len=",
+                    &[(b"", request.count as u64)],
+                );
+            }
+        }
         note(
             b"ROLE_GRAPH_ROUND prepared template=",
             &[
@@ -2233,6 +2293,7 @@ impl<'a> FlashSlot<'a> {
             draft_policy: super::spec::DraftPolicy::new(super::spec::MAX_T),
             pcie_auto: super::pcie::PcieAuto::new(),
             pcie_started: false,
+            checkpoint: None,
             cpu: None,
             walk_round: 0,
             filler: None,
@@ -2425,6 +2486,22 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         {
             return Err(Error::Invalid);
         }
+        // Strata's conversation cache: a prompt that starts with the
+        // checkpoint's tokens and goes on resumes in its slot at its length.
+        let resumed = self.checkpoint.as_ref().and_then(|c| {
+            let free = !self
+                .requests
+                .iter()
+                .flatten()
+                .any(|r| r.bank == Some(CHECKPOINT_BANK));
+            (free && prompt.len() > c.len && prompt[..c.len] == c.tokens[..c.len]).then_some(c.len)
+        });
+        if let Some(len) = resumed {
+            note(
+                b"ROLE_GRAPH_CHECKPOINT resumed len=",
+                &[(b"", len as u64), (b" prompt=", prompt.len() as u64)],
+            );
+        }
         let mut copy = [0u32; MAX_PROMPT];
         copy[..prompt.len()].copy_from_slice(prompt);
         let slot = self
@@ -2437,8 +2514,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             prompt: copy,
             count: prompt.len(),
             budget,
-            frontier: 0,
-            bank: None,
+            frontier: resumed.unwrap_or(0) as u32,
+            bank: resumed.map(|_| CHECKPOINT_BANK),
             drafts: [0; MAX_WINDOW],
             draft_count: 0,
             drafts_at: 0,
@@ -3055,6 +3132,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         {
             return Err(Error::State);
         }
+        self.checkpoint = None;
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
             Ok(channel) => Ok(channel),
