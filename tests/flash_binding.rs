@@ -136,7 +136,7 @@ fn actual() {
             let r = schema.range(i).unwrap();
             let id = owner
                 .memory
-                .allocate(Kind::KvBlock, Tier::Vram, r.bytes, 2 << 20)
+                .allocate(Kind::Tensor, Tier::Vram, r.bytes, 2 << 20)
                 .unwrap();
             leases.push(owner.memory.pin(id).unwrap());
             maps.push(Some(owner.map(id, r.selected)));
@@ -160,6 +160,203 @@ fn actual() {
             runtime.bind_state_banks(banks);
             assert_eq!(runtime.state_bank(slot as usize).unwrap().selected(), slot);
             assert!(runtime.state_bank(flash::runtime::MAX_REQUESTS).is_none());
+            // The original captured schema identifies individual state views
+            // inside these Tensor banks. It is not a whole-bank KV label.
+            let raw = model
+                .image()
+                .part(modelos_core::image::Part::State)
+                .unwrap()
+                .unwrap();
+            let (gdn, bytes) = flash::state::gdn_layer(raw, 0).unwrap();
+            let region = flash::state::access_region(raw, gdn, 4).unwrap().unwrap();
+            assert_eq!(
+                (region.address, region.bytes, region.role, region.layer),
+                (gdn, bytes, 0, 0)
+            );
+            assert!(flash::state::access_region(raw, gdn + bytes - 4, 8)
+                .unwrap()
+                .is_none());
+            assert!(flash::state::access_region(raw, u64::MAX - 3, 8).is_err());
+            let q = flash::state::qsa_layer(raw, 0).unwrap();
+            for (address, role) in [
+                (q.running.tail, 2),
+                (q.running.dead, 3),
+                (q.running.block_position, 4),
+                (q.pool.key, 5),
+                (q.pool.value, 6),
+                (q.pool.key_scale, 7),
+                (q.pool.value_scale, 8),
+                (q.pool.pooled, 9),
+                (q.pool.page_table_va, 10),
+            ] {
+                let view = flash::state::access_region(raw, address, 4)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!((view.role, view.layer), (role, 0));
+                mapped.range(view.address, view.bytes).unwrap();
+            }
+            let (ple, ple_bytes) = flash::state::ple_history(raw).unwrap();
+            let ple = flash::state::access_region(raw, ple, 4).unwrap().unwrap();
+            assert_eq!((ple.role, ple.bytes), (1, ple_bytes));
+            let draft = flash::state::draft_pool(raw).unwrap();
+            let draft_view = flash::state::access_region(raw, draft.key, 4)
+                .unwrap()
+                .unwrap();
+            assert_eq!((draft_view.role, draft_view.layer), (5, draft.layer));
+            use modelos_core::{
+                gpu::{access::Event, fault::Binding},
+                memory::access::{observe_state, StateView},
+            };
+            let view = StateView {
+                range: mapped.range(region.address, region.bytes).unwrap(),
+                bank: slot,
+                role: region.role,
+                layer: region.layer,
+            };
+            let at = view.range.address().next_multiple_of(65536);
+            assert!(at + 65536 <= view.range.address() + view.range.bytes());
+            let runtime_view = modelos_core::model::Runtime::access_view(&runtime, at, 65536)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (
+                    runtime_view.range.object(),
+                    runtime_view.bank,
+                    runtime_view.role,
+                    runtime_view.layer
+                ),
+                (view.range.object(), slot, 0, 0)
+            );
+            assert_eq!(runtime_view.range.address(), view.range.address());
+            assert!(modelos_core::model::Runtime::access_view(
+                &runtime,
+                view.range.address() + view.range.bytes() - 4,
+                8
+            )
+            .unwrap()
+            .is_none());
+            if slot != 0 {
+                assert!(modelos_core::model::Runtime::access_view(
+                    &runtime,
+                    gdn.next_multiple_of(65536),
+                    65536
+                )
+                .unwrap()
+                .is_none());
+            }
+            let rooted = Binding {
+                version: 1,
+                channel: 9,
+                instance: 0x20000,
+                bytes: 4096,
+                aperture: 2,
+                roots: 1,
+                owned: 1,
+                reserved: 0,
+            };
+            let event = Event {
+                address: at,
+                instance: rooted.instance,
+                instance_aperture: 2,
+                aperture: 0,
+                physical: false,
+                count: 23,
+                subregions: 5,
+                bank: 1,
+                tag: 3,
+                engine: 0,
+                peer: 0,
+            };
+            let mut usage = None;
+            let first = unsafe {
+                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 7)
+            }
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                (
+                    first.object,
+                    first.bank,
+                    first.role,
+                    first.layer,
+                    first.bytes
+                ),
+                (view.range.object(), slot, 0, 0, bytes)
+            );
+            assert_eq!(owner.memory.get(first.object).unwrap().kind, Kind::Tensor);
+            assert_eq!(
+                first.offset,
+                view.range.mapping().object_offset() + view.range.offset()
+            );
+            let second = unsafe {
+                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 7)
+            }
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                (
+                    second.counts.notifications,
+                    second.counts.accesses,
+                    second.counts.subregions
+                ),
+                (2, 46, 5)
+            );
+            let next = unsafe {
+                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 8)
+            }
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                next.counts.accesses, 23,
+                "a new epoch starts its own view interval"
+            );
+            for rejected in [
+                Event {
+                    instance: event.instance + 4096,
+                    ..event
+                },
+                Event {
+                    physical: true,
+                    ..event
+                },
+            ] {
+                assert!(unsafe {
+                    observe_state(
+                        &owner.memory,
+                        &mut usage,
+                        &view,
+                        rejected,
+                        &rooted,
+                        65536,
+                        8,
+                    )
+                }
+                .unwrap()
+                .is_none());
+            }
+            assert!(unsafe {
+                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 0)
+            }
+            .unwrap()
+            .is_none());
+            // A complete Mapping granule that crosses this specific layer
+            // cannot be charged to that layer, despite sharing its Tensor.
+            let outside = Event {
+                address: view.range.address() + view.range.bytes() - 4,
+                ..event
+            };
+            assert!(unsafe {
+                observe_state(&owner.memory, &mut usage, &view, outside, &rooted, 65536, 8)
+            }
+            .unwrap()
+            .is_none());
+            assert_eq!(usage, Some(next));
+            let foreign = ObjectMemory::<16, 16>::new(18);
+            assert!(unsafe {
+                observe_state(&foreign, &mut usage, &view, event, &rooted, 65536, 8)
+            }
+            .is_err());
+            assert_eq!(usage, Some(next));
             assert!(unsafe {
                 BankBinding::after_activation(schema, &retained[..retained.len() - 1])
             }
@@ -283,7 +480,7 @@ fn activation_binding_uses_mappings_own_pin_and_subrange_offset() {
     let mut owner = Owner::new();
     let object = owner
         .memory
-        .allocate(Kind::KvBlock, Tier::Vram, 16384, 4096)
+        .allocate(Kind::Tensor, Tier::Vram, 16384, 4096)
         .unwrap();
     let mapping = owner.map(object, 0x100000000);
     let rows: Vec<u8> = [4096u64, 0x100001000]
@@ -302,6 +499,53 @@ fn activation_binding_uses_mappings_own_pin_and_subrange_offset() {
         );
         assert_eq!(owner.memory.free(object), Err(memory::Error::Busy));
         assert!(binding.range(0x100001ffc, 8).is_err());
+        let view = memory::access::StateView {
+            range: binding.range(0x100001000, 4096).unwrap(),
+            bank: 0,
+            role: 5,
+            layer: 2,
+        };
+        let rooted = modelos_core::gpu::fault::Binding {
+            version: 1,
+            channel: 9,
+            instance: 0x20000,
+            bytes: 4096,
+            aperture: 2,
+            roots: 1,
+            owned: 1,
+            reserved: 0,
+        };
+        let event = modelos_core::gpu::access::Event {
+            address: 0x100001000,
+            instance: rooted.instance,
+            instance_aperture: 2,
+            aperture: 0,
+            physical: false,
+            count: 11,
+            subregions: 3,
+            bank: 0,
+            tag: 1,
+            engine: 0,
+            peer: 0,
+        };
+        let mut usage = None;
+        let row = unsafe {
+            memory::access::observe_state(&owner.memory, &mut usage, &view, event, &rooted, 4096, 1)
+        }
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (
+                row.object,
+                row.offset,
+                row.bytes,
+                row.role,
+                row.layer,
+                row.counts.accesses
+            ),
+            (object, 4096, 4096, 5, 2, 11)
+        );
+        assert_eq!(owner.memory.get(object).unwrap().kind, Kind::Tensor);
     }
     owner.unmap(mapping);
     owner.memory.free(object).unwrap();

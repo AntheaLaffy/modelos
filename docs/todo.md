@@ -733,6 +733,29 @@ agree (quotes 395, 396).
   its token-bookkeeping pool; observing those declared state views is still
   open. Step 1 also stays open for the shared policy-hook integration.
 
+- Progress (2026-11-22): Flash now supplies sampled physical state views from
+  its existing checkpoint schema and selected retained BankBinding. The owner
+  transports active-epoch events through the generic Runtime/Engine port;
+  `Instance.state_usage` publishes the latest view observation at the same
+  between-Step hook. Its identity includes Object/version, Object offset/bytes,
+  slot, role, layer and epoch. Counts cover a consecutive interval for that
+  exact view, not every state view or every memory access. Tensor-backed state
+  mappings now invalidate sampling epochs too; their enclosing mixed Objects
+  keep their Tensor Kind. Full granules crossing state views/padding have no
+  attribution. Host checks use the actual Image schema, both selected slots,
+  retained ObjectMemory/PTE owners, GDN/PLE/main and draft Q8 roles, epoch
+  changes, foreign identities and Object subrange offsets. The read-only input
+  inspection is in `results/item7-flash-state-inputs.json`; declared addresses
+  fall within the original slot families. No live-map/data initialization or
+  hardware qualification is inferred. The shared policy ABI must still consume
+  these optional view/native-pool inputs; item 7 stays open for that integration.
+  The geometry/retained-view subset passed before the concurrent loader edit;
+  the full increment's required checks are currently blocked by that edit's
+  unresolved `engine::policy_abi` import in `policy/loaded.rs`. The new runtime
+  transport is not yet qualified by those suites; the next published source
+  increment triggers their detached rerun. The loader owner has the error and
+  public input API in its lane handoff.
+
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
   mappings use 2 MiB GPU pages.

@@ -204,3 +204,93 @@ pub unsafe fn observe<const O: usize, const R: usize>(
         counts: usage.counts(),
     }))
 }
+
+/// A model-declared state view in its selected bank's original Mapping.
+/// The backing Object may also contain weights or other state; its Kind is
+/// unchanged. This view grants neither initialization nor source ownership.
+pub struct StateView<'a> {
+    pub range: crate::image::BoundRange<'a>,
+    pub bank: u32,
+    pub role: u32,
+    pub layer: u32,
+}
+/// Read-only counters for an exact physical state view in a retained Object.
+/// Offset is within that Object, not the canonical Image or selected GPU VA.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateUsage {
+    pub object: ObjectId,
+    pub version: u64,
+    pub epoch: u64,
+    pub offset: u64,
+    pub bytes: u64,
+    pub bank: u32,
+    pub role: u32,
+    pub layer: u32,
+    pub counts: AccessCounts,
+}
+/// Attribute only a complete granule within a model-declared state view.
+/// Unlike native KV-pool accounting, this does not classify the entire
+/// enclosing Tensor Object as KV. No mapping, allocation or policy changes.
+/// # Safety
+/// The model supplied the actual state declaration and selected-bank binding;
+/// same retained channel/PDB and active clear/drain epoch as `observe`.
+pub unsafe fn observe_state<const O: usize, const R: usize>(
+    memory: &crate::memory::ObjectMemory<O, R>,
+    usage: &mut Option<StateUsage>,
+    view: &StateView<'_>,
+    event: crate::gpu::access::Event,
+    binding: &crate::gpu::fault::Binding,
+    granule: u64,
+    epoch: u64,
+) -> Result<Option<StateUsage>> {
+    if epoch == 0 {
+        return Ok(None);
+    }
+    let Some(observation) =
+        crate::gpu::access::attribute(event, binding, granule, &[view.range.mapping()])?
+    else {
+        return Ok(None);
+    };
+    let start = event.address & !(granule - 1);
+    if start < view.range.address()
+        || start - view.range.address() >= view.range.bytes()
+        || granule > view.range.bytes() - (start - view.range.address())
+    {
+        return Ok(None);
+    }
+    let mapping = observation.mapping();
+    let object = memory.pinned(mapping.owner())?;
+    let offset = mapping
+        .object_offset()
+        .checked_add(view.range.offset())
+        .ok_or(Error::Invalid)?;
+    if offset >= object.bytes || view.range.bytes() > object.bytes - offset {
+        return Err(Error::Invalid);
+    }
+    let mut next = StateUsage {
+        object: object.id,
+        version: object.version,
+        epoch,
+        offset,
+        bytes: view.range.bytes(),
+        bank: view.bank,
+        role: view.role,
+        layer: view.layer,
+        counts: AccessCounts::default(),
+    };
+    if let Some(old) = usage {
+        let mut identity = *old;
+        identity.counts = AccessCounts::default();
+        if identity == next {
+            next.counts = old.counts;
+        }
+    }
+    next.counts.notifications = next.counts.notifications.saturating_add(1);
+    next.counts.accesses = next
+        .counts
+        .accesses
+        .saturating_add(u64::from(observation.count()));
+    next.counts.subregions |= observation.subregions();
+    *usage = Some(next);
+    Ok(Some(next))
+}

@@ -1,0 +1,1627 @@
+{
+  "recipe": "/workspaces/core/mtp-build/capture/reconstructed-final/graph-0-sources.json",
+  "manifest": "/workspaces/core/mtp-family/family/same-source-r1/data.json",
+  "checkpoint": "/workspaces/core/mtp-family/family/same-source-r1/checkpoint/image.json",
+  "slots": 4,
+  "slot_rows": [
+    {
+      "base": 139598810316800,
+      "bytes": 8388608,
+      "selected": [
+        139598709653504,
+        139598827094016,
+        139598835482624
+      ]
+    },
+    {
+      "base": 139630162739200,
+      "bytes": 10485760,
+      "selected": [
+        139630309539840,
+        139630707998720,
+        139630976434176
+      ]
+    },
+    {
+      "base": 139630173224960,
+      "bytes": 8388608,
+      "selected": [
+        139630183710720,
+        139630718484480,
+        139630986919936
+      ]
+    },
+    {
+      "base": 139631534276608,
+      "bytes": 247463936,
+      "selected": [
+        139631265841152,
+        139630997405696,
+        139630728970240
+      ]
+    }
+  ],
+  "points": [
+    {
+      "name": "running.gdn",
+      "address": 139631537766912,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 3490304,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "running.ple",
+      "address": 139631779490560,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 245213952,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.0.key",
+      "address": 139631655436800,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 121160192,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.0.value",
+      "address": 139631659631104,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 125354496,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.0.key_scale",
+      "address": 139631663825408,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 129548800,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.0.value_scale",
+      "address": 139631663956480,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 129679872,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.0.pooled",
+      "address": 139631664097792,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 129821184,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.0.page_table",
+      "address": 139631664087552,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 129810944,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.1.key",
+      "address": 139631667245072,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 132968464,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.1.value",
+      "address": 139631671439376,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 137162768,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.1.key_scale",
+      "address": 139631675633680,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 141357072,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.1.value_scale",
+      "address": 139631675764752,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 141488144,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.1.pooled",
+      "address": 139631675906064,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 141629456,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.1.page_table",
+      "address": 139631675895824,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 141619216,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.2.key",
+      "address": 139631676956192,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 142679584,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.2.value",
+      "address": 139631681150496,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 146873888,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.2.key_scale",
+      "address": 139631685344800,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 151068192,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.2.value_scale",
+      "address": 139631685475872,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 151199264,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.2.pooled",
+      "address": 139631685617184,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 151340576,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.2.page_table",
+      "address": 139631685606944,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 151330336,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.3.key",
+      "address": 139631686667312,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 152390704,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.3.value",
+      "address": 139631690861616,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 156585008,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.3.key_scale",
+      "address": 139631695055920,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 160779312,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.3.value_scale",
+      "address": 139631695186992,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 160910384,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.3.pooled",
+      "address": 139631695328304,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 161051696,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.3.page_table",
+      "address": 139631695318064,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 161041456,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.4.key",
+      "address": 139631696378432,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 162101824,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.4.value",
+      "address": 139631700572736,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 166296128,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.4.key_scale",
+      "address": 139631704767040,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 170490432,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.4.value_scale",
+      "address": 139631704898112,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 170621504,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.4.pooled",
+      "address": 139631705039424,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 170762816,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.4.page_table",
+      "address": 139631705029184,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 170752576,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.5.key",
+      "address": 139631706089552,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 171812944,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.5.value",
+      "address": 139631710283856,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 176007248,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.5.key_scale",
+      "address": 139631714478160,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 180201552,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.5.value_scale",
+      "address": 139631714609232,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 180332624,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.5.pooled",
+      "address": 139631714750544,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 180473936,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.5.page_table",
+      "address": 139631714740304,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 180463696,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.6.key",
+      "address": 139631715800672,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 181524064,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.6.value",
+      "address": 139631719994976,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 185718368,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.6.key_scale",
+      "address": 139631724189280,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 189912672,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.6.value_scale",
+      "address": 139631724320352,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 190043744,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.6.pooled",
+      "address": 139631724461664,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 190185056,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.6.page_table",
+      "address": 139631724451424,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 190174816,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.7.key",
+      "address": 139631725511792,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 191235184,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.7.value",
+      "address": 139631729706096,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 195429488,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.7.key_scale",
+      "address": 139631733900400,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 199623792,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.7.value_scale",
+      "address": 139631734031472,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 199754864,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.7.pooled",
+      "address": 139631734172784,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 199896176,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.7.page_table",
+      "address": 139631734162544,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 199885936,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.8.key",
+      "address": 139631735222912,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 200946304,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.8.value",
+      "address": 139631739417216,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 205140608,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.8.key_scale",
+      "address": 139631743611520,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 209334912,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.8.value_scale",
+      "address": 139631743742592,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 209465984,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.8.pooled",
+      "address": 139631743883904,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 209607296,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.8.page_table",
+      "address": 139631743873664,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 209597056,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.9.key",
+      "address": 139631744934032,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 210657424,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.9.value",
+      "address": 139631749128336,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 214851728,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.9.key_scale",
+      "address": 139631753322640,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 219046032,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.9.value_scale",
+      "address": 139631753453712,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 219177104,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.9.pooled",
+      "address": 139631753595024,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 219318416,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.9.page_table",
+      "address": 139631753584784,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 219308176,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.10.key",
+      "address": 139631754645152,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 220368544,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.10.value",
+      "address": 139631758839456,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 224562848,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.10.key_scale",
+      "address": 139631763033760,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 228757152,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.10.value_scale",
+      "address": 139631763164832,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 228888224,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.10.pooled",
+      "address": 139631763306144,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 229029536,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.10.page_table",
+      "address": 139631763295904,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 229019296,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.11.key",
+      "address": 139631764356272,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 230079664,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.11.value",
+      "address": 139631768550576,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 234273968,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.11.key_scale",
+      "address": 139631772744880,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 238468272,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.11.value_scale",
+      "address": 139631772875952,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 238599344,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.11.pooled",
+      "address": 139631773017264,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 238740656,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.11.page_table",
+      "address": 139631773007024,
+      "slot_rows": [
+        3
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504529,
+          "host_bank": null,
+          "base": 139631534276608,
+          "bytes": 247463936,
+          "offset": 238730416,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.12.key",
+      "address": 139630162739200,
+      "slot_rows": [
+        1
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504543,
+          "host_bank": null,
+          "base": 139630162739200,
+          "bytes": 10485760,
+          "offset": 0,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.12.value",
+      "address": 139630166933504,
+      "slot_rows": [
+        1
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504543,
+          "host_bank": null,
+          "base": 139630162739200,
+          "bytes": 10485760,
+          "offset": 4194304,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.12.key_scale",
+      "address": 139630171127808,
+      "slot_rows": [
+        1
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504543,
+          "host_bank": null,
+          "base": 139630162739200,
+          "bytes": 10485760,
+          "offset": 8388608,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.12.value_scale",
+      "address": 139630171258880,
+      "slot_rows": [
+        1
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504543,
+          "host_bank": null,
+          "base": 139630162739200,
+          "bytes": 10485760,
+          "offset": 8519680,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "positional.12.page_table",
+      "address": 139630171389952,
+      "slot_rows": [
+        1
+      ],
+      "source_banks": [
+        {
+          "allocation": 1543504543,
+          "host_bank": null,
+          "base": 139630162739200,
+          "bytes": 10485760,
+          "offset": 8650752,
+          "kinds": [
+            "raw",
+            "zero"
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Read-only original slot_map and declaration point membership; no inferred state extents, ownership receipt or hardware qualification."
+}

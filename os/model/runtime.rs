@@ -200,6 +200,16 @@ pub trait Runtime<'a> {
     fn join_source(&self, _layer: u32, _key: u32) -> Result<super::join::Eligibility> {
         Err(Error::Invalid)
     }
+    /// Model-declared physical state view for a complete sampled GPU span.
+    /// A returned view borrows this runtime's retained selected-bank binding;
+    /// it is not a live page-map, initialized-data or sampling-epoch receipt.
+    fn access_view(
+        &self,
+        _address: u64,
+        _bytes: u64,
+    ) -> Result<Option<crate::memory::access::StateView<'_>>> {
+        Ok(None)
+    }
     /// What the model's placement mechanism counted, read by the placement
     /// policy between Steps (`policy::PlacementState::observe`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
@@ -395,6 +405,13 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn join_source(&self, layer: u32, key: u32) -> Result<super::join::Eligibility> {
         self.port.join_source(layer, key)
+    }
+    pub(crate) fn access_view(
+        &self,
+        address: u64,
+        bytes: u64,
+    ) -> Result<Option<crate::memory::access::StateView<'_>>> {
+        self.port.access_view(address, bytes)
     }
     pub(crate) fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.port.placement_counters()

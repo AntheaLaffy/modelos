@@ -751,7 +751,7 @@ impl<'a> Space<'a> {
             return Err((memory::Error::Invalid, reservation));
         }
         let s = &mut *self.state;
-        if object.kind == Kind::KvBlock {
+        if matches!(object.kind, Kind::KvBlock | Kind::Tensor) {
             s.counter_epoch.invalidate();
         }
         let quiet = Quiescent::after_work_fence();
@@ -795,7 +795,7 @@ impl<'a> Space<'a> {
             return Err((memory::Error::Invalid, reservation));
         }
         let s = &mut *self.state;
-        if object.kind == Kind::KvBlock {
+        if matches!(object.kind, Kind::KvBlock | Kind::Tensor) {
             s.counter_epoch.invalidate();
         }
         let quiet = Quiescent::after_work_fence();
@@ -937,7 +937,7 @@ impl Space<'_> {
                     if let crate::resources::Op::Unmap { object, .. } = unmap.op() {
                         if memory
                             .get(object)
-                            .is_ok_and(|object| object.kind == Kind::KvBlock)
+                            .is_ok_and(|object| matches!(object.kind, Kind::KvBlock | Kind::Tensor))
                         {
                             state.counter_epoch.invalidate();
                         }

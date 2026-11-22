@@ -867,11 +867,15 @@ impl Retained {
             let Some(resources) = owner.resources.as_mut() else {
                 continue;
             };
-            if let Ok(Some(usage)) = resources.observe_access(event, binding, configuration, epoch)
-            {
-                if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
+            if !resources.access_channel(binding) {
+                continue;
+            }
+            let usage = resources.observe_access(event, binding, configuration, epoch);
+            if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
+                if let Ok(Some(usage)) = usage {
                     instance.stage_kv_usage(usage);
                 }
+                instance.stage_state_access(event, binding, configuration, epoch);
             }
         }
     }

@@ -1211,6 +1211,9 @@ impl<'c> Resources<'c> {
         }
         unsafe { Ok(core::slice::from_raw_parts(self.refs, self.own() + MAPS)) }
     }
+    pub(crate) fn access_channel(&self, binding: &crate::gpu::fault::Binding) -> bool {
+        self.done && self.failed.is_none() && binding.channel == self.rm_handle as u64
+    }
     /// Original retained KV mapping and pin, supplied only by an active domain
     /// sampling epoch. Observations accumulate here while a Step is in flight;
     /// the Instance publishes a read-only policy row at its existing hook.
@@ -1223,7 +1226,7 @@ impl<'c> Resources<'c> {
         configuration: crate::gpu::access::Configuration,
         epoch: u64,
     ) -> Result<Option<crate::memory::access::Usage>> {
-        if !self.done || self.failed.is_some() || binding.channel != self.rm_handle as u64 {
+        if !self.access_channel(binding) {
             return Ok(None);
         }
         let mapping = match self.mapping(4) {

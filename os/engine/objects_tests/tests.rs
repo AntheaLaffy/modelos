@@ -1694,3 +1694,43 @@ fn kv_counter_observations_publish_as_policy_input_only_at_the_existing_hook() {
         "a quiet interval does not invent counts"
     );
 }
+
+#[test]
+fn state_view_observations_publish_at_the_same_between_step_hook() {
+    let mut instance = instance(Policy::Deadline, 1);
+    let usage = crate::memory::access::StateUsage {
+        object: crate::memory::ObjectId {
+            namespace: 91,
+            slot: 4,
+            generation: 3,
+        },
+        version: 7,
+        epoch: 12,
+        offset: 4096,
+        bytes: 65536,
+        bank: 3,
+        role: 5,
+        layer: 2,
+        counts: crate::memory::access::AccessCounts {
+            notifications: 2,
+            accesses: 37,
+            subregions: 5,
+        },
+    };
+    instance.state_pending = Some(usage);
+    assert_eq!(instance.state_usage(), None);
+    let observation = crate::engine::policy::Observation {
+        tokens: 1,
+        elapsed_ns: 10,
+        busy_ns: 5,
+    };
+    instance.observe(&observation);
+    assert_eq!(instance.state_usage(), Some(usage));
+    let next = crate::memory::access::StateUsage { epoch: 13, ..usage };
+    instance.state_pending = Some(next);
+    assert_eq!(instance.state_usage(), Some(usage));
+    instance.observe(&observation);
+    assert_eq!(instance.state_usage(), Some(next));
+    instance.observe(&observation);
+    assert_eq!(instance.state_usage(), Some(next));
+}

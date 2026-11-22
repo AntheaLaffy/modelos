@@ -776,6 +776,70 @@ pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
         shape.gdn_layer_bytes,
     ))
 }
+/// Identify one complete sampled span inside a declared physical state view.
+/// Uses capacity geometry, never initial page-map values as live ownership.
+/// The caller still binds the selected bank's actual Mapping and sampling
+/// epoch. A granule that straddles views/padding has no attribution.
+pub fn access_region(raw: &[u8], address: u64, bytes: u64) -> Result<Option<Region>> {
+    extent(address, bytes, 1 << 57)?;
+    let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    let mut selected = None;
+    let mut consider = |region: Region| -> Result<()> {
+        if region.bytes != 0
+            && address >= region.address
+            && address - region.address < region.bytes
+            && bytes <= region.bytes - (address - region.address)
+        {
+            if selected.is_some() {
+                return Err(Error::Invalid);
+            }
+            selected = Some(region);
+        }
+        Ok(())
+    };
+    for layer in 0..shape.gdn_layers {
+        consider(Region {
+            address: add(shape.gdn, mul(u64::from(layer), shape.gdn_layer_bytes)?)?,
+            bytes: shape.gdn_layer_bytes,
+            layer,
+            ..Region::default()
+        })?;
+    }
+    let (running, _) = unsafe { running_meta(&shape, 0) }?;
+    for n in 1..running {
+        let mut region = unsafe { running_region(&shape, 0, n) };
+        region.mirror = 0;
+        consider(region)?;
+    }
+    for layer in 0..h.positional_count {
+        let q = unsafe { positional_record(raw.as_ptr(), &h, layer) }?;
+        unsafe { positional_meta(&q, 1) }?;
+        if q.layer != layer {
+            return Err(Error::Invalid);
+        }
+        for part in 0..5 {
+            let (address, mut bytes) = unsafe { positional_span(&q, 0, part) };
+            if part == 4 && address != 0 {
+                bytes = mul(mul(q.pooled_rows as u64, q.index_width as u64)?, 4)?;
+            }
+            consider(Region {
+                address,
+                bytes,
+                role: 5 + part as u32,
+                layer,
+                ..Region::default()
+            })?;
+        }
+        consider(Region {
+            address: q.page_table_va,
+            bytes: mul(q.logical_pages as u64, 4)?,
+            role: 10,
+            layer,
+            ..Region::default()
+        })?;
+    }
+    Ok(selected)
+}
 /// # Safety
 /// Raw Image bytes and scratch remain live through every use of the returned
 /// layout. Scratch is private staging and MAY change on failure; out is only

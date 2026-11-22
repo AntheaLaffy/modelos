@@ -60,6 +60,16 @@ impl Engine for ModelGpu<'_> {
             .ok_or(Error::State)?
             .join_source(layer, key)
     }
+    fn access_view(
+        &self,
+        address: u64,
+        bytes: u64,
+    ) -> Result<Option<crate::memory::access::StateView<'_>>> {
+        match self.native.as_ref() {
+            Some(native) => native.access_view(address, bytes),
+            None => Ok(None),
+        }
+    }
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.native
             .as_ref()

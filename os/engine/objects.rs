@@ -482,6 +482,13 @@ pub trait Engine {
     fn join_source(&self, _layer: u32, _key: u32) -> Result<crate::model::join::Eligibility> {
         Err(Error::Invalid)
     }
+    fn access_view(
+        &self,
+        _address: u64,
+        _bytes: u64,
+    ) -> Result<Option<crate::memory::access::StateView<'_>>> {
+        Ok(None)
+    }
     /// What the model's placement mechanism counted, read by the placement
     /// policy between Steps (`policy::PlacementState::observe`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
@@ -856,6 +863,8 @@ pub struct Instance<E: Engine> {
     placement: crate::engine::policy::PlacementState,
     kv_pending: Option<crate::memory::access::Usage>,
     kv_usage: Option<crate::memory::access::Usage>,
+    state_pending: Option<crate::memory::access::StateUsage>,
+    state_usage: Option<crate::memory::access::StateUsage>,
     /// Strata's draft policy for this Instance's decode windows
     /// (`policy::draft_round`).
     draft: crate::engine::policy::draft::DraftPolicy,
@@ -937,6 +946,8 @@ impl<E: Engine> Instance<E> {
         );
         core::ptr::addr_of_mut!((*storage).kv_pending).write(None);
         core::ptr::addr_of_mut!((*storage).kv_usage).write(None);
+        core::ptr::addr_of_mut!((*storage).state_pending).write(None);
+        core::ptr::addr_of_mut!((*storage).state_usage).write(None);
         core::ptr::addr_of_mut!((*storage).draft).write(
             crate::engine::policy::draft::DraftPolicy::new(crate::engine::policy::draft::MAX_T),
         );
@@ -1200,6 +1211,37 @@ impl<E: Engine> Instance<E> {
     pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage) {
         self.kv_pending = Some(usage);
     }
+    /// Latest published physical-state view observation. Counts cover a
+    /// consecutive interval for that exact view/epoch, not all model state.
+    pub fn state_usage(&self) -> Option<crate::memory::access::StateUsage> {
+        self.state_usage
+    }
+    /// # Safety
+    /// Original retained channel/PDB and active clear/drain epoch. The
+    /// serialized owner excludes mapping/reassignment during this callback.
+    pub(crate) unsafe fn stage_state_access(
+        &mut self,
+        event: crate::gpu::access::Event,
+        binding: &crate::gpu::fault::Binding,
+        configuration: crate::gpu::access::Configuration,
+        epoch: u64,
+    ) {
+        let granule = configuration.mimc_granule_bytes();
+        let address = event.address & !(granule - 1);
+        let Ok(Some(view)) = self.engine.access_view(address, granule) else {
+            return;
+        };
+        let mut usage = self.state_pending.or(self.state_usage);
+        if crate::platform::objects::with_memory(|memory| {
+            crate::memory::access::observe_state(
+                memory, &mut usage, &view, event, binding, granule, epoch,
+            )
+        })
+        .is_ok_and(|observation| observation.is_some())
+        {
+            self.state_pending = usage;
+        }
+    }
     /// Set the policy a control request names. Legal between Steps only: the
     /// ordering it changes is read as each Step selects its batch.
     pub fn set_policy(&mut self, policy: Policy) -> Result<()> {
@@ -1268,6 +1310,9 @@ impl<E: Engine> Instance<E> {
     pub fn observe(&mut self, seen: &crate::engine::policy::Observation) {
         if let Some(usage) = self.kv_pending.take() {
             self.kv_usage = Some(usage);
+        }
+        if let Some(usage) = self.state_pending.take() {
+            self.state_usage = Some(usage);
         }
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
         // The draft policy, between Steps: it learns from the window that

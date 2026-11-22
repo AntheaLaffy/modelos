@@ -2736,6 +2736,53 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {
         self.composition.as_ref()?.join_bank().ok()
     }
+    fn access_view(
+        &self,
+        address: u64,
+        bytes: u64,
+    ) -> Result<Option<modelos_core::memory::access::StateView<'_>>> {
+        let Some(model) = self.model else {
+            return Ok(None);
+        };
+        let Some(raw) = model
+            .image()
+            .part(modelos_core::image::Part::State)
+            .map_err(|_| Error::Invalid)?
+        else {
+            return Ok(None);
+        };
+        for (slot, bank) in self.state_banks.iter().enumerate() {
+            let Some(bank) = bank else {
+                continue;
+            };
+            if bank.selected() != slot as u32 {
+                return Err(Error::State);
+            }
+            let schema = model.slot_schema(slot as u32)?;
+            for index in 0..schema.ranges() {
+                let range = schema.range(index).map_err(|_| Error::Invalid)?;
+                if address < range.selected
+                    || address - range.selected >= range.bytes
+                    || bytes > range.bytes - (address - range.selected)
+                {
+                    continue;
+                }
+                let canonical = range.canonical + (address - range.selected);
+                let Some(region) = super::state::access_region(raw, canonical, bytes)? else {
+                    return Ok(None);
+                };
+                return Ok(Some(modelos_core::memory::access::StateView {
+                    range: bank
+                        .range(region.address, region.bytes)
+                        .map_err(|_| Error::Invalid)?,
+                    bank: slot as u32,
+                    role: region.role,
+                    layer: region.layer,
+                }));
+            }
+        }
+        Ok(None)
+    }
     fn join_source(&self, layer: u32, key: u32) -> Result<modelos_core::model::join::Eligibility> {
         let model = self.model();
         if layer >= model.experts().layers() || key >= model.experts().experts() {
