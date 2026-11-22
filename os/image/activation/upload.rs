@@ -39,15 +39,53 @@ fn layout(at: usize, n: usize, a: usize) -> Result<(usize, usize)> {
 /// The cursor of the graph's deferred expert payload in the same uploader.
 struct CacheStream {
     mappings: &'static [&'static Mapping],
-    chunk: usize,
-    cursor: u32,
-    landed: u32,
-    ready: bool,
+    stream: Option<crate::memory::tier::resident::Stream>,
     /// Whether the model wrote its first round's tables into the banks'
     /// RAM copies (`Model::initial_content`).
     initial: bool,
     /// The next bank to copy up (`bank_copy`).
     bank: usize,
+}
+
+/// The resident tier borrows the activation's existing transports for one tick.
+struct ResidentTransfer<'a> {
+    upload: &'a mut Upload<'static>,
+    body: &'a mut Placed,
+}
+impl crate::memory::tier::resident::StreamIo for ResidentTransfer<'_> {
+    unsafe fn fill(&mut self, chunk: usize, cursor: &mut u32, landed: &mut u32) -> Result<bool> {
+        self.body.fill_cache_chunk(chunk, cursor, landed)
+    }
+    unsafe fn copy(&mut self, chunk: usize) -> Result<u16> {
+        let movement = self
+            .upload
+            .va_move(self.upload.chunk_copy(self.body, chunk)?)?;
+        let node = self.upload.append_move(self.body, movement)?;
+        self.body.step_pass()?;
+        Ok(node)
+    }
+    fn copied(&mut self, chunk: usize, node: u16) -> Result<bool> {
+        let step = self.body.activation_step().ok_or(Error::State)?;
+        if let Some(error) = step.failure() {
+            return Err(error);
+        }
+        if matches!(
+            step.status(),
+            crate::resources::Status::Cancelled | crate::resources::Status::Draining
+        ) {
+            return Err(Error::State);
+        }
+        if !self.body.gpu_node_done(node) {
+            return Ok(false);
+        }
+        self.upload.bytes_uploaded = self
+            .upload
+            .bytes_uploaded
+            .checked_add(self.body.cache_target_chunk(chunk).ok_or(Error::State)?.0)
+            .ok_or(Error::Capacity)?;
+        self.upload.copied += 1;
+        Ok(true)
+    }
 }
 
 /// The `index`-th bank the activation placed in VRAM, as one copy from its
@@ -484,20 +522,14 @@ impl<'c> Upload<'c> {
             cache: Some(if resident {
                 CacheStream {
                     mappings,
-                    chunk: body.cache_chunks(),
-                    cursor: 0,
-                    landed: 0,
-                    ready: false,
+                    stream: Some(body.cache_stream(true)),
                     initial: true,
                     bank: banks,
                 }
             } else {
                 CacheStream {
                     mappings,
-                    chunk: 0,
-                    cursor: 0,
-                    landed: 0,
-                    ready: false,
+                    stream: Some(body.cache_stream(false)),
                     initial: false,
                     bank: 0,
                 }
@@ -828,40 +860,19 @@ impl Upload<'static> {
         }
         body.set_gpu_live(live)?;
         body.step_pass()?;
-        // One chunk at a time through the one staging chunk: its reads land,
-        // then its copy into VRAM, whose fence frees the staging for the next.
-        loop {
-            let cache = self.cache.as_mut().ok_or(Error::State)?;
-            let chunk = cache.chunk;
-            if chunk >= body.cache_chunks() {
-                break;
-            }
-            if !cache.ready {
-                cache.ready = body.fill_cache_chunk(chunk, &mut cache.cursor, &mut cache.landed)?;
-                if !cache.ready {
-                    return Ok(false);
-                }
-            }
-            if chunk < body.cache_vram_chunks() {
-                if self.appended == self.copied {
-                    let movement = self.va_move(self.chunk_copy(body, chunk)?)?;
-                    self.append_move(body, movement)?;
-                    body.step_pass()?;
-                }
-                if !body.gpu_node_done(self.nodes[self.copied]) {
-                    return Ok(false);
-                }
-                self.copied += 1;
-                self.bytes_uploaded = self
-                    .bytes_uploaded
-                    .checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0)
-                    .ok_or(Error::Capacity)?;
-            }
-            let cache = self.cache.as_mut().ok_or(Error::State)?;
-            cache.chunk += 1;
-            cache.cursor = 0;
-            cache.landed = 0;
-            cache.ready = false;
+        // The tier owns fill/upload progress and staging reuse. This adapter
+        // only lends the same Body reader, Move storage and activation Step.
+        let mut stream = self
+            .cache
+            .as_mut()
+            .ok_or(Error::State)?
+            .stream
+            .take()
+            .ok_or(Error::State)?;
+        let progress = stream.advance(&mut ResidentTransfer { upload: self, body });
+        self.cache.as_mut().ok_or(Error::State)?.stream = Some(stream);
+        if !progress? {
+            return Ok(false);
         }
         // Every chunk is in. The model writes what its first round reads
         // into the banks' RAM copies, then each bank placed in VRAM goes up
@@ -902,15 +913,16 @@ impl Upload<'static> {
         Ok(true)
     }
     /// One Move of this upload, a node of the body's Step on the copy engine.
-    unsafe fn append_move(&mut self, body: &mut Placed, movement: memory::Move) -> Result<()> {
+    unsafe fn append_move(&mut self, body: &mut Placed, movement: memory::Move) -> Result<u16> {
         if self.moves.len() == self.moves.capacity() {
             return Err(Error::Capacity);
         }
         self.moves.push(movement);
         let plan: &'static memory::Move = &*self.moves.as_ptr().add(self.moves.len() - 1);
-        self.nodes.push(body.append_gpu(plan)?);
+        let node = body.append_gpu(plan)?;
+        self.nodes.push(node);
         self.appended += 1;
-        Ok(())
+        Ok(node)
     }
     /// A copy between two VAs this upload maps, as a Memory Move between
     /// the objects those mappings name.

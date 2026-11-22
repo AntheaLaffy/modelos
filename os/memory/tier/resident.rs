@@ -40,6 +40,11 @@ pub struct CachePart {
 }
 
 #[cfg(feature = "kernel")]
+#[path = "resident/stream.rs"]
+mod stream;
+#[cfg(feature = "kernel")]
+pub use stream::{Stream, StreamIo};
+#[cfg(feature = "kernel")]
 pub use tier::{Resident, SlotReads};
 #[cfg(feature = "kernel")]
 mod tier {
@@ -170,6 +175,11 @@ mod tier {
                 self.active += 1;
             }
             Ok(())
+        }
+        /// Transfer metadata over this exact placed group. A retained wake
+        /// skips its already-resident payload, without another fill or upload.
+        pub fn stream(&self, resident: bool) -> super::Stream {
+            super::Stream::new(self.active, self.vram, resident)
         }
         /// The chunks placed: the VRAM ones and the RAM ones that fit.
         pub fn active(&self) -> usize {

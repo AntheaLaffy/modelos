@@ -2232,6 +2232,9 @@ impl Body {
             model.set_ram_tier_gpu(index, va);
         }
     }
+    pub(crate) fn cache_stream(&self, resident: bool) -> crate::memory::tier::resident::Stream {
+        self.resident.stream(resident)
+    }
     pub(crate) fn cache_wanted_chunks(&self) -> usize {
         self.resident.wanted_chunks()
     }

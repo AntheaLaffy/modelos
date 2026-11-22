@@ -622,6 +622,16 @@ agree (quotes 395, 396).
 
 ### 6. One tier (part 6). Lane `codex`.
 
+- Progress (2026-11-22): the resident tier now owns the chunk transfer cursor,
+  landed reads, pending copy node and staging reuse. Activation lends its
+  existing disk reader, stable Move storage and open Step; the RAM suffix
+  still needs no upload, and retained payload starts no transfer. The exact
+  successful copy node must fence before the next chunk can refill staging;
+  failure or cancellation retains the transfer owners for drainage. Host
+  tests use actual Memory Move plans and Step completion, with emulated device
+  completions. Upload still resolves resident copy mappings; moving that
+  planning into the tier is next. Item 5's policy-hook handoff stays open.
+
 - Now: the expert cache has its own chunk layout and fill
   (`os/image/activation/body.rs`) and upload (`upload.rs`), beside
   `os/memory/tier.rs`.
