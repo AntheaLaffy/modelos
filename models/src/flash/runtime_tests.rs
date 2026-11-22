@@ -85,6 +85,7 @@ fn slot() -> FlashSlot<'static> {
         round: None,
         draft_outcome: None,
         lookup: None,
+        planned: modelos_core::engine::policy::StepRound::Window,
         alone_windows: 0,
         checkpoint: None,
         cpu: None,

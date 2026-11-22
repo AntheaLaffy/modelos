@@ -518,6 +518,83 @@ pub fn prompt_round(
     }
 }
 
+/// What a model's rounds hold, declared as data the `batch` hook plans each
+/// Step from: `window` is the most rows one window round runs, `each` the
+/// most of one Request's prompt rows in it, `prefill` the prefill
+/// template's rows (0: none), and `slots` how many Requests a shared round
+/// holds, a row each (0: none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shape {
+    pub window: u32,
+    pub each: u32,
+    pub prefill: u32,
+    pub slots: u32,
+}
+impl Shape {
+    /// A model that declares no bound of its own.
+    pub const OPEN: Self = Self {
+        window: u32::MAX,
+        each: u32::MAX,
+        prefill: 0,
+        slots: 0,
+    };
+}
+
+/// The round the `batch` hook planned for a Step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepRound {
+    /// One Request's rows in the model's window round.
+    Window,
+    /// One Request's rows in the model's prefill round.
+    Prefill,
+    /// Several live Requests in the model's shared round, a row each.
+    Slots,
+}
+
+/// The `batch` hook's plan for a Step: its round, the rows that round holds,
+/// and the most prompt rows one Request takes in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepPlan {
+    pub round: StepRound,
+    pub rows: u32,
+    pub each: u32,
+}
+
+/// The `batch` hook (design.md: "`batch` returns a row and chunk plan"), from
+/// the policy's table, the model's declared shape, the Requests live on the
+/// Instance and the Step's work. Several live Requests share the model's
+/// slot round, a row each, where it has one: its window round runs one
+/// Request's state. Otherwise the prompt round the table allows
+/// (`prompt_round`).
+pub fn step_plan(
+    table: Placement,
+    shape: Shape,
+    live: u32,
+    prompts: u32,
+    decodes: u32,
+    left: u32,
+) -> StepPlan {
+    if live > 1 && shape.slots > 0 {
+        return StepPlan {
+            round: StepRound::Slots,
+            rows: shape.slots,
+            each: 1,
+        };
+    }
+    match prompt_round(table, shape.window, shape.prefill, prompts, decodes, left) {
+        PromptRound::Window => StepPlan {
+            round: StepRound::Window,
+            rows: shape.window,
+            each: shape.each,
+        },
+        PromptRound::Prefill => StepPlan {
+            round: StepRound::Prefill,
+            rows: shape.prefill,
+            each: shape.prefill,
+        },
+    }
+}
+
 /// What a model's placement mechanism counted since its Instance started,
 /// read by the placement policy between Steps: one-Request windows and
 /// decode windows, the CPU pool's wall time and the missed Experts it
@@ -832,6 +909,43 @@ mod placement_tests {
         t.with_mtp = false;
         draft_round(&mut policy, &mut t);
         assert!(t.written.is_some());
+    }
+
+    #[test]
+    fn the_batch_hook_plans_each_steps_round_from_the_shape() {
+        let shape = Shape {
+            window: 8,
+            each: 8,
+            prefill: 512,
+            slots: 4,
+        };
+        let on = Placement {
+            prefill: true,
+            ..Placement::default()
+        };
+        let plan = |round, rows, each| StepPlan { round, rows, each };
+        assert_eq!(
+            step_plan(on, shape, 2, 1, 1, 158),
+            plan(StepRound::Slots, 4, 1)
+        );
+        assert_eq!(
+            step_plan(on, shape, 1, 1, 0, 158),
+            plan(StepRound::Prefill, 512, 512)
+        );
+        assert_eq!(
+            step_plan(on, shape, 1, 1, 0, 8),
+            plan(StepRound::Window, 8, 8)
+        );
+        assert_eq!(
+            step_plan(Placement::default(), shape, 1, 1, 0, 158),
+            plan(StepRound::Window, 8, 8),
+            "the table keeps the prefill round off"
+        );
+        assert_eq!(
+            step_plan(on, Shape::OPEN, 3, 2, 0, 100).round,
+            StepRound::Window,
+            "a model with no shared round"
+        );
     }
 
     #[test]

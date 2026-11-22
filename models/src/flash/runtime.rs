@@ -254,6 +254,8 @@ pub struct FlashSlot<'a> {
     /// wrote for the next window.
     draft_outcome: Option<modelos_core::engine::policy::DraftOutcome>,
     lookup: Option<Lookup>,
+    /// The round the `batch` hook planned for the Step being built.
+    planned: modelos_core::engine::policy::StepRound,
     /// One-Request windows retired, over which the placement policy's
     /// `PcieAuto` reads the CPU pool's rate.
     alone_windows: u64,
@@ -566,6 +568,7 @@ impl<'a> FlashSlot<'a> {
             round: None,
             draft_outcome: None,
             lookup: None,
+            planned: modelos_core::engine::policy::StepRound::Window,
             alone_windows: 0,
             checkpoint: None,
             cpu: cpu.map(CpuRings::new),
@@ -1709,7 +1712,12 @@ impl<'a> FlashSlot<'a> {
         // moves their state (the repeated streams since `8523b214`); this is
         // the rule of `4ca8f338`, the build whose streams read as text.
         let live = self.requests.iter().flatten().count();
-        let lone = live == 1 && batch.len() == 1;
+        // The `batch` hook planned the round: one Request's window or
+        // prefill on state slot 0, or the slot window. A planned window
+        // still never takes slot 0 while another Request is live there.
+        let lone = self.planned != modelos_core::engine::policy::StepRound::Slots
+            && live == 1
+            && batch.len() == 1;
         let context = self.model().image().description().context;
         let max_drafts = self.model().live().draft.max_drafts as usize;
         let mut moved = None;
@@ -2304,6 +2312,7 @@ impl<'a> FlashSlot<'a> {
             round: None,
             draft_outcome: None,
             lookup: None,
+            planned: modelos_core::engine::policy::StepRound::Window,
             alone_windows: 0,
             checkpoint: None,
             cpu: None,
@@ -2621,29 +2630,28 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
         Ok(())
     }
-    /// Every row is one token of an admitted request. A Work covers `count`
-    /// tokens from `position`, its first (a prompt may span fenced Steps, as
-    /// Qwen's rounds read it), inside the Live port's own token count. One
-    /// round runs one `window` template over its rows, so each Work is cut
-    /// to the quantum and to the largest window, and the batch must fit it.
-    /// A round takes up to the largest window's rows (see `normalize`); once
-    /// several Requests share slot windows, a row a state slot.
-    fn round_rows(&self) -> u32 {
-        // Several live Requests share the slot window, a row each in its
-        // own state slot, as at `4ca8f338`.
-        if self.requests.iter().flatten().count() > 1 {
-            return MAX_SLOTS as u32;
+    /// What Flash's rounds hold (`policy::Shape`): one Request's window
+    /// round, as wide as its widest window template inside the Live port's
+    /// own token count; the prefill template, offered once this build sizes
+    /// its arena (`Policy::any_prefill`); and the slot window, a row of each
+    /// of `MAX_SLOTS` Requests in its own state slot, as at `4ca8f338`. The
+    /// `batch` hook picks among them for each Step (`policy::step_plan`).
+    fn shape(&self) -> modelos_core::engine::policy::Shape {
+        let window = self.widest_window().unwrap_or(1);
+        modelos_core::engine::policy::Shape {
+            window,
+            each: window,
+            prefill: if modelos_core::engine::Policy::any_prefill() {
+                self.largest_window().unwrap_or(0)
+            } else {
+                0
+            },
+            slots: MAX_SLOTS as u32,
         }
-        // The Image's header bounds a round (`ROLE_ENGINE_QUANTUM rows=4`
-        // is `bounds.prefill_quantum = image.rows`), so a prompt round is
-        // that wide; answering the window's 8 here only made `normalize`
-        // widen a round the engine then advanced by the header's figure.
-        // The same width `normalize` runs a prompt round at: the engine
-        // advances a Request by this quantum a round, so a wider figure here
-        // than the round's own rows leaves the engine's position ahead of
-        // the model's frontier (serial 2: position 0x9d, frontier 0x10, and
-        // the third round's answer refused `State`).
-        self.widest_window().unwrap_or(1)
+    }
+    /// The round the `batch` hook planned for the next Step.
+    fn plan_round(&mut self, round: modelos_core::engine::policy::StepRound) {
+        self.planned = round;
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::Placement) {
         if let Some(filler) = self.filler {
@@ -2669,26 +2677,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.filler
             .map(|filler| filler as &dyn modelos_core::engine::policy::SwapTable)
     }
-    /// The prompt rows a Request runs a round: one while several Requests
-    /// share the slot window, the window's rows when one runs alone.
-    fn prompt_rows(&self) -> u32 {
-        if self.requests.iter().flatten().count() > 1 {
-            return 1;
-        }
-        self.widest_window().unwrap_or(1)
-    }
-    /// The prefill template's rows, which the owner may pick for a Step
-    /// of one Request: offered once this build sizes its arena
-    /// (`Policy::any_prefill`), and never while several Requests share
-    /// the slot window, whose rounds are a row a Request.
-    fn prefill_rows(&self) -> u32 {
-        if !modelos_core::engine::Policy::any_prefill()
-            || self.requests.iter().flatten().count() > 1
-        {
-            return 0;
-        }
-        self.largest_window().unwrap_or(0)
-    }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         if quantum == 0 {
             return Err(Error::Invalid);
@@ -2700,12 +2688,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // port), and the 1-row template advances its state inside its own
         // graph. A decode round is one token, as Qwen's `round_rows`: the
         // engine hands the prompt's length as the Work's count every round.
-        // The owner's quantum names the round it picked for this Step; the
-        // bound is the widest round it could have picked.
-        let window = if self.prefill_rows() > 0 {
-            self.largest_window()?
-        } else {
-            self.widest_window()?
+        // The `batch` hook planned this Step's round (`plan_round`); the
+        // bound is that round's widest template.
+        let window = match self.planned {
+            modelos_core::engine::policy::StepRound::Prefill => self.largest_window()?,
+            modelos_core::engine::policy::StepRound::Window
+            | modelos_core::engine::policy::StepRound::Slots => self.widest_window()?,
         };
         let rows = |work: &Work| -> Result<u32> {
             if work.count == 0 || work.position >= limit {

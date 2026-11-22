@@ -160,22 +160,14 @@ pub trait Runtime<'a> {
     fn release(&mut self, work: Work) -> Result<()>;
     /// Bound current Work to actual input phase, causal prefix and quantum.
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()>;
-    /// The most prompt tokens one round of this model consumes. The owner's
-    /// prefill quantum, which is how far a prefill round advances a
-    /// Request, stays within it.
-    fn round_rows(&self) -> u32 {
-        u32::MAX
+    /// What this model's rounds hold, as data the `batch` hook plans each
+    /// Step from (`policy::Shape`, `policy::step_plan`).
+    fn shape(&self) -> crate::engine::policy::Shape {
+        crate::engine::policy::Shape::OPEN
     }
-    /// The most prompt tokens one round consumes of each Request in it.
-    fn prompt_rows(&self) -> u32 {
-        u32::MAX
-    }
-    /// The rows of the prefill template a Step's prompt round may take
-    /// instead of the window when the owner picks it for that Step
-    /// (`policy::prompt_round`); 0 for a model with no prefill round.
-    fn prefill_rows(&self) -> u32 {
-        0
-    }
+    /// The round the `batch` hook planned for the next Step; a model with
+    /// one kind of round ignores it.
+    fn plan_round(&mut self, _round: crate::engine::policy::StepRound) {}
     /// The placement table the Instance's policy writes, for a model that
     /// owns a cache. A model with no cache ignores it.
     fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
@@ -328,14 +320,11 @@ impl<'a> Native<'a> {
     pub(crate) fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
         self.port.normalize(b, q)
     }
-    pub(crate) fn round_rows(&self) -> u32 {
-        self.port.round_rows()
+    pub(crate) fn shape(&self) -> crate::engine::policy::Shape {
+        self.port.shape()
     }
-    pub(crate) fn prompt_rows(&self) -> u32 {
-        self.port.prompt_rows()
-    }
-    pub(crate) fn prefill_rows(&self) -> u32 {
-        self.port.prefill_rows()
+    pub(crate) fn plan_round(&mut self, round: crate::engine::policy::StepRound) {
+        self.port.plan_round(round)
     }
     pub(crate) fn set_placement(&mut self, table: crate::engine::policy::Placement) {
         self.port.set_placement(table)

@@ -117,8 +117,11 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
         self.native().normalize(b, q)
     }
-    fn prompt_rows(&self) -> u32 {
-        self.native().prompt_rows()
+    fn shape(&self) -> modelos_core::engine::policy::Shape {
+        modelos_core::engine::policy::Shape {
+            each: self.native().prompt_rows(),
+            ..modelos_core::engine::policy::Shape::OPEN
+        }
     }
     fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
         self.native().preferred_prefix_tokens(position, maximum)

@@ -415,6 +415,8 @@ pub struct Gpu<'a> {
     pub(crate) serial: u64,
     count: usize,
     pub(crate) quantum: u32,
+    /// The `batch` hook's plan for the Step being built (`plan_step`).
+    pub(crate) plan: Option<crate::engine::policy::StepPlan>,
     batch: *mut Work,
     capacity: usize,
 }
@@ -445,6 +447,7 @@ impl<'a> Gpu<'a> {
             serial: 0,
             count: 0,
             quantum: 0,
+            plan: None,
             batch: core::ptr::null_mut(),
             capacity: 0,
         }

@@ -532,6 +532,13 @@ pub trait Engine {
         }
         Ok(initial)
     }
+    /// The `batch` hook for the next Step, before its quantum: plan its
+    /// round and rows from the policy's table and the model's shape
+    /// (`policy::step_plan`). An engine with no rounds of its own plans
+    /// nothing.
+    fn plan_step(&mut self, _live: u32, _work: &[Work]) -> Result<()> {
+        Ok(())
+    }
     /// Post a Step; `true` means the output is already complete. The default
     /// runs it synchronously.
     fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
@@ -2124,6 +2131,10 @@ impl<E: Engine> Instance<E> {
                 }
             }
         }
+        // The `batch` hook plans this Step's round and rows, for every
+        // Step, from the policy's table and the model's declared shape.
+        let live = self.requests.iter().flatten().count() as u32;
+        self.engine.plan_step(live, &self.batch[..n])?;
         let quantum = if phase == Phase::Prefill {
             // Dynamic snapshots need a consumed prefix shorter than the
             // prompt, so a later hit can run its last input and output head.
