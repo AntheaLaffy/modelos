@@ -781,19 +781,44 @@ pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
 /// The caller still binds the selected bank's actual Mapping and sampling
 /// epoch. A granule that straddles views/padding has no attribution.
 pub fn access_region(raw: &[u8], address: u64, bytes: u64) -> Result<Option<Region>> {
+    Ok(access_region_index(raw, address, bytes)?.map(|(_, region)| region))
+}
+/// Stable declaration index for a caller-charged counter row. This is the
+/// same geometry walk as access_region, with no second state decoder.
+pub fn access_region_index(
+    raw: &[u8],
+    address: u64,
+    bytes: u64,
+) -> Result<Option<(usize, Region)>> {
     extent(address, bytes, 1 << 57)?;
-    let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
     let mut selected = None;
-    let mut consider = |region: Region| -> Result<()> {
-        if region.bytes != 0
-            && address >= region.address
+    visit_access_regions(raw, |index, region| {
+        if address >= region.address
             && address - region.address < region.bytes
             && bytes <= region.bytes - (address - region.address)
         {
             if selected.is_some() {
                 return Err(Error::Invalid);
             }
-            selected = Some(region);
+            selected = Some((index, region));
+        }
+        Ok(())
+    })?;
+    Ok(selected)
+}
+pub fn access_region_count(raw: &[u8]) -> Result<usize> {
+    visit_access_regions(raw, |_, _| Ok(()))
+}
+fn visit_access_regions(
+    raw: &[u8],
+    mut visit: impl FnMut(usize, Region) -> Result<()>,
+) -> Result<usize> {
+    let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    let mut count = 0usize;
+    let mut consider = |region: Region| -> Result<()> {
+        if region.bytes != 0 {
+            visit(count, region)?;
+            count = count.checked_add(1).ok_or(Error::Capacity)?;
         }
         Ok(())
     };
@@ -838,7 +863,7 @@ pub fn access_region(raw: &[u8], address: u64, bytes: u64) -> Result<Option<Regi
             ..Region::default()
         })?;
     }
-    Ok(selected)
+    Ok(count)
 }
 /// # Safety
 /// Raw Image bytes and scratch remain live through every use of the returned

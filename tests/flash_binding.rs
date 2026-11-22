@@ -212,6 +212,7 @@ fn actual() {
                 bank: slot,
                 role: region.role,
                 layer: region.layer,
+                counter: None,
             };
             let at = view.range.address().next_multiple_of(65536);
             assert!(at + 65536 <= view.range.address() + view.range.bytes());
@@ -504,6 +505,7 @@ fn activation_binding_uses_mappings_own_pin_and_subrange_offset() {
             bank: 0,
             role: 5,
             layer: 2,
+            counter: None,
         };
         let rooted = modelos_core::gpu::fault::Binding {
             version: 1,

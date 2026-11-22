@@ -210,6 +210,11 @@ pub trait Runtime<'a> {
     ) -> Result<Option<crate::memory::access::StateView<'_>>> {
         Ok(None)
     }
+    /// Model-charged per-view observations, read between Steps. Counts are
+    /// inputs only and retain their original version/epoch identities.
+    fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
+        None
+    }
     /// What the model's placement mechanism counted, read by the placement
     /// policy between Steps (`policy::PlacementState::observe`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
@@ -325,6 +330,9 @@ impl<'a> Binding<'a> {
     }
     pub fn join_source(&self, layer: u32, key: u32) -> Result<super::join::Eligibility> {
         self.port.join_source(layer, key)
+    }
+    pub fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
+        self.port.state_counts()
     }
     pub(crate) fn activation_id(&self) -> u64 {
         self.port.activation_id()

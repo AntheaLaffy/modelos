@@ -213,6 +213,9 @@ pub struct StateView<'a> {
     pub bank: u32,
     pub role: u32,
     pub layer: u32,
+    /// This model's charged row, if it retains a complete per-view table.
+    /// A legacy caller can keep its single observation row instead.
+    pub counter: Option<&'a StateCounter>,
 }
 /// Read-only counters for an exact physical state view in a retained Object.
 /// Offset is within that Object, not the canonical Image or selected GPU VA.
@@ -227,6 +230,40 @@ pub struct StateUsage {
     pub role: u32,
     pub layer: u32,
     pub counts: AccessCounts,
+}
+/// One caller-charged counter row. Only the serialized attribution mechanism
+/// writes it; a policy borrows its read-only value between Steps.
+pub struct StateCounter(core::cell::Cell<Option<StateUsage>>);
+impl StateCounter {
+    pub const fn new() -> Self {
+        Self(core::cell::Cell::new(None))
+    }
+    pub fn get(&self) -> Option<StateUsage> {
+        self.0.get()
+    }
+}
+/// Borrowed mechanism inputs. Rows with no sample remain None; old rows name
+/// their exact Object version and epoch and never grant current ownership.
+#[derive(Clone, Copy)]
+pub struct StateCounters<'a> {
+    rows: &'a [StateCounter],
+}
+impl<'a> StateCounters<'a> {
+    pub fn new(rows: &'a [StateCounter]) -> Self {
+        Self { rows }
+    }
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+    pub fn row(&self, index: usize) -> Option<&'a StateCounter> {
+        self.rows.get(index)
+    }
+    pub fn observations(&self) -> impl Iterator<Item = StateUsage> + '_ {
+        self.rows.iter().filter_map(StateCounter::get)
+    }
 }
 /// Attribute only a complete granule within a model-declared state view.
 /// Unlike native KV-pool accounting, this does not classify the entire
@@ -278,8 +315,12 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
         layer: view.layer,
         counts: AccessCounts::default(),
     };
-    if let Some(old) = usage {
-        let mut identity = *old;
+    let previous = match view.counter {
+        Some(counter) => counter.get(),
+        None => *usage,
+    };
+    if let Some(old) = previous {
+        let mut identity = old;
         identity.counts = AccessCounts::default();
         if identity == next {
             next.counts = old.counts;
@@ -292,5 +333,8 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
         .saturating_add(u64::from(observation.count()));
     next.counts.subregions |= observation.subregions();
     *usage = Some(next);
+    if let Some(counter) = view.counter {
+        counter.0.set(Some(next));
+    }
     Ok(Some(next))
 }

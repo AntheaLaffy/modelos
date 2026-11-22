@@ -2768,7 +2768,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     continue;
                 }
                 let canonical = range.canonical + (address - range.selected);
-                let Some(region) = super::state::access_region(raw, canonical, bytes)? else {
+                let Some((index, region)) =
+                    super::state::access_region_index(raw, canonical, bytes)?
+                else {
                     return Ok(None);
                 };
                 return Ok(Some(modelos_core::memory::access::StateView {
@@ -2778,10 +2780,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     bank: slot as u32,
                     role: region.role,
                     layer: region.layer,
+                    counter: self.composition.as_ref().and_then(|composition| {
+                        let count = super::state::access_region_count(raw).ok()?;
+                        composition
+                            .state_counts()
+                            .row(slot.checked_mul(count)?.checked_add(index)?)
+                    }),
                 }));
             }
         }
         Ok(None)
+    }
+    fn state_counts(&self) -> Option<modelos_core::memory::access::StateCounters<'_>> {
+        self.composition.as_ref().map(Composition::state_counts)
     }
     fn join_source(&self, layer: u32, key: u32) -> Result<modelos_core::model::join::Eligibility> {
         let model = self.model();

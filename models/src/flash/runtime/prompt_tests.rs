@@ -124,6 +124,17 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 )
             }
             .unwrap();
+            let raw_state = model
+                .image()
+                .part(modelos_core::image::Part::State)
+                .unwrap()
+                .unwrap();
+            let state_rows = crate::flash::state::access_region_count(raw_state).unwrap();
+            assert_eq!(
+                frame.state_counts().len(),
+                state_rows * model.live().slots.count as usize
+            );
+            assert_eq!(frame.state_counts().observations().count(), 0);
             unsafe {
                 frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap())
             }
@@ -175,6 +186,81 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 let mut banks = [None; MAX_REQUESTS];
                 banks[0] = Some(&bank);
                 slot.bind_state_banks(banks);
+                // The actual Runtime port links each physical view to its
+                // own charged row. Interleaving A,B,A must retain both A
+                // samples instead of using only Instance's last-row input.
+                let (gdn, _) = crate::flash::state::gdn_layer(raw_state, 0).unwrap();
+                let qsa = crate::flash::state::qsa_layer(raw_state, 0).unwrap();
+                let addresses = [
+                    gdn.next_multiple_of(65536),
+                    qsa.pool.key.next_multiple_of(65536),
+                    gdn.next_multiple_of(65536),
+                ];
+                let binding = modelos_core::gpu::fault::Binding {
+                    version: 1,
+                    channel: 9,
+                    instance: 0x20000,
+                    bytes: 4096,
+                    aperture: 2,
+                    roots: 1,
+                    owned: 1,
+                    reserved: 0,
+                };
+                let mut latest = None;
+                for (address, count) in addresses.into_iter().zip([11, 7, 5]) {
+                    let view = slot.access_view(address, 65536).unwrap().unwrap();
+                    assert!(view.counter.is_some());
+                    let event = modelos_core::gpu::access::Event {
+                        address,
+                        instance: binding.instance,
+                        instance_aperture: 2,
+                        aperture: 0,
+                        physical: false,
+                        count,
+                        subregions: 5,
+                        bank: 1,
+                        tag: 3,
+                        engine: 0,
+                        peer: 0,
+                    };
+                    unsafe {
+                        modelos_core::memory::access::observe_state(
+                            &owner.memory,
+                            &mut latest,
+                            &view,
+                            event,
+                            &binding,
+                            65536,
+                            100 + mode,
+                        )
+                    }
+                    .unwrap()
+                    .unwrap();
+                }
+                let counts = slot.state_counts().unwrap();
+                assert_eq!(counts.observations().count(), 2);
+                let a = counts
+                    .observations()
+                    .find(|r| r.role == 0 && r.layer == 0)
+                    .unwrap();
+                let b = counts
+                    .observations()
+                    .find(|r| r.role == 5 && r.layer == 0)
+                    .unwrap();
+                assert_eq!(
+                    (
+                        a.counts.notifications,
+                        a.counts.accesses,
+                        b.counts.notifications,
+                        b.counts.accesses
+                    ),
+                    (2, 16, 1, 7)
+                );
+                assert_eq!(
+                    (a.bank, b.bank, a.epoch, b.epoch),
+                    (0, 0, 100 + mode, 100 + mode)
+                );
+                assert_eq!(latest, Some(a));
                 slot.reserve(batch[0], &[7, 8, 9, 10, 11], 3).unwrap();
                 // Bank ownership and committed values are emulated; no
                 // preceding GPU execution is claimed by this test.

@@ -55,6 +55,7 @@ pub enum HostBuffer {
     JoinTable,
     JoinSeed,
     JoinPolicyVersion,
+    StateCounts,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -67,7 +68,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 13],
-    host: [Span; 20],
+    host: [Span; 21],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -149,7 +150,15 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 20];
+        let mut host = [Span::default(); 21];
+        let state_rows = match model
+            .image()
+            .part(modelos_core::image::Part::State)
+            .map_err(|_| Error::Invalid)?
+        {
+            Some(raw) => super::super::state::access_region_count(raw)? as u64,
+            None => 0,
+        };
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([
@@ -183,6 +192,11 @@ impl CompositionLayout {
             bytes(&[u64::from(g.layers), u64::from(g.experts), 4])?,
             join.host_bytes,
             8,
+            bytes(&[
+                state_rows,
+                u64::from(model.live().slots.count),
+                core::mem::size_of::<modelos_core::memory::access::StateCounter>() as u64,
+            ])?,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -247,6 +261,17 @@ impl<'a> CompositionFrame<'a> {
             return Err(Error::Invalid);
         }
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        let counts = layout.host(HostBuffer::StateCounts);
+        let count = counts.bytes as usize
+            / core::mem::size_of::<modelos_core::memory::access::StateCounter>();
+        let rows = cpu
+            .as_mut_ptr()
+            .add(counts.offset as usize)
+            .cast::<modelos_core::memory::access::StateCounter>();
+        for i in 0..count {
+            rows.add(i)
+                .write(modelos_core::memory::access::StateCounter::new());
+        }
         let seed = layout.host(HostBuffer::JoinSeed);
         let words = core::slice::from_raw_parts_mut(
             cpu.as_mut_ptr().add(seed.offset as usize).cast::<u32>(),
@@ -274,6 +299,22 @@ impl<'a> CompositionFrame<'a> {
         }
         self.mapped = Some(range);
         Ok(())
+    }
+    /// Read-only per-view inputs in the original charged frame. Empty rows
+    /// have no attribution; callers order their reads at the policy hook.
+    pub fn state_counts(&self) -> modelos_core::memory::access::StateCounters<'a> {
+        let span = self.layout.host(HostBuffer::StateCounts);
+        let rows = unsafe {
+            core::slice::from_raw_parts(
+                self.cpu
+                    .as_ptr()
+                    .add(span.offset as usize)
+                    .cast::<modelos_core::memory::access::StateCounter>(),
+                span.bytes as usize
+                    / core::mem::size_of::<modelos_core::memory::access::StateCounter>(),
+            )
+        };
+        modelos_core::memory::access::StateCounters::new(rows)
     }
     pub fn finish(self, graph: Graph<'a>, arena: MappedRange<'a>) -> Result<Composition<'a>> {
         if arena.bytes() < self.layout.arena_bytes {
@@ -329,6 +370,9 @@ pub struct Composition<'a> {
 impl<'a> Composition<'a> {
     pub fn layout(&self) -> CompositionLayout {
         self.frame.layout
+    }
+    pub fn state_counts(&self) -> modelos_core::memory::access::StateCounters<'a> {
+        self.frame.state_counts()
     }
     /// Bind the captured routing-key port and the Image-declared Join to this
     /// same activation-owned coherent frame, before publishing its CPU worker.

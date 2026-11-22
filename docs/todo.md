@@ -749,12 +749,30 @@ agree (quotes 395, 396).
   fall within the original slot families. No live-map/data initialization or
   hardware qualification is inferred. The shared policy ABI must still consume
   these optional view/native-pool inputs; item 7 stays open for that integration.
-  The geometry/retained-view subset passed before the concurrent loader edit;
-  the full increment's required checks are currently blocked by that edit's
+  At `cf2c865b`, the geometry/retained-view subset passed before the concurrent
+  loader edit; the full increment's required checks were blocked by that edit's
   unresolved `engine::policy_abi` import in `policy/loaded.rs`. The new runtime
-  transport is not yet qualified by those suites; the next published source
-  increment triggers their detached rerun. The loader owner has the error and
-  public input API in its lane handoff.
+  transport was not qualified by those suites. A subsequent rerun passes the
+  model/Program, native-owner and GPU host suites; OS lib tests hit the loader
+  owner's concurrent control-reply signature transition. Its input API and
+  diagnostics are in the lane handoff; final confirmation is still pending.
+
+- Progress (2026-11-22): the existing Flash composition frame now charges
+  one counter row for every schema-declared physical state view and slot.
+  Each retained StateView links its own row, so notifications interleaved
+  across views retain independent counts rather than replacing the latest
+  Instance input. `Runtime`/`Binding.state_counts` exposes read-only rows to
+  the between-Step adapter; the latest-row Instance API remains available.
+  The same state-geometry walk supplies view indices and exact row capacity;
+  no second state decoder, allocation path or policy choice is added. A host
+  check binds the actual Image/charged frame/Mapping owners and interleaves
+  GDN/Q8/GDN notifications across three epochs, preserving both views' counts.
+  All mandatory host test suites now pass, including both OS lib modes. A
+  separate freestanding check compiles (rc=0), with the loader owner's retained
+  `Loaded.object` field producing its remaining warning; the whole build is not
+  yet warning-free. Additional native-owner confirmation is detached. Shared
+  Engine/loader consumption remains the peer integration; no physical counter
+  or arithmetic is qualified here.
 
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
