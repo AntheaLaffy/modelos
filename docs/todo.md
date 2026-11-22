@@ -52,7 +52,7 @@ Each item says what is there now, what changes, and when it is done.
 - Done when: Flash reads its draft choice from the table, and Strata's tests move with
   the policy.
 
-### 3. Step shape into the `batch` hook; cancel on disconnect (part 2)
+### 3. Step shape into the `batch` hook; cancel on disconnect (part 2). Done in `609aea1a` and `c83d8ce0`.
 
 - Now:
   - Flash narrows a Step by its own rules (`models/src/flash/runtime.rs`):
