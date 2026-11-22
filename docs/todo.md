@@ -24,7 +24,7 @@ Each item says what is there now, what changes, and when it is done.
 
 ## Step 1: the design's gaps (`docs/design-status.md` parts 1 to 8)
 
-### 1. PcieAuto and the adaptive tier into the `observe` hook (part 7). In progress.
+### 1. PcieAuto and the adaptive tier into the `observe` hook (part 7). Done in `75ab6430`.
 
 - Now: both are policy decisions made in Flash's code.
   - Strata's `PcieAuto` runs in `models/src/flash/runtime.rs` `retire`.
