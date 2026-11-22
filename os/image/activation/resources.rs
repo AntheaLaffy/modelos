@@ -117,6 +117,23 @@ fn page(bytes: u64) -> Result<u64> {
 }
 /// Original Memory backing held while old Requests and mappings drain.
 /// There is no initialized second pool, and Drop grants no release or fence.
+/// What the Instance's binding reads of the body's activation Step once
+/// it fenced: its id, an empty batch, complete. Taken from the Step itself
+/// (`of`) after every node fenced, so the Step's node storage is not held
+/// for the Instance's life.
+pub(crate) struct Fenced{id:u64}
+impl Fenced{
+    pub(crate) fn of(step:&super::body::BodyStep)->Result<Self>{
+        if step.status()!=Status::Complete||!step.batch().is_empty(){return Err(Error::State)}
+        Ok(Self{id:step.id()})
+    }
+}
+impl crate::ActivationStep for Fenced{
+    fn activation_id(&self)->u64{self.id}
+    fn activation_batch_empty(&self)->bool{true}
+    fn activation_state(&self)->crate::engine::objects::ActivationState{crate::engine::objects::ActivationState::Complete}
+}
+
 #[must_use="Keep the charged next-state backing through activation or recovery"]
 pub(crate) struct ReservedState{
     key:u64,
@@ -187,7 +204,7 @@ pub struct Resources<'c> {
     step: Option<Step<'static, 3, 0>>,
     /// The activation Step a joined native Resources took from the body
     /// once it fenced: the Instance's binding names it.
-    activation: Option<alloc::boxed::Box<super::body::BodyStep>>,
+    activation: Option<Fenced>,
     /// Whether the initial copy is a node of the body's activation Step.
     joined: bool,
     /// That node, and whether it was appended.
@@ -684,7 +701,7 @@ impl<'c> Resources<'c> {
                 return Err(Error::Stale);
             }
             self.device = Some(device);
-            self.activation = Some(step);
+            self.activation = Some(Fenced::of(&step)?);
             self.attach_model_views()?;
             self.done = true;
             return Ok(true);
@@ -1009,7 +1026,7 @@ impl<'c> Resources<'c> {
         if let Some(step) = self.step.as_ref() {
             return Ok(step);
         }
-        Ok(&**self.activation.as_ref().ok_or(Error::State)?)
+        Ok(self.activation.as_ref().ok_or(Error::State)?)
     }
     /// The id the next Step continues after: past this owner's own id and
     /// its proof's.

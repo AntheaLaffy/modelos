@@ -253,7 +253,7 @@ impl<'c> Resources<'c>{
             let plan:*const crate::memory::Move=(*moves)[index].as_ref().ok_or(Error::State)?;
             if !matches!(node.op,Op::Move{plan:p}if ptr::eq(p,plan)){return Err(Error::Stale)}
         }
-        self.device=Some(device);self.activation=Some(step);
+        self.device=Some(device);self.activation=Some(Fenced::of(&step)?);
         self.record_state_copy();Ok(true)
     }
     fn record_state_copy(&self){

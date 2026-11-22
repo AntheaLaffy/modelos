@@ -869,8 +869,11 @@ const CACHE_RESERVE: u64 = 4 << 30;
 /// The most loads one body carries, each a node of its one Step: Flash's
 /// shipped Image has 1,839.
 /// A graph Image's cache fill adds three reads a resident slot, a copy a
-/// VRAM chunk and one a VRAM bank.
-pub(crate) const BODY_NODES: usize = 16384;
+/// VRAM chunk and one a VRAM bank: Flash's shipped Image needs about
+/// 44,000 (2,106 loads; its fill stopped at `Capacity` a third of the way
+/// through at 16,384, `bench-flash-prefill-1client-1795306916096388985`).
+/// A node index is a `u16`, so this is the most one Step can hold.
+pub(crate) const BODY_NODES: usize = 1 << 16;
 /// The body's one activation Step.
 pub(crate) type BodyStep = Step<'static, BODY_NODES, 0>;
 
