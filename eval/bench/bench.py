@@ -344,39 +344,55 @@ def cmd_run(a, entry=None):
         # `case` is the key a table reports by, so it names the experiment
         # (stable across runs) rather than the job's per-submission name.
         row.update(case=a.experiment, run=e["case"], bench=bench_block)
-        # A perf job records its numbers inside done.json; a gpu job leaves
-        # them in its own receipts, which are the ones its table reads.
-        if receipt.get("measurements") is not None:
-            row["values"]["measurements"] = receipt["measurements"]
-        for name, path in (("measurements", "perf-done.json"),
-                           ("activation", "lifecycle/activation.json"),
-                           ("parking", "lifecycle/idle-cost.json"),
-                           ("together", "lifecycle/together.json")):
-            candidate = output / path
-            if candidate.is_file():
-                row["values"].setdefault(name, json.loads(candidate.read_text()))
-        # A gpu job's receipt lives in done.json itself, one key per producer
-        # (strata_baseline among them); a table names that key directly.
-        for key in ("strata_baseline", "lifecycle", "offload_oracle"):
-            if receipt.get(key) is not None:
-                row["values"].setdefault(key, receipt[key])
-        row["values"]["pass"] = bool(receipt.get("pass_"))
-        capability = receipt.get("capabilities", {})
-        if "distinct_instances" in capability:
-            row["values"]["multi_image"] = {key: capability.get(key) for key in
-                ("distinct_instances", "checkpoint_types", "requests", "complete", "pass_", "diagnostic")}
-            row["boundary"] += "; " + capability["boundary"]
-        # A latency is only a latency if the tokens behind it are the ones the model should produce: 47
-        # Flash jobs between 11-12 23:16 and 11-13 05:24 reported timings for garbled text. Every line
-        # now carries its output agreement with the reference engine, pooled over the cases both answered.
-        row["values"]["agreement"] = output_agreement(scene, output, receipt)
-        # The compiled Image can predate the checkout that submits the job.
-        row["image_source_identity"] = receipt.get("configuration", {}).get("build", {}).get("source_identity")
+        values_of(row, receipt, output, scene)
         with (ROOT / "results/index.jsonl").open("a") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX)
             stream.write(json.dumps(row, separators=(",", ":")) + "\n")
         report_witness(receipt, output)
     return code
+
+
+def values_of(row, receipt, job, scene):
+    """Everything a results row carries from its job, for both writers.
+
+    `cmd_run` writes a row for the run it just waited on, and `cmd_index`
+    recovers one for a job whose row a checkout or a crash lost. They must
+    write the same row, or a recovered job is numberless in every table: a
+    gpu job's numbers live in `done.json`'s own keys (`strata_baseline`,
+    `lifecycle`, `offload_oracle`, `capabilities`) and in the receipt files
+    beside it, not under `measurements`.
+
+    A latency is only a latency if the tokens behind it are the ones the
+    model should produce: 47 Flash jobs between 11-12 23:16 and 11-13 05:24
+    reported timings for garbled text. Every line carries its output
+    agreement with the reference engine, pooled over the cases both answered.
+    A recovered row is a row, so it carries that agreement too; for a faulted
+    run it is the segments the witness saved before the fault.
+    """
+    output = Path(job)
+    if receipt.get("measurements") is not None:
+        row["values"]["measurements"] = receipt["measurements"]
+    for name, path in (("measurements", "perf-done.json"),
+                       ("activation", "lifecycle/activation.json"),
+                       ("parking", "lifecycle/idle-cost.json"),
+                       ("together", "lifecycle/together.json")):
+        candidate = output / path
+        if candidate.is_file():
+            row["values"].setdefault(name, json.loads(candidate.read_text()))
+    # A gpu job's receipt lives in done.json itself, one key per producer
+    # (strata_baseline among them); a table names that key directly.
+    for key in ("strata_baseline", "lifecycle", "offload_oracle"):
+        if receipt.get(key) is not None:
+            row["values"].setdefault(key, receipt[key])
+    row["values"]["pass"] = bool(receipt.get("pass_"))
+    capability = receipt.get("capabilities", {})
+    if "distinct_instances" in capability:
+        row["values"]["multi_image"] = {key: capability.get(key) for key in
+            ("distinct_instances", "checkpoint_types", "requests", "complete", "pass_", "diagnostic")}
+        row["boundary"] += "; " + capability["boundary"]
+    row["values"]["agreement"] = output_agreement(scene, output, receipt)
+    # The compiled Image can predate the checkout that submits the job.
+    row["image_source_identity"] = receipt.get("configuration", {}).get("build", {}).get("source_identity")
 
 
 def cmd_index(a):
@@ -418,17 +434,7 @@ def cmd_index(a):
             print(f"skip {job.name}: {error}")
             continue
         row.update(case=name, run=e["case"], bench=dict(experiment=name, claim=e["claim"], job=str(job)))
-        if receipt.get("measurements") is not None:
-            row["values"]["measurements"] = receipt["measurements"]
-        for label, name_file in (("measurements", "perf-done.json"),):
-            candidate = job / name_file
-            if candidate.is_file():
-                row["values"].setdefault(label, json.loads(candidate.read_text()))
-        row["values"]["pass"] = bool(receipt.get("pass_"))
-        # A recovered row is a row: it carries the agreement a live run would
-        # have written, which for a faulted run is the segments the witness
-        # saved before the fault.
-        row["values"]["agreement"] = output_agreement({}, job, receipt)
+        values_of(row, receipt, job, {})
         with stream_path.open("a") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX)
             stream.write(json.dumps(row, separators=(",", ":")) + "\n")
@@ -893,6 +899,8 @@ def cmd_report(a):
         return
     if tables.get("mode") == "parking":
         return report_parking(tables, by_case)
+    if tables.get("mode") == "numbers":
+        return report_numbers(tables, by_case)
     if tables.get("mode") == "per-model":
         return report_per_model(tables, by_case)
     if tables.get("mode") == "static":
@@ -1009,6 +1017,60 @@ def cmd_report(a):
         print(f"| {line_case} | " + " | ".join(values) + " |")
     # A caveat that only lives in the TOML is invisible to whoever reads the table, and the whole
     # point of a boundary note is that the reader of the numbers sees it.
+    if tables.get("note"):
+        print("\n" + tables["note"])
+
+
+def report_numbers(tables, by_case):
+    """The ten numbers, one row each, from the receipts a row names.
+
+    A number is a sentence with values in it (docs/numbers.md), so a cell is
+    either a value the receipt carries or the reason it carries none. A cell
+    prints the receipt's own "no receipt" only when the row says so; a value a
+    receipt has but the row does not name would be invisible, so `fields`
+    names the paths and a missing one prints as "-" rather than blank.
+    """
+    print(f"# {tables['title']}\n")
+    print("| " + " | ".join(tables["columns"]) + " |")
+    print("|" + "---|" * len(tables["columns"]))
+    def part(spec, line):
+        """One value from one receipt, or the reason it is absent.
+
+        A number in docs/numbers.md is a sentence with values in it (first
+        token p50 and p99, a fraction and the token count behind it), so a
+        cell is a sequence of values and read-between text; a bare string is
+        the sentence the receipts cannot supply, and it prints as written.
+        """
+        if isinstance(spec, str):
+            return spec
+        def one(paths):
+            paths = paths if isinstance(paths, list) else [paths]
+            return value_any(by_case.get(spec.get("line", line)), paths, spec.get("select"))
+
+        value = one(spec["field"])
+        # A quantity the receipt does not carry can still be its own numbers
+        # divided (`over`): an aggregate rate is tokens over the window they
+        # arrived in, not a field any engine writes.
+        if value is not None and "over" in spec:
+            divisor = one(spec["over"])
+            value = None if not divisor else value / divisor
+        if value is None:
+            return spec.get("missing", "-")
+        return spec.get("format", "%.2f") % (value * spec.get("scale", 1))
+
+    for row in tables["rows"]:
+        cells = []
+        for column in tables["columns"]:
+            spec = (row.get("cells") or {}).get(column)
+            if spec is None:
+                cells.append("-")
+            elif isinstance(spec, str):
+                cells.append(spec)
+            elif "parts" in spec:
+                cells.append("".join(part(one, spec.get("line")) for one in spec["parts"]))
+            else:
+                cells.append(part(spec, spec.get("line")))
+        print("| " + " | ".join(cells) + " |")
     if tables.get("note"):
         print("\n" + tables["note"])
 

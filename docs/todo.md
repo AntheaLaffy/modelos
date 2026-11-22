@@ -963,7 +963,21 @@ update from these commits; no design thesis or claim changes here.
 | 5 | First token and time a token | 10 | Free VRAM before a model loads |
 
 - 17. `eval/bench/tables/numbers.toml`, so `./modelos bench report numbers`
-  builds the table from the receipts.
+  builds the table from the receipts. Progress (2026-11-22): the table exists
+  with one row per number and one cell per system; a cell is a receipt field
+  (`field`), a sequence of fields and read-between text (`parts`), a quotient
+  of two of the receipt's own numbers (`over`: the 27B's aggregate rate is
+  its output tokens over its arrival window), or the sentence the receipts
+  cannot supply. Numbers 1, 2, 3, 7 and 9 print "no receipt" as
+  `docs/numbers.md` says; none is invented. Its cells read receipts [1]-[4]
+  through `results/index.jsonl`, so a rerun moves the numbers and the table
+  follows.
+  Progress: `bench index` now writes the same row as `bench run`; before,
+  a recovered job lost its `strata_baseline`/`lifecycle`/`offload_oracle` and
+  capability blocks, so every gpu number recovered from a job directory was
+  numberless. `values_of` is that one writer for both. The recovered Strata
+  row now carries `strata_baseline.agent` (`reused_fraction` 0.817049, first
+  token p50 584.77 ms, 4.64 ms a token).
 
 ## Step 4: optimization
 

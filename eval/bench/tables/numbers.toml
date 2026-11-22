@@ -1,0 +1,181 @@
+# The ten numbers (docs/numbers.md), built from the receipts that carry them.
+# `./modelos bench report numbers` regenerates this table.
+title = "The ten numbers: Flash against Strata, the 27B against vLLM and SGLang"
+columns = ["#", "Number", "Flash: ModelOS", "Flash: Strata", "27B: ModelOS", "27B: vLLM, SGLang", "Receipts"]
+mode = "numbers"
+# A cell is a receipt field (`field`, scaled and formatted), a sequence of
+# fields and read-between text (`parts`), or the sentence the receipts cannot
+# supply. A number with no receipt says so, as docs/numbers.md does, and a
+# value the receipt carries is read from the receipt rather than typed here,
+# so a rerun changes the table without editing it. A cell's `line` names the
+# results case it reads: the Flash ModelOS, Strata baseline, or 27B ModelOS
+# run, all taken on 11-22 on recorded SWE-smith agent traffic.
+
+note = """Receipts, by the job directory that produced them:
+[1] `bench-agent-swesmith-flash-1client-1795333657552395065`;
+[2] `bench-strata-agent-1client-1795332917434832902`;
+[3] `bench-agent-swesmith-27b-modelos-1795335304935766882`;
+[4] `bench-flash-sharegpt-1client-1795323243055384228`.
+
+Traffic: recorded SWE-smith agent sessions (MIT) rendered by Strata's own chat
+template, each turn's prompt being the session so far
+(`eval/traces/agent_swesmith.py`). Flash: 8 sessions, 61 turns, one closed-loop
+client, Strata's serve defaults. 27B: the same sessions on four closed-loop
+clients, each engine's prefix cache and documented MTP setting.
+
+These four receipts were taken on 11-22 before the order was corrected
+(`docs/design-status.md`); they stand as records, and the numbers with no
+receipt among them wait for step 3 of `docs/todo.md`. The 80.6% and 29.6% reuse
+figures of number 8 are `docs/todo.md`'s arithmetic over the runs' request
+logs, not a field in the receipt; Strata's 81.7% is `reused_fraction` itself.
+The 27B receipt carries no aggregate rate, so number 4 divides the loadgen's
+output tokens by its arrival window, which includes the closed-loop think time."""
+
+[[rows]]
+[rows.cells]
+"#" = "1"
+"Number" = "Models a GPU holds at the SLO"
+"Flash: ModelOS" = "no receipt; the scene is Flash and the 27B on one GPU"
+"Flash: Strata" = "Strata holds one model a process"
+"27B: ModelOS" = "same scene as Flash"
+"27B: vLLM, SGLang" = "vLLM sleep mode, one model awake at a time: no receipt"
+"Receipts" = "-"
+
+[[rows]]
+[rows.cells]
+"#" = "2"
+"Number" = "Cold start to first token"
+"Flash: ModelOS" = "no receipt"
+"Flash: Strata" = "no receipt"
+"27B: ModelOS" = "no receipt"
+"27B: vLLM, SGLang" = "no receipt"
+"Receipts" = "-"
+
+[[rows]]
+[rows.cells]
+"#" = "3"
+"Number" = "Wake to ready"
+"Flash: ModelOS" = "no receipt"
+"Flash: Strata" = "Strata has no park"
+"27B: ModelOS" = "no receipt"
+"27B: vLLM, SGLang" = "no receipt"
+"Receipts" = "-"
+
+[[rows]]
+[rows.cells]
+"#" = "4"
+"Number" = "Throughput under many clients"
+"Flash: ModelOS" = "one client only (Strata serves one at a time)"
+"Flash: Strata" = "one client only"
+"27B: vLLM, SGLang" = "no receipt: SGLang refused 0.85 static, rescheduled at 0.92 and 8 requests"
+"Receipts" = "[3]"
+
+[rows.cells."27B: ModelOS"]
+line = "agent-swesmith-27b-modelos"
+parts = [
+  { field = ["requests"], format = "%.0f" }, " of ", { field = ["complete"], format = "%.0f" },
+  " turns on four clients; ", { field = ["complete_output_tokens"], format = "%.0f" },
+  " output tokens over the ", { field = ["arrival_window_s"], format = "%.0f" },
+  " s arrival window = ",
+  { field = ["complete_output_tokens"], over = ["arrival_window_s"], format = "%.2f" },
+  " tok/s (the 2 s think time is inside the window)",
+]
+
+[[rows]]
+[rows.cells]
+"#" = "5"
+"Number" = "First token and time a token"
+"27B: vLLM, SGLang" = "no receipt"
+"Receipts" = "[1] [2] [3]"
+
+[rows.cells."Flash: ModelOS"]
+line = "agent-swesmith-flash-1client"
+parts = [
+  "first token p50 ", { field = ["ttft_p50_ms"] }, " ms, p99 ", { field = ["ttft_p99_ms"] },
+  " ms; ", { field = ["tpot_p50_ms"] }, " ms a token p50, ", { field = ["tpot_p99_ms"] }, " p99",
+]
+
+[rows.cells."Flash: Strata"]
+line = "strata-agent-1client"
+parts = [
+  "first token p50 ", { field = ["strata_baseline.agent.ttft_p50_ms"] }, " ms, p99 ",
+  { field = ["strata_baseline.agent.ttft_p99_ms"] }, " ms; ",
+  { field = ["strata_baseline.agent.tpot_p50_ms"] }, " ms a token p50, ",
+  { field = ["strata_baseline.agent.tpot_p99_ms"] }, " p99",
+]
+
+[rows.cells."27B: ModelOS"]
+line = "agent-swesmith-27b-modelos"
+parts = [
+  "first token p50 ", { field = ["ttft_p50_ms"] }, " ms, p99 ", { field = ["ttft_p99_ms"] },
+  " ms; ", { field = ["tpot_p50_ms"] }, " ms a token p50, ", { field = ["tpot_p99_ms"] }, " p99",
+]
+
+[[rows]]
+[rows.cells]
+"#" = "6"
+"Number" = "Flash's first token"
+"27B: ModelOS" = "-"
+"27B: vLLM, SGLang" = "-"
+"Receipts" = "[1] [2]"
+
+[rows.cells."Flash: ModelOS"]
+line = "agent-swesmith-flash-1client"
+parts = [
+  "p50 ", { field = ["ttft_p50_ms"] }, " ms, p99 ", { field = ["ttft_p99_ms"] },
+  " ms: prompts read eight rows a window round (docs/algorithms.md F7)",
+]
+
+[rows.cells."Flash: Strata"]
+line = "strata-agent-1client"
+parts = [
+  "p50 ", { field = ["strata_baseline.agent.ttft_p50_ms"] }, " ms, p99 ",
+  { field = ["strata_baseline.agent.ttft_p99_ms"] }, " ms",
+]
+
+[[rows]]
+[rows.cells]
+"#" = "7"
+"Number" = "Two models on one GPU"
+"Flash: ModelOS" = "no receipt for Flash with the 27B"
+"Flash: Strata" = "none"
+"27B: ModelOS" = "same scene as Flash"
+"27B: vLLM, SGLang" = "none"
+"Receipts" = "-"
+
+[[rows]]
+[rows.cells]
+"#" = "8"
+"Number" = "Prefix reuse across turns"
+"Flash: ModelOS" = "53 of 61 turns resumed; 80.6% of 291,027 prompt tokens reused"
+"27B: ModelOS" = "29.6% of 291,027 reused: 57 saves skipped `no_prefix_layout` (docs/todo.md item 13)"
+"27B: vLLM, SGLang" = "no receipt"
+"Receipts" = "[1] [2] [3]"
+
+[rows.cells."Flash: Strata"]
+line = "strata-agent-1client"
+parts = [
+  { field = ["strata_baseline.agent.reused_fraction"], format = "%.1f%%", scale = 100 },
+  " of ", { field = ["strata_baseline.agent.prompt_tokens"], format = "%.0f" },
+  " prompt tokens reused",
+]
+
+[[rows]]
+[rows.cells]
+"#" = "9"
+"Number" = "The gain only an OS policy gives"
+"Flash: ModelOS" = "no receipt; the scene follows number 7"
+"Flash: Strata" = "none"
+"27B: ModelOS" = "same scene as Flash"
+"27B: vLLM, SGLang" = "none"
+"Receipts" = "-"
+
+[[rows]]
+[rows.cells]
+"#" = "10"
+"Number" = "Free VRAM before a model loads"
+"Flash: ModelOS" = "31.44 GiB of 31.44 (`ROLE_MEMORY before_models`; RAM 29.18 of 31.97 GiB free)"
+"Flash: Strata" = "-"
+"27B: ModelOS" = "the 27B boot prints the same line; not yet read"
+"27B: vLLM, SGLang" = "vLLM at 0.85 leaves at most 28.85 GiB for weights and KV"
+"Receipts" = "[4]"
