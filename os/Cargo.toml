@@ -86,3 +86,8 @@ path = "../tests/cpu_expert.rs"
 [[test]]
 name = "object_heap"
 path = "../tests/object_heap.rs"
+
+# `tools/build.py --observe-stages` sets this cfg for a diagnostic build; every
+# build declares it, so a test or `cargo check` outside build.py knows it too.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(modelos_observe_stages)'] }

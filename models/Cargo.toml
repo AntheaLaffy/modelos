@@ -184,3 +184,8 @@ path = "../tests/qwen35_nvjet.rs"
 [[test]]
 name = "qwen35_prompt"
 path = "../tests/qwen35_prompt.rs"
+
+# `tools/build.py --observe-stages` sets this cfg for a diagnostic build; every
+# build declares it, so a test or `cargo check` outside build.py knows it too.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(modelos_observe_stages)'] }
