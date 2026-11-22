@@ -2248,6 +2248,24 @@ impl Body {
             mappings,
         )
     }
+    pub(crate) fn place_cache(
+        &self,
+        objects: &mut [Option<ObjectId>; MAX_CACHE_CHUNKS],
+        place: impl FnMut(u64) -> Option<ObjectId>,
+    ) -> Result<(usize, u64)> {
+        self.resident.place(objects, place)
+    }
+    pub(crate) fn cache_mapping_count(&self) -> usize {
+        self.resident.mapping_count()
+    }
+    pub(crate) fn cache_mapping(
+        &self,
+        index: usize,
+        vram: &[Option<ObjectId>; MAX_CACHE_CHUNKS],
+    ) -> Result<super::residency::Part> {
+        self.resident
+            .mapping(index, self.model().cache().ok_or(Error::State)?.va, vram)
+    }
     pub(crate) fn cache_wanted_chunks(&self) -> usize {
         self.resident.wanted_chunks()
     }
@@ -2260,15 +2278,6 @@ impl Body {
     }
     pub fn cache_chunks(&self) -> usize {
         self.resident.active()
-    }
-    pub fn cache_chunk(&self, index: usize) -> Option<(ObjectId, u64, u64)> {
-        self.resident.chunk(index)
-    }
-    pub(crate) fn cache_staging(&self) -> Option<ObjectId> {
-        self.resident.staging()
-    }
-    pub(crate) fn cache_staging_bytes(&self) -> Option<u64> {
-        self.resident.staging_bytes()
     }
     pub(crate) fn cache_vram_chunks(&self) -> usize {
         self.resident.vram()

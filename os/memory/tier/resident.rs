@@ -138,6 +138,64 @@ mod tier {
             let chunk = self.layout.get(index).filter(|_| index < self.wanted)?;
             Some((chunk.bytes, chunk.offset))
         }
+        /// Place the largest prefix accepted by the common VRAM budget.
+        /// The original lifecycle owner retains every returned ID in `objects`,
+        /// including a partial prefix if a later request cannot be admitted.
+        pub fn place(
+            &self,
+            objects: &mut [Option<crate::memory::ObjectId>; MAX_CACHE_CHUNKS],
+            mut place: impl FnMut(u64) -> Option<crate::memory::ObjectId>,
+        ) -> Result<(usize, u64)> {
+            let mut count = 0;
+            let mut bytes = 0u64;
+            for (chunk, target) in self.layout[..self.wanted].iter().zip(objects.iter_mut()) {
+                let rounded =
+                    chunk.bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+                let total = bytes.checked_add(rounded).ok_or(Error::Capacity)?;
+                let Some(object) = place(rounded) else { break };
+                *target = Some(object);
+                count += 1;
+                bytes = total;
+            }
+            Ok((count, bytes))
+        }
+        /// Cache chunk mappings in layout order, followed by the one reused
+        /// staging mapping when there is a VRAM prefix.
+        pub fn mapping_count(&self) -> usize {
+            self.active + usize::from(self.vram != 0)
+        }
+        pub fn mapping(
+            &self,
+            index: usize,
+            cache_va: u64,
+            vram: &[Option<crate::memory::ObjectId>; MAX_CACHE_CHUNKS],
+        ) -> Result<crate::image::activation::residency::Part> {
+            use crate::image::activation::residency::Part;
+            if index == self.active && self.vram != 0 {
+                return Ok(Part {
+                    object: self.staging().ok_or(Error::State)?,
+                    offset: 0,
+                    bytes: self.staging_bytes().ok_or(Error::State)?,
+                    va: 0,
+                });
+            }
+            if index >= self.active {
+                return Err(Error::Invalid);
+            }
+            let (object, bytes, at) = if index < self.vram {
+                let object = vram[index].ok_or(Error::State)?;
+                let (bytes, at) = self.target(index).ok_or(Error::State)?;
+                (object, bytes, at)
+            } else {
+                self.chunk(index).ok_or(Error::State)?
+            };
+            Ok(Part {
+                object,
+                offset: 0,
+                bytes,
+                va: cache_va.checked_add(at).ok_or(Error::Capacity)?,
+            })
+        }
         /// Place the first `vram` chunks in VRAM through one reusable staging
         /// chunk, then as many of the rest in RAM as leave `reserve` free.
         ///
@@ -335,6 +393,198 @@ mod tier {
     mod tests {
         use super::*;
         use crate::Error;
+        #[test]
+        fn placed_prefix_and_ram_suffix_keep_layout_fill_and_one_stage_together() {
+            extern crate std;
+            use crate::memory::{Kind, ObjectMemory, Range};
+            struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
+            impl Drop for Restore {
+                fn drop(&mut self) {
+                    unsafe {
+                        objects::with_memory(|m| *m = self.0.take().unwrap());
+                    }
+                }
+            }
+            struct Reads(Option<u32>);
+            impl SlotReads for Reads {
+                unsafe fn landed(&mut self) -> Result<Option<u32>> {
+                    Ok(self.0.take())
+                }
+                fn free(&self) -> bool {
+                    self.0.is_none()
+                }
+                fn busy(&self) -> bool {
+                    self.0.is_some()
+                }
+                unsafe fn read(
+                    &mut self,
+                    source: FileRange,
+                    to: *mut u8,
+                    tag: u32,
+                ) -> Result<bool> {
+                    if self.0.is_some() {
+                        return Ok(false);
+                    }
+                    to.write_bytes(source.offset as u8, source.bytes as usize);
+                    self.0 = Some(tag);
+                    Ok(true)
+                }
+            }
+            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let mut backing = std::vec![0u64; (20 << 20)/8].into_boxed_slice();
+            unsafe {
+                let _restore = Restore(Some(objects::with_memory(|m| {
+                    core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
+                })));
+                objects::add_ram(Range {
+                    address: backing.as_mut_ptr() as u64,
+                    bytes: (backing.len() * 8) as u64,
+                })
+                .unwrap();
+                objects::with_memory(|m| {
+                    m.add_range(
+                        Tier::Vram,
+                        Range {
+                            address: 2 << 20,
+                            bytes: 16 << 20,
+                        },
+                    )
+                })
+                .unwrap();
+                let mut tier = Resident::new();
+                for chunk in [
+                    CacheChunk {
+                        first: 0,
+                        slots: 1,
+                        offset: 0,
+                        bytes: 3 << 20,
+                    },
+                    CacheChunk {
+                        first: 1,
+                        slots: 2,
+                        offset: 4 << 20,
+                        bytes: 1 << 20,
+                    },
+                    CacheChunk {
+                        first: 3,
+                        slots: 3,
+                        offset: 6 << 20,
+                        bytes: 2 << 20,
+                    },
+                ] {
+                    tier.admit(chunk, 6).unwrap();
+                }
+                let mut placed = [None; MAX_CACHE_CHUNKS];
+                let mut requests = std::vec::Vec::new();
+                let summary = tier
+                    .place(&mut placed, |bytes| {
+                        requests.push(bytes);
+                        if requests.len() > 1 {
+                            return None;
+                        }
+                        Some(
+                            objects::with_memory(|m| {
+                                m.allocate(Kind::Expert, Tier::Vram, bytes, LARGE)
+                            })
+                            .unwrap(),
+                        )
+                    })
+                    .unwrap();
+                assert_eq!(summary, (1, 4 << 20));
+                assert_eq!(
+                    requests,
+                    [4 << 20, 2 << 20],
+                    "stop at the first rejected chunk"
+                );
+                assert!(placed[1..].iter().all(Option::is_none));
+                tier.prepare(summary.0, 0).unwrap();
+                assert_eq!((tier.active(), tier.vram(), tier.slots()), (3, 1, 6));
+                assert_eq!(tier.mapping_count(), 4);
+                let base = 0x8000000;
+                for index in 0..3 {
+                    let mapping = tier.mapping(index, base, &placed).unwrap();
+                    let (bytes, at) = tier.target(index).unwrap();
+                    assert_eq!(
+                        (mapping.offset, mapping.bytes, mapping.va),
+                        (0, bytes, base + at)
+                    );
+                    assert_eq!(
+                        mapping.object,
+                        if index == 0 {
+                            placed[0].unwrap()
+                        } else {
+                            tier.chunk(index).unwrap().0
+                        }
+                    );
+                }
+                let stage = tier.mapping(3, base, &placed).unwrap();
+                assert_eq!(
+                    (stage.object, stage.bytes, stage.va),
+                    (tier.staging().unwrap(), 4 << 20, 0)
+                );
+                assert!(tier.mapping(4, base, &placed).is_err());
+                assert!(tier.mapping(1, u64::MAX, &placed).is_err());
+                // Exercise the original three-part filler on the actual
+                // reusable stage and both RAM suffix owners.
+                let slot_offsets = [
+                    0,
+                    4 << 20,
+                    (4 << 20) + (1 << 19),
+                    6 << 20,
+                    (6 << 20) + (1 << 19),
+                    7 << 20,
+                ];
+                for chunk in 0..3 {
+                    let mut reads = Reads(None);
+                    let (mut cursor, mut landed) = (0, 0);
+                    let mut done = false;
+                    for _ in 0..20 {
+                        done = tier
+                            .fill(
+                                chunk,
+                                &mut cursor,
+                                &mut landed,
+                                &mut reads,
+                                |slot, parts| {
+                                    for (n, part) in parts.iter_mut().enumerate() {
+                                        *part = CachePart {
+                                            logical: (slot * 3 + n as u32) as u64,
+                                            bytes: 16,
+                                            destination: n as u64 * 16,
+                                        };
+                                    }
+                                    Ok(3)
+                                },
+                                |slot| Ok(slot_offsets[slot as usize]),
+                            )
+                            .unwrap();
+                        if done {
+                            break;
+                        }
+                    }
+                    assert!(done);
+                    let target = if chunk == 0 {
+                        tier.staging.as_ref().unwrap()
+                    } else {
+                        tier.chunks[chunk].as_ref().unwrap()
+                    };
+                    for slot in tier.layout[chunk].first
+                        ..tier.layout[chunk].first + tier.layout[chunk].slots
+                    {
+                        let at = slot_offsets[slot as usize] - tier.layout[chunk].offset;
+                        for part in 0..3 {
+                            assert_eq!(
+                                *target.pointer().add(at as usize + part * 16),
+                                (slot * 3 + part as u32) as u8
+                            );
+                        }
+                    }
+                }
+                while tier.retire_next().unwrap() {}
+                objects::with_memory(|m| m.free(placed[0].unwrap())).unwrap();
+                assert!(objects::with_memory(|m| m.objects().next().is_none()));
+            }
+        }
         #[test]
         fn chunks_are_admitted_in_slot_order_at_aligned_offsets_past_the_last() {
             let mut tier = Resident::new();

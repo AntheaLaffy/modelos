@@ -1,47 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Graph Image body/residency/code stages in the same activation owner.
 use super::*;
+use crate::memory::tier::{bank_groups as vram_groups, place_vram};
 
 /// A graph Image's class arenas, mapped whole after its banks and cache:
 /// tensors, then controls. The model finds each as its arena Object's
 /// mapping from offset 0 (`flash::runtime::staging`).
 const STAGING: usize = 2;
-
-/// Where a graph Image's VRAM-tier banks go: packed in class and bank order,
-/// each at a 2 MiB multiple, into groups of at most 1 GiB, so no single VRAM
-/// extent is larger than that. `each(class, bank, group, offset)` sees every
-/// placed bank; the result is each group's bytes and the group count.
-fn vram_groups(
-    classes: &[(usize, &image::Tensors<'_>); 2],
-    mut each: impl FnMut(usize, u32, usize, u64),
-) -> crate::Result<([u64; 16], usize)> {
-    const GROUP: u64 = 1 << 30;
-    const ALIGN: u64 = 2 << 20;
-    let mut sizes = [0u64; 16];
-    let mut groups = 0usize;
-    for (n, (_, tensors)) in classes.iter().enumerate() {
-        for b in 0..tensors.banks() {
-            let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;
-            if bank.tier != 1 {
-                continue;
-            }
-            let bytes = bank
-                .bytes
-                .checked_add(ALIGN - 1)
-                .ok_or(crate::Error::Capacity)?
-                & !(ALIGN - 1);
-            if groups == 0 || (sizes[groups - 1] != 0 && sizes[groups - 1] + bytes > GROUP) {
-                if groups == sizes.len() {
-                    return Err(crate::Error::Capacity);
-                }
-                groups += 1;
-            }
-            each(n, b, groups - 1, sizes[groups - 1]);
-            sizes[groups - 1] += bytes;
-        }
-    }
-    Ok((sizes, groups))
-}
 
 /// The existing graph Code list bound is shared with the demand preview.
 const GRAPH_PROGRAMS: usize = 512;
@@ -76,50 +41,6 @@ unsafe fn remaining_device_requests(
         .ok_or(crate::Error::Capacity)?
         .copy_from_slice(&resources);
     Ok(end)
-}
-
-/// One VRAM budget for every group a graph Image places (design.md: "One
-/// VRAM budget arbitrates between groups"): the tensor groups, the program
-/// banks and the expert cache's chunks each ask it in turn. A group of
-/// `bytes` goes to VRAM only while VRAM's largest free 2 MiB extent holds
-/// it, its free bytes still cover `reserve` (what this Instance asks for
-/// next: its Code and its Resources' local memory), and the memory's own
-/// check agrees for the `remaining` allocations after it. `None` leaves
-/// the group in RAM, mapped in place.
-/// Callers hold the owner, which alone touches the memory table.
-unsafe fn place_vram(
-    space: &mut crate::gpu::device::space::Space<'static>,
-    bytes: u64,
-    reserve: u64,
-    remaining: &[(u64, u64)],
-) -> Option<crate::memory::ObjectId> {
-    let (free, largest) = crate::platform::objects::with_memory(|m| {
-        (
-            m.stats(crate::memory::Tier::Vram).free_bytes,
-            m.largest_free_aligned(crate::memory::Tier::Vram, 2 << 20)
-                .unwrap_or(0),
-        )
-    });
-    if largest < bytes || free < bytes.saturating_add(reserve) {
-        return None;
-    }
-    let fits = crate::platform::objects::with_memory(|memory| {
-        memory.needs_room_for(
-            crate::memory::Tier::Vram,
-            core::iter::once(Ok((bytes, 2 << 20))).chain(remaining.iter().copied().map(Ok)),
-        )
-    }) == Ok(false);
-    if !fits {
-        return None;
-    }
-    space
-        .allocate(
-            crate::memory::Kind::Tensor,
-            crate::memory::Tier::Vram,
-            bytes,
-            2 << 20,
-        )
-        .ok()
 }
 
 impl Owner {
@@ -274,12 +195,7 @@ impl Owner {
                 let program_arena = body.arena(0);
                 // The model's in-place cache, chunk by chunk from the VA its
                 // code reads; then the two class arenas whole, as staging.
-                let cache = body.model().cache();
-                let wanted_chunks = if cache.is_some() {
-                    body.cache_wanted_chunks()
-                } else {
-                    0
-                };
+                let wanted_chunks = body.cache_wanted_chunks();
                 let mut count = programs + STAGING;
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
@@ -387,25 +303,15 @@ impl Owner {
                 envelope::role_hex(remaining.len() as u64);
                 puts(c"\n");
                 let mut cache_vram = [None; crate::model::MAX_CACHE_CHUNKS];
-                let mut staged = 0usize;
-                let mut staged_bytes = 0u64;
+                let placed = if groups.is_ok() {
+                    body.place_cache(&mut cache_vram, |bytes| {
+                        place_vram(space, bytes, reserve, remaining)
+                    })
+                } else {
+                    Ok((0, 0))
+                };
+                let (staged, staged_bytes) = placed.unwrap_or((0, 0));
                 if groups.is_ok() {
-                    for (c, cell) in cache_vram
-                        .iter_mut()
-                        .enumerate()
-                        .take(wanted_chunks.min(crate::model::MAX_CACHE_CHUNKS))
-                    {
-                        let Some((filled, _)) = body.cache_target_chunk(c) else {
-                            break;
-                        };
-                        let bytes = (filled + (2 << 20) - 1) & !((2 << 20) - 1);
-                        let Some(id) = place_vram(space, bytes, reserve, remaining) else {
-                            break;
-                        };
-                        *cell = Some(id);
-                        staged += 1;
-                        staged_bytes += bytes;
-                    }
                     puts(c"ROLE_GRAPH_CACHE_VRAM chunks=");
                     envelope::role_hex(staged as u64);
                     puts(c" of=");
@@ -417,10 +323,11 @@ impl Owner {
                 self.graph_cache_vram = cache_vram;
                 let program_vram = self.graph_program_vram;
                 let program_staged = usize::from(program_vram.is_some());
-                let prepared = groups.and_then(|_| body.prepare_cache(staged));
-                let chunks = body.cache_chunks();
-                let staging = usize::from(staged != 0);
-                let count = count + chunks + staging + program_staged;
+                let prepared = groups
+                    .and(placed)
+                    .and_then(|(staged, _)| body.prepare_cache(staged));
+                let cache_parts = body.cache_mapping_count();
+                let count = count + cache_parts + program_staged;
                 let vram = self.graph_vram;
                 self.graph_residency = Some(prepared.and_then(|_| {
                     image::activation::residency::Residency::new(count, |index| {
@@ -435,35 +342,9 @@ impl Owner {
                                 va: 0,
                             });
                         }
-                        // One reusable staging mapping for every expert VRAM
-                        // chunk. It stays owned until the activation retires.
-                        if staging != 0 && index + STAGING + staging == count {
-                            return Ok(image::activation::residency::Part {
-                                object: body.cache_staging().ok_or(crate::Error::State)?,
-                                offset: 0,
-                                bytes: body.cache_staging_bytes().ok_or(crate::Error::State)?,
-                                va: 0,
-                            });
-                        }
-                        if let Some(declared) = cache {
-                            if index + chunks + staging + STAGING >= count {
-                                let c = index + chunks + staging + STAGING - count;
-                                let (object, bytes, at) = if let Some(object) =
-                                    cache_vram.get(c).copied().flatten()
-                                {
-                                    let (bytes, at) =
-                                        body.cache_target_chunk(c).ok_or(crate::Error::Invalid)?;
-                                    (object, bytes, at)
-                                } else {
-                                    body.cache_chunk(c).ok_or(crate::Error::Invalid)?
-                                };
-                                return Ok(image::activation::residency::Part {
-                                    object,
-                                    offset: 0,
-                                    bytes,
-                                    va: declared.va + at,
-                                });
-                            }
+                        if index + cache_parts + STAGING >= count {
+                            let part = index + cache_parts + STAGING - count;
+                            return body.cache_mapping(part, &cache_vram);
                         }
                         if index < programs {
                             let alias = directory

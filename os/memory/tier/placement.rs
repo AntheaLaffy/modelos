@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+//! The original graph placement recipes over the single Memory budget.
+/// Where a graph Image's VRAM-tier banks go: packed in class and bank order,
+/// each at a 2 MiB multiple, into groups of at most 1 GiB, so no single VRAM
+/// extent is larger than that. `each(class, bank, group, offset)` sees every
+/// placed bank; the result is each group's bytes and the group count.
+pub(crate) fn bank_groups(
+    classes: &[(usize, &crate::image::Tensors<'_>); 2],
+    mut each: impl FnMut(usize, u32, usize, u64),
+) -> crate::Result<([u64; 16], usize)> {
+    const GROUP: u64 = 1 << 30;
+    const ALIGN: u64 = 2 << 20;
+    let mut sizes = [0u64; 16];
+    let mut groups = 0usize;
+    for (n, (_, tensors)) in classes.iter().enumerate() {
+        for b in 0..tensors.banks() {
+            let bank = tensors.bank(b).map_err(|_| crate::Error::Invalid)?;
+            if bank.tier != 1 {
+                continue;
+            }
+            let bytes = bank
+                .bytes
+                .checked_add(ALIGN - 1)
+                .ok_or(crate::Error::Capacity)?
+                & !(ALIGN - 1);
+            if groups == 0 || (sizes[groups - 1] != 0 && sizes[groups - 1] + bytes > GROUP) {
+                if groups == sizes.len() {
+                    return Err(crate::Error::Capacity);
+                }
+                groups += 1;
+            }
+            each(n, b, groups - 1, sizes[groups - 1]);
+            sizes[groups - 1] += bytes;
+        }
+    }
+    Ok((sizes, groups))
+}
+
+/// One VRAM budget for every group a graph Image places (design.md: "One
+/// VRAM budget arbitrates between groups"): the tensor groups, the program
+/// banks and the expert cache's chunks each ask it in turn. A group of
+/// `bytes` goes to VRAM only while VRAM's largest free 2 MiB extent holds
+/// it, its free bytes still cover `reserve` (what this Instance asks for
+/// next: its Code and its Resources' local memory), and the memory's own
+/// check agrees for the `remaining` allocations after it. `None` leaves
+/// the group in RAM, mapped in place.
+/// Callers hold the owner, which alone touches the memory table.
+pub(crate) unsafe fn place_vram(
+    space: &mut crate::gpu::device::space::Space<'_>,
+    bytes: u64,
+    reserve: u64,
+    remaining: &[(u64, u64)],
+) -> Option<crate::memory::ObjectId> {
+    if !crate::platform::objects::with_memory(|memory| fits(memory, bytes, reserve, remaining)) {
+        return None;
+    }
+    space
+        .allocate(
+            crate::memory::Kind::Tensor,
+            crate::memory::Tier::Vram,
+            bytes,
+            2 << 20,
+        )
+        .ok()
+}
+
+fn fits<const O: usize, const R: usize>(
+    memory: &crate::memory::ObjectMemory<O, R>,
+    bytes: u64,
+    reserve: u64,
+    remaining: &[(u64, u64)],
+) -> bool {
+    use crate::memory::Tier;
+    let free = memory.stats(Tier::Vram).free_bytes;
+    let largest = memory
+        .largest_free_aligned(Tier::Vram, 2 << 20)
+        .unwrap_or(0);
+    largest >= bytes
+        && free >= bytes.saturating_add(reserve)
+        && memory.needs_room_for(
+            Tier::Vram,
+            core::iter::once(Ok((bytes, 2 << 20))).chain(remaining.iter().copied().map(Ok)),
+        ) == Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::{Kind, ObjectMemory, Range, Tier};
+    #[test]
+    fn every_group_preserves_the_same_reserve_and_remaining_extent_demand() {
+        const M: u64 = 1 << 20;
+        let mut memory = ObjectMemory::<8, 16>::new(91);
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 2 * M,
+                    bytes: 32 * M,
+                },
+            )
+            .unwrap();
+        let first = memory
+            .allocate(Kind::Tensor, Tier::Vram, 4 * M, 2 * M)
+            .unwrap();
+        assert!(fits(&memory, 8 * M, 8 * M, &[(8 * M, 2 * M)]));
+        assert!(!fits(&memory, 8 * M, 24 * M, &[]));
+        assert!(!fits(&memory, 8 * M, 0, &[(24 * M, 2 * M)]));
+        assert_eq!(memory.objects().count(), 1);
+        memory.free(first).unwrap();
+        let ids = core::array::from_fn::<_, 4, _>(|_| {
+            memory
+                .allocate(Kind::Tensor, Tier::Vram, 8 * M, 2 * M)
+                .unwrap()
+        });
+        memory.free(ids[0]).unwrap();
+        memory.free(ids[2]).unwrap();
+        // Free byte total is enough, but a single requested extent is not.
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 16 * M);
+        assert!(!fits(&memory, 16 * M, 0, &[]));
+        assert!(fits(&memory, 8 * M, 0, &[(8 * M, 2 * M)]));
+        assert!(!fits(&memory, 8 * M, 0, &[(10 * M, 2 * M)]));
+        assert_eq!(memory.objects().count(), 2);
+    }
+}

@@ -620,7 +620,7 @@ agree (quotes 395, 396).
   EXPERTS segment reads that table.
 - Done when: the walk reads the strategy and the split from the table.
 
-### 6. One tier (part 6). Lane `codex`.
+### 6. One tier (part 6). Lane `codex`. Done (host wiring).
 
 - Progress (2026-11-22): the resident tier now owns the chunk transfer cursor,
   landed reads, pending copy node and staging reuse. Activation lends its
@@ -636,8 +636,20 @@ agree (quotes 395, 396).
   Activation only lends mappings and appends the returned Move to its Step.
   Host coverage uses real page-table map/unmap owners, nonzero destination
   Object offsets, bounds failures and unchanged allocation/pin accounting.
-  The owner's VRAM chunk selection and mapping-part assembly remain to move
-  behind the tier port. Item 5's policy-hook handoff stays open.
+  At this increment the owner's VRAM chunk selection and mapping assembly
+  still remained outside the tier; the following increment closes that gap.
+- Progress (2026-11-22): the original common VRAM admission and bank grouping
+  recipes now live under `memory/tier/placement.rs`. Banks, program backing
+  and resident chunks all call that same budget. Resident owns chunk prefix
+  selection, extent rounding and its chunk/staging mapping parts. The graph
+  owner supplies remaining Code/Resource demand, retains the original Object
+  IDs and passes those parts to its existing Residency/MMU lifecycle.
+  Tests cover reserve and fragmented remaining-demand accounting, a stopped
+  VRAM prefix with RAM suffix, exact layout aliases and three-part reads into
+  actual retained RAM buffers, followed by complete retirement. Layout, fill,
+  transfer ordering and resident copy planning are now under the tier. Device
+  completion in these host checks remains emulated; item 5's peer policy-hook
+  handoff is still open, and Step 1 is not declared complete.
 
 - Now: the expert cache has its own chunk layout and fill
   (`os/image/activation/body.rs`) and upload (`upload.rs`), beside
