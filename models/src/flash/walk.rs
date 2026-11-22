@@ -857,6 +857,8 @@ pub struct Walk {
     inner: usize,
     formats: [LayerFormat; 64],
     fills: *const Fills,
+    /// The RAM tier, read for the blobs it already holds (`slot_of`).
+    tier: *const modelos_core::memory::tier::RamTier,
     /// Bytes between the RAM tier's slots (`Fills::chunks`).
     stride: u64,
     scratch: *mut Scratch,
@@ -992,6 +994,7 @@ impl Walk {
             inner,
             formats,
             fills: &filler.fills,
+            tier: &filler.tier,
             stride: filler.tier.stride(),
             scratch,
             ticket: filler.fills.requested.load(Ordering::Relaxed),
@@ -1373,18 +1376,18 @@ impl Walk {
         }
         // The share over PCIe (Strata's `expert_pool_dispatch_multi`): of the
         // layer's `missed` Experts, the last `(missed x pcie_num) >> 8` in
-        // routing order, at most the plan's staging slots, run on the GPU as
-        // the plan's second group list (`ptr2`, `start2`, `counts[2]`), each
+        // routing order whose blob the pool already holds in a chunk the GPU
+        // maps, at most the plan's staging slots, run on the GPU as the
+        // plan's second group list (`ptr2`, `start2`, `counts[2]`), each
         // `ptr2` its pool slot's GPU address, which the window reads after
         // `flagB` (`pcie_mode` 1 in place, 2 staged by its own copy kernel).
-        // Their blobs are in the pool before the plan is published; one whose
-        // chunk the GPU does not map stays the CPU's, as Strata keeps an
-        // unpinned blob's. The rest stay the CPU's, first in the board's
-        // lists. A slot is not reused before the next step's fill, which the
-        // GPU's next doorbell precedes.
+        // Strata takes only pinned blobs, so a miss that needs a read stays
+        // the CPU's and nothing waits for the disk before the plan. The
+        // misses are reordered with the PCIe share first: the step's one fill
+        // request claims those slots before any read it makes picks a victim.
+        // A slot is not reused before the next step's fill, which the GPU's
+        // next doorbell precedes.
         let mut cpu = missed;
-        let mut fill_spent = 0u64;
-        let mut filled_early = false;
         let pcie_num = match fills.pcie_num.load(Ordering::Relaxed) {
             PCIE_IMAGE => self.pcie_num,
             num => num,
@@ -1399,56 +1402,61 @@ impl Walk {
                 .iter()
                 .any(|c| c.load(Ordering::Acquire) != 0)
         {
-            if fills.chunks[0].load(Ordering::Acquire) == 0 {
-                return Err(Error::Engine);
-            }
-            let before = super::runtime::now_ns();
-            self.fill(step, &misses[..missed])?;
-            fill_spent = super::runtime::now_ns().saturating_sub(before);
-            filled_early = true;
-            let mut kept = 0usize;
-            for k in 0..missed {
+            let mut picked = [false; MAX_MISSES];
+            for k in missed - share..missed {
+                if fetches == room {
+                    break;
+                }
                 let expert = misses[k];
-                let slot = fills.slots[k].load(Ordering::Acquire);
+                let Some(slot) = (unsafe { (*self.tier).slot_of(step, expert) }) else {
+                    continue;
+                };
                 let base = fills
                     .gpu_chunks
                     .get(slot as usize / POOL_CHUNK)
                     .map_or(0, |c| c.load(Ordering::Acquire));
-                if k + share >= missed && fetches < room && base != 0 {
-                    unsafe {
-                        self.ptr2.add(fetches).write_volatile(
-                            base + (slot as u64 % POOL_CHUNK as u64) * self.stride as u64,
-                        );
-                        self.dst2.add(fetches).write_volatile(0);
-                        self.start2.add(fetches).write_volatile(entries as i32);
-                        for i in 0..n {
-                            if self.ids.add(i).read_volatile() == expert as i32 {
-                                self.dst.add(entries).write_volatile(i as i32);
-                                self.tok
-                                    .add(entries)
-                                    .write_volatile((i / self.top_k as usize) as i32);
-                                // The GPU's row, as a hit's.
-                                core::ptr::write_bytes(
-                                    self.ymiss.add(i * self.width),
-                                    0,
-                                    self.width,
-                                );
-                                entries += 1;
-                            }
+                if base == 0 {
+                    continue;
+                }
+                unsafe {
+                    self.ptr2
+                        .add(fetches)
+                        .write_volatile(base + (slot as u64 % POOL_CHUNK as u64) * self.stride);
+                    self.dst2.add(fetches).write_volatile(0);
+                    self.start2.add(fetches).write_volatile(entries as i32);
+                    for i in 0..n {
+                        if self.ids.add(i).read_volatile() == expert as i32 {
+                            self.dst.add(entries).write_volatile(i as i32);
+                            self.tok
+                                .add(entries)
+                                .write_volatile((i / self.top_k as usize) as i32);
+                            // The GPU's row, as a hit's.
+                            core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
+                            entries += 1;
                         }
                     }
-                    fetches += 1;
-                } else {
-                    misses[kept] = expert;
-                    fills.entries[kept].store(expert, Ordering::Relaxed);
-                    fills.slots[kept].store(slot, Ordering::Relaxed);
-                    kept += 1;
                 }
+                picked[k] = true;
+                fetches += 1;
             }
-            cpu = kept;
-            fills
-                .gpu_shared
-                .fetch_add(fetches as u32, Ordering::Relaxed);
+            if fetches != 0 {
+                let mut order = [0u32; MAX_MISSES];
+                let (mut first, mut rest) = (0usize, fetches);
+                for k in 0..missed {
+                    if picked[k] {
+                        order[first] = misses[k];
+                        first += 1;
+                    } else {
+                        order[rest] = misses[k];
+                        rest += 1;
+                    }
+                }
+                misses[..missed].copy_from_slice(&order[..missed]);
+                cpu = missed - fetches;
+                fills
+                    .gpu_shared
+                    .fetch_add(fetches as u32, Ordering::Relaxed);
+            }
         }
         unsafe {
             self.start2.add(fetches).write_volatile(entries as i32);
@@ -1463,22 +1471,32 @@ impl Walk {
         }
         self.mark(step, 2, cpu);
         let planned = super::runtime::now_ns();
-        fills.spent_plan.fetch_add(
-            planned.saturating_sub(started).saturating_sub(fill_spent),
-            Ordering::Relaxed,
-        );
-        fills.spent_fill.fetch_add(fill_spent, Ordering::Relaxed);
-        if cpu != 0 {
-            if !filled_early {
-                if fills.chunks[0].load(Ordering::Acquire) == 0 {
-                    return Err(Error::Engine);
-                }
-                self.fill(step, &misses[..cpu])?;
-                fills.spent_fill.fetch_add(
-                    super::runtime::now_ns().saturating_sub(planned),
-                    Ordering::Relaxed,
-                );
+        fills
+            .spent_plan
+            .fetch_add(planned.saturating_sub(started), Ordering::Relaxed);
+        if cpu + fetches != 0 {
+            if fills.chunks[0].load(Ordering::Acquire) == 0 {
+                return Err(Error::Engine);
             }
+            // One request: the PCIe share's claims, then the CPU's reads.
+            self.fill(step, &misses[..fetches + cpu])?;
+            fills.spent_fill.fetch_add(
+                super::runtime::now_ns().saturating_sub(planned),
+                Ordering::Relaxed,
+            );
+            // The CPU's share is the request's tail: its entries and slots
+            // move to the board's head, where `share` and `compute` read them.
+            if fetches != 0 {
+                for k in 0..cpu {
+                    misses[k] = misses[fetches + k];
+                    let expert = fills.entries[fetches + k].load(Ordering::Relaxed);
+                    fills.entries[k].store(expert, Ordering::Relaxed);
+                    let slot = fills.slots[fetches + k].load(Ordering::Acquire);
+                    fills.slots[k].store(slot, Ordering::Release);
+                }
+            }
+        }
+        if cpu != 0 {
             let filled = super::runtime::now_ns();
             if self.helpers > 0 && cpu > 1 {
                 self.share(step, tokens, n, cpu)?;

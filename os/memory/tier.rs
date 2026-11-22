@@ -331,6 +331,17 @@ impl RamTier {
             .as_ref()
             .map(|buffer| (buffer.object(), buffer.physical().bytes))
     }
+    /// The slot that holds (`layer`, `expert`)'s blob now, with no read and
+    /// no claim; `None` when the pool does not hold it. The walk reads it
+    /// between its own fill requests, when no assignment runs.
+    pub fn slot_of(&self, layer: u32, expert: u32) -> Option<u32> {
+        let (map, _, _) = self.tier()?;
+        let key = (layer as usize)
+            .checked_mul(self.experts.get() as usize)?
+            .checked_add(expert as usize)?;
+        let held = *map.get(key)?;
+        (held != 0).then(|| held - 1)
+    }
     pub fn set_lru(&self, lru: bool) {
         self.lru.set(lru);
     }
