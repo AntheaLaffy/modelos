@@ -171,6 +171,26 @@ backs = "docs/algorithms.md (the one configuration a model runs): the 27B on vLL
 baseline = "the other two agent-swesmith-27b scenes on the same turns"
 note = "Eight SWE-smith agent sessions (MIT) on four closed-loop clients, a turn 2 s after the client's last answer: eval/traces/agent_swesmith.py --model 27b --clients 4"
 
+[experiment.activation-modelos-flash]
+claim = "Activation to ready (number 3)"
+kind = "perf"
+case = "activation-modelos-flash"
+runtime = "~20 min"
+tolerance = "median activate-to-ready within 15%"
+backs = "docs/numbers.md number 3 on Flash"
+baseline = "vLLM sleep level 1 wake for the 27B; Strata has no park, its start is number 2"
+note = "Five park-and-wake samples (activation_storage ram), each proved by the first agent turn with 16 output tokens"
+
+[experiment.activation-modelos-27b]
+claim = "Activation to ready (number 3)"
+kind = "perf"
+case = "activation-modelos-27b"
+runtime = "~20 min"
+tolerance = "median activate-to-ready within 15%"
+backs = "docs/numbers.md number 3 on the 27B"
+baseline = "vLLM sleep level 1 wake for the 27B; Strata has no park, its start is number 2"
+note = "Five park-and-wake samples (activation_storage ram), each proved by the first agent turn with 16 output tokens"
+
 [experiment.flash-sharegpt-4clients]
 claim = "Single-model floor"
 kind = "perf"

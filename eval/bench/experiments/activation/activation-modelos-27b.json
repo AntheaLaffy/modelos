@@ -1,0 +1,37 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "inputs": "models/qwen3_5/boot.json",
+ "port": 8000,
+ "corpus": "bench/corpora/agent-swesmith-27b-wake.jsonl",
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "artifacts": [
+  {
+   "path": "bench/corpora/agent-swesmith-27b-wake.jsonl"
+  }
+ ],
+ "scene": {
+  "model": "Qwen3.8-27B-NVFP4",
+  "activation_samples": 5,
+  "activation_storage": "ram",
+  "activation_corpus": "bench/corpora/agent-swesmith-27b-wake.jsonl",
+  "policy": "round-robin"
+ },
+ "profile": "offload",
+ "ready_timeout_s": 600,
+ "request_timeout_ms": 180000
+}
