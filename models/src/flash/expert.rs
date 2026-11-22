@@ -13,7 +13,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, CoherentFlag, Storage},
+        program::{overlap, CoherentFlag, Sequence, Storage},
     },
     Work,
 };
@@ -505,6 +505,19 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record(registry, storage, key, batch, operands, |sink| {
+            self.group_calls(p, &private, batch, operands, sink)
+        })
+    }
+    pub(super) fn group_calls(
+        &self,
+        p: &Group<'_, 'image>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
         let g = &p.gather;
         let m = &p.product;
         let weights = match g.phase {
@@ -518,11 +531,8 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.gather_calls(g, &private, operands, sink)?;
-            self.mmq_calls(m, &private, batch, operands, sink)
-        })
+        self.gather_calls(g, private, operands, sink)?;
+        self.mmq_calls(m, private, batch, operands, sink)
     }
     /// The owner supplies frozen group membership and real source/ring leases.
     /// No CPU prefix sum, policy decision, host post or per-layer wait occurs.
@@ -536,6 +546,20 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
+        let private = [storage.descriptors, storage.push, storage.signal];
+        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+            self.streamed_group_sequence(p, registry, &private, batch, operands, sequence)
+        })
+    }
+    pub(super) fn streamed_group_sequence(
+        &self,
+        p: &StreamGroup<'_, 'image>,
+        registry: Registry<'_>,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sequence: &mut Sequence<'_>,
+    ) -> Result<()> {
         let count = p.inputs.len();
         let weights = match p.phase {
             Phase::GateUp => p.gate_up,
@@ -564,7 +588,6 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        let private = [storage.descriptors, storage.push, storage.signal];
         let mut sources = [None; 16];
         let mut rings = [None; 16];
         let b = &p.product.buffers;
@@ -590,7 +613,7 @@ impl<'image> Model<'image> {
             }
             let from = view(source.data, f.bytes)?;
             let to = view(input.destination, f.bytes)?;
-            mmq::aliases(&[from], &[to], &private, operands)?;
+            mmq::aliases(&[from], &[to], private, operands)?;
             // Copy destinations cannot overwrite another live blob, any MMQ
             // operand or original executable module, including physical aliases.
             for range in [from, to] {
@@ -618,45 +641,44 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
-        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
-            for i in 0..count {
-                let from = sources[i].unwrap().address();
-                let to = rings[i].unwrap().address();
-                let mut copy = |offset: u64, bytes: u64| {
-                    sequence.copy(
-                        from + offset,
-                        to + offset,
-                        u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
-                    )
-                };
-                match p.phase {
-                    Phase::GateUp => {
-                        copy(0, gu / 2)?;
-                        copy(f.up, gu / 2)?;
-                    }
-                    Phase::Down => copy(f.down, down)?,
-                }
-            }
-            // These private bindings are valid for this selected-phase gather
-            // only AFTER the recorded CE acquires. They cannot escape as a
-            // public already-fenced ExpertBlob or be used by the other phase.
-            let planned: [ExpertBlob<'_, 'image>; 16] = core::array::from_fn(|i| ExpertBlob {
-                model: self,
-                layer: p.layer,
-                expert: p.inputs[i.min(count - 1)].source.expert,
-                data: rings[i.min(count - 1)].unwrap(),
-            });
-            let gather = Gather {
-                layer: p.layer,
-                phase: p.phase,
-                blobs: &planned[..count],
-                gate_up: p.gate_up,
-                down: p.down,
+        for i in 0..count {
+            let from = sources[i].unwrap().address();
+            let to = rings[i].unwrap().address();
+            let mut copy = |offset: u64, bytes: u64| {
+                sequence.copy(
+                    from + offset,
+                    to + offset,
+                    u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+                )
             };
-            let mut sink = |call: Call<'_>| self.record_call(registry, sequence, call);
-            self.gather_calls(&gather, &private, operands, &mut sink)?;
-            self.mmq_calls(&p.product, &private, batch, operands, &mut sink)
-        })
+            match p.phase {
+                Phase::GateUp => {
+                    copy(0, gu / 2)?;
+                    copy(f.up, gu / 2)?;
+                }
+                Phase::Down => copy(f.down, down)?,
+            }
+        }
+        // These private bindings are valid for this selected-phase gather
+        // only AFTER the recorded CE acquires. They cannot escape as a
+        // public already-fenced ExpertBlob or be used by the other phase.
+        let planned: [ExpertBlob<'_, 'image>; 16] = core::array::from_fn(|i| ExpertBlob {
+            model: self,
+            layer: p.layer,
+            expert: p.inputs[i.min(count - 1)].source.expert,
+            data: rings[i.min(count - 1)].unwrap(),
+        });
+        let gather = Gather {
+            layer: p.layer,
+            phase: p.phase,
+            blobs: &planned[..count],
+            gate_up: p.gate_up,
+            down: p.down,
+        };
+        let mut sink = |call: Call<'_>| self.record_call(registry, sequence, call);
+        self.gather_calls(&gather, private, operands, &mut sink)?;
+        self.mmq_calls(&p.product, private, batch, operands, &mut sink)?;
+        Ok(())
     }
     pub(super) fn gather_calls(
         &self,

@@ -1835,7 +1835,7 @@ fn actual() {
                     fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
                         Err(modelos_core::Error::Invalid)
                     }
-                    fn live(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                    fn live(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
                         Err(modelos_core::Error::Invalid)
                     }
                 }
@@ -1856,6 +1856,7 @@ fn actual() {
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
+                            &[],
                             &binding,
                             None,
                             registry,
@@ -1885,6 +1886,7 @@ fn actual() {
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
+                            &[],
                             &binding,
                             None,
                             registry,
@@ -2031,6 +2033,11 @@ fn actual() {
                     );
                     let combine_kernels = compiled.recording().kernels;
                     drop(compiled);
+                    let empty_plans = [flash::vocabulary::GroupPlan {
+                        layer: 0,
+                        table: at(B::SLOTS),
+                        ops: &[],
+                    }];
                     let compiled = model
                         .compile_graph(
                             &graph,
@@ -2040,6 +2047,7 @@ fn actual() {
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
+                            &empty_plans,
                             &binding,
                             None,
                             registry,
@@ -2091,6 +2099,11 @@ fn actual() {
                         .collect();
                     assert_eq!(expected.len(), 2, "last layer's sum then hc_write");
                     drop(compiled);
+                    let final_plans = [flash::vocabulary::GroupPlan {
+                        layer: last,
+                        table: at(B::SLOTS),
+                        ops: &[],
+                    }];
                     let compiled = model
                         .compile_graph(
                             &graph,
@@ -2099,6 +2112,7 @@ fn actual() {
                             m,
                             composed_arena.virtual_address(),
                             &Nowhere,
+                            &final_plans,
                             &binding,
                             None,
                             registry,
@@ -2117,6 +2131,262 @@ fn actual() {
                     assert_eq!(actual, expected, "final-layer combine and unfused HC write");
                     drain_program(&compiled, &composed_retained, &signal);
                     println!("composed Flash final Experts slot{slot} rows{m}: identical sum + HC write, one root/Step/post; CPU only");
+                    drop(compiled);
+                    // A complete group's two MMQs, with their original input
+                    // quantization and hidden transform, in the same EXPERTS
+                    // segment as combine. Repeat with CE-streamed sources.
+                    {
+                        use flash::expert::{
+                            ExpertBlob, Gather, Group, Hidden, StreamGroup, StreamInput,
+                        };
+                        use flash::mmq::{q8_bytes, Phase, Product, ProductBuffers, Quantize};
+                        use flash::vocabulary::{ExpertOp, GroupPlan};
+                        let f = model.experts().format(0).unwrap();
+                        let source = owner.map(0xed00000000, f.bytes);
+                        let ram = owner.map_in(Tier::Ram, 0xee00000000, f.bytes);
+                        let ring = owner.map(0xef00000000, f.bytes);
+                        let group_map = owner.map(0xe900000000, row * 200000 + (16 << 20));
+                        let mut used = 0u64;
+                        let mut take = |bytes| {
+                            let start = (used + 255) & !255;
+                            used = start + bytes;
+                            MappedRange::new(&group_map, start, bytes).unwrap()
+                        };
+                        let table = take(8);
+                        let ids = take(row * u64::from(g.top_k) * 4);
+                        let gu = take(u64::from(g.ff) * 2 * f.gu_row + 4096);
+                        let down = take(u64::from(g.n) * f.down_row + 4096);
+                        let xq = take(q8_bytes(m * g.top_k, g.n).unwrap());
+                        let hq = take(q8_bytes(m * g.top_k, g.ff).unwrap());
+                        let gate_up = take(row * u64::from(g.top_k) * u64::from(g.ff) * 8);
+                        let hidden = take(row * u64::from(g.top_k) * u64::from(g.ff) * 4);
+                        let product = |phase, weights, quantized, output, fixup| Product {
+                            layer: 0,
+                            phase,
+                            experts: 1,
+                            max_rows: m,
+                            units: 170,
+                            buffers: ProductBuffers {
+                                weights,
+                                quantized,
+                                bounds: table,
+                                identity: ids,
+                                output,
+                                fixup,
+                            },
+                        };
+                        let a = model.select_mmq(0, Phase::GateUp, 1, m, 170).unwrap();
+                        let b = model.select_mmq(0, Phase::Down, 1, m, 170).unwrap();
+                        let gate_fixup = if a.fixup {
+                            Some(take(a.fixup_bytes))
+                        } else {
+                            None
+                        };
+                        let down_fixup = if b.fixup {
+                            Some(take(b.fixup_bytes))
+                        } else {
+                            None
+                        };
+                        let gate_product = product(Phase::GateUp, gu, xq, gate_up, gate_fixup);
+                        let down_product =
+                            product(Phase::Down, down, hq, at(B::ROUTED), down_fixup);
+                        let mut group_operands = composed_operands.clone();
+                        group_operands.extend([&source, &ram, &ring, &group_map]);
+                        let resident = [unsafe {
+                            ExpertBlob::after_transfer(
+                                &model,
+                                0,
+                                0,
+                                MappedRange::new(&source, 0, f.bytes).unwrap(),
+                            )
+                        }
+                        .unwrap()];
+                        let streamed = unsafe {
+                            ExpertBlob::after_transfer(
+                                &model,
+                                0,
+                                0,
+                                MappedRange::new(&ram, 0, f.bytes).unwrap(),
+                            )
+                        }
+                        .unwrap();
+                        let inputs = [StreamInput {
+                            source: &streamed,
+                            destination: MappedRange::new(&ring, 0, f.bytes).unwrap(),
+                        }];
+                        for stream in [false, true] {
+                            let group = |phase, product| {
+                                if stream {
+                                    ExpertOp::Streamed(StreamGroup {
+                                        layer: 0,
+                                        phase,
+                                        inputs: &inputs,
+                                        gate_up: gu,
+                                        down,
+                                        product,
+                                    })
+                                } else {
+                                    ExpertOp::Resident(Group {
+                                        gather: Gather {
+                                            layer: 0,
+                                            phase,
+                                            blobs: &resident,
+                                            gate_up: gu,
+                                            down,
+                                        },
+                                        product,
+                                    })
+                                }
+                            };
+                            let ops = [
+                                ExpertOp::Quantize(Quantize {
+                                    layer: 0,
+                                    phase: Phase::GateUp,
+                                    active_rows: m,
+                                    input: at(B::MIXED),
+                                    slots: Some(at(B::SLOTS)),
+                                    output: xq,
+                                }),
+                                group(Phase::GateUp, gate_product),
+                                ExpertOp::Hidden(Hidden {
+                                    layer: 0,
+                                    active_rows: m,
+                                    gate_up,
+                                    hidden,
+                                    quantized: hq,
+                                }),
+                                group(Phase::Down, down_product),
+                            ];
+                            let plans = [GroupPlan {
+                                layer: 0,
+                                table,
+                                ops: &ops,
+                            }];
+                            let mut expected = Vec::new();
+                            let mut copies = 0;
+                            for op in &ops {
+                                let storage =
+                                    staging(&frame, &mut stage, &mut push, &signal, local);
+                                let p = match op {
+                                    ExpertOp::Quantize(p) => model.compile_expert_quantize(
+                                        p,
+                                        registry,
+                                        storage,
+                                        key,
+                                        &work,
+                                        &group_operands,
+                                    ),
+                                    ExpertOp::Resident(p) => model.compile_expert_group(
+                                        p,
+                                        registry,
+                                        storage,
+                                        key,
+                                        &work,
+                                        &group_operands,
+                                    ),
+                                    ExpertOp::Streamed(p) => model.compile_streamed_expert_group(
+                                        p,
+                                        registry,
+                                        storage,
+                                        key,
+                                        &work,
+                                        &group_operands,
+                                    ),
+                                    ExpertOp::Hidden(p) => model.compile_expert_hidden(
+                                        p,
+                                        registry,
+                                        storage,
+                                        key,
+                                        &work,
+                                        &group_operands,
+                                    ),
+                                }
+                                .unwrap_or_else(|e| {
+                                    panic!("group builder stream{stream} slot{slot} rows{m}: {e:?}")
+                                });
+                                expected.extend(
+                                    active_arguments(&model, &p, &frame, &entries)
+                                        .into_iter()
+                                        .map(|(kernel, args)| (kernel, args.to_vec())),
+                                );
+                                copies += p.recording().copies;
+                            }
+                            // The regular (non-final) combine follows the groups.
+                            let combine = flash::expert::Combine {
+                                layer: 0,
+                                rows: m,
+                                routed: at(B::ROUTED),
+                                slots: at(B::SLOTS),
+                                weights: at(B::ROUTE_WEIGHTS),
+                                shared: at(B::SHARED_OUTPUT),
+                                scalar: at(B::SHARED_SCALAR),
+                                residual: at(B::RESIDUAL),
+                                injection: at(B::INJECTION),
+                                intermediate: None,
+                                next: Some(flash::hc::Next {
+                                    layer: 1,
+                                    half: Half::Attention,
+                                    scales: at(B::SCALES),
+                                    normalized: at(B::NORMALIZED),
+                                }),
+                            };
+                            let p = model
+                                .compile_expert_combine(
+                                    &combine,
+                                    registry,
+                                    staging(&frame, &mut stage, &mut push, &signal, local),
+                                    key,
+                                    &work,
+                                    &group_operands,
+                                )
+                                .unwrap();
+                            expected.extend(
+                                active_arguments(&model, &p, &frame, &entries)
+                                    .into_iter()
+                                    .map(|(kernel, args)| (kernel, args.to_vec())),
+                            );
+                            drop(p);
+                            let p = model
+                                .compile_graph(
+                                    &graph,
+                                    0..1,
+                                    1 << flash::arch::segment::EXPERTS,
+                                    m,
+                                    composed_arena.virtual_address(),
+                                    &Nowhere,
+                                    &plans,
+                                    &binding,
+                                    None,
+                                    registry,
+                                    staging(&frame, &mut stage, &mut push, &signal, local),
+                                    key,
+                                    &work,
+                                    &group_operands,
+                                )
+                                .unwrap_or_else(|e| {
+                                    panic!(
+                                        "composed groups stream{stream} slot{slot} rows{m}: {e:?}"
+                                    )
+                                });
+                            let actual: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                                .into_iter()
+                                .map(|(kernel, args)| (kernel, args.to_vec()))
+                                .collect();
+                            assert_eq!(
+                                actual, expected,
+                                "group kernels and arguments, stream={stream}"
+                            );
+                            assert_eq!(p.recording().copies, copies);
+                            assert_eq!(copies, if stream { 3 } else { 0 });
+                            let mut retained = composed_retained.clone();
+                            retained.extend([&source, &ram, &ring, &group_map]);
+                            drain_program(&p, &retained, &signal);
+                            println!("composed Flash groups stream{stream} slot{slot} rows{m}: identical quantize/gather/MMQ/hidden/combine and {copies} CE copies; CPU only");
+                        }
+                        for mapping in [source, ram, ring, group_map] {
+                            owner.retire(mapping);
+                        }
+                    }
                 }
                 owner.retire(composed_arena);
             }
@@ -2232,7 +2502,7 @@ fn actual() {
             fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
                 Err(modelos_core::Error::Invalid)
             }
-            fn live(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+            fn live(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
                 Err(modelos_core::Error::Invalid)
             }
         }
@@ -2346,6 +2616,7 @@ fn actual() {
                     m,
                     arena.virtual_address(),
                     &Nowhere,
+                    &[],
                     &binding,
                     Some(positions),
                     registry,

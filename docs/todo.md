@@ -72,7 +72,7 @@ agree (quotes 395, 396).
   - `models/src/flash/arch.rs` builds Flash's prompt pass from the Image's
     geometry; `models/src/flash/vocabulary.rs` registers Flash's stage
     builders (`hc_read`, `gdn`, `qsa`, `hc_write`, `router`, `shared`,
-    `combine`) by name.
+    `expert_groups`, `combine`) by name.
   - Composed so far, checked in `tests/flash_program.rs` against the builders
     compiled one by one for 1 to 512 rows: every layer's attention half
     (segment ATTENTION) and the feed-forward read with the router (segment
@@ -84,17 +84,23 @@ agree (quotes 395, 396).
     builders for both state slots and 1, 64, 65, 127, 128 and 512 rows. The
     final-layer tail is checked too; each composed Program posts and drains
     on the emulated GPU device. No GPU run or performance measurement.
+  - EXPERTS now resolves a LIVE group plan for its own layer. Its quantize,
+    resident gather/MMQ, streamed CE copies plus gather/MMQ, and hidden stages
+    use the existing builders inside the graph's sequence recorder. Host
+    checks compare full resident and streamed groups plus combine with the
+    individual builders, including every kernel argument and the three
+    streamed phase copies, on the same slots and row shapes above. Empty GPU
+    plans are explicit; a missing plan is not an empty plan. Runtime creation
+    of these plans and the CPU exchange remain below.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. The routed groups in segment EXPERTS: a LIVE operand names the walk's
-     group plan for the layer (resident groups: `gather_calls` + MMQ; streamed
-     groups: CE copies + gather + MMQ; the CPU Experts' exchange:
-     `compile_expert_exchange`). Streamed groups and the exchange record copies
-     and waits, so the vocabulary records into a sequence (`record_sequence`),
-     not only a call sink.
+  1. The CPU Experts' exchange (`compile_expert_exchange`) in the graph's
+     sequence, retaining the input download/H, shared work, X wait and combine.
+     The owner's walk must supply the layer's LIVE group plan when it composes
+     EXPERTS (resident and streamed builders are registered now).
   2. Embedding and PLE (`prelude.rs`) before layer 0, the output
      hyper-connection after the last layer, then the MTP draft prompt. The
      prompt pass has no LM head or sampler: the globals hold no

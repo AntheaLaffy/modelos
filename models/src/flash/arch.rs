@@ -519,6 +519,18 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             b(B::SCRATCH),
         ],
     )?;
+    w.stage(
+        "expert_groups",
+        0,
+        last,
+        1,
+        1,
+        EXPERTS,
+        &[Operand {
+            kind: Operand::LIVE,
+            index: super::vocabulary::GROUP_PLAN,
+        }],
+    )?;
     let combine = |next: u32| {
         [
             b(B::ROUTED),

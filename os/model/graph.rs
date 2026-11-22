@@ -312,11 +312,11 @@ pub trait Vocabulary {
 }
 
 /// What `compose` asks of the Instance: where a weight role of a layer, a
-/// state group and a Live role are.
+/// state group and a layer's Live role are.
 pub trait Places {
     fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
     fn state(&self, group: u32) -> Result<(u64, u64)>;
-    fn live(&self, role: u32) -> Result<(u64, u64)>;
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
 }
 
 /// Compose one round: for each layer in `layers` (a whole pass, or the layers
@@ -358,7 +358,7 @@ pub fn compose(
                     ),
                     Operand::WEIGHT => places.weight(layer, o.index)?,
                     Operand::STATE => places.state(o.index)?,
-                    Operand::LIVE => places.live(o.index)?,
+                    Operand::LIVE => places.live(layer, o.index)?,
                     Operand::CONSTANT => (u64::from(o.index), 0),
                     _ => (u64::from(graph.fact(o.index)?), 0),
                 };

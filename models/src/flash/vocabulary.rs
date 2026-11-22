@@ -8,10 +8,11 @@
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
 use super::{
-    expert::{Combine, Shared},
+    expert::{Combine, Group, Hidden, Shared, StreamGroup},
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Read, Write},
     linear::{Input, Projection, WeightId},
+    mmq::Quantize,
     program::{self, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
@@ -19,28 +20,86 @@ use super::{
 use core::cell::{Cell, RefCell};
 use modelos_core::image::BankBinding;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::{compose, Graph, Places, Resolved};
+use modelos_core::model::graph::{compose, Graph, Operand, Places, Resolved};
 use modelos_core::{
-    gpu::{self, execution::Key, page_tables::Mapping, program::Storage},
+    gpu::{
+        self,
+        execution::Key,
+        page_tables::Mapping,
+        program::{Sequence, Storage},
+    },
     Work,
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 7] = [
-    "hc_read", "gdn", "qsa", "hc_write", "router", "shared", "combine",
+pub const OPERATIONS: [&str; 8] = [
+    "hc_read",
+    "gdn",
+    "qsa",
+    "hc_write",
+    "router",
+    "shared",
+    "expert_groups",
+    "combine",
 ];
 /// The router's weight role (`ffn_gate_inp`, `models/flash/weights.py`) and
 /// its top-k kernel (`route_kernel<16>`, Strata's prompt pass for 512 Experts).
 const ROUTER_ROLE: u32 = 27;
 const ROUTE_KERNEL: u32 = 19;
 
-struct Vocabulary<'s, 'a, 'image> {
+/// The Live role holding the walk's group tables for a layer.
+pub const GROUP_PLAN: u32 = 0;
+
+/// Existing builders in the order the walk planned. The vocabulary does no
+/// routing or placement: membership, tables, buffers and transfers are the
+/// owner's, retained until the Program drains.
+pub enum ExpertOp<'a, 'image> {
+    Quantize(Quantize<'a>),
+    Resident(Group<'a, 'image>),
+    Streamed(StreamGroup<'a, 'image>),
+    Hidden(Hidden<'a>),
+}
+
+pub struct GroupPlan<'a, 'image> {
+    pub layer: u32,
+    /// The retained Live table this plan names, not a host pointer in the graph.
+    pub table: MappedRange<'a>,
+    pub ops: &'a [ExpertOp<'a, 'image>],
+}
+
+struct PlanPlaces<'p, 'a, 'image> {
+    places: &'p dyn Places,
+    plans: &'p [GroupPlan<'a, 'image>],
+}
+impl Places for PlanPlaces<'_, '_, '_> {
+    fn weight(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        self.places.weight(layer, role)
+    }
+    fn state(&self, group: u32) -> modelos_core::Result<(u64, u64)> {
+        self.places.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        if role != GROUP_PLAN {
+            return self.places.live(layer, role);
+        }
+        let mut plans = self.plans.iter().filter(|p| p.layer == layer);
+        let p = plans.next().ok_or(modelos_core::Error::Invalid)?;
+        if plans.next().is_some() {
+            return Err(modelos_core::Error::Invalid);
+        }
+        Ok((p.table.address(), p.table.bytes()))
+    }
+}
+
+struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
     model: &'a Model<'image>,
     bank: &'a BankBinding<'a>,
     batch: &'a [Work],
     operands: &'a [&'a Mapping],
     private: [MappedRange<'a>; 3],
-    sink: RefCell<&'s mut dyn FnMut(Call<'_>) -> gpu::Result<()>>,
+    sequence: RefCell<&'s mut Sequence<'record>>,
+    registry: Registry<'a>,
+    plans: &'plan [GroupPlan<'a, 'image>],
     /// The round's QSA position records, published by the caller.
     positions: Option<PositionRows<'a>>,
     failure: Cell<Option<gpu::Error>>,
@@ -54,7 +113,7 @@ fn half(value: u64) -> gpu::Result<Half> {
     }
 }
 
-impl<'a> Vocabulary<'_, 'a, '_> {
+impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
     /// Operand `i` as the retained mapping range it names.
     fn range(&self, o: &[Resolved], i: usize) -> gpu::Result<MappedRange<'a>> {
         let r = o.get(i).ok_or(gpu::Error::Invalid)?;
@@ -64,7 +123,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
         let range = |i: usize| self.range(o, i);
         let value =
             |i: usize| -> gpu::Result<u64> { Ok(o.get(i).ok_or(gpu::Error::Invalid)?.value) };
-        let mut sink = self.sink.borrow_mut();
+        let mut sequence = self.sequence.borrow_mut();
+        let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
             "hc_read" => {
                 let p = Read {
@@ -87,7 +147,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .hc_read_calls(&p, &self.private, self.batch, self.operands, &mut **sink)
+                    .hc_read_calls(&p, &self.private, self.batch, self.operands, &mut sink)
             }
             "gdn" => {
                 let p = Gdn {
@@ -112,7 +172,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .gdn_calls(&p, &self.private, self.batch, self.operands, &mut **sink)
+                    .gdn_calls(&p, &self.private, self.batch, self.operands, &mut sink)
             }
             "qsa" => {
                 let p = Qsa {
@@ -140,7 +200,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .qsa_calls(&p, &self.private, self.batch, self.operands, &mut **sink)
+                    .qsa_calls(&p, &self.private, self.batch, self.operands, &mut sink)
             }
             "router" => {
                 // Strata: `bf16_proj` of `ffn_gate_inp` over the mixed rows
@@ -170,13 +230,69 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     output: logits,
                 };
                 self.model
-                    .projection_calls(&p, self.operands, &self.private, &mut **sink)?;
+                    .projection_calls(&p, self.operands, &self.private, &mut sink)?;
                 let mut a = Args::new();
                 a.wide(logits.address());
                 a.wide(ids.address());
                 a.wide(weights.address());
                 a.wide(u64::from(rows));
-                (**sink)(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
+                sink(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
+            }
+            "expert_groups" => {
+                let live = o
+                    .first()
+                    .filter(|o| o.kind == Operand::LIVE)
+                    .ok_or(gpu::Error::Invalid)?;
+                let p = self
+                    .plans
+                    .iter()
+                    .find(|p| p.layer == layer)
+                    .ok_or(gpu::Error::Missing)?;
+                let table = range(0)?;
+                if table.address() != p.table.address() || live.bytes != p.table.bytes() {
+                    return Err(gpu::Error::Invalid);
+                }
+                for op in p.ops {
+                    match op {
+                        ExpertOp::Quantize(p) if p.layer == layer => self.model.quantize_calls(
+                            p,
+                            &self.private,
+                            self.batch,
+                            self.operands,
+                            &mut |call| self.model.record_call(self.registry, &mut sequence, call),
+                        )?,
+                        ExpertOp::Resident(p) if p.gather.layer == layer => {
+                            self.model.group_calls(
+                                p,
+                                &self.private,
+                                self.batch,
+                                self.operands,
+                                &mut |call| {
+                                    self.model.record_call(self.registry, &mut sequence, call)
+                                },
+                            )?
+                        }
+                        ExpertOp::Streamed(p) if p.layer == layer => {
+                            self.model.streamed_group_sequence(
+                                p,
+                                self.registry,
+                                &self.private,
+                                self.batch,
+                                self.operands,
+                                &mut sequence,
+                            )?
+                        }
+                        ExpertOp::Hidden(p) if p.layer == layer => self.model.hidden_calls(
+                            p,
+                            &self.private,
+                            self.batch,
+                            self.operands,
+                            &mut |call| self.model.record_call(self.registry, &mut sequence, call),
+                        )?,
+                        _ => return Err(gpu::Error::Invalid),
+                    }
+                }
+                Ok(())
             }
             "shared" => {
                 let p = Shared {
@@ -192,7 +308,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     scratch: range(7)?,
                 };
                 self.model
-                    .shared_calls(&p, &self.private, self.batch, self.operands, &mut **sink)
+                    .shared_calls(&p, &self.private, self.batch, self.operands, &mut sink)
             }
             "combine" => {
                 let next = if value(8)? != 0 {
@@ -223,7 +339,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     next,
                 };
                 self.model
-                    .combine_calls(&p, &self.private, self.batch, self.operands, &mut **sink)
+                    .combine_calls(&p, &self.private, self.batch, self.operands, &mut sink)
             }
             "hc_write" => {
                 let next = if value(4)? != 0 {
@@ -247,14 +363,14 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     next,
                 };
                 self.model
-                    .hc_write_calls(&p, &self.private, self.batch, self.operands, &mut **sink)
+                    .hc_write_calls(&p, &self.private, self.batch, self.operands, &mut sink)
             }
             _ => Err(gpu::Error::Unsupported),
         }
     }
 }
 
-impl modelos_core::model::graph::Vocabulary for Vocabulary<'_, '_, '_> {
+impl modelos_core::model::graph::Vocabulary for Vocabulary<'_, '_, '_, '_, '_> {
     fn emit(
         &self,
         op: &str,
@@ -276,6 +392,8 @@ impl<'image> Model<'image> {
     /// arena at `arena`, recorded into one Program over this Request's state
     /// `bank`, with the round's QSA position records when it has QSA layers.
     /// The arena and every weight the operations read are among `operands`.
+    /// `plans` are the walk's layer plans; EXPERTS requires one, even when
+    /// there are no GPU groups (all routed rows came from CPU Experts).
     #[allow(clippy::too_many_arguments)]
     pub fn compile_graph<'a>(
         &'a self,
@@ -285,6 +403,7 @@ impl<'image> Model<'image> {
         rows: u32,
         arena: u64,
         places: &dyn Places,
+        plans: &[GroupPlan<'a, 'image>],
         bank: &'a BankBinding<'a>,
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
@@ -295,18 +414,28 @@ impl<'image> Model<'image> {
     ) -> gpu::Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
         let program = self
-            .record(registry, storage, key, batch, operands, |sink| {
+            .record_sequence(registry, storage, key, batch, operands, false, |sequence| {
                 let vocabulary = Vocabulary {
                     model: self,
                     bank,
                     batch,
                     operands,
                     private,
-                    sink: RefCell::new(sink),
+                    sequence: RefCell::new(sequence),
+                    registry,
+                    plans,
                     positions,
                     failure: Cell::new(None),
                 };
-                match compose(graph, &vocabulary, places, layers, segments, rows, arena) {
+                match compose(
+                    graph,
+                    &vocabulary,
+                    &PlanPlaces { places, plans },
+                    layers,
+                    segments,
+                    rows,
+                    arena,
+                ) {
                     Ok(_) => Ok(()),
                     Err(_) => Err(vocabulary.failure.take().unwrap_or(gpu::Error::Invalid)),
                 }

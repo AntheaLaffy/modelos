@@ -165,8 +165,8 @@ impl Places for Fixed {
     fn state(&self, _group: u32) -> Result<(u64, u64)> {
         Err(Error::Invalid)
     }
-    fn live(&self, role: u32) -> Result<(u64, u64)> {
-        Ok((0x2000_0000 + u64::from(role), 4))
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        Ok((0x2000_0000 + u64::from(layer) * 0x100 + u64::from(role), 4))
     }
 }
 
@@ -317,4 +317,17 @@ fn compose_runs_only_the_segments_it_is_given() {
         ops(0b11),
         std::vec!["before".to_string(), "after".to_string()]
     );
+}
+
+#[test]
+fn a_live_plan_is_resolved_for_its_own_layer() {
+    let mut b = Builder::default();
+    b.stage("groups", 0, 3, 1, 1, &[live(7)]);
+    let bytes = b.finish();
+    let graph = Graph::parse(&bytes).unwrap();
+    let record = Record(RefCell::new(Vec::new()));
+    assert_eq!(compose(&graph, &record, &Fixed, 2..4, 1, 1, 0), Ok(2));
+    let got = record.0.into_inner();
+    assert_eq!(got[0].2[0].value, 0x2000_0207);
+    assert_eq!(got[1].2[0].value, 0x2000_0307);
 }
