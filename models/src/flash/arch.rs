@@ -102,7 +102,9 @@ const SCRATCH_BYTES: u32 = 64 << 20;
 /// A GDN chunk's workspace a head: two 32x32 blocks and 32 values.
 const CHUNK_WORDS: u32 = 2 * 32 * 32 + 32;
 
-type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 17, 2048>;
+type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 18, 2048>;
+/// The routed Expert group, with its layer supplied by the stage instance.
+pub const EXPERT_GROUP: u32 = 0;
 
 const fn b(index: u32) -> Operand {
     Operand {
@@ -138,6 +140,8 @@ pub mod segment {
     pub const GROUPS: u32 = 7;
     /// CPU input mirror, selected by an owner that may run CPU Experts.
     pub const INPUT: u32 = 8;
+    /// Host-readable Join declaration after route readback, before groups.
+    pub const JOIN: u32 = 9;
 }
 
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
@@ -542,6 +546,37 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             Operand {
                 kind: Operand::LIVE,
                 index: super::vocabulary::MTP_RECORDS,
+            },
+        ],
+    )?;
+    w.stage(
+        modelos_core::model::join::OPERATION,
+        0,
+        last,
+        1,
+        1,
+        segment::JOIN,
+        &[
+            c(EXPERT_GROUP),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::ROUTE_READBACK,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_STRATEGY,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_TABLE,
+            },
+            Operand {
+                kind: Operand::FACT,
+                index: fact::TOP_K,
+            },
+            Operand {
+                kind: Operand::FACT,
+                index: fact::EXPERTS,
             },
         ],
     )?;

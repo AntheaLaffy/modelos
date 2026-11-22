@@ -46,6 +46,8 @@ pub enum HostBuffer {
     Order,
     PleRows,
     OperandMappings,
+    JoinStrategy,
+    JoinTable,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -55,7 +57,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 8],
-    host: [Span; 16],
+    host: [Span; 18],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -131,7 +133,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 16];
+        let mut host = [Span::default(); 18];
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([
@@ -161,6 +163,8 @@ impl CompositionLayout {
                     + modelos_core::memory::tier::POOL_CHUNKS) as u64,
                 core::mem::size_of::<&Mapping>() as u64,
             ])?,
+            4,
+            u64::from(g.experts) * 4,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -652,6 +656,8 @@ impl modelos_core::model::graph::Places for Composition<'_> {
             vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,
             vocabulary::EXPERT_INPUT => HostBuffer::Input,
+            vocabulary::JOIN_STRATEGY => HostBuffer::JoinStrategy,
+            vocabulary::JOIN_TABLE => HostBuffer::JoinTable,
             _ => return Err(Error::Invalid),
         };
         let range = self.host(id)?;

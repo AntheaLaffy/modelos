@@ -507,6 +507,63 @@ fn composition_binding(
         assert!(composition
             .live(layer, flash::vocabulary::MTP_INPUT)
             .is_err());
+        use modelos_core::model::join::{self, Strategy, Table, Target};
+        let g = model.prompt().weights().geometry().unwrap();
+        let rows = 2;
+        let keys: Vec<_> = (0..rows * g.top_k).map(|i| (i % 3) as i32).collect();
+        let strategy = composition.host(H::JoinStrategy).unwrap();
+        let table = composition.host(H::JoinTable).unwrap();
+        // Explicit emulated policy publication into the SAME charged coherent
+        // frame. No route arithmetic, weight ownership or GPU initialization.
+        let split = unsafe {
+            std::slice::from_raw_parts_mut(
+                composition.host_pointer(H::JoinTable).cast::<u32>(),
+                g.experts as usize,
+            )
+        };
+        split.fill(Target::Cpu as u32);
+        split[..3].copy_from_slice(&[
+            Target::Resident as u32,
+            Target::Probe as u32,
+            Target::Cpu as u32,
+        ]);
+        for mode in [Strategy::Resident, Strategy::Probe, Strategy::Scan] {
+            unsafe {
+                composition
+                    .host_pointer(H::JoinStrategy)
+                    .cast::<u32>()
+                    .write(mode as u32)
+            };
+            let mut observed = 0;
+            assert_eq!(
+                join::resolve(
+                    &graph,
+                    &composition,
+                    layer..layer + 1,
+                    flash::arch::segment::JOIN,
+                    rows,
+                    |decl| {
+                        observed += 1;
+                        assert_eq!(
+                            (decl.group, decl.layer, decl.rows, decl.top_k, decl.entries),
+                            (flash::arch::EXPERT_GROUP, layer, rows, g.top_k, g.experts)
+                        );
+                        assert_eq!(
+                            (decl.keys.value, decl.strategy.value, decl.table.value),
+                            (readback.address(), strategy.address(), table.address())
+                        );
+                        let policy = Table::from_policy(mode, 73, split);
+                        let mut mask = vec![false; g.experts as usize];
+                        policy.cpu_mask(&keys, &mut mask)?;
+                        assert_eq!(&mask[..3], &[false, false, true]);
+                        assert!(!mask[3..].iter().any(|&cpu| cpu));
+                        Ok(())
+                    }
+                ),
+                Ok(1)
+            );
+            assert_eq!(observed, 1);
+        }
     }
     let mut offsets = [0; MAX_BUFFERS];
     let end = graph.layout(layout.rows, &mut offsets).unwrap();

@@ -483,6 +483,19 @@ agree (quotes 395, 396).
 
 ### 5. The Image declares its Join (part 4). Lane `codex`.
 
+- Progress: the OS now has a data-only Join declaration and borrowed policy
+  split-table reader (`os/model/join.rs`). Flash's architecture declares its
+  routed Expert group, route keys, strategy and table ports in a separate
+  JOIN segment, resolved by the same OS composer. Activation charges the two
+  coherent policy ports in the existing Composition frame. Host checks resolve
+  the actual first/last-layer declarations and read explicit policy targets for
+  all routed keys, including repeats, without selecting a strategy or acquiring
+  a source. Resident/probe/scan here are metadata, not claimed execution paths.
+  The existing private `cpu_assignment` and captured walk still choose the
+  split at this increment. The policy writer API has been handed to `flash`
+  through its `resume-msg.md`; runtime consumption and resident/scan dispatch
+  remain next.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

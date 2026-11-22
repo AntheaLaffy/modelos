@@ -72,6 +72,9 @@ pub const EXPERT_SLOTS: u32 = 5;
 pub const ROUTE_READBACK: u32 = 6;
 /// Coherent CPU mirror of this layer's MoE input.
 pub const EXPERT_INPUT: u32 = 7;
+/// Policy-owned Join strategy and per-Expert destination table.
+pub const JOIN_STRATEGY: u32 = 8;
+pub const JOIN_TABLE: u32 = 9;
 
 /// The captured draft prompt consumes raw final multi-stream residuals.
 /// Its metadata records and actual Rin_ mapping are supplied by the owner.
