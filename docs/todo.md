@@ -562,6 +562,19 @@ agree (quotes 395, 396).
   source, staging and overlapped compute. Captured-walk transport and binding
   the policy-owned writer remain open; item 5 is not complete.
 
+- Captured windows now declare a separate Join key port over their original
+  Live routing ids. Activation resolves it through the same graph and binds
+  the actual coherent key/strategy/target aliases before publishing the Walk.
+  The captured resident-group materializer reads those targets and keeps its
+  original pair order and output-zeroing rules; cache assignment still proves
+  each source. Its compatibility writer publishes placement eligibility and
+  the existing PCIe/swap choices into that frame. Tail skipping, pending swap
+  order and semaphore publication retain their existing behavior. Host checks
+  cover real mapped key/frame aliases, first/last layers and short/full windows,
+  plus a published CPU destination overriding an available cache hit.
+  The compatibility writers and policy binding still need consolidation;
+  no GPU execution or completed item 5 is claimed.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

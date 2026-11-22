@@ -102,7 +102,7 @@ const SCRATCH_BYTES: u32 = 64 << 20;
 /// A GDN chunk's workspace a head: two 32x32 blocks and 32 values.
 const CHUNK_WORDS: u32 = 2 * 32 * 32 + 32;
 
-type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 19, 2048>;
+type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 20, 2048>;
 /// The routed Expert group, with its layer supplied by the stage instance.
 pub const EXPERT_GROUP: u32 = 0;
 
@@ -144,6 +144,8 @@ pub mod segment {
     pub const JOIN: u32 = 9;
     /// Original device count/order/place and fenced integer metadata readback.
     pub const JOIN_ROWS: u32 = 10;
+    /// Captured windows use their actual Live routing-key port.
+    pub const WINDOW_JOIN: u32 = 11;
 }
 
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
@@ -622,5 +624,36 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             ],
         )?;
     }
+    w.stage(
+        modelos_core::model::join::OPERATION,
+        0,
+        last,
+        1,
+        1,
+        segment::WINDOW_JOIN,
+        &[
+            c(EXPERT_GROUP),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::WINDOW_KEYS,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_STRATEGY,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_TABLE,
+            },
+            Operand {
+                kind: Operand::FACT,
+                index: fact::TOP_K,
+            },
+            Operand {
+                kind: Operand::FACT,
+                index: fact::EXPERTS,
+            },
+        ],
+    )?;
     w.finish(out)
 }

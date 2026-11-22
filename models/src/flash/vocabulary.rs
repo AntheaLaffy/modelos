@@ -87,6 +87,8 @@ pub const JOIN_SLOTS: u32 = 17;
 pub const JOIN_SOURCE: u32 = 18;
 pub const JOIN_BOUNDS: u32 = 19;
 pub const JOIN_ORDER: u32 = 20;
+/// Original captured router's Live ids, independent of prompt readback.
+pub const WINDOW_KEYS: u32 = 21;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.

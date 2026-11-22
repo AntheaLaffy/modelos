@@ -569,6 +569,99 @@ fn composition_binding(
             assert_eq!(observed, 1);
         }
     }
+    {
+        use modelos_core::model::join::{Strategy, Target};
+        let role = model.live().roles.ids;
+        let base = role.va & !4095;
+        let key_layout = Layout::from_size_align(
+            ((role.va - base + role.bytes + 4095) & !4095) as usize,
+            4096,
+        )
+        .unwrap();
+        let key_cpu = unsafe { alloc_zeroed(key_layout) };
+        assert!(!key_cpu.is_null());
+        let physical = Range {
+            address: key_cpu as u64,
+            bytes: key_layout.size() as u64,
+        };
+        owner.memory.add_range(Tier::Ram, physical).unwrap();
+        let object = owner
+            .memory
+            .import(Kind::Program, Tier::Ram, physical)
+            .unwrap();
+        let keys = owner.map_object(object, base);
+        let pointer = unsafe { key_cpu.add((role.va - base) as usize).cast::<i32>() };
+        let mut window =
+            unsafe { composition.window_join(model, &[&keys, &host], pointer) }.unwrap();
+        let declaration = window.declaration();
+        assert_eq!(
+            (declaration.keys.value, declaration.keys.bytes),
+            (role.va, u64::from(model.live().plan.cap) * 4)
+        );
+        assert_ne!(
+            declaration.keys.value,
+            composition.host(H::RouteIds).unwrap().address()
+        );
+        assert_eq!(
+            declaration.strategy.value,
+            composition.host(H::JoinStrategy).unwrap().address()
+        );
+        assert_eq!(
+            declaration.table.value,
+            composition.host(H::JoinTable).unwrap().address()
+        );
+        let top_k = declaration.top_k;
+        for layer in [0, model.live().residency.layers - 1] {
+            for rows in [1, declaration.rows] {
+                let expected: Vec<_> = (0..rows * top_k).map(|i| (i % 3) as i32).collect();
+                unsafe {
+                    core::ptr::copy_nonoverlapping(expected.as_ptr(), pointer, expected.len());
+                }
+                unsafe {
+                    window.publish(81, layer, rows, |actual, out| {
+                        assert_eq!(actual, expected);
+                        out.fill(Target::Cpu as u32);
+                        out[..3].copy_from_slice(&[
+                            Target::Resident as u32,
+                            Target::Probe as u32,
+                            Target::Cpu as u32,
+                        ]);
+                        Ok(Strategy::Probe)
+                    })
+                }
+                .unwrap();
+                assert_eq!(window.version(), 81);
+                for e in 0..3 {
+                    assert_eq!(
+                        unsafe { window.target(e) },
+                        Ok([Target::Resident, Target::Probe, Target::Cpu][e as usize])
+                    );
+                }
+                // Both readers see the same charged output; only their routed
+                // key ports differ. No nominal capture pointer is substituted.
+                let strategy = unsafe {
+                    composition
+                        .host_pointer(H::JoinStrategy)
+                        .cast::<u32>()
+                        .read_volatile()
+                };
+                assert_eq!(strategy, Strategy::Probe as u32);
+                unsafe {
+                    window.publish(82, layer, rows, |_, out| {
+                        out.fill(Target::Cpu as u32);
+                        Ok(Strategy::Probe)
+                    })
+                }
+                .unwrap();
+                assert_eq!(unsafe { window.target(0) }, Ok(Target::Cpu));
+            }
+        }
+        assert!(unsafe { composition.window_join(model, &[&host], pointer) }.is_err());
+        owner.retire(keys);
+        unsafe {
+            dealloc(key_cpu, key_layout);
+        }
+    }
     let mut offsets = [0; MAX_BUFFERS];
     let end = graph.layout(layout.rows, &mut offsets).unwrap();
     assert!(layout.device(D::GateUpWeights).offset >= end);

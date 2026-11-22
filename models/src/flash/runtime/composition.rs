@@ -326,6 +326,79 @@ impl<'a> Composition<'a> {
     pub fn layout(&self) -> CompositionLayout {
         self.frame.layout
     }
+    /// Bind the captured routing-key port and the Image-declared Join to this
+    /// same activation-owned coherent frame, before publishing its CPU worker.
+    /// # Safety
+    /// All mappings and their CPU aliases are initialized/MMU-fenced and held
+    /// until the Walk and all accepted source/CPU/GPU readers retire.
+    /// `keys_cpu` is the exact coherent CPU alias of Live.roles.ids.
+    pub unsafe fn window_join(
+        &self,
+        model: &Model<'_>,
+        mappings: &[&Mapping],
+        keys_cpu: *const i32,
+    ) -> Result<super::super::walk::WindowJoin> {
+        use modelos_core::model::{graph::Places, join};
+        struct Window<'p, 'a> {
+            composition: &'p Composition<'a>,
+            keys: MappedRange<'a>,
+        }
+        impl Places for Window<'_, '_> {
+            fn weight(&self, l: u32, r: u32) -> Result<(u64, u64)> {
+                self.composition.weight(l, r)
+            }
+            fn state(&self, g: u32) -> Result<(u64, u64)> {
+                self.composition.state(g)
+            }
+            fn live(&self, l: u32, r: u32) -> Result<(u64, u64)> {
+                if r == super::super::vocabulary::WINDOW_KEYS {
+                    Ok((self.keys.address(), self.keys.bytes()))
+                } else {
+                    self.composition.live(l, r)
+                }
+            }
+        }
+        let live = model.live();
+        let bytes = u64::from(live.plan.cap) * 4;
+        let keys = super::super::program::locate(mappings, live.roles.ids.va, bytes)
+            .map_err(|_| Error::Invalid)?;
+        let places = Window {
+            composition: self,
+            keys,
+        };
+        let rows = live
+            .plan
+            .cap
+            .checked_div(live.top_k)
+            .ok_or(Error::Invalid)?;
+        let mut declaration = None;
+        join::resolve(
+            &self.graph,
+            &places,
+            0..1,
+            super::super::arch::segment::WINDOW_JOIN,
+            rows,
+            |d| {
+                if d.group != super::super::arch::EXPERT_GROUP || declaration.is_some() {
+                    return Err(Error::Invalid);
+                }
+                declaration = Some(d);
+                Ok(())
+            },
+        )?;
+        super::super::walk::WindowJoin::after_mapping(
+            declaration.ok_or(Error::Invalid)?,
+            live.residency.layers,
+            [
+                keys,
+                self.host(HostBuffer::JoinStrategy)?,
+                self.host(HostBuffer::JoinTable)?,
+            ],
+            keys_cpu,
+            self.host_pointer(HostBuffer::JoinStrategy).cast(),
+            self.host_pointer(HostBuffer::JoinTable).cast(),
+        )
+    }
     fn join_declaration(
         &self,
         layer: u32,

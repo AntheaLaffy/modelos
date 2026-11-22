@@ -31,6 +31,8 @@
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
 mod compute;
+mod join;
+pub use join::WindowJoin;
 pub mod prompt;
 mod source;
 pub use compute::{PromptCompute, PromptRows};
@@ -1389,6 +1391,7 @@ pub struct Scratch {
 
 #[derive(Clone)]
 pub struct Walk {
+    join: WindowJoin,
     ids: *const i32,
     residency: *const i32,
     counts: *mut i32,
@@ -1474,6 +1477,7 @@ impl Walk {
         cache_offsets: &[u64],
         filler: &Filler,
         scratch: *mut Scratch,
+        join: WindowJoin,
     ) -> Result<Self> {
         if filled as usize > cache_offsets.len() {
             return Err(Error::Invalid);
@@ -1528,6 +1532,7 @@ impl Walk {
         let view = |va: u64, bytes: u64| super::runtime::host_view(model, mappings, va, bytes);
         let array = |i: usize| view(plan.arrays[i], plan.sizes[i]);
         let mut walk = Self {
+            join,
             ids: view(roles.ids.va, u64::from(cap) * 4)?.cast(),
             residency: view(residency.va, residency.bytes)?.cast(),
             counts: array(0)?.cast(),
@@ -1563,6 +1568,12 @@ impl Walk {
             pcie_num: plan.pcie_num.min(256),
             staging_cap: plan.staging_cap as usize,
         };
+        if walk.join.keys() != walk.ids
+            || walk.join.declaration().entries != walk.experts
+            || walk.join.declaration().top_k != walk.top_k
+        {
+            return Err(Error::Invalid);
+        }
         super::runtime::note(
             b"ROLE_GRAPH_PCIE mode=",
             &[
@@ -1919,44 +1930,45 @@ impl Walk {
         {
             fills.bad_x.store(step + 1, Ordering::Relaxed);
         }
+        let residency = self.residency;
+        let experts = self.experts;
+        let slots = self.cache_slots;
+        unsafe {
+            self.join
+                .publish_residency(args, step, rows.count, |expert| {
+                    let slot = residency
+                        .add(step as usize * experts as usize + expert as usize)
+                        .read_volatile();
+                    slot >= 0 && (slot as u32) < slots
+                })
+        }?;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
-        let (mut groups, mut entries) = (0usize, 0usize);
         let mut misses = [0u32; MAX_MISSES];
-        let mut missed = 0usize;
-        for first in 0..n {
-            let expert = id(first);
-            if expert < 0 || expert as u32 >= self.experts {
-                return Err(Error::Invalid);
-            }
-            if (0..first).any(|j| id(j) == expert) {
-                continue;
-            }
-            let at = step as usize * self.experts as usize + expert as usize;
-            let slot = unsafe { self.residency.add(at).read_volatile() };
-            if slot < 0 || slot as u32 >= self.cache_slots {
-                misses[missed] = expert as u32;
-                missed += 1;
-                continue;
-            }
-            unsafe {
-                self.ptr
-                    .add(groups)
-                    .write_volatile(self.cache_base + self.cache_offsets.add(slot as usize).read());
-                self.start.add(groups).write_volatile(entries as i32);
-                for i in first..n {
-                    if id(i) == expert {
-                        self.dst.add(entries).write_volatile(i as i32);
-                        self.tok
-                            .add(entries)
-                            .write_volatile((i / self.top_k as usize) as i32);
-                        // A hit's row belongs to the GPU: zero, not stale.
-                        core::ptr::write_bytes(self.ymiss.add(i * self.width), 0, self.width);
-                        entries += 1;
-                    }
-                }
-            }
-            groups += 1;
-        }
+        let (groups, mut entries, mut missed) = unsafe {
+            join::resident_rows(
+                &self.join,
+                join::ResidentRows {
+                    ids: core::slice::from_raw_parts(self.ids, n),
+                    top_k: self.top_k,
+                    width: self.width,
+                    residency: core::slice::from_raw_parts(
+                        self.residency.add(step as usize * self.experts as usize),
+                        self.experts as usize,
+                    ),
+                    offsets: core::slice::from_raw_parts(
+                        self.cache_offsets,
+                        self.cache_slots as usize,
+                    ),
+                    cache_base: self.cache_base,
+                    pointers: core::slice::from_raw_parts_mut(self.ptr, self.cap as usize),
+                    starts: core::slice::from_raw_parts_mut(self.start, self.cap as usize + 1),
+                    destinations: core::slice::from_raw_parts_mut(self.dst, self.cap as usize),
+                    tokens: core::slice::from_raw_parts_mut(self.tok, self.cap as usize),
+                    missing_output: core::slice::from_raw_parts_mut(self.ymiss, n * self.width),
+                },
+                &mut misses,
+            )
+        }?;
         // The adaptive tier's counts (Strata's `expert_pool_dispatch_multi`):
         // every routed (token, Expert) of a decode round adds one.
         if fills.round_decode.load(Ordering::Relaxed) != 0 {
@@ -2046,6 +2058,7 @@ impl Walk {
                 };
                 let into =
                     self.cache_base + unsafe { self.cache_offsets.add(swap.slot as usize).read() };
+                unsafe { self.join.set_probe(swap.incoming) }?;
                 self.pcie_group(fetches, &mut entries, n, swap.incoming, blob, into);
                 entry.store(word | PENDING_LANDED, Ordering::Release);
                 picked[k] = true;
@@ -2061,6 +2074,7 @@ impl Walk {
                 let Some(blob) = self.pool_gpu(step, misses[k]) else {
                     continue;
                 };
+                unsafe { self.join.set_probe(misses[k]) }?;
                 self.pcie_group(fetches, &mut entries, n, misses[k], blob, 0);
                 picked[k] = true;
                 fetches += 1;
@@ -2082,6 +2096,17 @@ impl Walk {
                 fills
                     .gpu_shared
                     .fetch_add(fetches as u32, Ordering::Relaxed);
+            }
+        }
+        for (i, &expert) in misses[..missed].iter().enumerate() {
+            let target = unsafe { self.join.target(expert) }?;
+            let expected = if i < fetches {
+                modelos_core::model::join::Target::Probe
+            } else {
+                modelos_core::model::join::Target::Cpu
+            };
+            if target != expected {
+                return Err(Error::State);
             }
         }
         unsafe {

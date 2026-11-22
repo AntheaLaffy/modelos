@@ -338,6 +338,7 @@ impl<'a> FlashContext<'a> {
     unsafe fn start_walks(
         &'a self,
         mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
+        join: flash::walk::WindowJoin,
     ) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
         if (*self.assignment.get()).is_some() {
             return Err(Error::State);
@@ -353,6 +354,7 @@ impl<'a> FlashContext<'a> {
             &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
             &self.filler,
             (*self.scratch.get()).as_mut_ptr(),
+            join,
         )?);
         // The walk runs on AP 1, the first core after the owner (a P-core in
         // both guest profiles of docs/osdi/plan.md), and every other AP takes
@@ -967,7 +969,21 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         };
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
-        let cpu = match self.start_walks(mappings) {
+        let join = match flash::runtime::host_view(
+            &self.model,
+            mappings,
+            self.model.live().roles.ids.va,
+            u64::from(self.model.live().plan.cap) * 4,
+        )
+        .and_then(|keys| composition.window_join(&self.model, mappings, keys.cast()))
+        {
+            Ok(join) => join,
+            Err(error) => {
+                *(&mut *self.output.get()) = Some(output);
+                return Err(BindFailure::Channel(error, channel));
+            }
+        };
+        let cpu = match self.start_walks(mappings, join) {
             Ok(cpu) => cpu,
             Err(error) => {
                 *(&mut *self.output.get()) = Some(output);
