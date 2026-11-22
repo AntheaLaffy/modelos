@@ -2,6 +2,8 @@
 //! Native decode/prompt waves, expressed as original kernels and ordered copies.
 //! The sole owner stages tables from real KV reservations/row leases, retains
 //! every operand and publishes the Request Version only after Step completion.
+//! Runtime order comes from `arch` through the OS composer; the former walk
+//! remains a host-only command reference.
 use super::{
     attention,
     binding::{FullAttention, Layer, Mixing},
@@ -91,7 +93,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start() + 1,
                 B::Packed,
-                summary.rows - 1,
+                _summary.rows - 1,
                 sink,
             )?;
         }
@@ -144,7 +146,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start() + 2,
                 B::Query,
-                summary.rows - 1,
+                _summary.rows - 1,
                 sink,
             )?;
         }
@@ -354,7 +356,7 @@ impl Wave<'_, '_> {
             )?;
         }
         #[cfg(modelos_observe_stages)]
-        if observed_layer == Some(3) {
+        if _observed_layer == Some(3) {
             super::observation::copy(
                 s,
                 m.schema(),
@@ -378,7 +380,7 @@ impl Wave<'_, '_> {
             sink,
         )?;
         #[cfg(modelos_observe_stages)]
-        if observed_layer == Some(3) {
+        if _observed_layer == Some(3) {
             super::observation::copy(
                 s,
                 m.schema(),
@@ -458,12 +460,12 @@ impl Wave<'_, '_> {
     /// ReferenceCacheTrack copies only to that separate policy cache; native
     /// checkpoint/move copies use the same Memory Version and state projector.
     pub fn build(&self, mut sink: impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        self.build_mode(true, None, &mut sink)
+        self.graph_mode(true, None, &mut sink)
     }
     /// A prefill continuation consumes state/hidden only; no sampled output
     /// is invented or read back before the actual prompt tail.
     pub fn build_hidden(&self, mut sink: impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        self.build_mode(false, None, &mut sink)
+        self.graph_mode(false, None, &mut sink)
     }
     pub(super) fn build_prompt(
         &self,
@@ -472,14 +474,12 @@ impl Wave<'_, '_> {
         sample: bool,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.build_mode(sample, Some((plan, tables)), sink)
+        self.graph_mode(sample, Some((plan, tables)), sink)
     }
-    fn build_mode(
+    pub(super) fn shape(
         &self,
-        sample: bool,
         prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<(u32, u32)> {
         let m = self.model;
         let f = m.facts();
         let s = &self.scratch;
@@ -526,6 +526,18 @@ impl Wave<'_, '_> {
         {
             return Err(Error::Bounds);
         }
+        Ok((logical, requests))
+    }
+    pub(super) fn prelude(
+        &self,
+        _logical: u32,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let m = self.model;
+        let s = &self.scratch;
+        let rows = s.rows();
+        let table = m.compiled()?;
+        let f = m.facts();
         self.state_layout.initialize_rows(
             m.schema(),
             self.initialize_slots,
@@ -549,177 +561,217 @@ impl Wave<'_, '_> {
             &mut *sink,
         )?;
         #[cfg(modelos_observe_stages)]
-        super::observation::copy(s, m.schema(), 0, B::Residual, logical - 1, sink)?;
-        for (i, layer) in self.layers.iter().enumerate() {
-            let i = i as u32;
-            let kind = if i == 0 {
-                norm::Kind::Rms
-            } else {
-                norm::Kind::Residual
-            };
-            let (program, n) = table.norm(kind)?;
-            let views = if i == 0 {
-                [
-                    s.get(B::Residual)?,
-                    layer.input_norm.range(),
-                    s.get(B::Hidden)?,
-                ]
-            } else {
-                [
-                    s.get(B::Hidden)?,
-                    s.get(B::Residual)?,
-                    layer.input_norm.range(),
-                ]
-            };
-            emit(program, &n.build(rows, kind, views)?, &mut *sink)?;
-            #[cfg(modelos_observe_stages)]
-            if i == 0 {
-                super::observation::copy(s, m.schema(), 1, B::Hidden, logical - 1, sink)?;
-            }
-            #[cfg(modelos_observe_stages)]
-            if i == 3 {
-                super::observation::copy(
-                    s,
-                    m.schema(),
-                    super::observation::Geometry::of(m.schema())?.attention_start(),
-                    B::Hidden,
-                    logical - 1,
-                    sink,
-                )?;
-            }
-            // Use original dense SiLU and the witnessed shape quantizer for prompt rows;
-            // the decode fused masked quantizer keeps its witnessed policy.
-            let activation = if prompt.is_some() {
-                layers::Activation::MaterializedBf16
-            } else {
-                match &layer.mixing {
-                    Mixing::GatedDelta(_) => layers::Activation::FusedQuant,
-                    Mixing::Attention(_) => layers::Activation::MaterializedBf16,
-                }
-            };
-            match &layer.mixing {
-                Mixing::GatedDelta(w) => {
-                    let (conv, recurrent) = self.state_layout.gdn(m.schema(), i, self.state)?;
-                    if let Some((plan, tables)) = prompt {
-                        super::prompt::Gdn {
-                            model: m,
-                            scratch: s,
-                            weights: w,
-                            state: [conv, recurrent],
-                            tables,
-                            shape: plan.shape(),
-                        }
-                        .build_observed(if i == 0 { Some(plan) } else { None }, &mut *sink)?;
-                    } else {
-                        layers::gated_delta(
-                            m,
-                            s,
-                            &w,
-                            [conv, recurrent],
-                            self.inputs.gdn_indices,
-                            &mut *sink,
-                        )?;
-                    }
-                }
-                Mixing::Attention(w) => self.attention(i, requests, &w, &mut *sink)?,
-            }
-            #[cfg(modelos_observe_stages)]
-            if i == 0 {
-                super::observation::copy(s, m.schema(), 2, B::Hidden, logical - 1, sink)?;
-            }
-            #[cfg(modelos_observe_stages)]
-            if i == 3 {
-                super::observation::copy(
-                    s,
-                    m.schema(),
-                    super::observation::Geometry::of(m.schema())?.attention_start() + 5,
-                    B::Hidden,
-                    logical - 1,
-                    sink,
-                )?;
-            }
-            let (program, n) = table.norm(norm::Kind::Residual)?;
-            emit(
-                program,
-                &n.build(
-                    rows,
-                    norm::Kind::Residual,
-                    [
-                        s.get(B::Hidden)?,
-                        s.get(B::Residual)?,
-                        layer.output_norm.range(),
-                    ],
-                )?,
-                &mut *sink,
-            )?;
-            #[cfg(modelos_observe_stages)]
-            if i == 0 {
-                super::observation::copy(s, m.schema(), 3, B::Hidden, logical - 1, sink)?;
-            }
-            #[cfg(modelos_observe_stages)]
-            if i == 3 {
-                super::observation::copy(
-                    s,
-                    m.schema(),
-                    super::observation::Geometry::of(m.schema())?.attention_start() + 6,
-                    B::Hidden,
-                    logical - 1,
-                    sink,
-                )?;
-            }
-            layers::mlp(
-                m,
+        super::observation::copy(s, m.schema(), 0, B::Residual, _logical - 1, sink)?;
+        Ok(())
+    }
+    pub(super) fn input_norm(
+        &self,
+        i: u32,
+        _logical: u32,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let m = self.model;
+        let s = &self.scratch;
+        let rows = s.rows();
+        let table = m.compiled()?;
+        let layer = self.layers.get(i as usize).ok_or(Error::Bounds)?;
+        let kind = if i == 0 {
+            norm::Kind::Rms
+        } else {
+            norm::Kind::Residual
+        };
+        let (program, n) = table.norm(kind)?;
+        let views = if i == 0 {
+            [
+                s.get(B::Residual)?,
+                layer.input_norm.range(),
+                s.get(B::Hidden)?,
+            ]
+        } else {
+            [
+                s.get(B::Hidden)?,
+                s.get(B::Residual)?,
+                layer.input_norm.range(),
+            ]
+        };
+        emit(program, &n.build(rows, kind, views)?, &mut *sink)?;
+        #[cfg(modelos_observe_stages)]
+        if i == 0 {
+            super::observation::copy(s, m.schema(), 1, B::Hidden, _logical - 1, sink)?;
+        }
+        #[cfg(modelos_observe_stages)]
+        if i == 3 {
+            super::observation::copy(
                 s,
-                &layer.gate_up,
-                &layer.down,
-                activation,
-                self.inputs.expert_mask,
-                &mut *sink,
+                m.schema(),
+                super::observation::Geometry::of(m.schema())?.attention_start(),
+                B::Hidden,
+                _logical - 1,
+                sink,
             )?;
-            #[cfg(modelos_observe_stages)]
-            {
-                if i == 0 {
-                    for (index, buffer) in [
-                        (4, B::Packed),
-                        (5, B::GateBa),
-                        (6, B::Value),
-                        (7, B::Normalized),
-                        (8, B::GateUp),
-                    ] {
-                        super::observation::copy(s, m.schema(), index, buffer, logical - 1, sink)?;
+        }
+        Ok(())
+    }
+    pub(super) fn mixing(
+        &self,
+        i: u32,
+        _logical: u32,
+        requests: u32,
+        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let m = self.model;
+        let s = &self.scratch;
+        let layer = self.layers.get(i as usize).ok_or(Error::Bounds)?;
+        match &layer.mixing {
+            Mixing::GatedDelta(w) => {
+                let (conv, recurrent) = self.state_layout.gdn(m.schema(), i, self.state)?;
+                if let Some((plan, tables)) = prompt {
+                    super::prompt::Gdn {
+                        model: m,
+                        scratch: s,
+                        weights: w,
+                        state: [conv, recurrent],
+                        tables,
+                        shape: plan.shape(),
                     }
-                }
-                if i == 3 {
-                    let first = super::observation::Geometry::of(m.schema())?.attention_start();
-                    super::observation::copy(
+                    .build_observed(if i == 0 { Some(plan) } else { None }, &mut *sink)?;
+                } else {
+                    layers::gated_delta(
+                        m,
                         s,
-                        m.schema(),
-                        first + 7,
-                        B::GateUp,
-                        logical - 1,
-                        sink,
-                    )?;
-                    super::observation::copy(
-                        s,
-                        m.schema(),
-                        first + 8,
-                        B::Activation,
-                        logical - 1,
-                        sink,
+                        &w,
+                        [conv, recurrent],
+                        self.inputs.gdn_indices,
+                        &mut *sink,
                     )?;
                 }
-                for (n, buffer) in [(0, B::Hidden), (1, B::Residual)] {
-                    super::observation::copy(
-                        s,
-                        m.schema(),
-                        super::observation::FIRST + i as usize * 2 + n,
-                        buffer,
-                        logical - 1,
-                        sink,
-                    )?;
+            }
+            Mixing::Attention(w) => self.attention(i, requests, &w, &mut *sink)?,
+        }
+        #[cfg(modelos_observe_stages)]
+        if i == 0 {
+            super::observation::copy(s, m.schema(), 2, B::Hidden, _logical - 1, sink)?;
+        }
+        #[cfg(modelos_observe_stages)]
+        if i == 3 {
+            super::observation::copy(
+                s,
+                m.schema(),
+                super::observation::Geometry::of(m.schema())?.attention_start() + 5,
+                B::Hidden,
+                _logical - 1,
+                sink,
+            )?;
+        }
+        Ok(())
+    }
+    pub(super) fn feed_forward(
+        &self,
+        i: u32,
+        _logical: u32,
+        prompt: bool,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let m = self.model;
+        let s = &self.scratch;
+        let rows = s.rows();
+        let table = m.compiled()?;
+        let layer = self.layers.get(i as usize).ok_or(Error::Bounds)?;
+        // Use original dense SiLU and the witnessed shape quantizer for prompt rows;
+        // the decode fused masked quantizer keeps its witnessed policy.
+        let activation = if prompt {
+            layers::Activation::MaterializedBf16
+        } else {
+            match &layer.mixing {
+                Mixing::GatedDelta(_) => layers::Activation::FusedQuant,
+                Mixing::Attention(_) => layers::Activation::MaterializedBf16,
+            }
+        };
+        let (program, n) = table.norm(norm::Kind::Residual)?;
+        emit(
+            program,
+            &n.build(
+                rows,
+                norm::Kind::Residual,
+                [
+                    s.get(B::Hidden)?,
+                    s.get(B::Residual)?,
+                    layer.output_norm.range(),
+                ],
+            )?,
+            &mut *sink,
+        )?;
+        #[cfg(modelos_observe_stages)]
+        if i == 0 {
+            super::observation::copy(s, m.schema(), 3, B::Hidden, _logical - 1, sink)?;
+        }
+        #[cfg(modelos_observe_stages)]
+        if i == 3 {
+            super::observation::copy(
+                s,
+                m.schema(),
+                super::observation::Geometry::of(m.schema())?.attention_start() + 6,
+                B::Hidden,
+                _logical - 1,
+                sink,
+            )?;
+        }
+        layers::mlp(
+            m,
+            s,
+            &layer.gate_up,
+            &layer.down,
+            activation,
+            self.inputs.expert_mask,
+            &mut *sink,
+        )?;
+        #[cfg(modelos_observe_stages)]
+        {
+            if i == 0 {
+                for (index, buffer) in [
+                    (4, B::Packed),
+                    (5, B::GateBa),
+                    (6, B::Value),
+                    (7, B::Normalized),
+                    (8, B::GateUp),
+                ] {
+                    super::observation::copy(s, m.schema(), index, buffer, _logical - 1, sink)?;
                 }
+            }
+            if i == 3 {
+                let first = super::observation::Geometry::of(m.schema())?.attention_start();
+                super::observation::copy(s, m.schema(), first + 7, B::GateUp, _logical - 1, sink)?;
+                super::observation::copy(
+                    s,
+                    m.schema(),
+                    first + 8,
+                    B::Activation,
+                    _logical - 1,
+                    sink,
+                )?;
+            }
+            for (n, buffer) in [(0, B::Hidden), (1, B::Residual)] {
+                super::observation::copy(
+                    s,
+                    m.schema(),
+                    super::observation::FIRST + i as usize * 2 + n,
+                    buffer,
+                    _logical - 1,
+                    sink,
+                )?;
             }
         }
+        Ok(())
+    }
+    pub(super) fn final_norm(
+        &self,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let m = self.model;
+        let s = &self.scratch;
+        let rows = s.rows();
+        let table = m.compiled()?;
         let (program, n) = table.norm(norm::Kind::Residual)?;
         emit(
             program,
@@ -734,9 +786,15 @@ impl Wave<'_, '_> {
             )?,
             &mut *sink,
         )?;
-        if !sample {
-            return Ok(());
-        }
+        Ok(())
+    }
+    pub(super) fn head(
+        &self,
+        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let m = self.model;
+        let s = &self.scratch;
         let head = if let Some((plan, _)) = prompt {
             super::prompt::gather_head(m, s, plan, &mut *sink)?;
             Some(s.sample()?)
@@ -745,5 +803,44 @@ impl Wave<'_, '_> {
         };
         let s = head.as_ref().unwrap_or(s);
         self.sample_hidden(s, sink)
+    }
+    #[cfg(not(target_os = "none"))]
+    pub(super) fn tail(
+        &self,
+        sample: bool,
+        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.final_norm(sink)?;
+        if sample {
+            self.head(prompt, sink)
+        } else {
+            Ok(())
+        }
+    }
+    /// Host comparison only: keep the former walk out of the runtime image.
+    #[cfg(not(target_os = "none"))]
+    pub fn build_reference(
+        &self,
+        sample: bool,
+        mut sink: impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.build_reference_mode(sample, None, &mut sink)
+    }
+    #[cfg(not(target_os = "none"))]
+    pub(super) fn build_reference_mode(
+        &self,
+        sample: bool,
+        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let (logical, requests) = self.shape(prompt)?;
+        self.prelude(logical, sink)?;
+        for i in 0..self.layers.len() as u32 {
+            self.input_norm(i, logical, sink)?;
+            self.mixing(i, logical, requests, prompt, sink)?;
+            self.feed_forward(i, logical, prompt.is_some(), sink)?;
+        }
+        self.tail(sample, prompt, sink)
     }
 }

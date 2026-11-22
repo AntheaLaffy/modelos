@@ -56,6 +56,16 @@ impl<'a> Scratch<'a> {
             _ => self.layout.view(self.range, b),
         }
     }
+    pub(super) fn graph(&self, graph: &modelos_core::model::graph::Graph<'_>) -> Result<Self> {
+        let layout = self.layout.from_graph(graph)?;
+        layout.view(self.range, B::Zeros)?;
+        Ok(Self {
+            layout,
+            range: self.range,
+            zeros: self.zeros,
+            tokens: self.tokens,
+        })
+    }
     /// Bind the same Program's published metadata zero source and the owner's
     /// coherent sampled-output cells, without allocating or granting readiness.
     pub fn with_auxiliary(

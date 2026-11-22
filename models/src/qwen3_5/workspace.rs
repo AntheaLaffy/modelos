@@ -3,7 +3,7 @@
 use super::image::{Schema, Template};
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
 pub enum Buffer {
     Residual,
@@ -58,7 +58,117 @@ pub enum Buffer {
     MtpConcat,
     MtpWorkspace,
 }
-const COUNT: usize = Buffer::MtpWorkspace as usize + 1;
+pub(super) const COUNT: usize = Buffer::MtpWorkspace as usize + 1;
+impl Buffer {
+    pub(super) const ALL: [Self; COUNT] = [
+        Self::Residual,
+        Self::Hidden,
+        Self::Packed,
+        Self::QuantFp8,
+        Self::GateBa,
+        Self::Qkv,
+        Self::Z,
+        Self::A,
+        Self::B,
+        Self::Value,
+        Self::Normalized,
+        Self::Rstd,
+        Self::Query,
+        Self::Key,
+        Self::Gate,
+        Self::KeyDiv,
+        Self::ValueDiv,
+        Self::KeyFp8,
+        Self::ValueFp8,
+        Self::Attention,
+        Self::GateUp,
+        Self::Activation,
+        Self::QuantFp4,
+        Self::ScaleFp4,
+        Self::Fp8Workspace,
+        Self::GateWorkspace,
+        Self::AttentionPartial,
+        Self::AttentionLse,
+        Self::Logits,
+        Self::LogitsFloat,
+        Self::SamplePartial,
+        Self::Semaphores,
+        Self::Tokens,
+        Self::Zeros,
+        Self::PromptQ,
+        Self::PromptK,
+        Self::PromptV,
+        Self::PromptQNorm,
+        Self::PromptKNorm,
+        Self::PromptG,
+        Self::PromptBeta,
+        Self::PromptCumulative,
+        Self::PromptA,
+        Self::PromptW,
+        Self::PromptU,
+        Self::PromptVNew,
+        Self::PromptH,
+        Self::HeadHidden,
+        Self::Observation,
+        Self::MtpConcat,
+        Self::MtpWorkspace,
+    ];
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Residual => "Residual",
+            Self::Hidden => "Hidden",
+            Self::Packed => "Packed",
+            Self::QuantFp8 => "QuantFp8",
+            Self::GateBa => "GateBa",
+            Self::Qkv => "Qkv",
+            Self::Z => "Z",
+            Self::A => "A",
+            Self::B => "B",
+            Self::Value => "Value",
+            Self::Normalized => "Normalized",
+            Self::Rstd => "Rstd",
+            Self::Query => "Query",
+            Self::Key => "Key",
+            Self::Gate => "Gate",
+            Self::KeyDiv => "KeyDiv",
+            Self::ValueDiv => "ValueDiv",
+            Self::KeyFp8 => "KeyFp8",
+            Self::ValueFp8 => "ValueFp8",
+            Self::Attention => "Attention",
+            Self::GateUp => "GateUp",
+            Self::Activation => "Activation",
+            Self::QuantFp4 => "QuantFp4",
+            Self::ScaleFp4 => "ScaleFp4",
+            Self::Fp8Workspace => "Fp8Workspace",
+            Self::GateWorkspace => "GateWorkspace",
+            Self::AttentionPartial => "AttentionPartial",
+            Self::AttentionLse => "AttentionLse",
+            Self::Logits => "Logits",
+            Self::LogitsFloat => "LogitsFloat",
+            Self::SamplePartial => "SamplePartial",
+            Self::Semaphores => "Semaphores",
+            Self::Tokens => "Tokens",
+            Self::Zeros => "Zeros",
+            Self::PromptQ => "PromptQ",
+            Self::PromptK => "PromptK",
+            Self::PromptV => "PromptV",
+            Self::PromptQNorm => "PromptQNorm",
+            Self::PromptKNorm => "PromptKNorm",
+            Self::PromptG => "PromptG",
+            Self::PromptBeta => "PromptBeta",
+            Self::PromptCumulative => "PromptCumulative",
+            Self::PromptA => "PromptA",
+            Self::PromptW => "PromptW",
+            Self::PromptU => "PromptU",
+            Self::PromptVNew => "PromptVNew",
+            Self::PromptH => "PromptH",
+            Self::HeadHidden => "HeadHidden",
+            Self::Observation => "Observation",
+            Self::MtpConcat => "MtpConcat",
+            Self::MtpWorkspace => "MtpWorkspace",
+        }
+    }
+}
 /// Original available matrix shapes. Padded rows own no Request/state slot;
 /// metadata supplies the source kernels' negative GDN index and KV sink0.
 pub fn padded_rows(live: u32) -> Result<u32> {
@@ -315,6 +425,40 @@ impl Layout {
             take(Buffer::MtpWorkspace, bytes, 1)?;
         }
         result.bytes = align(result.bytes)?;
+        Ok(result)
+    }
+    pub(super) fn graph_order(&self) -> [Buffer; COUNT] {
+        let mut order = Buffer::ALL;
+        order.sort_unstable_by_key(|b| self.spans[*b as usize].offset);
+        order
+    }
+    pub(super) fn buffer_bytes(&self, buffer: Buffer) -> u64 {
+        self.spans[buffer as usize].bytes
+    }
+    /// A graph supplies placements in the same retained workspace; the
+    /// original shape class still determines each builder's byte extent.
+    pub(super) fn from_graph(&self, graph: &modelos_core::model::graph::Graph<'_>) -> Result<Self> {
+        let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
+        let bytes = graph
+            .layout(self.rows, &mut offsets)
+            .map_err(|_| Error::Bounds)?;
+        if graph.buffers() as usize != COUNT {
+            return Err(Error::Invalid);
+        }
+        let mut result = *self;
+        for (i, b) in self.graph_order().into_iter().enumerate() {
+            let n = graph
+                .buffer_bytes(i as u32, self.rows)
+                .map_err(|_| Error::Bounds)?;
+            if n != self.buffer_bytes(b) {
+                return Err(Error::Bounds);
+            }
+            result.spans[b as usize] = Span {
+                offset: offsets[i],
+                bytes: n,
+            };
+        }
+        result.bytes = align(bytes)?;
         Ok(result)
     }
     pub fn rows(&self) -> u32 {

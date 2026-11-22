@@ -137,6 +137,15 @@ pub struct Wave<'m, 'a> {
     pub tables: Tables<'a>,
 }
 impl Wave<'_, '_> {
+    #[cfg(not(target_os = "none"))]
+    pub fn build_reference(
+        &self,
+        sample: bool,
+        mut sink: impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.wave
+            .build_reference_mode(sample, Some((&self.plan, self.tables)), &mut sink)
+    }
     pub fn build(&self, mut sink: impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
         self.wave
             .build_prompt(&self.plan, self.tables, true, &mut sink)

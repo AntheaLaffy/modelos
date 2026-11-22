@@ -13,20 +13,15 @@ use modelos_models::qwen3_5::{
     Model, Op,
 };
 use std::collections::BTreeMap;
+#[path = "support/hybrid_commands.rs"]
+mod hybrid_commands;
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 #[path = "support/model_modules.rs"]
 mod model_modules;
 #[path = "support/gpu_program.rs"]
 mod support;
-fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let p = std::path::PathBuf::from(
-        std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original Image metadata"),
-    );
-    (
-        std::fs::read(p.join("header.bin")).unwrap(),
-        std::fs::read(p.join("directory.bin")).unwrap(),
-        std::fs::read(p.join("schema.bin")).unwrap(),
-    )
-}
+use hybrid_input::input;
 fn drive_compiled(
     compiled: &modelos_models::qwen3::program::Compiled<'_, '_>,
     maps: &[&modelos_core::gpu::page_tables::Mapping],
@@ -108,8 +103,7 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
     };
     let programs = modelos_core::image::Programs::Native(directory);
     let payload_bytes = if record {
-        support::current(&std::env::var("MODELOS_QWEN35_IMAGE").expect("actual sole native Image"))
-            .2
+        support::current(hybrid_input::image().to_str().unwrap()).2
     } else {
         Vec::new()
     };
@@ -350,7 +344,9 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
         let mut copies = Vec::new();
         let mut last_copy = false;
         let mut kernels = 0;
-        wave.build(|command| {
+        let mut original = Vec::new();
+        wave.build_reference(true, |command| {
+            original.push(hybrid_commands::own(&command));
             if let Some(sequence) = sequence.as_mut() {
                 command.record(directory, registry, sequence)?;
             }
@@ -386,6 +382,32 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
             Ok(())
         })
         .unwrap();
+        let mut composed = Vec::new();
+        wave.build_graph(true, |command| {
+            composed.push(hybrid_commands::own(&command));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            composed, original,
+            "graph preserves every original command/argument at rows{rows}"
+        );
+        let mut hidden_original = Vec::new();
+        wave.build_reference(false, |command| {
+            hidden_original.push(hybrid_commands::own(&command));
+            Ok(())
+        })
+        .unwrap();
+        let mut hidden_graph = Vec::new();
+        wave.build_graph(false, |command| {
+            hidden_graph.push(hybrid_commands::own(&command));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            hidden_graph, hidden_original,
+            "hidden-only graph preserves commands at rows{rows}"
+        );
         if let Some(sequence) = sequence {
             let recording = sequence.finish().unwrap();
             assert_eq!(recording.kernels as usize, kernels);
@@ -468,7 +490,9 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
                 assert_eq!(
                     *actual,
                     (
-                        live.address() + (rows - 1) as u64 * (live.bytes() / rows as u64),
+                        // The original projection's logical row width,
+                        // independent of the larger reusable arena capacity.
+                        live.address() + (rows - 1) as u64 * bytes,
                         observed.address() + at,
                         bytes as u32
                     )

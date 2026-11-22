@@ -331,12 +331,36 @@ agree (quotes 395, 396).
     executed. The unused `compile_qsa_half` wrapper and `QsaHalf` bundle are
     removed; individual QSA/HC builders remain for the required independent
     command comparisons, and the vocabulary calls their same stage lowerers.
+  - The 27B now declares its native decode/prompt architecture in
+    `qwen3_5/arch.rs`: all 51 workspace buffers in actual allocation order,
+    shape-class byte extents and row count, embedding/state initialization,
+    input norm, Image-declared GDN/full-attention masks, feed-forward, final
+    norm and optional sampling. The vocabulary calls the unchanged original
+    stage builders through the OS composer; Scratch uses graph-derived offsets
+    and keeps the existing external zero/token aliases as LIVE operands. The
+    existing native compiler's build entry points now use that graph and the
+    same Sequence/Compiled/Submission/Step path. The former layer walk is
+    host-only command-reference code, absent from the freestanding runtime.
+    Host comparisons on the sole published Image match every copy, kernel
+    parameter and grid/block/shared value for decode 1/16 and prompt 128/2048
+    shapes, sampled and hidden-only. Original module activation and the native
+    compiler/descriptor upload/Submission/Step checks pass for both decode
+    widths and prompt shapes, including cold-state initialization. Diagnostic
+    observation copies/layouts also pass in all four shapes. Existing
+    diagnostic-only variable-name references and a stale capacity-as-stride
+    assertion were corrected while running that confirmation. All mandatory
+    host checks pass; freestanding reports rc=0, warnings=0. These are host
+    encoding/lifetime checks; no GPU arithmetic, initialized device data or
+    served text is claimed.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. The 27B's round as a graph over Qwen's native launches.
+  1. Finish the native owner Runtime confirmation for the 27B graph
+     (known-input commit and failed in-place state retention); the existing
+     host job is running detached. Normal/diagnostic decode/prompt,
+     cold-state and hidden-only command/Submission checks pass.
   2. Flash's other-bank MTP captured state bindings still need projection
      before composed selection extends there; those rounds currently keep the
      supported captured producer. The prompt pass has no LM head or sampler

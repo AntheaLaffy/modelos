@@ -137,7 +137,8 @@ pub fn upload<'a, 'image>(owner: &mut Owner, modules: Modules<'a, 'image>) -> Up
     );
     let empty = Step::<0>::new(key.bindings, &[], &[]).unwrap();
     let (error, upload) = upload.finish(&empty, 0, 0).err().unwrap();
-    assert_eq!(error, Error::Stale);
+    // finish checks one completed node; an empty Step has no such receipt.
+    assert_eq!(error, Error::State);
     let (error, upload) = upload.finish(&cpu_only(key.bindings), 0, 0).err().unwrap();
     assert_eq!(error, Error::Stale);
     let pending = Step::<1>::new(key.bindings, &[upload.node(0, &[])], &[]).unwrap();
@@ -157,7 +158,7 @@ pub fn upload<'a, 'image>(owner: &mut Owner, modules: Modules<'a, 'image>) -> Up
     let (error, upload) = upload.finish(&completed, 0, 1).err().unwrap();
     assert_eq!(error, Error::Stale);
     let (error, upload) = upload.finish(&completed, 1, 0).err().unwrap();
-    assert_eq!(error, Error::Stale);
+    assert_eq!(error, Error::State);
     let (uploaded, storage) = upload.finish(&completed, 0, 0).ok().unwrap();
     drop(storage);
     println!("module activation CPU: {} modules/{} kernels/{} functions, {} charged staging bytes/{} words/{} copies; one original CE post, simulated tail",layout.modules,layout.entries,layout.functions,layout.staging_bytes,layout.push_words,layout.copies);

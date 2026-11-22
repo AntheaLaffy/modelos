@@ -15,6 +15,10 @@ use modelos_models::qwen3_5::{
     workspace::{prompt_rows, Buffer as B, Layout},
     Model, Op,
 };
+#[path = "support/hybrid_commands.rs"]
+mod hybrid_commands;
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 #[path = "support/model_modules.rs"]
 mod model_modules;
 #[path = "support/gpu_program.rs"]
@@ -149,13 +153,9 @@ fn ragged_chunk_tables_follow_each_live_sequence_and_refuse_before_writes() {
     assert_eq!((retained.last_row(0).unwrap(), retained.chunk()), (6, 64));
 }
 fn exercise(record: bool, whole: bool) {
-    let root = std::path::PathBuf::from(
-        std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("published hybrid directory"),
-    );
-    let page = std::fs::read(root.join("header.bin")).unwrap();
+    let (page, directory_raw, _schema) = hybrid_input::input();
     let bytes = u64::from_le_bytes(page[16..24].try_into().unwrap());
     let h = NativeHeader::parse(&page, bytes).unwrap();
-    let directory_raw = std::fs::read(root.join("directory.bin")).unwrap();
     let directory = h.bind(&directory_raw).unwrap();
     let mut owner = support::Owner::new();
     let weights = owner.map(0x100000000, h.weights().bytes);
@@ -195,7 +195,7 @@ fn exercise(record: bool, whole: bool) {
         Vec::new()
     };
     let payload = if record {
-        support::current(&std::env::var("MODELOS_QWEN35_IMAGE").unwrap()).2
+        support::current(hybrid_input::image().to_str().unwrap()).2
     } else {
         Vec::new()
     };
@@ -679,7 +679,8 @@ fn exercise(record: bool, whole: bool) {
             };
             #[cfg(modelos_observe_stages)]
             let mut projection_copies = 0;
-            full.build(|command|{match command{
+            let mut original = Vec::new();
+            full.build_reference(true, |command|{original.push(hybrid_commands::own(&command));match command{
                 Command::Copy{source,destination,bytes:_bytes}=>{
                     #[cfg(modelos_observe_stages)]
                     if destination==projection_snapshot.0{
@@ -698,6 +699,29 @@ fn exercise(record: bool, whole: bool) {
                     _=>{},
                 }}
             }Ok(())}).unwrap();
+            let mut composed = Vec::new();
+            full.build_graph(true, |command| {
+                composed.push(hybrid_commands::own(&command));
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(
+                composed, original,
+                "prompt graph preserves commands at {tokens} tokens/{requests} requests"
+            );
+            let mut hidden_original = Vec::new();
+            full.build_reference(false, |command| {
+                hidden_original.push(hybrid_commands::own(&command));
+                Ok(())
+            })
+            .unwrap();
+            let mut hidden_graph = Vec::new();
+            full.build_graph(false, |command| {
+                hidden_graph.push(hybrid_commands::own(&command));
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(hidden_graph, hidden_original, "hidden-only prompt graph preserves commands at {tokens} tokens/{requests} requests");
             #[cfg(modelos_observe_stages)]
             assert_eq!(projection_copies, 1);
             assert_eq!(
