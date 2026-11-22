@@ -546,8 +546,9 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
         )
         .unwrap();
 
-    // Keep the Image's real bank offsets and aliases. Staging and selected
-    // VRAM banks are separate Objects, as in activation; values are emulated.
+    // Preserve the separate initial source and VRAM destination Objects.
+    // Selected banks share a VRAM class Object at their actual bank offsets,
+    // as activation permits; payload values are emulated.
     let mut originals = Vec::new();
     let mut aliases = Vec::new();
     let mut placed = Vec::new();
@@ -559,15 +560,26 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
         let bytes =
             modelos_core::image::bank_base(class, last).unwrap() + class.bank(last).unwrap().bytes;
         let whole = owner.map(0xd000000000 + i as u64 * 0x1000000000, bytes);
+        let vram = owner.map(0xb000000000 + i as u64 * 0x800000000, bytes);
         for b in 0..class.banks() {
             let bank = class.bank(b).unwrap();
             let offset = modelos_core::image::bank_base(class, b).unwrap();
             if bank.tier == 1 {
-                let primary = owner.map(class.alias(bank.alias).unwrap().va, bank.bytes);
+                let primary = owner.part(
+                    &vram,
+                    offset,
+                    bank.bytes,
+                    class.alias(bank.alias).unwrap().va,
+                );
                 for a in 1..bank.aliases {
-                    aliases.push(owner.alias(&primary, class.alias(bank.alias + a).unwrap().va));
+                    aliases.push(owner.part(
+                        &vram,
+                        offset,
+                        bank.bytes,
+                        class.alias(bank.alias + a).unwrap().va,
+                    ));
                 }
-                placed.push(primary);
+                aliases.push(primary);
             } else {
                 for a in 0..bank.aliases {
                     aliases.push(owner.part(
@@ -579,7 +591,7 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
                 }
             }
         }
-        originals.push(whole);
+        originals.extend([whole, vram]);
     }
     for i in 0..model.image().program_aliases() {
         let alias = model.image().alias(i).unwrap();

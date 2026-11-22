@@ -30,8 +30,8 @@ pub struct Storage<'a> {
 pub fn overlap(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
     let va = a.address() < b.address() + b.bytes() && b.address() < a.address() + a.bytes();
     let same = a.mapping().object() == b.mapping().object();
-    let ao = a.address() - a.mapping().virtual_address();
-    let bo = b.address() - b.mapping().virtual_address();
+    let ao = a.mapping().object_offset() + (a.address() - a.mapping().virtual_address());
+    let bo = b.mapping().object_offset() + (b.address() - b.mapping().virtual_address());
     va || same && ao < bo + b.bytes() && bo < ao + a.bytes()
 }
 impl Storage<'_> {

@@ -356,7 +356,7 @@ impl<'a> FlashSlot<'a> {
         );
         let compiled = match compiled {
             Ok(p) => p,
-            Err(_) => {
+            Err(error) => {
                 note(
                     b"ROLE_GRAPH_COMPOSED compile_error serial=",
                     &[
@@ -364,6 +364,7 @@ impl<'a> FlashSlot<'a> {
                         (b" layer=", u64::from(round.layer)),
                         (b" segments=", u64::from(segments)),
                         (b" sequence=", u64::from(round.sequence)),
+                        (b" cause=", error as u64),
                     ],
                 );
                 self.storage = Some(unsafe { keep.restore() });

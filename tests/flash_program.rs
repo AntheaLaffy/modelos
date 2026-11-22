@@ -5617,3 +5617,25 @@ fn packed_cache_addresses_do_not_overlap_original_bank_aliases() {
             .unwrap();
     }
 }
+
+#[test]
+fn program_overlap_uses_physical_offsets_of_submapping_aliases() {
+    use modelos_core::gpu::program::overlap;
+    let mut owner = Owner::new();
+    let whole = owner.map(0x6000000000, 16384);
+    let left = owner.part(&whole, 4096, 8192, 0x6100000000);
+    let right = owner.part(&whole, 8192, 4096, 0x6200000000);
+    let first = MappedRange::new(&left, 0, 4096).unwrap();
+    let second = MappedRange::new(&right, 0, 4096).unwrap();
+    assert!(!overlap(first, second));
+    assert!(!overlap(second, first));
+    let shared = MappedRange::new(&left, 4096, 64).unwrap();
+    assert!(overlap(shared, second));
+    assert!(overlap(second, shared));
+    let canonical = MappedRange::new(&whole, 8192, 64).unwrap();
+    assert!(overlap(canonical, shared));
+    assert!(overlap(shared, canonical));
+    owner.unmap(right);
+    owner.unmap(left);
+    owner.retire(whole);
+}

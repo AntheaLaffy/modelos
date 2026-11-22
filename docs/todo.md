@@ -926,7 +926,17 @@ update from these commits; no design thesis or claim changes here.
   backend layout and `Expert::new` still size/check CPU buffers, and packed
   row/blob validation remains. An untimed check linked the existing original
   CPU object: layer 1 fails before the fix, all 48 layers admit afterward.
-  This does not yet qualify the GPU rerun or Strata's automatic chunk.
+  The GPU rerun completes all 48 attention/Expert layers and reaches the
+  final MTP prompt-K/V segment, whose compilation still fails; it publishes
+  no prefix and produces no text. While tracing this, fixed the common
+  Program overlap helper to include each Mapping's physical Object offset.
+  Previously it treated disjoint packed banks as aliases and missed actual
+  aliases through unequal submapping offsets. Real Mapping regressions and
+  the controller with packed class banks exercise both directions. Compiler
+  error logging now preserves the underlying GPU error class. All required
+  host suites, the packed-bank controller cases and GPU-execution tests pass;
+  freestanding rc=0, warnings=0 (`/tmp/freestanding-2hygoW.log`). MTP
+  completion and Strata's automatic chunk remain unqualified.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads
