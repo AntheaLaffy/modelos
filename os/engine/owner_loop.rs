@@ -660,7 +660,8 @@ pub fn admit<E: crate::Engine>(
         deadline: now,
         work: budget as u64,
     };
-    let output = admitted_output(queue, &shaped, budget);
+    let plan = instance.plan(queue, &shaped, u64::from(budget));
+    let output = admitted_output(&plan, budget);
     instance.admit(
         Admission {
             session,
@@ -681,12 +682,7 @@ pub fn admit<E: crate::Engine>(
 /// lower it. A plan of zero would admit a request that never produces a
 /// token, so the request's own budget stands in - the mechanism decides, not
 /// the table.
-pub fn admitted_output(
-    queue: &crate::engine::policy::Queue,
-    request: &crate::engine::policy::Request,
-    budget: u32,
-) -> u32 {
-    let plan = crate::engine::policy::plan(queue, request, u64::from(budget), u64::from(budget));
+pub fn admitted_output(plan: &crate::engine::policy::Plan, budget: u32) -> u32 {
     if plan.rows == 0 {
         return budget;
     }

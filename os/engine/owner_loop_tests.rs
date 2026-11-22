@@ -1128,7 +1128,8 @@ fn an_admission_is_sized_by_the_policy_not_a_constant() {
         deadline: 0,
         work: 4,
     };
-    assert_eq!(admitted_output(&queue, &small, 16), 4);
+    let plan = crate::engine::policy::plan(&queue, &small, 16, 16);
+    assert_eq!(admitted_output(&plan, 16), 4);
     // Work larger than the budget: the budget is the bound.
     let large = Request {
         request: 1,
@@ -1136,11 +1137,14 @@ fn an_admission_is_sized_by_the_policy_not_a_constant() {
         deadline: 0,
         work: 4096,
     };
-    assert_eq!(admitted_output(&queue, &large, 16), 16);
-    assert_eq!(admitted_output(&queue, &large, 2), 2);
+    let plan = crate::engine::policy::plan(&queue, &large, 16, 16);
+    assert_eq!(admitted_output(&plan, 16), 16);
+    let plan = crate::engine::policy::plan(&queue, &large, 2, 2);
+    assert_eq!(admitted_output(&plan, 2), 2);
     // A queue with nothing in it plans nothing, so the request's own budget
     // stands rather than an admission of zero tokens.
-    assert_eq!(admitted_output(&Queue::default(), &large, 9), 9);
+    let plan = crate::engine::policy::plan(&Queue::default(), &large, 9, 9);
+    assert_eq!(admitted_output(&plan, 9), 9);
 }
 
 #[test]

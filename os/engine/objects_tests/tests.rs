@@ -1381,6 +1381,45 @@ fn activation_places_the_weights_as_a_copy_when_the_cpu_measures_cheaper() {
 }
 
 #[test]
+fn an_attached_object_sizes_an_admission_where_the_compiled_in_plan_would() {
+    use crate::engine::policy::{Queue, Request};
+    let request = Request {
+        request: 1,
+        instance: 1,
+        deadline: 0,
+        work: 4,
+    };
+    // The Instance's own queue is what the object is handed: nothing
+    // admitted means no plan, and the mechanism's sizing stands.
+    let mut c = instance(Policy::Deadline, 4);
+    let queue = c.queue();
+    assert_eq!(queue.waiting, 0);
+    let compiled = crate::engine::policy::plan(&queue, &request, 4, 4);
+    assert_eq!(c.plan(&queue, &request, 4).rows, compiled.rows);
+    let object = Box::new(
+        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
+            .expect("the built sample loads"),
+    );
+    c.attach_policy(object).unwrap();
+    assert_eq!(c.plan(&queue, &request, 4), compiled, "no queue, no change");
+    // With work waiting, the sample's one row a Step is what the admission
+    // is sized by; the compiled-in plan would take more.
+    c.admit(admission(1, 0), &[1, 2, 3, 4]).unwrap();
+    c.admit(admission(2, 0), &[5, 6, 7, 8]).unwrap();
+    let queue: Queue = c.queue();
+    assert!(queue.waiting > 0);
+    assert!(
+        crate::engine::policy::plan(&queue, &request, 4, 4).rows > 1,
+        "the mechanism would take several"
+    );
+    assert_eq!(
+        c.plan(&queue, &request, 4).rows,
+        1,
+        "the object narrowed it"
+    );
+}
+
+#[test]
 fn an_attached_object_routes_where_the_compiled_in_rule_would() {
     use crate::engine::policy::{Observation, SELECT_CPU, SELECT_GPU};
     // The route hook is the last between-Steps rule that read the Instance

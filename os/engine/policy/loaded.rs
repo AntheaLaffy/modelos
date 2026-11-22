@@ -371,6 +371,52 @@ impl Policy {
             self.join_version = version;
         }
     }
+    /// The `plan` hook: how much of the queue one Step takes, and how far a
+    /// newly admitted Request may run.
+    ///
+    /// `None` leaves the mechanism's compiled-in sizing, which is what an
+    /// object that answers `Plan::default()` gets too: a plan of zero rows
+    /// is "no plan", never a Step that takes nothing.
+    pub fn plan(
+        &self,
+        queue: &crate::engine::policy::Queue,
+        request: &crate::engine::policy::Request,
+        budget: u64,
+    ) -> Option<crate::engine::policy::Plan> {
+        let mut context = abi::Context {
+            hooks: abi::HOOK_PLAN,
+            queue: abi::Queue {
+                waiting: queue.waiting,
+                rows: queue.rows,
+                capacity: queue.capacity,
+            },
+            request: abi::Request {
+                request: request.request,
+                instance: request.instance,
+                deadline: request.deadline,
+                work: request.work,
+            },
+            ..abi::Context::default()
+        };
+        // The plan the mechanism would write is what the object refines: it
+        // is handed in as the queue's own answer, so a policy that changes
+        // nothing leaves it.
+        let fallback = crate::engine::policy::plan(queue, request, budget, budget);
+        context.plan = abi::Plan {
+            rows: fallback.rows,
+            chunk: fallback.chunk,
+            tokens: fallback.tokens,
+        };
+        if self.object.run(&mut context) != abi::OK {
+            return None;
+        }
+        let plan = crate::engine::policy::Plan {
+            rows: context.plan.rows,
+            chunk: context.plan.chunk,
+            tokens: context.plan.tokens,
+        };
+        (plan.rows != 0).then_some(plan)
+    }
     /// The route hook: the tier costs the mechanism measured, and the
     /// variant this object picks for them.
     ///
@@ -903,6 +949,32 @@ mod tests {
         let mut drafts = Drafts::new();
         policy.draft(&mut drafts, &inputs);
         assert!(drafts.taken);
+    }
+
+    #[test]
+    fn the_plan_hook_narrows_what_the_mechanism_would_write() {
+        // The sample takes one row a Step; the compiled-in plan would take
+        // four. With no queue it plans nothing, and the mechanism's own
+        // sizing stands rather than a Step that takes no work.
+        let policy = Policy::new(sample()).expect("a built object loads");
+        let queue = crate::engine::policy::Queue {
+            waiting: 3,
+            rows: 12,
+            capacity: 8,
+        };
+        let request = crate::engine::policy::Request {
+            request: 1,
+            instance: 1,
+            deadline: 0,
+            work: 4,
+        };
+        let compiled = crate::engine::policy::plan(&queue, &request, 16, 16);
+        assert!(compiled.rows > 1, "the mechanism would take several");
+        let plan = policy.plan(&queue, &request, 16).expect("the object plans");
+        assert_eq!(plan.rows, 1, "the object narrowed it");
+        assert_eq!(plan.chunk, compiled.chunk, "the rest is left as handed");
+        let empty = crate::engine::policy::Queue::default();
+        assert_eq!(policy.plan(&empty, &request, 16), None, "no plan");
     }
 
     #[test]

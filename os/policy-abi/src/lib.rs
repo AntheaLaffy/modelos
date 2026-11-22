@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -41,6 +41,7 @@ pub const HOOK_TIER: u32 = 2;
 pub const HOOK_DRAFT: u32 = 4;
 pub const HOOK_JOIN: u32 = 8;
 pub const HOOK_ROUTE: u32 = 16;
+pub const HOOK_PLAN: u32 = 32;
 
 /// One mechanism's counter row: what the model reported of one Object's own
 /// accesses, not every access and not an ownership grant.
@@ -133,6 +134,38 @@ impl Tier {
         variants: 0,
         choice: -1,
     };
+}
+
+/// What the queue holds, as the `fill` half of `HOOK_PLAN` sees it: the
+/// Requests waiting for the model and the rows they would take, beside the
+/// model's own row capacity for one Step.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Queue {
+    pub waiting: u32,
+    pub rows: u64,
+    pub capacity: u64,
+}
+
+/// The request being admitted, as the mechanism knows it at that point.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Request {
+    pub request: u64,
+    pub instance: u64,
+    pub deadline: u64,
+    pub work: u64,
+}
+
+/// The `plan` half's answer: the next Step's rows, its chunk and the tokens
+/// it may produce. Zero everywhere means "no plan", which leaves the
+/// mechanism's own sizing.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub rows: u32,
+    pub chunk: u64,
+    pub tokens: u32,
 }
 
 /// The placement table a mechanism reads. No `Option`, so a policy writes
@@ -395,6 +428,11 @@ pub struct Context {
     /// The tier costs, when the model measured one and `HOOK_ROUTE` is set:
     /// the numbers in, the chosen variant out.
     pub tier: *mut Tier,
+    /// The admission sizing, when `HOOK_PLAN` is set: the queue and the
+    /// request in, the Step's plan out.
+    pub queue: Queue,
+    pub request: Request,
+    pub plan: Plan,
 }
 
 impl Default for Context {
@@ -415,6 +453,9 @@ impl Default for Context {
             state_len: 0,
             join: core::ptr::null_mut(),
             tier: core::ptr::null_mut(),
+            queue: Queue::default(),
+            request: Request::default(),
+            plan: Plan::default(),
         }
     }
 }

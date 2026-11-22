@@ -1620,6 +1620,22 @@ impl<E: Engine> Instance<E> {
             }
         }
     }
+    /// The `plan` hook's answer for one admission, or the compiled-in plan
+    /// when no object is attached: the queue and the request in, the Step's
+    /// sizing out.
+    pub fn plan(
+        &self,
+        queue: &crate::engine::policy::Queue,
+        request: &crate::engine::policy::Request,
+        budget: u64,
+    ) -> crate::engine::policy::Plan {
+        if let Some(object) = self.attached.as_deref() {
+            if let Some(plan) = object.plan(queue, request, budget) {
+                return plan;
+            }
+        }
+        crate::engine::policy::plan(queue, request, budget, budget)
+    }
     /// The queue as `policy::fill` reads it: what is waiting, the rows it
     /// would take, and this Image's own row capacity. A request's rows are
     /// its prompt plus its output, so the figure is a bound rather than a

@@ -11,7 +11,7 @@
 
 #![no_std]
 
-use modelos_policy_abi::{Context, Join, HOOK_JOIN, HOOK_ROUTE, OK};
+use modelos_policy_abi::{Context, Join, HOOK_JOIN, HOOK_PLAN, HOOK_ROUTE, OK};
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -35,6 +35,12 @@ pub extern "C" fn mos_policy(context: *mut Context) -> i32 {
     context.placement_out.lru = 1;
     context.placement_out.pcie_num = 3;
     context.placement_out.pcie_auto = -1;
+    // The plan hook: the mechanism's own plan, narrowed to one row per
+    // Request so a Step never mixes two Requests' prompt rows. The plan is
+    // handed in filled, so a policy that agrees with it writes it back.
+    if context.hooks & HOOK_PLAN != 0 {
+        context.plan.rows = context.plan.rows.min(1);
+    }
     // The route hook: the cheapest measured tier, and the mechanism's own
     // choice when nothing is measured. A zero latency is unknown, not free.
     if context.hooks & HOOK_ROUTE != 0 && !context.tier.is_null() {
