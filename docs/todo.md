@@ -353,9 +353,26 @@ agree (quotes 395, 396).
     names, symbol tables and relocations. Only CUDA's own `.nv.info`
     attribute records, section placement and the relocation kinds stay
     ours. Every public name and field is unchanged.
-  - An audit of `os/` and `models/` for other hand-written computation or
-    parsing that a `no_std` crate does the same way (bf16 conversion, hashing,
-    JSON, argument parsing), each replaced. Next.
+  - The audit of `os/` and `models/`: done. What a `no_std` crate writes
+    the same way now comes from it, with every format and the checked
+    overflow behaviour unchanged:
+    - `atoi` parses the `/generate` ordinal and the request's
+      `Content-Length`; `itoa` writes the response length and the panic
+      line; `hex` writes the SSE chunk size and the serial log's digits;
+      `half` converts the PLE rows' f16 scales (all 65,536 encodings give
+      the same bits; only a signaling NaN comes back quieted); `time` turns
+      the CMOS calendar fields into an epoch.
+    - Kept as ours because they are the original's own algorithms, not a
+      format a crate defines: the PLE n-gram hash, the `IQ4_NL` table and
+      its dequantization, the `.nv.info` attribute records, the
+      `MOSG`/`MOSF8P01`/`MOSFP8B1` Image records, and the GPU's fault and
+      access event decoding. The control port's JSON is `write!` over a
+      fixed buffer, so `serde_json` is not needed there. No bf16
+      conversion, hashing, base64, CRC or argument parsing exists to
+      replace.
+  - The new crates are in `os/Cargo.toml` (and `half` in
+    `models/Cargo.toml`); all are `default-features = false` and pass the
+    freestanding check with no warning.
 - Not adopted: the Rust engines mistral.rs, vLLM-lite, ferrum, kyro and
   spec-stream (`std`, async runtimes, Candle; their schedulers and caches are
   their own algorithms, and ours must be Strata's, vLLM's and SGLang's,
