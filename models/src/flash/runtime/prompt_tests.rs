@@ -596,27 +596,30 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
     slot.registry = Some(registry);
     slot.mappings = &mappings;
     slot.filler = Some(&filler);
+    slot.bind_composition(composition);
+    slot.bind_resident_sources(resident);
     if prepublished {
         unsafe {
-            composition.publish_join_policy(188, |_, targets| {
-                use modelos_core::model::join::{Strategy, Target};
-                if scan_join {
-                    targets.fill(Target::Probe as u32);
-                    return Ok(Strategy::Scan);
-                }
-                targets.fill(Target::Cpu as u32);
-                targets[..members as usize].fill(Target::Resident as u32);
-                Ok(if resident_join {
-                    Strategy::Resident
-                } else {
-                    Strategy::Probe
+            Runtime::join_policy(&slot)
+                .unwrap()
+                .publish(188, |_, targets| {
+                    use modelos_core::model::join::{Strategy, Target};
+                    if scan_join {
+                        targets.fill(Target::Probe as u32);
+                        return Ok(Strategy::Scan);
+                    }
+                    targets.fill(Target::Cpu as u32);
+                    targets[..members as usize].fill(Target::Resident as u32);
+                    Ok(if resident_join {
+                        Strategy::Resident
+                    } else {
+                        Strategy::Probe
+                    })
                 })
-            })
         }
         .unwrap();
     }
-    slot.bind_composition(composition);
-    slot.bind_resident_sources(resident);
+
     if other_bank {
         slot.bind_join_writer(if prepublished {
             forbidden_late_join

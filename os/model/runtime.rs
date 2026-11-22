@@ -190,6 +190,11 @@ pub trait Runtime<'a> {
     /// The placement table the Instance's policy writes, for a model that
     /// owns a cache. A model with no cache ignores it.
     fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
+    /// The Image-declared Join dictionaries. Policy hooks may publish through
+    /// this borrowed port between Steps; models without Joins expose none.
+    fn join_policy(&self) -> Option<super::join::Bank<'_>> {
+        None
+    }
     /// What the model's placement mechanism counted, read by the placement
     /// policy between Steps (`policy::PlacementState::observe`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
@@ -298,6 +303,11 @@ impl<'a> Binding<'a> {
         }
         Ok(Self { port })
     }
+    /// The retained model's policy bank; publication requires the Bank's
+    /// exclusive between-Step contract and retains the same model backing.
+    pub fn join_policy(&self) -> Option<super::join::Bank<'_>> {
+        self.port.join_policy()
+    }
     pub(crate) fn activation_id(&self) -> u64 {
         self.port.activation_id()
     }
@@ -369,6 +379,11 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn set_placement(&mut self, table: crate::engine::policy::Placement) {
         self.port.set_placement(table)
+    }
+    /// The same retained model's Join bank for the owner's policy adapter.
+    /// Publication still requires the Bank's exclusive between-Step contract.
+    pub(crate) fn join_policy(&self) -> Option<super::join::Bank<'_>> {
+        self.port.join_policy()
     }
     pub(crate) fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.port.placement_counters()

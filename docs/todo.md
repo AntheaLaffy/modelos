@@ -587,6 +587,15 @@ agree (quotes 395, 396).
   after retirement. The generic owner/policy-loader port is next; no dynamic
   policy invocation is added to the token path.
 
+- `os/model/join.rs::Bank` is now the shared coherent policy-bank port, exposed
+  by the retained `Runtime`/`Binding`. Flash supplies its already charged spans;
+  it no longer implements its own bank publisher. The port publishes every
+  layer between Steps and gives the policy loader borrowed strategy/target/
+  version cells for its ABI adapter. Models without Joins return no bank.
+  The complete prepared-bank controller checks now publish through the generic
+  Runtime port. Dynamic loader attachment remains item 4a's work; default
+  compatibility producers are still present until their policy adapter publishes.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

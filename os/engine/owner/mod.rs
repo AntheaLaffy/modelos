@@ -51,6 +51,9 @@ impl Engine for ModelGpu<'_> {
             native.set_placement(table)
         }
     }
+    fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
+        self.native.as_ref().and_then(|native| native.join_policy())
+    }
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.native
             .as_ref()

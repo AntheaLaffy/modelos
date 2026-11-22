@@ -2733,6 +2733,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             filler.set_placement(table)
         }
     }
+    fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {
+        self.composition.as_ref()?.join_bank().ok()
+    }
     fn placement_counters(&self) -> Option<modelos_core::engine::policy::Counters> {
         let filler = self.filler?;
         let (pool_ns, pool_jobs) = filler.pool_counters();

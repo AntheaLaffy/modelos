@@ -423,51 +423,46 @@ impl<'a> Composition<'a> {
             )?,
         ))
     }
+    /// Borrow the generic OS policy-bank port over this charged frame.
+    pub fn join_bank(&self) -> Result<modelos_core::model::join::Bank<'a>> {
+        let layout = self.frame.layout;
+        unsafe {
+            modelos_core::model::join::Bank::from_coherent(
+                layout.layers,
+                layout.experts,
+                core::slice::from_raw_parts(
+                    self.host_pointer(HostBuffer::JoinStrategy)
+                        .cast::<UnsafeCell<u32>>(),
+                    layout.layers as usize,
+                ),
+                core::slice::from_raw_parts(
+                    self.host_pointer(HostBuffer::JoinTable)
+                        .cast::<UnsafeCell<u32>>(),
+                    layout.layers as usize * layout.experts as usize,
+                ),
+                &*self
+                    .host_pointer(HostBuffer::JoinPolicyVersion)
+                    .cast::<UnsafeCell<u64>>(),
+            )
+        }
+    }
     /// Publish all layer dictionaries between Steps, without reading route keys.
     /// # Safety
-    /// Exclusive Instance owner: all accepted CPU/GPU/table readers drained;
-    /// retain this frame/mapping and exclude writers throughout the next Step.
+    /// The generic Bank's exclusive publication contract applies to this frame.
     pub unsafe fn publish_join_policy(
         &self,
         version: u64,
-        mut write: impl FnMut(u32, &mut [u32]) -> Result<modelos_core::model::join::Strategy>,
+        write: impl FnMut(u32, &mut [u32]) -> Result<modelos_core::model::join::Strategy>,
     ) -> Result<()> {
-        if version == 0 {
-            return Err(Error::Invalid);
-        }
-        self.clear_join_policy();
-        let experts = self.frame.layout.experts as usize;
-        for layer in 0..self.frame.layout.layers {
-            let targets = core::slice::from_raw_parts_mut(
-                self.host_pointer(HostBuffer::JoinTable)
-                    .cast::<u32>()
-                    .add(layer as usize * experts),
-                experts,
-            );
-            let strategy = write(layer, targets)?;
-            self.host_pointer(HostBuffer::JoinStrategy)
-                .cast::<u32>()
-                .add(layer as usize)
-                .write_volatile(strategy as u32);
-        }
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        self.host_pointer(HostBuffer::JoinPolicyVersion)
-            .cast::<u64>()
-            .write_volatile(version);
-        Ok(())
+        self.join_bank()?.publish(version, write)
     }
     /// # Safety
     /// Exclusive owner between Steps, after every policy/table/source reader drained.
     pub unsafe fn clear_join_policy(&self) {
-        self.host_pointer(HostBuffer::JoinPolicyVersion)
-            .cast::<u64>()
-            .write_volatile(0);
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        self.join_bank().unwrap().clear();
     }
     unsafe fn join_version(&self) -> u64 {
-        self.host_pointer(HostBuffer::JoinPolicyVersion)
-            .cast::<u64>()
-            .read_volatile()
+        self.join_bank().unwrap().version()
     }
     fn join_declaration(
         &self,

@@ -475,6 +475,10 @@ pub trait Engine {
     /// The placement table the Instance's policy writes; a mechanism that
     /// owns a cache reads it between Steps, one that does not ignores it.
     fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
+    /// Borrowed Image-declared dictionaries for the between-Step policy hook.
+    fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
+        None
+    }
     /// What the model's placement mechanism counted, read by the placement
     /// policy between Steps (`policy::PlacementState::observe`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
@@ -1168,6 +1172,11 @@ impl<E: Engine> Instance<E> {
     /// the policy rather than in a C string table.
     pub fn policy(&self) -> Policy {
         self.policy
+    }
+    /// The same retained model's Join bank. Borrowing it grants no right to
+    /// publish during a Flight; its unsafe writer requires all readers drained.
+    pub fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
+        self.engine.join_policy()
     }
     /// Set the policy a control request names. Legal between Steps only: the
     /// ordering it changes is read as each Step selects its batch.
