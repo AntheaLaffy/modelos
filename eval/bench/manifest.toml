@@ -121,6 +121,16 @@ tolerance = "functional: the second turn resumes from the first turn's checkpoin
 backs = "docs/algorithms.md F9 (Strata's turn checkpoint)"
 baseline = "flash-sharegpt-1client: the same Image; its first prompt is this scene's first turn"
 
+[experiment.agent-swesmith-flash-1client]
+claim = "Single-model floor on real agent traffic (quote 383)"
+kind = "perf"
+case = "agent-swesmith-flash-1client"
+runtime = "~40 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/algorithms.md (the one configuration a model runs); numbers 5 and 6 on Flash"
+baseline = "Strata 0.1.45.3 at its serve defaults on the same corpus"
+note = "Eight SWE-smith agent sessions (MIT), one client, turns 30 s apart: eval/traces/agent_swesmith.py --model flash"
+
 [experiment.flash-sharegpt-4clients]
 claim = "Single-model floor"
 kind = "perf"

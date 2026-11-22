@@ -1,0 +1,28 @@
+{
+ "engine": "modelos",
+ "scene": {
+  "model": "Qwen3.8-Flash-Next",
+  "unload_models": [
+   "Qwen3-0.6B"
+  ],
+  "policy": "round-robin"
+ },
+ "profile": "offload",
+ "corpus": "bench/corpora/agent-swesmith-flash.jsonl",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "request_timeout_ms": 90000,
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agent-swesmith-flash.jsonl"
+  }
+ ],
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json"
+}
