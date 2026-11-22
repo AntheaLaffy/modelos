@@ -703,6 +703,19 @@ agree (quotes 395, 396).
   `results/item7-channel-inputs.json` records the inspected input facts. The
   actual clear/drain epoch and per-KV policy-table consumer remain next.
 
+- Progress (2026-11-22): the existing owner now drives the original counter
+  clear as one host-control Program/Step on another available inherited copy
+  context. Its acknowledged flags must allow the methods; command, signal,
+  mapping and FIFO-sized flight metadata stay in one charged retained frame.
+  The original clear-all, WFI, SYS membar and host semaphore release complete
+  before notification DMA storage resets and re-arms. KV map/unmap changes
+  invalidate the domain's sampling version; an older clear cannot arm it.
+  The original prefix copy context and its accepted work stay with their owner.
+  Host tests reuse actual Mapping pins, Channel and GpuDevice with emulated
+  releases, including cancellation, DMA drainage, stale versions and uncertain
+  re-enable ownership. Per-KV publication to the policy table remains next;
+  no clear or access counter is qualified on hardware by these host checks.
+
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
   mappings use 2 MiB GPU pages.

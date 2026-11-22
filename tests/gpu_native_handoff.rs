@@ -282,7 +282,70 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let channel = device.into_channel().ok().unwrap();
     assert_eq!(channel.put(), 1);
     assert_eq!(channel.count(), 0);
-    drop(channel);
+    // Reuse the same actual retained Mapping, FIFO and release pin for the
+    // original HOST-only counter clear. Only the final release completes it.
+    let clear =
+        modelos_core::gpu::access::clear_program(context.arena().address + 16384, 23).unwrap();
+    unsafe {
+        std::ptr::write_volatile(release.get(), 0);
+        std::ptr::copy_nonoverlapping(
+            clear.as_ptr(),
+            arena_bytes
+                .as_ptr()
+                .cast::<u8>()
+                .add(12288)
+                .cast::<u32>()
+                .cast_mut(),
+            clear.len(),
+        );
+    }
+    let mut clear_flights = vec![Flight::FREE; 1023];
+    let mut clear_device = GpuDevice::new(channel, &[], &mut clear_flights)
+        .ok()
+        .unwrap();
+    clear_device
+        .prepare(
+            unsafe {
+                Submission::copy(
+                    key,
+                    context.arena().address + 12288,
+                    clear.len() as u32,
+                    release,
+                    23,
+                    &mappings,
+                )
+            }
+            .unwrap(),
+        )
+        .unwrap();
+    let mut clear_step = Step::<1>::new(
+        8,
+        &[Node {
+            device: 0,
+            op: Op::Gpu {
+                program: key.program,
+                segment: key.segment,
+                bindings: key.bindings,
+            },
+            after: &[],
+        }],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(clear_step.post_ready(&mut [&mut clear_device]), Ok(1));
+    assert_eq!(clear_device.poll(), Ok(None));
+    assert!(clear_device.clear_prepared().is_err());
+    assert_eq!(owner.memory.free(arena), Err(memory::Error::Busy));
+    clear_step.cancel();
+    assert!(!clear_step.is_drained());
+    unsafe { std::ptr::write_volatile(release.get(), 23) };
+    clear_step
+        .complete(0, clear_device.poll().unwrap().unwrap())
+        .unwrap();
+    assert!(clear_step.is_drained());
+    assert_eq!(clear_step.status(), modelos_core::step::Status::Cancelled);
+    clear_device.clear_prepared().unwrap();
+    drop(clear_device.into_channel().ok().unwrap());
     drop(submissions);
     drop(ram);
     owner.memory.unpin(arena_lease).unwrap();

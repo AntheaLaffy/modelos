@@ -74,6 +74,7 @@ struct State<'a> {
     channels:
         [Option<crate::gpu::bootstrap::identity::Allocation>; crate::gpu::runlist::Runlists::MAX],
     bindings: [Option<crate::gpu::fault::Binding>; crate::gpu::runlist::Runlists::MAX],
+    counter_epoch: crate::memory::access::Epoch,
     failed: Option<memory::Error>,
 }
 /// Charged retained GPU address-space owner issued only from actual Booted.
@@ -430,6 +431,7 @@ impl<'a> Space<'a> {
             owner,
             channels: core::array::from_fn(|at| booted.channel_allocation(at)),
             bindings: [None; crate::gpu::runlist::Runlists::MAX],
+            counter_epoch: crate::memory::access::Epoch::new(),
             failed: None,
         });
         let mut space = Self { metadata, state };
@@ -491,6 +493,39 @@ impl<'a> Space<'a> {
             s.events = Some(super::events::Events::start(&mut port)?);
         }
         Ok(s.events.as_mut().unwrap().service(&mut port))
+    }
+    pub fn counter_epoch(&self) -> memory::Result<(Option<u64>, bool)> {
+        let epoch = &self.live()?.counter_epoch;
+        Ok((epoch.version(), epoch.active()))
+    }
+    /// One tick of the original counter notification producer's DMA drainage.
+    pub(crate) unsafe fn pause_counter_notifications(&mut self) -> memory::Result<bool> {
+        self.live()?;
+        let state = &mut *self.state;
+        let mut port = super::events::Port(state.mmu.as_mut().unwrap().registers());
+        if state.events.is_none() {
+            state.events = Some(super::events::Events::start(&mut port)?);
+        }
+        state.events.as_mut().unwrap().pause(&mut port)
+    }
+    /// # Safety
+    /// The exact original clear Step completed after pause returned true.
+    pub(crate) unsafe fn arm_counter_notifications(
+        &mut self,
+        version: u64,
+    ) -> memory::Result<bool> {
+        self.live()?;
+        let state = &mut *self.state;
+        if state.counter_epoch.version() != Some(version) {
+            return Ok(false);
+        }
+        let mut port = super::events::Port(state.mmu.as_mut().unwrap().registers());
+        state
+            .events
+            .as_mut()
+            .ok_or(memory::Error::Invalid)?
+            .restart(&mut port)?;
+        Ok(state.counter_epoch.arm(version))
     }
     fn live(&self) -> memory::Result<&State<'a>> {
         let s = unsafe { &*self.state };
@@ -682,6 +717,9 @@ impl<'a> Space<'a> {
             return Err((memory::Error::Invalid, reservation));
         }
         let s = &mut *self.state;
+        if object.kind == Kind::KvBlock {
+            s.counter_epoch.invalidate();
+        }
         let quiet = Quiescent::after_work_fence();
         match objects::with_memory(|m| {
             s.tables.as_mut().unwrap().map(
@@ -723,6 +761,9 @@ impl<'a> Space<'a> {
             return Err((memory::Error::Invalid, reservation));
         }
         let s = &mut *self.state;
+        if object.kind == Kind::KvBlock {
+            s.counter_epoch.invalidate();
+        }
         let quiet = Quiescent::after_work_fence();
         match objects::with_memory(|m| {
             s.tables.as_mut().unwrap().map_part(
@@ -858,6 +899,16 @@ impl Space<'_> {
         let state = unsafe { &mut *self.state };
         unsafe {
             objects::with_memory(|memory| {
+                if !unmap.finished() {
+                    if let crate::resources::Op::Unmap { object, .. } = unmap.op() {
+                        if memory
+                            .get(object)
+                            .is_ok_and(|object| object.kind == Kind::KvBlock)
+                        {
+                            state.counter_epoch.invalidate();
+                        }
+                    }
+                }
                 let mut device = unmap.device(
                     memory,
                     state.tables.as_mut().unwrap(),

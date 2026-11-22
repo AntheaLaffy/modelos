@@ -77,7 +77,7 @@ impl<'a> Submission<'a> {
             _mappings: mappings,
         })
     }
-    /// A pure original CE Program may run on either inherited engine role.
+    /// An original transfer or host-control Program may run on either inherited engine role.
     /// # Safety
     /// All new() contracts hold, and commands contain no compute methods/QMDs.
     pub unsafe fn copy(

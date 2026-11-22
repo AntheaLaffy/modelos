@@ -96,3 +96,61 @@ mod tests {
         assert_eq!(usage.reset(stale), Err(Error::Stale));
     }
 }
+
+/// Sampling metadata over the same domain's KV mappings. A version change
+/// invalidates attribution; only the original clear/drain owner can re-arm it.
+pub struct Epoch {
+    version: u64,
+    armed: Option<u64>,
+}
+impl Epoch {
+    pub const fn new() -> Self {
+        Self {
+            version: 1,
+            armed: None,
+        }
+    }
+    pub fn version(&self) -> Option<u64> {
+        (self.version != 0).then_some(self.version)
+    }
+    pub fn active(&self) -> bool {
+        self.version != 0 && self.armed == Some(self.version)
+    }
+    pub fn invalidate(&mut self) {
+        if self.version != 0 {
+            self.version = self.version.checked_add(1).unwrap_or(0);
+        }
+        self.armed = None;
+    }
+    /// # Safety
+    /// Original counter clear and notification disable/drain/reset fenced for
+    /// this exact version; no mapping change or old-generation writer escaped.
+    pub unsafe fn arm(&mut self, version: u64) -> bool {
+        if self.version == 0 || self.version != version {
+            return false;
+        }
+        self.armed = Some(version);
+        true
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_clear_for_an_old_kv_mapping_epoch_cannot_rearm_attribution() {
+    let mut epoch = Epoch::new();
+    let first = epoch.version().unwrap();
+    assert!(!epoch.active());
+    epoch.invalidate();
+    assert!(!unsafe { epoch.arm(first) });
+    assert!(!epoch.active());
+    let current = epoch.version().unwrap();
+    assert!(unsafe { epoch.arm(current) });
+    assert!(epoch.active());
+    epoch.invalidate();
+    assert!(!epoch.active());
+    epoch.version = u64::MAX;
+    epoch.invalidate();
+    epoch.invalidate();
+    assert_eq!(epoch.version(), None);
+    assert!(!unsafe { epoch.arm(0) });
+}

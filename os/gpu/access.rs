@@ -125,6 +125,7 @@ pub unsafe fn program<'a>(
     match step {
         Ok(get) => Buffer::inherit(words, get as usize, GB100).map(|mut buffer| {
             buffer.configuration = configuration;
+            buffer.physical = Some(physical);
             buffer
         }),
         Err(error) => Err((error, words)),
@@ -148,6 +149,7 @@ pub struct Buffer<'a> {
     ring: DmaRing<'a>,
     registers: Registers,
     configuration: Option<Configuration>,
+    physical: Option<u64>,
     stopping: bool,
     stopped: bool,
 }
@@ -174,6 +176,7 @@ impl<'a> Buffer<'a> {
             ring: DmaRing::bind(words, get)?,
             registers,
             configuration: None,
+            physical: None,
             stopping: false,
             stopped: false,
         })
@@ -226,6 +229,37 @@ impl<'a> Buffer<'a> {
             self.stopped = true;
         }
         Ok(self.stopped)
+    }
+    /// Reuse this same physical ring after a clear Step and notification DMA
+    /// drainage. No storage/channel is replaced and no old VALID bit survives.
+    /// # Safety
+    /// The original privileged clear Step fenced after stop. Serialized owner
+    /// excludes mapping reuse/config writers through the new epoch publication.
+    pub unsafe fn restart(&mut self, io: &mut impl Io) -> Result<()> {
+        if !self.stopped {
+            return Err(Error::Busy);
+        }
+        let physical = self.physical.ok_or(Error::Invalid)?;
+        let put = (io.read32(self.registers.put)? & self.registers.index_mask) as usize;
+        self.ring.reset(put)?;
+        self.configuration = io.read32(CONFIG).ok().map(Configuration);
+        // An uncertain enable cannot leave release() claiming stopped DMA.
+        self.stopping = true;
+        self.stopped = false;
+        let result = (|| {
+            io.write32(self.registers.get, put as u32)?;
+            if io.read32(self.registers.get)? & self.registers.index_mask != put as u32 {
+                return Err(Error::Uncertain);
+            }
+            io.write32(NOTIFY_LO, physical as u32 & !4095 | 1)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.ring.hold();
+            return Err(error);
+        }
+        self.stopping = false;
+        Ok(())
     }
     pub fn release(self) -> core::result::Result<&'a mut [[u32; 8]], Self> {
         if self.stopped {
@@ -388,11 +422,15 @@ mod tests {
         put: u32,
         size: u32,
         configuration: Option<u32>,
+        get: u32,
+        drained: bool,
+        fail_enable: bool,
     }
     impl Io for Gb100 {
         fn read32(&mut self, at: u64) -> Result<u32> {
             match at {
                 CONFIG => self.configuration.ok_or(Error::Uncertain),
+                0xb83114 => Ok(self.get),
                 0xb83110 => Ok(self.size),
                 0xb83118 => Ok(self.put),
                 0xb83108 => Ok(self
@@ -405,6 +443,12 @@ mod tests {
             }
         }
         fn write32(&mut self, at: u64, value: u32) -> Result<()> {
+            if at == NOTIFY_LO && value & 1 != 0 && self.fail_enable {
+                return Err(Error::Uncertain);
+            }
+            if at == GB100.get {
+                self.get = value;
+            }
             self.writes.push((at, value));
             Ok(())
         }
@@ -412,7 +456,7 @@ mod tests {
             disable(self)
         }
         fn counter_dma_stopped(&mut self) -> Result<bool> {
-            Ok(true)
+            Ok(self.drained)
         }
     }
     extern crate std;
@@ -486,6 +530,41 @@ mod tests {
         }
     }
     #[test]
+    fn the_same_ring_restarts_only_after_disable_and_dma_drain_and_keeps_uncertain_enable_owned() {
+        unsafe {
+            let mut words = std::vec![[0u32;8];GB100_ENTRIES];
+            let raw = words.as_mut_ptr();
+            let mut io = Gb100 {
+                size: 4096,
+                configuration: Some(1 << 16),
+                ..Gb100::default()
+            };
+            let mut buffer = program(&mut words, 0x7000, &mut io)
+                .map_err(|e| e.0)
+                .unwrap();
+            raw.add(1).write([1, 0, 0x200000, 0, 3, 5, 99, 1 << 31]);
+            io.put = 2;
+            assert!(!buffer.stop(&mut io).unwrap());
+            assert_eq!(buffer.restart(&mut io), Err(Error::Busy));
+            assert_ne!((*raw.add(1))[7], 0);
+            io.drained = true;
+            assert!(buffer.stop(&mut io).unwrap());
+            // The caller's original clear Step fenced here (emulated).
+            buffer.restart(&mut io).unwrap();
+            assert_eq!(buffer.ring.get(), 2);
+            assert_eq!((*raw.add(1))[7], 0);
+            assert_eq!(buffer.poll(&mut io), Ok(None));
+            assert!(buffer.stop(&mut io).unwrap());
+            io.fail_enable = true;
+            assert_eq!(buffer.restart(&mut io), Err(Error::Uncertain));
+            assert!(
+                buffer.release().is_err(),
+                "uncertain enable cannot free live DMA storage"
+            );
+        }
+    }
+
+    #[test]
     fn original_packet_fields_and_privileged_clear_operands_are_preserved() {
         let words = [
             0xdeadb800 | 1 | (7 << 2) | (2 << 8),
@@ -539,4 +618,38 @@ fn observed_counter_fields_preserve_distinct_mimc_and_momc_granules() {
             configuration.momc_granule_bytes()
         );
     }
+}
+
+/// Original ACCESS_COUNTER_CLR(all), WFI, SYS MEMBAR and host semaphore
+/// release (UVM turing_host/hopper_host). No compute kernel or CE transfer.
+/// Caller retains a genuinely privileged channel and signal Mapping to fence.
+pub fn clear_program(release: u64, value: u32) -> Result<[u32; 18]> {
+    if release == 0 || release & 3 != 0 || release >= 1 << 57 || value == 0 {
+        return Err(Error::Invalid);
+    }
+    let mut words = [0; 18];
+    words[..5].copy_from_slice(&clear(None)?);
+    words[5..7].copy_from_slice(&[0x2001001e, 0]); // WFI, current VEID
+    words[7..12].copy_from_slice(&[0x2004000a, 0, 0, 0, 5 << 27]); // SYS membar
+    words[12..].copy_from_slice(&[
+        0x20050017,
+        release as u32,
+        (release >> 32) as u32,
+        value,
+        0,
+        1,
+    ]);
+    Ok(words)
+}
+
+#[cfg(test)]
+#[test]
+fn clear_has_the_original_host_wfi_sys_membar_then_one_release() {
+    let words = clear_program(0x1234567800, 17).unwrap();
+    assert_eq!(&words[..5], &clear(None).unwrap());
+    assert_eq!(&words[5..7], &[0x2001001e, 0]);
+    assert_eq!(&words[7..12], &[0x2004000a, 0, 0, 0, 5 << 27]);
+    assert_eq!(&words[12..], &[0x20050017, 0x34567800, 0x12, 17, 0, 1]);
+    assert!(clear_program(0, 1).is_err());
+    assert!(clear_program(1 << 57, 1).is_err());
 }

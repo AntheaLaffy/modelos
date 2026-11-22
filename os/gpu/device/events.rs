@@ -124,6 +124,21 @@ impl Events {
         }
         Ok(events)
     }
+    /// Notification producer only; fault service keeps its original lifecycle.
+    pub fn pause(&mut self, port: &mut impl access::Io) -> Result<bool> {
+        match self.counters.as_mut() {
+            Some(buffer) => buffer.stop(port),
+            None => Ok(false),
+        }
+    }
+    /// # Safety
+    /// The real privileged clear Step fenced after notification DMA stopped.
+    pub unsafe fn restart(&mut self, port: &mut impl access::Io) -> Result<()> {
+        let buffer = self.counters.as_mut().ok_or(Error::Invalid)?;
+        buffer.restart(port)?;
+        self.counts.counter_configuration = buffer.configuration();
+        Ok(())
+    }
     /// One bounded action a pass: bring the fault ring up, then drain up to
     /// `PER_PASS` entries from each ring.
     pub fn service<B: gsp::Registers>(&mut self, port: &mut Port<'_, B>) -> Counts {

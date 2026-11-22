@@ -252,3 +252,6 @@ pub mod space;
 
 /// Charged one-time handoff of the actual original compute/copy channel set.
 pub mod channels;
+
+/// Original access-counter clear Step over a retained native channel.
+pub(crate) mod counter_clear;

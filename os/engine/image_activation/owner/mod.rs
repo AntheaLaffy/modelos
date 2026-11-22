@@ -112,6 +112,7 @@ pub(crate) struct Owner {
     graph_programs: Option<crate::platform::objects::RamBuffer>,
     /// The copy-engine probe, once the control plane asked for it.
     copy_probe: Option<copy_probe::CopyProbe>,
+    counter_clear: Option<alloc::boxed::Box<crate::gpu::device::counter_clear::Clear>>,
     native_upload: Option<
         core::result::Result<
             image::activation::upload::Upload<'static>,
@@ -259,6 +260,7 @@ impl Owner {
             graph_program_vram: None,
             graph_programs: None,
             copy_probe: None,
+            counter_clear: None,
             native_upload: None,
             native_upload_started: false,
             native_upload_done: false,
@@ -314,6 +316,7 @@ impl Owner {
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
         self.mark_stages();
         self.service_copy_probe();
+        self.service_counter_clear();
         // The GPU's fault ring and access counters, every pass: a fault is
         // reported as it lands, not only by the Step deadline it stalls.
         if let Some(Ok(space)) = self.gpu_space.as_mut() {
@@ -331,6 +334,36 @@ impl Owner {
             _ => false,
         };
         placed
+    }
+
+    /// One original idle copy channel services counter epochs; the prefix
+    /// copy engine keeps its own accepted work and failure ownership.
+    unsafe fn service_counter_clear(&mut self) {
+        if self
+            .counter_clear
+            .as_ref()
+            .is_some_and(|clear| clear.failed().is_some())
+        {
+            return;
+        }
+        let (Some(Ok(space)), Some(Ok(channels))) =
+            (self.gpu_space.as_mut(), self.native_channels.as_mut())
+        else {
+            return;
+        };
+        if self.counter_clear.is_none() {
+            let Ok(taken) = channels.take_copy() else {
+                return;
+            };
+            self.counter_clear = Some(alloc::boxed::Box::new(
+                crate::gpu::device::counter_clear::Clear::new(taken),
+            ));
+        }
+        if let Err(code) = self.counter_clear.as_mut().unwrap().poll(space) {
+            puts(c"ROLE_GPU_EVENTS clear_step_refused code=");
+            envelope::role_hex(code as u64);
+            puts(c"; owners_retained\n");
+        }
     }
 
     /// Every stage's position, as one number: which stages have started,
