@@ -542,6 +542,14 @@ agree (quotes 395, 396).
   cancellation with the actual retained mappings. Runtime pipelining of those
   intervals remains next; this is command/lifetime evidence, not GPU data.
 
+- The actual Scan source fixture exposed a RAM-tier ownership bug: a bounded
+  victim draw could miss free slots and evict an Expert pinned earlier in the
+  same assignment. Both existing eviction modes now exclude those live pins;
+  the random mode falls back to a search of free/released slots before declaring
+  exhaustion. A regression covers a partial chunk, successive pinned choices,
+  exhaustion and reuse after release. The actual tier-backed Scan controller
+  also completes after this fix; payloads and GPU execution remain emulated.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

@@ -390,9 +390,9 @@ impl RamTier {
             return None;
         }
         if self.lru.get() {
-            // Cursor order, coldest class first: 0 never used, 1 released by
-            // the last round, 2 referenced by this one.
-            for want in 0..3u8 {
+            // Cursor order: unused, then released. Class2 is pinned by the
+            // current assignment and cannot be a replacement destination.
+            for want in 0..2u8 {
                 for offset in 0..slots as usize {
                     let at = (self.hand.get() as usize + offset) % slots as usize;
                     if clock[at] == want {
@@ -404,9 +404,8 @@ impl RamTier {
             }
             return None;
         }
-        // Three passes over the same random draw, coldest class first: a
-        // slot never used (0), one the last round released (1), one this
-        // round references (2). Measured on the window path
+        // Draw from unused(0), then previously released(1) slots. A current
+        // assignment's pins(2) remain excluded. Measured on the window path
         // (bench-flash-sharegpt-1client-...2921 through ...89712): a round
         // touches ~980 distinct keys against 1,024 slots, and a draw that
         // did not separate the classes evicted the just-used ones, leaving
@@ -415,7 +414,7 @@ impl RamTier {
         // of one prompt share most of their experts, so the round the tier
         // just served is the one worth keeping.
         let mut h = self.hand.get();
-        for want in 0..3u8 {
+        for want in 0..2u8 {
             for _ in 0..2 * slots + 1 {
                 // xorshift32: no allocator, one multiply-free step.
                 h ^= h << 13;
@@ -426,6 +425,19 @@ impl RamTier {
                     self.hand.set(h);
                     clock[at as usize] = 0;
                     return Some(at);
+                }
+            }
+        }
+        // A bounded random draw can miss the last available slot, especially
+        // in a partially allocated chunk whose suffix is unavailable(3).
+        // Find a remaining unpinned slot before reporting exhaustion.
+        for want in 0..2u8 {
+            for offset in 0..slots {
+                let at = (h.wrapping_add(offset) % slots) as usize;
+                if clock[at] == want {
+                    self.hand.set(at as u32 + 1);
+                    clock[at] = 0;
+                    return Some(at as u32);
                 }
             }
         }
@@ -513,6 +525,33 @@ impl RamTier {
 mod retirement_tests {
     extern crate std;
     use super::*;
+    #[test]
+    fn live_assignment_pins_are_not_eviction_candidates() {
+        for lru in [false, true] {
+            for generation in 1..=16 {
+                let tier = RamTier::new();
+                tier.pool_slots.set(256);
+                tier.set_lru(lru);
+                tier.reshuffle(generation);
+                let mut clock = [3; 256];
+                clock[..16].fill(0);
+                let mut selected = [false; 16];
+                for _ in 0..16 {
+                    let slot = tier.victim(&mut clock).unwrap() as usize;
+                    assert!(slot < 16);
+                    assert!(
+                        !selected[slot],
+                        "assignment pin must survive the whole request"
+                    );
+                    selected[slot] = true;
+                    clock[slot] = 2;
+                }
+                assert_eq!(tier.victim(&mut clock), None);
+                clock[7] = 1;
+                assert_eq!(tier.victim(&mut clock), Some(7));
+            }
+        }
+    }
     #[test]
     fn image_grid_and_miss_capacity_size_the_actual_ram_tier() {
         unsafe {
