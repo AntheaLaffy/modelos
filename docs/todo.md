@@ -973,7 +973,20 @@ update from these commits; no design thesis or claim changes here.
 ## Step 3: one verification run, then the ten numbers
 
 - 15. The verification run (`docs/design-status.md` part 12), with F2's GPU
-  check: `swapped` rises and the answers stay coherent.
+  check: `swapped` rises and the answers stay coherent. Progress (2026-11-22,
+  host prep for codex, no new setting): the F2 check reads one field of one
+  existing line, `ROLE_GRAPH_ROUND checks ... swapped=` in the run's guest log,
+  and "coherent" is part 12 step 1's own reading, the streams' text against
+  `…1795132715328585839`. The chain the field counts is now host-tested end to
+  end: `observe` chooses every 4 decode windows, the probe fetches a swap into
+  its slot and marks it landed, and the round lands it in the residency table
+  (`a_landed_swap_moves_the_expert_and_a_decode_round_counts_a_window`, whose
+  one new fact is that a prompt round counts no window). So the GPU check is a
+  reading, not a debugging session: if `swapped` stays 0 across a scene whose
+  log shows decode rounds accumulating (`ROLE_GRAPH_ROUND checks` lines), the
+  cause is the GPU path's, not the three host links'. The scenes are
+  unchanged; every one of them dry-runs today except the 27B's, which waits
+  on codex's canonical rebuild.
 - 16. Numbers 1 to 10, each with its receipt in `docs/numbers.md`: Flash and
   the 27B, one configuration and shape each; recorded SWE-smith agent sessions
   (`eval/traces/agent_swesmith.py`); baselines Strata for Flash, vLLM with MTP
