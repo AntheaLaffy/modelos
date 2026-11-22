@@ -541,19 +541,25 @@ pub fn post_ranked(
         // A Step may post into a channel another Step holds only when its
         // runlist preempts the holder's, which is the one way compute work
         // interrupts compute work.
-        let postable = all[index].may_post(all) || {
+        if !POSTABLE.contains(&all[index].state) {
+            continue;
+        }
+        let postable = all[index].channel_free(all) || {
             rank(&all[index])
                 .map(|mine| {
-                    all.iter().any(|other| {
-                        other.id != all[index].id
-                            && other.in_flight > 0
-                            && (all[index].channel < 0
-                                || other.channel < 0
-                                || all[index].channel == other.channel)
-                            && rank(other)
+                    all.iter()
+                        .filter(|other| {
+                            other.id != all[index].id
+                                && other.in_flight > 0
+                                && (all[index].channel < 0
+                                    || other.channel < 0
+                                    || all[index].channel == other.channel)
+                        })
+                        .all(|other| {
+                            rank(other)
                                 .map(|theirs| preempts(mine, theirs))
                                 .unwrap_or(false)
-                    })
+                        })
                 })
                 .unwrap_or(false)
         };

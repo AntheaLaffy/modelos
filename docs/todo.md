@@ -672,6 +672,12 @@ agree (quotes 395, 396).
   handoff. The control encoder now emits the original flags/policy words and
   sets CILP_SET even when selecting WFI. The offline input receipt is in
   `results/item7-bootstrap-inputs.json`; it qualifies no live hardware.
+  Mixed-mode review also corrected the owner's interruption predicate: the
+  running channel's acknowledged mode decides whether it can be preempted.
+  Ranked dispatch preserves Ready/Running eligibility and requires every
+  conflicting holder to be preemptible; an unranked captured holder still
+  occupies its channel set. Host cases cover a fence-only incoming channel,
+  a fence-only holder, non-postable Instances and multiple conflicting holders.
   Access-count policy publication remains open: these inspected inputs carry
   neither a fault/INST binding nor a counter CONFIG observation. Runtime must
   obtain actual identity/granularity and preserve notification epochs before

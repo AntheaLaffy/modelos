@@ -1272,3 +1272,56 @@ fn repeated_passes_rotate_the_same_compute_channel_after_each_fence() {
     }
     assert_eq!(*trace.borrow(), [6, 1, 6, 1]);
 }
+
+#[test]
+fn preemption_keeps_existing_state_and_every_conflicting_holder_rules() {
+    use crate::gpu::runlist::{Engine, Preemption, Priority, Runlist};
+    let incoming = Runlist::new(Engine::Compute, Priority::High, Preemption::Fence);
+    let low = Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta);
+    for (state, unknown_holder) in [(0, false), (1, true), (1, false)] {
+        let mut candidates = [
+            Candidate {
+                id: 1,
+                state: 0,
+                channel: 0,
+                in_flight: 1,
+            },
+            Candidate {
+                id: 2,
+                state,
+                channel: 0,
+                in_flight: 0,
+            },
+            Candidate {
+                id: 3,
+                state: 0,
+                channel: -1,
+                in_flight: u32::from(unknown_holder),
+            },
+        ];
+        let mut calls = std::vec::Vec::new();
+        let posted = post_ranked(
+            &mut candidates,
+            &mut 0,
+            |c| match c.id {
+                1 => Some(0),
+                2 => Some(1),
+                _ => None,
+            },
+            |list| if list == 1 { 0 } else { 1 },
+            |mine, theirs| mine == 1 && theirs == 0 && incoming.preempts(&low),
+            |id| {
+                calls.push(id);
+                Ok(1)
+            },
+        )
+        .unwrap();
+        if state == 1 && !unknown_holder {
+            assert_eq!(posted, 1);
+            assert_eq!(calls, [2]);
+        } else {
+            assert_eq!(posted, 0);
+            assert!(calls.is_empty());
+        }
+    }
+}

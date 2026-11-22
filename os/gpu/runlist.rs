@@ -66,12 +66,12 @@ impl Runlist {
         }
     }
     /// Whether `self` may interrupt `other`: a strictly higher priority, on the
-    /// same engine, where `self` is willing to preempt. Two engines never
-    /// interrupt each other - they run together.
+    /// same engine, where `other` allows its running work to be interrupted.
+    /// Two engines never interrupt each other - they run together.
     pub fn preempts(&self, other: &Runlist) -> bool {
         self.engine == other.engine
             && self.priority > other.priority
-            && self.preemption == Preemption::Cta
+            && other.preemption == Preemption::Cta
     }
 }
 
@@ -376,17 +376,14 @@ mod tests {
     }
 
     #[test]
-    fn a_fence_granularity_list_is_not_preempted() {
-        // The same engine and a lower priority, but the lower list asked for
-        // its Steps to run to their fence.
-        let high = Runlist::new(Engine::Copy(0), Priority::High, Preemption::Cta);
-        let low = Runlist::new(Engine::Copy(0), Priority::Low, Preemption::Fence);
-        assert!(
-            high.preempts(&low),
-            "the preempting list's granularity decides"
-        );
-        let choosy = Runlist::new(Engine::Copy(0), Priority::High, Preemption::Fence);
-        assert!(!choosy.preempts(&low));
+    fn the_running_channels_mode_decides_whether_it_can_be_interrupted() {
+        for incoming in [Preemption::Fence, Preemption::Cta] {
+            let high = Runlist::new(Engine::Compute, Priority::High, incoming);
+            let fenced = Runlist::new(Engine::Compute, Priority::Low, Preemption::Fence);
+            let preemptible = Runlist::new(Engine::Compute, Priority::Low, Preemption::Cta);
+            assert!(!high.preempts(&fenced));
+            assert!(high.preempts(&preemptible));
+        }
     }
 
     #[test]
