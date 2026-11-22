@@ -327,8 +327,12 @@ pub mod hc;
 
 pub mod gdn;
 
+/// Flash's rounds as architecture graphs for the OS's one composer.
+pub mod arch;
 /// CPU selection and existing queue Ops over original fenced MoE routing data.
 pub mod cpu_layer;
 /// The window's PLE rows: n-gram row numbers and the IQ4_NL table rows.
 pub mod ple;
+/// Flash's operations as the composer's kernel vocabulary.
+pub mod vocabulary;
 pub mod walk;

@@ -21,7 +21,7 @@ use core::mem::size_of;
 
 pub const MAGIC: [u8; 8] = *b"MOSARC01";
 /// The most operands one stage names.
-pub const OPERANDS: usize = 8;
+pub const OPERANDS: usize = 16;
 /// The most buffers a graph declares; a round's arena layout is this many
 /// offsets.
 pub const MAX_BUFFERS: usize = 64;
@@ -38,8 +38,8 @@ pub struct Header {
     pub reserved: u32,
 }
 
-/// One factor of a buffer's size: a constant, the round's rows, or one of the
-/// graph's facts.
+/// One factor of a buffer's size: a constant, the round's rows, the rows in
+/// blocks of `value` rounded up, or one of the graph's facts.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Term {
@@ -50,6 +50,7 @@ impl Term {
     pub const CONSTANT: u32 = 0;
     pub const ROWS: u32 = 1;
     pub const FACT: u32 = 2;
+    pub const BLOCKS: u32 = 3;
     pub const fn constant(value: u32) -> Self {
         Self {
             kind: Self::CONSTANT,
@@ -68,6 +69,12 @@ impl Term {
             value: index,
         }
     }
+    pub const fn blocks(of: u32) -> Self {
+        Self {
+            kind: Self::BLOCKS,
+            value: of,
+        }
+    }
 }
 
 /// An intermediate buffer: its name and its size, the product of an
@@ -81,8 +88,8 @@ pub struct BufferSpec {
 }
 
 /// What an operand names: an arena buffer, a weight tensor role of the
-/// stage's layer, a state group of the Request, a Live port role, or a fact
-/// passed by value.
+/// stage's layer, a state group of the Request, a Live port role, a fact
+/// passed by value, or a constant (its `index` is the value).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Operand {
@@ -95,6 +102,7 @@ impl Operand {
     pub const STATE: u32 = 2;
     pub const LIVE: u32 = 3;
     pub const FACT: u32 = 4;
+    pub const CONSTANT: u32 = 5;
 }
 
 /// One stage: the vocabulary operation it runs, the layers it applies to
@@ -165,6 +173,7 @@ impl<'a> Graph<'a> {
                 match t.kind {
                     Term::CONSTANT | Term::ROWS => {}
                     Term::FACT if t.value < header.facts => {}
+                    Term::BLOCKS if t.value > 0 => {}
                     _ => return Err(Error::Invalid),
                 }
             }
@@ -183,7 +192,7 @@ impl<'a> Graph<'a> {
                 let valid = match o.kind {
                     Operand::BUFFER => o.index < header.buffers,
                     Operand::FACT => o.index < header.facts,
-                    Operand::WEIGHT | Operand::STATE | Operand::LIVE => true,
+                    Operand::WEIGHT | Operand::STATE | Operand::LIVE | Operand::CONSTANT => true,
                     _ => false,
                 };
                 if !valid {
@@ -241,6 +250,7 @@ impl<'a> Graph<'a> {
             let factor = match t.kind {
                 Term::CONSTANT => t.value,
                 Term::ROWS => rows,
+                Term::BLOCKS => rows.div_ceil(t.value),
                 _ => self.fact(t.value)?,
             };
             bytes = bytes
@@ -342,6 +352,7 @@ pub fn compose(
                     Operand::WEIGHT => places.weight(layer, o.index)?,
                     Operand::STATE => places.state(o.index)?,
                     Operand::LIVE => places.live(o.index)?,
+                    Operand::CONSTANT => (u64::from(o.index), 0),
                     _ => (u64::from(graph.fact(o.index)?), 0),
                 };
                 *r = Resolved {

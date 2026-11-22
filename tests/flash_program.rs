@@ -1817,6 +1817,59 @@ fn actual() {
             drain_program(&compiled, &retained, &signal);
             println!("actual Flash complete GDN half slot{slot} rows{m}: {total} original kernels/one root/Step/post; CPU only");
             drop(compiled);
+            // The same half through the OS's one composer, from Flash's
+            // architecture graph (docs/todo.md item 4).
+            {
+                use modelos_core::model::graph::{Graph, Places, MAX_BUFFERS};
+                struct Nowhere;
+                impl Places for Nowhere {
+                    fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+                        Err(modelos_core::Error::Invalid)
+                    }
+                    fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                        Err(modelos_core::Error::Invalid)
+                    }
+                    fn live(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                        Err(modelos_core::Error::Invalid)
+                    }
+                }
+                let mut bytes = vec![0u8; flash::arch::GRAPH_BYTES];
+                let used = flash::arch::attention_halves(&g, &mut bytes).unwrap();
+                let graph = Graph::parse(&bytes[..used]).unwrap();
+                let mut offsets = [0u64; MAX_BUFFERS];
+                let need = graph.layout(m, &mut offsets).unwrap();
+                let composed_arena = owner.map(0xe800000000, (need + 4095) & !4095);
+                {
+                    let mut composed_operands = operands.clone();
+                    composed_operands.push(&composed_arena);
+                    let composed = model
+                        .compile_graph(
+                            &graph,
+                            1,
+                            m,
+                            composed_arena.virtual_address(),
+                            &Nowhere,
+                            &binding,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &composed_operands,
+                        )
+                        .unwrap_or_else(|e| panic!("composed GDN half slot{slot} rows{m}: {e:?}"));
+                    assert_eq!(
+                        (
+                            composed.recording().kernels,
+                            composed.recording().roots,
+                            composed.recording().words
+                        ),
+                        (total, 1, 23),
+                        "the graph composes the same launches as the GDN half"
+                    );
+                    println!("composed Flash GDN half slot{slot} rows{m}: {total} kernels from the architecture graph");
+                }
+                owner.retire(composed_arena);
+            }
             half.write.value = half.gdn.buffers.value;
             assert!(matches!(
                 model.compile_gdn_half(
