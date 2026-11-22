@@ -445,10 +445,14 @@ impl super::Model<'_> {
             || f.down_row != layout.down_row_bytes as u64
             || f.bytes != layout.blob_bytes as u64
             || f.act != layout.activation_bytes as u64
-            || f.hidden != layout.hidden_bytes as u64
         {
             return Err(Error::Invalid);
         }
+        // The catalogue's hidden activation is the generic native row.
+        // The optimized Q2 backend instead uses its original ActQ scratch
+        // (7424 bytes, versus the captured 680-byte Q8_0 row). Its layout
+        // sizes the CPU buffers, which Expert::new checks before dispatch;
+        // that scratch representation does not change the packed weights.
         Ok(format)
     }
     /// Bind fenced routing to this Image's top-k and Expert count. Placement

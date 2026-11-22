@@ -919,6 +919,14 @@ update from these commits; no design thesis or claim changes here.
   failing layer/phase and routed endpoints. Required host checks pass on
   `a5414108`/`726a7023`, including zero-warning freestanding. No GPU prefill
   or automatic-chunk qualification yet.
+  The diagnostic GPU run reaches layer 1's CPU-source continuation. The
+  rejected comparison equated the catalogue's generic 680-byte Q8_0 hidden
+  activation with the optimized Q2 backend's 7,424-byte `ActQ`. The packed
+  weights agree exactly (1,510,400 bytes). Removed that scratch equality;
+  backend layout and `Expert::new` still size/check CPU buffers, and packed
+  row/blob validation remains. An untimed check linked the existing original
+  CPU object: layer 1 fails before the fix, all 48 layers admit afterward.
+  This does not yet qualify the GPU rerun or Strata's automatic chunk.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads
