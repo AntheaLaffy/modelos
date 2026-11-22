@@ -11,7 +11,7 @@ Later implementation evidence is tracked in the [project status](../../README.md
 and [measured performance lane](../perf/README.md). This literature audit retains
 its stated source-review date; later prototype progress does not retroactively
 qualify a mature backend or establish the OS performance claim. The later
-[design evaluation scope](../design.md#where-a-win-can-come-from-and-what-counts-as-an-os-win-quote-46)
+[design evaluation scope](../history/design-2026-11-01.md#where-a-win-can-come-from-and-what-counts-as-an-os-win-quote-46)
 requires whole-path copy/launch/scheduling/TCP attribution and same-kernel/engine
 OS controls, including prefill-heavy and CPU-offload workloads (quotes 46–47).
 These are current evaluation directions, not new literature measurements or

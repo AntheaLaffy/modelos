@@ -199,7 +199,7 @@
 
 ## 2. 七个边界逐一判定
 
-比较标准是：对象能表示什么、允许哪些操作、谁拥有哪些状态、遇到异步完成/失败如何处理。名字或Rust类型的存在都不够。下列“扩展”只表示设计差分，**不表示扩展已经实现**；§4.1自己把这些API标为目标合约。[当前定义及状态机](../design.md#41-objects-ownership-and-operations)。
+比较标准是：对象能表示什么、允许哪些操作、谁拥有哪些状态、遇到异步完成/失败如何处理。名字或Rust类型的存在都不够。下列“扩展”只表示设计差分，**不表示扩展已经实现**；§4.1自己把这些API标为目标合约。[当前定义及状态机](../history/design-2026-11-01.md#41-objects-ownership-and-operations)。
 
 | ModelOS对象 | 最近抽象与一手设计证据 | 精确差分与裁定 |
 | --- | --- | --- |
@@ -256,7 +256,7 @@
 | §4.5/§5 replayer | abstract actions、等待/timeout、state divergence检查、reset/re-execution；§5.1已按MapGpuMem检查峰值内存并拒绝过大recording，且用GPU MMU约束访问；§5.3已有checkpoint/preemption | 依赖DAG+device epoch的精细completion/取消/隔离可能是扩展；需要跨stream迟到完成、取消后复用内存、GPU reset的反例测试。现有普通generation/fence字段不是新的失败语义。 |
 | §6/§7/§9 | 集成GPU上多环境实现，bare-metal是其中一种；正确性用新随机输入，讨论dGPU适配困难 | 5090+SGLang/Strata证明工程一般性，但不能只靠换硬件/LLM获得新抽象。需至少不同engine/architecture/driver版本范围，以及捕获/recapture成本、unsupported行为拒绝和tuned Linux/raw-user replay控制。 |
 
-**两个capture无法推出普遍contract。** 两次未变化的字节可能在第三种输入、另一sequence length、随机分支或allocator布局下变化；两次变化的也可能只是无用噪声。保存observed mutable bytes甚至不是“immutable计划”的定义：模板不可变，而每次执行的输入/可写区域必须显式实例化。即使所有GPU code bytes都保存了，也只能覆盖shader内部路径；新job/stream/shape仍需额外trace或运行时动作。这是由GR固定job模型与ModelOS的diff方法得出的推论，不是已经发现本仓库错算的实验结果。[GR §3.1/4.3/4.4](https://arxiv.org/html/2105.05085v4)、[我们的capture定义](../design.md#osdi-level-work)。
+**两个capture无法推出普遍contract。** 两次未变化的字节可能在第三种输入、另一sequence length、随机分支或allocator布局下变化；两次变化的也可能只是无用噪声。保存observed mutable bytes甚至不是“immutable计划”的定义：模板不可变，而每次执行的输入/可写区域必须显式实例化。即使所有GPU code bytes都保存了，也只能覆盖shader内部路径；新job/stream/shape仍需额外trace或运行时动作。这是由GR固定job模型与ModelOS的diff方法得出的推论，不是已经发现本仓库错算的实验结果。[GR §3.1/4.3/4.4](https://arxiv.org/html/2105.05085v4)、[我们的capture定义](../history/design-2026-11-01.md#osdi-level-work)。
 
 可证伪的窄命题应是：**在明确的engine/driver/shape族和可信GPU代码范围内，捕获器生成输入槽、可写footprint、alias集合、依赖与completion契约；拒绝越界/不兼容的执行，并让多请求安全复用已捕获异步执行。** 若GPUReplay后续/Medusa等artifact已有这套合约，或手写小Linux replayer以相同信息就有同样能力/成本，OS首创或OS必要性须撤回。当前已有同VA/原始RM对象恢复和多bucket exact-token证据，但未有通用contract健全性、异步闭包/拒绝覆盖率、跨engine泛化的证明；参见[设计中已做与未做](../design.md)、[当前抽象账本](../osdi/abstractions.md)。
 
@@ -284,9 +284,9 @@
 
 **“数据跨kernel重启”已经有先例。** Theseus live evolution减少state spill；PHOENIX保留long-lived数据、重建transient执行；KHO的FDT+ABI保留物理页；LUO有service/FD生命周期；[LPC2026 VFIO/IOMMU Live Update](https://lpc.events/event/20/sessions/256/)明确面向直通GPU/NIC/SSD和持续DMA。CUDA checkpoint/CRIUgpu/PhoenixOS则保存GPU状态后重建执行。不能通过略去这些先例把retained-data恢复叫作新模型OS原则。[Theseus §5–6](https://www.yecl.org/publications/boos2020osdi.pdf)、[KHO](https://github.com/torvalds/linux/blob/master/Documentation/core-api/kho/index.rst)、[CUDA checkpoint](https://github.com/NVIDIA/cuda-checkpoint)、[PhoenixOS](https://ipads.se.sjtu.edu.cn/zh/publications/sosp25-wei.pdf)。
 
-剩下可测试的窄差分是：**显式model state与device execution分别有generation；旧kernel退出时证明所有queue/映射/firmware引用闭包，新的kernel在不重建CUDA context、不重载全部weight/KV的条件下接管同一GPU执行epoch，迟到IRQ/DMA与cancel不会污染新请求；不兼容就拒绝或隔离。** 这是待证明的协议，不是已知空白的“第一”。如果Linux KHO/VFIO保留设备+对应driver reattach已给出同一闭包与failure semantics，那么这一 framing 只剩model-specific应用。现有设计也把retained bytes、reconstructed execution、live context adoption分开；当前没有端到端live adoption服务验收，不能以VRAM内容未丢当作接管成功。[设计 §9.2](../design.md#92-persistence-contract)、[抽象账本](../osdi/abstractions.md)。
+剩下可测试的窄差分是：**显式model state与device execution分别有generation；旧kernel退出时证明所有queue/映射/firmware引用闭包，新的kernel在不重建CUDA context、不重载全部weight/KV的条件下接管同一GPU执行epoch，迟到IRQ/DMA与cancel不会污染新请求；不兼容就拒绝或隔离。** 这是待证明的协议，不是已知空白的“第一”。如果Linux KHO/VFIO保留设备+对应driver reattach已给出同一闭包与failure semantics，那么这一 framing 只剩model-specific应用。现有设计也把retained bytes、reconstructed execution、live context adoption分开；当前没有端到端live adoption服务验收，不能以VRAM内容未丢当作接管成功。[设计 §9.2](../history/design-2026-11-01.md#92-persistence-contract)、[抽象账本](../osdi/abstractions.md)。
 
-另一个可能方向是**无CPU进程的请求级撤销/隔离证明**，但Exokernel能力撤销、Theseus ownership、PTask调度和Probe/Pie沙箱已给出大部分结构。只有覆盖不受Rust检查的GPU code、GSP、DMA和reset故障域，并在并发下证明资源界限，才是具体新挑战。当前可信image+不暴露raw地址只是威胁模型与接口约束，尚非memory isolation证明。[设计 §10](../design.md#10-c3-isolation-spatial-and-temporal-ownership)。
+另一个可能方向是**无CPU进程的请求级撤销/隔离证明**，但Exokernel能力撤销、Theseus ownership、PTask调度和Probe/Pie沙箱已给出大部分结构。只有覆盖不受Rust检查的GPU code、GSP、DMA和reset故障域，并在并发下证明资源界限，才是具体新挑战。当前可信image+不暴露raw地址只是威胁模型与接口约束，尚非memory isolation证明。[设计 §10](../history/design-2026-11-01.md#10-c3-isolation-spatial-and-temporal-ownership)。
 
 ## 5. 最好两种framing：评审会如何写
 
@@ -295,15 +295,15 @@
 | Framing A：从production stack编译出可管理的异步执行契约 | 可回答的证据；现状 |
 | --- | --- |
 | “这就是GPUReplay移植NVIDIA，automatic I/O也已有。” | 逐项展示GR关闭async的限制如何解除，自动提取alias/read-write/dependency/fence契约，支持真实多stream重叠和多个shape；和GR式sync/magic发现对照。**有：**原VA/RM和exact-token、多bucket与分段组件；**缺：**通用contract完整性、异步并发保留证据、unsupported拒绝和误发现统计。[GR](https://arxiv.org/html/2105.05085v4)、[当前账本](../osdi/abstractions.md) |
-| “有限diff只是观察，不能保证新输入正确。” | 明确可接受输入/shape族，训练集capture与held-out验证分开，adversarial values/offsets、unseen routing/length、alias与allocator扰动；补安全检查/保守fallback或可证界限。**有：**有限exact输出；**缺：**充分contract或实测覆盖率与拒绝机制。不得用已匹配tokens宣称普遍correctness。[capture定义](../design.md#osdi-level-work) |
+| “有限diff只是观察，不能保证新输入正确。” | 明确可接受输入/shape族，训练集capture与held-out验证分开，adversarial values/offsets、unseen routing/length、alias与allocator扰动；补安全检查/保守fallback或可证界限。**有：**有限exact输出；**缺：**充分contract或实测覆盖率与拒绝机制。不得用已匹配tokens宣称普遍correctness。[capture定义](../history/design-2026-11-01.md#osdi-level-work) |
 | “做个Linux raw-driver replayer就一样；新OS是附带包装。” | 同image/同cubin/同HTTP、同预热/页cache，比较minimal C/libcuda、raw-user RM/QMD、checkpoint和ModelOS；列出每个胜出能力依赖的kernel/GSP/closed libcuda改动，测成本/限制。**有：**warm parity、单次same-cubin cold、Linux warm restart；**缺：**raw-user replay等价控制和必需OS增益。[账本](../osdi/abstractions.md)、[先例](2026-11-closest-work.md) |
 | “只能一个tiny模型和固定driver，不可推广。” | 多engine/模型结构、buckets/chunks、CPU/GPU协同；recapture成本、跨版本失败边界和artifact复现。**有：**SGLang与Strata部分端到端/组件证据；**缺：**完整production优化等价、多版本适用范围和重复样本。[账本](../osdi/abstractions.md) |
 
 | Framing B：模型状态/活设备执行独立于host-kernel epoch | 可回答的证据；现状 |
 | --- | --- |
-| “KHO/LUO/VFIO、Theseus、checkpoint早就把寿命解耦了。” | 明确区分retained bytes、execution reconstruction和live hardware adoption；与Linux Live Update同device状态比较，指出model-aware闭包/兼容检查增加什么。**有：**设计区分、普通capture restore；**缺：**live-adoption成功、相对于KHO/VFIO的新增协议/能力。[KHO](https://github.com/torvalds/linux/blob/master/Documentation/core-api/kho/index.rst)、[LPC](https://lpc.events/event/20/sessions/256/)、[设计](../design.md#92-persistence-contract) |
-| “保留VRAM不是继续服务；旧DMA、GSP handles和TLB怎么办？” | 提交/完成/撤销状态图对应真实queue/fence；不同boot epoch注入迟到完成、stale handle、incompatible firmware、reset失败；drain/quarantine不得释放仍被访问的page。**有：**目标状态机；**缺：**完整实现、故障注入及持续HTTP exact输出。[目标state machine](../design.md#42-state-machines) |
-| “只在计划内kexec时保留，不能声称容错或掉电持久。” | 分别报告planned update、CPU crash、GPU reset、power loss的恢复承诺及failure coverage。**有：**设计把域分开；**缺：**各域资格测试。GPU硬件state活着与disk durable commit必须分图。[设计 persistence](../design.md#92-persistence-contract) |
+| “KHO/LUO/VFIO、Theseus、checkpoint早就把寿命解耦了。” | 明确区分retained bytes、execution reconstruction和live hardware adoption；与Linux Live Update同device状态比较，指出model-aware闭包/兼容检查增加什么。**有：**设计区分、普通capture restore；**缺：**live-adoption成功、相对于KHO/VFIO的新增协议/能力。[KHO](https://github.com/torvalds/linux/blob/master/Documentation/core-api/kho/index.rst)、[LPC](https://lpc.events/event/20/sessions/256/)、[设计](../history/design-2026-11-01.md#92-persistence-contract) |
+| “保留VRAM不是继续服务；旧DMA、GSP handles和TLB怎么办？” | 提交/完成/撤销状态图对应真实queue/fence；不同boot epoch注入迟到完成、stale handle、incompatible firmware、reset失败；drain/quarantine不得释放仍被访问的page。**有：**目标状态机；**缺：**完整实现、故障注入及持续HTTP exact输出。[目标state machine](../history/design-2026-11-01.md#42-state-machines) |
+| “只在计划内kexec时保留，不能声称容错或掉电持久。” | 分别报告planned update、CPU crash、GPU reset、power loss的恢复承诺及failure coverage。**有：**设计把域分开；**缺：**各域资格测试。GPU硬件state活着与disk durable commit必须分图。[设计 persistence](../history/design-2026-11-01.md#92-persistence-contract) |
 | “重建context已足够快，live adoption复杂而不值。” | 同模型大小/压力下重复对比CRIU/cuda-checkpoint、Linux retained loader、sleep及KHO路径，报告TTFT、停机、RAM/VRAM占用及恢复失败率。**有：**cold/restart和RAM sleep边界；**缺：**这个framing对应的matched measured win。[数值边界](2026-11-numbers.md)、[当前账本](../osdi/abstractions.md) |
 
 ## 6. 给协调者的一条thesis建议与反转条件
@@ -364,7 +364,7 @@ UKL自己的Figure3还明确基础UKL syscall收益 **小于5%**，更大的UKL_
 | [Unikernels，ASPLOS13 §2–3](https://anil.recoil.org/papers/2013-asplos-mirage.pdf) | 将应用/配置/依赖编译成sealed单用途镜像，DCE/LTO、单地址空间/事件loop；配置越静态越可消除代码，改变配置可能需重编。**固定workload消除通用层与残余runtime**已存在。 | ModelOS可复用生产闭源engine而非重写为OCaml、从运行结果提取artifact，这是迁移机制差分；GPUReplay已进一步覆盖此差分。保留dynamic admission/routing并非与unikernel矛盾：专用kernel仍可处理多个网络请求。 |
 | [GPUReplay §2.2–4.4/5](https://arxiv.org/html/2105.05085v4) | 观察GPU自主性和VA稳定，将完整复杂栈的执行结果录制成actions/内存/映射，以新input重放；固定job序列、magic I/O发现及CPU stitching均已有。**用一次生产栈运行替代编译/初始化，并移除栈**已直接完成。 | §4.1所列真实异步、多shape、mutable footprint/alias及跨请求completion/取消保证才是候选扩展。服务OS的request/admission/residency/lifetime可围绕artifact重新组织，但仅把这些旧对象接上replayer不是差分证明。若同image的Linux raw-user loader也具有全部能力和相同代价，ring0必要性撤回。 |
 
-**一轮观察不是部分求值的健全性证明。** 固定weights不固定prompt/length、MoE路由、KV分配、batch、shape、LoRA版本、采样RNG、网络到达、设备epoch或错误恢复。CUDA图cache、allocator/graph参数patch、lazy module/kernel装载也会随路径改变；captured plans可以不变，而writable bindings和外部resource状态仍须实例化/验证。这是对[GR固定job假设](https://arxiv.org/html/2105.05085v4)与[本项目目标](../design.md#osdi-level-work)的推论，不是声称已测出某项ModelOS错误。
+**一轮观察不是部分求值的健全性证明。** 固定weights不固定prompt/length、MoE路由、KV分配、batch、shape、LoRA版本、采样RNG、网络到达、设备epoch或错误恢复。CUDA图cache、allocator/graph参数patch、lazy module/kernel装载也会随路径改变；captured plans可以不变，而writable bindings和外部resource状态仍须实例化/验证。这是对[GR固定job假设](https://arxiv.org/html/2105.05085v4)与[本项目目标](../history/design-2026-11-01.md#osdi-level-work)的推论，不是声称已测出某项ModelOS错误。
 
 评审最可能写：旧partial evaluation/unikernel+GPUReplay，外接普通scheduler而已。回答需给出**稳定性分类与失效协议**：哪些由model/engine版本决定，哪些由bucket决定，哪些每step变化，哪些必须保留控制面；对每个删除层展示原功能去了哪里，何时recapture、谁检查依赖/资源，失败时怎样退回或拒绝。与“保留全部栈”“现有graph缓存”“同image用户态replay”逐项消融，测从cold到steady到change/reset的全生命周期成本，而非只报告镜像可启动。[GR](https://arxiv.org/html/2105.05085v4)、[Synthesis](https://www.usenix.org/publications/compsystems/1988/win_pu.pdf)、[当前归因义务](../osdi/abstractions.md)。
 
@@ -393,7 +393,7 @@ UKL自己的Figure3还明确基础UKL syscall收益 **小于5%**，更大的UKL_
 
 ### 7.6 对ModelOS实际适用的证据标准
 
-从上述论证归纳，适用的是**给定约束下的能力/成本归因及可推广设计洞见**，不是量化所有可能Linux程序的不可实现性。以下是research建议的证据标准，不改写协调者设计，也不将“安全证明”额外加入当前单可信tenant的性能目标。[当前目标](../design.md#0-performance-focus-quote-41-2026-11-01)、[CFP](https://www.usenix.org/conference/osdi27/call-for-papers)。
+从上述论证归纳，适用的是**给定约束下的能力/成本归因及可推广设计洞见**，不是量化所有可能Linux程序的不可实现性。以下是research建议的证据标准，不改写协调者设计，也不将“安全证明”额外加入当前单可信tenant的性能目标。[当前目标](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01)、[CFP](https://www.usenix.org/conference/osdi27/call-for-papers)。
 
 1. **写出受限命题。** 具体engine/model/硬件、公开或私有API、是否允许改driver、保留什么兼容性、成本预算是什么。“不改closed libcuda很难”“raw RM够用”“必须改kernel ABI”“必须无process”是四个不同结论；每项能力标最小必要修改，不由第一项跳到第四项。
 2. **生产baseline与最终归因分开。** stock生产engine保最佳配置、完整请求作为主结果；最终设计在计划的归因里程碑解释Linux+libcuda同kernels、Linux raw RM同image与ModelOS的差别。tuned raw-user和tinygrad PCI只是解释边界的潜在强替代，是否实测、何时测由协调者计划决定，不新增本轮或逐trial任务。共享weights/算子时可归因engine、vendor runtime、driver和OS结构；raw-user control实现难也是结果，但要报具体卡在哪个接口，不能以未完成当不可能。[计划 §3/6](../osdi/plan.md)。

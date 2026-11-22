@@ -4,7 +4,7 @@ Proposal for Claude's targeted review; this lane does not edit the canonical
 design or quotation log ([Q37], [Q44]). Repository evidence was read at
 [`52b1e7b`](https://github.com/yunwei37/modelos/tree/52b1e7b8fcc988d1713185dc5714cec1f4295383)
 on 2026-11-01. The [maintained draft](design-draft.md) follows the current task's
-decisions and the canonical [performance focus](../design.md#0-performance-focus-quote-41-2026-11-01).
+decisions and the canonical [performance focus](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01).
 The [paper outline](paper-outline.md) maps them to experiments.
 
 **Decision** means the selected engineering/acceptance policy. **Observed**
@@ -279,7 +279,7 @@ service-level performance win.
 
 Read at [snapshot c4d70b0](https://github.com/yunwei37/modelos/tree/c4d70b0489c82d25ce757cd6e4a54d4faecfff7b).
 [Q48] calls the current kernel a functional prototype and prioritizes a mature
-megakernel framework. Claude's adopted [Section 0](../design.md#0-performance-focus-quote-41-2026-11-01)
+megakernel framework. Claude's adopted [Section 0](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01)
 adds a standard fast-kernel CUDA Graph option when no mature framework is
 qualified for the target. Keep that option distinct from the operator's quote.
 The older Section 7/D1 mature-backend wording needs a targeted cross-reference
@@ -438,8 +438,8 @@ operator question or artificial throughput floor is introduced ([Q40], [Q46]).
 #### Q49: selected DPS now runs natively, with a bounded same-cubin control
 
 Read at [snapshot 7a3c131](https://github.com/yunwei37/modelos/tree/7a3c131c5c9774fb0abb80ae7fd72f66e0062789).
-Canonical [Section 0](../design.md#0-performance-focus-quote-41-2026-11-01)
-and the [engine optimization baseline](../design.md#engine-optimization-baseline-quote-49-2026-11-02)
+Canonical [Section 0](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01)
+and the [engine optimization baseline](../history/design-2026-11-01.md#engine-optimization-baseline-quote-49-2026-11-02)
 now select DPS and optimization on top of it under [Q49]. This replaces this
 draft's earlier *proposed integration candidate* status. The
 [native report](../megakernel/native.md) and [pairing capsule](../megakernel/paired-results.json)

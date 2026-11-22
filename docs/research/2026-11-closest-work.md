@@ -46,7 +46,7 @@
 
 ## 机制先例与完整服务OS不是同一个判定
 
-2026-11-05增量，按`b-research3.md`补quotes84/85。下表判断的是已读论文/公开backend的功能边界；“未展示”不是源码中绝不可能添加，也不把项目未来愿景当已实现。服务OS在这里指请求并发/admission/SLO调度、model/KV/专家的动态资源与生命周期、网络入口的共同管理，不以运行CPL0或名字含OS为必要条件。与ModelOS当前目标相比，哪些组合值得做，仍须实测，而非下表替设计作决定。[ModelOS定义](../design.md#41-objects-ownership-and-operations)、[抽象审查](2026-11-abstractions.md#74-机制已有与os设计已有必须分开)。
+2026-11-05增量，按`b-research3.md`补quotes84/85。下表判断的是已读论文/公开backend的功能边界；“未展示”不是源码中绝不可能添加，也不把项目未来愿景当已实现。服务OS在这里指请求并发/admission/SLO调度、model/KV/专家的动态资源与生命周期、网络入口的共同管理，不以运行CPL0或名字含OS为必要条件。与ModelOS当前目标相比，哪些组合值得做，仍须实测，而非下表替设计作决定。[ModelOS定义](../history/design-2026-11-01.md#41-objects-ownership-and-operations)、[抽象审查](2026-11-abstractions.md#74-机制已有与os设计已有必须分开)。
 
 | 系统 / 一手范围 | concurrent requests / admission | scheduling | memory与tier管理 | networking | lifecycle | 可以/不能说已经做完什么 |
 | --- | --- | --- | --- | --- | --- | --- |

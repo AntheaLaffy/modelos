@@ -35,7 +35,7 @@ Evaluate against the strongest tuned serving engines and a mature megakernel
 backend on the same hardware/workload; use Linux with the same core and compiled
 kernels to attribute any OS contribution. Prioritize parallel execution,
 scheduling/batching and memory/transfer costs beyond the functional L1 result.
-The canonical [performance focus](../design.md#0-performance-focus-quote-41-2026-11-01)
+The canonical [performance focus](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01)
 sets a binding **at least 1.3x** primary-metric target. It is a decision under
 [Q40]–[Q41], not a measured gain or a number supplied verbatim by [Q41]. Serving
 compares SLO-constrained goodput; training compares baseline/ModelOS step time,
@@ -252,7 +252,7 @@ four-symbol serving-image failure.
 | CPU functional-rate anchors | **Target:** measure/report the matched single-stream and four-stream rates using the existing protocol; investigate changes against reported 5.525 and 13.889 tokens/s anchors, retaining every fresh value. | [CPU report](../minimal-serve/README.md#kernel-specialization-and-evidence-s5). Fresh rerun rates differ; these are diagnostic anchors, not guaranteed floors or GPU SLOs. |
 | KHO byte continuity | **Target:** reproduce 2097152-byte continuity, actual warm KHO boot and the receiver's no-user-entry audit before using retained state. | Stock-to-stock and ordinary-Linux-to-trimmed-receiver RAM tests pass. [Trim receiver result](../kernel-trim/kho/warm-result.json), [entry audit](../kernel-trim/kho/receiver-entry.json). No weights/KV/GPU continuity inferred. |
 | Reliability/accounting | **Target:** reproduce zero live arenas/descriptors/bytes and admitted equals released at the recorded quiescent CPU checkpoints: 110/110 after the additional requests and 115/115 at the final checkpoint. | [Fresh CPU results](../../results/archive/docs/test-results/2026-10-31-0012-runtime/evidence/integration-results.json). GPU DMA accounting and long-duration qualification remain unmeasured. |
-| Binding performance acceptance | **Target:** serving goodput ModelOS / strongest eligible baseline >=1.3, or strongest eligible training baseline step time / ModelOS step time >=1.3, for the declared primary profile and equal correctness/work/SLO. Publish uncertainty, attribution, P50/P99 and tokens/J. | Adopted [performance focus](../design.md#0-performance-focus-quote-41-2026-11-01), [Q40]–[Q41]. No qualifying result yet. Same-core/same-kernel Linux attribution is also required; this cannot be passed by CPU functional rates. |
+| Binding performance acceptance | **Target:** serving goodput ModelOS / strongest eligible baseline >=1.3, or strongest eligible training baseline step time / ModelOS step time >=1.3, for the declared primary profile and equal correctness/work/SLO. Publish uncertainty, attribution, P50/P99 and tokens/J. | Adopted [performance focus](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01), [Q40]–[Q41]. No qualifying result yet. Same-core/same-kernel Linux attribution is also required; this cannot be passed by CPU functional rates. |
 | C2 and deferred C3 measurements | **Target:** validate retained model objects and time actual checked resumption. No additional recovery-time ceiling is invented. C3 isolation/overhead qualification is deferred. | [Q35], [Q41]. RAM correctness is partial C2 evidence; isolation does not block current performance work. |
 
 These functional profiles do not define the final supported workload
@@ -559,7 +559,7 @@ and rejected admissions.
 ## 7. Megakernel and load-time specialization
 
 [Q48] prioritizes a mature megakernel framework for performance work. The
-adopted [Section 0 engine choice](../design.md#0-performance-focus-quote-41-2026-11-01),
+adopted [Section 0 engine choice](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01),
 now selects Qwen DPS under [Q49], with optimization on top of it. The
 [native qualification review](decisions-review.md#q49-selected-dps-now-runs-natively-with-a-bounded-same-cubin-control)
 records the accepted port-compatible variant separately from the faster
@@ -1158,7 +1158,7 @@ No publication deadline is inferred from it; claims are governed by evidence.
 
 **No operator answer is currently required.** Since the original proposal,
 [Q40] delegates these choices to Claude: read the evidence, decide, record and
-continue. The [canonical decisions](../design.md#15-decisions-taken-2026-11-01)
+continue. The [canonical decisions](../history/design-2026-11-01.md#15-decisions-taken-2026-11-01)
 are authoritative; this lane records their effect and proposes evidence-based
 updates for Claude's review. Only Claude changes that design, by targeted
 modifications with evidence and reversal conditions ([Q37], [Q44]).
@@ -1179,7 +1179,7 @@ A failed static audit or missing GPU test remains an implementation task.
 ## 16. OSDI form, artifact contract and audit loop
 
 The [paper outline](paper-outline.md) follows the adopted
-[OSDI contract](../design.md#16-osdi-form-and-artifact-contract-quotes-42-43)
+[OSDI contract](../history/design-2026-11-01.md#16-osdi-form-and-artifact-contract-quotes-42-43)
 under [Q42]–[Q43]. Its contribution candidates are the model-native OS boundary
 with measured performance, no-libcuda GPU bring-up/replay, and model-state
 lifetime with checked recovery. These are contribution plans with explicit

@@ -1,5 +1,7 @@
 # The goal of the ModelOS critical-path lane (quotes 120, 121, 130, 131, 133, 137, 138 and 139)
 
+> Dated record, not current evidence (`docs/README.md`): the order of work is `docs/todo.md`, the numbers and their receipts are `docs/numbers.md`.
+
 This file is the exact goal of the local Codex lane `core`, which took over from the Workspace lane `trim` on 2026-11-07 (quote 139). Only the coordinator changes it.
 
 ```text

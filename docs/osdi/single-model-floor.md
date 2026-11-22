@@ -1,5 +1,7 @@
 # Single-model floor: ModelOS against Strata, vLLM and SGLang
 
+> Dated record, not current evidence (`docs/README.md`): the order of work is `docs/todo.md`, the numbers and their receipts are `docs/numbers.md`.
+
 Operator quote 225: *"任何单模型都必须接近或者超过 strate / vllm / sglang 的水平, 我说我们目前测试的这几个 qwen 的模型."*
 
 Each row gives ModelOS's best measured number for a model and scene beside the strongest baseline measured on **the same scene**, with the ratio and the results line both come from. Where a baseline was never run, the cell says so instead of borrowing a number from another scene.

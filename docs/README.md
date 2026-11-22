@@ -1,52 +1,35 @@
 # Documentation
 
-Every link below resolves. The design, the paper, the story and the benchmark
-settings are the operator's; guides and indexes are edited freely.
+One current document answers each question below. Everything else under
+`docs/` is a dated record: it describes its own date, never the current tree,
+and it is not evidence of where things stand now.
 
-## Users
+## Current
 
-| Document | Contents |
+| Question | Document |
 |---|---|
-| [Getting started](getting-started.md) | Host requirements, prepared inputs, `./modelos build` |
-| [Environment](environment.md) | Pinned unit setup, cache, remaining clean-machine blockers |
-| [Bring-up](bring-up.md) | Boot sequence and what each stage proves |
+| What the operator said (the raw record; never rewritten) | [user-instruction.md](user-instruction.md) |
+| What the system must be | [design.md](design.md) |
+| Where the code stands against the design, and every gap | [design-status.md](design-status.md) |
+| What happens next, in order | [todo.md](todo.md) |
+| How our algorithms compare with the best frameworks' | [algorithms.md](algorithms.md) |
+| The ten numbers and their receipts | [numbers.md](numbers.md) |
+| The paper's story | [osdi/story.md](osdi/story.md) |
+| The code's form and layout | [engineering.md](engineering.md), [repo-layout.md](repo-layout.md) |
+| How to build, boot and run | [getting-started.md](getting-started.md), [environment.md](environment.md), [bring-up.md](bring-up.md) |
 
-## Developers
+A receipt is a job directory under `/workspaces/modelos/jobs/` and its line in
+`results/index.jsonl`; `numbers.md` names the one each number comes from.
 
-| Document | Contents |
+## Dated records
+
+| Where | What it holds |
 |---|---|
-| [Engineering](engineering.md) | The runtime's structure and the reasons behind it |
-| [Repository layout](repo-layout.md) | Every directory, its owner and its public interface |
-| [Conformance](conformance.md) | Text accounting and symbol observations (not a gate) |
-| [Kernels](kernels/README.md) | Kernel sources, configs and trimming |
-| [Kernel trim](kernel-trim/README.md) | Pinned forks and historical checkpoints |
-| [Bare metal](bare-metal.md) | Machine-level notes |
-| [Release export](release-export.md) | Tagged tree without history |
-
-## Research
-
-| Document | Contents |
-|---|---|
-| [Design](design.md) | The target contracts (operator-owned) |
-| [Evaluation plan](osdi/plan.md) | Setups, baselines and work order |
-| [Related work](related-work.md) | Literature index |
-| [Research notes](research/README.md) | Surveys and closest-work readings |
-| [Proposals](proposals/) | Design proposals awaiting the coordinator |
-| [References](references/) | Papers and upstream sources |
-
-## Project records
-
-| Document | Contents |
-|---|---|
-| [Operator words](user-instruction.md) | Governing instructions (the coordinator edits only) |
-| [Todo](todo.md) | Current lane goals and order |
-| [Audit](audit/) | Dated control and reproduction records |
-| [History](history/) | Decisions with their dates |
-| [Reports](reports/README.md) | What a guest or a lane proved, with its evidence |
-| [Maintenance](maintenance/README.md) | Directory inventory and move receipts |
-
-## Superseded
-
-[`tmp/`](tmp/) holds documents that a later one replaced, kept for reference
-only: `STATUS.md`, `architecture.md` and the migration and handoff records. A
-document there describes its own date, never the current tree.
+| [history/](history/) | The 2026-11-01 design (`design-2026-11-01.md`), the todo's dispatch notes to 11-22 (`todo-to-2026-11-22.md`), design-status's earlier part 0 (`design-status-part0-2026-11-22.md`), and decisions moved from the server manager |
+| [osdi/](osdi/) other than `story.md` | Evaluation plans, scene notes and the Strata baseline study as of their dates. The order is `todo.md`; the numbers are `numbers.md` |
+| [proposals/](proposals/) | Design proposals and reviews from before the design was adopted |
+| [audit/](audit/) | Control and reproduction audits of 2026-11-01 and 11-02 |
+| [reports/](reports/) | What a guest or a lane proved on its date, with its evidence |
+| [research/](research/), [references/](references/), [related-work.md](related-work.md) | Surveys, closest work and source material |
+| [kernel-trim/](kernel-trim/), [kernels/](kernels/), [conformance.md](conformance.md), [bare-metal.md](bare-metal.md) | The Linux trimming series, kernel provenance, text accounting and machine notes |
+| [maintenance/](maintenance/), [release-export.md](release-export.md) | Directory inventory, move receipts and the release export |

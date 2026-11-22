@@ -1,5 +1,7 @@
 # Models per GPU at the same SLO (headline)
 
+> Dated record, not current evidence (`docs/README.md`): the order of work is `docs/todo.md`, the numbers and their receipts are `docs/numbers.md`.
+
 | Results line | System | Models | p99 first token (ms) | p99 per token (ms) | Peak RAM (GB) | Peak VRAM (GB) |
 |---|---|---|---|---|---|---|
 | sim-headline-qwen06b-modelos | modelos | 64 | 339.5 | 1.09 | 31.46 | 4.96 |

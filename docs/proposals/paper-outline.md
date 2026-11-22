@@ -1,7 +1,7 @@
 # ModelOS paper outline
 
 Working outline for Claude, following canonical
-[Section 16](../design.md#16-osdi-form-and-artifact-contract-quotes-42-43) and
+[Section 16](../history/design-2026-11-01.md#16-osdi-form-and-artifact-contract-quotes-42-43) and
 [Q42]–[Q43]. This is not a completed paper or evidence of venue acceptance.
 Repository evidence snapshot:
 [`52b1e7b`](https://github.com/yunwei37/modelos/tree/52b1e7b8fcc988d1713185dc5714cec1f4295383),
@@ -10,7 +10,7 @@ counterevidence and canonical sentences needing targeted updates.
 
 The binding target is **at least 1.3x** on the selected primary metric against
 the strongest eligible same-hardware baseline, from canonical
-[Section 0](../design.md#0-performance-focus-quote-41-2026-11-01) and this task.
+[Section 0](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01) and this task.
 It is not an achieved result. Isolation C3 is deferred under [Q41]; the third
 paper contribution below is model-state lifetime, not isolation.
 
@@ -236,7 +236,7 @@ are required to test scheduling/generalization and avoid a fixed-workload win.
 
 ### Whole-path attribution and offload extension
 
-The [new canonical performance account](../design.md#where-a-win-can-come-from-and-what-counts-as-an-os-win-quote-46)
+The [new canonical performance account](../history/design-2026-11-01.md#where-a-win-can-come-from-and-what-counts-as-an-os-win-quote-46)
 and [Q46]–[Q47] add the following proposed evaluation extension, read at
 [`bc60a93`](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7). The existing perf sweep and test-plan cell counts
 above retain their original definitions. The current test plan now separately

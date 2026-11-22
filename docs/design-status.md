@@ -4,33 +4,21 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 
 **Correction, 11-22 about 09:00 UTC (quotes 389 to 394).** At 00:25 UTC `docs/todo.md` declared that the design matched and ended quote 370's hold, while parts 2, 3, 4, 6 and 7 below still named gaps. From 06:10 the hourly reports read quotes 383, 386 and 388 as lifting the cron's "no measurement"; quote 394 marked that reading. Both were wrong. The order since is `docs/todo.md`: parts 1 to 8, then the algorithms, then the numbers. Part 7 also gained a gap that day: Strata's `PcieAuto` and the adaptive tier's choice were ported into Flash's code instead of the `observe` hook.
 
-## 0. The design in the operator's words (quote 378: "要是根据我的原话定义的设计")
+## 0. Summary against `docs/design.md`
 
-Each part below is defined by the quotes it cites, verbatim from `docs/user-instruction.md`; the line after a quote says what it requires, and "now" says where the code stands (21:55 UTC 11-21). Parts 1 to 14 below give the detail.
-
-**(a) The goal and the bar.** 41: "我要性能最好, 并且有显著优势, 隔离我觉得不需要考虑隔离目前." 188: "能 osdi best paper? 记住这句话, 这是标准". 356: "那些事关键场景? 和硬件上限比起来?" 358: "重点是 flash 和 27b". 376: "要确保几个要顶着硬件上限来做." Performance first, judged against the hardware's ceiling, on Flash and the 27B above all; isolation is out of scope. Now: part 11 measures each key scene against its ceiling; none is at it yet.
-
-**(b) The thesis.** 8: "将动态模型依赖、内存生命周期与异构设备调度联合优化". 9: "The operating system should be constructed around the execution semantics of a workload ... 要模型特花，不是general 的，而且要支持真实 workload ，能上生产环境吧？可以是训推". 101: "insight 是说模型怎么运行(训练/推理)的抽象单位和进程和页面是不一样的? 不是不可变, 是可以根据负载改, 但不是进程形态". The OS's units are the model's: Requests and Jobs moving through Steps, memory as tensors, KV blocks and Experts, lifetime as a model's, all changed by load at run time, training and inference both. Now: Image, Instance, Request, Step and model objects are the runtime's types; training Jobs run through the owner pass (`e8fd8cdf`) but no training workload runs.
-
-**(c) No Linux; one Rust core.** 96: "调度器、softirq、TCP、slab、RM 和 GSP 都还在。 这些干嘛不去去掉? ... 文件和内存页面和进程的抽象是不是还留着?" 108: "我们不是说直接启动 modelos 吗?" 268: "运行时核心是 Rust 尽可能 rust." 269: "如果是 linux 的原始代码比如说 driver 带过来的可以不改是吧? 但是不必要的抽象可拆掉". ModelOS boots directly; no process, page or file abstraction; the runtime is Rust; driver code brought from Linux may stay, its abstractions go. Now: the guest boots ModelOS directly with a polled NVMe/virtio path, a polled NIC and its own TCP; the runtime is Rust.
-
-**(d) Activation is a Step; native and graph one path.** 374: "1. 激活不是一个 Step。" 377: "native 和 Graph 合成一条激活路径（激活变成一个 Step）". An Image's activation is one Step of disk and DMA Ops, the same path for both Image kinds. Now: one Step for both Image kinds. A native activation's loads, piece copies, module upload and Resources' initial copy are nodes of the body's Step (`a9d80ff5`, `efc1c872`, `ffa12709`, `bb247ba5`); a graph Image's loads, cache fill reads, chunk and bank copies, module upload and Resources' copy too (`d11c4b90`); Acceptance posts no Step (it maps its arenas and hands the channel to the binding). Checked on the GPU at 00:40 UTC on 11-22 (`bench-flash-prefill-1client-1795307555894952246`): the 0.6B and Flash each activated as one Step and Flash answered with coherent text. The 0.6B's wakes through the owner's stages passed on the GPU (`bench-activation-modelos-qwen-1795310270608871040`, median 624 ms prepare to ready), and the 27B's shadowed checkpoints moved to RAM on COPY4 with the map off the Request's path (`bench-qwen38-27b-nvfp4-modelos-1795310631820095057`: B16 first token 0.51 to 0.56 s, 747 tok/s). A parked Image wakes through the same owner stages, its piece copies, resumed Code and state restore joined to one Step (`64f14495`), and both Image kinds park the same way: modules kept, state moved to RAM (`6321753f`).
-
-**(e) Layers and policies as tables.** 170: "我们肯定是要有分层并且允许不同的调度 policy?" 262: "我们的 policy 和传统 os 的 policy 比起来哪个复杂哪个简单? 这是不是 argument?" 265 (the coordinator's words the operator adopted): "传统 OS 有控制权，但不了解负载的语义，所以它的 policy 是盲的。/ 用户态引擎了解语义，但拿不到控制权 ... ModelOS 两者都有，所以 policy 既能更丰富，也能更精确。" 377: "policy 全部走表（prompt_batch、lru、10 个 knob、Policy::Strata、GPU_SHARE）". Mechanisms are a layer below swappable policies; a policy writes tables between Steps and the mechanism only reads them. Now: the channels and knobs are tables (`644bd73c`, `fb514586`, `3691ca30`, `e93193f7`); `PcieAuto` and the adaptive tier's choice since `75ab6430`, the draft policy since `af442f77`, Flash's round shape since `609aea1a`.
-
-**(f) Every hardware mechanism, wired.** 169: "包括 pagefault 等机制其实也都可以用上啊". 265: the list (GPU 可重放页错误, GPU 访问计数器, 设备信号量, runlist 优先级、计算抢占, GPU 大页, 整块显存映射到 BAR，NVMe 点对点直传, CPU 在内存地址上等待（UMWAIT/MWAIT）) and "这些都要支持. 这样, 你去吧这些架构都落地". 377: "恢复页错误和访问计数器，并接进运行时". Now: part 8's table; faults and access counters serviced every owner pass since `bf6c5631` (unbooted); preemption unused; peer-to-peer unavailable under KVM.
-
-**(g) Memory: one budget, Move and Commit, one tier, one disk path.** 186: "按模型的内存预算,设计里的显存预算本来就要做,这样一个模型不会挤占另一个的资源". 377: "park 走 Move 加 Commit，tier 合到一处； 磁盘读路径合一". Models get budgets from one VRAM budget; state moves between VRAM, RAM and disk as Memory `Move`s with versioned `Commit`; the tiers are one service; every disk read takes one path. Now: one disk path (`37504a8e`), park as `Move`s (`082be663`), resident Experts a tier (`de96bf11`), and a prompt checkpoint commits into a VRAM shadow on the model's channel and answers at that fence, the copy engine then moving the shadow to RAM beside compute, several draining at once (`4075c918`); its commands sit in the Store's own mapped arena and its RAM frame maps off the Request's path (`abc93ca6`), and its shadow is a slot of the Store's shadow ring, mapped once (`198aa951`).
-
-**(h) Two GPU paths, chosen per Step.** 137: "两种路径应该都要支持". 374: "6. Flash 选路径靠编译期常量。 ... 设计要求 owner 按 Step 的形状在运行时选。" 377: "走 prefill 还是 window，由 owner 每个 Step 选". Captured Programs and composed Programs both stay; the owner picks the prefill or the window round per Step. Now: the choice is the owner's (`e93193f7`), and since `198aa951` every policy table lets it pick the prefill round when the Step's shape calls for it (`policy::prompt_round`: one prompt, no decodes, longer than the window); Flash sizes the prefill template's arena. On the GPU (`bench-flash-prefill-1client-1795307555894952246`) every Step took the window: the shipped Flash Image has no prefill template, so the prefill round waits on G2's capture of one.
-
-**(i) The scene.** 225: "多模型 GPU 主机（serverless 式）... 在同样的 SLO 下比较每块 GPU 能托管多少个模型 ... **这个去做.**" Many models on one GPU host under a real trace, against vLLM sleep, CRIU and fast loading. Now: configurations exist; nothing runs until the design matches (370).
-
-**(j) Engineering form.** 162: "如何让添加模型bian容易, 性能优化也容易做? ... adhoc 的 check 是不是都要去检查一下删掉". 157: "禁止增加不必要的额外的 gate/check/阻止, 严格禁止". 293: "所有不符合设计的, 要拆掉的东西也立刻删掉". 304: "旧的会误导的不要关闭, 要拆掉丢掉." 371: "确保 kernel 是成熟的 kernel 吧? ... 你是不是代码太混乱, 需要整理?" 377: "小的重复合并（时钟、puts、MAX_CACHE_CHUNKS）； ... 诊断代码归位； 理顺依赖方向； ... training.rs、cpu_layer.rs 接上". Now: those steps of 377 are done (`cb458af5`, `e1c398bf`, `eb77aa8b`, `c274951e`, `e8fd8cdf`).
-
-**(k) How the work runs.** 370: "去确保设计完全符合我说的, 做好之前不要测量. 每小时定时任务都需要汇报完整的当前设计以及和设计的差异." 375: "接下来不要 lane. 你自己做." 141: "都要确保做一步 commit push 一步". 143: "只允许一个 workspace, 禁止多个 worktree". 321: "不许分支、不许 stash, 不许 revert". The coordinator does the work itself, one commit and push a step, on one tree, with no measurement until the design matches, and an hourly report of the design and its gaps.
-
-**The gaps, in this part's terms:** (a) no scene at its ceiling; (f) nothing above is checked on hardware until the one verification run (part 12): G2's prefill round now runs whenever a Step's shape calls for it, and the copy context the checkpoints move on is lent only after the copy probe at GPU attach sees it copy inside the owner's Space (`2a131bb7`).
+| Design | Where the code stands | Gap, and its `docs/todo.md` item |
+|---|---|---|
+| §3 No Linux, one Rust core | The guest boots ModelOS directly, with polled NVMe and virtio, a polled NIC and its own TCP; the runtime is Rust | none |
+| §4 Activation is one Step | One Step for both Image kinds; a wake runs the same stages (part 1) | none |
+| §5.1 Requests and Steps | The `batch` hook plans each Step's round and rows; a client that disconnects cancels its Requests (part 2) | none |
+| §5.2 Programs, two producers | Capture runs; composition compiles stage by stage in host tests only (part 3) | item 4 (composition); item 9 (the prefill round fences) |
+| §5.4 Join | The walk reads the placement table (part 4) | item 5 (the Image declares its Join) |
+| §5.5 State has versions | Checkpoints and park use the versioned state and `Commit` (part 5) | item 12 (the 27B's MTP verify round with `Commit(n_keep)`) |
+| §5.6 Memory | One disk read path, park as `Move`s, resident Experts a tier, checkpoints into a VRAM shadow (part 6) | item 6 (the expert cache into the tier); item 13 (the 27B's prefix granularity) |
+| §5.7 Policies produce tables | Every policy runs in a hook and writes a table (part 7) | none |
+| §5 Hardware mechanisms | Part 8's table | item 7 (access counters, preemption, 2 MiB pages) |
+| §5 Kernels | No kernel of ours (part 9) | none |
+| §6 Key scenes against their ceilings | Part 11 | step 4 of `docs/todo.md` |
 
 ## 1. Image, Instance and activation
 

@@ -114,7 +114,7 @@ Each item says what is there now, what changes, and when it is done.
 - Large mappings use 2 MiB GPU pages.
 - Done when: each has a caller in the runtime and a host test.
 
-### 8. The documents agree
+### 8. The documents agree. Done (quotes 395, 396).
 
 - `docs/design-status.md`: part 0 and parts 1 to 8 say the same thing. Today part 0 (e)
   says "done" while part 7 names a gap.

@@ -136,7 +136,7 @@ Request-state semantics, not a full restartable Request ledger with cancel,
 release, acknowledged streaming or a Rust Job implementation.
 
 C2's design split remains **retained data / reconstructed execution resources /
-continuously valid device context** (docs/design.md§9.2). Live queue/KV
+continuously valid device context** (docs/history/design-2026-11-01.md§9.2). Live queue/KV
 continuation supplies part of that evidence. Full control-plane import,
 reusable GPU-resource lifecycle, IOMMU/gateway recovery, arbitrary crashes,
 a second kexec and Job state remain unqualified. The analogous distinction
