@@ -319,18 +319,24 @@ agree (quotes 395, 396).
     known prefix and leaves one cell for the exact captured one-row window.
     Route ids, uploads and GPU releases are emulated; no arithmetic or sampled
     output is supplied, and no GPU execution or served-text claim is made.
+  - The deferred cell's original one-row sampled WINDOW also records,
+    posts and drains on the prefix's same bank/mappings, reusing its fenced
+    command storage. Cancelling that accepted Program keeps staging until
+    its GPU completion, with the known-prefix frontier unchanged. This is a
+    command/lifetime check; its CPU walks, sampler values and text are not
+    executed. The unused `compile_qsa_half` wrapper and `QsaHalf` bundle are
+    removed; individual QSA/HC builders remain for the required independent
+    command comparisons, and the vocabulary calls their same stage lowerers.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. Finish Flash's runtime coverage beyond the supported v5 slot-0 prefix:
-     finish the final prompt cell's captured command boundary on the same
-     bank (the complete prefix/cancellation host check now passes). Remove the
-     remaining unused `compile_*` entry points or call them from the vocabulary.
-     Other-bank MTP needs its captured state bindings projected as well. The prompt pass has no LM head or sampler (no
-     `output.weight` in the globals), and keeps raw multi-stream residuals.
-  2. The 27B's round as a graph over Qwen's native launches.
+  1. The 27B's round as a graph over Qwen's native launches.
+  2. Flash's other-bank MTP captured state bindings still need projection
+     before composed selection extends there; those rounds currently keep the
+     supported captured producer. The prompt pass has no LM head or sampler
+     (no `output.weight` in the globals), and keeps raw multi-stream residuals.
   3. Its GPU check is part of step 3's verification run.
 
 ### 4a. Policies added at run time (quote 399; quotes 401, 402). Lane `flash`.

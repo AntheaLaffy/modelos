@@ -101,12 +101,6 @@ pub struct Qsa<'a> {
     pub positions: PositionRows<'a>,
     pub buffers: Buffers<'a>,
 }
-/// The original complete QSA attention half, sharing HC lowerers with GDN.
-pub struct QsaHalf<'a> {
-    pub read: super::hc::Read<'a>,
-    pub qsa: Qsa<'a>,
-    pub write: super::hc::Write<'a>,
-}
 fn extent(parts: &[u64]) -> Result<u64> {
     parts
         .iter()
@@ -191,40 +185,6 @@ fn fwht(sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u32) -> Resu
     sink(a.call_with(31, [rows.div_ceil(4), 1, 1], [32, 4, 1], 0))
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_qsa_half<'a>(
-        &'a self,
-        p: &QsaHalf<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let (read, qsa, write) = (&p.read, &p.qsa, &p.write);
-        super::hc::attention_views(
-            read,
-            write,
-            qsa.layer,
-            qsa.rows,
-            qsa.buffers.mixed_bf16,
-            qsa.buffers.mixed_f16,
-            qsa.buffers.mixed_low,
-            qsa.buffers.output,
-        )?;
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.hc_read_calls(read, &private, batch, operands, sink)?;
-            self.qsa_calls(qsa, &private, batch, operands, sink)?;
-            self.hc_write_calls(write, &private, batch, operands, sink)
-        })
-        .map(|program| {
-            program
-                .with_bank(qsa.bank)
-                .with_metadata(qsa.positions.words)
-        })
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn compile_qsa<'a>(
         &'a self,

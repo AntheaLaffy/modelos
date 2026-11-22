@@ -648,15 +648,68 @@ fn whole_prefix() {
     slot.normalize(&mut boundary, 8).unwrap();
     assert_eq!(boundary[0].count, 1);
     assert!(!slot.composed_prefix(&boundary).unwrap());
-    let final_window = model
-        .image()
-        .graphs
-        .get(slot.template_for(1).unwrap())
-        .unwrap();
+    let final_index = slot.template_for(1).unwrap();
+    let final_window = model.image().graphs.get(final_index).unwrap();
     assert_eq!(
         (final_window.kind(), final_window.rows()),
         (modelos_core::image::TEMPLATE_WINDOW, 1)
     );
+    // Record the existing sampled window immediately after the prefix using
+    // its same canonical bank and retained operands. The host fixture does
+    // not run its arithmetic/CPU walks or claim a sampled token.
+    let storage = slot.storage.take().unwrap();
+    let window = model
+        .compile_template(
+            final_index,
+            registry,
+            storage,
+            Key {
+                program: 95,
+                segment: 0,
+                bindings: 73,
+            },
+            &boundary,
+            &mappings,
+            &[],
+            None,
+            None,
+            None,
+            None,
+            crate::flash::program::capture_delta(&model),
+            false,
+        )
+        .unwrap()
+        .with_bank(&bank);
+    assert!(window.recording().kernels > 0);
+    let op = window.op();
+    slot.device
+        .as_mut()
+        .unwrap()
+        .prepare(unsafe { window.owner_submission(&mappings) }.unwrap())
+        .unwrap();
+    let final_nodes = [Node {
+        device: 0,
+        op,
+        after: &[],
+    }];
+    let mut final_step = Step::<1>::new(95, &final_nodes, &boundary).unwrap();
+    assert_eq!(
+        final_step.post_ready(&mut [slot.device.as_mut().unwrap()]),
+        Ok(1)
+    );
+    assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
+    final_step.cancel();
+    assert_eq!(final_step.status(), Status::Draining);
+    assert!(slot.device.as_mut().unwrap().clear_prepared().is_err());
+    unsafe { signal.get().write_volatile(91) };
+    final_step
+        .complete(0, slot.device.as_mut().unwrap().poll().unwrap().unwrap())
+        .unwrap();
+    assert_eq!(final_step.status(), Status::Cancelled);
+    slot.device.as_mut().unwrap().clear_prepared().unwrap();
+    slot.storage = Some(window.into_storage());
+    assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 2);
+    assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(0));
     drop(slot);
     drop(bank);
     drop(mappings);
