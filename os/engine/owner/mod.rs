@@ -361,6 +361,11 @@ pub struct Submission {
     count: u32,
     budget: u32,
 }
+/// Cancel every unsettled Request of one connection's session: its peer
+/// is gone (`serve::cancel_gone`).
+pub unsafe fn cancel_session_for(instance: u64, session: u64) -> Result<usize> {
+    registry::get(instance)?.cancel_session(session)
+}
 /// Acknowledge one event of `h` at `now`.
 pub unsafe fn ack_for(instance: u64, session: u64, h: Handle, now: u64) -> Result<()> {
     registry::get(instance)?.acknowledge(session, h, now)

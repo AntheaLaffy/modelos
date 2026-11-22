@@ -477,6 +477,14 @@ pub unsafe fn read(index: u32, out: *mut u8, len: usize) -> i32 {
         RESET
     }
 }
+/// Whether nothing more will arrive on a connection: no bytes wait and the
+/// peer finished or reset it. A closed index has nothing to arrive.
+pub unsafe fn eof(index: u32) -> bool {
+    let Some(socket) = owned(index) else {
+        return true;
+    };
+    !socket.can_recv() && !socket.may_recv()
+}
 pub unsafe fn write(index: u32, data: *const u8, len: usize) -> i32 {
     if len > i32::MAX as usize || (len != 0 && data.is_null()) {
         return INVALID;

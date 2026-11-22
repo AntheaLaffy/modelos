@@ -94,6 +94,34 @@ pub fn read(
     Ok(moved)
 }
 
+/// Cancel the Requests of every streaming connection whose peer is gone:
+/// it finished or reset the connection (`Transport::eof`), or a write to
+/// it failed. Each connection's session is cancelled once, through
+/// `cancel(instance, session)`; its cancelled rows then end as terminal
+/// events that `drain` releases without writing. Returns how many
+/// connections were cancelled.
+pub fn cancel_gone(
+    t: &mut impl Transport,
+    connections: &mut [Connection],
+    mut cancel: impl FnMut(u64, u64) -> Result<usize>,
+) -> usize {
+    let mut cancelled = 0;
+    for (index, c) in connections.iter_mut().enumerate() {
+        if !c.used || c.phase != Phase::Stream || c.live == 0 || c.cancelled {
+            continue;
+        }
+        if !c.gone && !t.eof(index as u32) {
+            continue;
+        }
+        c.gone = true;
+        if cancel(c.instance, c.session).is_ok() {
+            c.cancelled = true;
+            cancelled += 1;
+        }
+    }
+    cancelled
+}
+
 /// Return only unowned connection slots to the original transport. A peer's
 /// write EOF is allowed while its body/Request still needs a response. The
 /// transport keeps queued bytes through graceful close, and its existing
@@ -407,7 +435,14 @@ fn drain_with_decoder(
             continue;
         }
         if !connection.head_sent {
-            written += t.write(index as u32, http::SSE_HEAD)?;
+            if !connection.gone {
+                match t.write(index as u32, http::SSE_HEAD) {
+                    Ok(n) => written += n,
+                    // The peer is gone: `cancel_gone` stops its Requests,
+                    // and the other connections still stream.
+                    Err(_) => connection.gone = true,
+                }
+            }
             connection.head_sent = true;
         }
         // The token's text and the whole frame are separate regions of the
@@ -457,10 +492,16 @@ fn drain_with_decoder(
                     None => continue,
                 }
             }
-            let sent = t.write(index as u32, &frame_at[..bytes])?;
-            written += sent;
-            if sent != bytes {
-                return Err(Error::State);
+            if !connection.gone {
+                match t.write(index as u32, &frame_at[..bytes]) {
+                    Ok(sent) => {
+                        written += sent;
+                        if sent != bytes {
+                            return Err(Error::State);
+                        }
+                    }
+                    Err(_) => connection.gone = true,
+                }
             }
 
             if event.terminal {
@@ -523,6 +564,8 @@ fn drain_with_decoder(
             connection.ended = 0;
             connection.admitted_rows = 0;
             connection.framed_rows.fill(None);
+            connection.gone = false;
+            connection.cancelled = false;
             connection.phase = Phase::Head;
         }
     }

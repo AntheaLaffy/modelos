@@ -142,6 +142,11 @@ pub struct Connection {
     pub tx_have: usize,
     pub tx_sent: usize,
     pub read_eof: bool,
+    /// The peer finished or reset this connection while it streamed:
+    /// nothing more is written to it, and `cancelled` once its Requests
+    /// were asked to stop (`serve::cancel_gone`).
+    pub gone: bool,
+    pub cancelled: bool,
     /// Nonzero while this JSON body owns text decoders. Each Event.request
     /// names its own row decoder; this first ID is only the adoption marker.
     pub text_id: u32,
@@ -192,6 +197,8 @@ impl Connection {
         tx_have: 0,
         tx_sent: 0,
         read_eof: false,
+        gone: false,
+        cancelled: false,
         text_id: 0,
         held: 0,
         control_reply: None,
@@ -651,6 +658,11 @@ pub fn serve(
     if let Ok(read) = crate::server::serve::read(&mut net, connections, input, now) {
         moved += read;
     }
+    // A client that went away stops its Requests, as vLLM and SGLang abort
+    // on a disconnect, so a turn nobody reads frees its slot.
+    moved += crate::server::serve::cancel_gone(&mut net, connections, |instance, session| unsafe {
+        crate::engine::cancel_session_for(instance, session)
+    });
     moved += crate::server::serve::control_reply(&mut net, connections, output).unwrap_or(0);
     moved += admit_ready(connections, input, requests, words, handles, now);
     moved += crate::server::serve::retire_connections(

@@ -1815,6 +1815,31 @@ impl<E: Engine> Instance<E> {
         }
         Ok(())
     }
+    /// Cancel every unsettled Request of `session` (one connection's), as
+    /// `cancel` does each; returns how many were asked to stop.
+    pub fn cancel_session(&mut self, session: u64) -> Result<usize> {
+        let mut cancelled = 0;
+        while let Some(h) = self
+            .requests
+            .iter()
+            .flatten()
+            .find(|r| {
+                r.admission.session == session
+                    && !matches!(
+                        r.state,
+                        RequestState::Done
+                            | RequestState::Cancelling
+                            | RequestState::Cancelled
+                            | RequestState::Quarantined
+                    )
+            })
+            .map(|r| r.handle)
+        {
+            self.cancel(session, h)?;
+            cancelled += 1;
+        }
+        Ok(cancelled)
+    }
     /// Roll back a serialized admission transaction before any advance/output.
     pub fn withdraw_admission(&mut self, session: u64, h: Handle) -> Result<()> {
         if self

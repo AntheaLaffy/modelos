@@ -145,13 +145,10 @@ impl Transport for Net<'_> {
         Ok(written as usize)
     }
     fn eof(&mut self, index: u32) -> bool {
-        let mut probe = [0u8; 1];
-        // Safety: a one-byte probe into a live local buffer.
-        let read = unsafe { stack::read(index, probe.as_mut_ptr(), 0) };
-        let _ = read;
-        // The NIC reports EOF as a zero-length read with no bytes pending,
-        // which `read` already distinguishes; a closed index reads as reset.
-        matches!(read, 0)
+        // A zero-length read answers 0 on every live socket, so it cannot
+        // tell a finished peer from a quiet one; the socket's state can.
+        // Safety: an index is a slot in the NIC's own table.
+        unsafe { stack::eof(index) }
     }
 }
 

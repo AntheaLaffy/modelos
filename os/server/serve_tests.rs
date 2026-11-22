@@ -1462,3 +1462,112 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
         "the policy and the table its mechanism reads"
     );
 }
+
+/// A transport whose every write fails, as a reset peer's does.
+struct Reset;
+impl Transport for Reset {
+    fn accept(&mut self) -> Option<u32> {
+        None
+    }
+    fn read(&mut self, _: u32, _: &mut [u8]) -> Result<usize> {
+        Err(Error::Engine)
+    }
+    fn write(&mut self, _: u32, _: &[u8]) -> Result<usize> {
+        Err(Error::Engine)
+    }
+    fn eof(&mut self, _: u32) -> bool {
+        true
+    }
+}
+impl Flush for Reset {
+    fn flush(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
+fn streaming(session: u64) -> Connection {
+    let mut c = Connection::EMPTY;
+    c.used = true;
+    c.phase = Phase::Stream;
+    c.instance = 2;
+    c.session = session;
+    c.live = 1;
+    c.count = 1;
+    c.admitted_rows = 1;
+    c
+}
+
+#[test]
+fn a_streaming_connection_whose_peer_left_cancels_its_session_once() {
+    let mut connections = [streaming(7), Connection::EMPTY];
+    // The Wired transport's stream for socket 0 is empty: its peer finished.
+    let mut t = wired(b"");
+    let mut asked = std::vec::Vec::new();
+    let mut cancel = |instance: u64, session: u64| {
+        asked.push((instance, session));
+        Ok(1)
+    };
+    assert_eq!(cancel_gone(&mut t, &mut connections, &mut cancel), 1);
+    assert_eq!(
+        cancel_gone(&mut t, &mut connections, &mut cancel),
+        0,
+        "once"
+    );
+    assert_eq!(asked, std::vec![(2, 7)]);
+    assert!(connections[0].gone && connections[0].cancelled);
+}
+
+#[test]
+fn a_peer_still_sending_keeps_its_requests() {
+    let mut connections = [streaming(7)];
+    let mut t = wired(b"more bytes");
+    let mut asked = 0;
+    assert_eq!(
+        cancel_gone(&mut t, &mut connections, |_, _| {
+            asked += 1;
+            Ok(1)
+        }),
+        0
+    );
+    assert_eq!(asked, 0);
+    assert!(!connections[0].gone);
+}
+
+#[test]
+fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
+    let event = Event {
+        handle: Handle {
+            slot: 4,
+            generation: 8,
+        },
+        request: 9,
+        session: 7,
+        token: 0,
+        sequence: 3,
+        terminal: true,
+        cancelled: true,
+    };
+    let mut connections = [streaming(7)];
+    let mut t = Reset;
+    let mut output = [0u8; 1024];
+    let mut released = 0;
+    assert_eq!(
+        drain(
+            &mut t,
+            &mut connections,
+            &[Some(event)],
+            &mut output,
+            |_, _| Some(0),
+            |_, e| {
+                assert_eq!(e.handle, event.handle);
+                released += 1;
+                Ok(())
+            }
+        ),
+        Ok(0),
+        "a failed write ends nobody else's stream"
+    );
+    assert_eq!(released, 1);
+    assert_eq!(connections[0].live, 0);
+    assert_eq!(connections[0].phase, Phase::Head, "ready to be retired");
+}
