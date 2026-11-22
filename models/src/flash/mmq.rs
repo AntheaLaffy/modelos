@@ -69,6 +69,8 @@ pub struct Product<'a> {
     pub layer: u32,
     pub phase: Phase,
     pub experts: u32,
+    /// Gate/up uses all routed pairs; down uses this group's own rows.
+    pub total_rows: u32,
     pub max_rows: u32,
     pub units: u32,
     pub buffers: ProductBuffers<'a>,
@@ -272,7 +274,15 @@ impl<'image> Model<'image> {
         if rows > self.prompt().chunk() || p.max_rows > rows {
             return Err(gpu::Error::Invalid);
         }
-        let total = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
+        let pairs = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
+        let total = p.total_rows;
+        if total == 0
+            || total > pairs
+            || p.max_rows > total
+            || (p.phase == Phase::GateUp && total != pairs)
+        {
+            return Err(gpu::Error::Invalid);
+        }
         let plan = self.select_mmq(p.layer, p.phase, p.experts, p.max_rows, p.units)?;
         let best = plan.entry;
         let (_, w_rows, w_cols, _, elements, bytes) = self.mmq_geometry(p.layer, p.phase)?;
@@ -432,6 +442,11 @@ impl<'image> Model<'image> {
             p.input,
             product(&[u64::from(p.active_rows), u64::from(cols), 4])?,
         )?;
+        let total = if p.phase == Phase::Down {
+            p.active_rows
+        } else {
+            total
+        };
         let output = view(p.output, q8_bytes(total, cols)?)?;
         if (input.address() | output.address()) & 15 != 0 {
             return Err(gpu::Error::Invalid);

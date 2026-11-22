@@ -40,6 +40,10 @@ pub enum HostBuffer {
     Positions,
     MtpRecords,
     Ple,
+    Source,
+    Counts,
+    Offsets,
+    Order,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -49,7 +53,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 8],
-    host: [Span; 10],
+    host: [Span; 14],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -125,20 +129,24 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 10];
+        let mut host = [Span::default(); 14];
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([
             pairs * 4,
             pairs * 4,
             pairs * 4,
-            (u64::from(g.experts) + 1) * 4,
+            super::super::walk::prompt::bounds_words(g.experts as usize)? as u64 * 4,
             pairs * 4,
             bytes(&[row, u64::from(g.n), 4])?,
             bytes(&[pairs, u64::from(g.n), 4])?,
             row * 16,
             bytes(&[row, u64::from(model.live().draft.heads) + 5, 4])?,
             bytes(&[row, u64::from(g.n), 4])?,
+            pairs * 4,
+            u64::from(g.experts) * 4,
+            (u64::from(g.experts) + 1) * 4,
+            u64::from(g.experts) * 4,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -268,6 +276,63 @@ impl<'a> Composition<'a> {
             .add(self.frame.layout.host(id).offset as usize)
             .cast::<u8>()
             .cast_mut()
+    }
+    /// View the original prompt grouping tables in their charged coherent
+    /// storage. Only active rows are exposed; GPU bounds include both the
+    /// absolute and group-relative intervals.
+    ///
+    /// # Safety
+    /// The route readback has fenced. No GPU/CPU Op accesses these tables
+    /// until their borrows end and the owner publishes the next Program.
+    pub unsafe fn routing(
+        &mut self,
+        rows: u32,
+        top_k: u32,
+        experts: u32,
+    ) -> Result<(&[i32], super::super::walk::prompt::Tables<'_>)> {
+        use super::super::walk::prompt::{bounds_words, Tables};
+        if rows == 0 || rows > self.frame.layout.rows || top_k == 0 || experts == 0 {
+            return Err(Error::Invalid);
+        }
+        let pairs = (rows as usize)
+            .checked_mul(top_k as usize)
+            .ok_or(Error::Capacity)?;
+        let experts = experts as usize;
+        let pointer = |id, words: usize| -> Result<*mut i32> {
+            if words.checked_mul(4).ok_or(Error::Capacity)? as u64
+                > self.frame.layout.host(id).bytes
+            {
+                return Err(Error::Capacity);
+            }
+            Ok(self.host_pointer(id).cast::<i32>())
+        };
+        Ok((
+            core::slice::from_raw_parts(pointer(HostBuffer::RouteIds, pairs)?, pairs),
+            Tables {
+                counts: core::slice::from_raw_parts_mut(
+                    pointer(HostBuffer::Counts, experts)?.cast::<u32>(),
+                    experts,
+                ),
+                offsets: core::slice::from_raw_parts_mut(
+                    pointer(HostBuffer::Offsets, experts + 1)?.cast::<u32>(),
+                    experts + 1,
+                ),
+                order: core::slice::from_raw_parts_mut(
+                    pointer(HostBuffer::Order, experts)?.cast::<u32>(),
+                    experts,
+                ),
+                slots: core::slice::from_raw_parts_mut(pointer(HostBuffer::Slots, pairs)?, pairs),
+                source: core::slice::from_raw_parts_mut(pointer(HostBuffer::Source, pairs)?, pairs),
+                bounds: core::slice::from_raw_parts_mut(
+                    pointer(HostBuffer::Bounds, bounds_words(experts)?)?,
+                    bounds_words(experts)?,
+                ),
+                identity: core::slice::from_raw_parts_mut(
+                    pointer(HostBuffer::Identity, pairs)?,
+                    pairs,
+                ),
+            },
+        ))
     }
     pub fn mappings(&self) -> [&'a Mapping; 2] {
         [self.arena.mapping(), self.mapped.mapping()]

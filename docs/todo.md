@@ -142,6 +142,14 @@ agree (quotes 395, 396).
     are removed from the graph. Host checks bind both to coherent RAM and
     compare resident/streamed/CPU-exchange Programs with the individual
     builders for both state slots and all six row shapes.
+  - Prompt grouping now materializes Strata's single-GPU tables in the
+    charged coherent frame: GPU Experts in id order, CPU rows at the end,
+    stable rows within each Expert, absolute gate/up bounds and relative
+    down bounds for groups of sixteen. Placement supplies the CPU selection.
+    The down MMQ and hidden quantization now use each group's actual row
+    count and can record exact-sized output/Q8 subviews. Host checks cover
+    a second partial group, empty GPU groups, frame-backed row maps for all
+    six shapes, and the original down/quantize argument strides.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the

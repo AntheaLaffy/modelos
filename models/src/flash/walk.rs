@@ -30,6 +30,8 @@
 //! rewrites IDs past the actual filled prefix as misses before the activation
 //! copies the table up; GPU group pointers use the
 //! immutable offset table, not the largest blob's stride.
+pub mod prompt;
+
 use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{fence, AtomicU32, AtomicU64, Ordering},

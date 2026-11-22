@@ -455,7 +455,7 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
     }
     .unwrap();
     unsafe { frame.bind_mapping(frame_range) }.unwrap();
-    let composition = frame.finish(graph, arena_range).unwrap();
+    let mut composition = frame.finish(graph, arena_range).unwrap();
     let mut offsets = [0; MAX_BUFFERS];
     let end = graph.layout(layout.rows, &mut offsets).unwrap();
     assert!(layout.device(D::GateUpWeights).offset >= end);
@@ -493,6 +493,10 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
         H::Positions,
         H::MtpRecords,
         H::Ple,
+        H::Source,
+        H::Counts,
+        H::Offsets,
+        H::Order,
     ] {
         let span = layout.host(id);
         let range = composition.host(id).unwrap();
@@ -519,6 +523,55 @@ fn composition_binding(model: &flash::Model<'_>, data: &[u8], registry: Registry
         last = span.offset + span.bytes;
     }
     assert!(last <= layout.frame.size() as u64);
+    let g = model.prompt().weights().geometry().unwrap();
+    let cpu_experts: Vec<_> = (0..g.experts).map(|e| e % 3 == 1).collect();
+    for rows in [1, 64, 65, 127, 128, 512] {
+        let ids: Vec<_> = (0..rows * g.top_k)
+            .map(|p| ((p % g.top_k * 7 + p / g.top_k) % g.experts) as i32)
+            .collect();
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                ids.as_ptr(),
+                composition.host_pointer(H::RouteIds).cast(),
+                ids.len(),
+            );
+        }
+        let (readback, mut tables) =
+            unsafe { composition.routing(rows, g.top_k, g.experts) }.unwrap();
+        assert_eq!(readback, ids);
+        let summary = tables.build(readback, g.top_k, &cpu_experts).unwrap();
+        // Independent row lists in the original GPU/CPU Expert-id order.
+        let mut original_pairs = Vec::new();
+        for cpu in [false, true] {
+            for e in 0..g.experts {
+                if cpu_experts[e as usize] == cpu {
+                    original_pairs.extend(
+                        ids.iter()
+                            .enumerate()
+                            .filter_map(|(p, &id)| (id == e as i32).then_some(p)),
+                    );
+                }
+            }
+        }
+        for (row, &pair) in original_pairs.iter().enumerate() {
+            assert_eq!(tables.slots[pair], row as i32);
+            assert_eq!(tables.source[row], pair as i32 / g.top_k as i32);
+            assert_eq!(tables.identity[row], row as i32);
+        }
+        assert_eq!(summary.gpu_rows + summary.cpu_rows, rows * g.top_k);
+        for group in 0..summary.groups() {
+            let group = summary.group(&tables, group).unwrap();
+            let absolute = &tables.bounds[group.gate_up_bounds..][..group.experts + 1];
+            let relative = &tables.bounds[group.down_bounds..][..group.experts + 1];
+            assert_eq!(absolute[0] as u32, group.row);
+            assert_eq!(relative[0], 0);
+            assert_eq!(relative[group.experts] as u32, group.rows);
+            for (&a, &r) in absolute.iter().zip(relative) {
+                assert_eq!(a as u32, group.row + r as u32);
+            }
+        }
+    }
+
     let g = model.prompt().weights().geometry().unwrap();
     for layer in 0..g.layers {
         for phase in [flash::mmq::Phase::GateUp, flash::mmq::Phase::Down] {
@@ -3049,13 +3102,18 @@ fn actual() {
                         let gu = take(u64::from(g.ff) * 2 * f.gu_row + 4096);
                         let down = take(u64::from(g.n) * f.down_row + 4096);
                         let xq = take(q8_bytes(m * g.top_k, g.n).unwrap());
-                        let hq = take(q8_bytes(m * g.top_k, g.ff).unwrap());
+                        let hq = take(q8_bytes(m, g.ff).unwrap());
                         let gate_up = take(row * u64::from(g.top_k) * u64::from(g.ff) * 8);
                         let hidden = take(row * u64::from(g.top_k) * u64::from(g.ff) * 4);
                         let product = |phase, weights, quantized, output, fixup| Product {
                             layer: 0,
                             phase,
                             experts: 1,
+                            total_rows: if phase == Phase::GateUp {
+                                m * g.top_k
+                            } else {
+                                m
+                            },
                             max_rows: m,
                             units: 170,
                             buffers: ProductBuffers {
@@ -3080,8 +3138,13 @@ fn actual() {
                             None
                         };
                         let gate_product = product(Phase::GateUp, gu, xq, gate_up, gate_fixup);
-                        let down_product =
-                            product(Phase::Down, down, hq, coherent_routed, down_fixup);
+                        let down_output = MappedRange::new(
+                            &routed_map,
+                            u64::from(m * (g.top_k - 1)) * u64::from(g.n) * 4,
+                            u64::from(m) * u64::from(g.n) * 4,
+                        )
+                        .unwrap();
+                        let down_product = product(Phase::Down, down, hq, down_output, down_fixup);
                         let mut group_operands = composed_operands.clone();
                         group_operands.extend([&source, &ram, &ring, &group_map]);
                         let resident = [unsafe {
@@ -3192,8 +3255,52 @@ fn actual() {
                                 .unwrap_or_else(|e| {
                                     panic!("group builder stream{stream} slot{slot} rows{m}: {e:?}")
                                 });
+                                let arguments = active_arguments(&model, &p, &frame, &entries);
+                                match op {
+                                    ExpertOp::Hidden(_) => {
+                                        let (_, quantize) = arguments.last().unwrap();
+                                        assert_eq!(
+                                            u32::from_le_bytes(
+                                                quantize[64..68].try_into().unwrap()
+                                            ),
+                                            m,
+                                            "hidden quantize total_rows is the group's rows"
+                                        );
+                                    }
+                                    ExpertOp::Resident(Group {
+                                        product:
+                                            Product {
+                                                phase: Phase::Down, ..
+                                            },
+                                        ..
+                                    })
+                                    | ExpertOp::Streamed(StreamGroup {
+                                        product:
+                                            Product {
+                                                phase: Phase::Down, ..
+                                            },
+                                        ..
+                                    }) => {
+                                        // Gather precedes MMQ; a stream-k fixup may follow it.
+                                        let mmq = &arguments[1].1;
+                                        assert_eq!(
+                                            u64::from_le_bytes(mmq[32..40].try_into().unwrap()),
+                                            down_output.address()
+                                        );
+                                        for at in [72, 80] {
+                                            assert_eq!(
+                                                u32::from_le_bytes(
+                                                    mmq[at..at + 4].try_into().unwrap()
+                                                ),
+                                                m,
+                                                "down MMQ uses group-local row strides"
+                                            );
+                                        }
+                                    }
+                                    _ => {}
+                                }
                                 expected.extend(
-                                    active_arguments(&model, &p, &frame, &entries)
+                                    arguments
                                         .into_iter()
                                         .map(|(kernel, args)| (kernel, args.to_vec())),
                                 );
