@@ -784,7 +784,9 @@ agree (quotes 395, 396).
   view rows already reset by epoch. The public input fields and policy choices
   are unchanged; shared ABI consumption remains open. All mandatory host test
   suites pass; freestanding compiles with the same retained loader-field warning
-  above. The extra native-owner confirmation is detached.
+  above. All 16 extra native-owner cases also pass (`item7-native-epoch`
+  receipts in the lane directory). The remaining Step 1 work is the shared
+  policy integration; this host confirmation does not qualify live counters.
 
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
