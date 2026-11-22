@@ -626,9 +626,12 @@ impl Filler {
             return Err(Error::Invalid);
         }
         #[cfg(feature = "kernel")]
-        if (*self.reader.get())
-            .as_ref()
-            .is_some_and(|reader| reader.busy())
+        // The independent startup probe writes probe_out, not this Step's
+        // destination. The existing reader serializes PLE behind that probe.
+        if self.inflight.get() != 3
+            && (*self.reader.get())
+                .as_ref()
+                .is_some_and(|reader| reader.busy())
         {
             return Err(Error::State);
         }
@@ -692,9 +695,12 @@ impl Filler {
             // For an unposted descriptor this prevents a later serve pass
             // from starting its reads after the cancelled Step retired.
             #[cfg(feature = "kernel")]
-            if (*self.reader.get())
-                .as_ref()
-                .is_some_and(|reader| reader.busy())
+            // A staged PLE cannot have started its own disk write. An
+            // unrelated probe can still be in flight into probe_out.
+            if !self.fills.source.ple_staged()
+                && (*self.reader.get())
+                    .as_ref()
+                    .is_some_and(|reader| reader.busy())
             {
                 return Err(Error::State);
             }

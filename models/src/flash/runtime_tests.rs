@@ -711,3 +711,15 @@ fn a_slot_builds_the_round_itself_when_none_was_queued() {
     }
     assert!(slot.is_idle(), "the staging is empty after publication");
 }
+
+#[test]
+fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
+    let data = physical_parts().expect("Workspace Flash parts");
+    let model = crate::flash::Model::parse(&data).unwrap();
+    let mut slot = FlashSlot::device_less(73, &model);
+    slot.planned = modelos_core::engine::policy::StepRound::Prefill;
+    let index = slot.template_for(1).unwrap();
+    let template = model.image().graphs.get(index).unwrap();
+    assert_eq!(template.rows(), 1);
+    assert_eq!(template.kind(), modelos_core::image::TEMPLATE_WINDOW);
+}

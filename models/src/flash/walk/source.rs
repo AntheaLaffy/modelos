@@ -191,6 +191,41 @@ mod tests {
         f.source.clear(current).unwrap();
     }
     #[test]
+    fn staged_ple_cancel_preserves_the_independent_startup_probe() {
+        let filler = Filler::new();
+        // Emulate the owner's outstanding probe tag, not a PLE payload or a
+        // disk completion. The probe has its own output and owns ple_raw.
+        filler.inflight.set(3);
+        filler.probe_pending.set(true);
+        filler.ple_base.set(4096);
+        let rows = [0; crate::flash::ple::HEADS];
+        let mut output = [17.; crate::flash::ple::HEADS * crate::flash::ple::HEAD_DIM];
+        filler.begin_ple(&rows, output.as_mut_ptr()).unwrap();
+        let source = filler
+            .fills
+            .source
+            .stage_ple(filler.fills.ple_round.load(Ordering::Acquire), 1)
+            .unwrap();
+        assert!(filler.fills.source.ple_staged());
+        assert_eq!(filler.ple_count.get(), rows.len() as u32);
+        assert_eq!(filler.fills.requested.load(Ordering::Acquire), 0);
+        unsafe { filler.abandon_prompt_source(source) }.unwrap();
+        assert!(filler.fills.source.idle());
+        assert_eq!(filler.ple_count.get(), 0);
+        assert_eq!(filler.ple_cursor.get(), 0);
+        assert_eq!(filler.inflight.get(), 3);
+        assert!(filler.probe_pending.get());
+        assert!(output.iter().all(|&v| v == 17.));
+        // The former descriptor cannot execute after its cancelled Step.
+        assert_eq!(
+            filler
+                .fills
+                .source
+                .run(&filler.fills, u64::from(source.epoch)),
+            Err(Error::State)
+        );
+    }
+    #[test]
     fn accepted_ple_source_waits_for_quiet_on_success_failure_and_cancel() {
         for (cancelled, failed) in [(false, false), (true, false), (false, true), (true, true)] {
             let fills = Arc::new(Filler::new().fills);

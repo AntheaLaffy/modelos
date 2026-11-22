@@ -713,33 +713,43 @@ fn composition_binding(
                         .count(),
                     1
                 );
-                let program = model
-                    .compile_graph(
-                        &graph,
-                        0..1,
-                        1 << flash::arch::segment::INPUT,
-                        rows,
-                        arena.virtual_address(),
-                        &composition,
-                        &[],
-                        &[],
-                        &bank,
-                        None,
-                        registry,
-                        staging(
-                            &command_frame,
-                            &mut command_bytes,
-                            &mut push,
-                            &signal,
-                            local,
-                        ),
-                        key,
-                        &work,
-                        retained,
-                    )
-                    .unwrap();
+                let program = {
+                    // The owner-planned reset record is temporary scratch;
+                    // its retained mappings survive until the Step drains.
+                    let copies = [(
+                        pool_a.virtual_address(),
+                        pool_a.virtual_address() + 4096,
+                        16,
+                    )];
+                    model
+                        .compile_graph_with_copies(
+                            &graph,
+                            0..1,
+                            1 << flash::arch::segment::INPUT,
+                            rows,
+                            arena.virtual_address(),
+                            &composition,
+                            &[],
+                            &[],
+                            &bank,
+                            None,
+                            registry,
+                            staging(
+                                &command_frame,
+                                &mut command_bytes,
+                                &mut push,
+                                &signal,
+                                local,
+                            ),
+                            key,
+                            &work,
+                            retained,
+                            &copies,
+                        )
+                        .unwrap()
+                };
                 assert_eq!(program.recording().kernels, 0);
-                assert_eq!(program.recording().copies, 1);
+                assert_eq!(program.recording().copies, 2);
                 let words = program.push_words();
                 let at = words.len() - 8 - 23;
                 let release = (u64::from(words[at + 12]) << 32) | u64::from(words[at + 13]);
@@ -760,6 +770,28 @@ fn composition_binding(
                 assert_eq!(
                     &words[at + 17..at + 23],
                     &gpu::launch::acquire_pushbuffer(release, value).unwrap()
+                );
+                // The reset precedes the graph's first reader and has its
+                // own release/acquire before the graph's input readback.
+                let reset_at = at - 23;
+                let reset_release =
+                    (u64::from(words[reset_at + 12]) << 32) | u64::from(words[reset_at + 13]);
+                let reset_value = words[reset_at + 14];
+                assert_eq!(
+                    &words[reset_at..reset_at + 17],
+                    &gpu::dma::DmaCopy {
+                        source: pool_a.virtual_address(),
+                        destination: pool_a.virtual_address() + 4096,
+                        bytes: 16,
+                        release: reset_release,
+                        value: reset_value,
+                    }
+                    .build()
+                    .unwrap()
+                );
+                assert_eq!(
+                    &words[reset_at + 17..reset_at + 23],
+                    &gpu::launch::acquire_pushbuffer(reset_release, reset_value).unwrap()
                 );
                 published.set(&next);
                 assert!(retained.iter().any(|&m| std::ptr::eq(m, &pool_a)));

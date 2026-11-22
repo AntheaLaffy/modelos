@@ -37,6 +37,9 @@ pub(super) struct PromptRound<'a> {
     position: u32,
     tokens: [u32; MAX_PREFILL],
     inputs: PromptInputs<'a>,
+    reset: bool,
+    copies: [(u64, u64, u64); MAX_COPIES],
+    copied: usize,
     phase: Phase,
     layer: u32,
     summary: Summary,
@@ -117,8 +120,8 @@ fn cpu_assignment(
     Ok(())
 }
 impl<'a> FlashSlot<'a> {
-    /// A first composed prefix resumes a bank already committed by the
-    /// captured path. Final prompt sampling and initial reset stay there.
+    /// Compose initial or resumed slot-0 prompt prefixes with known next
+    /// tokens. The captured one-row boundary still supplies final sampling.
     pub(super) fn composed_prefix(&self, batch: &[Work]) -> Result<bool> {
         if self.native.is_some()
             || self.round.is_some()
@@ -128,7 +131,6 @@ impl<'a> FlashSlot<'a> {
             || self.composition.is_none()
             || self.resident.is_none()
             || self.cpu.is_none()
-            || !self.uploaded.get()
         {
             return Ok(false);
         }
@@ -148,8 +150,10 @@ impl<'a> FlashSlot<'a> {
         let r = self.requests[self.slot(work)?]
             .as_ref()
             .ok_or(Error::State)?;
-        let Some(bank) = r.bank else {
-            return Ok(false);
+        let bank = match r.bank {
+            Some(bank) if self.uploaded.get() => bank,
+            None if r.frontier == 0 => 0,
+            _ => return Ok(false),
         };
         Ok(bank == 0
             && self.state_bank(bank).is_some()
@@ -177,7 +181,11 @@ impl<'a> FlashSlot<'a> {
         let work = *batch.first().ok_or(Error::Invalid)?;
         let request = self.slot(work)?;
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
-        let bank = r.bank.ok_or(Error::State)?;
+        let reset = r.bank.is_none();
+        let bank = r.bank.unwrap_or(0);
+        if reset && r.frontier != 0 {
+            return Err(Error::State);
+        }
         if bank != 0 {
             return Err(Error::Invalid);
         }
@@ -204,6 +212,12 @@ impl<'a> FlashSlot<'a> {
                 work.count,
             )
         }?;
+        let mut copies = [(0, 0, 0); MAX_COPIES];
+        let copied = if reset {
+            self.round_copies(None, None, &[0], &mut copies)?
+        } else {
+            0
+        };
         let filler = self.filler.ok_or(Error::State)?;
         filler.open_round(false, false);
         let source = unsafe {
@@ -220,6 +234,9 @@ impl<'a> FlashSlot<'a> {
             position: work.position,
             tokens,
             inputs,
+            reset,
+            copies,
+            copied,
             phase: Phase::Inputs,
             layer: 0,
             summary: Summary {
@@ -277,7 +294,7 @@ impl<'a> FlashSlot<'a> {
         let registry = self.registry.ok_or(Error::State)?;
         let mut storage = self.storage.take().ok_or(Error::State)?;
         let keep = Keep::snapshot(&mut storage);
-        let compiled = self.model().compile_graph(
+        let compiled = self.model().compile_graph_with_copies(
             &c.graph,
             round.layer..round.layer + 1,
             segments,
@@ -293,6 +310,11 @@ impl<'a> FlashSlot<'a> {
             key,
             round.batch,
             round.operands,
+            if segments & (1 << S::PRELUDE) != 0 {
+                &round.copies[..round.copied]
+            } else {
+                &[]
+            },
         );
         let compiled = match compiled {
             Ok(p) => p,
@@ -544,6 +566,9 @@ impl<'a> FlashSlot<'a> {
                     )
                 }
                 Phase::Route => {
+                    if r.reset {
+                        self.uploaded.set(true);
+                    }
                     self.prompt_plan(&mut r)?;
                     self.prompt_next(&mut r, nodes)
                 }
@@ -662,6 +687,7 @@ impl<'a> FlashSlot<'a> {
             if end as usize >= request.count {
                 return Err(Error::State);
             }
+            request.bank = Some(r.bank);
             request.frontier = end;
             request.draft_count = 0;
             request.drafts_at = end;

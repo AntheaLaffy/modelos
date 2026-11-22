@@ -247,9 +247,9 @@ agree (quotes 395, 396).
     source Ops and GROUPS; original CPU Expert Ops; EXPERTS combine; then MTP.
     Only real successful prefix fences recycle Program staging or source slots.
     The initial supported selection follows the batch hook's Prefill choice,
-    resumes a committed slot-0 bank, has a known next token and requires v5
-    Rin_. Initial resets, other-bank captured MTP bindings and the sampled
-    final prompt cell remain captured. Warm streamed sources use the actual
+    starts or resumes a slot-0 bank, has a known next token and requires v5
+    Rin_. Other-bank captured MTP bindings and the sampled final prompt cell
+    remain captured. Warm streamed sources use the actual
     RAM-tier mappings frozen into the Step, as described below. The current parts
     disk remains v4, so no served composed request or GPU result is claimed.
     Host tests cover real input-Op/Step drainage, unposted/accepted cancellation,
@@ -269,14 +269,30 @@ agree (quotes 395, 396).
     recording-time allocation. Host checks cover exact reference retention,
     late publication while a Runtime port is borrowed, snapshot reuse after
     real drainage, and input-copy Programs posted/drained on those snapshots.
+  - Initial composed prefixes reuse `round_copies`, preserved captured tables
+    and in-place RAM reset. Their VRAM state copies precede PRELUDE in the same
+    Sequence and use its existing CE release/acquire. Sources and destinations
+    use the Step's frozen mappings; temporary copy records do not escape
+    recording. The initial bank becomes the Request's only on successful full
+    retirement; uploaded state is acknowledged after the first GPU prefix
+    fence. An unposted PLE can cancel while the independent startup probe is
+    still in flight without touching its output or cancelling its read.
+    Host checks cover exact reset-copy ordering/acquires followed by the graph
+    readback at all six row shapes, snapshot retention/post/drain, PLE staged
+    cancellation, and the exact one-row window at the final sampled cell.
+    The reset subset passed (45 library tests; original Program comparisons
+    and bindings passed before the concurrent HTTP edit). All mandatory final
+    checks ran but are currently blocked by unresolved `itoa` in flash-owned
+    `os/server/http.rs` and `os/lib.rs`; rerun after its manifest update. Full
+    composed execution remains unmeasured and the actual disk remains v4.
 - Why segments: Strata reads the routing back to the host after every layer
   ("Only the router needs to finish before readback", `src/prefill/prefill.cpp`)
   and plans the Expert groups on the host. The shared Expert does not need the
   routing and overlaps the host's grouping.
 - Next, in order:
-  1. Finish Flash's runtime coverage beyond the supported v5 resumed prefix:
-     compose the initial state reset, handle the final prompt cell at the decode boundary,
-     and package the original v5 Rin_ role. Check the complete continuation on
+  1. Finish Flash's runtime coverage beyond the supported v5 slot-0 prefix:
+     package the original v5 Rin_ role and check the final prompt cell's decode
+     boundary through actual owner continuation. Check the complete continuation on
      host-owned devices; retain actual cancellation/source fences. Remove the
      remaining unused `compile_*` entry points or call them from the vocabulary.
      Other-bank MTP needs its captured state bindings projected as well. The prompt pass has no LM head or sampler (no

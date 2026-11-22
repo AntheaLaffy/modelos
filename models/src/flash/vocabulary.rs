@@ -204,6 +204,44 @@ fn half(value: u64) -> gpu::Result<Half> {
     }
 }
 
+fn copy_range<'a>(
+    source: MappedRange<'a>,
+    destination: MappedRange<'a>,
+    registry: Registry<'a>,
+    private: &[MappedRange<'a>],
+    operands: &[&Mapping],
+    sequence: &mut Sequence<'_>,
+) -> gpu::Result<()> {
+    if source.bytes() > destination.bytes() {
+        return Err(gpu::Error::Bounds);
+    }
+    let destination = MappedRange::new(
+        destination.mapping(),
+        destination.address() - destination.mapping().virtual_address(),
+        source.bytes(),
+    )?;
+    mmq::aliases(&[source], &[destination], private, operands)?;
+    if registry
+        .entries
+        .iter()
+        .map(|e| e.code())
+        .chain(registry.functions.iter().map(|f| f.code()))
+        .any(|code| {
+            gpu::program::overlap(
+                destination,
+                MappedRange::new(code, 0, code.bytes()).unwrap(),
+            )
+        })
+    {
+        return Err(gpu::Error::Invalid);
+    }
+    sequence.copy(
+        source.address(),
+        destination.address(),
+        u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
+    )
+}
+
 impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
     /// Operand `i` as the retained mapping range it names.
     fn range(&self, o: &[Resolved], i: usize) -> gpu::Result<MappedRange<'a>> {
@@ -409,39 +447,15 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 a.wide(u64::from(rows));
                 sink(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
             }
-            "route_readback" | "expert_input_readback" => {
-                let source = range(0)?;
-                let destination = range(1)?;
-                if source.bytes() > destination.bytes() {
-                    return Err(gpu::Error::Bounds);
-                }
-                let destination = MappedRange::new(
-                    destination.mapping(),
-                    destination.address() - destination.mapping().virtual_address(),
-                    source.bytes(),
-                )?;
-                mmq::aliases(&[source], &[destination], private, self.operands)?;
-                if self
-                    .registry
-                    .entries
-                    .iter()
-                    .map(|e| e.code())
-                    .chain(self.registry.functions.iter().map(|f| f.code()))
-                    .any(|code| {
-                        gpu::program::overlap(
-                            destination,
-                            MappedRange::new(code, 0, code.bytes()).unwrap(),
-                        )
-                    })
-                {
-                    return Err(gpu::Error::Invalid);
-                }
-                sequence.copy(
-                    source.address(),
-                    destination.address(),
-                    u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
-                )
-            }
+            "route_readback" | "expert_input_readback" => copy_range(
+                range(0)?,
+                range(1)?,
+                self.registry,
+                private,
+                self.operands,
+                &mut sequence,
+            ),
+
             "expert_groups" => {
                 let live = o
                     .first()
@@ -800,9 +814,56 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
     ) -> gpu::Result<Program<'a, 'image>> {
+        self.compile_graph_with_copies(
+            graph,
+            layers,
+            segments,
+            rows,
+            arena,
+            places,
+            plans,
+            tokens,
+            bank,
+            positions,
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            &[],
+        )
+    }
+    /// Same composer, preceded by the owner's already-planned state copies.
+    /// Copy records are borrowed only during recording; their actual mappings
+    /// remain in the same Step's operands through every accepted reader.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_graph_with_copies<'a>(
+        &'a self,
+        graph: &Graph<'_>,
+        layers: core::ops::Range<u32>,
+        segments: u32,
+        rows: u32,
+        arena: u64,
+        places: &dyn Places,
+        plans: &[GroupPlan<'_, 'a, 'image>],
+        tokens: &[u32],
+        bank: &'a BankBinding<'a>,
+        positions: Option<PositionRows<'a>>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        copies: &[(u64, u64, u64)],
+    ) -> gpu::Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
         let program = self
             .record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+                for &(source, destination, bytes) in copies {
+                    let source = program::locate(operands, source, bytes)?;
+                    let destination = program::locate(operands, destination, bytes)?;
+                    copy_range(source, destination, registry, &private, operands, sequence)?;
+                }
                 let vocabulary = Vocabulary {
                     model: self,
                     bank,
