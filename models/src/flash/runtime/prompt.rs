@@ -80,8 +80,10 @@ fn view<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRan
     )
     .map_err(|_| Error::Invalid)
 }
-/// Current walk split: first occurrence orders missed Experts; only warm
+/// Host reference for the former private split. Production uses the policy
+/// writer: first occurrence orders missed Experts; only warm
 /// mapped members of the table-selected final PCIe share go to the GPU.
+#[cfg(test)]
 fn cpu_assignment(
     ids: &[i32],
     on_cpu: &mut [bool],
@@ -396,7 +398,9 @@ impl<'a> FlashSlot<'a> {
         }
         let cache = self.resident.as_ref().ok_or(Error::State)?;
         let filler = self.filler.ok_or(Error::State)?;
-        let writer = self.join_writer;
+        let writer = self
+            .join_writer
+            .unwrap_or(modelos_core::engine::policy::join_split);
         let mut resident = [false; EXPERTS];
         let mut probe = [false; EXPERTS];
         for e in 0..g.experts as usize {
@@ -406,36 +410,14 @@ impl<'a> FlashSlot<'a> {
         let c = self.composition.as_mut().ok_or(Error::State)?;
         let policy = unsafe {
             c.publish_join(round.layer, round.rows, self.serial, |ids, out| {
-                if let Some(write) = writer {
-                    return write(
-                        ids,
-                        &resident[..g.experts as usize],
-                        &probe[..g.experts as usize],
-                        filler.prompt_pcie(),
-                        (model.live().plan.staging_cap as usize).min(64),
-                        out,
-                    );
-                }
-                // Compatibility writer until the policy owner binds its writer.
-                // Keep the exact original decisions; all consumers below read out.
-                cpu_assignment(
+                writer(
                     ids,
-                    &mut round.on_cpu[..g.experts as usize],
+                    &resident[..g.experts as usize],
+                    &probe[..g.experts as usize],
                     filler.prompt_pcie(),
                     (model.live().plan.staging_cap as usize).min(64),
-                    |e| Ok(resident[e as usize]),
-                    |e| probe[e as usize],
-                )?;
-                for (e, target) in out.iter_mut().enumerate() {
-                    *target = if round.on_cpu[e] {
-                        Target::Cpu
-                    } else if resident[e] {
-                        Target::Resident
-                    } else {
-                        Target::Probe
-                    } as u32;
-                }
-                Ok(Strategy::Probe)
+                    out,
+                )
             })
         }?;
         round.group = 0;

@@ -21,23 +21,22 @@ fn published_probe_join(
     keys: &[i32],
     resident: &[bool],
     probe: &[bool],
-    _: u32,
-    _: usize,
+    pcie: u32,
+    room: usize,
     out: &mut [u32],
 ) -> Result<modelos_core::model::join::Strategy> {
-    use modelos_core::model::join::{Strategy, Target};
     assert_eq!(resident.len(), probe.len());
     assert_eq!(out.len(), resident.len());
-    out.fill(Target::Cpu as u32);
     for &key in keys {
         assert!(
             resident[key as usize],
             "the fixture explicitly owns these cache hits"
         );
-        out[key as usize] = Target::Resident as u32;
     }
+    let strategy =
+        modelos_core::engine::policy::join_split(keys, resident, probe, pcie, room, out)?;
     JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    Ok(Strategy::Probe)
+    Ok(strategy)
 }
 fn published_resident_join(
     _: &[i32],
@@ -419,6 +418,37 @@ fn current_placement_share_keeps_cold_sources_on_cpu_and_exact_miss_order() {
         cpu_assignment(&[5], &mut cpu, 0, 16, |_| Ok(false), |_| false),
         Err(Error::Invalid)
     );
+    // Compare the actual policy writer and table consumer to the old
+    // private helper, including duplicates, cold eligible suffix entries,
+    // zero/full shares and a room smaller than the selected share.
+    use modelos_core::model::join::{Strategy, Table};
+    let resident = [true, true, false, false, false];
+    for probe in [[false; 5], [true; 5], [false, false, true, false, true]] {
+        for pcie in [0, 1, 127, 128, 192, 255, 256] {
+            for room in [0, 1, 2, 16] {
+                cpu_assignment(
+                    &ids,
+                    &mut cpu,
+                    pcie,
+                    room,
+                    |e| Ok(resident[e as usize]),
+                    |e| probe[e as usize],
+                )
+                .unwrap();
+                let mut split = [0; 5];
+                let strategy = modelos_core::engine::policy::join_split(
+                    &ids, &resident, &probe, pcie, room, &mut split,
+                )
+                .unwrap();
+                assert_eq!(strategy, Strategy::Probe);
+                let mut observed = [false; 5];
+                Table::from_policy(strategy, 1, &split)
+                    .cpu_mask(&ids, &mut observed)
+                    .unwrap();
+                assert_eq!(observed, cpu, "share {pcie}, room {room}, warm {probe:?}");
+            }
+        }
+    }
 }
 
 /// The whole controller, with actual module entry admission, mapped operands,
@@ -844,7 +874,13 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
                 );
                 assert_eq!(
                     published.table.target(g.experts - 1),
-                    Ok(modelos_core::model::join::Target::Cpu)
+                    Ok(if prepublished || resident_join {
+                        modelos_core::model::join::Target::Cpu
+                    } else {
+                        // join_split leaves unrouted dictionary entries at
+                        // its own default. They grant no resident source.
+                        modelos_core::model::join::Target::Resident
+                    })
                 );
             }
             if cancel_at == Some(phase) {

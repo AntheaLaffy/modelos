@@ -640,6 +640,21 @@ agree (quotes 395, 396).
   compatibility recipe, pending publication and semaphore timing remain in the
   same accepted Walk; this change supplies command/data coverage, not GPU math.
 
+- Progress (2026-11-22): Flash activation now binds the Core policy owner's
+  `join_split` to the composed Join writer. An unbound composed runtime uses
+  the same producer; its former private `cpu_assignment` is a host-test
+  reference only. Effective placement share, room, source facts and prepared
+  bank bypass remain unchanged. The host reference compares actual policy
+  output consumed through `Table.cpu_mask` across shares, room limits, cold
+  sources and repeated routed keys. The full initial/resumed prefix controller
+  also calls the actual writer, retaining prepared Probe/Resident/Scan and
+  cancellation coverage. Unrouted dictionary defaults grant no source lease.
+  Version-zero compatibility publication is still routing-dependent; prepared
+  bank hook adoption remains open and no ELF entry runs inside the Step.
+  All mandatory host checks pass, including the full controller; freestanding
+  reports rc=0, warnings=0 (`/tmp/freestanding-3mu3rW.log`). The counter ABI's
+  eight-row truncation is recorded with the policy lane for correction.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's
