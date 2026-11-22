@@ -810,6 +810,17 @@ agree (quotes 395, 396).
   receipts in the lane directory). The remaining Step 1 work is the shared
   policy integration; this host confirmation does not qualify live counters.
 
+- Progress (2026-11-22): the per-view table now delegates through the retained
+  Native and ModelGpu adapters and the generic Engine port to
+  `Instance.state_counts`. The policy loader can borrow all independently
+  accumulated rows through that public Instance input; legacy engines return
+  None. This is the same model-owned table, with no copy, allocation, source
+  acquisition or policy decision. `a05cf8f9` publishes the policy loader and
+  resolves its retained-owner warning; its current ABI still needs the Join
+  producer and these/native KV inputs. Those peer-owned changes remain open.
+  All mandatory host checks pass; freestanding reports rc=0, warnings=0
+  (`/tmp/freestanding-2DdGCj.log`). No physical counter or GPU math is claimed.
+
 - Access counter counts (`os/memory/access.rs`, `KvUsage`) reach a policy
   table; the owner uses compute preemption (`os/gpu/runlist.rs`); large
   mappings use 2 MiB GPU pages.

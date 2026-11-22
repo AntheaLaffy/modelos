@@ -489,6 +489,12 @@ pub trait Engine {
     ) -> Result<Option<crate::memory::access::StateView<'_>>> {
         Ok(None)
     }
+    /// Borrowed per-view counter inputs for a between-Step policy hook.
+    /// The model retains the charged rows; an observation grants no source
+    /// ownership or current placement, and keeps its Object/version/epoch.
+    fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
+        None
+    }
     /// What the model's placement mechanism counted, read by the placement
     /// policy between Steps (`policy::PlacementState::observe`).
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
@@ -1220,6 +1226,12 @@ impl<E: Engine> Instance<E> {
     /// consecutive interval for that exact view/epoch, not all model state.
     pub fn state_usage(&self) -> Option<crate::memory::access::StateUsage> {
         self.state_usage
+    }
+    /// All independently accumulated physical-state views, borrowed from
+    /// the retained model for a policy hook. The latest-row API above is a
+    /// separate convenience snapshot; neither input grants ownership.
+    pub fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
+        self.engine.state_counts()
     }
     /// # Safety
     /// Original retained channel/PDB and active clear/drain epoch. The

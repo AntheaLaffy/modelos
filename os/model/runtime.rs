@@ -421,6 +421,9 @@ impl<'a> Native<'a> {
     ) -> Result<Option<crate::memory::access::StateView<'_>>> {
         self.port.access_view(address, bytes)
     }
+    pub(crate) fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
+        self.port.state_counts()
+    }
     pub(crate) fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.port.placement_counters()
     }

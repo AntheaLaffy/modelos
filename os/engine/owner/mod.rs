@@ -70,6 +70,11 @@ impl Engine for ModelGpu<'_> {
             None => Ok(None),
         }
     }
+    fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
+        self.native
+            .as_ref()
+            .and_then(|native| native.state_counts())
+    }
     fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.native
             .as_ref()
