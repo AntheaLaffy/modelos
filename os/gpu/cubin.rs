@@ -2,8 +2,37 @@
 //! Allocation-free SM120 cubin loading. The owner supplies mapped Program storage.
 //! `shared_section_bytes` preserves the ELF size; CUDA 13 SM120 includes a
 //! 1024-byte reserved prefix, excluded from `static_shared` and CUDA attributes.
+//!
+//! The ELF headers, section names, symbol tables and relocations come from the
+//! `object` crate (`read_core` + `elf`, no `std`). Only CUDA's own `.nv.info`
+//! attribute records are read here; no crate knows them.
 
 use super::{Error, Result};
+use object::elf::{
+    FileHeader64, Rel64, Rela64, SectionHeader64, Sym64, EM_CUDA, ET_EXEC, ET_REL, EV_CURRENT,
+    SHF_ALLOC, SHF_EXECINSTR, SHN_ABS, SHN_UNDEF, SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB,
+    STT_FUNC,
+};
+use object::read::elf::{FileHeader, SectionHeader, SectionTable, Sym};
+use object::{LittleEndian, SectionIndex};
+
+/// The one module kind this loader reads: little-endian 64-bit ELF.
+type Elf = FileHeader64<LittleEndian>;
+type Header = SectionHeader64<LittleEndian>;
+type Symbol = Sym64<LittleEndian>;
+type Relocation = Rel64<LittleEndian>;
+type RelocationWithAddend = Rela64<LittleEndian>;
+
+const ENDIAN: LittleEndian = LittleEndian;
+
+/// Where a relocation should be applied, from its section's entry.
+struct Relocated {
+    at: usize,
+    kind: u32,
+    addend: Option<u64>,
+    symbol: usize,
+}
+
 fn bytes(b: &[u8], o: usize, n: usize) -> Result<&[u8]> {
     b.get(o..o.checked_add(n).ok_or(Error::Bounds)?)
         .ok_or(Error::Bounds)
@@ -14,12 +43,6 @@ fn u16at(b: &[u8], o: usize) -> Result<u16> {
 fn u32at(b: &[u8], o: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(bytes(b, o, 4)?.try_into().unwrap()))
 }
-fn u64at(b: &[u8], o: usize) -> Result<u64> {
-    Ok(u64::from_le_bytes(bytes(b, o, 8)?.try_into().unwrap()))
-}
-fn usizeat(b: &[u8], o: usize) -> Result<usize> {
-    usize::try_from(u64at(b, o)?).map_err(|_| Error::Bounds)
-}
 /// Checked power-of-two alignment for Program image and parameter layouts.
 pub fn align(n: usize, a: usize) -> Result<usize> {
     if !a.is_power_of_two() {
@@ -27,17 +50,11 @@ pub fn align(n: usize, a: usize) -> Result<usize> {
     }
     Ok(n.checked_add(a - 1).ok_or(Error::Bounds)? & !(a - 1))
 }
-fn string(b: &[u8], at: usize) -> Result<&str> {
-    let tail = b.get(at..).ok_or(Error::Bounds)?;
-    let end = tail.iter().position(|&c| c == 0).ok_or(Error::Invalid)?;
-    core::str::from_utf8(&tail[..end]).map_err(|_| Error::Invalid)
-}
 #[derive(Clone, Copy)]
 pub struct Cubin<'a> {
     blob: &'a [u8],
-    headers: usize,
-    count: usize,
-    names: usize,
+    headers: &'a [Header],
+    sections: SectionTable<'a, Elf>,
 }
 /// A monotone walk retains the preceding placement; a backwards reference
 /// restarts the same layout. Independent walks serve copying and relocations.
@@ -53,17 +70,12 @@ impl SectionLayout {
         } else {
             (self.index, self.at)
         };
-        for i in start..cubin.count {
+        for i in start..cubin.count() {
             let section = cubin.section(i)?;
             if !section.loaded() {
                 continue;
             }
-            let at = align(
-                end,
-                section
-                    .alignment
-                    .max(if section.flags & 4 != 0 { 256 } else { 128 }),
-            )?;
+            let at = align(end, section.placement_alignment())?;
             if i == index {
                 self.index = i;
                 self.at = at;
@@ -85,19 +97,29 @@ pub struct Section<'a> {
     pub link: usize,
     pub info: u32,
     offset: usize,
+    data: &'a [u8],
     entry_size: usize,
-    blob: &'a [u8],
 }
 impl<'a> Section<'a> {
     pub fn data(self) -> Result<&'a [u8]> {
-        if self.kind == 8 {
-            Ok(&[])
-        } else {
-            bytes(self.blob, self.offset, self.size)
-        }
+        Ok(self.data)
     }
     fn loaded(self) -> bool {
-        self.flags & 2 != 0 && !self.name.starts_with(".nv.shared")
+        self.flags & u64::from(SHF_ALLOC) != 0 && !self.name.starts_with(".nv.shared")
+    }
+    /// Instructions take 256-byte boundaries and everything else 128, because
+    /// the driver's own loaded copy places them so; a section asking for more
+    /// keeps its own.
+    fn placement_alignment(self) -> usize {
+        self.alignment
+            .max(if self.flags & u64::from(SHF_EXECINSTR) != 0 {
+                256
+            } else {
+                128
+            })
+    }
+    fn is_symbol_table(self) -> bool {
+        self.kind == SHT_SYMTAB
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,65 +177,45 @@ impl<'a> Iterator for Attributes<'a> {
 }
 impl<'a> Cubin<'a> {
     pub fn parse(blob: &'a [u8]) -> Result<Self> {
-        if bytes(blob, 0, 7)? != b"\x7fELF\x02\x01\x01"
-            || u16at(blob, 18)? != 190
-            || u32at(blob, 20)? != 1
+        let header = <Elf as FileHeader>::parse(blob).map_err(|_| Error::Unsupported)?;
+        if !header.is_type_64()
+            || !matches!(header.e_type(ENDIAN), ET_REL | ET_EXEC)
+            || header.e_machine(ENDIAN) != EM_CUDA
+            || header.e_version(ENDIAN) != u32::from(EV_CURRENT)
+            || (header.e_flags(ENDIAN) >> 8) & 255 != 120
+            || header.e_shentsize(ENDIAN) as usize != core::mem::size_of::<Header>()
         {
             return Err(Error::Unsupported);
         }
-        if ![1, 2].contains(&u16at(blob, 16)?)
-            || (u32at(blob, 48)? >> 8) & 255 != 120
-            || u16at(blob, 58)? != 64
-        {
+        let headers = header
+            .section_headers(ENDIAN, blob)
+            .map_err(|_| Error::Unsupported)?;
+        if headers.len() < 2 {
             return Err(Error::Unsupported);
         }
-        let s = Self {
+        let sections = header
+            .sections(ENDIAN, blob)
+            .map_err(|_| Error::Unsupported)?;
+        let s = Cubin {
             blob,
-            headers: usizeat(blob, 40)?,
-            count: u16at(blob, 60)? as usize,
-            names: u16at(blob, 62)? as usize,
+            headers,
+            sections,
         };
-        if s.count == 0 || s.names >= s.count {
-            return Err(Error::Unsupported);
-        }
-        bytes(
-            blob,
-            s.headers,
-            s.count.checked_mul(64).ok_or(Error::Bounds)?,
-        )?;
-        for i in 0..s.count {
-            let sec = s.section(i)?;
-            sec.data()?;
+        // Every section's names and data must lie in the blob now: the module
+        // is bound in place, and a later walk must not fail.
+        for i in 0..s.count() {
+            s.section(i)?.data()?;
         }
         Ok(s)
     }
+    fn count(self) -> usize {
+        self.headers.len()
+    }
     pub fn section(self, index: usize) -> Result<Section<'a>> {
-        if index >= self.count {
-            return Err(Error::Bounds);
-        }
-        let h = bytes(self.blob, self.headers + index * 64, 64)?;
-        let nh = bytes(self.blob, self.headers + self.names * 64, 64)?;
-        let names = bytes(self.blob, usizeat(nh, 24)?, usizeat(nh, 32)?)?;
-        let alignment = usizeat(h, 48)?.max(1);
-        if !alignment.is_power_of_two() {
-            return Err(Error::Invalid);
-        }
-        Ok(Section {
-            index,
-            name: string(names, u32at(h, 0)? as usize)?,
-            kind: u32at(h, 4)?,
-            flags: u64at(h, 8)?,
-            offset: usizeat(h, 24)?,
-            size: usizeat(h, 32)?,
-            link: u32at(h, 40)? as usize,
-            info: u32at(h, 44)?,
-            alignment,
-            entry_size: usizeat(h, 56)?,
-            blob: self.blob,
-        })
+        Section::of(index, self.headers, &self.sections, self.blob)
     }
     pub fn find(self, name: &str) -> Result<Section<'a>> {
-        for i in 0..self.count {
+        for i in 0..self.count() {
             let s = self.section(i)?;
             if s.name == name {
                 return Ok(s);
@@ -225,15 +227,12 @@ impl<'a> Cubin<'a> {
     /// The returned size includes a zero prefetch guard page.
     pub fn image_bytes(self) -> Result<usize> {
         let mut end = 0;
-        for i in 0..self.count {
+        for i in 0..self.count() {
             let s = self.section(i)?;
             if s.loaded() {
-                end = align(
-                    end,
-                    s.alignment.max(if s.flags & 4 != 0 { 256 } else { 128 }),
-                )?
-                .checked_add(s.size)
-                .ok_or(Error::Bounds)?;
+                end = align(end, s.placement_alignment())?
+                    .checked_add(s.size)
+                    .ok_or(Error::Bounds)?;
             }
         }
         align(end, 4096)?.checked_add(4096).ok_or(Error::Bounds)
@@ -252,50 +251,72 @@ impl<'a> Cubin<'a> {
     /// it, carries no loaded image at all, so every address in its
     /// descriptor must be a file offset.
     pub fn file_offset(self, section: Section<'_>) -> Result<usize> {
-        (section.data()?.as_ptr() as usize)
-            .checked_sub(self.blob.as_ptr() as usize)
-            .ok_or(Error::Invalid)
-    }
-    fn symbol(self, table: Section<'a>, index: usize) -> Result<(&'a str, usize, u64)> {
-        if table.kind != 2 || table.entry_size != 24 {
+        // A NOBITS section occupies no file bytes, so it has no file offset.
+        if section.kind == SHT_NOBITS {
             return Err(Error::Invalid);
         }
-        let s = bytes(
-            table.data()?,
-            index.checked_mul(24).ok_or(Error::Bounds)?,
-            24,
-        )?;
+        Ok(section.offset)
+    }
+    fn symbols(self, table: Section<'_>) -> Result<&'a [Symbol]> {
+        if !table.is_symbol_table() || table.entry_size != core::mem::size_of::<Symbol>() {
+            return Err(Error::Invalid);
+        }
+        let symbols = self
+            .sections
+            .symbol_table_by_index(ENDIAN, self.blob, SectionIndex(table.index))
+            .map_err(|_| Error::Invalid)?;
+        let symbols = symbols.symbols();
+        // A table whose declared size is not whole entries has no readable
+        // last entry; the crate's own slice is the check.
+        if table.size != symbols.len() * core::mem::size_of::<Symbol>() {
+            return Err(Error::Invalid);
+        }
+        Ok(symbols)
+    }
+    /// The table's own row: name, raw section index (including `SHN_ABS`),
+    /// value and type.
+    fn symbol(self, table: Section<'a>, index: usize) -> Result<(&'a str, usize, u64, u8)> {
+        let symbols = self.symbols(table)?;
+        let symbol = symbols.get(index).ok_or(Error::Bounds)?;
+        let name = self
+            .sections
+            .symbol_table_by_index(ENDIAN, self.blob, SectionIndex(table.index))
+            .map_err(|_| Error::Invalid)?
+            .symbol_name(ENDIAN, symbol)
+            .map_err(|_| Error::Invalid)?;
         Ok((
-            string(self.section(table.link)?.data()?, u32at(s, 0)? as usize)?,
-            u16at(s, 6)? as usize,
-            u64at(s, 8)?,
+            core::str::from_utf8(name).map_err(|_| Error::Invalid)?,
+            symbol.st_shndx(ENDIAN) as usize,
+            symbol.st_value(ENDIAN).into(),
+            symbol.st_type(),
         ))
+    }
+    fn symbol_tables(self) -> usize {
+        (0..self.count())
+            .filter(|i| matches!(self.section(*i), Ok(s) if s.is_symbol_table()))
+            .count()
     }
     /// Resolve a defined function within this module's loaded image. This is
     /// an offset, not a GPU mapping or a claim that a caller owns that VA.
     /// Undefined, data, absolute and ambiguous symbols are not call targets.
     pub fn function_offset(self, name: &str) -> Result<usize> {
         let mut found = None;
-        for i in 0..self.count {
+        for i in 0..self.count() {
             let table = self.section(i)?;
-            if table.kind != 2 {
+            if !table.is_symbol_table() {
                 continue;
             }
-            if table.entry_size != 24 || table.size % 24 != 0 {
-                return Err(Error::Invalid);
-            }
-            for j in 0..table.size / 24 {
-                let (symbol, section, value) = self.symbol(table, j)?;
-                if symbol != name || section == 0 {
+            for j in 0..self.symbols(table)?.len() {
+                let (symbol, section, value, kind) = self.symbol(table, j)?;
+                if symbol != name || section == usize::from(SHN_UNDEF) {
                     continue;
                 }
-                let info = bytes(table.data()?, j * 24, 24)?[4];
-                if info & 15 != 2 || section >= self.count {
+                if kind != STT_FUNC || section >= self.count() {
                     return Err(Error::Unsupported);
                 }
                 let text = self.section(section)?;
                 if !text.loaded()
-                    || text.flags & 4 == 0
+                    || text.flags & u64::from(SHF_EXECINSTR) == 0
                     || value >= text.size as u64
                     || value & 15 != 0
                 {
@@ -317,7 +338,7 @@ impl<'a> Cubin<'a> {
         let mut text = None;
         let mut info = &[][..];
         let mut shared = 0;
-        for i in 0..self.count {
+        for i in 0..self.count() {
             let s = self.section(i)?;
             if s.name.strip_prefix(".text.") == Some(name) {
                 text = Some(s);
@@ -331,18 +352,15 @@ impl<'a> Cubin<'a> {
         }
         let text = text.ok_or(Error::Missing)?;
         let mut entry = None;
-        for i in 0..self.count {
-            let t = self.section(i)?;
-            if t.kind != 2 {
+        for i in 0..self.count() {
+            let table = self.section(i)?;
+            if !table.is_symbol_table() {
                 continue;
             }
-            if t.entry_size != 24 || t.size % 24 != 0 {
-                return Err(Error::Invalid);
-            }
-            for j in 0..t.size / 24 {
-                let (n, section, value) = self.symbol(t, j)?;
+            for j in 0..self.symbols(table)?.len() {
+                let (n, section, value, _) = self.symbol(table, j)?;
                 if n == name && section == text.index {
-                    entry = Some((t.index, j, value));
+                    entry = Some((table.index, j, value));
                 }
             }
         }
@@ -404,13 +422,7 @@ impl<'a> Cubin<'a> {
             // Their global records still index the sole SHT_SYMTAB. Without a
             // link, more than one symbol table has no unambiguous index scope.
             if global.link == 0 {
-                let mut tables = 0;
-                for i in 0..self.count {
-                    if self.section(i)?.kind == 2 {
-                        tables += 1;
-                    }
-                }
-                if tables != 1 {
+                if self.symbol_tables() != 1 {
                     return Err(Error::Unsupported);
                 }
             } else if global.link != symbol_table {
@@ -456,7 +468,7 @@ impl<'a> Cubin<'a> {
             }
         }
         let bank = k.constant(0)?;
-        let (_, bank_section, _) =
+        let (_, bank_section, _, _) =
             self.symbol(self.section(symbol_table)?, k.parameter_symbol as usize)?;
         if bank_section != bank.index
             || k.parameter_base as usize + k.parameter_bytes as usize > bank.size
@@ -484,9 +496,9 @@ impl<'a> Cubin<'a> {
         }
         out[..n].fill(0);
         let mut layout = SectionLayout::default();
-        for i in 0..self.count {
+        for i in 0..self.count() {
             let s = self.section(i)?;
-            if !s.loaded() || s.kind == 8 {
+            if !s.loaded() || s.kind == SHT_NOBITS {
                 continue;
             }
             let at = layout.offset(self, i)?;
@@ -494,33 +506,34 @@ impl<'a> Cubin<'a> {
         }
         let mut targets = SectionLayout::default();
         let mut symbols = SectionLayout::default();
-        for i in 0..self.count {
+        for i in 0..self.count() {
             let r = self.section(i)?;
-            if ![4, 9].contains(&r.kind) || r.size == 0 {
+            if ![SHT_RELA, SHT_REL].contains(&r.kind) || r.size == 0 {
                 continue;
             }
             let target = self.section(r.info as usize)?;
             if !target.loaded() {
                 continue;
             }
-            let width = if r.kind == 4 { 24 } else { 16 };
-            if r.entry_size != width || r.size % width != 0 {
+            let width = match r.kind {
+                SHT_RELA => core::mem::size_of::<RelocationWithAddend>(),
+                _ => core::mem::size_of::<Relocation>(),
+            };
+            if r.entry_size != width || r.data.len() % width != 0 {
                 return Err(Error::Invalid);
             }
             let table = self.section(r.link)?;
             let target_at = targets.offset(self, target.index)?;
-            for rel in r.data()?.chunks_exact(width) {
-                let offset = usizeat(rel, 0)?;
-                let info = u64at(rel, 8)?;
-                let kind = info as u32;
-                let (name, section, value) = self.symbol(table, (info >> 32) as usize)?;
-                let symbol = if section == 0 {
+            for at in (0..r.data.len()).step_by(width) {
+                let rel = relocation(r.kind, &r.data[at..at + width])?;
+                let (name, section, value, _) = self.symbol(table, rel.symbol)?;
+                let symbol = if section == usize::from(SHN_UNDEF) {
                     resolve(name).ok_or(Error::Unsupported)?
-                } else if section == 0xfff1 {
+                } else if section == usize::from(SHN_ABS) {
                     value
                 } else {
                     let s = self.section(section)?;
-                    if section == 0 || value > s.size as u64 {
+                    if value > s.size as u64 {
                         return Err(Error::Unsupported);
                     }
                     gpu_base
@@ -528,17 +541,16 @@ impl<'a> Cubin<'a> {
                         .and_then(|a| a.checked_add(value))
                         .ok_or(Error::Bounds)?
                 };
-                if kind == 0x4b {
+                if rel.kind == 0x4b {
                     // A call to a function: its absolute address in the 128-bit
                     // instruction at bits 24.., with bits 22 and 23 set, as the
                     // driver's own loaded copy shows (functions are 256-aligned,
                     // so the address's low byte is zero).
-                    let addend = if r.kind == 4 { u64at(rel, 16)? } else { 0 };
-                    let a = symbol.wrapping_add(addend);
-                    if a & 0xff != 0 || a >= 1 << 48 || offset + 16 > target.size {
+                    let a = symbol.wrapping_add(rel.addend.unwrap_or(0));
+                    if a & 0xff != 0 || a >= 1 << 48 || rel.at + 16 > target.size {
                         return Err(Error::Unsupported);
                     }
-                    let at = target_at + offset;
+                    let at = target_at + rel.at;
                     let mut w = u128::from_le_bytes(
                         out[at..at + 16].try_into().map_err(|_| Error::Bounds)?,
                     );
@@ -546,29 +558,27 @@ impl<'a> Cubin<'a> {
                     out[at..at + 16].copy_from_slice(&w.to_le_bytes());
                     continue;
                 }
-                let (delta, size) = match kind {
-                    2 => (0, 8),
+                let (delta, size) = match rel.kind {
+                    2 => (0, 8usize),
                     0x38 | 0x39 => (4, 4),
-                    _ => {
-                        return Err(Error::Unsupported);
-                    }
+                    _ => return Err(Error::Unsupported),
                 };
-                if offset.checked_add(delta + size).ok_or(Error::Bounds)? > target.size {
+                if rel.at.checked_add(delta + size).ok_or(Error::Bounds)? > target.size {
                     return Err(Error::Bounds);
                 }
-                let at = target_at + offset + delta;
-                let addend = if r.kind == 4 {
-                    u64at(rel, 16)?
-                } else if size == 8 {
-                    u64at(out, at)?
-                } else {
-                    return Err(Error::Unsupported);
+                let at = target_at + rel.at + delta;
+                let addend = match rel.addend {
+                    Some(addend) => addend,
+                    None if size == 8 => {
+                        u64::from_le_bytes(out[at..at + 8].try_into().map_err(|_| Error::Bounds)?)
+                    }
+                    None => return Err(Error::Unsupported),
                 };
                 let result = symbol.wrapping_add(addend);
                 if size == 8 {
                     out[at..at + 8].copy_from_slice(&result.to_le_bytes());
                 } else {
-                    let v = if kind == 0x39 {
+                    let v = if rel.kind == 0x39 {
                         (result >> 32) as u32
                     } else {
                         result as u32
@@ -578,6 +588,40 @@ impl<'a> Cubin<'a> {
             }
         }
         Ok(())
+    }
+}
+impl<'a> Section<'a> {
+    fn of(
+        index: usize,
+        headers: &'a [Header],
+        sections: &SectionTable<'a, Elf>,
+        blob: &'a [u8],
+    ) -> Result<Self> {
+        let header = headers.get(index).ok_or(Error::Bounds)?;
+        let name = sections
+            .section_name(ENDIAN, header)
+            .map_err(|_| Error::Invalid)?;
+        let alignment = usize::try_from(u64::from(header.sh_addralign(ENDIAN)))
+            .map_err(|_| Error::Bounds)?
+            .max(1);
+        if !alignment.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
+        Ok(Section {
+            index,
+            name: core::str::from_utf8(name).map_err(|_| Error::Invalid)?,
+            kind: header.sh_type(ENDIAN),
+            flags: header.sh_flags(ENDIAN).into(),
+            size: usize::try_from(u64::from(header.sh_size(ENDIAN))).map_err(|_| Error::Bounds)?,
+            alignment,
+            link: header.sh_link(ENDIAN) as usize,
+            info: header.sh_info(ENDIAN),
+            offset: usize::try_from(u64::from(header.sh_offset(ENDIAN)))
+                .map_err(|_| Error::Bounds)?,
+            data: header.data(ENDIAN, blob).map_err(|_| Error::Bounds)?,
+            entry_size: usize::try_from(u64::from(header.sh_entsize(ENDIAN)))
+                .map_err(|_| Error::Bounds)?,
+        })
     }
 }
 impl<'a> Kernel<'a> {
@@ -602,7 +646,7 @@ impl<'a> Kernel<'a> {
         })
     }
     pub fn constant(self, bank: usize) -> Result<Section<'a>> {
-        for i in 0..self.cubin.count {
+        for i in 0..self.cubin.count() {
             let s = self.cubin.section(i)?;
             if let Some(tail) = s.name.strip_prefix(".nv.constant") {
                 let mut parts = tail.splitn(2, '.');
@@ -673,5 +717,32 @@ impl<'a> Kernel<'a> {
             return Err(Error::Arguments);
         }
         Ok(n)
+    }
+}
+/// One relocation entry, whichever table form the module uses.
+fn relocation(kind: u32, entry: &[u8]) -> Result<Relocated> {
+    let offset = |b: &[u8], o: usize| -> Result<usize> {
+        Ok(
+            usize::try_from(u64::from_le_bytes(bytes(b, o, 8)?.try_into().unwrap()))
+                .map_err(|_| Error::Bounds)?,
+        )
+    };
+    // `r_info` packs the symbol in the high 32 bits and the type in the low.
+    let info =
+        || -> Result<u64> { Ok(u64::from_le_bytes(bytes(entry, 8, 8)?.try_into().unwrap())) };
+    if kind == SHT_RELA {
+        Ok(Relocated {
+            at: offset(entry, 0)?,
+            kind: info()? as u32,
+            addend: Some(u64::from_le_bytes(bytes(entry, 16, 8)?.try_into().unwrap())),
+            symbol: (info()? >> 32) as usize,
+        })
+    } else {
+        Ok(Relocated {
+            at: offset(entry, 0)?,
+            kind: info()? as u32,
+            addend: None,
+            symbol: (info()? >> 32) as usize,
+        })
     }
 }
