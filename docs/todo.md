@@ -575,6 +575,18 @@ agree (quotes 395, 396).
   The compatibility writers and policy binding still need consolidation;
   no GPU execution or completed item 5 is claimed.
 
+- The charged Join frame now holds a dictionary for every layer and one
+  publication version. An owner can publish the whole policy bank between
+  Steps without reading routed keys. Both prompt and captured consumers select
+  that bank and skip their compatibility writers inside the accepted Step.
+  Captured Probe membership follows the published destinations while retaining
+  actual RAM/cache source checks, tail behavior and pending swap destinations.
+  Host coverage uses different first/last-layer dictionaries, rejects late
+  compatibility calls, and runs prepared Probe/Resident/Scan banks through the
+  complete controller and cancellation paths. Every dictionary remains unchanged
+  after retirement. The generic owner/policy-loader port is next; no dynamic
+  policy invocation is added to the token path.
+
 - Now: the strategy for each group is the walk's own code.
 - Change: the Image declares `Join(group, keys, strategy, table)`; the policy
   picks `resident`, `probe` or `scan` and writes the split table. Item 4's

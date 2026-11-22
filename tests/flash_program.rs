@@ -511,8 +511,7 @@ fn composition_binding(
         let g = model.prompt().weights().geometry().unwrap();
         let rows = 2;
         let keys: Vec<_> = (0..rows * g.top_k).map(|i| (i % 3) as i32).collect();
-        let strategy = composition.host(H::JoinStrategy).unwrap();
-        let table = composition.host(H::JoinTable).unwrap();
+        let (strategy, table) = composition.join_ranges(layer).unwrap();
         // Explicit emulated policy publication into the SAME charged coherent
         // frame. No route arithmetic, weight ownership or GPU initialization.
         unsafe {
@@ -643,6 +642,7 @@ fn composition_binding(
                     composition
                         .host_pointer(H::JoinStrategy)
                         .cast::<u32>()
+                        .add(layer as usize)
                         .read_volatile()
                 };
                 assert_eq!(strategy, Strategy::Probe as u32);
@@ -655,6 +655,38 @@ fn composition_binding(
                 .unwrap();
                 assert_eq!(unsafe { window.target(0) }, Ok(Target::Cpu));
             }
+        }
+        // Publish dictionaries before any Step. Neither consumer calls its
+        // route-time compatibility writer while this bank is selected.
+        unsafe {
+            composition.publish_join_policy(123, |layer, out| {
+                out.fill(Target::Cpu as u32);
+                out[(layer % 3) as usize] = Target::Resident as u32;
+                Ok(Strategy::Probe)
+            })
+        }
+        .unwrap();
+        for layer in [0, model.live().residency.layers - 1] {
+            let policy = unsafe {
+                composition.publish_join(layer, 1, 999, |_, _| panic!("late prompt writer"))
+            }
+            .unwrap();
+            assert_eq!(policy.table.version, 123);
+            unsafe { window.publish(999, layer, 1, |_, _| panic!("late captured writer")) }
+                .unwrap();
+            assert_eq!(window.version(), 123);
+            for e in 0..3 {
+                let expected = if e == layer % 3 {
+                    Target::Resident
+                } else {
+                    Target::Cpu
+                };
+                assert_eq!(policy.table.target(e), Ok(expected));
+                assert_eq!(unsafe { window.target(e) }, Ok(expected));
+            }
+        }
+        unsafe {
+            composition.clear_join_policy();
         }
         assert!(unsafe { composition.window_join(model, &[&host], pointer) }.is_err());
         owner.retire(keys);
@@ -713,6 +745,7 @@ fn composition_binding(
         H::JoinStrategy,
         H::JoinTable,
         H::JoinSeed,
+        H::JoinPolicyVersion,
     ] {
         let span = layout.host(id);
         let range = composition.host(id).unwrap();

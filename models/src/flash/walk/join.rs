@@ -15,10 +15,13 @@ pub struct WindowJoin {
     strategy: *mut u32,
     targets: *mut u32,
     version: u64,
+    layer: u32,
+    policy_version: *const u64,
 }
 impl WindowJoin {
     /// # Safety
     /// CPU pointers are the exact coherent aliases of these MMU-fenced ranges.
+    /// `policy_version` is the retained frame's initialized coherent version word.
     /// The activation excludes policy/row writers while the Walk reads/writes
     /// them, and retains the backing and mappings through accepted Op drainage.
     pub unsafe fn after_mapping(
@@ -28,16 +31,24 @@ impl WindowJoin {
         keys: *const i32,
         strategy: *mut u32,
         targets: *mut u32,
+        policy_version: *const u64,
     ) -> Result<Self> {
+        if ranges[1].bytes() < u64::from(layers) * 4
+            || ranges[2].bytes() < u64::from(layers) * u64::from(declaration.entries) * 4
+        {
+            return Err(Error::Invalid);
+        }
         for (d, range) in [declaration.keys, declaration.strategy, declaration.table]
             .into_iter()
             .zip(ranges)
         {
-            if (d.value, d.bytes) != (range.address(), range.bytes()) {
+            if d.value != range.address() || d.bytes > range.bytes() {
                 return Err(Error::Invalid);
             }
         }
-        if layers == 0
+        if policy_version.is_null()
+            || policy_version as usize % 8 != 0
+            || layers == 0
             || [keys as usize, strategy as usize, targets as usize]
                 .iter()
                 .any(|&p| p == 0 || p % 4 != 0)
@@ -51,6 +62,8 @@ impl WindowJoin {
             strategy,
             targets,
             version: 0,
+            layer: 0,
+            policy_version,
         })
     }
     pub fn declaration(&self) -> Declaration {
@@ -79,7 +92,8 @@ impl WindowJoin {
             Ok(Strategy::Probe)
         })
     }
-    /// Publish into the captured Join's actual strategy/target CPU aliases.
+    /// Select the already-published bank; otherwise publish compatibility data
+    /// into the captured Join's actual strategy/target CPU aliases.
     /// # Safety
     /// The captured route producer fenced. One owner excludes policy/row
     /// writers through publication and the ensuing Walk, whose accepted
@@ -94,15 +108,29 @@ impl WindowJoin {
         if layer >= self.layers || rows == 0 || rows > self.declaration.rows {
             return Err(Error::Invalid);
         }
+        self.layer = layer;
+        let prepared = self.policy_version.read_volatile();
+        if prepared != 0 {
+            self.version = prepared;
+            return Ok(());
+        }
         let keys =
             core::slice::from_raw_parts(self.keys, rows as usize * self.declaration.top_k as usize);
-        let split =
-            core::slice::from_raw_parts_mut(self.targets, self.declaration.entries as usize);
+        let split = core::slice::from_raw_parts_mut(
+            self.targets
+                .add(layer as usize * self.declaration.entries as usize),
+            self.declaration.entries as usize,
+        );
         let strategy = write(keys, split)?;
-        self.strategy.write_volatile(strategy as u32);
+        self.strategy
+            .add(layer as usize)
+            .write_volatile(strategy as u32);
         fence(Ordering::SeqCst);
         self.version = version;
         Ok(())
+    }
+    pub(super) unsafe fn prepared(&self) -> bool {
+        self.policy_version.read_volatile() != 0
     }
     pub fn version(&self) -> u64 {
         self.version
@@ -112,18 +140,26 @@ impl WindowJoin {
             return Err(Error::Invalid);
         }
         self.targets
-            .add(expert as usize)
+            .add(self.layer as usize * self.declaration.entries as usize + expert as usize)
             .write_volatile(Target::Probe as u32);
         fence(Ordering::SeqCst);
         Ok(())
     }
     /// Fresh immutable view only for this read; no slice crosses publication.
     pub unsafe fn target(&self, expert: u32) -> Result<Target> {
-        let strategy: Strategy = self.strategy.read_volatile().try_into()?;
+        let strategy: Strategy = self
+            .strategy
+            .add(self.layer as usize)
+            .read_volatile()
+            .try_into()?;
         if strategy != Strategy::Probe {
             return Err(Error::Invalid);
         }
-        let split = core::slice::from_raw_parts(self.targets, self.declaration.entries as usize);
+        let split = core::slice::from_raw_parts(
+            self.targets
+                .add(self.layer as usize * self.declaration.entries as usize),
+            self.declaration.entries as usize,
+        );
         Table::from_policy(strategy, self.version, split).target(expert)
     }
 }
@@ -188,8 +224,9 @@ mod tests {
     #[test]
     fn captured_groups_consume_targets_and_keep_original_pair_order() {
         let keys = [2, 0, 2, 1, 0, 3];
-        let mut strategy = Strategy::Probe as u32;
-        let mut split = [Target::Cpu as u32; 4];
+        let mut strategy = [Strategy::Probe as u32; 2];
+        let mut split = [Target::Cpu as u32; 8];
+        let policy_version = 0u64;
         let port = |value, bytes| Resolved {
             kind: Operand::LIVE,
             value,
@@ -208,9 +245,11 @@ mod tests {
             },
             layers: 2,
             keys: keys.as_ptr(),
-            strategy: &mut strategy,
+            strategy: strategy.as_mut_ptr(),
             targets: split.as_mut_ptr(),
             version: 0,
+            layer: 0,
+            policy_version: &policy_version,
         };
         let mut pointers = [0; 6];
         let mut starts = [0; 7];

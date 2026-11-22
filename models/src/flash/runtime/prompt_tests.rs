@@ -72,6 +72,16 @@ fn published_scan_join(
     JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     Ok(modelos_core::model::join::Strategy::Scan)
 }
+fn forbidden_late_join(
+    _: &[i32],
+    _: &[bool],
+    _: &[bool],
+    _: u32,
+    _: usize,
+    _: &mut [u32],
+) -> Result<modelos_core::model::join::Strategy> {
+    panic!("prepared policy must not call a writer inside its Step")
+}
 impl CpuKernels for Source<'_> {
     fn run(&mut self, kernel: u64, args: u64, _: Rows) -> Result<()> {
         assert_eq!(kernel, crate::flash::walk::PROMPT_SOURCE);
@@ -332,16 +342,19 @@ fn complete_prompt_prefix_retires_only_after_all_layers_and_mtp_fence() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(|| {
-            whole_prefix(false, false, false);
-            whole_prefix(true, false, false);
-            whole_prefix(true, true, false);
-            whole_prefix(true, false, true);
+            whole_prefix(false, false, false, false);
+            whole_prefix(true, false, false, false);
+            whole_prefix(true, true, false, false);
+            whole_prefix(true, false, true, false);
+            whole_prefix(true, false, false, true);
+            whole_prefix(true, true, false, true);
+            whole_prefix(true, false, true, true);
         })
         .unwrap()
         .join()
         .unwrap();
 }
-fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool) {
+fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepublished: bool) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -583,10 +596,31 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool) {
     slot.registry = Some(registry);
     slot.mappings = &mappings;
     slot.filler = Some(&filler);
+    if prepublished {
+        unsafe {
+            composition.publish_join_policy(188, |_, targets| {
+                use modelos_core::model::join::{Strategy, Target};
+                if scan_join {
+                    targets.fill(Target::Probe as u32);
+                    return Ok(Strategy::Scan);
+                }
+                targets.fill(Target::Cpu as u32);
+                targets[..members as usize].fill(Target::Resident as u32);
+                Ok(if resident_join {
+                    Strategy::Resident
+                } else {
+                    Strategy::Probe
+                })
+            })
+        }
+        .unwrap();
+    }
     slot.bind_composition(composition);
     slot.bind_resident_sources(resident);
     if other_bank {
-        slot.bind_join_writer(if scan_join {
+        slot.bind_join_writer(if prepublished {
+            forbidden_late_join
+        } else if scan_join {
             published_scan_join
         } else if resident_join {
             published_resident_join
@@ -685,7 +719,10 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool) {
                     )
                 }
                 .unwrap();
-                assert_eq!(published.table.version, serial);
+                assert_eq!(
+                    published.table.version,
+                    if prepublished { 188 } else { serial }
+                );
                 assert_eq!(
                     published.table.target(g.experts - 1),
                     Ok(modelos_core::model::join::Target::Cpu)
@@ -835,9 +872,41 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool) {
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + 2);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(selected));
         }
+        if prepublished {
+            use modelos_core::model::join::{Strategy, Target};
+            let c = slot.composition.as_ref().unwrap();
+            for layer in 0..g.layers {
+                let policy = unsafe { c.join_policy(layer, 1, serial) }.unwrap();
+                assert_eq!(policy.table.version, 188);
+                assert_eq!(
+                    policy.table.strategy,
+                    if scan_join {
+                        Strategy::Scan
+                    } else if resident_join {
+                        Strategy::Resident
+                    } else {
+                        Strategy::Probe
+                    }
+                );
+                for e in 0..g.experts {
+                    assert_eq!(
+                        policy.table.target(e),
+                        Ok(if scan_join {
+                            Target::Probe
+                        } else if e < members {
+                            Target::Resident
+                        } else {
+                            Target::Cpu
+                        })
+                    );
+                }
+            }
+        }
         assert!(slot.is_idle());
         if other_bank {
-            let expected = if scan_join && cancel_at.is_some() {
+            let expected = if prepublished {
+                0
+            } else if scan_join && cancel_at.is_some() {
                 1
             } else if cancel_at == Some(super::Phase::Route) {
                 0

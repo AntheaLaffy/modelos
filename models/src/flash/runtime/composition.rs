@@ -54,10 +54,12 @@ pub enum HostBuffer {
     JoinStrategy,
     JoinTable,
     JoinSeed,
+    JoinPolicyVersion,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
     pub rows: u32,
+    pub layers: u32,
     pub experts: u32,
     pub top_k: u32,
     pub units: u32,
@@ -65,7 +67,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 13],
-    host: [Span; 19],
+    host: [Span; 20],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -147,7 +149,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 19];
+        let mut host = [Span::default(); 20];
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([
@@ -177,9 +179,10 @@ impl CompositionLayout {
                     + modelos_core::memory::tier::POOL_CHUNKS) as u64,
                 core::mem::size_of::<&Mapping>() as u64,
             ])?,
-            4,
-            u64::from(g.experts) * 4,
+            u64::from(g.layers) * 4,
+            bytes(&[u64::from(g.layers), u64::from(g.experts), 4])?,
             join.host_bytes,
+            8,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -209,6 +212,7 @@ impl CompositionLayout {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             rows,
+            layers: g.layers,
             experts: g.experts,
             top_k: g.top_k,
             units,
@@ -397,7 +401,73 @@ impl<'a> Composition<'a> {
             keys_cpu,
             self.host_pointer(HostBuffer::JoinStrategy).cast(),
             self.host_pointer(HostBuffer::JoinTable).cast(),
+            self.host_pointer(HostBuffer::JoinPolicyVersion).cast(),
         )
+    }
+    /// One Image-declared layer's strategy and split in the charged frame.
+    pub fn join_ranges(&self, layer: u32) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
+        if layer >= self.frame.layout.layers {
+            return Err(Error::Invalid);
+        }
+        let entries = u64::from(self.frame.layout.experts);
+        Ok((
+            subrange(
+                self.host(HostBuffer::JoinStrategy)?,
+                u64::from(layer) * 4,
+                4,
+            )?,
+            subrange(
+                self.host(HostBuffer::JoinTable)?,
+                u64::from(layer) * entries * 4,
+                entries * 4,
+            )?,
+        ))
+    }
+    /// Publish all layer dictionaries between Steps, without reading route keys.
+    /// # Safety
+    /// Exclusive Instance owner: all accepted CPU/GPU/table readers drained;
+    /// retain this frame/mapping and exclude writers throughout the next Step.
+    pub unsafe fn publish_join_policy(
+        &self,
+        version: u64,
+        mut write: impl FnMut(u32, &mut [u32]) -> Result<modelos_core::model::join::Strategy>,
+    ) -> Result<()> {
+        if version == 0 {
+            return Err(Error::Invalid);
+        }
+        self.clear_join_policy();
+        let experts = self.frame.layout.experts as usize;
+        for layer in 0..self.frame.layout.layers {
+            let targets = core::slice::from_raw_parts_mut(
+                self.host_pointer(HostBuffer::JoinTable)
+                    .cast::<u32>()
+                    .add(layer as usize * experts),
+                experts,
+            );
+            let strategy = write(layer, targets)?;
+            self.host_pointer(HostBuffer::JoinStrategy)
+                .cast::<u32>()
+                .add(layer as usize)
+                .write_volatile(strategy as u32);
+        }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        self.host_pointer(HostBuffer::JoinPolicyVersion)
+            .cast::<u64>()
+            .write_volatile(version);
+        Ok(())
+    }
+    /// # Safety
+    /// Exclusive owner between Steps, after every policy/table/source reader drained.
+    pub unsafe fn clear_join_policy(&self) {
+        self.host_pointer(HostBuffer::JoinPolicyVersion)
+            .cast::<u64>()
+            .write_volatile(0);
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    }
+    unsafe fn join_version(&self) -> u64 {
+        self.host_pointer(HostBuffer::JoinPolicyVersion)
+            .cast::<u64>()
+            .read_volatile()
     }
     fn join_declaration(
         &self,
@@ -421,12 +491,12 @@ impl<'a> Composition<'a> {
             },
         )?;
         let declaration = declaration.ok_or(Error::Invalid)?;
-        for (declared, id) in [
-            (declaration.keys, HostBuffer::RouteIds),
-            (declaration.strategy, HostBuffer::JoinStrategy),
-            (declaration.table, HostBuffer::JoinTable),
+        let (strategy, table) = self.join_ranges(layer)?;
+        for (declared, bound) in [
+            (declaration.keys, self.host(HostBuffer::RouteIds)?),
+            (declaration.strategy, strategy),
+            (declaration.table, table),
         ] {
-            let bound = self.host(id)?;
             if (declared.value, declared.bytes) != (bound.address(), bound.bytes()) {
                 return Err(Error::Invalid);
             }
@@ -446,17 +516,23 @@ impl<'a> Composition<'a> {
         write: impl FnOnce(&[i32], &mut [u32]) -> Result<modelos_core::model::join::Strategy>,
     ) -> Result<super::super::vocabulary::JoinPolicy<'a>> {
         let declaration = self.join_declaration(layer, rows)?;
+        if self.join_version() != 0 {
+            return self.join_policy(layer, rows, version);
+        }
         let keys = core::slice::from_raw_parts(
             self.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
             rows as usize * declaration.top_k as usize,
         );
         let split = core::slice::from_raw_parts_mut(
-            self.host_pointer(HostBuffer::JoinTable).cast::<u32>(),
+            self.host_pointer(HostBuffer::JoinTable)
+                .cast::<u32>()
+                .add(layer as usize * declaration.entries as usize),
             declaration.entries as usize,
         );
         let strategy = write(keys, split)?;
         self.host_pointer(HostBuffer::JoinStrategy)
             .cast::<u32>()
+            .add(layer as usize)
             .write_volatile(strategy as u32);
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         self.join_policy(layer, rows, version)
@@ -476,16 +552,27 @@ impl<'a> Composition<'a> {
         let strategy: Strategy = self
             .host_pointer(HostBuffer::JoinStrategy)
             .cast::<u32>()
+            .add(layer as usize)
             .read_volatile()
             .try_into()?;
         let split = core::slice::from_raw_parts(
-            self.host_pointer(HostBuffer::JoinTable).cast::<u32>(),
+            self.host_pointer(HostBuffer::JoinTable)
+                .cast::<u32>()
+                .add(layer as usize * declaration.entries as usize),
             declaration.entries as usize,
         );
         super::super::vocabulary::JoinPolicy::after_policy(
-            Table::from_policy(strategy, version, split),
-            self.host(HostBuffer::JoinStrategy)?,
-            self.host(HostBuffer::JoinTable)?,
+            Table::from_policy(
+                strategy,
+                if self.join_version() == 0 {
+                    version
+                } else {
+                    self.join_version()
+                },
+                split,
+            ),
+            self.join_ranges(layer)?.0,
+            self.join_ranges(layer)?.1,
         )
         .map_err(|_| Error::Invalid)
     }
@@ -856,8 +943,17 @@ impl modelos_core::model::graph::Places for Composition<'_> {
     fn state(&self, _: u32) -> Result<(u64, u64)> {
         Err(Error::Invalid)
     }
-    fn live(&self, _: u32, role: u32) -> Result<(u64, u64)> {
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         use super::super::vocabulary;
+        if matches!(role, vocabulary::JOIN_STRATEGY | vocabulary::JOIN_TABLE) {
+            let (strategy, table) = self.join_ranges(layer)?;
+            let range = if role == vocabulary::JOIN_STRATEGY {
+                strategy
+            } else {
+                table
+            };
+            return Ok((range.address(), range.bytes()));
+        }
         let device = match role {
             vocabulary::JOIN_WORKSPACE => Some(DeviceBuffer::JoinWorkspace),
             vocabulary::JOIN_DEVICE_COUNTS => Some(DeviceBuffer::JoinCounts),

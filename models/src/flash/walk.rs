@@ -2029,6 +2029,7 @@ impl Walk {
             num => num,
         } as usize;
         let share = (missed * pcie_num) >> 8;
+        let prepared = unsafe { self.join.prepared() };
         let room = self.staging_cap.min(64);
         let mut fetches = 0usize;
         unsafe { self.start.add(groups).write_volatile(entries as i32) };
@@ -2050,6 +2051,12 @@ impl Walk {
                 if swap.layer != step || swap.landed || fetches == room {
                     continue;
                 }
+                if prepared
+                    && unsafe { self.join.target(swap.incoming) }?
+                        != modelos_core::model::join::Target::Probe
+                {
+                    continue;
+                }
                 let Some(k) = misses[..missed].iter().position(|&e| e == swap.incoming) else {
                     continue;
                 };
@@ -2058,13 +2065,22 @@ impl Walk {
                 };
                 let into =
                     self.cache_base + unsafe { self.cache_offsets.add(swap.slot as usize).read() };
-                unsafe { self.join.set_probe(swap.incoming) }?;
+                if !prepared {
+                    unsafe { self.join.set_probe(swap.incoming) }?;
+                }
                 self.pcie_group(fetches, &mut entries, n, swap.incoming, blob, into);
                 entry.store(word | PENDING_LANDED, Ordering::Release);
                 picked[k] = true;
                 fetches += 1;
             }
-            for k in missed - share..missed {
+            let first = if prepared { 0 } else { missed - share };
+            for k in first..missed {
+                if prepared
+                    && unsafe { self.join.target(misses[k]) }?
+                        != modelos_core::model::join::Target::Probe
+                {
+                    continue;
+                }
                 if fetches == room {
                     break;
                 }
@@ -2074,7 +2090,9 @@ impl Walk {
                 let Some(blob) = self.pool_gpu(step, misses[k]) else {
                     continue;
                 };
-                unsafe { self.join.set_probe(misses[k]) }?;
+                if !prepared {
+                    unsafe { self.join.set_probe(misses[k]) }?;
+                }
                 self.pcie_group(fetches, &mut entries, n, misses[k], blob, 0);
                 picked[k] = true;
                 fetches += 1;
