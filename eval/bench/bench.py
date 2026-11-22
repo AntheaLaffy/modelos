@@ -294,7 +294,8 @@ def cmd_run(a, entry=None):
     # A lifecycle scene may keep its corpus at the top level (next to the
     # nested `lifecycle` block) or inside that block; accept either.
     effective = scene if scene.get("corpus") else (scene.get("lifecycle") or scene)
-    if e["kind"] == "perf" and not effective.get("corpus"):
+    # A Strata baseline scene names its prompts inside its own block.
+    if e["kind"] == "perf" and not effective.get("corpus") and "strata_baseline" not in scene:
         raise SystemExit(f"{a.experiment}: a perf scene needs a corpus")
     # A repository corpus must exist; a path under /data is supplied by the
     # guest mount and is checked there.

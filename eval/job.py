@@ -1100,7 +1100,7 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
             if config is None:
                 raise ValueError("perf requires --config MANIFEST; see docs/test-plan.md")
             perf_config = json.loads(config.read_text())
-            if perf_config["engine"] == "modelos" and (
+            if perf_config.get("engine") == "modelos" and (
                 perf_config.get("payload") or perf_config.get("disk")
             ):
                 raise ValueError("ModelOS perf boots the canonical build from its NVMe ESP")

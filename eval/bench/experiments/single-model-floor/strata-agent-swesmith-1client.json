@@ -23,7 +23,5 @@
   "model_source": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
   "precision": "IQ3_S mixed experts/dense, IQ4_NL PLE, production Q2_0 MTP; INT8 KV",
   "agent_corpus": "bench/corpora/agent-swesmith-flash.jsonl"
- },
- "corpus": "bench/corpora/agent-swesmith-flash.jsonl",
- "engine": "strata"
+ }
 }
