@@ -250,6 +250,17 @@ NATIVE_MTP_EXPERT_KERNELS = [
 ]
 
 
+# Original per-row PLE history chain. Append after existing roles so no
+# retained catalogue binding changes its identity.
+NATIVE_PLE_KERNELS = [
+    ('native_ple_norm', '6strata7kernels', 'weighted_rms_norm', 'ILi256EE', 'native_gr_norm_cu'),
+    ('native_ple_gate', '6strata7kernels', 'gate_kernel', '', 'native_ple_postops_cu'),
+    ('native_ple_broadcast', '6strata7kernels', 'broadcast_kernel', '', 'native_ple_postops_cu'),
+    ('native_ple_conv', '6strata7kernels', 'conv_residual_kernel', '', 'native_ple_postops_cu'),
+    ('native_ple_history', '6strata7kernels', 'history_advance_kernel', '', '6_ple_cu'),
+]
+
+
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
         raise ValueError('Fatbin entry is not a 64-bit ELF module')
@@ -330,7 +341,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if parallel:
         kernels += PARALLEL_KERNELS
     if kernel_modules:
-        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS
+        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS+NATIVE_PLE_KERNELS
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where

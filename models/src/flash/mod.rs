@@ -23,6 +23,8 @@ pub mod native_moe;
 pub mod native_mtp_experts;
 /// Drafter HC views over the original fused kernels and shared bindings.
 pub mod native_mtp_hc;
+/// Original native PLE normalization, gate, convolution and history arguments.
+pub mod native_ple;
 /// Original native decode QSA argument layouts.
 pub mod native_qsa;
 
