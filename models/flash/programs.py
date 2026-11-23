@@ -193,6 +193,17 @@ NATIVE_MOE_KERNELS = [
     ('native_router_multi', '6strata7kernels', 'route_multi', '', 'native_router_cu'),
     ('native_shared_swiglu_q81', '6strata7kernels', 'native_swiglu_quantize_q8_1_kernel', '', 'native_mmvq_cu'),
     ('native_shared_sigmoid_scale', '6strata7kernels', 'sigmoid_scale_rows_vec4_kernel', '', 'shared_expert_cu'),
+] + [
+    (f'native_grouped_gu_{kind}_{staged}', '6strata7kernels', 'native_gu_swiglu_kernel',
+     f'ILi{kind}ELb{staged}EE', 'iq_kernels_cu')
+    for kind in (18,21,22) for staged in (0,1)
+] + [
+    ('native_grouped_gu_23_0', '6strata7kernels', 'native_gu_swiglu_kernel',
+     'ILi23ELb0EE', 'iq_kernels_cu'),
+] + [
+    (f'native_grouped_down_{kind}_{sub16}', '6strata7kernels', 'native_down_multi_kernel',
+     f'ILi{kind}ELb{sub16}EE', 'iq_kernels_cu')
+    for kind in (20,42) for sub16 in (0,1)
 ]
 
 # Original small-block forms for the shared Expert's compiled 640-wide down

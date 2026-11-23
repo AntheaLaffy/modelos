@@ -231,3 +231,116 @@ impl super::Model<'_> {
         )
     }
 }
+
+/// Original NativeExpertLayout, passed by value to grouped GU and down.
+/// Dimensions, GGUF row sizes and blob offsets come from the Image catalogue.
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct ExpertLayout {
+    pub gu_type: u32,
+    pub down_type: u32,
+    pub hidden: u64,
+    pub feed_forward: u64,
+    pub gu_row: u64,
+    pub down_row: u64,
+    pub up_offset: u64,
+    pub down_offset: u64,
+    pub bytes: u64,
+    pub tail_offset: u64,
+    pub hadamard: u32,
+    pub signs: u64,
+}
+impl ExpertLayout {
+    pub fn from_format(f: &super::Format) -> Result<Self> {
+        if (f.n, f.ff) != (2560, 640) || f.hadamard != 0 || f.tail != 0 {
+            return Err(Error::Unsupported);
+        }
+        Ok(Self {
+            gu_type: f.gu_type,
+            down_type: f.down_type,
+            hidden: u64::from(f.n),
+            feed_forward: u64::from(f.ff),
+            gu_row: f.gu_row,
+            down_row: f.down_row,
+            up_offset: f.up,
+            down_offset: f.down,
+            bytes: f.bytes,
+            ..Self::default()
+        })
+    }
+    fn write(&self, a: &mut Arguments) {
+        a.word(self.gu_type);
+        a.word(self.down_type);
+        for v in [
+            self.hidden,
+            self.feed_forward,
+            self.gu_row,
+            self.down_row,
+            self.up_offset,
+            self.down_offset,
+            self.bytes,
+            self.tail_offset,
+        ] {
+            a.wide(v);
+        }
+        a.word(self.hadamard);
+        a.wide(self.signs);
+    }
+}
+/// `entries` names token ids for GU and destination ids for down. The input
+/// is respectively the mixed Q8_1 rows or the grouped hidden Q8_1 rows.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Grouped {
+    pub pointers: u64,
+    pub starts: u64,
+    pub counts: u64,
+    pub entries: u64,
+    pub input: u64,
+    pub layout: ExpertLayout,
+    pub output: u64,
+}
+impl Grouped {
+    pub fn parameters(&self) -> Parameters {
+        let mut a = Arguments::new();
+        for v in [
+            self.pointers,
+            self.starts,
+            self.counts,
+            self.entries,
+            self.input,
+        ] {
+            a.wide(v);
+        }
+        self.layout.write(&mut a);
+        a.wide(self.output);
+        Parameters(a)
+    }
+}
+/// These booleans are original entry specializations, supplied as declaration
+/// data. They choose no partition, fill policy or alternative math kernel.
+pub fn grouped_gu_key(kind: u32, staged: bool) -> Result<&'static str> {
+    Ok(match (kind,staged) {
+        (18,false)=>"23native_gu_swiglu_kernelILi18ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
+        (18,true)=>"23native_gu_swiglu_kernelILi18ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
+        (21,false)=>"23native_gu_swiglu_kernelILi21ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
+        (21,true)=>"23native_gu_swiglu_kernelILi21ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
+        (22,false)=>"23native_gu_swiglu_kernelILi22ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
+        (22,true)=>"23native_gu_swiglu_kernelILi22ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
+        (23,false)=>"23native_gu_swiglu_kernelILi23ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
+        _=>return Err(Error::Unsupported),
+    })
+}
+pub fn grouped_down_key(kind: u32, sub16: bool) -> Result<&'static str> {
+    Ok(match (kind,sub16) {
+        (20,false)=>"24native_down_multi_kernelILi20ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
+        (20,true)=>"24native_down_multi_kernelILi20ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
+        (42,false)=>"24native_down_multi_kernelILi42ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
+        (42,true)=>"24native_down_multi_kernelILi42ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
+        _=>return Err(Error::Unsupported),
+    })
+}
+
+#[cfg(test)]
+#[path = "native_grouped_tests.rs"]
+mod grouped_tests;
