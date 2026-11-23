@@ -56,15 +56,14 @@ How work is done:
 - A choice is made by `docs/design.md` and the operator's words, written as one
   line in the lane's `cont.md`, and the work goes on.
 
-## Quotes 349 and 350: where the effort goes (review 2026-11-23 06:40 UTC)
+## Quotes 349 and 350: where the effort goes (review 2026-11-23 11:40 UTC)
 
-- Effort: Flash and the 27B (quote 332). Flash first: its prompt round at
-  Strata's chunk (item 9) and its decode round (item 9b); then the 27B's MTP
-  round and prefix rule (items 12, 13). Then step 3, whose first result is
-  many models on one GPU (number 1, quote 308).
-- Stop: Strata captures at any configuration but the baseline's
-  (`--max-context 8192`, one slot); step 3 and 4 preparation while step 2 is
-  open; work on the 0.6B.
+- Effort: correctness first. Flash's composed prompt round runs Strata's whole
+  chunk but 63 of 64 tokens differ (item 9); the 27B's MTP verification
+  diverges at output 7 (item 12). Then 9b, 4c's decode rounds, 13's second
+  half, then step 3, whose first result is number 1 (quote 308).
+- Stop: captures (the 8K one is the last); step 3 and 4 preparation; the 0.6B;
+  multi-GB writes while g485's root is above 90% (it evicted us at 10:38 UTC).
 
 ## Step 1: the design's gaps (`docs/design-status.md` parts 1 to 8). Done.
 
