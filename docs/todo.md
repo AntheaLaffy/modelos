@@ -92,7 +92,7 @@ commits.
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
 - `65eb62d6` E-9/source ABI, `85b58985` solo checkpoint; GPU r5 completed 64 tokens, 63 differ from Strata (text still open).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; exact/generic widths1..8 use two original ordinary-v4 calls.
-- `521dd8f4` restores PLE before layer1; r7 prose is coherent, tool command empty. First-layer source check:13 shared launches, only declared injection stride differs.
+- `521dd8f4` restores PLE before layer1; r7 prose is coherent, tool command empty. Source checks:13 GDN +55 QSA shared launches; only declared injection stride differs.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -101,7 +101,7 @@ commits.
 - Canonical parts: Strata baseline (`--max-context 8192`, one slot, `--prefill auto`), 2,957-token prompt (`item9-flash-agent-8k-20261123`).
 - `65eb62d6` composed both prompt chunks (2,949 + 7); `85b58985` fixed the absent solo checkpoint bank after the first decode.
 - GPU r7 after `521dd8f4`:64 fenced outputs,59 positional mismatches/first2; prose restored, tool command empty; correctness stays open.
-- First-layer source ABI:13 shared HC/GDN launches match except declared injection stride4/8; next inspect dense variants and later attention/routing; no multi-GB writes.
+- Source ABI:13 GDN +55 QSA shared launches match except declared injection stride4/8; next inspect dense variants and routing/combine; no multi-GB writes.
 - Done when: prompt Steps use Strata's chunk with coherent text, and tokens are compared with Strata on the same prompt.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
