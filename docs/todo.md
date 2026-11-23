@@ -153,7 +153,7 @@ commits.
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
 - 0.6B: `3218a360`, `89ea02af`, `091b52e3` make activation preflight count actual RAM/device Object records. Paired recorded-agent r4 completes both108-token Requests coherently: Flash runs, parks, then0.6B wakes successfully (`q27-dense-peer-agent-functional-r4-20261123`). Hosts/freestanding pass; no math/policy/budget change.
 
-- 4c support: `2253a4e9` sampler/`3b7eb30e` final HC; q27 adds typed full/subset head +int32 vocabulary views after unchanged globals/E-9 roles. Production producer/original-ABI test and required hosts pass (models93/binding2/program9; freestanding0warnings). Existing payloads reused. Next full head graph/full MTP; codex keeps MoE.
+- 4c support: full native head connects final HC, Q8_1/interleave, original-library MMVQ and clustered greedy over typed views (`3f041d09`). Source ABI/actual compiler tests pass widths1..8; required hosts/freestanding pass0warnings. IDs retain their frame; raw residuals stay for MTP. Next full MTP (original resident S2/scaled-Q8_0 path); codex keeps round/MoE.
 
 ## Step 3: one verification run, then the ten numbers
 

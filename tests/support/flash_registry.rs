@@ -14,6 +14,11 @@ pub struct Modules {
     pub max_local: u32,
 }
 pub fn modules(model: &flash::Model<'_>, owner: &mut Owner) -> Modules {
+    modules_with(model, owner, &[])
+}
+/// Explicit original entries a new graph slice needs, admitted by the same
+/// production module/Entry path as the existing prompt fixtures.
+pub fn modules_with(model: &flash::Model<'_>, owner: &mut Owner, extra: &[u32]) -> Modules {
     let prompt = model.prompt();
     let mut indices = vec![
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
@@ -21,6 +26,7 @@ pub fn modules(model: &flash::Model<'_>, owner: &mut Owner) -> Modules {
     ];
     indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
     indices.extend([0, 18, 19, 25, 26, 27, 28, 29, 30]);
+    indices.extend_from_slice(extra);
     let mut types: Vec<_> = (0..model.experts().layers())
         .flat_map(|layer| {
             let format = model.experts().format(layer).unwrap();
@@ -123,6 +129,29 @@ pub fn register<'a, 'image: 'a>(
     frame: u64,
     windows: &DriverWindows,
 ) -> (Vec<Entry<'a>>, Vec<Function<'a>>) {
+    register_payload(
+        model,
+        indices,
+        modules,
+        code,
+        templates,
+        frame,
+        windows,
+        model.payload().unwrap(),
+    )
+}
+/// The same original ELF admission over a materialized cold catalogue in
+/// host memory. This is a compiler fixture, not an installed Image receipt.
+pub fn register_payload<'a, 'image: 'a>(
+    model: &'a flash::Model<'image>,
+    indices: &[u32],
+    modules: &[u32],
+    code: &'a [Mapping],
+    templates: &'a mut [Vec<u8>],
+    frame: u64,
+    windows: &DriverWindows,
+    payload: modelos_core::image::ProgramPayload<'a>,
+) -> (Vec<Entry<'a>>, Vec<Function<'a>>) {
     let prompt = model.prompt();
     let (a, b) = prompt.symbol_modules();
     let map = |module| &code[modules.iter().position(|&n| n == module).unwrap()];
@@ -136,7 +165,7 @@ pub fn register<'a, 'image: 'a>(
         unsafe {
             Function::after_module_upload(
                 model.import_binding(module, name).unwrap().program(),
-                model.payload().unwrap(),
+                payload,
                 map(module),
             )
         }
@@ -151,7 +180,7 @@ pub fn register<'a, 'image: 'a>(
             unsafe {
                 Entry::after_module_upload(
                     model.kernel_binding(i).unwrap().unwrap().program(),
-                    model.payload().unwrap(),
+                    payload,
                     map(e.module),
                     t,
                     frame,

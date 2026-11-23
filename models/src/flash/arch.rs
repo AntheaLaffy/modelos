@@ -1861,36 +1861,70 @@ pub mod decode_head_buffer {
 /// Original final mixer, native head projection and greedy pick. Row
 /// selection comes from the Image's original-library MMVQ binding.
 pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
-    use decode_head_buffer::*;
     use super::native_head::Tensor;
+    use decode_head_buffer::*;
     let weights = model.prompt().weights();
     let g = weights.geometry().map_err(|_| Error::Invalid)?;
-    let head = weights.head_tensor(Tensor::Full).map_err(|_| Error::Invalid)?;
-    let role = weights.head_global(Tensor::Full).map_err(|_| Error::Invalid)?;
-    let scratch = g.lr.checked_add(g.hc).and_then(|n| n.checked_mul(2))
-        .and_then(|n| n.checked_add(1)).and_then(|n| n.checked_mul(g.hc))
-        .ok_or(Error::Capacity)?;
-    let mut w = modelos_core::model::graph::Writer::<5,8,5,256>::new(
-        [g.lr,g.hc,g.n,scratch,head.ne1]);
-    let one=Term::constant(1);
-    for (index,name,fact) in [(LOW,"head_low",0),(SCALES,"head_scales",1),
-        (MIXED,"head_mixed",2),(SCRATCH,"head_partials",3),(LOGITS,"head_logits",4)] {
-        w.buffer(index,name,4,[Term::rows(),Term::fact(fact),one])?;
+    let head = weights
+        .head_tensor(Tensor::Full)
+        .map_err(|_| Error::Invalid)?;
+    let role = weights
+        .head_global(Tensor::Full)
+        .map_err(|_| Error::Invalid)?;
+    let scratch =
+        g.lr.checked_add(g.hc)
+            .and_then(|n| n.checked_mul(2))
+            .and_then(|n| n.checked_add(1))
+            .and_then(|n| n.checked_mul(g.hc))
+            .ok_or(Error::Capacity)?;
+    let mut w = modelos_core::model::graph::Writer::<5, 8, 5, 256>::new([
+        g.lr, g.hc, g.n, scratch, head.ne1,
+    ]);
+    let one = Term::constant(1);
+    for (index, name, fact) in [
+        (LOW, "head_low", 0),
+        (SCALES, "head_scales", 1),
+        (MIXED, "head_mixed", 2),
+        (SCRATCH, "head_partials", 3),
+    ] {
+        w.buffer(index, name, 4, [Term::rows(), Term::fact(fact), one])?;
     }
-    w.buffer(QUANTIZED,"head_q81",36,[Term::rows(),Term::constant(g.n/32),one])?;
-    w.buffer(INTERLEAVED,"head_interleaved",68,
-        [Term::constant(g.n/32),Term::constant(8),one])?;
-    w.buffer(IDS,"head_ids",4,[Term::rows(),one,one])?;
-    let mut stage=|op,args:&[Operand]|w.stage(op,0,0,0,0,segment::HEAD,args);
-    stage("native_head_mix",&[
-        Operand {kind:Operand::LIVE,index:super::vocabulary::MTP_RESIDUAL},
-        b(LOW),b(SCALES),b(MIXED),b(SCRATCH),
-    ])?;
-    stage("native_quantize",&[b(MIXED),b(QUANTIZED),c(g.n)])?;
+    w.buffer(
+        QUANTIZED,
+        "head_q81",
+        36,
+        [Term::rows(), Term::constant(g.n / 32), one],
+    )?;
+    w.buffer(
+        INTERLEAVED,
+        "head_interleaved",
+        68,
+        [Term::constant(g.n / 32), Term::constant(8), one],
+    )?;
+    w.buffer(LOGITS, "head_logits", 4, [Term::rows(), Term::fact(4), one])?;
+    w.buffer(IDS, "head_ids", 4, [Term::rows(), one, one])?;
+    let mut stage = |op, args: &[Operand]| w.stage(op, 0, 0, 0, 0, segment::HEAD, args);
+    stage(
+        "native_head_mix",
+        &[
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::MTP_RESIDUAL,
+            },
+            b(LOW),
+            b(SCALES),
+            b(MIXED),
+            b(SCRATCH),
+        ],
+    )?;
+    stage("native_quantize", &[b(MIXED), b(QUANTIZED), c(g.n)])?;
     // The single-row vocabulary operation is a no-op, as in Strata's head.
-    stage("native_interleave",&[b(QUANTIZED),b(INTERLEAVED),c(g.n)])?;
-    stage("native_mmvq",&[b(QUANTIZED),b(INTERLEAVED),b(LOGITS),c(role),c(1)])?;
-    stage("native_greedy",&[b(LOGITS),b(IDS),c(head.ne1)])?;
+    stage("native_interleave", &[b(QUANTIZED), b(INTERLEAVED), c(g.n)])?;
+    stage(
+        "native_mmvq",
+        &[b(QUANTIZED), b(INTERLEAVED), b(LOGITS), c(role), c(1)],
+    )?;
+    stage("native_greedy", &[b(LOGITS), b(IDS), c(head.ne1)])?;
     w.finish(out)
 }
 

@@ -246,3 +246,7 @@ mod mix_tests;
 #[cfg(test)]
 #[path = "native_head_bindings_tests.rs"]
 mod bindings_tests;
+
+#[cfg(test)]
+#[path = "native_head_graph_tests.rs"]
+mod graph_tests;

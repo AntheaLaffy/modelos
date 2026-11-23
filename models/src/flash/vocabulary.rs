@@ -545,9 +545,14 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
             ),
             "native_greedy" => self.model.native_greedy_calls(
                 &super::native_head::Pick {
-                    rows, logits: range(0)?, ids: range(1)?, vocabulary: scalar(2)?,
+                    rows,
+                    logits: range(0)?,
+                    ids: range(1)?,
+                    vocabulary: scalar(2)?,
                 },
-                private, self.operands, &mut sink,
+                private,
+                self.operands,
+                &mut sink,
             ),
             "native_head_mix" => self.model.native_head_mix_calls(
                 &super::native_head::Mix {
