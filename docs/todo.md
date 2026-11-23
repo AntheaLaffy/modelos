@@ -991,6 +991,15 @@ update from these commits; no design thesis or claim changes here.
   it remains partial evidence. The cap removal builds in the same observer
   output. Fresh required host checks and the 26 capture tests pass;
   freestanding rc=0, warnings=0 (`/tmp/freestanding-81Iqt9.log`).
+  The uncapped retry stops at the older observer's unjournaled-write check
+  on a non-file-backed host page. The existing segmented observer already
+  records those changed bytes as payload; only a stale file-backed reference
+  needs that stop. The patch now reuses that published behavior. The failed
+  recording remains evidence; the next run keeps the same request and engine.
+  This observer update builds in place. Fresh required host suites and all
+  26 capture tests pass; freestanding rc=0, warnings=0
+  (`/tmp/freestanding-Mt4tKZ.log`). F7 remains open pending a complete capture
+  with its prefill geometry and the subsequent ModelOS functional check.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads

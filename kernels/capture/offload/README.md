@@ -87,3 +87,8 @@ The same patch removes the selected observer's historical 8 GiB byte cap:
 it cut off a wide prompt's checkpoint despite successful prefill boundary
 publication. The existing output writer still reports real I/O failures;
 there is no replacement byte threshold. Partial recordings remain evidence.
+It also carries the segmented observer's existing private-page handling:
+changed non-file-backed pages are serialized as payload. Only an unobserved
+change invalidating a file-backed reference stops that path. The earlier row
+observer stopped on a non-file-backed page even though it could record the
+changed bytes directly.

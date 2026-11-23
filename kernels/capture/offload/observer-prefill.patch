@@ -11,7 +11,16 @@
 -        mos_capture_stats();
 -        _exit(209);
 -    }
-@@ -2410,0 +2402,29 @@
+@@ -1412 +1403,7 @@
+-    if (full && s->known[page] && s->cpu_hash[page]!=cpu_hash && !s->dirty[page] && !s->gpu_output[page] && s->owned[page]) {
++    /* A CPU write to a FILE-BACKED page that nobody annotated leaves its kind-47 reference (file offset + hash)
++     * stale, and the replay would take the file's bytes for the page's: that is the abort.  A page with no file
++     * reference has nothing to invalidate, because the payload record below carries its bytes: record it.
++     * r5's evidence: bank 37's page 0x158000 sits in a 64 KiB driver chunk inside a promoted 2 MiB cudaHostAlloc
++     * pool, holds small integers, and matches no mos_roles[] range (file=0). */
++    if (full && s->known[page] && s->cpu_hash[page]!=cpu_hash && !s->dirty[page] && !s->gpu_output[page] &&
++        s->owned[page] && s->file[page]) {
+@@ -2410,0 +2408,29 @@
 +static uintptr_t mos_prefill_owner;
 +static int64_t mos_prefill_chunk;
 +static unsigned mos_prefill_active;
