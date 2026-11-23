@@ -213,7 +213,7 @@ impl CompositionLayout {
             let t = model.image().graphs.get(i).map_err(|_| Error::Invalid)?;
             if t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT {
                 kernels = kernels.max(
-                    (rows as usize)
+                    (rows.min(super::MTP_ROWS) as usize)
                         .checked_mul(t.qmds().div_ceil(t.rows()) as usize)
                         .ok_or(Error::Capacity)?,
                 );
@@ -222,7 +222,11 @@ impl CompositionLayout {
         let copies = (g.experts as usize)
             .checked_mul(3)
             .ok_or(Error::Capacity)?
-            .max((rows as usize).checked_mul(4).ok_or(Error::Capacity)?)
+            .max(
+                (rows.min(super::MTP_ROWS) as usize)
+                    .checked_mul(4)
+                    .ok_or(Error::Capacity)?,
+            )
             .max(super::MAX_COPIES);
         let staging = StagingLayout::for_launches(bank, kernels, kernels, copies)
             .map_err(|_| Error::Capacity)?;

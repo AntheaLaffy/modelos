@@ -345,6 +345,12 @@ impl modelos_core::engine::Device for CpuRings<'_> {
 /// 258), or one per slot state range.
 pub const MAX_COPIES: usize = 512;
 
+/// The most chunk rows one composed MTP Program drafts. Strata's drafter runs
+/// its groups one after another on one stream; a 32,768-row chunk's groups do
+/// not fit one Submission's push words, so the owner records them as several
+/// Programs of at most this many rows, in the same order.
+pub(crate) const MTP_ROWS: u32 = 4096;
+
 /// The node a round's `n`th Op waits on: the one before it.
 ///
 /// A `Node` borrows its predecessors and the Step copies nodes by value, so

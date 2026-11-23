@@ -7,7 +7,7 @@ use crate::flash::{
     arch::segment as S,
     expert::{ExpertBlob, GroupInput, MixedGroup, StreamInput},
     mmq,
-    vocabulary::{ExpertOp, GroupPlan},
+    vocabulary::{ExpertOp, GroupPlan, MtpRows},
     walk::{
         prompt::{GroupRows, Summary, GROUP},
         PromptCompute, PromptFill, PromptRows, PromptSource,
@@ -59,6 +59,11 @@ pub(super) struct PromptRound<'a> {
     sequence: u32,
     scan_first: u32,
     scan_quantized: bool,
+    /// The next chunk row the MTP phase drafts, the end of the current MTP
+    /// Program, and Strata's `first_needed` for this prompt.
+    mtp: u32,
+    mtp_end: u32,
+    first_needed: u64,
 }
 fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
     *nodes.first_mut().ok_or(Error::Capacity)? = Node {
@@ -289,6 +294,9 @@ impl<'a> FlashSlot<'a> {
             sequence: 0,
             scan_first: 0,
             scan_quantized: false,
+            mtp: 0,
+            mtp_end: 0,
+            first_needed: 0,
         });
         self.serial = serial;
         note(
@@ -301,6 +309,25 @@ impl<'a> FlashSlot<'a> {
         );
         node(nodes, 1, source.op())?;
         Ok(1)
+    }
+    /// The chunk's next MTP Program: at most `MTP_ROWS` rows, whole groups,
+    /// in Strata's group order; Done once every needed group has run.
+    fn prompt_mtp(
+        &mut self,
+        r: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        if r.mtp >= r.rows {
+            r.phase = Phase::Done;
+            return Ok(RoundStage::COMPLETE);
+        }
+        let width = self.model().mtp_group_rows().max(1);
+        let span = (MTP_ROWS / width).max(1) * width;
+        r.mtp_end = r.mtp.saturating_add(span).min(r.rows);
+        r.phase = Phase::Mtp;
+        let stage = self.prompt_program(r, 1 << S::MTP, &[], nodes)?;
+        r.mtp = r.mtp_end;
+        Ok(stage)
     }
     /// Called only after the actual GPU prefix fenced (or whole Step drained).
     fn reclaim_prompt_program(&mut self) -> Result<()> {
@@ -348,6 +375,11 @@ impl<'a> FlashSlot<'a> {
                 &round.copies[..round.copied]
             } else {
                 &[]
+            },
+            MtpRows {
+                first: round.mtp,
+                end: round.mtp_end,
+                first_needed: round.first_needed,
             },
         );
         let compiled = match compiled {
@@ -805,14 +837,29 @@ impl<'a> FlashSlot<'a> {
                             nodes,
                         )
                     } else {
-                        r.phase = Phase::Mtp;
-                        self.prompt_program(&mut r, 1 << S::MTP, &[], nodes)
+                        // Strata's MtpDrafter::prefill: cells at or before
+                        // prompt_len - window - 64 never enter the drafter's
+                        // window again, and their groups are skipped.
+                        let window = self.model().live().draft.window;
+                        let prompt =
+                            self.requests[r.request].as_ref().ok_or(Error::State)?.count as u64;
+                        r.first_needed = if window > 0 && prompt > 0 {
+                            prompt.saturating_sub(window + 64)
+                        } else {
+                            0
+                        };
+                        let width = u64::from(self.model().mtp_group_rows().max(1));
+                        let before = r.first_needed.saturating_sub(u64::from(r.position));
+                        let skipped = if before >= width {
+                            ((before - width) / width + 1) * width
+                        } else {
+                            0
+                        };
+                        r.mtp = u32::try_from(skipped).unwrap_or(u32::MAX).min(r.rows);
+                        self.prompt_mtp(&mut r, nodes)
                     }
                 }
-                Phase::Mtp => {
-                    r.phase = Phase::Done;
-                    Ok(RoundStage::COMPLETE)
-                }
+                Phase::Mtp => self.prompt_mtp(&mut r, nodes),
                 Phase::Done => Ok(RoundStage::COMPLETE),
             }
         })();

@@ -127,6 +127,32 @@ pub struct MtpPrompt<'a> {
     pub residual: MappedRange<'a>,
     pub input: MappedRange<'a>,
     pub records: MappedRange<'a>,
+    /// The rows of the chunk this Program drafts, `first..end`, group aligned.
+    pub first: u32,
+    pub end: u32,
+    /// Strata's `first_needed` (`MtpDrafter::prefill`): a group whose cells
+    /// all lie at or before it is out of the drafter's window for good, so it
+    /// is skipped (`prompt_len - window - 64`; 0 drafts every cell).
+    pub first_needed: u64,
+}
+
+/// Which rows of a chunk a composed MTP segment drafts (`MtpPrompt`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MtpRows {
+    pub first: u32,
+    pub end: u32,
+    pub first_needed: u64,
+}
+
+impl MtpRows {
+    /// Every row of a `rows`-row chunk, none skipped.
+    pub const fn all(rows: u32) -> Self {
+        Self {
+            first: 0,
+            end: rows,
+            first_needed: 0,
+        }
+    }
 }
 
 /// Stage the original MtpDrafter::prefill E-4 records, without deriving the
@@ -264,6 +290,8 @@ struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
     registry: Registry<'a>,
     plans: &'plan [GroupPlan<'plan, 'a, 'image>],
     tokens: &'plan [u32],
+    /// The rows the MTP segment drafts in this Program.
+    mtp: MtpRows,
     /// The round's QSA position records, published by the caller.
     positions: Option<PositionRows<'a>>,
     failure: Cell<Option<gpu::Error>>,
@@ -344,6 +372,9 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     residual: range(0)?,
                     input: range(1)?,
                     records: range(2)?,
+                    first: self.mtp.first,
+                    end: self.mtp.end,
+                    first_needed: self.mtp.first_needed,
                 },
                 self.registry,
                 private,
@@ -897,6 +928,21 @@ impl<'image> Model<'image> {
         Ok(found)
     }
 
+    /// The rows of one MTP prompt group: the widest captured draft-prompt
+    /// template the drafter's `max_rows` allows (0 with none).
+    pub fn mtp_group_rows(&self) -> u32 {
+        let d = self.live().draft;
+        let graphs = self.image().graphs;
+        (0..graphs.count())
+            .filter_map(|i| {
+                let t = graphs.get(i).ok()?;
+                (t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT && t.rows() <= d.max_rows)
+                    .then_some(t.rows())
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
     fn mtp_prompt_sequence(
         &self,
         p: &MtpPrompt<'_>,
@@ -918,6 +964,8 @@ impl<'image> Model<'image> {
             || p.rows > self.prompt().chunk()
             || d.max_rows == 0
             || (d.hc, d.embedding) != (g.hc, g.n)
+            || p.first > p.end
+            || p.end > p.rows
         {
             return Err(gpu::Error::Invalid);
         }
@@ -976,8 +1024,9 @@ impl<'image> Model<'image> {
             }
         }
         let graphs = self.image().graphs;
-        let mut first = 0;
-        while first < p.rows {
+        let position = u64::from(batch[0].position);
+        let mut first = p.first;
+        while first < p.end {
             // The captured drafter limits a group to max_rows. Reuse the
             // widest recorded shape that fits the remaining cells. A
             // capture with fewer widths uses smaller exact groups; it never
@@ -988,11 +1037,15 @@ impl<'image> Model<'image> {
                     let t = graphs.get(i).ok()?;
                     (t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
                         && t.rows() <= d.max_rows
-                        && t.rows() <= p.rows - first)
+                        && t.rows() <= p.end - first)
                         .then_some((i, t.rows()))
                 })
                 .max_by_key(|&(_, rows)| rows)
                 .ok_or(gpu::Error::Missing)?;
+            if position + u64::from(first) + u64::from(rows) <= p.first_needed {
+                first += rows;
+                continue;
+            }
             let template = graphs.get(index).map_err(|_| gpu::Error::Invalid)?;
             let count = u64::from(rows);
             for (source, destination, bytes) in [
@@ -1118,6 +1171,7 @@ impl<'image> Model<'image> {
             batch,
             operands,
             &[],
+            MtpRows::all(rows),
         )
     }
     /// Same composer, preceded by the owner's already-planned state copies.
@@ -1142,6 +1196,7 @@ impl<'image> Model<'image> {
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
         copies: &[(u64, u64, u64)],
+        mtp: MtpRows,
     ) -> gpu::Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
         let program = self
@@ -1161,6 +1216,7 @@ impl<'image> Model<'image> {
                     registry,
                     plans,
                     tokens,
+                    mtp,
                     positions,
                     failure: Cell::new(None),
                 };

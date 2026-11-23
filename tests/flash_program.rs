@@ -1243,6 +1243,7 @@ fn composition_binding(
                             &work,
                             retained,
                             &copies,
+                            flash::vocabulary::MtpRows::all(rows),
                         )
                         .unwrap()
                 };
@@ -3809,6 +3810,9 @@ fn actual() {
                             residual: at(B::RESIDUAL),
                             input: places.input,
                             records: places.records,
+                            first: 0,
+                            end: m,
+                            first_needed: 0,
                         };
                         assert_eq!(p.residual.bytes(), residual_bytes);
                         let mut operands = draft_operands;
