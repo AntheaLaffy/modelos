@@ -138,12 +138,15 @@ commits.
 - Coordinator: cached output needs empty Steps (`engine/step.rs` rejects filled=0); canonical 27B Image lacks preview MTP modules.
 - Required host suites pass; freestanding rc0/warnings0. No guest, benchmark or capture started.
 
-### 13. Q2: the 27B's prefix granularity.
+### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
 
 - Was: a save kept only the prompt's last token but one, which a GDN state
   cannot project: 57 `no_prefix_layout` skips, 29.6% reuse against Flash's 80.6%.
 - Done: a recurrent state saves at its consumed position, as SGLang's hybrid
-  radix does (`9f0f1c7c`). Next: the finished Request's prompt and output.
+  radix does (`9f0f1c7c`). Next, SGLang's cache_finished_req: when a Request
+  ends, save prompt + output at the consumed position (the model returns that
+  token sequence; the 27B checkpoint validates history against it; the engine
+  saves before release; `q27` may edit `os/memory/tier/prefix.rs` for it).
 - Done when: the Q2 row reads "same".
 
 ### 14. Q3, Q4 and F11
