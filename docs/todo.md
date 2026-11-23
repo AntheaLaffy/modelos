@@ -91,7 +91,7 @@ commits.
 
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
-- `c4074f64` graph/recipes, `b251054f` charged owner; existing post-prefill commands now extracted.
+- `c4074f64` graph, `b251054f` owner, `b9b17911` post-prefill span; CB0 versions now recovered from inline DMA.
 - Next: Q8_0/kernel registration, typed MTP bindings and named post-prefill ABI comparison, all owned here.
 - Role not ready: wire those Image bindings into the prompt phase, then full E-9 comparison and item 9 GPU check.
 

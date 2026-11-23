@@ -115,6 +115,7 @@ class OriginalPrograms:
         self.windows=[(al["va"],o["bytes"],first[o["allocation"]]) for o in self.controls["objects"] for al in o["aliases"]]
         self.programs=json.loads((Path(qmds)/"image.json").read_text())
         self.qmds=(Path(qmds)/"programs.bin").read_bytes()
+        self.parameter_snapshots=None
         self.layouts={}
 
     @staticmethod
@@ -128,13 +129,26 @@ class OriginalPrograms:
     def launches(self,program_name):
         return [(r['name'],r['values']) for r in self.invocations(program_name)]
 
-    def invocations(self,program_name):
+    def parameter_bytes(self,publication,address,count):
+        controls=[c for c in (publication or {}).get('constant_buffers',[]) if c['slot']==0]
+        snapshots=[c for c in controls if 'snapshot' in c]
+        if snapshots or any('snapshot_error' in c for c in controls):
+            if not snapshots:return None
+            if self.parameter_snapshots is None:
+                self.parameter_snapshots=Path(self.programs['external_payload']).read_bytes()
+            table=[(c['va'],c['snapshot']['bytes'],c['snapshot']['source_offset']) for c in snapshots]
+            return self.read(table,self.parameter_snapshots,address,count)
+        return self.read(self.windows,self.params,address,count)
+
+    def invocations(self,program_name,*,tolerate_missing=False):
         """Keep the exact QMD identity beside its original argument layout."""
         rows=[p for p in self.programs["programs"]
               if p["name"]==program_name or p["name"].rsplit("-",1)[0]==program_name]
         if len(rows)!=1:raise ValueError(f"{program_name}: {len(rows)} captured Programs")
         program=rows[0];out=[]
         for i in range(program["qmds"]):
+            publication=next((p for p in program.get('publications',[])
+                if p.get('qmd_first',-1)<=i<p.get('qmd_first',-1)+p['qmds']),None)
             at=program["qmd_offset"]+i*392
             if at<0 or at+392>len(self.qmds):raise ValueError("Original QMD exceeds its payload")
             q=int.from_bytes(self.qmds[at+8:at+392],"little")
@@ -156,14 +170,20 @@ class OriginalPrograms:
                 raise ValueError("Original kernel parameter layout changed between launches")
             self.layouts[name]=layout
             values=[]
+            parameter_error=None
             for _,offset,size in layout:
-                block=self.read(self.windows,self.params,bank+0x380+offset,size)
-                if block is None:raise ValueError("Original kernel parameter bytes were not captured")
+                block=self.parameter_bytes(publication,bank+0x380+offset,size)
+                if block is None:
+                    if not tolerate_missing:raise ValueError("Original kernel parameter bytes were not captured")
+                    values=None
+                    parameter_error="Original kernel parameter bytes were not captured"
+                    break
                 values.append(int.from_bytes(block,"little"))
             bank_bytes=bits(1407,1395)*16
-            constants=self.read(self.windows,self.params,bank,bank_bytes)
+            constants=self.parameter_bytes(publication,bank,bank_bytes)
             out.append(dict(qmd=i,name=name,values=values,layout=layout,
-                            constant0=bank,constants=constants))
+                            constant0=bank,constants=constants,
+                            publication=(publication or {}).get('seq'),parameter_error=parameter_error))
         return out
 
 

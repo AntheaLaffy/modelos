@@ -6,6 +6,7 @@ scan, model-byte shadow, imported output IDs or replacement GPU arithmetic.
 import argparse
 from contextlib import ExitStack
 import importlib.util
+import itertools
 import json
 import os
 from pathlib import Path
@@ -171,40 +172,84 @@ def context_binding(transaction, checkpoint, packets):
 
 
 def recover(transaction, image, payload, packets, decoder, transfers=None):
-    frames, writes = [], {}
+    frames, writes, dma = [], {}, {}
+    order = itertools.count()
     with Checkpoint(image, transaction['before']) as pre, Checkpoint(image, transaction['after']) as post:
         for launch in sorted(transaction['setups'] + transaction['launches'], key=lambda v: v['seq']):
             for write in launch['writes']:
+                write = dict(write, order=next(order))
                 for page in range(write['offset'] // 4096, (write['offset'] + write['bytes'] - 1) // 4096 + 1):
                     writes.setdefault((write['memory'], page), []).append(write)
+            # NVCDC0's pitched inline DMA (0x180/184/188/18c/190,
+            # LAUNCH_DMA=0x1b0, LOAD_INLINE_DATA=0x1b4). E-9 uploads CB0
+            # prefixes/arguments in these packets, not in CPU page stores.
+            # Decode packet framing through the existing method library.
+            for entry in launch['entries']:
+                for sub, method, value in packets.method_packets(bytes.fromhex(entry['bytes'])):
+                    if sub != 1:
+                        continue
+                    state = dma.setdefault((launch['channel'], sub), {})
+                    if method in (0x180, 0x184, 0x188, 0x18c, 0x190):
+                        state[method] = value
+                    elif method == 0x1b0:
+                        state['data'] = bytearray()
+                        state['active'] = (bool(value & 1) and all(k in state for k in (0x180,0x184,0x188,0x18c))
+                                           and state[0x180] > 0 and state[0x184] > 0)
+                    elif method == 0x1b4 and state.get('active'):
+                        state['data'].extend(struct.pack('<I', value))
+                        size = state[0x180] * state[0x184]
+                        if size and len(state['data']) >= size:
+                            base = state[0x188] << 32 | state[0x18c]
+                            for row in range(state[0x184]):
+                                address = base + row * state.get(0x190, state[0x180])
+                                block = bytes(state['data'][row*state[0x180]:(row+1)*state[0x180]])
+                                update = dict(offset=address, bytes=len(block), data=block, order=next(order))
+                                for page in range(address//4096, (address+len(block)-1)//4096+1):
+                                    writes.setdefault(('gpu', page), []).append(update)
+                            state['active'] = False
             if launch in transaction['setups']:
                 continue
 
-            def descriptor(address):
+            def publication_bytes(address, size, provenance=None):
                 # A chunk whose Program the engine builds inside the span has its QMD slots, and their
                 # mapping, only at the after-checkpoint; everywhere else the before-state is the source.
                 try:
-                    memory, offset = pre.gpu_binding(address, 384)
-                    data = pre.read(memory, offset, 384)
+                    memory, offset = pre.gpu_binding(address, size)
+                    data = pre.read(memory, offset, size)
+                    baseline = transaction['before']
                 except ValueError:
-                    memory, offset = post.gpu_binding(address, 384)
-                    data = post.read(memory, offset, 384)
+                    memory, offset = post.gpu_binding(address, size)
+                    data = post.read(memory, offset, size)
+                    baseline = transaction['after']
                 data = bytearray(data)
                 changed = {}
-                for page in range(offset // 4096, (offset + 383) // 4096 + 1):
+                for page in range(offset // 4096, (offset + size - 1) // 4096 + 1):
                     for write in writes.get((memory, page), []):
-                        changed[write['source']] = write
-                for write in sorted(changed.values(), key=lambda v: v['source']):
-                    lo, hi = max(offset, write['offset']), min(offset + 384, write['offset'] + write['bytes'])
+                        changed[write['order']] = write
+                for page in range(address//4096, (address+size-1)//4096+1):
+                    for write in writes.get(('gpu', page), []):
+                        changed[write['order']] = write
+                applied = []
+                for write in sorted(changed.values(), key=lambda v: v['order']):
+                    base = address if 'data' in write else offset
+                    lo, hi = max(base, write['offset']), min(base + size, write['offset'] + write['bytes'])
                     if lo < hi:
-                        at = write['source'] + lo - write['offset']
-                        block = os.pread(pre.raw.fileno(), hi-lo, at)
+                        applied.append(write)
+                        if 'data' in write:
+                            block = write['data'][lo-write['offset']:hi-write['offset']]
+                        else:
+                            at = write['source'] + lo - write['offset']
+                            block = os.pread(pre.raw.fileno(), hi-lo, at)
                         if len(block) != hi-lo:
                             raise ValueError('Truncated publication journal')
-                        data[lo-offset:hi-offset] = block
-                if not any(data):
-                    memory, offset = post.gpu_binding(address, 384)
-                    data = post.read(memory, offset, 384)
+                        data[lo-base:hi-base] = block
+                if not any(data) and not applied:
+                    memory, offset = post.gpu_binding(address, size)
+                    data = post.read(memory, offset, size)
+                    baseline = transaction['after']
+                if provenance is not None:
+                    provenance.update(checkpoint=baseline, journal_writes=sum('source' in v for v in applied),
+                                      inline_writes=sum('data' in v for v in applied))
                 return bytes(data)
 
             todo, inline, seen, counters, programs, constants = [], {}, {}, {}, set(), set()
@@ -220,7 +265,7 @@ def recover(transaction, image, payload, packets, decoder, transfers=None):
                 if address in seen:
                     continue
                 if qmd is None:
-                    qmd = inline[address] if address in inline else descriptor(address)
+                    qmd = inline[address] if address in inline else publication_bytes(address, 384)
                 value = int.from_bytes(qmd, 'little')
                 bits = lambda hi, lo: value >> lo & ((1 << (hi-lo+1))-1)
                 if bits(471, 468) != 5:
@@ -244,6 +289,23 @@ def recover(transaction, image, payload, packets, decoder, transfers=None):
                 for n in (0, 1):
                     if bits(336+n*8, 336+n*8):
                         todo.append((bits(415+n*32, 384+n*32) << 8, None))
+            constant_rows = []
+            for cb, va, size in sorted(constants):
+                row = dict(slot=cb, va=va, bytes=size)
+                if cb == 0 and size:
+                    # Dynamic E-9 launches reuse driver parameter storage.
+                    # Apply the same publication journal as the descriptor;
+                    # a capture-final bank is not that launch's arguments.
+                    try:
+                        provenance = {}
+                        block = publication_bytes(va, size, provenance)
+                    except ValueError as error:
+                        row['snapshot_error'] = str(error)
+                    else:
+                        payload.write(bytes((-payload.tell()) % 8))
+                        row['snapshot'] = dict(source_offset=payload.tell(), bytes=len(block), **provenance)
+                        payload.write(block)
+                constant_rows.append(row)
             payload.write(bytes((-payload.tell()) % 8))
             qmd_offset = payload.tell()
             for address, qmd in sorted(seen.items()):
@@ -260,7 +322,7 @@ def recover(transaction, image, payload, packets, decoder, transfers=None):
                 completion=launch.get('completion'), counter_observations=list(counters.values()),
                 counter_scope='transaction before/after checkpoints',
                 program_references=sorted(programs),
-                constant_buffers=[dict(slot=cb, va=va, bytes=size) for cb, va, size in sorted(constants)]))
+                constant_buffers=constant_rows))
             if transfer is not None:
                 frames[-1]['caller_transfer'] = transfer
     return dict(name=transaction['name'], kind=transaction['kind'], rows=transaction['rows'],

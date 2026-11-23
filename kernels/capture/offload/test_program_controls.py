@@ -8,6 +8,26 @@ import unittest
 from kernels.capture.offload.program_family import controls
 
 class ProgramControls(unittest.TestCase):
+    def test_publication_parameters_select_their_own_cb0_extent(self):
+        from kernels.capture.offload.prefill_state import OriginalPrograms
+        with tempfile.TemporaryDirectory() as temporary:
+            path=Path(temporary)/'frames.bin'
+            path.write_bytes(b'prefix!!first!!!second!!suffix!!')
+            reader=object.__new__(OriginalPrograms)
+            reader.programs=dict(external_payload=str(path))
+            reader.parameter_snapshots=None
+            reader.windows=[(0x1000,0x5000,0)]
+            reader.params=b'capture-final-values'
+            publication=dict(constant_buffers=[
+                dict(slot=0,va=0x1000,snapshot=dict(source_offset=8,bytes=8)),
+                dict(slot=0,va=0x5000,snapshot=dict(source_offset=16,bytes=8))])
+            self.assertEqual(reader.parameter_bytes(publication,0x1000,8),b'first!!!')
+            self.assertEqual(reader.parameter_bytes(publication,0x5000,8),b'second!!')
+            self.assertIsNone(reader.parameter_bytes(publication,0x2000,8))
+            unavailable=dict(constant_buffers=[dict(slot=0,va=0x1000,bytes=8,snapshot_error='not captured')])
+            self.assertIsNone(reader.parameter_bytes(unavailable,0x1000,8))
+            self.assertEqual(reader.parameter_bytes(None,0x1000,7),b'capture')
+
     def test_actual_pages_and_final_allocation_metadata(self):
         with tempfile.TemporaryDirectory(prefix="modelos-program-controls-") as temporary:
             d=Path(temporary);data=b"a"*4096+b"b"*4096
