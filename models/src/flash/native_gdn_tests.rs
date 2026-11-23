@@ -140,3 +140,281 @@ print(json.dumps(dict(calls=out,names=names)))
         }
     }
 }
+
+#[path = "../../../tests/support/gpu_program.rs"]
+mod support;
+use core::cell::RefCell;
+use modelos_core::{
+    gpu::page_tables::Mapping,
+    memory::state::transfer::MappedRange,
+    model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS},
+};
+
+#[test]
+fn native_gdn_graph_binds_selected_state_and_retains_projection_inputs() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let model = crate::flash::Model::parse(&data).unwrap();
+            let mut owner = support::Owner::new();
+            let schema = model.slot_schema(0).unwrap();
+            let state_maps: Vec<_> = if schema.ranges() != 0 {
+                (0..schema.ranges())
+                    .map(|i| {
+                        let r = schema.range(i).unwrap();
+                        owner.map(r.selected, r.bytes)
+                    })
+                    .collect()
+            } else {
+                let raw = model
+                    .image()
+                    .part(modelos_core::image::Part::State)
+                    .unwrap()
+                    .unwrap();
+                let mut regions = Vec::new();
+                crate::flash::state::visit_access_regions(raw, |_, r| {
+                    regions.push(r);
+                    Ok(())
+                })
+                .unwrap();
+                let t = &model.image().tensors;
+                (0..t.maps())
+                    .filter_map(|i| {
+                        let a = t.alias(i).unwrap();
+                        let b = t.bank(a.bank).unwrap();
+                        regions
+                            .iter()
+                            .any(|r| a.va <= r.address && r.address < a.va + b.bytes)
+                            .then(|| owner.map(a.va, b.bytes))
+                    })
+                    .collect()
+            };
+            let state_refs: Vec<_> = state_maps.iter().collect();
+            let bank =
+                unsafe { modelos_core::image::BankBinding::after_activation(schema, &state_refs) }
+                    .unwrap();
+            let mut spans = Vec::new();
+            for role in 11..=16 {
+                let w = model.prompt().weights().tensor(0, role).unwrap();
+                let n =
+                    u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if w.kind == 0 { 4 } else { 2 };
+                spans.push((w.data & !4095, (w.data + n).next_multiple_of(4096)));
+            }
+            spans.sort();
+            let mut merged: Vec<(u64, u64)> = Vec::new();
+            for (a, b) in spans {
+                if let Some(last) = merged.last_mut().filter(|last| a <= last.1) {
+                    last.1 = last.1.max(b);
+                } else {
+                    merged.push((a, b));
+                }
+            }
+            let weights: Vec<_> = merged
+                .into_iter()
+                .map(|(a, b)| owner.map(a, b - a))
+                .collect();
+            let inputs = owner.map_in(modelos_core::memory::Tier::Ram, 0xb800000000, 4 << 20);
+            struct Ports<'a>(&'a Mapping);
+            impl Places for Ports<'_> {
+                fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+                    unreachable!()
+                }
+                fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                    unreachable!()
+                }
+                fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+                    use crate::flash::vocabulary::*;
+                    let (at, n) = match role {
+                        GDN_MIXED => (0, 8 * 2560 * 4),
+                        GDN_QKV => (1 << 20, 8 * 10240 * 4),
+                        GDN_Z => (2 << 20, 8 * 6144 * 4),
+                        GDN_KEEP => (3 << 20, 4),
+                        _ => unreachable!(),
+                    };
+                    Ok((self.0.virtual_address() + at, n))
+                }
+            }
+            struct Slice<'m, 'a, 'image> {
+                model: &'m crate::flash::Model<'image>,
+                bank: &'m modelos_core::image::BankBinding<'a>,
+                maps: &'m [&'a Mapping],
+                calls: RefCell<Vec<(u32, Vec<u8>, [u32; 3], [u32; 3])>>,
+            }
+            impl graph::Vocabulary for Slice<'_, '_, '_> {
+                fn emit(
+                    &self,
+                    op: &str,
+                    layer: u32,
+                    rows: u32,
+                    o: &[Resolved],
+                ) -> modelos_core::Result<()> {
+                    assert_eq!(op, "native_gdn");
+                    let range = |i: usize| {
+                        crate::flash::program::locate(self.maps, o[i].value, o[i].bytes).unwrap()
+                    };
+                    self.model
+                        .native_gdn_calls(
+                            &Read {
+                                layer,
+                                rows,
+                                bank: self.bank,
+                                mixed: range(0),
+                                qkv: range(1),
+                                z: range(2),
+                                keep: if o[3].bytes == 0 {
+                                    None
+                                } else {
+                                    Some(range(3))
+                                },
+                                convolved: range(4),
+                                gate: range(5),
+                                beta: range(6),
+                                output: range(7),
+                            },
+                            [0, 1, 2],
+                            &[],
+                            self.maps,
+                            &mut |c| {
+                                self.calls.borrow_mut().push((
+                                    c.index,
+                                    c.parameters.to_vec(),
+                                    c.grid,
+                                    c.block,
+                                ));
+                                Ok(())
+                            },
+                        )
+                        .map_err(|_| modelos_core::Error::Invalid)
+                }
+            }
+            for rows in 1..=8 {
+                for self_commit in [false, true] {
+                    let mut bytes = std::vec![0;crate::flash::arch::GRAPH_BYTES];
+                    let n =
+                        crate::flash::arch::decode_gdn_suffix(&model, 0, self_commit, &mut bytes)
+                            .unwrap();
+                    let graph = Graph::parse(&bytes[..n]).unwrap();
+                    let mut offsets = [0; MAX_BUFFERS];
+                    let n = graph.layout(rows, &mut offsets).unwrap();
+                    let arena = owner.map(0xa000000000, n);
+                    let mut maps: Vec<_> = state_refs.clone();
+                    maps.extend(weights.iter());
+                    maps.extend([&inputs, &arena]);
+                    let slice = Slice {
+                        model: &model,
+                        bank: &bank,
+                        maps: &maps,
+                        calls: RefCell::new(Vec::new()),
+                    };
+                    let result = graph::compose(
+                        &graph,
+                        &slice,
+                        &Ports(&inputs),
+                        0..1,
+                        1 << crate::flash::arch::segment::ATTENTION,
+                        rows,
+                        arena.virtual_address(),
+                    );
+                    if self_commit && rows != 1 {
+                        assert!(result.is_err());
+                        assert!(slice.calls.borrow().is_empty());
+                    } else {
+                        assert_eq!(result.unwrap(), 1);
+                        let calls = slice.calls.borrow();
+                        assert_eq!(calls.len(), 3);
+                        let ab = crate::flash::record::<Ab>(
+                            &{
+                                let mut b = calls[0].1.clone();
+                                b.resize(72, 0);
+                                b
+                            },
+                            0,
+                        )
+                        .unwrap();
+                        let conv = crate::flash::record::<Conv>(
+                            &{
+                                let mut b = calls[1].1.clone();
+                                b.resize(56, 0);
+                                b
+                            },
+                            0,
+                        )
+                        .unwrap();
+                        let step = crate::flash::record::<Step>(&calls[2].1, 0).unwrap();
+                        assert_eq!(
+                            (ab.rows, ab.mixed, ab.alpha_weight),
+                            (
+                                rows,
+                                inputs.virtual_address(),
+                                model.prompt().weights().tensor(0, 11).unwrap().data
+                            )
+                        );
+                        assert_eq!(conv.qkv, inputs.virtual_address() + (1 << 20));
+                        assert_eq!(conv.commit, self_commit);
+                        assert_eq!(
+                            step.keep,
+                            if self_commit {
+                                inputs.virtual_address() + (3 << 20)
+                            } else {
+                                0
+                            }
+                        );
+                        assert_eq!(
+                            conv.history,
+                            step.state + model.prompt().weights().state().unwrap().gdn_conv_offset
+                        );
+                        assert_eq!(step.z, inputs.virtual_address() + (2 << 20));
+                        assert_eq!(step.convolved, conv.output);
+                        assert_eq!(step.gate, ab.gate);
+                        assert_eq!(step.beta, ab.beta);
+                        assert_eq!(step.output, arena.virtual_address() + offsets[3]);
+                        assert_eq!((calls[0].2, calls[0].3), ([48, 1, 1], [64, 1, 1]));
+                        assert_eq!((calls[1].2, calls[1].3), ([80, rows, 1], [128, 1, 1]));
+                        assert_eq!((calls[2].2, calls[2].3), ([48, 1, 1], [128, 4, 1]));
+                        assert_eq!(step.groups.count, 0);
+                        // A projection input cannot be overwritten by a GDN result.
+                        let at = |i: u32| {
+                            MappedRange::new(
+                                &arena,
+                                offsets[i as usize],
+                                graph.buffer_bytes(i, rows).unwrap(),
+                            )
+                            .unwrap()
+                        };
+                        let bad = Read {
+                            layer: 0,
+                            rows,
+                            bank: &bank,
+                            mixed: MappedRange::new(&inputs, 0, u64::from(rows) * 2560 * 4)
+                                .unwrap(),
+                            qkv: MappedRange::new(&inputs, 1 << 20, u64::from(rows) * 10240 * 4)
+                                .unwrap(),
+                            z: MappedRange::new(&inputs, 2 << 20, u64::from(rows) * 6144 * 4)
+                                .unwrap(),
+                            keep: None,
+                            convolved: at(0),
+                            gate: at(1),
+                            beta: at(2),
+                            output: MappedRange::new(&inputs, 0, u64::from(rows) * 6144 * 4)
+                                .unwrap(),
+                        };
+                        assert!(model
+                            .native_gdn_calls(&bad, [0, 1, 2], &[], &maps, &mut |_| Ok(()))
+                            .is_err());
+                    }
+                    drop(slice);
+                    drop(maps);
+                    owner.retire(arena);
+                }
+            }
+            drop(bank);
+            drop(state_refs);
+            for m in weights.into_iter().chain(state_maps).chain([inputs]) {
+                owner.retire(m);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

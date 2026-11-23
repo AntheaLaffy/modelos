@@ -308,6 +308,70 @@ fn decode_prelude_graph(
     w.finish(out)
 }
 
+/// Native verifier GDN suffix, with projection inputs supplied as retained
+/// Live views. The complete decode graph will connect its native projections
+/// to these operands; no capture template participates in this slice.
+pub fn decode_gdn_suffix(
+    model: &Model<'_>,
+    layer: u32,
+    self_commit: bool,
+    out: &mut [u8],
+) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers
+        || g.attention_interval < 2
+        || layer % g.attention_interval == g.attention_interval - 1
+    {
+        return Err(Error::Invalid);
+    }
+    let channels =
+        g.hk.checked_mul(g.s)
+            .and_then(|n| n.checked_mul(2))
+            .and_then(|n| n.checked_add(g.zv))
+            .ok_or(Error::Capacity)?;
+    let mut w = modelos_core::model::graph::Writer::<3, 4, 1, 128>::new([channels, g.hv, g.zv]);
+    let one = Term::constant(1);
+    for (i, name, fact) in [
+        (0, "convolved", 0),
+        (1, "gate", 1),
+        (2, "beta", 1),
+        (3, "value", 2),
+    ] {
+        w.buffer(i, name, 4, [Term::rows(), Term::fact(fact), one])?;
+    }
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    w.stage(
+        "native_gdn",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::GDN_MIXED),
+            live(super::vocabulary::GDN_QKV),
+            live(super::vocabulary::GDN_Z),
+            if self_commit {
+                live(super::vocabulary::GDN_KEEP)
+            } else {
+                c(0)
+            },
+            b(0),
+            b(1),
+            b(2),
+            b(3),
+        ],
+    )?;
+    w.finish(out)
+}
+
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
 /// into `out`; returns the graph's bytes.
 pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {

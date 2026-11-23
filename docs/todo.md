@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - Source checks:13 GDN +55 QSA +6 FFN shared launches; injection stride4/8 is declared scratch geometry.
-- Native verifier GDN ABI49/68/312B and12 original entries added; next retained-operand lowering and graph, then full decode/9b. Serving decode still captured.
+- `a79dc8f4` GDN ABI/12 entries; retained-bank GDN graph suffix now lowers original AB/conv/step at widths1..8. Next native projections, full decode/9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

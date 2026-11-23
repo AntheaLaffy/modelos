@@ -176,6 +176,169 @@ pub fn step_key(all_output: bool, q8_output: bool) -> &'static str {
     }
 }
 
+/// One sequence's original GDN suffix, after its actual QKV and Z projections.
+/// `keep`, when present, is a retained device word initialized to one before
+/// the solo self-commit launch. Verification supplies no keep word.
+pub(in crate::flash) struct Read<'a, 'b> {
+    pub layer: u32,
+    pub rows: u32,
+    pub bank: &'b modelos_core::image::BankBinding<'a>,
+    pub mixed: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub qkv: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub z: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub keep: Option<modelos_core::memory::state::transfer::MappedRange<'a>>,
+    pub convolved: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub gate: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub beta: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
+}
+impl super::Model<'_> {
+    pub(in crate::flash) fn native_gdn_calls(
+        &self,
+        p: &Read<'_, '_>,
+        roles: [u32; 3],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        use modelos_core::{image::Part, memory::state::transfer::MappedRange};
+        ab_key(p.rows)?;
+        let weights = self.prompt().weights();
+        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        let channels =
+            g.hk.checked_mul(g.s)
+                .and_then(|n| n.checked_mul(2))
+                .and_then(|n| n.checked_add(g.zv))
+                .ok_or(Error::Bounds)?;
+        if (g.n, g.hk, g.hv, g.s, g.conv, channels) != (2560, 16, 48, 128, 4, 10240)
+            || p.layer >= g.layers
+            || g.attention_interval < 2
+            || p.layer % g.attention_interval == g.attention_interval - 1
+            || p.keep.is_some() && p.rows != 1
+        {
+            return Err(Error::Unsupported);
+        }
+        fn view<'a>(r: MappedRange<'a>, n: u64) -> Result<MappedRange<'a>> {
+            if n > r.bytes() {
+                return Err(Error::Bounds);
+            }
+            MappedRange::new(r.mapping(), r.address() - r.mapping().virtual_address(), n)
+        }
+        let tensor = |role, ne0, ne1, kind| {
+            let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
+            if (w.ne0, w.ne1.max(1), w.kind) != (ne0, ne1, kind) {
+                return Err(Error::Invalid);
+            }
+            super::program::locate(
+                operands,
+                w.data,
+                u64::from(ne0) * u64::from(ne1) * if kind == 0 { 4 } else { 2 },
+            )
+        };
+        let alpha = tensor(11, g.n, g.hv, 30)?;
+        let beta_weight = tensor(12, g.n, g.hv, 30)?;
+        let conv_weight = tensor(13, g.conv, channels, 0)?;
+        let norm = tensor(14, g.s, 1, 0)?;
+        let dt = tensor(15, g.hv, 1, 0)?;
+        let ssm_a = tensor(16, g.hv, 1, 0)?;
+        let raw = self
+            .image()
+            .part(Part::State)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)?;
+        let ordinal = p.layer - p.layer / g.attention_interval;
+        let (address, n) = super::state::gdn_layer(raw, ordinal).map_err(|_| Error::Invalid)?;
+        let state = self.bank_operand(p.bank, address, n)?;
+        let at = weights.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
+        let recurrent = u64::from(g.hv) * u64::from(g.s) * u64::from(g.s) * 4;
+        let history = u64::from(channels) * u64::from(g.conv - 1) * 4;
+        if at < recurrent
+            || at
+                .checked_add(history)
+                .is_none_or(|end| end > state.bytes())
+        {
+            return Err(Error::Bounds);
+        }
+        let rows = u64::from(p.rows);
+        let mixed = view(p.mixed, rows * u64::from(g.n) * 4)?;
+        let qkv = view(p.qkv, rows * u64::from(channels) * 4)?;
+        let z = view(p.z, rows * u64::from(g.zv) * 4)?;
+        let keep = p.keep.map(|r| view(r, 4)).transpose()?;
+        let h = view(p.convolved, rows * u64::from(channels) * 4)?;
+        let gate = view(p.gate, rows * u64::from(g.hv) * 4)?;
+        let beta = view(p.beta, rows * u64::from(g.hv) * 4)?;
+        let output = view(p.output, rows * u64::from(g.zv) * 4)?;
+        let mut reads = [
+            mixed,
+            qkv,
+            z,
+            alpha,
+            beta_weight,
+            conv_weight,
+            norm,
+            dt,
+            ssm_a,
+            state,
+        ];
+        let writes = [h, gate, beta, output, state];
+        let nw = if let Some(keep) = keep {
+            reads[9] = keep;
+            5
+        } else {
+            4
+        };
+        super::mmq::aliases(&reads, &writes[..nw], private, operands)?;
+        let ab = Ab {
+            mixed: mixed.address(),
+            alpha_weight: alpha.address(),
+            beta_weight: beta_weight.address(),
+            dt: dt.address(),
+            ssm_a: ssm_a.address(),
+            gate: gate.address(),
+            beta: beta.address(),
+            hidden: g.n,
+            heads: g.hv,
+            rows: p.rows,
+        }
+        .parameters();
+        sink(ab.0.call_with(roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
+        let conv = Conv {
+            history: state.address() + at,
+            qkv: qkv.address(),
+            weight: conv_weight.address(),
+            output: h.address(),
+            channels,
+            qk_heads: 2 * g.hk,
+            eps: g.eps.to_bits(),
+            first: 0,
+            commit: keep.is_some(),
+        }
+        .parameters();
+        sink(
+            conv.0
+                .call_with(roles[1], [channels / 128, p.rows, 1], [128, 1, 1], 0),
+        )?;
+        let step = Step {
+            state: state.address(),
+            convolved: h.address(),
+            channels,
+            gate: gate.address(),
+            beta: beta.address(),
+            z: z.address(),
+            gamma: norm.address(),
+            eps: g.eps.to_bits(),
+            output: output.address(),
+            key_heads: g.hk,
+            value_heads: g.hv,
+            rows: p.rows,
+            keep: keep.map_or(0, |r| r.address()),
+            ..Step::default()
+        }
+        .parameters();
+        sink(step.0.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0))
+    }
+}
+
 #[cfg(test)]
 #[path = "native_gdn_tests.rs"]
 mod tests;

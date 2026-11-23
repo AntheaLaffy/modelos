@@ -34,8 +34,9 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 28] = [
+pub const OPERATIONS: [&str; 29] = [
     "native_hc",
+    "native_gdn",
     "mtp_identity",
     "mtp_inputs",
     "mtp_hidden",
@@ -114,6 +115,11 @@ pub const MTP_RESIDUAL: u32 = 26;
 pub const MTP_BOUNDS: u32 = 27;
 /// Retained scratch owned by the MMQ context, independent of prompt rows.
 pub const MTP_MMQ_FIXUP: u32 = 28;
+/// Actual native projection outputs and the solo window's initialized keep word.
+pub const GDN_MIXED: u32 = 29;
+pub const GDN_QKV: u32 = 30;
+pub const GDN_Z: u32 = 31;
+pub const GDN_KEEP: u32 = 32;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -471,6 +477,37 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     } else {
                         None
                     },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_gdn" => {
+                let keep = if o.get(3).ok_or(gpu::Error::Invalid)?.bytes == 0 {
+                    None
+                } else {
+                    Some(range(3)?)
+                };
+                let roles = [
+                    role(super::native_gdn::ab_key(rows)?)?,
+                    role(super::native_gdn::CONV_KEY)?,
+                    role(super::native_gdn::step_key(keep.is_none(), false))?,
+                ];
+                self.model.native_gdn_calls(
+                    &super::native_gdn::Read {
+                        layer,
+                        rows,
+                        bank: self.bank,
+                        mixed: range(0)?,
+                        qkv: range(1)?,
+                        z: range(2)?,
+                        keep,
+                        convolved: range(4)?,
+                        gate: range(5)?,
+                        beta: range(6)?,
+                        output: range(7)?,
+                    },
+                    roles,
                     private,
                     self.operands,
                     &mut sink,
