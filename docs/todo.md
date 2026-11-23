@@ -120,12 +120,14 @@ commits.
   tokens, one every 16K tokens and one at each turn's start) in place of the
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
+- Lane `q27` after item 11, under the same file rule.
 
 ### 11. F3: the profile's residency rank.
 
 - Change: the profile's rank goes into the catalogue's `Initial.preferred`, and
   the parts disk is rebuilt.
 - Done when: the F3 row reads "same".
+- Lane `q27` (18:35 UTC, while `codex` finishes 4c): the code first; the parts disk rebuild waits until g485 is below 90%. Touch no file `codex` has uncommitted.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
