@@ -1279,13 +1279,23 @@ update from these commits; no design thesis or claim changes here.
   logs a draft, proposal or verify line, and the only wider rounds are the
   prompt's. So part 11's B1 row is 1.18x a floor the model reaches only
   through the draft round Q1, which is step 2's work and codex's.
-  Activation's two rows are read the same way: the 0.6B RAM row's "about
-  19 ms of PCIe" against the recorded 63.10/67.77 ms park and 45.62/45.54
-  ms wake (`bench-headline-qwen4-parkwake-1794615686394645174`) is 2.4-3.6x,
-  and the 8B disk row's 1.1-1.8 s against the recorded 3.4 s (1.86 s of it
-  disk read) is 1.9-3.1x, with the disk itself at 96% of the host's
-  measured bandwidth, so the gap is the stage sequence and Code's 114 MB of
-  CPU relocation, as part 11 already says.
+  Activation's 0.6B row is 2.4-3.6x its floor: "about 19 ms of PCIe"
+  against a recorded park to retained of 63.10 and 67.77 ms and a wake to
+  ready of 45.62 and 45.54 ms
+  (`bench-headline-qwen4-parkwake-1794615686394645174`, two samples each,
+  both exact). Part 11's 600.9 ms and its Code 343.7 / Resources 209 ms
+  also verify, and more precisely: the stage log of
+  `bench-activation-modelos-qwen-head-r1` gives code 344.36 ms and state
+  208.98, with upload 40.32, acceptance 7.12, prepare 1.92 and bind 1.53,
+  summing to 604.24 ms against a 625.22 ms `activate_to_ready` median, and
+  that receipt is `storage: disk` with the 1.213 GB upload at 15.0 GB/s
+  cold and about 45 GB/s (27-28 ms spans) warm, which is part 11's own 45.
+  **The 8B row has no receipt in the jobs tree**: every activation cost
+  file there is the 0.6B (ready medians 0.30 to 0.63 s), so part 11's
+  "3.4 s, of which the disk read is 1.86 s" and its "96% of the host's
+  bandwidth" are the only record of it, and nothing on this host can
+  re-derive them. That row needs its own activation run before it can be
+  compared with its floor.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
