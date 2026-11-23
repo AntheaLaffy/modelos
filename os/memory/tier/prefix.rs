@@ -598,6 +598,33 @@ impl Store {
         self.scopes.push(Scope { cache });
         Ok(self.scopes.len() - 1)
     }
+    /// The prompt prefix a save keeps and its layout. A model that can project
+    /// an earlier prefix (an attention cache) keeps the prompt's last token but
+    /// one, so an identical prompt reuses all but that token. A model whose
+    /// state exists only at its consumed position (a GDN recurrence) cannot;
+    /// as SGLang's hybrid radix cache does, it keeps the consumed prompt with
+    /// the state it holds. A later prompt that extends it reuses it, and an
+    /// identical one falls back to a shorter entry, because an entry must
+    /// leave a token to compute (`mos_prefix_acquire`). The fallback is taken
+    /// once, so a budget-halved length never returns to it.
+    fn save_prefix<L>(
+        position: u32,
+        prompt: usize,
+        n: u32,
+        consumed: &mut bool,
+        mut layout: impl FnMut(u32) -> Result<Option<L>>,
+    ) -> Result<Option<(u32, L)>> {
+        if let Some(l) = layout(n)? {
+            return Ok(Some((n, l)));
+        }
+        if !*consumed && n < position && position as usize <= prompt {
+            *consumed = true;
+            if let Some(l) = layout(position)? {
+                return Ok(Some((position, l)));
+            }
+        }
+        Ok(None)
+    }
     /// Retain a producing Work and choose a model-proved prefix within budget.
     pub fn start_save(
         &mut self,
@@ -615,11 +642,15 @@ impl Store {
             return Ok(PrefixPublish::Skipped);
         };
         let prompt = native.prompt(work)?;
-        let mut n = u32::try_from(full.version.position)
-            .map_err(|_| Error::Capacity)?
-            .min(prompt.len().saturating_sub(1) as u32);
+        let position = u32::try_from(full.version.position).map_err(|_| Error::Capacity)?;
+        let mut n = position.min(prompt.len().saturating_sub(1) as u32);
+        let mut consumed = false;
         while n != 0 {
-            let Some(layout) = native.checkpoint_layout(work, StateCopy::SavePrefix(n))? else {
+            let Some((at, layout)) =
+                Self::save_prefix(position, prompt.len(), n, &mut consumed, |n| {
+                    native.checkpoint_layout(work, StateCopy::SavePrefix(n))
+                })?
+            else {
                 self.decision(
                     b"no_prefix_layout",
                     work,
@@ -628,6 +659,7 @@ impl Store {
                 );
                 return Ok(PrefixPublish::Skipped);
             };
+            n = at;
             let frame = crate::memory::state::transfer::frame_layout(layout.space)
                 .map_err(|_| Error::Invalid)?;
             let estimate = frame.bytes
@@ -1935,6 +1967,37 @@ mod tests {
             count: 3,
             token: 0,
         }
+    }
+    #[test]
+    fn an_attention_cache_keeps_the_prompt_but_its_last_token() {
+        let mut consumed = false;
+        // Any prefix projects: the first length asked is kept.
+        let kept = Store::save_prefix(9, 9, 8, &mut consumed, |n| Ok(Some(n))).unwrap();
+        assert_eq!(kept, Some((8, 8)));
+        assert!(!consumed);
+    }
+    #[test]
+    fn a_recurrent_state_keeps_the_consumed_prompt_once() {
+        // A GDN layout exists only at the consumed position (9 of 9).
+        let gdn = |n: u32| -> Result<Option<u32>> { Ok((n == 9).then_some(n)) };
+        let mut consumed = false;
+        assert_eq!(
+            Store::save_prefix(9, 9, 8, &mut consumed, gdn).unwrap(),
+            Some((9, 9))
+        );
+        assert!(consumed);
+        // After a budget halving the fallback is not taken again.
+        assert_eq!(
+            Store::save_prefix(9, 9, 4, &mut consumed, gdn).unwrap(),
+            None
+        );
+        // Past the prompt (decode rows consumed) there is no prompt prefix.
+        let mut fresh = false;
+        let later = |n: u32| -> Result<Option<u32>> { Ok((n == 12).then_some(n)) };
+        assert_eq!(
+            Store::save_prefix(12, 9, 8, &mut fresh, later).unwrap(),
+            None
+        );
     }
     #[test]
     fn original_radix_lease_survives_owner_vector_growth_and_never_crosses_scope() {
