@@ -144,10 +144,11 @@ impl Selection {
             return Err(Error::Invalid);
         }
         if matches!(binding.kind, 8 | 20) {
-            // The native shared down projection has compiled FF640. At this
-            // depth the original SmallTraits wrapper always uses two rows in
-            // its multi-column entry (20 blocks < either type's BPI).
-            if inputs != 640 {
+            // Q8_0's single-column small_mmvq wrapper is generic in depth
+            // and has no per-card row selector. The multi-column adapter
+            // still covers the shared FF640 down projection: 20 blocks are
+            // below either SmallTraits BPI, so its entry always uses two rows.
+            if inputs != 640 && !(binding.kind == 8 && binding.columns == 1) {
                 return Err(Error::Unsupported);
             }
             let (block_name, qi) = if binding.kind == 8 {
@@ -375,11 +376,16 @@ impl Model<'_> {
             WeightId::Global { role } => weights.global(role),
         }
         .map_err(|_| Error::Invalid)?;
-        let rows = self
-            .prompt()
-            .native_mmvq_for(w.kind, p.rows, w.ne1)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        // The original solo Q8_0 wrapper never enters the IL row selector.
+        // Its ordinary small-block ABI needs no per-card table result.
+        let rows = if w.kind == 8 && p.rows == 1 {
+            0
+        } else {
+            self.prompt()
+                .native_mmvq_for(w.kind, p.rows, w.ne1)
+                .map_err(|_| Error::Invalid)?
+                .ok_or(Error::Missing)?
+        };
         let selection = Selection::new(
             PromptNativeMmvq {
                 kind: w.kind,
@@ -436,6 +442,9 @@ impl Model<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "native_mtp_projection_tests.rs"]
+mod mtp_tests;
 #[cfg(test)]
 #[path = "native_mmvq_tests.rs"]
 mod tests;
