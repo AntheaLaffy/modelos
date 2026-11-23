@@ -91,18 +91,18 @@ commits.
 
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
-- `094e8602` Image bindings, `4be9ac27` E-9 continuation; first 2,949-row chunk fenced on the GPU.
-- `65eb62d6`: short chunks/quantizer ABI; 41 source launch comparisons show zero differences; native fused-HC ABI checked at five widths.
-- Solo decode now saves only to an actually bound checkpoint bank; next GPU text check, cuBLAS variants and full decode composition remain.
+- `65eb62d6` E-9/source ABI, `85b58985` solo checkpoint; GPU r5 completed 64 tokens, 63 differ from Strata (text still open).
+- `49e00dfa` fused-HC ABI; initial decode HC graph now emits two original ordinary-v4 calls at exact/generic widths1..8.
+- Next: isolate text with the policy-selected captured round; repack native HC entries, then full decode composition and 9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
 ### 9. F7/F8: Flash's prefill round. Lane `codex`.
 
 - Canonical parts: Strata baseline (`--max-context 8192`, one slot, `--prefill auto`), 2,957-token prompt (`item9-flash-agent-8k-20261123`).
-- GPU r2 (`item9-flash-prefill-8k-r2-20261123`, Flash + 0.6B): main chunk 2,949 through 48 layers; captured MTP tail failed Missing.
-- GPU r3 (`item9-flash-e9-8k-r3-20261123`): composed E-9 fenced/published the chunk; seven-row fallback failed Missing.
-- GPU r4 (`item9-flash-e9-tail-8k-r4-20261123`): both prompt chunks and one-row decode fenced; next decode refused absent checkpoint bank7; text differs at token0.
+- `65eb62d6` composed both prompt chunks (2,949 + 7); `85b58985` fixed the absent solo checkpoint bank after the first decode.
+- GPU r5 (`item9-flash-e9-solo-8k-r5-20261123`): HTTP200, 64 tokens, all rounds fenced; 63 position mismatches, first0; repeated chat delimiters.
+- Next: compare the same Image through its captured round, then localize prompt/state/head correctness; no performance claim.
 - Done when: prompt Steps use Strata's chunk with coherent text, and tokens are compared with Strata on the same prompt.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
@@ -130,10 +130,10 @@ commits.
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
 - `da62b967` live MTP round; `47832910` cached empty Steps; four original-module owner cases pass.
-- `e110286c` published MTP; `f84f885c` fixed cold capacity. Ordinary target metadata is now restored in the sole Image for baseline recovery.
-- Baseline and MTP both returned128 ID15 tokens, first divergence0; no MTP correctness/acceptance claim.
-- Target-only snapshot: original IDs, exact Image embedding bytes and finite first64-token intermediates through layer63; baseline cause remains unconfirmed.
-- First work: capture the first sampled target's final norm/head/sampler operands, fix the baseline, then resume MTP; Q1 stays different.
+- `e110286c` publisher and `f84f885c` cold capacity are in; sole Image currently runs target-only bindings for baseline recovery.
+- ID15 cause: the diagnostic sent stale corpus128 IDs, while the good receipts served unchanged text (checkpoint125 IDs); no production forward defect established.
+- Fix: use retained `qwen35-text-input-binding-r1/reference.json`; checkpoint tokenizer reproduces all125 IDs, output oracle/budget unchanged. GPU baseline confirmation runs.
+- Head snapshot has finite logits whose argmax is15, with one correctly sized cast/sampler; resume MTP only after the same-text baseline. Q1 stays different.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
 
