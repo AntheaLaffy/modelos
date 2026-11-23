@@ -36,8 +36,7 @@ class BootMemory(unittest.TestCase):
         repo=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);program=root/'check.rs'
-            code='''#[path = "MEMORY"] mod memory;
-use memory::{ObjectMemory,Kind,Tier,Range};
+            code='''use modelos_core::memory::{ObjectMemory,Kind,Tier,Range};
 fn main(){
  let weights=16_393_437_184u64;
  for guest in [32u64,44] {
@@ -54,9 +53,18 @@ fn main(){
   println!("BOOT_RAM_GEOMETRY guest_gib={} largest_upper_bound={} weights={} no_guest=1",guest,largest,weights);
  }
 }
-'''.replace('MEMORY',str(repo/'os/memory/mod.rs'))
+'''
             program.write_text(code)
-            subprocess.run(['rustc','--edition=2021','-O',str(program),'-o',str(root/'check')],check=True,capture_output=True,text=True)
+            # memory is a module directory whose own files name `crate::resources`,
+            # `crate::gpu` and `crate::model`, so a bare `#[path]` include of one
+            # file no longer compiles. Link the crate Cargo already built, the
+            # same rlib tests/flash_cpu_layer.py links, then run the same check.
+            from tools.paths import paths
+            debug=paths['build']/'cargo/debug'
+            subprocess.run(['rustc','--edition=2021','-O',
+                            '--extern','modelos_core='+str(debug/'libmodelos_core.rlib'),
+                            '-Ldependency='+str(debug/'deps'),
+                            str(program),'-o',str(root/'check')],check=True,capture_output=True,text=True)
             result=subprocess.run([str(root/'check')],check=True,capture_output=True,text=True)
             print(result.stdout,end='')
 
