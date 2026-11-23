@@ -27,7 +27,7 @@ settled through this file.
 | Who | Items | Files |
 |---|---|---|
 | coordinator | 13, F11 of 14, direction and review | `os/memory/tier/prefix.rs`, `docs/algorithms.md`, this file's structure |
-| `codex` | 4c, 9, 9b (Flash end to end) | `models/src/flash/`, `os/model/graph*`, `kernels/capture/`, `tests/flash_program.rs`, parts and Role builds |
+| `codex` | 4c, 9, 9b, then 10 and 11 (Flash end to end) | `models/src/flash/`, `os/model/graph*`, `kernels/capture/`, `tests/flash_program.rs`, parts and Role builds |
 | `q27` | 12, Q3 and Q4 of 14 | `models/src/qwen3*` |
 
 How work is done:
