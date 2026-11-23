@@ -50,10 +50,12 @@ def main():
     env=dict(os.environ,LD_LIBRARY_PATH=str(a.component)+':/usr/lib',STRATA_OFFLINE='1',
              LD_PRELOAD=str(a.recorder),MODELOS_IMAGE_CAPTURE=str(capture),L1_TRACE_DELTA='1',
              MODELOS_STRATA_CAPTURE_WINDOW='1',MODELOS_STRATA_WINDOW_TARGET='rows',
+             MODELOS_STRATA_CAPTURE_PREFILL='1',
              MODELOS_STRATA_CAPTURE_MODEL_INITIAL='1',STRATA_MTP_PREFILL_SYNC='1',
              STRATA_SLOT_COPY_DIRECT='1',STRATA_SLOT_COPY_BATCHSYNC='1',STRATA_SLOT_CKPT_MOVE='1',
              STRATA_QSA_SLOTS='1',STRATA_ROUTE_TAIL_SKIP='0',STRATA_RESIDENT_HEADROOM_GIB='3')
-    (a.out/'capture-config.json').write_text(json.dumps(dict(engine=str(a.engine),args=args,
+    (a.out/'capture-config.json').write_text(json.dumps(dict(engine=str(a.engine),observer=str(a.recorder),
+        capture_prefill=True,args=args,
         context=a.context,slot_context=a.slot_context,slots=a.slots,prefill=a.prefill,
         boundary='original source Image capture only; no native execution, context capability or performance claim'),indent=2)+'\n')
     engine=StrataEngine(str(a.engine),args,cwd=str(a.out),log=str(a.out/'engine.log'),env=env)

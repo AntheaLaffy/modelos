@@ -72,3 +72,14 @@ The capture input's optional `memory_mib` sets its diagnostic guest RAM
 (default 32768). The existing launcher and job supervisor use the same count.
 This leaves the original engine's `auto` chunk selection unchanged and does
 not change any serving benchmark configuration.
+
+Prefill observation additionally needs `MODELOS_STRATA_CAPTURE_PREFILL=1`
+and the observer's `modelos_strata_prefill_select` and
+`modelos_strata_prefill_boundary` exports. The worker sets that original
+flag and records the observer path. A successful request without prefill
+transactions supplies window evidence only. `observer-prefill.patch` adds
+the existing segmented observer's prefill hooks, unchanged, to the selected
+row observer. It changes neither numerical code nor the recording format.
+Rebuild the selected observer in its existing output with its original
+NVIDIA include paths and retained `uvm-sizes.h`/`alloc-sizes.h` inputs; no
+header generator or new interposition implementation is needed.

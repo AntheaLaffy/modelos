@@ -970,6 +970,17 @@ update from these commits; no design thesis or claim changes here.
   the existing launcher parameter, with the same amount charged by the job
   supervisor. A 48 GiB capture retry preserves the original engine choices;
   automatic-chunk publication and coherent output are still unqualified.
+  The 48 GiB retry completes bootstrap 1/1 and the original request 128/128.
+  The existing state/Program/frame/link tools index it without observation
+  gaps, but find zero prefill transactions: the selected older observer had
+  no prefill exports, and the worker omitted its prefill flag. Its windows
+  remain raw evidence; they do not qualify F7. `observer-prefill.patch`
+  copies the already-published segmented observer's prefill hooks unchanged
+  into the selected observer, rebuilt in its existing output. The worker
+  now enables the original prefill-capture flag and records the observer
+  path in its receipt. The next diagnostic uses an untruncated real
+  SWE-smith turn longer than the selected auto chunk, with the original
+  tokenizer and trace producer; no serving corpus or settings change.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads

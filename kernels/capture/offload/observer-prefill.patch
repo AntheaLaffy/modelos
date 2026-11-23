@@ -1,0 +1,38 @@
+--- a/recorder.c
++++ b/recorder.c
+@@ -2408,6 +2408,35 @@
+     image_flush();pthread_mutex_unlock(&lock);inside=previous;
+     l1_checkpoint("strata-model-initial");
+ }
++static uintptr_t mos_prefill_owner;
++static int64_t mos_prefill_chunk;
++static unsigned mos_prefill_active;
++int modelos_strata_prefill_select(void *owner,int64_t rows,int64_t position,int64_t chunk)
++{
++    const char *target=getenv("MODELOS_STRATA_WINDOW_TARGET");
++    /* The chunk spans and the window pair are two different spans of one run. A
++     * target of "prefill" selects the spans INSTEAD of the pair; this flag
++     * selects them BESIDE it, so one capture holds a prompt chunk's Program and
++     * the 8-row window it feeds. */
++    const char *beside=getenv("MODELOS_STRATA_CAPTURE_PREFILL");
++    const int wants=(target && !strcmp(target,"prefill")) || (beside && !strcmp(beside,"1"));
++    if(!wants || rows<1 || position<0)return 0;
++    int previous=inside;inside=1;pthread_mutex_lock(&lock);
++    const int selected=!mos_prefill_active && (!mos_prefill_owner || mos_prefill_owner==(uintptr_t)owner);
++    if(selected){mos_prefill_owner=(uintptr_t)owner;mos_prefill_chunk=chunk;}
++    pthread_mutex_unlock(&lock);inside=previous;return selected;
++}
++void modelos_strata_prefill_boundary(unsigned phase,void *owner,const uint64_t *info,size_t count)
++{
++    if(phase>1 || count!=8 || info[0]!=1 || (uintptr_t)owner!=mos_prefill_owner)_exit(229);
++    if((!phase && mos_prefill_active) || (phase && !mos_prefill_active))_exit(230);
++    if(info[7]!=(uint64_t)mos_prefill_chunk)_exit(231);
++    modelos_strata_publish_cpu();
++    int previous=inside;inside=1;pthread_mutex_lock(&lock);
++    event(62,next_seq(),(uintptr_t)owner,phase,0,0,0,info,count*8);
++    mos_prefill_active=!phase;image_flush();pthread_mutex_unlock(&lock);inside=previous;
++    l1_checkpoint(phase?"strata-prefill-after":"strata-prefill-before");
++}
+ int modelos_strata_window_select(void *owner,int tokens,int64_t position)
+ {
+     const char *enabled=getenv("MODELOS_STRATA_CAPTURE_WINDOW");
